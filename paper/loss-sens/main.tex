@@ -371,7 +371,7 @@ Imposing the constraint in~\eqref{eq:sample-lmo} for every $\widetilde{\mat{G}}\
 
 \begin{restatable}[Preconditioned Muon]{lemma}{precomuon}
 \label{lem:precond-muon}
-The steepest descent method
+The LMO
 \begin{equation}\label{eq:precond-muon-super}
     \min_{\Delta\mat{W}} \ip{\mat{G}, \Delta\mat{W}} \quad \mbox{subject to} \quad |\ip{\hat{\mat{G}},\Delta\mat{W}}| \le \tau \qquad \text{for  every } \quad\hat{\mat{G}} \in \mathcal{G}_\delta(\mat{Q} \otimes \mat{P}),
 \end{equation}
@@ -717,7 +717,7 @@ spectral-norm LMOs~\cite{imuon,loramuon,tilde_csd}. As discussed in \Cref{app:me
 and Compositional Muon's half-split rule all coincide with \eqref{eq:decoupled-lora-lmo}, as does iMuon's intrinsic LMO. \methodname{} does not satisfy this invariance, but it outperforms iMuon in our experiments (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
 
 \paragraph{Magnitude control for low-rank products.}
-Product Muon~\eqref{eq:decoupled-lora-lmo} bounds $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both steps to spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$. With the $+1$ in its denominator, Spectron's bound also covers the quadratic term $\Delta\mat{B} \Delta\mat{A}$ (for $\rho<1$), which \methodname{} drops (\Cref{rem:quadratic} verifies that restoring it leaves the bound essentially unchanged).
+Product Muon~\eqref{eq:decoupled-lora-lmo} bounds $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$. With the $+1$ in its denominator, Spectron's bound also covers the quadratic term $\Delta\mat{B} \Delta\mat{A}$ (for $\rho<1$), which \methodname{} drops (\Cref{rem:quadratic} verifies that restoring it leaves the bound essentially unchanged).
 
 % ===========================================================================
 
@@ -823,6 +823,8 @@ Newton--Schulz iterations & ---       & $8$   & $5$    & ---       \\
 \section{Missing Proofs}
 \label{app:proofs}
 
+\paragraph{Setup.} As in \Cref{sec:sample-loss-lmo}, $\mat{W}\in\R^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$ is a linear layer with input $x\sim\cD$ and loss $\ell(\mat{W}x)$, $\mat{G}(x)=\nabla_W\ell(\mat{W}x)$ is the per-sample gradient, and $\mat{G}=\EE{x}{\mat{G}(x)}$ is the gradient of the expected loss. The second moment $\mat{\Sigma}$ of $\mat{G}(x)$ and its Mahalanobis norm $\norm{\cdot}_{\mat{\Sigma}}$ are defined in~\eqref{eq:leverage-score}.
+
 
 
 We first collect the gradient properties used to motivate the outergradient set~\eqref{eq:outgrad-precon}.
@@ -833,14 +835,13 @@ $x \mapsto \mat{W} x$, so
 \[
 \nabla_W \ell(\mat{W}x) =  \left. \frac{d }{dz} \ell(z)
 \right|_{z =\mat{W}x} x^\top
-=b(x)x^\top,
+=b(x)x^\top. \qedhere
 \]
-where $b(x) = \left.\frac{d }{dz} \ell(z)  \right|_{z =\mat{W}x}$ is the output-side gradient.
 \end{proof}
 
 The Markov bound behind the outergradient set~\eqref{eq:outgrad-precon} rests on the following identity.
-\begin{lemma}[Holds in expectation]\label{lem:expectation}
-For any distribution $\cD$ we have that $\displaystyle \EE{x}{\|\mat{G}(x)\|_{\mat{\Sigma}}^2} = \mathrm{rank}(\mat{\Sigma}) \le d_{\mathrm{out}} d_{\mathrm{in}}.$
+\begin{lemma}[Expected $\mat{\Sigma}$-norm]\label{lem:expectation}
+The per-sample gradient satisfies $\displaystyle \EE{x}{\|\mat{G}(x)\|_{\mat{\Sigma}}^2} = \mathrm{rank}(\mat{\Sigma}) \le d_{\mathrm{out}} d_{\mathrm{in}}.$
 \end{lemma}
 \begin{proof}
 By definition of $\mat{\Sigma}$ and linearity of trace and expectation,
@@ -856,7 +857,7 @@ which is at most $d_{\mathrm{out}} d_{\mathrm{in}}$ since $\mat{\Sigma} \in \R^{
 We verify that the per-sample LMO~\eqref{eq:sample-lmo} is well-posed.
 \begin{proposition}[Well-posedness of the per-sample LMO]
 \label{prop:wellposed}
-Let $\tau\ge 0$, let $\mat{G}(x)$ be the per-sample gradients in~\eqref{eq:sample-lmo}, and let $\mat{G}=\EE{x\sim\cD}{\mat{G}(x)}$. Then the per-sample LMO~\eqref{eq:sample-lmo} attains a finite minimum.
+For every $\tau\ge 0$, the per-sample LMO~\eqref{eq:sample-lmo} attains a finite minimum.
 \end{proposition}
 \begin{proof}
 The feasible set is nonempty, closed, and convex, since it is an intersection of closed slabs and contains $\Delta\mat{W}=0$. For every feasible $\Delta\mat{W}$, by Jensen's inequality we have that 
@@ -909,7 +910,7 @@ so it attains the lower bound and is therefore optimal. The minimum-norm
 statement follows from Lemma C.2~\cite{parshakova2026muon}.
 \end{proof}
 
-Using those properties, we evaluate the outergradient support function under a Kronecker-factored metric, turning the per-sample loss constraint (\Cref{sec:sample-loss-lmo}) into a preconditioned spectral norm.
+Replacing $\mat{\Sigma}$ by $\mat{Q}\otimes\mat{P}$~\eqref{eq:pq-factor} in the outergradient set~\eqref{eq:outgrad-precon} turns the per-sample loss constraint into a preconditioned spectral-norm constraint.
 \begin{lemma}[Outergradient set under a Kronecker factorization]
 \label{lem:pseudogradient-spectral}
 Let
@@ -958,17 +959,7 @@ We then solve that preconditioned spectral-norm LMO, which sets the \methodname{
 \precomuon*
 %%%%%%%%%%%%%%%%%%%
 \begin{proof}
-Write $c=\mathrm{rank}(\mat{\Sigma})/\delta$ for the level of $\mathcal{G}_\delta(\mat{Q}\otimes \mat{P})$. By \Cref{lem:pseudogradient-spectral}, its support function is
-\[
-  \max_{\widehat{\mat{G}}\in\mathcal{G}_\delta(\mat{Q}\otimes \mat{P})}
-  \ip{\widehat{\mat{G}},\Delta\mat{W}}
-  =\sqrt c\,\norm{\mat{P}^{1/2}\Delta\mat{W} \mat{Q}^{1/2}}_2 .
-\]
-Since $\mathcal{G}_\delta(\mat{Q}\otimes \mat{P})$ is centrally symmetric, the constraint in~\eqref{eq:precond-muon-super} is therefore equivalent to
-\[
-  \sqrt c\,\norm{\mat{P}^{1/2}\Delta\mat{W} \mat{Q}^{1/2}}_2\le\tau,
-\]
-and rescaling $\tau$ gives~\eqref{eq:precond-muon-constraint}.
+By \Cref{lem:pseudogradient-spectral}, the maximum of $\ip{\widehat{\mat{G}},\Delta\mat{W}}$ over $\widehat{\mat{G}}\in\mathcal{G}_\delta(\mat{Q}\otimes\mat{P})$ is a constant multiple of $\norm{\mat{P}^{1/2}\Delta\mat{W}\mat{Q}^{1/2}}_2$. Since $\mathcal{G}_\delta(\mat{Q}\otimes \mat{P})$ is centrally symmetric, the constraint in~\eqref{eq:precond-muon-super} is equivalent to~\eqref{eq:precond-muon-constraint} once that constant is absorbed into $\tau$.
 
 It remains to solve the preconditioned spectral-norm LMO. Set
 \[
@@ -1337,46 +1328,46 @@ multiplications and needs no eigendecomposition or SVD.
 \paragraph{Quintic Newton--Schulz.}
 Each iteration applies an odd degree-five polynomial
 \begin{equation}\label{e-gram-ns-poly}
-    p_t(s)
+    p_k(s)
     =
-    a_t s + b_t s^3 + c_t s^5 .
+    a_k s + b_k s^3 + c_k s^5 .
 \end{equation}
-The coefficients $(a_t,b_t,c_t)$ are the PolarExpress coefficients
+The coefficients $(a_k,b_k,c_k)$ are the PolarExpress coefficients
 \cite{polarexpress}. They are fit so that the composition of the $K$ maps
-$p_t$ drives every singular value in $[10^{-3},1]$ toward $1$. We compute
+$p_k$ drives every singular value in $[10^{-3},1]$ toward $1$. We compute
 them once and reuse them for every optimizer step.
 
 
 \paragraph{Gram iteration.}
 Rather than iterating on the rectangular matrix, we iterate on its $r\times r$
-Gram matrix \cite{gram_ns}.  Let $\mat{R}_t = \mat{Y}_t \mat{Y}_t^\top \in \mathbb{R}^{r\times r}$
-be the Gram matrix of the rectangular iterate $\mat{Y}_t$.  For $t=1,\dots,K$ the
+Gram matrix \cite{gram_ns}.  Let $\mat{R}_k = \mat{Y}_k \mat{Y}_k^\top \in \mathbb{R}^{r\times r}$
+be the Gram matrix of the rectangular iterate $\mat{Y}_k$.  For $k=1,\dots,K$ the
 rectangular update and its Gram matrix evolve together in closed form,
 \[
 \begin{aligned}
-    \mat{M}_t &= a_t \mat{I} + b_t \mat{R}_{t-1} + c_t \mat{R}_{t-1}^2, \\
-    \mat{Y}_t &= \mat{M}_t \mat{Y}_{t-1}, \\
-    \mat{R}_t &= \mat{Y}_t\mat{Y}_t^\top = \mat{M}_t \mat{R}_{t-1} \mat{M}_t ,
+    \mat{M}_k &= a_k \mat{I} + b_k \mat{R}_{k-1} + c_k \mat{R}_{k-1}^2, \\
+    \mat{Y}_k &= \mat{M}_k \mat{Y}_{k-1}, \\
+    \mat{R}_k &= \mat{Y}_k\mat{Y}_k^\top = \mat{M}_k \mat{R}_{k-1} \mat{M}_k ,
 \end{aligned}
 \]
-so the whole iteration runs on $\mat{R}_t$ alone.  Because $\mat{M}_t$ is a polynomial in
-$\mat{R}_{t-1}$, it shares the singular vectors of $\mat{Y}_{t-1}$ and moves only its
+so the whole iteration runs on $\mat{R}_k$ alone.  Because $\mat{M}_k$ is a polynomial in
+$\mat{R}_{k-1}$, it shares the singular vectors of $\mat{Y}_{k-1}$ and moves only its
 singular values; since the coefficients \eqref{e-gram-ns-poly} drive the
 normalized singular values to $1$, we have $\mat{Y}_K \approx \msign(\mat{Y}_0)$.  The Gram update thus
 implements the same quintic Newton--Schulz map on the singular values, at the
 cost of only $r\times r$ matrix multiplications.
 
 \paragraph{Shared accumulator.}
-The method also maintains an accumulator $\mat{Z}_t$ collecting the product of the
-maps $\mat{M}_t$: starting from $\mat{Z}_0=\mat{I}$, each step sets $\mat{Z}_t=\mat{M}_t \mat{Z}_{t-1}$, so by
+The method also maintains an accumulator $\mat{Z}_k$ collecting the product of the
+maps $\mat{M}_k$: starting from $\mat{Z}_0=\mat{I}$, each iteration sets $\mat{Z}_k=\mat{M}_k \mat{Z}_{k-1}$, so by
 induction
 \[
-    \mat{Y}_t=\mat{Z}_t\mat{Y}_0,
+    \mat{Y}_k=\mat{Z}_k\mat{Y}_0,
     \qquad
-    \mat{R}_t=\mat{Z}_t\mat{R}_0\mat{Z}_t^\top .
+    \mat{R}_k=\mat{Z}_k\mat{R}_0\mat{Z}_k^\top .
 \]
 Since $\mat{R}_0\succ0$, $\msign(\mat{Y}_0)$ has orthonormal rows, so
-$\mat{R}_K=\mat{Y}_K\mat{Y}_K^\top\approx \mat{I}$.  Each $\mat{M}_t$ is a polynomial in $\mat{R}_{t-1}$ and
+$\mat{R}_K=\mat{Y}_K\mat{Y}_K^\top\approx \mat{I}$.  Each $\mat{M}_k$ is a polynomial in $\mat{R}_{k-1}$ and
 hence in $\mat{R}_0$, so $\mat{Z}_K$ is symmetric and commutes with $\mat{R}_0$; then
 $\mat{R}_K=\mat{Z}_K^2\mat{R}_0\approx \mat{I}$ gives $\mat{Z}_K\approx \mat{R}_0^{-1/2}$.
 \Cref{alg:gramns} initializes $\mat{R}_0=\mat{S}/\gamma$, so the returned accumulator
@@ -1409,11 +1400,11 @@ every matrix is only $r\times r$.  We use $K=8$ iterations.
 \caption{Gram Newton--Schulz iteration}
 \label{alg:gramns}
 \begin{algorithmic}[1]
-\Require positive definite $\mat{S} \in \mathbb{R}^{r \times r}$; $\gamma \ge \lambda_{\max}(\mat{S})$; coefficients $\{(a_t,b_t,c_t)\}_{t=1}^{K}$
+\Require positive definite $\mat{S} \in \mathbb{R}^{r \times r}$; $\gamma \ge \lambda_{\max}(\mat{S})$; coefficients $\{(a_k,b_k,c_k)\}_{k=1}^{K}$
 \Statex\vspace{-0.5\baselineskip}
 \State $\mat{R}\gets \mat{S}/\gamma$;\quad $\mat{Z}\gets \mat{I}$ \Comment{normalize so $\lambda_{\max}(\mat{R})\le 1$}
-\For{$t=1,\dots,K$}
-  \State $\mat{M}\gets a_t \mat{I}+b_t \mat{R}+c_t \mat{R}^2$
+\For{$k=1,\dots,K$}
+  \State $\mat{M}\gets a_k \mat{I}+b_k \mat{R}+c_k \mat{R}^2$
   \State $\mat{Z}\gets \mat{M}\mat{Z}$;\quad $\mat{R}\gets \mat{M}\mat{R}\mat{M}$
 \EndFor
 \State \Return $\mat{Z}\approx (\mat{S}/\gamma)^{-1/2}$
@@ -1555,7 +1546,7 @@ The update size $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$~\eqref{eq:ours-r
 \[
 c\norm{\mat{A}}_2+c^{-1}\norm{\mat{B}}_2 \;\ge\; 2\sqrt{\norm{\mat{A}}_2\norm{\mat{B}}_2}.
 \]
-Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller steps. LoRA-Muon raises this concern for Spectron-style update sizes \cite{loramuon}, but in our runs the factors stay near balance. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
+Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but in our runs the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
 
 \begin{figure}[H]
   \centering
