@@ -200,9 +200,10 @@ New York, NY
 Low-rank adaptation (LoRA) reduces the cost of finetuning large language models by training low-rank updates instead of the full weight matrices. Each update is parameterized as a product of two trainable matrices, called factors. 
 These factors are usually trained with Adam, which treats them as a single flat vector of parameters and ignores the matrix and product structure of LoRA. 
 Applying a matrix-aware optimizer such as Muon to each factor does not consistently improve over Adam, and neither do the recently proposed product-aware variants of Muon. 
-We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
+We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
+% We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
 We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam 
- using 17–41\% fewer steps, with at most 3\% per-step overhead.
+ using 17--43\% fewer steps, with at most 3\% per-step overhead.
  Compared to Adam, PoLoRA is also less sensitive to the learning rate, and its optimal learning rate is stable across ranks.
 \end{abstract}
 
@@ -235,7 +236,7 @@ In our experiments, the official iMuon implementation~\cite{imuon}, one of these
 
 To obtain a consistent speedup over Adam, we introduce \methodname{}, a steepest descent method whose constraint is motivated by controlling the change in the per-sample loss, and whose solution is an orthogonalized update preconditioned by a curvature estimate. For LoRA, we make this update product-aware by imposing the constraint on the merged update rather than on each factor. Unlike the Product Muon step, \methodname{} also controls the size of the factor updates, while retaining its bound on the spectral norm of the merged update.
 
-Across base models, datasets, and adapter ranks, \methodname{} consistently improves training efficiency over Adam (\Cref{tab:breadth,tab:rank}), and it outperforms matrix-aware LoRA baselines on Llama-3.2-1B finetuned on math (\Cref{fig:hero}). It reaches the final held-out loss of tuned Adam  using 17–41\% fewer steps, while adding at most 3\% per-step overhead.
+Across base models, datasets, and adapter ranks, \methodname{} consistently improves training efficiency over Adam (\Cref{tab:breadth,tab:rank}), and it outperforms matrix-aware LoRA baselines on Llama-3.2-1B finetuned on math (\Cref{fig:hero}). It reaches the final held-out loss of tuned Adam  using 17--43\% fewer steps, while adding at most 3\% per-step overhead.
 Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon. We also show that preconditioning and magnitude control each account for about half of the speedup over Adam.
 % Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon, and each component accounts for about half of the speedup gap. 
 Finally, we observe that \methodname{} is easier to tune than Adam: its optimal learning rate is stable across ranks, and performance is less sensitive to the learning rate.
@@ -274,7 +275,8 @@ where $\mat{G}(x)=\nabla_W\ell(\mat{W}x)$ is the per-sample gradient.
 % For this section we ignore the product structure of LoRA~\eqref{eq:lora} and consider a single linear layer $\mat{W} \in \R^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ with loss $\cL(\mat{W})$ and gradient $\mat{G} = \nabla_W \mathcal{L}(\mat{W})$.
 
 % As mentioned in \Cref{sec:intro}, Muon has found success in pretraining, but has not been as immediately fruitful in LoRA finetuning. 
-The Muon update is based on a spectral \LMO{} (Linear Minimization Oracle\footnote{We use this \LMO{} abbreviation often, so its best to commit to memory now.})~\cite{bernstein2025modular,pmlr-v38-carlson15,carlson2015preconditioned}, which minimizes the local linearization of the loss subject to a spectral ball constraint,
+The Muon update is based on a linear minimization oracle (\LMO{})~\cite{bernstein2025modular,pmlr-v38-carlson15,carlson2015preconditioned}, which minimizes the local linearization of the loss subject to a spectral-norm ball constraint,
+% The Muon update is based on a spectral \LMO{} (Linear Minimization Oracle\footnote{We use this \LMO{} abbreviation often, so its best to commit to memory now.})~\cite{bernstein2025modular,pmlr-v38-carlson15,carlson2015preconditioned}, which minimizes the local linearization of the loss subject to a spectral ball constraint,
 \begin{equation}
  \begin{array}{ll}
   \underset{\Delta\mat{W}}{\mathrm{minimize}} &
@@ -418,7 +420,7 @@ so $\mat{W}=\mat{W}_0+\mat{B}\mat{A}$. Updating both factors gives
 \label{eq:DeltaW-lin}
 \end{equation}
 Recall that $\mat{G} := \nabla_{W}\mathcal{L}(\mat{W}_0+\mat{B}\mat{A})$.
-The corresponding first-order change in the loss is\\
+The corresponding first-order change in the loss is
 $\ip{\mat{G}_A,\Delta\mat{A}}+\ip{\mat{G}_B,\Delta\mat{B}}$,
 where the chain rule gives the factor gradients
 \begin{equation}\label{e-grad-wrt-factors}
@@ -443,7 +445,16 @@ Substituting $\Delta\mat{W}$ in \eqref{eq:precond-muon-constraint} with its line
   \end{equation}
 % Subadditivity of the spectral norm splits the coupled constraint in~\eqref{eq:joint-direction-lmo} into one bound per factor. With the factor gradients~\eqref{e-grad-wrt-factors}, the product \LMO{} then decouples into two factorwise \LMO{}s
 % The constraint in~\eqref{eq:joint-direction-lmo} couples the two unknowns. 
-We can simplify~\eqref{eq:joint-direction-lmo} by breaking the constraint into two parts using subadditivity of the spectral norm. Imposing that each part be less than $\tau/2$ ensures that the constraint in~\eqref{eq:joint-direction-lmo} is less than $\tau$, and that~\eqref{eq:joint-direction-lmo} separates into two factorwise \LMO{}s
+The constraint in~\eqref{eq:joint-direction-lmo} couples $\Delta\mat{A}$ and $\Delta\mat{B}$. To decouple them, we split it using the triangle inequality,
+\[
+\norm{\mat{P}^{1/2}(\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A})\mat{Q}^{1/2}}_2
+\le
+\norm{\mat{P}^{1/2}\mat{B}\Delta\mat{A}\mat{Q}^{1/2}}_2
++
+\norm{\mat{P}^{1/2}\Delta\mat{B}\mat{A}\mat{Q}^{1/2}}_2,
+\]
+so that bounding each term on the right by $\tau/2$ satisfies the constraint. Since the objective also splits, $\ip{\mat{G},\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}=\ip{\mat{G}_A,\Delta\mat{A}}+\ip{\mat{G}_B,\Delta\mat{B}}$, the problem separates into two factorwise \LMO{}s
+% We can simplify~\eqref{eq:joint-direction-lmo} by breaking the constraint into two parts using subadditivity of the spectral norm. Imposing that each part be less than $\tau/2$ ensures that the constraint in~\eqref{eq:joint-direction-lmo} is less than $\tau$, and that~\eqref{eq:joint-direction-lmo} separates into two factorwise \LMO{}s
 % By subadditivity of the spectral norm, bounding each factor
 % contribution by half the budget ensures the bound
 % in~\eqref{eq:joint-direction-lmo}.
@@ -468,7 +479,7 @@ We can simplify~\eqref{eq:joint-direction-lmo} by breaking the constraint into t
 \end{array}
 \label{eq:decoupled-direction-lmo}
 \end{equation}
-where we have absorbed the factor $1/2$ into $\tau$, since anyway we set the magnitudes separately below.
+where we have absorbed the factor $1/2$ into $\tau$, since the magnitudes are set separately below.
 
 The \LMO{}s in~\eqref{eq:decoupled-direction-lmo} admit a closed form solution.
 To give this solution, first we define the matrices
