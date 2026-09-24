@@ -203,7 +203,8 @@ Applying a matrix-aware optimizer such as Muon to each factor does not consisten
 We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
 % We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
 We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam 
- using 17--43\% fewer steps, with at most 3\% per-step overhead.
+ with a $1.2$--$1.7\times$ speedup in training steps and at most 3\% per-step overhead.
+% using 17--43\% fewer steps, with at most 3\% per-step overhead.
  Compared to Adam, PoLoRA is also less sensitive to the learning rate, and its optimal learning rate is stable across ranks.
 \end{abstract}
 
@@ -232,13 +233,14 @@ In our experiments, the official iMuon implementation~\cite{imuon}, one of these
 \begin{figure}
   \centering
   \includegraphics[width=\linewidth]{fig_hero_with_tuning.pdf}
-  \caption{\textbf{\methodname{} outperforms baselines during training.} Llama-3.2-1B finetuned on the math dataset at rank $r = 256$. \textbf{Left:} evaluation loss across training steps; \methodname{} outperforms Adam, iMuon~\cite{imuon}, Muon, and LoRA-RITE~\cite{lorarite} and reaches Adam's final loss in $1.63\times$ fewer steps. \textbf{Right:} final evaluation loss versus learning rate, in multiples of each optimizer's best learning rate. Every optimum is bracketed, and \methodname{} attains the lowest loss.}
+  \caption{\textbf{\methodname{} outperforms baselines during training.} Llama-3.2-1B finetuned on the math dataset at rank $r = 256$. \textbf{Left:} evaluation loss across training steps; \methodname{} outperforms Adam, iMuon~\cite{imuon}, Muon, and LoRA-RITE~\cite{lorarite} and reaches Adam's final loss with a $1.63\times$ speedup in steps. \textbf{Right:} final evaluation loss versus learning rate, in multiples of each optimizer's best learning rate. Every optimum is bracketed, and \methodname{} attains the lowest loss.}
   \label{fig:hero}
 \end{figure}
 
 To obtain a consistent speedup over Adam, we introduce \methodname{}, a steepest descent method whose constraint is motivated by controlling the change in the per-sample loss, and whose solution is an orthogonalized update preconditioned by a curvature estimate. For LoRA, we make this update product-aware by imposing the constraint on the merged update rather than on each factor. Unlike the Product Muon step, \methodname{} also controls the size of the factor updates, while retaining its bound on the spectral norm of the merged update.
 
-Across base models, datasets, and adapter ranks, \methodname{} consistently improves training efficiency over Adam (\Cref{tab:breadth,tab:rank}), and it outperforms matrix-aware LoRA baselines on Llama-3.2-1B finetuned on math (\Cref{fig:hero}). It reaches the final held-out loss of tuned Adam  using 17--43\% fewer steps, while adding at most 3\% per-step overhead.
+Across base models, datasets, and adapter ranks, \methodname{} consistently improves training efficiency over Adam (\Cref{tab:breadth,tab:rank}), and it outperforms matrix-aware LoRA baselines on Llama-3.2-1B finetuned on math (\Cref{fig:hero}). It reaches the final held-out loss of tuned Adam with a $1.2$--$1.7\times$ speedup in training steps, while adding at most 3\% per-step overhead.
+% It reaches the final held-out loss of tuned Adam  using 17--43\% fewer steps, while adding at most 3\% per-step overhead.
 Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon. We also show that preconditioning and magnitude control each account for about half of the speedup over Adam.
 % Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon, and each component accounts for about half of the speedup gap. 
 Finally, we observe that \methodname{} is easier to tune than Adam: its optimal learning rate is stable across ranks, and performance is less sensitive to the learning rate.
@@ -620,7 +622,7 @@ We use the authors' official implementations for iMuon and LoRA-RITE and provide
 
 \subsection{Computational Efficiency}
 \label{sec:exp-main}
-We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tuned run needs to match the final loss of tuned Adam. The \emph{step speedup} is then the ratio of Adam's total step count to the steps-to-Adam. Across our experiments, \methodname{} reaches this loss in $1.2$--$1.7\times$ fewer steps (\Cref{tab:breadth}). On Llama-3.2-1B finetuned on math, \methodname{} also outperforms Muon, iMuon, and LoRA-RITE, none of which improves over Adam (\Cref{fig:hero}). Additional learning curves can be found in \Cref{app:curves}.
+We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tuned run needs to match the final loss of tuned Adam. The \emph{step speedup} is then the ratio of Adam's total step count to the steps-to-Adam. Across our experiments, the step speedup of \methodname{} is $1.2$--$1.7\times$ (\Cref{tab:breadth}). On Llama-3.2-1B finetuned on math, \methodname{} also outperforms Muon, iMuon, and LoRA-RITE, none of which improves over Adam (\Cref{fig:hero}). Additional learning curves can be found in \Cref{app:curves}.
 
 
 
