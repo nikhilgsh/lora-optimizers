@@ -215,12 +215,14 @@ We evaluate PoLoRA on instruction-tuning datasets for code and math across model
 Deployment of large-scale pretrained models increasingly depends on adapting a
 general model to many specialized tasks~\cite{foundation_models}. Finetuning a separate full copy for each task is expensive, because training must hold gradients and optimizer state for the whole model, and deploying each task means storing and serving multiple full-sized models. Low-rank adaptation (LoRA~\cite{lora}) avoids both issues by freezing the pretrained \emph{base weight} $\mat{W}_0 \in \R^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ and adding a small low-rank update $\Delta\mat{W}$,
 \begin{equation}
-\mat{W} = \mat{W}_0 + \DW, \qquad \DW = \frac{\alpha}{r}\,\mat{B}\mat{A}, \qquad
+\mat{W} = \mat{W}_0 + \DW, \qquad \DW = \mat{B}\mat{A}, \qquad
+% \mat{W} = \mat{W}_0 + \DW, \qquad \DW = \frac{\alpha}{r}\,\mat{B}\mat{A}, \qquad
 \mat{B} \in \mathbb{R}^{d_{\mathrm{out}} \times r}, \quad
 \mat{A} \in \mathbb{R}^{r \times d_{\mathrm{in}}},
 \label{eq:lora}
 \end{equation}
-to each layer, where $\alpha>0$ is a scaling parameter and $r\in \mathbb{N}$ the rank. With only the adapter $(\mat{B}, \mat{A})$ trained, finetuning can run on nearly the same hardware layouts as inference, and the shared base lets one server serve many adapters at once~\cite{punica,bitdelta,schulman2025lora}.
+to each layer, where $r\in \mathbb{N}$ is the rank.\footnote{Implementations usually scale $\mat{B}\mat{A}$ by $\alpha/r$; we set $\alpha=r$~\cite{loralearnsless,raschka}, so the scale is $1$.}
+% to each layer, where $\alpha>0$ is a scaling parameter and $r\in \mathbb{N}$ the rank. With only the adapter $(\mat{B}, \mat{A})$ trained, finetuning can run on nearly the same hardware layouts as inference, and the shared base lets one server serve many adapters at once~\cite{punica,bitdelta,schulman2025lora}.
 
 The standard optimization recipe for LoRA applies Adam~\cite{adam} to the two factors $\mat{A}$ and $\mat{B}$, treating all the parameters as a single flat vector and ignoring any matrix structure. In language-model pretraining, matrix-aware optimizers such as Muon~\cite{muon}, Scion~\cite{pmlr-v267-pethick25a}, and Shampoo~\cite{shampoo} treat each weight as a matrix and outperform Adam~\cite{liu2025muon,shampoo,benchmark_practices,optimizer_benchmarking,qiu2026hyperparameter}. Muon in particular and variants such as NorMuon~\cite{Normuon} have set records for training small language models~\cite{nanogpt,nanochat} and have been adopted in recent large-scale training runs~\cite{Deepseekv4,GLM}.
 
@@ -412,8 +414,9 @@ So far we have described an update for the weight matrix $\mat{W} \in \R^{d_{\ma
 We now adapt it to the product structure of LoRA~\eqref{eq:lora}.
 We first derive the \emph{direction} of the factor updates, followed by their magnitude.
 % deriving the \emph{direction} first and then setting the \emph{magnitude} of the factor updates.
-Throughout, we set $\alpha=r$~\cite{loralearnsless,raschka}, 
-so $\mat{W}=\mat{W}_0+\mat{B}\mat{A}$. Updating both factors gives
+% Throughout, we set $\alpha=r$~\cite{loralearnsless,raschka},
+% so $\mat{W}=\mat{W}_0+\mat{B}\mat{A}$.
+Updating both factors gives
 \begin{equation}
 \Delta\mat{W} = (\mat{B} + \Delta\mat{B})(\mat{A} + \Delta\mat{A}) - \mat{B}\mat{A} 
 \approx \mat{B} \Delta\mat{A} + \Delta\mat{B} \mat{A}.
