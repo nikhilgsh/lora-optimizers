@@ -915,27 +915,25 @@ Replacing $\mat{\Sigma}$ by $\mat{Q}\otimes\mat{P}$~\eqref{eq:pq-factor} in the 
 \label{lem:pseudogradient-spectral}
 Let
 $\mat{P}\in\R^{d_{\mathrm{out}}\times d_{\mathrm{out}}}$ and
-$\mat{Q}\in\R^{d_{\mathrm{in}}\times d_{\mathrm{in}}}$ be symmetric positive definite,
-and let $\mat{\Sigma}=\mat{Q}\otimes \mat{P}$. Define the Kronecker-metric outergradient set
+$\mat{Q}\in\R^{d_{\mathrm{in}}\times d_{\mathrm{in}}}$ be symmetric positive definite, and for a constant $c>0$ let
 \[
-\mathcal{G}(\mat{\Sigma})=\bigl\{\, bx^\top ~\big|~ b\in\R^{d_{\mathrm{out}}},\ x\in\R^{d_{\mathrm{in}}},\ \ip{\mat{\Sigma}^\dagger\vec(bx^\top),\vec(bx^\top)}\leq c\,\bigr\}
+\mathcal{G}=\bigl\{\, bx^\top ~\big|~ b\in\R^{d_{\mathrm{out}}},\ x\in\R^{d_{\mathrm{in}}},\ \norm{bx^\top}_{\mat{Q}\otimes\mat{P}}^2\leq c\,\bigr\}.
 \]
-for a constant $c>0$.
 Then for every $\Delta\mat{W}\in\R^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$,
 \[
-  \max_{\widetilde{\mat{G}} \in \mathcal{G}(\mat{\Sigma})} \ip{ \widetilde{\mat{G}} , \Delta\mat{W}}
+  \max_{\widetilde{\mat{G}} \in \mathcal{G}} \ip{ \widetilde{\mat{G}} , \Delta\mat{W}}
   =\sqrt{c}\,\norm{\mat{P}^{1/2}\Delta\mat{W} \mat{Q}^{1/2}}_2 .
 \]
 \end{lemma}
 
 \begin{proof}[Proof of \Cref{lem:pseudogradient-spectral}]
-We evaluate the support function by a change of variables that turns the
+We evaluate the maximum by a change of variables that turns the
 constraint into a product of Euclidean balls. Since $\mat{P}$ and $\mat{Q}$ are positive
-definite, $\mat{\Sigma}^\dagger=\mat{\Sigma}^{-1}=\mat{Q}^{-1}\otimes \mat{P}^{-1}$. For
-$bx^\top\in\mathcal{G}(\mat{\Sigma})$, column-major vectorization gives
+definite, $(\mat{Q}\otimes\mat{P})^\dagger=\mat{Q}^{-1}\otimes \mat{P}^{-1}$. For
+$bx^\top\in\mathcal{G}$, column-major vectorization gives
 $\vec(bx^\top)=x\otimes b$, so
 \[
-\ip{\mat{\Sigma}^\dagger\vec(bx^\top),\vec(bx^\top)}
+\norm{bx^\top}_{\mat{Q}\otimes\mat{P}}^2
 =(x\otimes b)^\top(\mat{Q}^{-1}\otimes \mat{P}^{-1})(x\otimes b)
 =(x^\top \mat{Q}^{-1}x)(b^\top \mat{P}^{-1}b).
 \]
@@ -946,7 +944,7 @@ $\norm{u}_2^2\norm{v}_2^2\leq c$ and the objective becomes
 \]
 Maximizing over the balls gives the spectral norm,
 \[
-\max_{\widetilde{\mat{G}}\in\mathcal{G}(\mat{\Sigma})}\ip{\widetilde{\mat{G}},\Delta\mat{W}}
+\max_{\widetilde{\mat{G}}\in\mathcal{G}}\ip{\widetilde{\mat{G}},\Delta\mat{W}}
 =\max_{\norm{u}_2\norm{v}_2\leq\sqrt{c}}u^\top \mat{P}^{1/2}\Delta\mat{W} \mat{Q}^{1/2}v
 =\sqrt{c}\,\norm{\mat{P}^{1/2}\Delta\mat{W} \mat{Q}^{1/2}}_2. \qedhere
 \]
