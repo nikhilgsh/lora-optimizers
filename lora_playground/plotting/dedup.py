@@ -42,6 +42,49 @@ class SourceCoherenceError(ValueError):
     """
 
 
+# Packed constructor arguments whose parts are ALSO logged as their own cfg
+# fields. Series identity compares the parts: they carry the value the run
+# executed, while the packed field's spelling depends on the producer --
+# pre-`_extract_betas` runs log ``betas=[None, None]`` next to
+# ``beta1=0.9, beta2=0.999``, newer runs log ``betas=[0.9, 0.999]``. Comparing
+# the packed spelling split one Adam configuration into two series the moment a
+# producer started recording the default explicitly.
+# `publication_semantics` applies the same betas -> (beta1, beta2) rule.
+_PACKED_FIELDS = {"betas": ("beta1", "beta2")}
+
+
+def _resolve_packed(cfg: dict) -> dict:
+    """Return ``cfg`` with each packed field folded into its parts.
+
+    A part the packed value sets and the cfg leaves unset is filled in; a
+    ``None`` element defers to the part's own field. The packed field is dropped
+    only when it agrees with every part the cfg records -- on a disagreement it
+    is kept, so the inconsistent record splits rather than merges.
+    """
+    out = None
+    for packed, parts in _PACKED_FIELDS.items():
+        v = cfg.get(packed)
+        if not isinstance(v, (list, tuple)) or len(v) != len(parts):
+            continue
+        fill = {}
+        agrees = True
+        for part, x in zip(parts, v):
+            if x is None:
+                continue
+            cur = cfg.get(part)
+            if cur is None:
+                fill[part] = x
+            elif _hashable(cur) != _hashable(x):
+                agrees = False
+        if not agrees:
+            continue
+        if out is None:
+            out = dict(cfg)
+        out.update(fill)
+        del out[packed]
+    return cfg if out is None else out
+
+
 def _hashable(v):
     """Recursive conversion to a hashable form (mirrors loader._hashable).
     Dicts → frozenset of items; lists → tuples; everything else → as-is.
@@ -224,12 +267,16 @@ def _series_items(cfg: dict, axis_fields: frozenset[str]):
     ctor = _hashed_defaults(_constructor_defaults, cfg.get("optimizer"))
     excluded = _non_series_fields(axis_fields)
     block_keys = None
-    for k, v in cfg.items():
+    for k, v in _resolve_packed(cfg).items():
         # Underscore-prefixed keys are loader/parser namespaces (`_derived`,
         # `_cli_args`, `_optim_steps`); dict values are the composite blocks.
         # Both mirror source-of-truth scalars and would double-count.
+        # An all-None list/tuple is exclusion (1) for a composite value: the
+        # producer recorded the slot but no value, i.e. "field not present".
         if (k in excluded or k.startswith("_")
-                or isinstance(v, dict) or v is None):
+                or isinstance(v, dict) or v is None
+                or (isinstance(v, (list, tuple)) and v
+                    and all(x is None for x in v))):
             continue
         h = _hashable(v)
         if k in shipped:

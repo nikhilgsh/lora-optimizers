@@ -98,6 +98,16 @@ def test_config_dict_records_all_init_params(optimizer_type):
         f"{sorted(expected - cfg.keys())}"
     )
     assert cfg["_optim_class"] == type(opt).__name__
+    # A recorded slot with no value in it (`betas=[None, None]`) is the legacy
+    # producer shape that split one Adam configuration into two series: record
+    # what the optimizer executes, never an unresolved placeholder.
+    unresolved = sorted(
+        k for k, v in cfg.items()
+        if isinstance(v, (list, tuple)) and v and all(x is None for x in v)
+    )
+    assert not unresolved, (
+        f"{optimizer_type} records unresolved all-None values for {unresolved}"
+    )
     payload = build_optimizer_variant_semantics_payload(
         optimizer=optimizer_type,
         optimizer_instance=opt,
