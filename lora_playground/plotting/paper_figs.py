@@ -216,7 +216,7 @@ def _annotate_speedup(ax, cross, horizon, target, speed, color, drop_from=None,
     protagonist's colour from the crossing out to the horizon -- its length IS the steps
     saved. There is no full-width reference line; only this blue span is emphasized, so
     the eye reads the saved steps rather than the loss gap. With show_speedup, add a
-    'N x fewer steps' callout beside the span (SSO Fig 8 convention). `box=True` draws it
+    'N x speedup' callout beside the span (SSO Fig 8 convention). `box=True` draws it
     in the boxed style (tall body figures); `box=False` draws light coloured text with no
     box -- the same wording, sized for cramped multi-panel grids where a box reads oversized.
 
@@ -239,7 +239,7 @@ def _annotate_speedup(ax, cross, horizon, target, speed, color, drop_from=None,
             ax.set_ylim(bottom=target - need)
             ylo, yhi = ax.get_ylim()
         t = ax.text(x_anchor, target - 0.02 * (yhi - ylo),
-                    rf"${speed:.2f}\times$ fewer steps",
+                    rf"${speed:.2f}\times$ speedup",
                     ha="right", va="top", fontsize=fontsize, zorder=7,
                     color="black" if box else color,
                     bbox=(dict(boxstyle=f"round,pad={box_pad}", fc="white", ec=color, lw=0.8)
@@ -466,7 +466,7 @@ def fig_ood(figsize=(6.5, 2.9)):
 # ──────── Appendix: per-setting learning curves (the curves behind the tables) ────────
 def _draw_loss_panel(ax, model, data, rank, title, xlabel=True, ylabel=False):
     """Adam vs PoLoRA loss-vs-step for one setting onto `ax`: both at their best lr, the
-    dashed steps-saved span, and a small boxed 'N x fewer steps' callout. Returns
+    dashed steps-saved span, and a small boxed 'N x speedup' callout. Returns
     (handles, labels) so the caller can build one shared legend."""
     wl = find_workload(model, data, rank)
     panel, labeled = _adam_polora_comparison(wl)
@@ -488,7 +488,7 @@ def _draw_loss_panel(ax, model, data, rank, title, xlabel=True, ylabel=False):
     frac = rows["PoLoRA"]["frac_best_lr"]
     cross = frac * wl.horizon
     speed = speedup_from_frac(frac)
-    # Boxed "N x fewer steps" callout as in the body figures, scaled down so it stays
+    # Boxed "N x speedup" callout as in the body figures, scaled down so it stays
     # proportional in these narrow grid panels; sits in the clear pocket below-left of
     # the crossing.
     _annotate_speedup(ax, cross, wl.horizon, target, speed,
