@@ -154,6 +154,7 @@
     },
     {
       "id": "paper.fig2_ablation.v1",
+      "run_selector": {"seed": 0},
       "title": "PoLoRA component ablation",
       "arms": [
         {

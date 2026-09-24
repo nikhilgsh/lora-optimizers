@@ -169,6 +169,21 @@ ablation_variant_key = _arms.variant_key_fn({}, _ABLATION_ARMS)
 arm_key = _arms.variant_key_fn({}, _ARM_KEY_ARMS)
 
 
+# Every number the paper reports is from seed 0; extra seeds exist only to measure
+# the seed spread quoted in the appendix. `leaderboard.mean_over_seeds` averages
+# whatever seeds a (label, lr) bucket holds, so without this pin a figure's numbers
+# move as seed runs land -- and move unevenly: Adam gained seeds 1-4 in the Fig. 1
+# setting while the hero path kept one PoLoRA seed, turning 1.63x into 1.69x. The
+# publication-view figures pin the same seed with a per-view `run_selector` in
+# `publication/paper_views.json` (fig2) and `publication/leaderboard_view.json`.
+PAPER_SEED = 0
+
+
+def _paper_seed_runs(wl):
+    return [(cfg, hist) for cfg, hist in workload_runs(wl)
+            if cfg.get("seed") == PAPER_SEED]
+
+
 def _adam_polora_comparison(wl):
     panel = publication_workload_view_panel(
         "paper.adamw_polora.all_workloads.v1", wl
@@ -274,7 +289,7 @@ def _draw_hero(ax, show_speedup=True, legend=True):
     leaderboard summary so callers can print/compose; no figure creation or save."""
     wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)   # primary hero (PLAN.md)
     labeled = labeled_completed_runs(
-        workload_runs(wl), arm_key, horizon=wl.horizon)
+        _paper_seed_runs(wl), arm_key, horizon=wl.horizon)
     rows, target = leaderboard_rows(labeled, horizon=wl.horizon, baseline_label="Adam")
     rows = {r["variant"]: r for r in rows}
 
@@ -726,7 +741,7 @@ def _draw_lr_tuning(ax, legend=True):
     """Draw the LR-tuning basin panel (Llama openmath r256) onto `ax`; no figure
     creation or save. `legend=False` for composed figures that carry one shared key."""
     wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)
-    labeled = labeled_completed_runs(workload_runs(wl), arm_key, horizon=wl.horizon)
+    labeled = labeled_completed_runs(_paper_seed_runs(wl), arm_key, horizon=wl.horizon)
     order = ["Adam", NAME_NAIVE, "iMuon", "LoRA-RITE", "PoLoRA"]
     name = {NAME_NAIVE: "Muon"}          # other keys are already the display label
     xpos = [1 / 3, 1.0, 3.0]             # optimum and its two neighbours, shared by all

@@ -20,7 +20,7 @@ _ROOT_FIELDS = {
     "schema_version", "archive_projection_id", "horizon",
     "workload_selector", "views",
 }
-_VIEW_FIELDS = {"id", "title", "arms"}
+_VIEW_FIELDS = {"id", "title", "arms", "run_selector"}
 _ARM_FIELDS = {"variant_id", "label", "style_key", "roles"}
 _ROLES = {"reference", "target"}
 
@@ -60,6 +60,14 @@ class PublicationView:
     id: str
     arms: tuple[PublicationViewArm, ...]
     title: str | None = None
+    # Extra effective-config equalities one view applies on top of the file's
+    # workload selector, e.g. {"seed": 0} for a figure that reports single-seed
+    # numbers while other views of the same workload average seeds.
+    run_selector: Mapping[str, Any] = MappingProxyType({})
+
+    def matches_run(self, run: ArchivedPublicationRun) -> bool:
+        return all(run.effective_config.get(field) == value
+                   for field, value in self.run_selector.items())
 
     @property
     def reference_id(self) -> str:
@@ -129,6 +137,11 @@ class PublicationViews:
             for run in archive.runs if self.matches_workload(run)
         }
         for view in self.views:
+            view_present = {
+                run.effective_config.get(PUBLICATION_VARIANT_ID_FIELD)
+                for run in archive.runs
+                if self.matches_workload(run) and view.matches_run(run)
+            }
             for arm in view.arms:
                 if arm.variant_id not in known:
                     raise PublicationViewError(
@@ -139,6 +152,11 @@ class PublicationViews:
                     raise PublicationViewError(
                         f"view {view.id!r} arm {arm.variant_id!r} has no archived "
                         "run matching its workload selector"
+                    )
+                if arm.variant_id not in view_present:
+                    raise PublicationViewError(
+                        f"view {view.id!r} arm {arm.variant_id!r} has no archived "
+                        f"run matching its run_selector {dict(view.run_selector)!r}"
                     )
 
     def resolve(
@@ -159,7 +177,7 @@ class PublicationViews:
             view=view,
             runs=tuple(
                 run for run in archive.runs
-                if self.matches_workload(run)
+                if self.matches_workload(run) and view.matches_run(run)
                 and run.effective_config.get(PUBLICATION_VARIANT_ID_FIELD) in arm_ids
             ),
             variant_specs=tuple(
@@ -211,10 +229,17 @@ def _view(raw: Any, name: str) -> PublicationView:
             f"{name} must declare exactly one reference and at most one target role"
         )
     title = item.get("title")
+    run_selector = _object(item.get("run_selector", {}), f"{name}.run_selector")
+    if any(
+        not isinstance(value, (str, int, float, bool, type(None)))
+        for value in run_selector.values()
+    ):
+        raise PublicationViewError(f"{name}.run_selector values must be JSON scalar")
     return PublicationView(
         id=_text(item.get("id"), f"{name}.id"),
         title=None if title is None else _text(title, f"{name}.title"),
         arms=arms,
+        run_selector=MappingProxyType(dict(run_selector)),
     )
 
 

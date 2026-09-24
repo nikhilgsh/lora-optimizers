@@ -210,3 +210,46 @@ def test_checked_in_paper_view_resolves_against_checked_in_archive():
         for spec in views.resolve(view_id, archive).variant_specs:
             styles_by_variant.setdefault(spec.id, set()).add(spec.style_key)
     assert all(len(style_keys) == 1 for style_keys in styles_by_variant.values())
+
+
+def _seeded_archive() -> PublicationArchive:
+    """The fixture archive with ``ours/a`` repeated as seeds 0 and 1."""
+    from dataclasses import replace
+    base = _archive()
+    runs = []
+    for run in base.runs:
+        runs.append(replace(run, effective_config=MappingProxyType(
+            {**run.effective_config, "seed": 0})))
+    ours = next(r for r in base.runs if r.physical_id == "ours/a")
+    runs.append(replace(ours, physical_id="ours/a/seed1", effective_config=MappingProxyType(
+        {**ours.effective_config, "seed": 1})))
+    return replace(base, runs=tuple(runs))
+
+
+def test_view_run_selector_keeps_only_matching_runs():
+    """A view can pin single-seed numbers while other views average seeds."""
+    archive = _seeded_archive()
+    pinned = _payload()
+    pinned["views"][0]["run_selector"] = {"seed": 0}
+    resolved = publication_views_from_payload(pinned, archive=archive).resolve(
+        "figure.main", archive)
+    assert [run.physical_id for run in resolved.runs] == ["adam/a", "ours/a"]
+
+    unpinned = publication_views_from_payload(_payload(), archive=archive).resolve(
+        "figure.main", archive)
+    assert "ours/a/seed1" in [run.physical_id for run in unpinned.runs]
+
+
+def test_view_run_selector_that_empties_an_arm_is_rejected():
+    """Pinning a field no run of one arm carries must fail at load, not render
+    a figure with that arm silently missing."""
+    archive = _seeded_archive()
+    payload = _payload()
+    payload["views"][0]["run_selector"] = {"seed": 1}      # Adam has no seed 1
+    with pytest.raises(PublicationViewError, match="run_selector"):
+        publication_views_from_payload(payload, archive=archive)
+
+    payload = _payload()
+    payload["views"][0]["run_selector"] = {"seed": [0, 1]}
+    with pytest.raises(PublicationViewError, match="JSON scalar"):
+        publication_views_from_payload(payload)

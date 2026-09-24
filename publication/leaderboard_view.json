@@ -19,6 +19,7 @@
     },
     {
       "id": "paper.adamw_polora.all_workloads.v1",
+      "run_selector": {"seed": 0},
       "title": "AdamW and PoLoRA",
       "arms": [
         {
