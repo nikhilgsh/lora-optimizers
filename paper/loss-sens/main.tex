@@ -252,7 +252,7 @@ Our open-source implementation is available at:
 \end{quote}
 \fi
 
-The rest of the paper proceeds as follows. In \Cref{sec:sample-loss-lmo} we derive a preconditioned Muon step from per-sample loss control. In \Cref{sec:method} we make it product-aware for LoRA and control the size of the factor updates. In \Cref{sec:exp} we evaluate \methodname{} against Adam and matrix-aware baselines and ablate its components, and in \Cref{sec:related} we discuss related work. All proofs are in \Cref{app:proofs}. 
+The rest of the paper proceeds as follows. In \Cref{sec:sample-loss-lmo} we derive a preconditioned Muon step from per-sample loss control. In \Cref{sec:method} we make this step product-aware for LoRA and control the size of the factor updates, then add momentum and diagonal preconditioner estimates to obtain the \methodname{} optimizer (\Cref{alg:ours}). In \Cref{sec:exp} we evaluate \methodname{} against Adam and matrix-aware baselines and ablate its components, and in \Cref{sec:related} we discuss related work. All proofs are in \Cref{app:proofs}. 
 
 % Throughout, whenever a vector or matrix is divided by its norm, we set $\mat{X}/\norm{\mat{X}}:=0$ at $\mat{X}=0$.
 
