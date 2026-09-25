@@ -304,7 +304,7 @@ with a polynomial iteration~\cite{polarexpress,gram_ns} (see \Cref{app:gramns}).
 
 A justification for the spectral-norm constraint in~\eqref{eq:lmo} is that it is conservative, since $\norm{\Delta\mat{W}}_2 \le \eta$ is equivalent to bounding the change in the layer's output,
 \[\norm{\Delta\mat{W} x}_2 \leq \eta, \quad \text{for all } \norm{x}_2 \leq 1.\]
-However, this viewpoint is not entirely satisfying, since it does not directly relate to the loss function $\ell$ that we are trying to minimize. For training to be stable, what we need instead is that loss is stable, and not fluctuate too much. We can enforce this by using the following loss sensitivity constraint
+However, this viewpoint is not entirely satisfying, since it does not directly relate to the loss function $\ell$ that we are trying to minimize. For training, what we care about is that the loss is stable. We can enforce this by using the following loss sensitivity constraint
 \begin{equation}\label{eq:loss-diff}
      |\ell((\mat{W} +\Delta\mat{W})x) - \ell (\mat{W}x)|\leq \tau, \qquad \mbox{for all } x \in \support(\cD).
 \end{equation}
@@ -484,7 +484,7 @@ so that bounding each term on the right by $\tau/2$ satisfies the constraint. Si
 \end{equation}
 where we have absorbed the factor $1/2$ into $\tau$, since the magnitudes are set separately below.
 
-The \LMO{}s in~\eqref{eq:decoupled-direction-lmo} admit a closed form solution.
+The \LMO{}s in~\eqref{eq:decoupled-direction-lmo} admit a closed-form solution.
 To give this solution, first we define the matrices
 \begin{equation}
 \mat{C}_B = \mat{B}^\top \mat{P} \mat{B} \in \R^{r\times r},
@@ -544,7 +544,7 @@ Setting the right-hand side of~\eqref{eq:ours-prodcap} to $\eta,$ and substituti
 \label{eq:ours-rho}
 \end{equation}
 and ensures $\norm{\Delta\mat{W}}_2\leq \eta$. 
-Consequently we will use $\rho$ to set the magnitude of  the factors updates, given the directions $\mat{D}_A$ and $\mat{D}_B$ from \eqref{eq:factor-directions}, as follows
+Consequently we will use $\rho$ to set the magnitude of the factor updates, given the directions $\mat{D}_A$ and $\mat{D}_B$ from \eqref{eq:factor-directions}, as follows
 \begin{equation}
 \Delta\mat{A} = -\rho\,\frac{\mat{D}_A}{\norm{\mat{D}_A}_2},
 \qquad
@@ -599,7 +599,7 @@ To make the update~\eqref{eq:polora-update} practical for minibatch training, we
 \section{Experiments}
 \label{sec:exp}
 
-We now empirically evaluate \methodname{}, comparing it to several baselines in~\Cref{sec:exp-main}, investigating which design choices of \methodname{} are responsible for its efficacy in~\Cref{sec:exp-ablation}, and testing its behavior across ranks and on  a low-resource language in~\Cref{sec:exp-taskdep}.
+We now empirically evaluate \methodname{}, comparing it to several baselines in~\Cref{sec:exp-main}, investigating which design choices of \methodname{} are responsible for its efficacy in~\Cref{sec:exp-ablation}, and testing its behavior across ranks and on a low-resource language in~\Cref{sec:exp-taskdep}.
 
 \subsection{Setup}
 \label{sec:exp-setup}
@@ -674,7 +674,7 @@ On Llama-3.2-1B finetuned on math (\Cref{fig:ablation}), removing both the curva
 
 \subsection{Rank and Distribution Shift}
 \label{sec:exp-taskdep}
-To probe the effect of the LoRA rank and of the finetuning dataset on the performance of \methodname{}, we vary the rank while finetuning on math and vary the dataset from code to a low-resource language  which is underrepresented in the pretraining mix.
+To probe the effect of the LoRA rank and of the finetuning dataset on the performance of \methodname{}, we vary the rank while finetuning on math and vary the dataset from code to a low-resource language, which is underrepresented in the pretraining mix.
 
 \paragraph{Rank.} We sweep the rank $r$ on Llama-3.2-1B finetuned on math. As the rank grows, the step speedup of \methodname{} over Adam grows too (\Cref{tab:rank}; learning curves in \Cref{fig:curves}(c)). \methodname{} also exhibits learning-rate transfer: its optimal learning rate is stable across ranks, whereas Adam's shifts (\Cref{fig:lr_transfer}). We also observe reduced sensitivity to the learning rate compared to Adam (\Cref{fig:lr_transfer}).
 
@@ -1204,9 +1204,9 @@ As in \Cref{sec:sample-loss-lmo}, to make the update tractable we approximate $\
   \qquad
   \overline{\mat{\Sigma}}_{\mat{B},t}:=\EMA^{\beta_2}_{s\le t}\bigl[\vec(\mat{G}_{B,s}^\top)\vec(\mat{G}_{B,s}^\top)^\top\bigr].
 \end{equation}
-Suppose the Kronecker approximation is exact, that is $\overline{\mat{\Sigma}}_t = \mat{Q} \otimes \mat{P}$.
+Suppose the Kronecker approximation is exact, that is, $\overline{\mat{\Sigma}}_t = \mat{Q} \otimes \mat{P}$.
 
-Using the chain-rule~\eqref{eq:chain-rule} that is $\mat{G}_{A,s}=\mat{B}_s^\top \mat{G}_s$ and $\mat{G}_{B,s}^\top = \mat{A}_s \mat{G}_s^\top$, it follows by vectorizing that
+Using the chain rule~\eqref{eq:chain-rule}, that is, $\mat{G}_{A,s}=\mat{B}_s^\top \mat{G}_s$ and $\mat{G}_{B,s}^\top = \mat{A}_s \mat{G}_s^\top$, it follows by vectorizing that
 \[
   \vec(\mat{G}_{A,s}) = (\mat{I} \otimes \mat{B}_s^\top)\vec(\mat{G}_s),
   \qquad
@@ -1216,15 +1216,15 @@ Using the chain-rule~\eqref{eq:chain-rule} that is $\mat{G}_{A,s}=\mat{B}_s^\top
  We used that $\vec(\mat{X}^\top)=\mathcal{K}\vec(\mat{X})$, where the commutation matrix $\mathcal{K}$ is a permutation matrix satisfying $\mathcal{K}(\mat{U} \otimes \mat{V})\mathcal{K}^\top = \mat{V} \otimes \mat{U}$ for square $\mat{U}$ and $\mat{V}$.
 
 
-We now make an approximation by replacing $\mat{A}_s$ and $\mat{B}_s$ with their current values $\mat{A}_t$ and $\mat{B}_t$ in the above, that is we will use
+We now make an approximation by replacing $\mat{A}_s$ and $\mat{B}_s$ with their current values $\mat{A}_t$ and $\mat{B}_t$ in the above, that is, we will use
 \[
   \vec(\mat{G}_{A,s}) \approx (\mat{I} \otimes \mat{B}_t^\top)\vec(\mat{G}_s),
   \qquad
   \vec(\mat{G}_{B,s}^\top) 
     \approx (\mat{I} \otimes \mat{A}_t)\,\mathcal{K}\vec(\mat{G}_s).
 \]
- With this approximation, the mixed-product rule $(\mat{U} \otimes \mat{V})(\mat{W} \otimes \mat{Z}) = \mat{U}\mat{W} \otimes \mat{VZ}$, and
-using the above in~\eqref{eq:factor-moments} gives
+ Using this approximation and the mixed-product rule $(\mat{U} \otimes \mat{V})(\mat{W} \otimes \mat{Z}) = \mat{U}\mat{W} \otimes \mat{VZ}$
+in~\eqref{eq:factor-moments} gives
 \begin{equation}\label{eq:observable-moments}
 \begin{aligned}
   \overline{\mat{\Sigma}}_{\mat{A},t} &= (\mat{I} \otimes \mat{B}_t^\top)(\mat{Q} \otimes \mat{P})(\mat{I} \otimes \mat{B}_t) = \mat{Q}\otimes \mat{C}_{B_t}(\mat{P}),\\
