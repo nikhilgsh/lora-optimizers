@@ -302,7 +302,7 @@ moving average (EMA) of past gradients, and approximates the matrix sign
 with a polynomial iteration~\cite{polarexpress,gram_ns} (see \Cref{app:gramns}).
 
 
-A justification for using the spectral norm in Muon is that it is conservative, since the constraint $\norm{\Delta\mat{W}}_2 \le \eta$ is equivalent to bounding the change in the layer's output,
+A justification for the spectral-norm constraint in~\eqref{eq:lmo} is that it is conservative, since $\norm{\Delta\mat{W}}_2 \le \eta$ is equivalent to bounding the change in the layer's output,
 \[\norm{\Delta\mat{W} x}_2 \leq \eta, \quad \text{for all } \norm{x}_2 \leq 1.\]
 However, this viewpoint is not entirely satisfying, since it does not directly relate to the loss function $\ell$ that we are trying to minimize. For training to be stable, what we need instead is that loss is stable, and not fluctuate too much. We can enforce this by using the following loss sensitivity constraint
 \begin{equation}\label{eq:loss-diff}
