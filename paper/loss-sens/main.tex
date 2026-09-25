@@ -772,6 +772,13 @@ The method is still built on approximations. For efficiency the preconditioners 
 
 These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or for other compositions of maps.
 
+
+\subsection*{Reproducibility Statement}
+\Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
+
+\subsection*{AI Use Statement}
+We used generative AI tools (Claude Code and Codex) to implement methods, including the optimizer, the baselines, and the training, evaluation, and data-formatting pipeline; to propose and refine hypotheses and mathematical claims; to assist in developing the theoretical framework; to give feedback on the design of experiments; and to interpret results. We also used them to create figures, draft and edit parts of the paper, search and summarize the literature, and format references. We did not use them to write proofs or to provide the ingredients of proofs, which the authors derived by hand, and generating synthetic data, translation, and qualitative data analysis are not applicable to this work. The authors reviewed all AI-assisted work. Implementations were checked with unit tests and with equivalence tests against the official implementations of iMuon and LoRA-RITE, and descriptions of cited methods were checked against the original papers. We take responsibility for the final content of this work, including text, claims, and artifacts produced with the aid of generative AI.
+
 \printbibliography
 
 
