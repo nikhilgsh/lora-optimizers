@@ -581,7 +581,7 @@ To make the update~\eqref{eq:polora-update} practical for minibatch training, we
   &\mat{P} \gets \diag\!\big(p/\norm{p}_\infty\big), &&\qquad \mat{Q} \gets \diag\!\big(q/\norm{q}_\infty\big)\\[-4pt]
   &\mat{C}_B \gets \mat{B}^\top \mat{P}\, \mat{B}, &&\qquad \mat{C}_A \gets \mat{A}\,\mat{Q}\, \mat{A}^\top
 \end{aligned}$  \label{ln:pqnorm}
-\State $\mat{D}_A\gets \mat{C}_B^{-1/2}\,\msign\big(\mat{C}_B^{-1/2}\,\widehat{\mat{M}}_A\,\mat{Q}^{-1/2}\big)\,\mat{Q}^{-1/2}$ \Comment{preconditioned polar step~\eqref{eq:factor-directions}} \label{ln:Aspectral}
+\State $\mat{D}_A\gets \mat{C}_B^{-1/2}\,\msign\big(\mat{C}_B^{-1/2}\,\widehat{\mat{M}}_A\,\mat{Q}^{-1/2}\big)\,\mat{Q}^{-1/2}$ \Comment{preconditioned matrix sign~\eqref{eq:factor-directions}} \label{ln:Aspectral}
 \State $\mat{D}_B\gets \mat{P}^{-1/2}\,\msign\big(\mat{P}^{-1/2}\,\widehat{\mat{M}}_B\,\mat{C}_A^{-1/2}\big)\,\mat{C}_A^{-1/2}$  \label{ln:Bspectral}
 \Statex
 \Phase{Balance magnitude}
