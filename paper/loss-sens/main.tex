@@ -202,8 +202,7 @@ These factors are usually trained with Adam, which treats them as a single flat 
 Applying a matrix-aware optimizer such as Muon to each factor does not consistently improve over Adam, and neither do the recently proposed product-aware variants of Muon. 
 We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
 % We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
-We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam 
- with a $1.2$--$1.7\times$ speedup in training steps and at most 3\% per-step overhead.
+We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam with a $1.2$--$1.7\times$ speedup in training steps and at most 3\% per-step overhead.
 % using 17--43\% fewer steps, with at most 3\% per-step overhead.
  Compared to Adam, PoLoRA is also less sensitive to the learning rate, and its optimal learning rate is stable across ranks.
 \end{abstract}
@@ -295,9 +294,9 @@ The Muon update is based on a linear minimization oracle (\LMO{})~\cite{bernstei
   \label{eq:lmo}
 \end{equation}
 A solution to~\eqref{eq:lmo} is given by
-\[
+\begin{equation} \label{eq:muon-up}
     \Delta\mat{W} = -\eta \msign(\mat{G}),
-\]
+\end{equation}
 where $\msign(\mat{G})=\mat{U}\mat{V}^\top$ is the matrix sign~\cite{bernstein2025modular}
 and $\mat{G}=\mat{U}\mat{S} \mat{V}^\top$ is the reduced SVD (see~\Cref{lem:muon-lmo}). In
 practice, Muon replaces the gradient with its momentum, an exponential
@@ -399,7 +398,7 @@ which has the closed-form solution
  \Delta\mat{W} = -\tau\, \mat{P}^{-1/2} \msign(\mat{P}^{-1/2} \mat{G} \mat{Q}^{-1/2}) \mat{Q}^{-1/2}.
 \end{equation}
 \end{restatable}
-With $\mat{P}=\mat{I}$ and $\mat{Q}=\mat{I}$, \eqref{eq:polorafull-update} is the Muon update $-\tau\,\msign(\mat{G})$.
+With $\mat{P}=\mat{I}$ and $\mat{Q}=\mat{I}$, the update~\eqref{eq:polorafull-update} becomes the Muon update~\eqref{eq:muon-up}.
 % \begin{corollary}[Isotropic case]
 %   \label{lem:muon}
 %   If $\mat{\Sigma}\propto\mat{I}$ then, up to rescaling $\tau$, the solution of~\eqref{eq:precond-muon-super} is 
@@ -520,7 +519,7 @@ By~\eqref{eq:collapse-constraint} and \Cref{lem:precond-muon},
   \label{eq:factor-directions}
 \end{equation} 
 
-Setting $\mat{P}=\mat{I}$ and $\mat{Q}=\mat{I}$ in~\eqref{eq:factor-directions}
+Setting $\mat{P}=\mat{I}_{d_{\mathrm{out}}}$ and $\mat{Q}=\mat{I}_{d_{\mathrm{in}}}$ in~\eqref{eq:factor-directions}
 gives what we call the \emph{Product Muon} step~\eqref{eq:product-muon-step}. This Product Muon is the core update of several concurrent works~\cite{imuon,loramuon,lorarite,tilde_csd} which we discuss  in~\Cref{app:memoryless}.
 
 
@@ -541,12 +540,13 @@ Using the triangle inequality and submultiplicativity we have that
 \norm{\mat{A}}_2\norm{\Delta\mat{B}}_2.
 \label{eq:ours-prodcap}
 \end{equation}
-Thus by setting
+Setting the right-hand side of~\eqref{eq:ours-prodcap} to $\eta,$ and substituting in $\norm{\Delta\mat{A}}_2=\norm{\Delta\mat{B}}_2=\rho$ gives
 \begin{equation}
 \rho = \frac{\eta}{\norm{\mat{A}}_2+\norm{\mat{B}}_2}
 \label{eq:ours-rho}
 \end{equation}
-ensures $\norm{\Delta\mat{W}}_2\leq \eta$. As a result, using the directions $\mat{D}_A$ and $\mat{D}_B$ from \eqref{eq:factor-directions} gives the updates
+and ensures $\norm{\Delta\mat{W}}_2\leq \eta$. 
+Consequently we will use $\rho$ to set the magnitude of  the factors updates, given the directions $\mat{D}_A$ and $\mat{D}_B$ from \eqref{eq:factor-directions}, as follows
 \begin{equation}
 \Delta\mat{A} = -\rho\,\frac{\mat{D}_A}{\norm{\mat{D}_A}_2},
 \qquad
@@ -561,9 +561,10 @@ Among rescalings $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$, which prese
 \paragraph{Optimizer step.}
 To make the update~\eqref{eq:polora-update} practical for minibatch training, we integrate the following ingredients, resulting in the \methodname{} step summarized in \Cref{alg:ours}:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
-  \item \emph{Averaging.} Momentum with look-ahead replaces each factor gradient with an EMA estimate of its full-batch counterpart (line~\ref{ln:mom}), and a second EMA accumulates the vectors $p,q$ that form the preconditioners (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).  \item \emph{Diagonal curvature.} To reduce overhead, we take $\mat{P}$ and $\mat{Q}$ diagonal, as in Adafactor~\cite{adafactor} (line~\ref{ln:pqnorm}), and fit them to second moments of the factor gradients by adapting the KL-Shampoo update~\cite{klshampoo} to the diagonal case (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).
+\item \emph{Diagonal curvature.} To reduce overhead, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor} (line~\ref{ln:pqnorm}), and fit them to second moments of the factor gradients by adapting the KL-Shampoo update~\cite{klshampoo} to the diagonal case (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).
+  \item \emph{Averaging.} Momentum with look-ahead replaces each factor gradient with an EMA estimate of its full-batch counterpart (line~\ref{ln:mom}), and a second EMA accumulates the vectors $p,q$ that form the preconditioners (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). 
   \item \emph{Normalization.} The Kronecker product in~\eqref{eq:pq-factor} is invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$. To make the EMA updates for $\mat{P}$ and $\mat{Q}$ invariant to this rescaling as well, we normalize each factor so that its largest entry is one (line~\ref{ln:pqnorm}; \Cref{app:matnormal}).
-  \item \emph{Fast numerical subroutines.} We estimate the spectral norms in lines~\ref{ln:rho} and~\ref{ln:spectralnormupdate} by power iteration (\Cref{app:smax}). We use Gram Newton--Schulz iterations with PolarExpress coefficients~\cite{polarexpress} to compute the matrix sign and inverse square roots in lines~\ref{ln:Aspectral} and~\ref{ln:Bspectral} (\Cref{app:gramns}).
+  \item \emph{Fast numerical subroutines.} We estimate the spectral norms in lines~\ref{ln:rho} and~\ref{ln:spectralnormupdate} by power iteration (\Cref{app:smax}). We use Gram Newton--Schulz iterations~\cite{gram_ns} with PolarExpress coefficients~\cite{polarexpress} to compute the matrix sign and inverse square roots in lines~\ref{ln:Aspectral} and~\ref{ln:Bspectral} (\Cref{app:gramns}).
 \end{itemize}
 
 \begin{algorithm}[t]
@@ -602,7 +603,7 @@ To make the update~\eqref{eq:polora-update} practical for minibatch training, we
 \section{Experiments}
 \label{sec:exp}
 
-We now empirically evaluate \methodname{}, comparing it to several baselines in~\Cref{sec:exp-main}, investigating which design choices of \methodname{} are responsible for its efficacy in~\Cref{sec:exp-ablation}, and testing its behavior across ranks and on different data in~\Cref{sec:exp-taskdep}.
+We now empirically evaluate \methodname{}, comparing it to several baselines in~\Cref{sec:exp-main}, investigating which design choices of \methodname{} are responsible for its efficacy in~\Cref{sec:exp-ablation}, and testing its behavior across ranks and on  a low-resource language in~\Cref{sec:exp-taskdep}.
 
 \subsection{Setup}
 \label{sec:exp-setup}
@@ -610,7 +611,9 @@ We now empirically evaluate \methodname{}, comparing it to several baselines in~
 \paragraph{Comparison.}
 For every model, dataset, and rank, we only vary the optimizer and learning rate. All methods use LoRA on every linear layer except the output layer, with the standard initialization $\mat{B}=0$ and random $\mat{A}$ \cite{lora}. For each optimizer, we sweep the learning rate under a constant schedule with no weight decay and select the run with the lowest held-out loss.
 
-The main comparisons finetune OLMo-2-1B~\cite{olmo2}, Llama-3.2-1B~\cite{llama3}, Qwen2.5-1.5B~\cite{qwen25}, and Llama-3-8B on code (OpenCoder \cite{opencoder}) and math (OpenMathInstruct-2 \cite{openmathinstruct2}) datasets, using rank $r=256$ unless stated otherwise. Additional experiments in \Cref{sec:exp-taskdep} vary the rank as well as change the finetuning dataset to a low-resource language. \Cref{app:exp} gives the full experimental configurations.
+The main comparisons finetune OLMo-2-1B~\cite{olmo2}, Llama-3.2-1B~\cite{llama3}, Qwen2.5-1.5B~\cite{qwen25}, and Llama-3-8B on code (OpenCoder \cite{opencoder}) and math (OpenMathInstruct-2 \cite{openmathinstruct2}) datasets, using rank $r=256$ unless stated otherwise. 
+% Our experiments in \Cref{sec:exp-taskdep} vary the rank as well as change the finetuning dataset to a low-resource language. 
+\Cref{app:exp} gives the full experimental configurations.
 
 \paragraph{Baselines.} We compare \methodname{} (\Cref{sec:method}) to the following optimizers:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
@@ -628,7 +631,7 @@ We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tun
 
 
 \paragraph{Wall-clock.}\label{sec:exp-walltime} The optimizer FLOPs of each \methodname{} step are independent of the batch size, while the model forward
-and backward passes scale with it (\Cref{app:flops}). Thus the relative per-step time shrinks
+and backward passes scale with batch size (\Cref{app:flops}). Thus the relative per-step time cost of \methodname{} shrinks
 as the batch grows. At our batch size (\Cref{app:exp}) it adds at most $3\%$ wall-clock overhead compared to Adam on
 all four base models (\Cref{tab:breadth}), and the step speedup carries to wall-clock almost
 unchanged.  
@@ -661,19 +664,21 @@ The essential ingredients in \methodname{} can be decomposed into three componen
   \item \textbf{Curvature}. Preconditioning the gradient by an adaptive curvature estimate makes the update account for how different directions change the loss~\eqref{eq:pq-factor}.
   \item \textbf{Magnitude}. The sizes of the factor steps and the merged update are both controlled~\eqref{eq:ours-rho}.
 \end{itemize}
-Removing the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) reduces \methodname{} to Product Muon \eqref{eq:product-muon-step}. On Llama-3.2-1B finetuned on math (\Cref{fig:ablation}), Product Muon has no speedup over Adam, and removing the two components sequentially shows that each accounts for about half the speedup gap between Product Muon and \methodname{}.
+Removing the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) reduces \methodname{} to Product Muon, see~\eqref{eq:product-muon-step} in~\Cref{app:memoryless} for the precise definition. On Llama-3.2-1B finetuned on math (\Cref{fig:ablation}), Product Muon has no speedup over Adam, and removing the two components sequentially shows that each accounts for about half the speedup gap between Product Muon and \methodname{}.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{fig2_ablation.pdf}
-  \caption{\textbf{Curvature and magnitude both improve \methodname{}.} Component ablation of Llama-3.2-1B finetuned on math at rank $r = 256$. The left panel shows loss curves as the curvature and then the magnitude control are removed from \methodname{} in turn, down to Product Muon. The right panel shows the speedup over Adam for each variant.}
+  \caption{\textbf{Curvature and magnitude both improve \methodname{}.} Component ablation on Llama-3.2-1B finetuned on math at rank $r = 256$. The left panel shows loss curves as the curvature and then the magnitude control are removed from \methodname{} in turn.
+  % , down to Product Muon.
+  The right panel shows the speedup over Adam for each variant.}
   \label{fig:ablation}
 \end{figure}
 
 
 \subsection{Rank and Distribution Shift}
 \label{sec:exp-taskdep}
-To probe the effect of the LoRA rank and of the finetuning dataset on the performance of \methodname{}, we vary the rank while finetuning on math and vary the dataset from code to a low-resource language underrepresented in the pretraining mix.
+To probe the effect of the LoRA rank and of the finetuning dataset on the performance of \methodname{}, we vary the rank while finetuning on math and vary the dataset from code to a low-resource language  which is underrepresented in the pretraining mix.
 
 \paragraph{Rank.} We sweep the rank $r$ on Llama-3.2-1B finetuned on math. As the rank grows, the step speedup of \methodname{} over Adam grows too (\Cref{tab:rank}; learning curves in \Cref{fig:curves}(c)). \methodname{} also exhibits learning-rate transfer: its optimal learning rate is stable across ranks, whereas Adam's shifts (\Cref{fig:lr_transfer}). We also observe reduced sensitivity to the learning rate compared to Adam (\Cref{fig:lr_transfer}).
 
@@ -756,8 +761,8 @@ spectral-norm \LMO{}s~\cite{imuon,loramuon,tilde_csd}. As discussed in \Cref{app
 and Compositional Muon's half-split rule all coincide with \eqref{eq:decoupled-lora-lmo}, as does iMuon's intrinsic \LMO{}. \methodname{} does not satisfy this invariance, but it outperforms iMuon in our experiments (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
 
 \paragraph{Magnitude control for low-rank products.}
-Product Muon~\eqref{eq:decoupled-lora-lmo} bounds $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$. With the $+1$ in its denominator, Spectron's bound also covers the quadratic term $\Delta\mat{B} \Delta\mat{A}$ (for $\rho<1$), which \methodname{} drops (\Cref{rem:quadratic} verifies that restoring it leaves the bound essentially unchanged).
-
+ Product Muon and its variants in~\Cref{app:memoryless} only bound~\eqref{eq:decoupled-lora-lmo} $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2).$ 
+ % With the $+1$ in its denominator, Spectron's bound also covers the quadratic term $\Delta\mat{B} \Delta\mat{A}$ (for $\rho<1$), which \methodname{} drops (\Cref{rem:quadratic} verifies that restoring it leaves the bound essentially unchanged).
 % ===========================================================================
 
 \section{Conclusion}
@@ -1059,7 +1064,7 @@ and $\mat{S}_A=\mat{A}\mat{A}^\top$ and
 $\mat{S}_B=\mat{B}^\top \mat{B}$ be the $r\times r$ factor Gram matrices.
 
 Product Muon is defined as the two factorwise \LMO{}s~\eqref{eq:decoupled-direction-lmo} 
-with $\mat{P}=\mat{I}$ and $\mat{Q}=\mat{I}$,
+with $\mat{P}=\mat{I}_{d_{\mathrm{out}}}$ and $\mat{Q}=\mat{I}_{d_{\mathrm{in}}}$,
 \begin{equation}
   \begin{aligned}
   \Delta\mat{A} &\in    \argmin_{\Delta\mat{A}}~ \ip{\mat{G}_A, \Delta\mat{A}} \quad \textnormal{subject to}\quad
