@@ -297,9 +297,9 @@ A solution to~\eqref{eq:lmo} is given by
 \end{equation}
 where if $\mat{G}=\mat{U}\mat{S} \mat{V}^\top$ is the reduced SVD, then the matrix sign~\cite{bernstein2025modular}
 $\msign(\mat{G})=\mat{U}\mat{V}^\top$ (see~\Cref{lem:muon-lmo}). In
-practice, Muon replaces the gradient with its momentum, an exponential
-moving average (EMA) of past gradients, and uses a polynomial approximation
-to the polar factor~\cite{polarexpress,gram_ns} (see \Cref{app:gramns}).
+practice, Muon replaces the gradient with an exponential
+moving average (EMA) of past gradients, and approximates the matrix sign
+with a polynomial iteration~\cite{polarexpress,gram_ns} (see \Cref{app:gramns}).
 
 
 A justification for using the spectral norm in Muon is that it is conservative, since the constraint $\norm{\Delta\mat{W}}_2 \le \eta$ is equivalent to bounding the change in the layer's output,
