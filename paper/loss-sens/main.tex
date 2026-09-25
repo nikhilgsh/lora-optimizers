@@ -213,7 +213,7 @@ We evaluate PoLoRA on instruction-tuning datasets for code and math across model
 \label{sec:intro}
 
 Deployment of large-scale pretrained models increasingly depends on adapting a
-general model to many specialized tasks~\cite{foundation_models}. Finetuning a separate full copy for each task is expensive, because training must hold gradients and optimizer state for the whole model, and deploying each task means storing and serving multiple full-sized models. Low-rank adaptation (LoRA~\cite{lora}) avoids both issues by freezing the pretrained \emph{base weight} $\mat{W}_0 \in \R^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ and adding a small low-rank update $\Delta\mat{W}$,
+general model to many specialized tasks~\cite{foundation_models}. Finetuning a separate full copy for each task is expensive, because training must hold gradients and optimizer state for the whole model, and deploying the finetuned models means storing and serving a full-sized model for every task. Low-rank adaptation (LoRA~\cite{lora}) avoids both issues by freezing the pretrained \emph{base weight} $\mat{W}_0 \in \R^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$ and adding a small low-rank update $\Delta\mat{W}$,
 \begin{equation}
 \mat{W} = \mat{W}_0 + \DW, \qquad \DW = \mat{B}\mat{A}, \qquad
 % \mat{W} = \mat{W}_0 + \DW, \qquad \DW = \frac{\alpha}{r}\,\mat{B}\mat{A}, \qquad
