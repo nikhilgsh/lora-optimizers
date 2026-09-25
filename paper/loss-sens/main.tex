@@ -222,7 +222,7 @@ general model to many specialized tasks~\cite{foundation_models}. Finetuning a s
 \mat{A} \in \mathbb{R}^{r \times d_{\mathrm{in}}},
 \label{eq:lora}
 \end{equation}
-to each layer, where $r\in \mathbb{N}$ is the rank.\footnote{Implementations usually scale $\mat{B}\mat{A}$ by $\alpha/r$; we set $\alpha=r$~\cite{loralearnsless,raschka}, so the scale is $1$.}
+to each layer, where $r\in \mathbb{N}$ is the rank.\footnote{LoRA~\cite{lora,peft} scales the adapter $\mat{B}\mat{A}$ by $\alpha/r$ for some $\alpha>0$. We set $\alpha=r$~\cite{loralearnsless,raschka}, so this ratio is $1$.}
 % to each layer, where $\alpha>0$ is a scaling parameter and $r\in \mathbb{N}$ the rank. With only the adapter $(\mat{B}, \mat{A})$ trained, finetuning can run on nearly the same hardware layouts as inference, and the shared base lets one server serve many adapters at once~\cite{punica,bitdelta,schulman2025lora}.
 
 The standard optimization recipe for LoRA applies Adam~\cite{adam} to the two factors $\mat{A}$ and $\mat{B}$, treating all the parameters as a single flat vector and ignoring any matrix structure. In language-model pretraining, matrix-aware optimizers such as Muon~\cite{muon}, Scion~\cite{pmlr-v267-pethick25a}, and Shampoo~\cite{shampoo} treat each weight as a matrix and outperform Adam~\cite{liu2025muon,shampoo,benchmark_practices,optimizer_benchmarking,qiu2026hyperparameter}. Muon in particular and variants such as NorMuon~\cite{Normuon} have set records for training small language models~\cite{nanogpt,nanochat} and have been adopted in recent large-scale training runs~\cite{Deepseekv4,GLM}.
