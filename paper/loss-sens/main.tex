@@ -1588,7 +1588,7 @@ c\norm{\mat{A}}_2+c^{-1}\norm{\mat{B}}_2 \;\ge\; 2\sqrt{\norm{\mat{A}}_2\norm{\m
 \]
 Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but in our runs the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
 
-\begin{figure}[H]
+\begin{figure}
   \centering
   \includegraphics[width=0.52\linewidth]{fig_gauge.pdf}
   \caption{\textbf{Factor norm self-balancing in \methodname{}.} Spectral-norm ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ over training steps for Llama-3.2-1B finetuned on the math dataset at each rank. The ratio settles near $1$.}
@@ -1602,7 +1602,7 @@ Equality holds when the two rescaled norms are equal, so an imbalanced factoriza
 and~(b) span the model families on code and math, and row~(c) the rank sweep. Each panel
 shows Adam and \methodname{} at their optimal learning rates.
 
-\begin{figure}[H]
+\begin{figure}
   \centering
   \includegraphics[width=0.95\linewidth]{figA_curves.pdf}
   \caption{\textbf{\methodname{} speedup over Adam across settings.} Evaluation loss over training steps, Adam vs \methodname{} at each setting's best learning rate. \textbf{(a)}~model families finetuned on code and \textbf{(b)}~on math, at rank $r = 256$; \textbf{(c)}~the rank sweep on Llama-3.2-1B (math). The dashed span marks the steps \methodname{} saves in reaching Adam's final loss. Settings already drawn as curves in the main text (\Cref{fig:hero,fig:ablation,fig:ood}) are not repeated.}
