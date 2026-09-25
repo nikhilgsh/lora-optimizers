@@ -1193,7 +1193,7 @@ Write $g_i=\vec(\mat{G}(x_i))$ and $g=\vec(\mat{G})=\EE{x}{\vec(\mat{G}(x))}$. B
 \]
 which gives~\eqref{eq:batch-moment} since $gg^\top\succeq0$. The mean $g$ lies in the range of $\mat{\Sigma}$, since $v^\top\mat{\Sigma}v=0$ forces $v^\top\vec(\mat{G}(x))=0$ almost surely. Hence $\mat{\Sigma}_n$ and $\mat{\Sigma}$ have the same range, on which~\eqref{eq:batch-moment} gives $\mat{\Sigma}_n^\dagger\preceq n\mat{\Sigma}^\dagger$, so $\|\mat{M}\|_{\mat{\Sigma}_n}^2\le n\|\mat{M}\|_{\mat{\Sigma}}^2$ for every $\mat{M}$. By \Cref{lem:expectation} and Markov's inequality, $\|\mat{G}(x)\|_{\mat{\Sigma}}^2\le\mathrm{rank}(\mat{\Sigma})/\delta$ with probability at least $1-\delta$, and $\mat{G}(x)$ is rank one by \Cref{lem:gradprop}, so $\mat{G}(x)\in\mathcal{G}_{n,\delta}$.
 \end{proof}
-Hence building the outergradient set~\eqref{eq:outgrad-precon} from $\overline{\mat{\Sigma}}_t$ in place of $\mat{\Sigma}$ keeps the guarantee of \Cref{sec:sample-loss-lmo}. The factor $n$ in the level only rescales the constraint by $\sqrt{n}$ (\Cref{lem:pseudogradient-spectral}), which is absorbed into $\tau$.
+Hence building the outergradient set~\eqref{eq:outgrad-precon} from $\mat{\Sigma}_n$, which $\overline{\mat{\Sigma}}_t$ estimates online, in place of $\mat{\Sigma}$ keeps the guarantee of \Cref{sec:sample-loss-lmo}. The factor $n$ in the level only rescales the constraint by $\sqrt{n}$ (\Cref{lem:pseudogradient-spectral}), which is absorbed into $\tau$.
 
 \paragraph{Factor-gradient moments.}
 As in \Cref{sec:sample-loss-lmo}, to make the update tractable we approximate $\overline{\mat{\Sigma}}_t \approx \mat{Q}_t \otimes \mat{P}_t$~\eqref{eq:pq-factor} with diagonal matrices $\mat{P}_t$ and $\mat{Q}_t$. Backpropagation gives efficient access only to the factor gradients, through which we can estimate their averaged second moments,
@@ -1589,7 +1589,7 @@ The update size $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$~\eqref{eq:ours-r
 \[
 c\norm{\mat{A}}_2+c^{-1}\norm{\mat{B}}_2 \;\ge\; 2\sqrt{\norm{\mat{A}}_2\norm{\mat{B}}_2}.
 \]
-Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
+Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller factor steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
 
 \begin{figure}
   \centering
