@@ -334,9 +334,7 @@ requires every per-sample gradient $\mat{G}(x)$. Instead we relax the constraint
 %     \leq   \max_{\widetilde{\mat{G}} \in \mathcal{G}_\delta} \; \ip{\widetilde{\mat{G}}, \Delta\mat{W}}, \qquad x \sim \mathcal{D}
 % \end{equation}
 % holds with probability at least $1 - \delta$. 
-We impose $|\ip{\widetilde{\mat{G}},\Delta\mat{W}}|\le\tau$ for every $\widetilde{\mat{G}}\in\mathcal{G}_\delta$. 
-By~\eqref{eq:outgrad1}, this bounds the per-sample constraint in~\eqref{eq:sample-lmo} with probability at least 
-$1-\delta$.
+Imposing $|\ip{\widetilde{\mat{G}},\Delta\mat{W}}|\le\tau$ for every $\widetilde{\mat{G}}\in\mathcal{G}_\delta$ then ensures, by~\eqref{eq:outgrad1}, that the per-sample constraint $|\ip{\mat{G}(x),\Delta\mat{W}}|\le\tau$ holds with probability at least $1-\delta$ over $x\sim\cD$.
 % Imposing that the right-hand side of \eqref{eq:outgrad1}
 % is less than $\tau$ is then a sufficient condition for the constraint in~\eqref{eq:sample-lmo}. 
 % To guide our design of the outergradient set, we first make the structural observation that sample-wise gradients of linear layers are rank one.
