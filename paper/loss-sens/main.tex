@@ -240,7 +240,7 @@ To obtain a consistent speedup over Adam, we introduce \methodname{}, a steepest
 
 Across base models, datasets, and adapter ranks, \methodname{} consistently improves training efficiency over Adam (\Cref{tab:breadth,tab:rank}), and it outperforms matrix-aware LoRA baselines on Llama-3.2-1B finetuned on math (\Cref{fig:hero}). It reaches the final held-out loss of tuned Adam with a $1.2$--$1.7\times$ speedup in training steps, while adding at most 3\% per-step overhead.
 % It reaches the final held-out loss of tuned Adam  using 17--43\% fewer steps, while adding at most 3\% per-step overhead.
-Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon. We also show that preconditioning and magnitude control each account for about half of the speedup over Adam.
+Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn shows that each accounts for about half of the speedup over Adam.
 % Removing the curvature preconditioning and the magnitude rule~\eqref{eq:ours-rho} in turn reduces \methodname{} to Product Muon, and each component accounts for about half of the speedup gap. 
 Finally, we observe that \methodname{} is easier to tune than Adam: its optimal learning rate is stable across ranks, and performance is less sensitive to the learning rate.
 
@@ -520,7 +520,7 @@ By~\eqref{eq:collapse-constraint} and \Cref{lem:precond-muon},
 \end{equation} 
 
 Setting $\mat{P}=\mat{I}_{d_{\mathrm{out}}}$ and $\mat{Q}=\mat{I}_{d_{\mathrm{in}}}$ in~\eqref{eq:factor-directions}
-gives what we call the \emph{Product Muon} step~\eqref{eq:product-muon-step}. This Product Muon is the core update of several concurrent works~\cite{imuon,loramuon,lorarite,tilde_csd} which we discuss  in~\Cref{app:memoryless}.
+gives what we call the \emph{Product Muon} step. It is the core update of several concurrent works~\cite{imuon,loramuon,lorarite,tilde_csd} which we discuss in~\Cref{app:memoryless}.
 
 
 \paragraph{Magnitude.}
@@ -555,8 +555,6 @@ Consequently we will use $\rho$ to set the magnitude of  the factors updates, gi
 \end{equation}
 
 
-% The update size $\rho$ in \eqref{eq:ours-rho} is not invariant to the rescaling $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$, which changes $\norm{\mat{A}}_2$ and $\norm{\mat{B}}_2$ while preserving $\mat{B}\mat{A}$. Among such rescalings $\rho$ is largest when $\norm{\mat{A}}_2=\norm{\mat{B}}_2$, and in our runs we observe that $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ settles near $1$ (\Cref{app:gauge}).
-Among rescalings $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$, which preserve $\mat{B}\mat{A}$, the update size $\rho$ in \eqref{eq:ours-rho} is largest when $\norm{\mat{A}}_2=\norm{\mat{B}}_2$, and in our runs $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ settles near $1$ (\Cref{app:gauge}).
 
 \paragraph{Optimizer step.}
 To make the update~\eqref{eq:polora-update} practical for minibatch training, we integrate the following ingredients, resulting in the \methodname{} step summarized in \Cref{alg:ours}:
@@ -609,7 +607,7 @@ We now empirically evaluate \methodname{}, comparing it to several baselines in~
 \label{sec:exp-setup}
 
 \paragraph{Comparison.}
-For every model, dataset, and rank, we only vary the optimizer and learning rate. All methods use LoRA on every linear layer except the output layer, with the standard initialization $\mat{B}=0$ and random $\mat{A}$ \cite{lora}. For each optimizer, we sweep the learning rate under a constant schedule with no weight decay and select the run with the lowest held-out loss.
+For every model, dataset, and rank, we only vary the optimizer and learning rate. All methods use LoRA on every linear layer except the output layer, with the standard initialization $\mat{B}=0$ and random $\mat{A}$ \cite{lora}, except where the update diverges at $\mat{B}=0$ (\Cref{app:init}). For each optimizer, we sweep the learning rate under a constant schedule~\cite{qlora,schulman2025lora} with no weight decay and select the run with the lowest held-out loss.
 
 The main comparisons finetune OLMo-2-1B~\cite{olmo2}, Llama-3.2-1B~\cite{llama3}, Qwen2.5-1.5B~\cite{qwen25}, and Llama-3-8B on code (OpenCoder \cite{opencoder}) and math (OpenMathInstruct-2 \cite{openmathinstruct2}) datasets, using rank $r=256$ unless stated otherwise. 
 % Our experiments in \Cref{sec:exp-taskdep} vary the rank as well as change the finetuning dataset to a low-resource language. 
@@ -664,7 +662,7 @@ The essential ingredients in \methodname{} can be decomposed into three componen
   \item \textbf{Curvature}. Preconditioning the gradient by an adaptive curvature estimate makes the update account for how different directions change the loss~\eqref{eq:pq-factor}.
   \item \textbf{Magnitude}. The sizes of the factor steps and the merged update are both controlled~\eqref{eq:ours-rho}.
 \end{itemize}
-Removing the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) reduces \methodname{} to Product Muon, see~\eqref{eq:product-muon-step} in~\Cref{app:memoryless} for the precise definition. On Llama-3.2-1B finetuned on math (\Cref{fig:ablation}), Product Muon has no speedup over Adam, and removing the two components sequentially shows that each accounts for about half the speedup gap between Product Muon and \methodname{}.
+On Llama-3.2-1B finetuned on math (\Cref{fig:ablation}), removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) results in no speedup over Adam, and removing the two components sequentially shows that each accounts for about half of the speedup of \methodname{}.
 
 \begin{figure}[t]
   \centering
@@ -758,10 +756,10 @@ to this transformation, a line of work has proposed LoRA optimizers that are. Lo
 removes the basis dependence with an adaptive preconditioner~\cite{lorarite}, while Riemannion
 optimizes $\mat{B}\mat{A}$ directly on the fixed-rank matrix manifold~\cite{riemannion}. iMuon, LoRA-Muon, and Compositional Muon derive invariant updates from
 spectral-norm \LMO{}s~\cite{imuon,loramuon,tilde_csd}. As discussed in \Cref{app:memoryless}, the momentum-free \LMO{} updates of LoRA-RITE, LoRA-Muon,
-and Compositional Muon's half-split rule all coincide with \eqref{eq:decoupled-lora-lmo}, as does iMuon's intrinsic \LMO{}. \methodname{} does not satisfy this invariance, but it outperforms iMuon in our experiments (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
+and Compositional Muon's half-split rule all coincide with the Product Muon step, as does iMuon's intrinsic \LMO{}. \methodname{} does not satisfy this invariance, but it outperforms iMuon in our experiments (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
 
 \paragraph{Magnitude control for low-rank products.}
- Product Muon and its variants in~\Cref{app:memoryless} only bound~\eqref{eq:decoupled-lora-lmo} $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2).$ 
+iMuon, LoRA-Muon, and Compositional Muon bound only $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2).$ 
  % With the $+1$ in its denominator, Spectron's bound also covers the quadratic term $\Delta\mat{B} \Delta\mat{A}$ (for $\rho<1$), which \methodname{} drops (\Cref{rem:quadratic} verifies that restoring it leaves the bound essentially unchanged).
 % ===========================================================================
 
@@ -1137,7 +1135,7 @@ which differs from the Product Muon update~\eqref{eq:product-muon-step}. The arg
 
 
 \paragraph{LoRA-Muon.}
-The momentum-free \LMO{}s of the concurrent LoRA-Muon paper~\cite{loramuon} (its Eqs.~(7) and~(8)) are precisely the decoupled factorwise \LMO{}s~\eqref{eq:decoupled-lora-lmo}. LoRA-Muon further shows that the resulting update is equivalent to the simplified QR-coordinate form of LoRA-RITE.
+The momentum-free \LMO{}s of the concurrent LoRA-Muon paper~\cite{loramuon} (its Eqs.~(7) and~(8)) are precisely the decoupled factorwise \LMO{}s~\eqref{eq:decoupled-lora-lmo}. LoRA-Muon further shows that the resulting update is equivalent to the simplified QR-coordinate form of LoRA-RITE. LoRA-Muon also shows that Spectron is not \emph{gauge-invariant}, that is, its update to $\mat{B}\mat{A}$ changes under the rescaling $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$. Our $\rho$ in~\eqref{eq:ours-rho} is not gauge-invariant either, but in our runs the factors stay balanced (\Cref{app:gauge}).
 
 
 \paragraph{Compositional Muon.} 
@@ -1320,7 +1318,7 @@ step. Since $\mat{B}=0$ at initialization, $\mat{G}_A$, $\widehat{\mat{M}}_A$, a
 vanish, so $\mat{D}_A=0$ and $\mat{A}$ stays fixed (line~\ref{ln:spectralnormupdate}) until
 $\mat{B}$ first becomes nonzero. The $\mat{B}$ factor updates from the first step, with
 $\mat{C}_A = \mat{A}\mat{Q}\mat{A}^\top = \mat{A}\mat{A}^\top$, so its first update coincides in direction with the
-Product Muon step~\eqref{eq:product-muon-step}.
+Product Muon step~\eqref{eq:product-muon-step}. The ablation variant without magnitude control (\Cref{sec:exp-ablation}) takes the step $\Delta\mat{A}=-\tau\mat{D}_A$ in place of line~\ref{ln:spectralnormupdate}, and $\mat{D}_A$ contains $(\mat{B}^\top\mat{P}\mat{B})^{-1/2}$, which diverges as $\mat{B}\to 0$. This variant therefore uses the initialization of~\cite{li2025beyond}, which draws $\mat{B}_0$ at the scale of $\mat{A}_0$ and replaces the base weight by $\mat{W}_0'=\mat{W}_0-\mat{B}_0\mat{A}_0$, so that $\mat{W}_0'+\mat{B}_0\mat{A}_0=\mat{W}_0$.
 
 \paragraph{Relative damping.}\label{app:damping}
 Each inverse in \Cref{alg:ours} is damped so that directions of
