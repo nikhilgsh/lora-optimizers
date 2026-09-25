@@ -197,8 +197,8 @@ New York, NY
 
 % ===========================================================================
 \begin{abstract}
-Low-rank adaptation (LoRA) reduces the cost of finetuning large language models by training low-rank updates instead of the full weight matrices. Each update is parameterized as a product of two trainable matrices, called factors. 
-These factors are usually trained with Adam, which treats them as a single flat vector of parameters and ignores the matrix and product structure of LoRA. 
+Low-rank adaptation (LoRA) reduces the cost of finetuning large language models by training low-rank updates instead of the full weight matrices. Each update is the product of two trainable matrix factors. 
+These factors are usually trained with Adam, which effectively treats them as a single flat vector of parameters and ignores the matrix and product structure of LoRA. 
 Applying a matrix-aware optimizer such as Muon to each factor does not consistently improve over Adam, and neither do the recently proposed product-aware variants of Muon. 
 We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
 % We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
