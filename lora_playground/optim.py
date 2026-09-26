@@ -273,6 +273,7 @@ from .spectral import (
     sigma_max_krylov_chol as _sigma_max_chol_eigvalsh,
     sigma_max_power_iter_nonsym as _sigma_max_power_iter_nonsym,
     sigma_max_warm_power_iter_unfactored as _sigma_max_warm_power_iter_unfactored,
+    lambda_max_power_iter_psd_batched,
 )
 
 
@@ -1063,6 +1064,7 @@ OPTIMIZER_CHOICES = {
     "kl-shampoo-polar-lora",
     "kl-diag-lora",
     "kl-diag-polar-lora",
+    "kl-rotdiag-polar-lora",
     "kl-diag-polar-flatout-lora",
     "kl-diag-flatout-lora",
     "diag-shampoo-lora",
@@ -3285,6 +3287,130 @@ class CurvatureWhitenLoRA(Optimizer):
                 S[i]['P_A'].copy_(PA_st[j]); S[i]['Q_B'].copy_(QB_st[j])
                 S[i]['Q'].copy_(Q[j]); S[i]['P'].copy_(P[j])
                 A_.grad.zero_(); B_.grad.zero_()
+
+
+
+class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
+    """CurvatureWhitenLoRA with P, Q diagonal in an ADAPTIVE basis.
+
+    P = R_B diag(p) R_Bᵀ and Q = R_A diag(q) R_Aᵀ, with R_A (d_in x d_in) and
+    R_B (d_out x d_out) orthogonal. Because msign commutes with orthogonal
+    factors, the dense-(P, Q) update equals the unmodified diagonal step run on
+    the rotated factors and gradients,
+        Ā = A R_A,  B̄ = R_Bᵀ B,  ḡ_A = g_A R_A,  ḡ_B = R_Bᵀ g_B,
+    rotated back: dA = dĀ R_Aᵀ, dB = R_B dB̄. So this class rotates into the
+    basis, calls CurvatureWhitenLoRA.step() unchanged (its p, q, momentum and
+    r x r state all live in the rotated coordinates), and maps the UPDATE back
+    (A is never round-tripped through the rotation, so no drift accumulates).
+
+    The basis is refreshed every `basis_refresh_every` steps to the eigenvectors
+    of a dense EMA of the same coupled KL statistic the diagonal fits,
+        Q_d <- b Q_d + (1-b)/r g_Aᵀ C_B⁻¹ g_A,   P_d <- b P_d + (1-b)/r g_B C_A⁻¹ g_Bᵀ,
+    with p, q reset to its eigenvalues and the momentum re-expressed in the new
+    basis. Before the first refresh R = I, i.e. the step is the diagonal one.
+    Refreshing every step makes (P, Q) the dense fit; refreshing rarely keeps a
+    stale basis with a live diagonal. `basis_max_dim` leaves any side wider than
+    it diagonal (R = I, no dense state), as Shampoo-style max_precond_dim caps do.
+
+    Memory: two d x d matrices per rotated side (R and its dense EMA). This is a
+    ceiling experiment, not a lightweight optimizer.
+    """
+
+    def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None, **kwargs):
+        super().__init__(model, *args, **kwargs)
+        if not (self.kl_coupled and not self.soap_v and self.use_polar):
+            raise ValueError("RotatedCurvatureWhitenLoRA supports the kl-coupled, "
+                             "soap_v=False, use_polar=True (kl-diag-polar) branch only.")
+        if self.rr_identity or self.rr_factorwise:
+            raise ValueError("RotatedCurvatureWhitenLoRA supports precond='product' only.")
+        if self.cw_picard_iters != 1 or self.rdinv_variant != "A" or self.flat_outer:
+            raise ValueError("RotatedCurvatureWhitenLoRA requires cw_picard_iters=1, "
+                             "rdinv_variant='A', flat_outer=False.")
+        self.basis_refresh_every = int(basis_refresh_every)
+        if self.basis_refresh_every < 1:
+            raise ValueError("basis_refresh_every must be >= 1")
+        self.basis_max_dim = None if basis_max_dim is None else int(basis_max_dim)
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
+                if self.basis_max_dim is None or d <= self.basis_max_dim:
+                    st[f"R_{side}"] = torch.eye(d, dtype=torch.float32, device=A.device)
+                    st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
+
+    def _damped_inv_rr(self, C):
+        lam, _ = lambda_max_power_iter_psd_batched(C.unsqueeze(0), n_iters=16)
+        C = 0.5 * (C + C.T) + self.delta * lam.clamp_min(1e-30) * torch.eye(
+            C.shape[0], dtype=C.dtype, device=C.device)
+        return torch.cholesky_inverse(torch.linalg.cholesky(C))
+
+    def _damped_diag(self, x):
+        m = x.max()
+        return torch.ones_like(x) if m <= 0 else x / m + self.delta
+
+    @torch.no_grad()
+    def step(self, closure=None):
+        if closure is not None:
+            raise ValueError("RotatedCurvatureWhitenLoRA does not support a closure.")
+        cb = self.curvature_beta
+        saved = []
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            RA, RB = st.get("R_A"), st.get("R_B")
+            r = A.shape[0]
+            Af, Bf = A.detach().float(), B.detach().float()
+            gA, gB = A.grad.float(), B.grad.float()
+            Abar = Af @ RA if RA is not None else Af
+            Bbar = RB.T @ Bf if RB is not None else Bf
+            # dense coupled-KL EMA, whitened by the other side's current metric
+            pt, qt = self._damped_diag(st["P"]), self._damped_diag(st["Q"])
+            if RA is not None:
+                C_B = Bbar.T @ (pt.unsqueeze(1) * Bbar)
+                X = gA.T @ self._damped_inv_rr(C_B)
+                st["Cd_A"].mul_(cb).add_(X @ gA, alpha=(1.0 - cb) / r)
+            if RB is not None:
+                C_A = (Abar * qt) @ Abar.T
+                X = gB @ self._damped_inv_rr(C_A)
+                st["Cd_B"].mul_(cb).add_(X @ gB.T, alpha=(1.0 - cb) / r)
+            saved.append((A.detach().clone(), B.detach().clone(),
+                          Abar.clone(), Bbar.clone()))
+            A.data.copy_(Abar.to(A.dtype)); B.data.copy_(Bbar.to(B.dtype))
+            A.grad.copy_((gA @ RA if RA is not None else gA).to(A.grad.dtype))
+            B.grad.copy_((RB.T @ gB if RB is not None else gB).to(B.grad.dtype))
+
+        super().step()
+
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            RA, RB = st.get("R_A"), st.get("R_B")
+            A0, B0, Abar, Bbar = saved[i]
+            dA = A.detach().float() - Abar
+            dB = B.detach().float() - Bbar
+            A.data.copy_((A0.float() + (dA @ RA.T if RA is not None else dA)).to(A.dtype))
+            B.data.copy_((B0.float() + (RB @ dB if RB is not None else dB)).to(B.dtype))
+
+        step = self.pair_state[0]["step"]
+        if step % self.basis_refresh_every == 0:
+            self._refresh_bases()
+
+    @torch.no_grad()
+    def _refresh_bases(self):
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            for side, diag_key, m_key in (("A", "Q", "m_A"), ("B", "P", "m_B")):
+                R = st.get(f"R_{side}")
+                if R is None:
+                    continue
+                Cd = st[f"Cd_{side}"]
+                if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
+                    continue
+                evals, V = torch.linalg.eigh(0.5 * (Cd + Cd.T))
+                T = R.T @ V           # old-basis -> new-basis change of coordinates
+                if side == "A":       # m_A lives as (r x d_in) in the basis: m̄ = m R
+                    st[m_key].copy_(st[m_key] @ T)
+                else:                 # m_B lives as (d_out x r): m̄ = Rᵀ m
+                    st[m_key].copy_(T.T @ st[m_key])
+                st[diag_key].copy_(evals.clamp_min(0))
+                R.copy_(V)
 
 
 class AdamLinCoreLoRA(Optimizer):
@@ -12864,6 +12990,8 @@ def build_optimizer(
     log_heavy_diagnostics: bool = False,
     optim_diagnostics_every: int = 20,
     precond_refresh_every: int = 1,
+    basis_refresh_every: int = 50,
+    basis_max_dim=None,
     # None = "use the optimizer class's family default" (curvature-whiten → eigh,
     # polar-product → higham). Spec forwarding omits precond_method when None, so a
     # caller that doesn't set it gets each family's correct default; an EXPLICIT

@@ -1,0 +1,85 @@
+"""RotatedCurvatureWhitenLoRA (kl-rotdiag-polar-lora).
+
+1. Before any basis refresh R = I, so its trajectory must equal the diagonal
+   kl-diag-polar step it wraps.
+2. A refresh re-expresses the momentum and resets p, q in the new basis; running
+   a second refresh on an unchanged dense EMA (same eigenvectors up to sign) must
+   leave the next update unchanged. This catches a wrong momentum transform.
+
+CPU, tiny, deterministic, production flags.
+"""
+import torch
+from torch import nn
+
+from lora_playground.optim import CurvatureWhitenLoRA, RotatedCurvatureWhitenLoRA
+
+PROD = dict(betas=(0.9, 0.999), delta=1e-4, curvature_beta=0.99, ns_steps=8,
+            polar_method="polar_express", cw_picard_iters=1, cw_nesterov=True,
+            precond_method="gram_ns", higham_iters=8, kl_coupled=True, soap_v=False,
+            diag_metric=True, use_polar=True)
+
+
+class Lora(nn.Module):
+    def __init__(self, d_in, d_out, r):
+        super().__init__()
+        self.lora_A = nn.ModuleDict({"default": nn.Linear(d_in, r, bias=False)})
+        self.lora_B = nn.ModuleDict({"default": nn.Linear(r, d_out, bias=False)})
+
+
+class Tiny(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.l1 = Lora(12, 10, 4)
+        self.l2 = Lora(10, 12, 4)
+
+
+def make(seed=0):
+    torch.manual_seed(seed)
+    m = Tiny()
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    return m
+
+
+def grads(m, step):
+    g = torch.Generator().manual_seed(1000 + step)
+    for p in m.parameters():
+        p.grad = torch.randn(p.shape, generator=g)
+
+
+def run(opt_cls, steps, extra_refresh_at=None, **kw):
+    m = make()
+    opt = opt_cls(m, lr=1e-2, **PROD, **kw)
+    for t in range(1, steps + 1):
+        grads(m, t)
+        opt.step()
+        if extra_refresh_at == t:
+            opt._refresh_bases()
+    return m, opt
+
+
+def test_no_refresh_matches_diagonal_step():
+    m0, _ = run(CurvatureWhitenLoRA, 5)
+    m1, _ = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=10 ** 9)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_basis_actually_rotates():
+    _, opt = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2)
+    R = opt.pair_state[0]["R_A"]
+    assert (R - torch.eye(R.shape[0])).abs().max() > 1e-3
+    torch.testing.assert_close(R.T @ R, torch.eye(R.shape[0]), rtol=0, atol=1e-5)
+
+
+def test_repeat_refresh_is_a_noop_for_the_update():
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2)
+    m1, _ = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2, extra_refresh_at=2)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-4, atol=1e-5)
+
+
+def test_max_dim_leaves_wide_sides_diagonal():
+    _, opt = run(RotatedCurvatureWhitenLoRA, 2, basis_refresh_every=1, basis_max_dim=10)
+    st0 = opt.pair_state[0]      # l1: A is 4x12 (d_in=12 > 10), B is 10x4 (d_out=10)
+    assert "R_A" not in st0 and "R_B" in st0

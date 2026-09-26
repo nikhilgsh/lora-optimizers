@@ -97,6 +97,7 @@ OPTIM_COLORS = {
     "kl-diag-lora":                "#c2185b",
     "kl-diag-flatout-lora":        "#00838f",
     "kl-diag-polar-lora":          "#6a1b9a",
+    "kl-rotdiag-polar-lora":       "#b71c1c",
     # kl-diag-polar with the un-whiten removed (flat-spectrum robustness probe)
     "kl-diag-polar-flatout-lora":  "#ad1457",
     # Non-KL ablation of option (b): same diagonal metric, plain grad-energy EMA
@@ -133,6 +134,7 @@ OPTIM_FAMILIES = {
         "kl-diag-lora",
         "kl-diag-flatout-lora",
         "kl-diag-polar-lora",
+        "kl-rotdiag-polar-lora",
         "kl-diag-polar-flatout-lora",
         "diag-shampoo-lora",
         "diag-shampoo-polar-lora",

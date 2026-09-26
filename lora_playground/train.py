@@ -880,6 +880,10 @@ def make_parser():
                         help="After writing optimizer debug snapshots, raise on "
                              "the first non-finite optimizer intermediate instead "
                              "of continuing a dead run.")
+    parser.add_argument("--basis_refresh_every", type=int, default=50,
+                        help="kl-rotdiag-polar-lora: steps between eigenbasis refreshes of P, Q.")
+    parser.add_argument("--basis_max_dim", type=int, default=None,
+                        help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--precond_refresh_every", type=int, default=1,
                         help="K-step cadence for refreshing the per-pair Gram-preconditioner cache "
                              "(adam-scaled-lora, adam-lin-lora, adam-lin-core-lora, "
@@ -1596,6 +1600,8 @@ def main():
         log_heavy_diagnostics=args.log_heavy_diagnostics,
         optim_diagnostics_every=args.optim_diagnostics_every,
         precond_refresh_every=args.precond_refresh_every,
+        basis_refresh_every=args.basis_refresh_every,
+        basis_max_dim=args.basis_max_dim,
         precond_method=args.precond_method,
         precond_delta_relative=args.precond_delta_relative,
         curvature_whitening=args.curvature_whitening,

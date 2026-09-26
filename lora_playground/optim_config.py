@@ -40,6 +40,10 @@ class OptimizerConfig:
     # does nothing unless precond_method == "eigh"; the production "gram_ns"
     # path (and "higham") rebuilds S^{-1/2} from the current Gram every step.
     precond_refresh_every: int = 1
+    # kl-rotdiag-polar-lora: eigenbasis refresh cadence and the widest side rotated
+    # (None = every side). Read only by RotatedCurvatureWhitenLoRA.
+    basis_refresh_every: int = 50
+    basis_max_dim: Optional[int] = None
     precond_method: str | None = None  # None → optimizer class's family default (cw=eigh, pp=higham)
     higham_iters: int = 10
     higham_compute_dtype: str = "fp32"
