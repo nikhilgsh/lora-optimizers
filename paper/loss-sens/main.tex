@@ -393,7 +393,7 @@ which has the closed-form solution
  \Delta\mat{W} = -\tau\, \mat{P}^{-1/2} \msign(\mat{P}^{-1/2} \mat{G} \mat{Q}^{-1/2}) \mat{Q}^{-1/2}.
 \end{equation}
 \end{restatable}
-With $\mat{P}=\mat{I}$ and $\mat{Q}=\mat{I}$, the update~\eqref{eq:polorafull-update} becomes the Muon update~\eqref{eq:muon-up}.
+With $\mat{P}=\mat{I}_{d_{\mathrm{out}}}$ and $\mat{Q}=\mat{I}_{d_{\mathrm{in}}}$, the update~\eqref{eq:polorafull-update} becomes the Muon update~\eqref{eq:muon-up}.
 % \begin{corollary}[Isotropic case]
 %   \label{lem:muon}
 %   If $\mat{\Sigma}\propto\mat{I}$ then, up to rescaling $\tau$, the solution of~\eqref{eq:precond-muon-super} is 
@@ -494,7 +494,7 @@ Define the matrices
 \label{eq:ours-closure}
 \end{equation}
 % By definition of the spectral norm, and using the definitions in~\eqref{eq:ours-closure}, the left-hand sides of the two constraints in \eqref{eq:decoupled-direction-lmo} can be rewritten as
-Using the $r\times r$ matrices~\eqref{eq:ours-closure}, we rewrite the two constraint norms in~\eqref{eq:decoupled-direction-lmo} as
+Using these $r\times r$ matrices, we rewrite the norms in the two constraints of~\eqref{eq:decoupled-direction-lmo} as
 \begin{equation} \label{eq:collapse-constraint}
 \norm{\mat{P}^{1/2}\mat{B}\Delta\mat{A} \mat{Q}^{1/2}}_2=\norm{\mat{C}_B^{1/2}\Delta\mat{A} \mat{Q}^{1/2}}_2,
 \qquad
@@ -502,7 +502,7 @@ Using the $r\times r$ matrices~\eqref{eq:ours-closure}, we rewrite the two const
 \end{equation}
 % Since substituting~\eqref{eq:collapse-constraint} into~\eqref{eq:decoupled-direction-lmo} makes each factorwise \LMO{} an instance of \Cref{lem:precond-muon}, the two minimizers are $\Delta\mat{A} = -\tau \mat{D}_A$ and $\Delta\mat{B} = -\tau \mat{D}_B$, where
 By~\eqref{eq:collapse-constraint} and \Cref{lem:precond-muon},
- the factorwise minimizers are $\Delta\mat{A}=-\tau\mat{D}_A$ 
+ the minimizers are $\Delta\mat{A}=-\tau\mat{D}_A$ 
  and $\Delta\mat{B}=-\tau\mat{D}_B$, where
 \begin{equation}
   \begin{aligned}
@@ -519,16 +519,15 @@ By~\eqref{eq:collapse-constraint} and \Cref{lem:precond-muon},
 \end{equation} 
 
 Setting $\mat{P}=\mat{I}_{d_{\mathrm{out}}}$ and $\mat{Q}=\mat{I}_{d_{\mathrm{in}}}$ in~\eqref{eq:factor-directions}
-gives what we call the \emph{Product Muon} step. It is the core update of several concurrent works~\cite{imuon,loramuon,lorarite,tilde_csd} which we discuss in~\Cref{app:memoryless}.
+gives what we call the \emph{Product Muon} step. It is the core of the updates of several concurrent works~\cite{imuon,loramuon,lorarite,tilde_csd} which we discuss in~\Cref{app:memoryless}.
 
 
 \paragraph{Magnitude.}
-Having derived the direction, we now set the magnitude 
-of the factor updates. We set that magnitude so that both factors have updates of the same size in spectral norm $\norm{\Delta\mat{A}}_2=\norm{\Delta\mat{B}}_2=\rho$.
+Having derived the update directions, we now set the factor updates to have the same spectral norm, $\norm{\Delta\mat{A}}_2=\norm{\Delta\mat{B}}_2=\rho$.
 % by controlling the size of the factor updates in spectral norm. 
 % Treating $\mat{A}$ and $\mat{B}$ symmetrically, we use a single update size $\rho$ for both factors, and set $\norm{\Delta\mat{A}}_2=\norm{\Delta\mat{B}}_2=\rho$. 
-Furthermore, we ensure that the linearized merged update \eqref{eq:DeltaW-lin} has spectral norm bounded by the learning rate $\eta$. 
-Using the triangle inequality and submultiplicativity we have that
+To choose $\rho$, we ensure that the linearized merged update \eqref{eq:DeltaW-lin} has spectral norm bounded by the learning rate $\eta$. 
+Using the triangle inequality and submultiplicativity, we have
 \begin{equation}
 \norm{\Delta\mat{W}}_2
 \approx
@@ -544,8 +543,8 @@ Setting the right-hand side of~\eqref{eq:ours-prodcap} to $\eta,$ and substituti
 \rho = \frac{\eta}{\norm{\mat{A}}_2+\norm{\mat{B}}_2}
 \label{eq:ours-rho}
 \end{equation}
-and ensures $\norm{\Delta\mat{W}}_2\leq \eta$. 
-Consequently we will use $\rho$ to set the magnitude of the factor updates, given the directions $\mat{D}_A$ and $\mat{D}_B$ from \eqref{eq:factor-directions}, as follows
+which ensures $\norm{\Delta\mat{W}}_2\leq \eta$. 
+Consequently, given the directions $\mat{D}_A$ and $\mat{D}_B$, we define the factor updates to be
 \begin{equation}
 \Delta\mat{A} = -\rho\,\frac{\mat{D}_A}{\norm{\mat{D}_A}_2},
 \qquad
@@ -573,25 +572,25 @@ To make the update~\eqref{eq:polora-update} practical for minibatch training, we
 \Statex
 \Phase{Update momentum}
 \State $\begin{aligned}[t]
-  \mat{M}_A &\gets \beta_1 \mat{M}_A+(1-\beta_1)\mat{G}_A, &\quad \mat{M}_B &\gets \beta_1 \mat{M}_B+(1-\beta_1)\mat{G}_B\\[-4pt]
+  \mat{M}_A &\gets \beta_1 \mat{M}_A+(1-\beta_1)\mat{G}_A, &\quad \mat{M}_B &\gets \beta_1 \mat{M}_B+(1-\beta_1)\mat{G}_B\\[1pt]
   \widehat{\mat{M}}_A &\gets \beta_1 \mat{M}_A+(1-\beta_1)\mat{G}_A, &\quad \widehat{\mat{M}}_B &\gets \beta_1 \mat{M}_B+(1-\beta_1)\mat{G}_B
 \end{aligned}$  \label{ln:mom}\Comment{buffer + look-ahead}
 \Statex
-\Phase{Compute directions}
+\Phase{\rule{0pt}{3.4ex}Compute directions}
 \State $\begin{aligned}[t]
-  &\mat{P} \gets \diag\!\big(p/\norm{p}_\infty\big), &&\qquad \mat{Q} \gets \diag\!\big(q/\norm{q}_\infty\big)\\[-4pt]
+  &\mat{P} \gets \diag\!\big(p/\norm{p}_\infty\big), &&\qquad \mat{Q} \gets \diag\!\big(q/\norm{q}_\infty\big)\\[2pt]
   &\mat{C}_B \gets \mat{B}^\top \mat{P}\, \mat{B}, &&\qquad \mat{C}_A \gets \mat{A}\,\mat{Q}\, \mat{A}^\top
 \end{aligned}$  \label{ln:pqnorm}
-\State $\mat{D}_A\gets \mat{C}_B^{-1/2}\,\msign\big(\mat{C}_B^{-1/2}\,\widehat{\mat{M}}_A\,\mat{Q}^{-1/2}\big)\,\mat{Q}^{-1/2}$ \Comment{preconditioned matrix sign~\eqref{eq:factor-directions}} \label{ln:Aspectral}
+\State \rule{0pt}{3.4ex}$\mat{D}_A\gets \mat{C}_B^{-1/2}\,\msign\big(\mat{C}_B^{-1/2}\,\widehat{\mat{M}}_A\,\mat{Q}^{-1/2}\big)\,\mat{Q}^{-1/2}$ \Comment{preconditioned matrix sign~\eqref{eq:factor-directions}} \label{ln:Aspectral}
 \State $\mat{D}_B\gets \mat{P}^{-1/2}\,\msign\big(\mat{P}^{-1/2}\,\widehat{\mat{M}}_B\,\mat{C}_A^{-1/2}\big)\,\mat{C}_A^{-1/2}$  \label{ln:Bspectral}
 \Statex
 \Phase{Balance magnitude}
 \State $\rho\gets\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$ \Comment{spectral-norm control~\eqref{eq:ours-rho}} \label{ln:rho}
-\State $\mat{A}\gets \mat{A}-\rho\,\mat{D}_A/\max(\norm{\mat{D}_A}_2,\varepsilon), \qquad \mat{B}\gets \mat{B}-\rho\,\mat{D}_B/\max(\norm{\mat{D}_B}_2,\varepsilon)$ \label{ln:spectralnormupdate}
+\State \rule{0pt}{3ex}$\mat{A}\gets \mat{A}-\rho\,\mat{D}_A/\max(\norm{\mat{D}_A}_2,\varepsilon), \qquad \mat{B}\gets \mat{B}-\rho\,\mat{D}_B/\max(\norm{\mat{D}_B}_2,\varepsilon)$ \label{ln:spectralnormupdate}
 \Statex
 \Phase{Update preconditioners}
 \State $q\gets\beta_2\, q+(1-\beta_2)\diag\big(\mat{G}_A^\top \mat{C}_B^{-1} \mat{G}_A\big)/r$ \Comment{coupled estimator~\eqref{eq:ours-klcoupling}}  \label{ln:qmom}
-\State $p\gets\beta_2\, p+(1-\beta_2)\diag\big(\mat{G}_B\, \mat{C}_A^{-1} \mat{G}_B^\top\big)/r$  \label{ln:pmom}
+\State \rule{0pt}{3ex}$p\gets\beta_2\, p+(1-\beta_2)\diag\big(\mat{G}_B\, \mat{C}_A^{-1} \mat{G}_B^\top\big)/r$  \label{ln:pmom}
 \end{algorithmic}
 \end{algorithm}
 % 
