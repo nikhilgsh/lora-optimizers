@@ -674,7 +674,7 @@ In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ a
 
 \subsection{Rank and Distribution Shift}
 \label{sec:exp-taskdep}
-To probe the effect of the LoRA rank and of the finetuning dataset on the performance of \methodname{}, we vary the rank while finetuning on math and vary the dataset from code to a low-resource language, which is underrepresented in the pretraining mix.
+We next vary the LoRA rank and how well the pretraining data represents the finetuning dataset.
 
 \paragraph{Rank.} We sweep the rank $r$ on Llama-3.2-1B finetuned on math. As the rank grows, the step speedup of \methodname{} over Adam grows too (\Cref{tab:rank}; learning curves in \Cref{fig:curves}(c)). \methodname{} also exhibits learning-rate transfer: its optimal learning rate is stable across ranks, whereas Adam's shifts (\Cref{fig:lr_transfer}). We also observe reduced sensitivity to the learning rate compared to Adam (\Cref{fig:lr_transfer}).
 
