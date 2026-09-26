@@ -2,7 +2,7 @@
 
 Plan and evidence: docs/plans/kron_preconditioner_headroom.md. Notebook:
 notebooks/kron_preconditioner_headroom.ipynb. Reuses the paper-plots library's
-arm matching (canonical labels + recorded-field check) and sigma.
+arm matching (canonical labels + recorded-field check).
 """
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ import matplotlib.pyplot as plt
 from lora_playground.loader import load_runs
 from lora_playground.plotting import arms as _arms
 from lora_playground.plotting.labels import canonical_arm_label, canonical_colors
-from lora_playground.plotting.paper_plots_lib import SIGMA, _canonical_variant_key, cell
+from lora_playground.plotting.paper_plots_lib import _canonical_variant_key, cell
+
 # Dense-metric ceiling: does a better P, Q than the diagonal buy loss? Arms go
 # through `arms.py` like every panel; labels are what the figure prints.
 ROTDIAG_ARMS = {
@@ -36,9 +37,7 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
     (a) eval loss vs step at `lr`: every PoLoRA run at that lr (the same-commit
         control solid, earlier repeats as a min-max band), each dense arm at
         every lr it has, and AdamW at its best final-loss lr for scale.
-    (b) dense minus diagonal at matched steps, against the spread of the
-        diagonal repeats and SIGMA.
-    (c) speedup vs AdamW: for each AdamW eval step s, s divided by the step at
+    (b) speedup vs AdamW: for each AdamW eval step s, s divided by the step at
         which the arm first reaches AdamW's step-s loss (linear interpolation,
         only where reached within the arm's horizon).
     """
@@ -101,8 +100,8 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
     adamw = runs("AdamW")
     adamw_best = min(adamw, key=lambda r: r[1][-1, 1]) if adamw else None
 
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.6))
-    ax, axd, axs = axes
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
+    ax, axs = axes
     steps = np.arange(250, horizon + 1, 250)
     rep = np.array([[np.interp(t, c[:, 0], c[:, 1]) for t in steps] for _, c in repeats]) \
         if repeats else None
@@ -132,22 +131,6 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
     ax.set_ylim(lo - 0.005, lo + 0.1)
     ax.set_xlabel("step"); ax.set_ylabel("eval loss"); ax.set_title("(a) eval loss")
 
-    if base is not None:
-        if rep is not None:
-            half = (rep.max(0) - rep.min(0)) / 2
-            axd.fill_between(steps, -half, half, color=pc, alpha=0.18, lw=0,
-                             label="half-range of earlier PoLoRA runs")
-        axd.axhspan(-SIGMA, SIGMA, color="0.85", alpha=0.5, lw=0, label=f"±σ = {SIGMA}")
-        axd.axhline(0, color=pc, lw=1)
-        for tag, cfg, c, col in dense_curves:
-            t = c[:, 0][np.isin(c[:, 0], base[:, 0])]
-            d = [c[c[:, 0] == x, 1][0] - base[base[:, 0] == x, 1][0] for x in t]
-            axd.plot(t, d, marker="o", ms=3, color=col, alpha=1.0 if cfg["lr"] == lr else 0.6,
-                     ls=ls.get(cfg["lr"], "-."), label=tag)
-    axd.set_xlim(0, horizon + 50)
-    axd.set_xlabel("step"); axd.set_ylabel("loss − PoLoRA (same commit)")
-    axd.set_title("(b) difference from diagonal at matched step")
-
     if adamw_best is not None:
         a = adamw_best[1]
         for tag, cfg, c, col in [("PoLoRA (diagonal), same commit", None, base, pc)] + \
@@ -162,7 +145,7 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
             axs.plot(xs, ys, "o-", ms=3, color=col, label=tag)
         axs.axhline(1, color=colors["AdamW"], lw=1)
     axs.set_xlabel("AdamW step"); axs.set_ylabel("speedup vs AdamW (steps)")
-    axs.set_title(f"(c) speedup vs AdamW, lr {lr:g}")
+    axs.set_title(f"(b) speedup vs AdamW, lr {lr:g}")
 
     handles, labels = [], []
     for a_ in axes:
