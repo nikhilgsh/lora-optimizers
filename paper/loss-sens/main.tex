@@ -736,13 +736,13 @@ contrast, \methodname{} replaces the Adam update itself rather than rescaling th
 
 \paragraph{Matrix-aware updates.}
 Recently, optimizers that operate at the matrix level, rather than treating parameters as
-a flattened vector, have attracted attention for their gains over Adam~\cite{liu2025muon,
+a flattened vector, have attracted attention~\cite{liu2025muon,
 qiu2026hyperparameter, benchmark_practices}. Muon~\cite{muon} solves the spectral-norm \LMO{}
 for a weight matrix, producing an update equal to the matrix sign of the momentum
 gradient~\cite{polarexpress} (\Cref{lem:muon-lmo}). Shampoo~\cite{shampoo},
 SOAP~\cite{soap}, and KL-Shampoo~\cite{klshampoo} estimate the gradient curvature as
 Kronecker-factored second moments. Mousse~\cite{mousse} uses such a second-moment estimate to
-whiten the gradient before a matrix-sign step. \methodname{} likewise applies a matrix-sign step to a preconditioned gradient, with a norm derived from controlling the per-sample loss change (\Cref{sec:sample-loss-lmo}). We carry this update from the full weight matrix to the LoRA product and add magnitude control, which removes the need for learning-rate grafting~\cite{shi2023distributed, mousse}. We adapt the KL-Shampoo estimator to LoRA, fitting the preconditioners from the factor gradients rather than the weight gradient (\Cref{app:matnormal}).
+whiten the gradient before a matrix-sign step. \methodname{} likewise applies a matrix-sign step to a preconditioned gradient, with a norm derived from controlling the per-sample loss change (\Cref{sec:sample-loss-lmo}). We carry this update from the full weight matrix to the LoRA product and add magnitude control. We adapt the KL-Shampoo estimator to LoRA, fitting the preconditioners from the factor gradients rather than the weight gradient (\Cref{app:matnormal}).
 
 \paragraph{Product-invariant LoRA optimizers.}
 The learned update $\mat{B}\mat{A}$ is a product of two matrices, so it is determined only up to the
