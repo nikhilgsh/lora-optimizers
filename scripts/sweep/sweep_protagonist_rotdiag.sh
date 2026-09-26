@@ -1,7 +1,7 @@
 #!/bin/bash
 # ROTDIAG wrapper: the generic protagonist command (KL-diag + full polar, PE=8, Nesterov)
 # plus --basis_refresh_every for kl-rotdiag-polar-lora (P, Q diagonal in an adaptive
-# eigenbasis; docs/plans/kron_preconditioner_headroom.md). Default horizon 2000 steps.
+# eigenbasis; docs/plans/kron_preconditioner_headroom.md). Default horizon 9000 steps (canonical).
 # Copied from the GENERIC protagonist wrapper (Polar-LoRA): KL-diag + full polar (PolarExpress PE=8)
 # + Nesterov momentum (β1), k=1. Parameterized by model / data_dir / lora_r as trailing
 # positionals (encoded per-cell in the params JSON) so the cell is captured in the task
@@ -67,7 +67,7 @@ python train_lora.py \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
     --grad_accum_steps "${GRAD_ACCUM:-4}" \
-    --max_steps "${MAX_STEPS:-2000}" \
+    --max_steps "${MAX_STEPS:-9000}" \
     --eval_every "${EVAL_EVERY:-250}" \
     --lr "$lr" \
     --optimizer "$optimizer" \

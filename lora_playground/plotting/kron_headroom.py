@@ -156,4 +156,7 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
                ncol=3, frameon=False, fontsize=9)
     fig.suptitle(f"Dense vs diagonal P, Q — {model.split('/')[-1]} {data_key}, $r={rank}$", y=1.02)
     fig.tight_layout()
+    # Close so the inline backend does not draw it a second time next to the
+    # returned figure's own display.
+    plt.close(fig)
     return fig
