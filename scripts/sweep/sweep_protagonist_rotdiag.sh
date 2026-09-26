@@ -53,7 +53,9 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
         --resume_from "$CHECKPOINT_DIR"
         --checkpoint_keep_last "${CHECKPOINT_KEEP_LAST:-2}"
     )
-    [ -n "${CHECKPOINT_EVERY:-}" ] && ckpt_args+=(--checkpoint_every "$CHECKPOINT_EVERY")
+    # kl-rotdiag-polar-lora carries ~30 GB of optimizer state (two d x d matrices
+    # per rotated side), so save every 1000 steps rather than every eval.
+    ckpt_args+=(--checkpoint_every "${CHECKPOINT_EVERY:-1000}")
 fi
 
 python train_lora.py \
