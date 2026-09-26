@@ -882,6 +882,9 @@ def make_parser():
                              "of continuing a dead run.")
     parser.add_argument("--basis_refresh_every", type=int, default=50,
                         help="kl-rotdiag-polar-lora: steps between eigenbasis refreshes of P, Q.")
+    parser.add_argument("--basis_rank_k", type=int, default=0,
+                        help="kl-rotdiag-polar-lora: truncate the dense metric to diagonal + rank k "
+                             "at each basis refresh (0 = no truncation).")
     parser.add_argument("--basis_max_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--precond_refresh_every", type=int, default=1,
@@ -1602,6 +1605,7 @@ def main():
         precond_refresh_every=args.precond_refresh_every,
         basis_refresh_every=args.basis_refresh_every,
         basis_max_dim=args.basis_max_dim,
+        basis_rank_k=args.basis_rank_k,
         precond_method=args.precond_method,
         precond_delta_relative=args.precond_delta_relative,
         curvature_whitening=args.curvature_whitening,

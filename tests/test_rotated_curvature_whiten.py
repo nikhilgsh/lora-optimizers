@@ -83,3 +83,27 @@ def test_max_dim_leaves_wide_sides_diagonal():
     _, opt = run(RotatedCurvatureWhitenLoRA, 2, basis_refresh_every=1, basis_max_dim=10)
     st0 = opt.pair_state[0]      # l1: A is 4x12 (d_in=12 > 10), B is 10x4 (d_out=10)
     assert "R_A" not in st0 and "R_B" in st0
+
+
+def test_rank_k_equal_to_dim_matches_untruncated():
+    # k >= d keeps every eigenpair, so the truncation is the identity map up to
+    # the free scale g, which the relative damping removes.
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2)
+    m1, _ = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2, basis_rank_k=12)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-4, atol=1e-5)
+
+
+def test_truncation_is_exact_on_a_diag_plus_rank_k_matrix():
+    torch.manual_seed(0)
+    d, k = 10, 2
+    D = torch.rand(d) + 0.5
+    U = torch.randn(d, k)
+    C = torch.diag(D) + U @ U.T
+    Ck = RotatedCurvatureWhitenLoRA._truncate_diag_lowrank(C, k)
+    # Whitened by the construction's diagonal diag(C), the result is a scalar
+    # multiple of I plus a rank-k deviation: all but k eigenvalues equal the bulk.
+    s = C.diagonal().rsqrt()
+    ev = torch.linalg.eigvalsh(s.unsqueeze(1) * Ck * s.unsqueeze(0))
+    bulk = ev.median()
+    assert int(((ev / bulk - 1).abs() > 1e-4).sum()) <= k

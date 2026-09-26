@@ -44,6 +44,7 @@ class OptimizerConfig:
     # (None = every side). Read only by RotatedCurvatureWhitenLoRA.
     basis_refresh_every: int = 50
     basis_max_dim: Optional[int] = None
+    basis_rank_k: int = 0
     precond_method: str | None = None  # None → optimizer class's family default (cw=eigh, pp=higham)
     higham_iters: int = 10
     higham_compute_dtype: str = "fp32"

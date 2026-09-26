@@ -21,6 +21,8 @@ ROTDIAG_ARMS = {
     "PoLoRA (diagonal P, Q)": _arms.PROTO,
     "Dense P, Q (basis refresh 50)": _arms.ROTDIAG,
     "Dense P, Q, stale basis (refresh 500)": _arms.ROTDIAG_STALE,
+    "Diagonal + rank-256 P, Q": _arms.ROTDIAG_RANK256,
+    "Diagonal + rank-64 P, Q": _arms.ROTDIAG_RANK64,
 }
 
 
@@ -58,7 +60,11 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
                 where={**common, "optimizer": pred["optimizer"]}, warn_cross_commit=False)
                 if canon(c) == label and recorded_fields_match(c, pred)]
         else:
-            src = load_runs(where={**pred, **common}, warn_cross_commit=False)
+            # Absent fields are treated as their default (a run from before a
+            # flag existed ran with the default), so match recorded fields only.
+            src = [(c, e) for c, e in load_runs(
+                where={**common, "optimizer": pred["optimizer"]}, warn_cross_commit=False)
+                if recorded_fields_match(c, pred)]
         src = [(c, e) for c, e in src if any(x.get("eval_loss") is not None for x in e)]
         longest = {}
         for c, _ in src:

@@ -464,6 +464,9 @@ PROTO = arm("kl-diag-polar-lora", **CW_PRODUCTION, global_batch_size=16,
 ROTDIAG = arm("kl-rotdiag-polar-lora", **CW_PRODUCTION, global_batch_size=16,
               precond=(None, "product"), basis_refresh_every=50)
 ROTDIAG_STALE = {**ROTDIAG, "basis_refresh_every": 500}
+# Diagonal + rank-k emulation: the dense metric truncated at each refresh.
+ROTDIAG_RANK256 = {**ROTDIAG, "basis_rank_k": 256}
+ROTDIAG_RANK64 = {**ROTDIAG, "basis_rank_k": 64}
 
 # E2 leave-one-out arms: the protagonist with one control removed.
 NOSHAMPOO = {**PROTO, "cw_no_diag_curv": True}      # w/o curvature control

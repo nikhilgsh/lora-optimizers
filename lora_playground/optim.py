@@ -3316,7 +3316,8 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     ceiling experiment, not a lightweight optimizer.
     """
 
-    def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None, **kwargs):
+    def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
+                 basis_rank_k=0, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
             raise ValueError("RotatedCurvatureWhitenLoRA supports the kl-coupled, "
@@ -3330,6 +3331,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.basis_refresh_every < 1:
             raise ValueError("basis_refresh_every must be >= 1")
         self.basis_max_dim = None if basis_max_dim is None else int(basis_max_dim)
+        # 0 = use the dense EMA as is. k > 0 = truncate it at each refresh to
+        # diagonal + rank k (see _truncate_diag_lowrank) before taking the basis:
+        # an emulation of a diag + low-rank metric that still holds dense state.
+        self.basis_rank_k = int(basis_rank_k)
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
@@ -3403,7 +3408,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Cd = st[f"Cd_{side}"]
                 if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
                     continue
-                evals, V = torch.linalg.eigh(0.5 * (Cd + Cd.T))
+                C = 0.5 * (Cd + Cd.T)
+                if 0 < self.basis_rank_k < C.shape[0]:
+                    C = self._truncate_diag_lowrank(C, self.basis_rank_k)
+                evals, V = torch.linalg.eigh(C)
                 T = R.T @ V           # old-basis -> new-basis change of coordinates
                 if side == "A":       # m_A lives as (r x d_in) in the basis: m̄ = m R
                     st[m_key].copy_(st[m_key] @ T)
@@ -3411,6 +3419,29 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     st[m_key].copy_(T.T @ st[m_key])
                 st[diag_key].copy_(evals.clamp_min(0))
                 R.copy_(V)
+
+    @staticmethod
+    def _truncate_diag_lowrank(C, k):
+        """Diagonal + rank-k approximation of a PSD matrix C, in the KL sense.
+
+        With D = diag(C), whiten M = D^-1/2 C D^-1/2 and rescale it to unit
+        geometric-mean eigenvalue (the Kronecker scale is free). Each eigenpair
+        contributes f(lam) = lam - 1 - log(lam) to KL(N(0, C) || N(0, D)); keep
+        the k with the largest f and set the rest to 1:
+            C_k = g D^1/2 (I + V_k (Lam_k - I) V_kᵀ) D^1/2.
+        Same construction as scripts/diag/kron_onestep.py:lowrank_family.
+        """
+        d = C.diagonal().clamp_min(1e-30)
+        s = d.rsqrt()
+        lam, V = torch.linalg.eigh(s.unsqueeze(1) * C * s.unsqueeze(0))
+        lam = lam.clamp_min(1e-12)
+        g = lam.log().mean().exp()
+        lam_n = lam / g
+        idx = torch.argsort(lam_n - 1 - lam_n.log(), descending=True)[:k]
+        Vk = V[:, idx]
+        Mk = torch.eye(C.shape[0], dtype=C.dtype, device=C.device) + (Vk * (lam_n[idx] - 1)) @ Vk.T
+        h = d.sqrt()
+        return g * h.unsqueeze(1) * Mk * h.unsqueeze(0)
 
 
 class AdamLinCoreLoRA(Optimizer):
@@ -12992,6 +13023,7 @@ def build_optimizer(
     precond_refresh_every: int = 1,
     basis_refresh_every: int = 50,
     basis_max_dim=None,
+    basis_rank_k: int = 0,
     # None = "use the optimizer class's family default" (curvature-whiten → eigh,
     # polar-product → higham). Spec forwarding omits precond_method when None, so a
     # caller that doesn't set it gets each family's correct default; an EXPLICIT
