@@ -702,7 +702,7 @@ $256$ & $1.63\times$ & $1.58\times$ \\
   \label{fig:lr_transfer}
 \end{figure}
 
-\paragraph{Distribution shift.} Coding data is well represented in the pretraining data of the Qwen2.5-1.5B model~\cite{qwen25}, while data for a low-resource language like Bengali is much less represented. From \Cref{fig:ood} we observe that the speedup over Adam is larger on the Bengali dataset (Aya \cite{aya}) than on code. This is consistent with the advantage of \methodname{} growing as finetuning must move the model further from its pretraining data.
+\paragraph{Distribution shift.} Coding data is well represented in the pretraining data of the Qwen2.5-1.5B model~\cite{qwen25}, while data for a low-resource language like Bengali is much less represented. From \Cref{fig:ood} we observe that the speedup over Adam is larger on the Bengali dataset (Aya \cite{aya}) than on code. This suggests that the advantage of \methodname{} over Adam grows with how much the model must adapt to the finetuning data.
 
 \begin{figure}[t]
   \centering
@@ -724,10 +724,7 @@ Here we review related work and contrast \methodname{} with the existing literat
 
 
 \paragraph{Hyperparameter rescaling for LoRA.}
-LoRA~\cite{lora} enables parameter-efficient finetuning by freezing the pretrained
-weights and training only a low-rank update~\eqref{eq:lora} through factors $\mat{A}$ and
-$\mat{B}$, typically optimized with Adam~\cite{adam}. Several recent methods refine this
-approach by rescaling hyperparameters such as the learning rates, adapter scale, or
+Several recent methods refine LoRA training with Adam~\cite{lora,adam} by rescaling hyperparameters such as the learning rates, adapter scale, or
 initialization variance to account for the low-rank structure. Motivated by large-width
 feature-learning arguments, LoRA+~\cite{loraplus} assigns $\mat{B}$ a larger learning rate
 than $\mat{A}$, and follow-up work~\cite{hayou2024initialization, li2025beyond} extends this
