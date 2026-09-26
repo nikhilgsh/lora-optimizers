@@ -858,7 +858,6 @@ Newton--Schulz iterations & ---       & $8$   & $5$    & ---       \\
 
 \paragraph{Hardware.} Each run uses a single GPU. Per-step overheads (\Cref{sec:exp-walltime}) are measured on an NVIDIA RTX PRO 6000 (Blackwell) with \texttt{torch.compile} enabled. Reproducing all our experiments takes about $850$ GPU-hours.
 
-\newpage
 %%%%%%%%%%%%%%%%%%%%%%%%%%
 
 
@@ -1582,21 +1581,6 @@ roots on the small $r\times r$ Gram matrix rather than on the tall $d\times r$ f
 instead would make the optimizer step roughly $2\times$ costlier, increasing its share of
 the wall-clock time.
 
-\section{Factor Self-Balancing}
-\label{app:gauge}
-The update size $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$~\eqref{eq:ours-rho} depends on the factorization of the merged product $\mat{B}\mat{A}$. A rescaling $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$ with $c>0$ preserves $\mat{B}\mat{A}$, and hence the layer's output, while changing the denominator to
-\[
-c\norm{\mat{A}}_2+c^{-1}\norm{\mat{B}}_2 \;\ge\; 2\sqrt{\norm{\mat{A}}_2\norm{\mat{B}}_2}.
-\]
-Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller factor steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
-
-\begin{figure}
-  \centering
-  \includegraphics[width=0.52\linewidth]{fig_gauge.pdf}
-  \caption{\textbf{Factor norm self-balancing in \methodname{}.} Spectral-norm ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ over training steps for Llama-3.2-1B finetuned on the math dataset at each rank. The ratio settles near $1$.}
-  \label{fig:gauge}
-\end{figure}
-
 \section{Additional Learning Curves}
 \label{app:curves}
 \Cref{tab:breadth} shows the step and wall-clock speedups over Adam across model families on code and math.
@@ -1610,6 +1594,22 @@ shows Adam and \methodname{} at their optimal learning rates.
   \caption{\textbf{\methodname{} speedup over Adam across settings.} Evaluation loss over training steps, Adam vs \methodname{} at each setting's best learning rate. \textbf{(a)}~model families finetuned on code and \textbf{(b)}~on math, at rank $r = 256$; \textbf{(c)}~the rank sweep on Llama-3.2-1B (math). The dashed span marks the steps \methodname{} saves in reaching Adam's final loss. Settings already drawn as curves in the main text (\Cref{fig:hero,fig:ablation,fig:ood}) are not repeated.}
   \label{fig:curves}
 \end{figure}
+
+\section{Factor Self-Balancing}
+\label{app:gauge}
+The update size $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2)$~\eqref{eq:ours-rho} depends on the factorization of the merged product $\mat{B}\mat{A}$. A rescaling $(\mat{A},\mat{B})\mapsto(c\mat{A},c^{-1}\mat{B})$ with $c>0$ preserves $\mat{B}\mat{A}$, and hence the layer's output, while changing the denominator to
+\[
+c\norm{\mat{A}}_2+c^{-1}\norm{\mat{B}}_2 \;\ge\; 2\sqrt{\norm{\mat{A}}_2\norm{\mat{B}}_2}.
+\]
+Equality holds when the two rescaled norms are equal, so an imbalanced factorization of the same product takes smaller factor steps. LoRA-Muon~\cite{loramuon} raises this concern for Spectron~\cite{spectron}, which sets the spectral norm of the factor updates to $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$ (\Cref{sec:related}), but the factors stay nearly balanced. Starting from $\mat{B}=0$, the ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ climbs and settles near $1$ across ranks (\Cref{fig:gauge}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.52\linewidth]{fig_gauge.pdf}
+  \caption{\textbf{Factor norm self-balancing in \methodname{}.} Spectral-norm ratio $\norm{\mat{B}}_2/\norm{\mat{A}}_2$ over training steps for Llama-3.2-1B finetuned on the math dataset at each rank. The ratio settles near $1$.}
+  \label{fig:gauge}
+\end{figure}
+
 
 \stopcontents[app]
 \end{document}
