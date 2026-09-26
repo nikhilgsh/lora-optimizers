@@ -741,17 +741,17 @@ qiu2026hyperparameter, benchmark_practices}. Muon~\cite{muon} solves the spectra
 for a weight matrix, producing an update equal to the matrix sign of the momentum
 gradient~\cite{polarexpress} (\Cref{lem:muon-lmo}). Shampoo~\cite{shampoo},
 SOAP~\cite{soap}, and KL-Shampoo~\cite{klshampoo} estimate the gradient curvature as
-Kronecker-factored second moments, and we adapt a diagonal version of the KL-Shampoo estimator to LoRA (\Cref{app:matnormal}). Mousse~\cite{mousse} uses such a second-moment estimate to
+Kronecker-factored second moments. Our preconditioners use a diagonal version of the KL-Shampoo estimator, adapted to LoRA (\Cref{app:matnormal}). Mousse~\cite{mousse} uses such a second-moment estimate to
 whiten the gradient before a matrix-sign step. \methodname{} likewise applies a matrix-sign step to a preconditioned gradient, with a norm derived from controlling the per-sample loss change (\Cref{sec:sample-loss-lmo}). We carry this update from the full weight matrix to the LoRA product and add magnitude control.
 
 \paragraph{Product-invariant LoRA optimizers.}
 The learned update $\mat{B}\mat{A}$ is a product of two matrices, so it is determined only up to the
-change of basis $(\mat{A},\mat{B})\mapsto(N\mat{A},\mat{B}N^{-1})$ for invertible $N$. Since Adam is not invariant
+change of basis $(\mat{A},\mat{B})\mapsto(\mat{N}\mat{A},\mat{B}\mat{N}^{-1})$ for invertible $\mat{N}$. Since Adam is not invariant
 to this transformation, a line of work has proposed LoRA optimizers that are. LoRA-RITE
 removes the basis dependence with an adaptive preconditioner~\cite{lorarite}, while Riemannion
 optimizes $\mat{B}\mat{A}$ directly on the fixed-rank matrix manifold~\cite{riemannion}. iMuon, LoRA-Muon, and Compositional Muon derive invariant updates from
 spectral-norm \LMO{}s~\cite{imuon,loramuon,tilde_csd}. As discussed in \Cref{app:memoryless}, the momentum-free \LMO{} updates of LoRA-RITE, LoRA-Muon,
-and Compositional Muon's half-split rule all coincide with the Product Muon step, as does iMuon's intrinsic \LMO{}. \methodname{} does not satisfy this invariance, but it outperforms iMuon (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
+and Compositional Muon's half-split rule all reduce to the same Product Muon step, as does iMuon's intrinsic \LMO{}. \methodname{} does not satisfy this invariance, but it outperforms iMuon (\Cref{sec:exp-main}), suggesting that invariance is not the limiting factor in this setting.
 
 \paragraph{Magnitude control for low-rank products.}
 iMuon, LoRA-Muon, and Compositional Muon bound only $\norm{\mat{B}\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B} \mat{A}}_2$ but not the factor steps $\norm{\Delta\mat{A}}_2$ and $\norm{\Delta\mat{B}}_2$. As a result, when $\mat{A}$ or $\mat{B}$ has small singular values, the updates $\Delta\mat{A}$ and $\Delta\mat{B}$ can be large enough to destabilize training. Spectron~\cite{spectron} and QuacK~\cite{quack} explicitly control the factor steps by scaling them with the factor norms. Spectron rescales both factor updates to have spectral norm $\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2+1)$, and QuacK scales each factor's learning rate by the inverse norm of the other. Similar to Spectron, \methodname{} rescales both factor steps to have a common spectral norm $\rho=\eta/(\norm{\mat{A}}_2+\norm{\mat{B}}_2).$ 
