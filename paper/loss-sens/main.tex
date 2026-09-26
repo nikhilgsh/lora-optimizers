@@ -557,7 +557,7 @@ Consequently, given the directions $\mat{D}_A$ and $\mat{D}_B$, we define the fa
 \paragraph{Optimizer step.}
 To make the update~\eqref{eq:polora-update} practical for minibatch training, we integrate the following ingredients, resulting in the \methodname{} step summarized in \Cref{alg:ours}:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
-\item \emph{Diagonal curvature.} To reduce overhead, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor} (line~\ref{ln:pqnorm}), and fit them to second moments of the factor gradients by adapting the KL-Shampoo update~\cite{klshampoo} to the diagonal case (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).
+\item \emph{Diagonal curvature.} To reduce overhead, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor} (line~\ref{ln:pqnorm}), and fit them to the second moment of the weight gradient~\eqref{eq:pq-factor} using the factor gradients, by adapting the KL-Shampoo update~\cite{klshampoo} to the diagonal case (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).
   \item \emph{Averaging.} We replace each factor gradient with a look-ahead momentum estimate (line~\ref{ln:mom}), and average $p$ and $q$ with an EMA (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). 
   \item \emph{Normalization.} The Kronecker product in~\eqref{eq:pq-factor} is invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$. To make the EMA updates for $\mat{P}$ and $\mat{Q}$ invariant to this rescaling as well, we normalize each preconditioner so that its largest entry is one (line~\ref{ln:pqnorm}; \Cref{app:matnormal}).
   \item \emph{Fast numerical subroutines.} We estimate the spectral norms in lines~\ref{ln:rho} and~\ref{ln:spectralnormupdate} by power iteration (\Cref{app:smax}). We use Gram Newton--Schulz iterations~\cite{gram_ns} with PolarExpress coefficients~\cite{polarexpress} to compute the matrix sign and inverse square roots in lines~\ref{ln:Aspectral} and~\ref{ln:Bspectral} (\Cref{app:gramns}).
@@ -745,7 +745,7 @@ Kronecker-factored second moments. Our preconditioners use a diagonal version of
 whiten the gradient before a matrix-sign step. \methodname{} likewise applies a matrix-sign step to a preconditioned gradient, with a norm derived from controlling the per-sample loss change (\Cref{sec:sample-loss-lmo}). We carry this update from the weight matrix to the LoRA product and add magnitude control.
 
 \paragraph{Product-invariant LoRA optimizers.}
-The learned update $\mat{B}\mat{A}$ is a product of two matrices, so it is determined only up to the
+The learned update $\mat{B}\mat{A}$ is a product of two matrices, so its factors are determined only up to the
 change of basis $(\mat{A},\mat{B})\mapsto(\mat{N}\mat{A},\mat{B}\mat{N}^{-1})$ for invertible $\mat{N}$. Since Adam is not invariant
 to this transformation, a line of work has proposed LoRA optimizers that are. LoRA-RITE
 removes the basis dependence with an adaptive preconditioner~\cite{lorarite}, while Riemannion
