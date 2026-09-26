@@ -761,11 +761,11 @@ iMuon, LoRA-Muon, and Compositional Muon bound only $\norm{\mat{B}\Delta\mat{A}}
 \section{Conclusion}
 \label{sec:conclusion}
 
-\methodname{} takes a different route to optimizing LoRA adapters: it asks what a step does to the merged product $\mat{B}\mat{A}$ and to the per-sample losses, rather than treating the two LoRA factors as unrelated parameter matrices. This view leads to a practical optimizer that combines a product-aware spectral direction, lightweight curvature preconditioning, and explicit control of factor-step magnitudes. In our experiments this makes matrix-aware LoRA optimization consistently faster than Adam, and the optimal learning rate transfers across ranks.
+We derived \methodname{} from a steepest descent step that controls the change in the per-sample loss. This derivation leads to a practical optimizer that combines a product-aware spectral direction, lightweight curvature preconditioning, and explicit control of factor-step magnitudes. In our experiments this makes matrix-aware LoRA optimization consistently faster than Adam, and the optimal learning rate transfers across ranks.
 
 The method is still built on approximations. For efficiency the preconditioners are diagonal, and the metric they induce is a Kronecker-factored approximation of the per-sample second moment. The derivation also relies on a linearized loss change and a linearized product update, so the optimizer does not control higher-order effects or the dropped $\Delta\mat{B}\Delta\mat{A}$ term. Finally, our evaluation focuses on LoRA finetuning for language models and on held-out loss as the main measure of progress; broader downstream evaluations, longer training horizons, other adapter families, and different hardware or batch-size regimes remain open.
 
-These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or for other compositions of maps.
+These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or other compositions of maps.
 
 
 \subsection*{Reproducibility Statement}
