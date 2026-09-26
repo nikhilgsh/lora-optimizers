@@ -768,6 +768,7 @@ The method is still built on approximations. For efficiency the preconditioners 
 These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or other compositions of maps.
 
 
+\newpage
 \subsection*{Reproducibility Statement}
 \Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
 
