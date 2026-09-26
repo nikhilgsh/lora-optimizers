@@ -355,17 +355,16 @@ Secondly, we note that when measured in an appropriate norm, the size of per-sam
     \| \mat{M} \|_{\mat{\Sigma}}^2
     := \vec(\mat{M})^\top \mat{\Sigma}^\dagger \vec(\mat{M}).  \label{eq:leverage-score}
 \end{align}
-By \Cref{lem:expectation} we have that
+\Cref{lem:expectation} gives
 $\EE{x}{\|\mat{G}(x)\|_{\mat{\Sigma}}^2}
-=\mathrm{rank}(\mat{\Sigma})$ and so Markov's inequality combined with \Cref{lem:gradprop} implies that the set
+=\mathrm{rank}(\mat{\Sigma})$, so by Markov's inequality $\|\mat{G}(x)\|_{\mat{\Sigma}}^2\le\mathrm{rank}(\mat{\Sigma})/\delta$ with probability at least $1-\delta$. Combined with \Cref{lem:gradprop}, this implies that the set
 \begin{equation}
 \label{eq:outgrad-precon}
 \mathcal{G}_\delta(\mat{\Sigma}) := \left \{ \widetilde{\mat{G}} = b x^\top ~\bigg |~
 b\in\mathbb{R}^{d_{\mathrm{out}}},
     \ x\in\mathbb{R}^{d_{\mathrm{in}}},  \| \widetilde{\mat{G}} \|_{\mat{\Sigma}}^2 \leq \mathrm{rank}(\mat{\Sigma}) / \delta  \right \}
 \end{equation} 
-satisfies \eqref{eq:outgrad1} since it contains $\mat{G}(x)$
-with probability at least $1-\delta$.
+satisfies \eqref{eq:outgrad1}.
 
 
 \paragraph{Kronecker approximation.}
