@@ -372,7 +372,7 @@ Since $\mat{\Sigma}$ contains $(d_{\mathrm{out}} d_{\mathrm{in}})^2$ entries, st
 \begin{equation} \label{eq:pq-factor}
      \mat{\Sigma}  \approx \mat{Q} \otimes \mat{P}.
 \end{equation}
-We treat the \emph{preconditioners} $\mat{P}$ and $\mat{Q}$ as given for now, deferring to \Cref{app:matnormal} their update rule, which fits the approximation~\eqref{eq:pq-factor} online from batch gradients (\Cref{lem:batch-moment}).
+We treat the \emph{preconditioners} $\mat{P}$ and $\mat{Q}$ as given here and fit them online from batch gradients in \Cref{app:matnormal}.
 
 Imposing the constraint in~\eqref{eq:sample-lmo} for every $\widetilde{\mat{G}}\in\mathcal{G}_\delta(\mat{Q} \otimes \mat{P})$ gives the following preconditioned version of Muon (\Cref{lem:precond-muon}).
 
