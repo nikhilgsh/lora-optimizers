@@ -458,6 +458,13 @@ LORARITE = arm("lora-rite", max_steps=9000)
 PROTO = arm("kl-diag-polar-lora", **CW_PRODUCTION, global_batch_size=16,
             precond=(None, "product"))
 
+# Dense-metric ceiling (kl-rotdiag-polar-lora): the protagonist with P, Q diagonal
+# in an adaptive eigenbasis refreshed every `basis_refresh_every` steps. Refresh 50
+# approximates dense P, Q; refresh 500 keeps a stale basis with a live diagonal.
+ROTDIAG = arm("kl-rotdiag-polar-lora", **CW_PRODUCTION, global_batch_size=16,
+              precond=(None, "product"), basis_refresh_every=50)
+ROTDIAG_STALE = {**ROTDIAG, "basis_refresh_every": 500}
+
 # E2 leave-one-out arms: the protagonist with one control removed.
 NOSHAMPOO = {**PROTO, "cw_no_diag_curv": True}      # w/o curvature control
 NOMAG = {**PROTO, "cw_unpinned": True, "lora_init_b": "symmetric"}  # w/o magnitude control
