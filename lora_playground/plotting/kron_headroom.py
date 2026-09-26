@@ -142,7 +142,7 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
         for tag, cfg, c, col in dense_curves:
             t = c[:, 0][np.isin(c[:, 0], base[:, 0])]
             d = [c[c[:, 0] == x, 1][0] - base[base[:, 0] == x, 1][0] for x in t]
-            axd.plot(t, d, "o-", ms=3, color=col, alpha=1.0 if cfg["lr"] == lr else 0.6,
+            axd.plot(t, d, marker="o", ms=3, color=col, alpha=1.0 if cfg["lr"] == lr else 0.6,
                      ls=ls.get(cfg["lr"], "-."), label=tag)
     axd.set_xlim(0, horizon + 50)
     axd.set_xlabel("step"); axd.set_ylabel("loss − PoLoRA (same commit)")
