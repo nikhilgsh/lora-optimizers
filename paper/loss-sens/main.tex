@@ -453,7 +453,11 @@ The constraint in~\eqref{eq:joint-direction-lmo} couples $\Delta\mat{A}$ and $\D
 +
 \norm{\mat{P}^{1/2}\Delta\mat{B}\mat{A}\mat{Q}^{1/2}}_2,
 \]
-so that bounding each term on the right by $\tau/2$ satisfies the constraint. Since the objective also splits, $\ip{\mat{G},\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}=\ip{\mat{G}_A,\Delta\mat{A}}+\ip{\mat{G}_B,\Delta\mat{B}}$, the problem separates into two factorwise \LMO{}s
+so that bounding each term on the right by $\tau/2$ satisfies the constraint. The objective also splits,
+\[
+\ip{\mat{G},\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}=\ip{\mat{G}_A,\Delta\mat{A}}+\ip{\mat{G}_B,\Delta\mat{B}},
+\]
+so the problem separates into two factorwise \LMO{}s
 % We can simplify~\eqref{eq:joint-direction-lmo} by breaking the constraint into two parts using subadditivity of the spectral norm. Imposing that each part be less than $\tau/2$ ensures that the constraint in~\eqref{eq:joint-direction-lmo} is less than $\tau$, and that~\eqref{eq:joint-direction-lmo} separates into two factorwise \LMO{}s
 % By subadditivity of the spectral norm, bounding each factor
 % contribution by half the budget ensures the bound
@@ -479,10 +483,10 @@ so that bounding each term on the right by $\tau/2$ satisfies the constraint. Si
 \end{array}
 \label{eq:decoupled-direction-lmo}
 \end{equation}
-where we have absorbed the factor $1/2$ into $\tau$, since the magnitudes are set separately below.
+where we absorb the factor $1/2$ into $\tau$, since the magnitudes are set separately below.
 
 The \LMO{}s in~\eqref{eq:decoupled-direction-lmo} admit a closed-form solution.
-To give this solution, first we define the matrices
+Define the matrices
 \begin{equation}
 \mat{C}_B = \mat{B}^\top \mat{P} \mat{B} \in \R^{r\times r},
 \qquad
