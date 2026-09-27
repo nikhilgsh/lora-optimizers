@@ -886,6 +886,9 @@ def make_parser():
                         help="kl-rotdiag-polar-lora diagnostic: save A, B, M, Z = Q^-1 M every N steps.")
     parser.add_argument("--dump_query_dir", default=None)
     parser.add_argument("--dump_query_pairs", default=None, help="comma list of LoRA pair indices")
+    parser.add_argument("--dump_stream_dir", default=None,
+                        help="kl-rotdiag-polar-lora diagnostic: every step, save the dense-EMA update inputs "
+                             "(g_A, g_B, C_B^-1, C_A^-1), factors and momenta for --dump_query_pairs.")
     parser.add_argument("--basis_rank_k", type=int, default=0,
                         help="kl-rotdiag-polar-lora: truncate the dense metric to diagonal + rank k "
                              "at each basis refresh (0 = no truncation).")
@@ -1613,6 +1616,7 @@ def main():
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,
         dump_query_pairs=args.dump_query_pairs,
+        dump_stream_dir=args.dump_stream_dir,
         precond_method=args.precond_method,
         precond_delta_relative=args.precond_delta_relative,
         curvature_whitening=args.curvature_whitening,

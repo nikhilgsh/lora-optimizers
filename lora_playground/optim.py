@@ -3318,7 +3318,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
                  basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
-                 dump_query_pairs=None, **kwargs):
+                 dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
             raise ValueError("RotatedCurvatureWhitenLoRA supports the kl-coupled, "
@@ -3347,6 +3347,15 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.dump_query_pairs = dump_query_pairs
         if self.dump_query_every > 0 and not self.dump_query_dir:
             raise ValueError("dump_query_every > 0 requires dump_query_dir")
+        # Streaming dump (scripts/diag/action_replay.py): EVERY step, for the
+        # dump_query_pairs, save the exact inputs of the dense-EMA update -- raw
+        # factor gradients g_A, g_B and the damped r x r inverses C_B^-1, C_A^-1
+        # the update used -- plus the pre-step factors and the post-step momenta,
+        # all in original coordinates. The first streamed step also saves the
+        # dense statistics Cd_A, Cd_B before that step's update, so offline
+        # Q_t = b Q_{t-1} + (1-b)/r g_Aᵀ C_B^-1 g_A is rebuilt exactly.
+        self.dump_stream_dir = str(dump_stream_dir) if dump_stream_dir else None
+        self._stream_started = False
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
@@ -3370,6 +3379,9 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("RotatedCurvatureWhitenLoRA does not support a closure.")
         cb = self.curvature_beta
         saved = []
+        stream = {} if self.dump_stream_dir else None
+        stream_pairs = ({int(x) for x in str(self.dump_query_pairs).split(",")}
+                        if self.dump_query_pairs else set(range(len(self.pairs))))
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             RA, RB = st.get("R_A"), st.get("R_B")
@@ -3382,11 +3394,24 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             pt, qt = self._damped_diag(st["P"]), self._damped_diag(st["Q"])
             if RA is not None:
                 C_B = Bbar.T @ (pt.unsqueeze(1) * Bbar)
-                X = gA.T @ self._damped_inv_rr(C_B)
+                CBi = self._damped_inv_rr(C_B)
+                X = gA.T @ CBi
+                if stream is not None and i in stream_pairs:
+                    rec = stream.setdefault(i, {})
+                    rec.update(gA=gA.detach().cpu().clone(), CBinv=CBi.cpu().clone(),
+                               A=Af.cpu().clone(), B=Bf.cpu().clone())
+                    if not self._stream_started:
+                        rec["Cd_A_before"] = st["Cd_A"].cpu().clone()
                 st["Cd_A"].mul_(cb).add_(X @ gA, alpha=(1.0 - cb) / r)
             if RB is not None:
                 C_A = (Abar * qt) @ Abar.T
-                X = gB @ self._damped_inv_rr(C_A)
+                CAi = self._damped_inv_rr(C_A)
+                X = gB @ CAi
+                if stream is not None and i in stream_pairs:
+                    rec = stream.setdefault(i, {})
+                    rec.update(gB=gB.detach().cpu().clone(), CAinv=CAi.cpu().clone())
+                    if not self._stream_started:
+                        rec["Cd_B_before"] = st["Cd_B"].cpu().clone()
                 st["Cd_B"].mul_(cb).add_(X @ gB.T, alpha=(1.0 - cb) / r)
             saved.append((A.detach().clone(), B.detach().clone(),
                           Abar.clone(), Bbar.clone()))
@@ -3406,6 +3431,16 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             B.data.copy_((B0.float() + (RB @ dB if RB is not None else dB)).to(B.dtype))
 
         step = self.pair_state[0]["step"]
+        if stream is not None:
+            for i, rec in stream.items():
+                st = self.pair_state[i]
+                RA, RB = st.get("R_A"), st.get("R_B")
+                rec["M_A"] = (st["m_A"].float() @ RA.T if RA is not None else st["m_A"].float()).cpu()
+                rec["M_B"] = (RB @ st["m_B"].float() if RB is not None else st["m_B"].float()).cpu()
+            os.makedirs(self.dump_stream_dir, exist_ok=True)
+            torch.save({"step": step, "curvature_beta": cb, "delta": self.delta, "pairs": stream},
+                       os.path.join(self.dump_stream_dir, f"step_{step:06d}.pt"))
+            self._stream_started = True
         if self.dump_query_every > 0 and step % self.dump_query_every == 0:
             self._dump_queries(step)
         if step % self.basis_refresh_every == 0:
@@ -13068,6 +13103,7 @@ def build_optimizer(
     dump_query_every: int = 0,
     dump_query_dir=None,
     dump_query_pairs=None,
+    dump_stream_dir=None,
     # None = "use the optimizer class's family default" (curvature-whiten → eigh,
     # polar-product → higham). Spec forwarding omits precond_method when None, so a
     # caller that doesn't set it gets each family's correct default; an EXPLICIT

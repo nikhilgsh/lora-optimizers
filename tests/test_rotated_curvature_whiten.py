@@ -122,3 +122,21 @@ def test_query_dump_matches_dense_inverse(tmp_path):
     rec = d["pairs"][0]
     torch.testing.assert_close(rec["Z_A"], torch.linalg.solve(Q, rec["M_A"].T), rtol=1e-4, atol=1e-5)
     torch.testing.assert_close(rec["M_A"] @ R, st["m_A"], rtol=1e-5, atol=1e-6)
+
+
+def test_stream_dump_rebuilds_dense_statistic(tmp_path):
+    # Q_t = b Q_{t-1} + (1-b)/r g_Aᵀ C_B^-1 g_A rebuilt from the stream must equal
+    # the optimizer's own Cd_A after the last streamed step.
+    _, opt = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=10 ** 9,
+                 dump_stream_dir=str(tmp_path), dump_query_pairs="0")
+    files = sorted(tmp_path.glob("step_*.pt"))
+    assert len(files) == 4
+    Q = None
+    for f in files:
+        d = torch.load(f)
+        rec, b = d["pairs"][0], d["curvature_beta"]
+        if Q is None:
+            Q = rec["Cd_A_before"].clone()
+        r = rec["gA"].shape[0]
+        Q = b * Q + (1 - b) / r * rec["gA"].T @ rec["CBinv"] @ rec["gA"]
+    torch.testing.assert_close(Q, opt.pair_state[0]["Cd_A"], rtol=1e-5, atol=1e-7)

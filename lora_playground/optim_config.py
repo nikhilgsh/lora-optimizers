@@ -48,6 +48,7 @@ class OptimizerConfig:
     dump_query_every: int = 0
     dump_query_dir: Optional[str] = None
     dump_query_pairs: Optional[str] = None
+    dump_stream_dir: Optional[str] = None
     precond_method: str | None = None  # None → optimizer class's family default (cw=eigh, pp=higham)
     higham_iters: int = 10
     higham_compute_dtype: str = "fp32"
