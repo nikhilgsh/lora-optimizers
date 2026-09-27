@@ -14,6 +14,29 @@ from pathlib import Path
 
 _TASK_LOG_RE = re.compile(r"(?:^|[/\\])log_(\d+)\.out(?:\s|$)")
 _CHECKPOINT_DIR_RE = re.compile(r"ckpt_step(\d+)")
+_STDOUT_RE = re.compile(r"(?:^|\s)>\s*(\S*log_\d+\.out)(?=\s|$)")
+_STDERR_RE = re.compile(r"(?:^|\s)2>\s*(\S+)(?=\s|$)")
+# Per-launch suffix, evaluated by the shell that runs the task line: a
+# `--requeue` restart re-runs the SAME line, so an attempt ID fixed at
+# submission made every restart its own parent and the resume check refused it.
+_LAUNCH_TOKEN = "$(cat /proc/sys/kernel/random/uuid | tr -d -)"
+
+
+def _double_quoted(value: str) -> str:
+    """Quote for a double-quoted shell word (so `$(...)` appended after it still expands)."""
+    return '"' + re.sub(r'([\\"$`])', r"\\\1", value)
+
+
+def _archive_previous_logs(paths: list[str]) -> str:
+    """Shell prefix that copies a non-empty log left by an earlier launch of the
+    same line to the next free `<log>.resume_K`, before the line's own `>`
+    redirect truncates it. One attempt per file is what the run catalog reads
+    (`log_N.out` plus `log_N.out.resume_K` segments); appending two attempts to
+    one file made it read the second's resume parent as the first's own parent."""
+    quoted = " ".join(shlex.quote(p) for p in paths)
+    return (f'for f in {quoted}; do if [ -s "$f" ]; then k=0; '
+            f'while [ -e "$f.resume_$k" ]; do k=$((k+1)); done; '
+            f'cp "$f" "$f.resume_$k"; fi; done; ')
 
 
 def inject_task_attempt_metadata(
@@ -27,8 +50,14 @@ def inject_task_attempt_metadata(
 
     Every nonblank task must expose its ``log_NN.out`` redirect. A missing or
     duplicate task number is an input error because it would make checkpoint
-    ownership ambiguous. The checkpoint identity is stable for ``group/task``;
-    the attempt ID receives a fresh opaque token on every submission.
+    ownership ambiguous. The checkpoint identity is stable for ``group/task``.
+    The attempt ID is ``group:task_N:<submission token>.<launch token>``: the
+    submission token is fixed here, the launch token is drawn by the shell each
+    time the line runs, so a requeued or relaunched line is a new attempt whose
+    resume parent is the attempt that wrote the checkpoint it loads. Each launch also archives the previous
+    launch's non-empty stdout/stderr logs to ``<log>.resume_K`` first.
+    The returned ``LORA_ATTEMPT_ID`` is the submission-time prefix (without the
+    launch token, which does not exist until the line runs).
     """
     if not isinstance(group, str) or not group.strip():
         raise ValueError("group must be a non-empty string")
@@ -65,10 +94,13 @@ def inject_task_attempt_metadata(
             "LORA_ATTEMPT_ID": attempt_id,
             "LORA_CHECKPOINT_IDENTITY": checkpoint_identity,
         }
-        prefix = " ".join(
-            f"{key}={shlex.quote(value)}" for key, value in fields.items()
+        env = (
+            f"CHECKPOINT_DIR={shlex.quote(fields['CHECKPOINT_DIR'])} "
+            f"LORA_ATTEMPT_ID={_double_quoted(attempt_id + '.')}{_LAUNCH_TOKEN}\" "
+            f"LORA_CHECKPOINT_IDENTITY={shlex.quote(checkpoint_identity)}"
         )
-        rewritten.append(f"{prefix} {line}")
+        logs = [m.group(1) for m in (_STDOUT_RE.search(line), _STDERR_RE.search(line)) if m]
+        rewritten.append(f"{_archive_previous_logs(logs)}{env} {line}")
         metadata.append(fields)
 
     if not metadata:

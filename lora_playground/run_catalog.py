@@ -60,6 +60,9 @@ def _has_populated_logs(group_dir: Path) -> bool:
     return False
 
 
+_UNLOADED = object()
+
+
 def _physical_log_files(logs_root: Path, group: str) -> tuple[Path, ...]:
     """Return physical task segments without inferring continuation lineage."""
     log_dir = logs_root / group / "run_info" / "logs"
@@ -225,6 +228,7 @@ class RunCatalog:
         "_semantic_headers",
         "_semantic_values",
         "_record_cache",
+        "_lineage_node_cache",
     )
 
     def __init__(self, logs_root: str | os.PathLike[str]):
@@ -238,6 +242,7 @@ class RunCatalog:
         object.__setattr__(self, "_semantic_headers", {})
         object.__setattr__(self, "_semantic_values", {})
         object.__setattr__(self, "_record_cache", {})
+        object.__setattr__(self, "_lineage_node_cache", {})
 
     def __setattr__(self, name, value) -> None:
         raise AttributeError(
@@ -328,10 +333,23 @@ class RunCatalog:
         group_name: str,
         path: Path,
         fallback_index: int,
+        *,
+        lineage_node: bool = False,
     ) -> RunRecord | None:
+        """Load one physical segment as a run record.
+
+        A segment with a versioned startup header but no eval (a launch that
+        died or was preempted before its first eval) is not a run, but it is
+        still an attempt a later resume can name as its parent. With
+        ``lineage_node=True`` it is returned with an empty history so lineage
+        resolution can link through it; everywhere else it stays rejected.
+        """
         key = str(path)
-        if key in self._record_cache:
-            return self._record_cache[key]
+        if lineage_node and key in self._lineage_node_cache:
+            return self._lineage_node_cache[key]
+        cached = self._record_cache.get(key, _UNLOADED)
+        if cached is not _UNLOADED and (cached is not None or not lineage_node):
+            return cached
         descriptor = self._descriptor(group_name)
         try:
             parsed = parse_run_file(path, include_optim_steps=False)
@@ -345,6 +363,14 @@ class RunCatalog:
             ))
             self._record_cache[key] = None
             return None
+        if (lineage_node and config is not None and not history
+                and "run_schema_version" in config and config.get("attempt_id")):
+            record = RunRecord.from_parsed(
+                config, (), group=group_name, manifest=descriptor.manifest,
+                issues=descriptor.issues, fallback_index=fallback_index,
+            )
+            self._lineage_node_cache[key] = record
+            return record
         if config is None or not history:
             self._record_issue(group_name, RunIssue(
                 code="no_parsed_run",
@@ -635,7 +661,14 @@ class RunCatalog:
             )
         )
         if resolving_whole_catalog:
-            all_records = chosen
+            all_records = chosen + tuple(
+                node
+                for group in self.groups
+                for index, path in enumerate(self._paths_for_group(group))
+                if self._load_path(group, path, index) is None
+                and (node := self._load_path(group, path, index,
+                                             lineage_node=True)) is not None
+            )
         elif selected_metadata_valid:
             # Build an undirected graph of explicit resume edges from startup
             # headers. This identifies the complete connected chain around the
@@ -710,7 +743,8 @@ class RunCatalog:
                 lineage_domain: list[RunRecord] = []
                 for key in sorted(connected):
                     for group, path, index in header_paths.get(key, ()):
-                        record = self._load_path(group, path, index)
+                        record = self._load_path(group, path, index,
+                                                 lineage_node=True)
                         if record is not None:
                             lineage_domain.append(record)
                 all_records = tuple(lineage_domain)
@@ -754,6 +788,8 @@ class RunCatalog:
         resolved: list[Any] = list(legacy)
         for key in sorted(buckets):
             for lineage in build_run_lineages(buckets[key]):
+                if not lineage.history:
+                    continue  # eval-less lineage nodes only; not a run
                 if selected_attempt_ids.intersection(lineage.attempt_ids):
                     resolved.append(lineage)
         return tuple(resolved)

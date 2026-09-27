@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import shlex
+import subprocess
 
 import pytest
 
@@ -11,11 +11,22 @@ from lora_playground.submission import (
 )
 
 
+def _run_task_line(line, tmp_path):
+    # The task line runs under bash exactly as disBatch runs it; the stub prints
+    # the environment the trainer would see.
+    stub = tmp_path / "sweep.sh"
+    stub.write_text('#!/bin/bash\necho "$LORA_ATTEMPT_ID|$LORA_CHECKPOINT_IDENTITY|$CHECKPOINT_DIR"\n')
+    stub.chmod(0o755)
+    subprocess.run(["bash", "-c", line], cwd=tmp_path, check=True)
+
+
 def test_inject_task_attempt_metadata_is_explicit_unique_and_stable(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
     tasks = tmp_path / "tasks"
     tasks.write_text(
-        "sweep.sh a > /logs/log_0.out 2> /logs/log_0.err\n"
-        "sweep.sh b > /logs/log_12.out 2> /logs/log_12.err\n"
+        f"./sweep.sh a > {logs}/log_0.out 2> {logs}/log_0.err\n"
+        f"./sweep.sh b > {logs}/log_12.out 2> {logs}/log_12.err\n"
     )
     tokens = iter(["token-a", "token-b"])
 
@@ -26,23 +37,37 @@ def test_inject_task_attempt_metadata_is_explicit_unique_and_stable(tmp_path):
         token_factory=lambda: next(tokens),
     )
 
+    assert emitted[0]["LORA_ATTEMPT_ID"] == "group name:task_0:token-a"
+    assert emitted[1]["LORA_ATTEMPT_ID"] == "group name:task_12:token-b"
     lines = tasks.read_text().splitlines()
-    first = dict(
-        token.split("=", 1)
-        for token in shlex.split(lines[0])
-        if "=" in token and not token.startswith("/")
-    )
-    second = dict(
-        token.split("=", 1)
-        for token in shlex.split(lines[1])
-        if "=" in token and not token.startswith("/")
-    )
-    assert first["LORA_ATTEMPT_ID"] == "group name:task_0:token-a"
-    assert second["LORA_ATTEMPT_ID"] == "group name:task_12:token-b"
-    assert first["LORA_CHECKPOINT_IDENTITY"] == "group name/task_0"
-    assert second["LORA_CHECKPOINT_IDENTITY"] == "group name/task_12"
-    assert emitted[0]["CHECKPOINT_DIR"].endswith("checkpoints/task_0")
-    assert emitted[1]["CHECKPOINT_DIR"].endswith("checkpoints/task_12")
+    _run_task_line(lines[0], tmp_path)
+    _run_task_line(lines[1], tmp_path)
+    attempt, identity, ckpt = (logs / "log_0.out").read_text().strip().split("|")
+    assert attempt.startswith("group name:task_0:token-a.")
+    assert len(attempt) > len("group name:task_0:token-a.")
+    assert identity == "group name/task_0"
+    assert ckpt.endswith("checkpoints/task_0")
+    assert (logs / "log_12.out").read_text().split("|")[1] == "group name/task_12"
+
+
+def test_relaunched_task_line_is_a_new_attempt_in_its_own_log(tmp_path):
+    # A --requeue restart re-runs the same line: it must draw a new attempt ID
+    # and leave the previous launch's log as log_N.out.resume_K, one attempt per file.
+    tasks = tmp_path / "tasks"
+    tasks.write_text(f"./sweep.sh a > {tmp_path}/log_3.out 2> {tmp_path}/log_3.err\n")
+    inject_task_attempt_metadata(tasks, checkpoint_root=tmp_path / "ck", group="g")
+    line = tasks.read_text().strip()
+
+    _run_task_line(line, tmp_path)
+    first = (tmp_path / "log_3.out").read_text()
+    _run_task_line(line, tmp_path)
+    _run_task_line(line, tmp_path)
+
+    assert (tmp_path / "log_3.out.resume_0").read_text() == first
+    ids = {(tmp_path / n).read_text().split("|")[0]
+           for n in ("log_3.out.resume_0", "log_3.out.resume_1", "log_3.out")}
+    assert len(ids) == 3
+    assert not (tmp_path / "log_3.err.resume_0").exists()  # empty stderr is not archived
 
 
 def test_inject_task_attempt_metadata_fails_before_replacing_bad_input(tmp_path):

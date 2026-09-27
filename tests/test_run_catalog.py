@@ -389,6 +389,42 @@ def test_catalog_resolves_only_explicit_versioned_lineage(tmp_path):
     assert [event["step"] for event in legacy[0][1]] == [100, 200]
 
 
+@pytest.mark.parametrize("whole_catalog", [True, False])
+def test_lineage_links_through_a_parent_segment_with_no_evals(tmp_path, whole_catalog):
+    # A launch that dies before its first eval is still the attempt a later
+    # resume names as parent; the chain must resolve, and the eval-less node
+    # must never surface as a run on its own.
+    log_dir = tmp_path / "resumed" / "run_info" / "logs"
+    log_dir.mkdir(parents=True)
+    common = {
+        "event": "config", "run_schema_version": 1,
+        "checkpoint_identity": "resumed/task_0",
+        "semantic_revisions": {"optimizer_impl": 1, "data_pipeline": "packed_v1.1",
+                               "measurement": 1},
+        "optimizer": "adamw", "lr": 1e-3, "data_pipeline_version": "packed_v1.1",
+    }
+    (log_dir / "log_0.out.resume_0").write_text(json.dumps(
+        {**common, "attempt_id": "attempt-a", "resume_parent_attempt_id": None}) + "\n")
+    (log_dir / "log_0.out").write_text("\n".join(json.dumps(e) for e in [
+        {**common, "attempt_id": "attempt-b", "resume_parent_attempt_id": None},
+        {"event": "resume", "attempt_id": "attempt-b",
+         "resume_parent_attempt_id": "attempt-a", "checkpoint_identity": "resumed/task_0"},
+        {"event": "eval", "step": 200, "eval_loss": 0.7, "lr": 1e-3},
+    ]) + "\n")
+    (tmp_path / "lonely" / "run_info" / "logs").mkdir(parents=True)
+    (tmp_path / "lonely" / "run_info" / "logs" / "log_0.out").write_text(json.dumps(
+        {**common, "checkpoint_identity": "lonely/task_0", "attempt_id": "attempt-c",
+         "resume_parent_attempt_id": None}) + "\n")
+
+    catalog = RunCatalog(tmp_path)
+    assert len(catalog.records) == 1
+    resolved = catalog.resolve_lineages(None if whole_catalog else catalog.records)
+
+    assert len(resolved) == 1
+    assert resolved[0].attempt_ids == ("attempt-a", "attempt-b")
+    assert [event["step"] for event in resolved[0].history] == [200]
+
+
 def test_query_lineage_closure_does_not_parse_unrelated_versioned_logs(
     tmp_path, monkeypatch,
 ):
