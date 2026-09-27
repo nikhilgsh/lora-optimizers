@@ -14,7 +14,7 @@
 #  11: cw_solved_rho (OPTIONAL — "1" adds --cw_solved_rho, the solved magnitude rule; default off)
 #  12: basis_refresh_every (kl-rotdiag-polar-lora eigenbasis refresh cadence; ignored by other optimizers)
 #  13: basis_rank_k (kl-rotdiag-polar-lora: truncate the dense metric to diag + rank k at refresh; 0 = none)
-#  14: basis_max_dim (kl-rotdiag-polar-lora: sides wider than this stay diagonal; empty = rotate every side)
+#  14: basis_max_dim (kl-rotdiag-polar-lora: sides wider than this stay diagonal; "none" = rotate every side)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -28,9 +28,9 @@ cw_metric_init=${10:-1e-12}             # diagonal-metric (Q/P) init: εI=1e-12 
 cw_solved_rho=${11:-0}                  # "1" = solved magnitude rule (ρ·t+ρ²=η, GPT-opt solved_rho port)
 basis_refresh_every=${12:-50}           # kl-rotdiag-polar-lora eigenbasis refresh cadence (steps)
 basis_rank_k=${13:-0}                   # diag + rank-k truncation of the dense metric (0 = none)
-basis_max_dim=${14:-}                   # widest side given a dense basis (empty = all sides)
+basis_max_dim=${14:-none}               # widest side given a dense basis ("none" = all sides)
 maxdim_args=()
-[ -n "$basis_max_dim" ] && maxdim_args=(--basis_max_dim "$basis_max_dim")   # train.py default None = rotate all
+[ "$basis_max_dim" != "none" ] && maxdim_args=(--basis_max_dim "$basis_max_dim")   # train.py default None = rotate all
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
