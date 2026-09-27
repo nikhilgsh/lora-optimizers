@@ -45,6 +45,9 @@ class OptimizerConfig:
     basis_refresh_every: int = 50
     basis_max_dim: Optional[int] = None
     basis_rank_k: int = 0
+    dump_query_every: int = 0
+    dump_query_dir: Optional[str] = None
+    dump_query_pairs: Optional[str] = None
     precond_method: str | None = None  # None → optimizer class's family default (cw=eigh, pp=higham)
     higham_iters: int = 10
     higham_compute_dtype: str = "fp32"

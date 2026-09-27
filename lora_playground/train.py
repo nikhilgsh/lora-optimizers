@@ -882,6 +882,10 @@ def make_parser():
                              "of continuing a dead run.")
     parser.add_argument("--basis_refresh_every", type=int, default=50,
                         help="kl-rotdiag-polar-lora: steps between eigenbasis refreshes of P, Q.")
+    parser.add_argument("--dump_query_every", type=int, default=0,
+                        help="kl-rotdiag-polar-lora diagnostic: save A, B, M, Z = Q^-1 M every N steps.")
+    parser.add_argument("--dump_query_dir", default=None)
+    parser.add_argument("--dump_query_pairs", default=None, help="comma list of LoRA pair indices")
     parser.add_argument("--basis_rank_k", type=int, default=0,
                         help="kl-rotdiag-polar-lora: truncate the dense metric to diagonal + rank k "
                              "at each basis refresh (0 = no truncation).")
@@ -1606,6 +1610,9 @@ def main():
         basis_refresh_every=args.basis_refresh_every,
         basis_max_dim=args.basis_max_dim,
         basis_rank_k=args.basis_rank_k,
+        dump_query_every=args.dump_query_every,
+        dump_query_dir=args.dump_query_dir,
+        dump_query_pairs=args.dump_query_pairs,
         precond_method=args.precond_method,
         precond_delta_relative=args.precond_delta_relative,
         curvature_whitening=args.curvature_whitening,

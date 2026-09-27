@@ -3317,7 +3317,8 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     """
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
-                 basis_rank_k=0, **kwargs):
+                 basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
+                 dump_query_pairs=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
             raise ValueError("RotatedCurvatureWhitenLoRA supports the kl-coupled, "
@@ -3335,6 +3336,17 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # diagonal + rank k (see _truncate_diag_lowrank) before taking the basis:
         # an emulation of a diag + low-rank metric that still holds dense state.
         self.basis_rank_k = int(basis_rank_k)
+        # Diagnostic dump (scripts/diag/query_union.py): every `dump_query_every`
+        # steps, for the listed pair indices, save A, B, the momenta M_A, M_B in
+        # original coordinates, and the dense-metric queries Z_A = Q^-1 M_Aᵀ,
+        # Z_B = P^-1 M_B (damped as the step damps them). Nothing about the update
+        # changes. Stored as same-named attributes so optimizer_config_dict
+        # records them.
+        self.dump_query_every = int(dump_query_every or 0)
+        self.dump_query_dir = str(dump_query_dir) if dump_query_dir else None
+        self.dump_query_pairs = dump_query_pairs
+        if self.dump_query_every > 0 and not self.dump_query_dir:
+            raise ValueError("dump_query_every > 0 requires dump_query_dir")
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
@@ -3394,8 +3406,37 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             B.data.copy_((B0.float() + (RB @ dB if RB is not None else dB)).to(B.dtype))
 
         step = self.pair_state[0]["step"]
+        if self.dump_query_every > 0 and step % self.dump_query_every == 0:
+            self._dump_queries(step)
         if step % self.basis_refresh_every == 0:
             self._refresh_bases()
+
+    @torch.no_grad()
+    def _dump_queries(self, step):
+        idxs = ([int(x) for x in str(self.dump_query_pairs).split(",")]
+                if self.dump_query_pairs else range(len(self.pairs)))
+        out = {"step": step, "delta": self.delta, "pairs": {}}
+        for i in idxs:
+            A, B = self.pairs[i]
+            st = self.pair_state[i]
+            rec = {"A": A.detach().float().cpu(), "B": B.detach().float().cpu()}
+            for side, dkey, mkey in (("A", "Q", "m_A"), ("B", "P", "m_B")):
+                R = st.get(f"R_{side}")
+                mbar = st[mkey].float()
+                qt = self._damped_diag(st[dkey].float())
+                if side == "A":      # m̄_A = M_A R_A;  Z_A = R diag(1/q̃) Rᵀ M_Aᵀ = R (m̄_Aᵀ / q̃)
+                    M = mbar @ R.T if R is not None else mbar
+                    Zbar = mbar.T / qt.unsqueeze(1)
+                    Z = R @ Zbar if R is not None else Zbar
+                else:                # m̄_B = R_Bᵀ M_B;  Z_B = R (m̄_B / p̃)
+                    M = R @ mbar if R is not None else mbar
+                    Zbar = mbar / qt.unsqueeze(1)
+                    Z = R @ Zbar if R is not None else Zbar
+                rec[f"M_{side}"] = M.cpu()
+                rec[f"Z_{side}"] = Z.cpu()
+            out["pairs"][i] = rec
+        os.makedirs(self.dump_query_dir, exist_ok=True)
+        torch.save(out, os.path.join(self.dump_query_dir, f"step_{step:06d}.pt"))
 
     @torch.no_grad()
     def _refresh_bases(self):
@@ -13024,6 +13065,9 @@ def build_optimizer(
     basis_refresh_every: int = 50,
     basis_max_dim=None,
     basis_rank_k: int = 0,
+    dump_query_every: int = 0,
+    dump_query_dir=None,
+    dump_query_pairs=None,
     # None = "use the optimizer class's family default" (curvature-whiten → eigh,
     # polar-product → higham). Spec forwarding omits precond_method when None, so a
     # caller that doesn't set it gets each family's correct default; an EXPLICIT

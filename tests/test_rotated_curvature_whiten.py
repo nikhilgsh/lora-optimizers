@@ -107,3 +107,18 @@ def test_truncation_is_exact_on_a_diag_plus_rank_k_matrix():
     ev = torch.linalg.eigvalsh(s.unsqueeze(1) * Ck * s.unsqueeze(0))
     bulk = ev.median()
     assert int(((ev / bulk - 1).abs() > 1e-4).sum()) <= k
+
+
+def test_query_dump_matches_dense_inverse(tmp_path):
+    # Z_A must equal Q^-1 M_Aᵀ with Q = R diag(q̃) Rᵀ (damped), in original coordinates.
+    # Refresh at step 3, dump at step 4: the dump must see the state the step-4
+    # update used (a refresh on the dump step would rewrite R, q and m after it).
+    _, opt = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=3,
+                 dump_query_every=4, dump_query_dir=str(tmp_path), dump_query_pairs="0")
+    d = torch.load(tmp_path / "step_000004.pt")
+    st = opt.pair_state[0]
+    R, qt = st["R_A"], opt._damped_diag(st["Q"])
+    Q = (R * qt) @ R.T
+    rec = d["pairs"][0]
+    torch.testing.assert_close(rec["Z_A"], torch.linalg.solve(Q, rec["M_A"].T), rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(rec["M_A"] @ R, st["m_A"], rtol=1e-5, atol=1e-6)
