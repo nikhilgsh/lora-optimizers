@@ -20,6 +20,7 @@
 #  15: basis_min_dim (kl-rotdiag-polar-lora: sides narrower than this stay diagonal; "none" = rotate every side)
 #  16: basis_freeze_spectrum ("1" = hold the whole metric fixed between basis refreshes)
 #  17: basis_split_k (top-k head + isotropic tail, separate msigns; 0 = off)
+#  18: basis_share ("input_streams" = one basis per layer for q/k/v inputs and for gate/up inputs; "none" = off)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -42,6 +43,8 @@ basis_freeze_spectrum=${16:-0}          # "1" = hold the whole metric fixed betw
 if [ "$basis_freeze_spectrum" = "1" ]; then maxdim_args+=(--basis_freeze_spectrum); else maxdim_args+=(--no-basis_freeze_spectrum); fi
 basis_split_k=${17:-0}                  # head size for the head/tail split msign (0 = off)
 maxdim_args+=(--basis_split_k "$basis_split_k")
+basis_share=${18:-none}                 # "input_streams" = shared input-stream bases ("none" = off)
+[ "$basis_share" != "none" ] && maxdim_args+=(--basis_share "$basis_share")
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)

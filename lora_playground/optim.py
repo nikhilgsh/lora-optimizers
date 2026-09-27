@@ -3344,12 +3344,26 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     complement), and takes the matrix sign of head and tail separately:
     msign(Z m_H) + msign(Z m_T) (see _split_direction_op).
 
+    `basis_share="input_streams"` rotates only the A (input) sides of modules
+    that read the same activations -- per layer, q/k/v (attention input) and
+    gate/up (MLP input) -- and gives each such stream ONE basis: one dense EMA
+    per stream, fed by every member's statistic gAᵀC_B⁻¹gA/r normalized by that
+    member's running trace, eigendecomposed at each refresh. Each member keeps
+    its own live diagonal and momentum in the shared basis; at a refresh both
+    are carried into the new basis (q_new = diag(Tᵀ diag(q_old) T), T = R_oldᵀ
+    R_new). Every other side stays diagonal. (Each member stores its own copy of
+    R so checkpoints restore it; the design needs one per stream.)
+
     Memory: two d x d matrices per rotated side (R and its dense EMA). This is a
     ceiling experiment, not a lightweight optimizer.
     """
 
+    _SHARE_STREAMS = {"q_proj": "attn_in", "k_proj": "attn_in", "v_proj": "attn_in",
+                      "gate_proj": "mlp_in", "up_proj": "mlp_in"}
+
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
                  basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
+                 basis_share=None,
                  basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
@@ -3394,7 +3408,43 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Q_t = b Q_{t-1} + (1-b)/r g_Aᵀ C_B^-1 g_A is rebuilt exactly.
         self.dump_stream_dir = str(dump_stream_dir) if dump_stream_dir else None
         self._stream_started = False
+        self.basis_share = basis_share or None
+        self._share_groups = {}          # stream key -> [pair index], owner first
+        if self.basis_share is not None:
+            if self.basis_share != "input_streams":
+                raise ValueError(f"unknown basis_share {basis_share!r}")
+            if (self.basis_max_dim is not None or self.basis_min_dim is not None or self.basis_split_k
+                    or self.basis_rank_k or self.basis_freeze_spectrum or self.dump_stream_dir
+                    or self.dump_query_every):
+                raise ValueError("basis_share is not combined with the other basis_* / dump options")
+            import re as _re
+            names = [nm for _, _, nm in collect_lora_pairs_named(model)]
+            if len(names) != len(self.pairs):
+                raise RuntimeError("named LoRA pairs do not line up with the optimizer's pairs")
+            for i, nm in enumerate(names):
+                m = _re.search(r"layers\.(\d+)\..*?\b(\w+_proj)\b", nm)
+                if m and m.group(2) in self._SHARE_STREAMS:
+                    self._share_groups.setdefault((int(m.group(1)), self._SHARE_STREAMS[m.group(2)]), []).append(i)
+            if not self._share_groups:
+                raise ValueError("basis_share found no layers.<i>.<q|k|v|gate|up>_proj LoRA modules")
+            for key, idxs in self._share_groups.items():
+                dims = {self.pairs[i][0].shape[1] for i in idxs}
+                if len(dims) != 1:
+                    raise ValueError(f"stream {key} mixes input widths {dims}")
+            self._share_member = {i: key for key, idxs in self._share_groups.items() for i in idxs}
+            for key, idxs in self._share_groups.items():
+                d = self.pairs[idxs[0]][0].shape[1]
+                dev = self.pairs[idxs[0]][0].device
+                for i in idxs:
+                    st = self.pair_state[i]
+                    st["R_A"] = torch.eye(d, dtype=torch.float32, device=dev)
+                    st["sc_A"] = torch.zeros((), dtype=torch.float32, device=dev)
+                self.pair_state[idxs[0]]["Cd_A"] = torch.zeros((d, d), dtype=torch.float32, device=dev)
+        else:
+            self._share_member = {}
         for i, (A, B) in enumerate(self.pairs):
+            if self.basis_share is not None:
+                break
             st = self.pair_state[i]
             for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
                 if ((self.basis_max_dim is None or d <= self.basis_max_dim)
@@ -3421,6 +3471,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         stream = {} if self.dump_stream_dir else None
         stream_pairs = ({int(x) for x in str(self.dump_query_pairs).split(",")}
                         if self.dump_query_pairs else set(range(len(self.pairs))))
+        share_acc = {}                   # stream key -> this step's normalized mean statistic
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             RA, RB = st.get("R_A"), st.get("R_B")
@@ -3436,7 +3487,14 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Bbar = RB.T @ Bf if RB is not None else Bf
             # dense coupled-KL EMA, whitened by the other side's current metric
             pt, qt = self._damped_diag(st["P"]), self._damped_diag(st["Q"])
-            if RA is not None:
+            if i in self._share_member:
+                C_B = Bbar.T @ (pt.unsqueeze(1) * Bbar)
+                H = (gA.T @ self._damped_inv_rr(C_B)) @ gA / r
+                st["sc_A"].mul_(cb).add_(H.diagonal().sum(), alpha=1.0 - cb)
+                key = self._share_member[i]
+                acc = share_acc.setdefault(key, torch.zeros_like(H))
+                acc.add_(H / (st["sc_A"].clamp_min(1e-30) * len(self._share_groups[key])))
+            elif RA is not None:
                 C_B = Bbar.T @ (pt.unsqueeze(1) * Bbar)
                 CBi = self._damped_inv_rr(C_B)
                 X = gA.T @ CBi
@@ -3473,6 +3531,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 st = self.pair_state[i]
                 frozen[i] = {k: st[k].clone() for side, k in (("A", "Q"), ("B", "P"))
                              if f"R_{side}" in st}
+
+        for key, acc in share_acc.items():
+            Cd = self.pair_state[self._share_groups[key][0]]["Cd_A"]
+            Cd.mul_(cb).add_(acc, alpha=1.0 - cb)
 
         super().step()
 
@@ -3534,7 +3596,20 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     @torch.no_grad()
     def _refresh_bases(self):
+        for key, idxs in self._share_groups.items():
+            Cd = self.pair_state[idxs[0]]["Cd_A"]
+            if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
+                continue
+            _, V = torch.linalg.eigh(0.5 * (Cd + Cd.T))
+            for i in idxs:
+                st = self.pair_state[i]
+                T = st["R_A"].T @ V
+                st["m_A"].copy_(st["m_A"] @ T)
+                st["Q"].copy_((T * T).T @ st["Q"])      # diag(Tᵀ diag(q) T)
+                st["R_A"].copy_(V)
         for i, (A, B) in enumerate(self.pairs):
+            if i in self._share_member:
+                continue            # its A side was refreshed with its stream; B stays diagonal
             st = self.pair_state[i]
             for side, diag_key, m_key in (("A", "Q", "m_A"), ("B", "P", "m_B")):
                 R = st.get(f"R_{side}")
@@ -13165,6 +13240,7 @@ def build_optimizer(
     basis_min_dim=None,
     basis_freeze_spectrum: bool = False,
     basis_split_k: int = 0,
+    basis_share=None,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

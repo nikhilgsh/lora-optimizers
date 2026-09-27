@@ -197,3 +197,80 @@ def test_split_k_sets_head_and_flattens_tail():
     m, opt2 = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2, basis_split_k=3)
     for p in m.parameters():
         assert torch.isfinite(p).all()
+
+
+class _Attn(nn.Module):
+    def __init__(self, d, r):
+        super().__init__()
+        self.q_proj, self.k_proj, self.v_proj, self.o_proj = (Lora(d, d, r), Lora(d, 6, r), Lora(d, 6, r), Lora(d, d, r))
+
+
+class _Mlp(nn.Module):
+    def __init__(self, d, f, r):
+        super().__init__()
+        self.gate_proj, self.up_proj, self.down_proj = Lora(d, f, r), Lora(d, f, r), Lora(f, d, r)
+
+
+class _Block(nn.Module):
+    def __init__(self, d=10, f=14, r=3):
+        super().__init__()
+        self.self_attn, self.mlp = _Attn(d, r), _Mlp(d, f, r)
+
+
+class _Named(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layers = nn.ModuleList([_Block(), _Block()])
+
+
+def _run_named(steps, **kw):
+    torch.manual_seed(0)
+    m = _Named()
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    opt = RotatedCurvatureWhitenLoRA(m, lr=1e-2, **PROD, **kw)
+    for t in range(1, steps + 1):
+        grads(m, t)
+        opt.step()
+    return m, opt
+
+
+def test_share_input_streams_groups_and_shares_one_basis():
+    _, opt = _run_named(4, basis_refresh_every=2, basis_share="input_streams")
+    assert sorted(opt._share_groups) == [(0, "attn_in"), (0, "mlp_in"), (1, "attn_in"), (1, "mlp_in")]
+    for key, idxs in opt._share_groups.items():
+        assert len(idxs) == (3 if key[1] == "attn_in" else 2)
+        R0 = opt.pair_state[idxs[0]]["R_A"]
+        assert (R0 - torch.eye(R0.shape[0])).abs().max() > 1e-3          # it rotated
+        for i in idxs:
+            st = opt.pair_state[i]
+            torch.testing.assert_close(st["R_A"], R0, rtol=0, atol=0)    # one basis per stream
+            assert "R_B" not in st and torch.isfinite(st["Q"]).all()
+    for i, st in opt.pair_state.items():
+        if i not in opt._share_member:                                     # o_proj, down_proj
+            assert "R_A" not in st and "R_B" not in st
+
+
+def test_share_input_streams_before_refresh_matches_diagonal():
+    # R = I and the diagonal EMA untouched until the first refresh.
+    torch.manual_seed(0)
+    m0 = _Named()
+    for p in m0.parameters():
+        nn.init.normal_(p, std=0.3)
+    opt0 = CurvatureWhitenLoRA(m0, lr=1e-2, **PROD)
+    for t in (1, 2, 3):
+        grads(m0, t); opt0.step()
+    m1, _ = _run_named(3, basis_refresh_every=10 ** 9, basis_share="input_streams")
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_share_refresh_carries_the_diagonal_metric_into_the_new_basis():
+    # Q_hat = R diag(q) Rᵀ is unchanged by the basis change itself when q is
+    # transported as diag(Tᵀ diag(q) T) and T happens to be a permutation/sign flip;
+    # in general it is the diagonal part -- check the trace is preserved.
+    _, opt = _run_named(2, basis_refresh_every=10 ** 9, basis_share="input_streams")
+    st = opt.pair_state[0]
+    tr0 = st["Q"].sum().item()
+    opt._refresh_bases()
+    assert abs(st["Q"].sum().item() - tr0) <= 1e-5 * max(1.0, abs(tr0))
