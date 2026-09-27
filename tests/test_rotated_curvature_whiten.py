@@ -140,3 +140,19 @@ def test_stream_dump_rebuilds_dense_statistic(tmp_path):
         r = rec["gA"].shape[0]
         Q = b * Q + (1 - b) / r * rec["gA"].T @ rec["CBinv"] @ rec["gA"]
     torch.testing.assert_close(Q, opt.pair_state[0]["Cd_A"], rtol=1e-5, atol=1e-7)
+
+
+def test_min_dim_leaves_narrow_sides_diagonal():
+    _, opt = run(RotatedCurvatureWhitenLoRA, 2, basis_refresh_every=1, basis_min_dim=11)
+    st0 = opt.pair_state[0]      # l1: A side d_in=12 (>= 11, rotated), B side d_out=10 (diagonal)
+    assert "R_A" in st0 and "R_B" not in st0
+
+
+def test_build_optimizer_forwards_basis_min_dim():
+    from lora_playground.optim import build_optimizer
+    from lora_playground.optim_config import OptimizerConfig
+    import dataclasses
+    assert "basis_min_dim" in {f.name for f in dataclasses.fields(OptimizerConfig)}
+    opt = build_optimizer(make(), "kl-rotdiag-polar-lora", lr=1e-2, basis_min_dim=11,
+                          precond_method="gram_ns", cw_picard_iters=1)
+    assert opt.basis_min_dim == 11

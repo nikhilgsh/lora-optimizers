@@ -3310,14 +3310,15 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     basis. Before the first refresh R = I, i.e. the step is the diagonal one.
     Refreshing every step makes (P, Q) the dense fit; refreshing rarely keeps a
     stale basis with a live diagonal. `basis_max_dim` leaves any side wider than
-    it diagonal (R = I, no dense state), as Shampoo-style max_precond_dim caps do.
+    it diagonal (R = I, no dense state), as Shampoo-style max_precond_dim caps do;
+    `basis_min_dim` leaves any side narrower than it diagonal.
 
     Memory: two d x d matrices per rotated side (R and its dense EMA). This is a
     ceiling experiment, not a lightweight optimizer.
     """
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
-                 basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
+                 basis_min_dim=None, basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
@@ -3332,6 +3333,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.basis_refresh_every < 1:
             raise ValueError("basis_refresh_every must be >= 1")
         self.basis_max_dim = None if basis_max_dim is None else int(basis_max_dim)
+        self.basis_min_dim = None if basis_min_dim is None else int(basis_min_dim)
         # 0 = use the dense EMA as is. k > 0 = truncate it at each refresh to
         # diagonal + rank k (see _truncate_diag_lowrank) before taking the basis:
         # an emulation of a diag + low-rank metric that still holds dense state.
@@ -3359,7 +3361,8 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
-                if self.basis_max_dim is None or d <= self.basis_max_dim:
+                if ((self.basis_max_dim is None or d <= self.basis_max_dim)
+                        and (self.basis_min_dim is None or d >= self.basis_min_dim)):
                     st[f"R_{side}"] = torch.eye(d, dtype=torch.float32, device=A.device)
                     st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
 
@@ -13099,6 +13102,7 @@ def build_optimizer(
     precond_refresh_every: int = 1,
     basis_refresh_every: int = 50,
     basis_max_dim=None,
+    basis_min_dim=None,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

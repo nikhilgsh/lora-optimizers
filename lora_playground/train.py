@@ -894,6 +894,8 @@ def make_parser():
                              "at each basis refresh (0 = no truncation).")
     parser.add_argument("--basis_max_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
+    parser.add_argument("--basis_min_dim", type=int, default=None,
+                        help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
     parser.add_argument("--precond_refresh_every", type=int, default=1,
                         help="K-step cadence for refreshing the per-pair Gram-preconditioner cache "
                              "(adam-scaled-lora, adam-lin-lora, adam-lin-core-lora, "
@@ -1612,6 +1614,7 @@ def main():
         precond_refresh_every=args.precond_refresh_every,
         basis_refresh_every=args.basis_refresh_every,
         basis_max_dim=args.basis_max_dim,
+        basis_min_dim=args.basis_min_dim,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,

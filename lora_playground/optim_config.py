@@ -44,6 +44,7 @@ class OptimizerConfig:
     # (None = every side). Read only by RotatedCurvatureWhitenLoRA.
     basis_refresh_every: int = 50
     basis_max_dim: Optional[int] = None
+    basis_min_dim: Optional[int] = None
     basis_rank_k: int = 0
     dump_query_every: int = 0
     dump_query_dir: Optional[str] = None
