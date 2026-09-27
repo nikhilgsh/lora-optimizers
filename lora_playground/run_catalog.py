@@ -85,6 +85,31 @@ def _physical_log_files(logs_root: Path, group: str) -> tuple[Path, ...]:
     return tuple(sorted(entries, key=sort_key))
 
 
+def _resume_parent(record: RunRecord) -> Any:
+    resume = record.raw_config.get("_resume")
+    return (resume.get("resume_parent_attempt_id")
+            if isinstance(resume, Mapping) else None)
+
+
+def _prune_dead_launches(records: list[RunRecord]) -> list[RunRecord]:
+    """Drop eval-less segments no other segment resumes from.
+
+    A launch preempted before its first eval and before its first checkpoint
+    leaves a header-only segment whose parent the NEXT launch also resumes
+    from, which reads as a branch. It carries no history and nothing descends
+    from it, so dropping it loses no data. Repeated, since dropping one can
+    expose another; an eval-less node with a descendant is kept as a link.
+    """
+    kept = list(records)
+    while True:
+        parents = {_resume_parent(r) for r in kept}
+        dead = [r for r in kept
+                if not r.history and r.raw_config.get("attempt_id") not in parents]
+        if not dead:
+            return kept
+        kept = [r for r in kept if not any(r is d for d in dead)]
+
+
 def _has_scope_annotation(scope: Any) -> bool:
     if isinstance(scope, str):
         return bool(scope.strip())
@@ -787,7 +812,7 @@ class RunCatalog:
 
         resolved: list[Any] = list(legacy)
         for key in sorted(buckets):
-            for lineage in build_run_lineages(buckets[key]):
+            for lineage in build_run_lineages(_prune_dead_launches(buckets[key])):
                 if not lineage.history:
                     continue  # eval-less lineage nodes only; not a run
                 if selected_attempt_ids.intersection(lineage.attempt_ids):

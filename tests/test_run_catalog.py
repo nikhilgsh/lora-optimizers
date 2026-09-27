@@ -416,6 +416,14 @@ def test_lineage_links_through_a_parent_segment_with_no_evals(tmp_path, whole_ca
         {**common, "checkpoint_identity": "lonely/task_0", "attempt_id": "attempt-c",
          "resume_parent_attempt_id": None}) + "\n")
 
+    # A second launch preempted before its first eval and checkpoint also
+    # resumed from attempt-a: a dead sibling of attempt-b, not a branch.
+    (log_dir / "log_0.out.resume_1").write_text("\n".join(json.dumps(e) for e in [
+        {**common, "attempt_id": "attempt-dead", "resume_parent_attempt_id": None},
+        {"event": "resume", "attempt_id": "attempt-dead",
+         "resume_parent_attempt_id": "attempt-a", "checkpoint_identity": "resumed/task_0"},
+    ]) + "\n")
+
     catalog = RunCatalog(tmp_path)
     assert len(catalog.records) == 1
     resolved = catalog.resolve_lineages(None if whole_catalog else catalog.records)
