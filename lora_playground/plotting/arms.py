@@ -467,6 +467,8 @@ ROTDIAG_STALE = {**ROTDIAG, "basis_refresh_every": 500}
 # Diagonal + rank-k emulation: the dense metric truncated at each refresh.
 ROTDIAG_RANK256 = {**ROTDIAG, "basis_rank_k": 256}
 ROTDIAG_RANK64 = {**ROTDIAG, "basis_rank_k": 64}
+# Dense basis only on sides <= 2048 wide; the 8192-wide MLP sides stay diagonal.
+ROTDIAG_NARROW = {**ROTDIAG, "basis_max_dim": 2048}
 
 # E2 leave-one-out arms: the protagonist with one control removed.
 NOSHAMPOO = {**PROTO, "cw_no_diag_curv": True}      # w/o curvature control

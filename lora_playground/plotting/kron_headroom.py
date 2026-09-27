@@ -23,6 +23,7 @@ ROTDIAG_ARMS = {
     "Dense P, Q, stale basis (refresh 500)": _arms.ROTDIAG_STALE,
     "Diagonal + rank-256 P, Q": _arms.ROTDIAG_RANK256,
     "Diagonal + rank-64 P, Q": _arms.ROTDIAG_RANK64,
+    "Dense P, Q on sides <= 2048 only": _arms.ROTDIAG_NARROW,
 }
 
 
