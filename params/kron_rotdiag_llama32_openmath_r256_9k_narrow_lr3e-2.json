@@ -35,6 +35,9 @@
   "basis_refresh_every": [
     "50"
   ],
+  "basis_rank_k": [
+    "0"
+  ],
   "basis_max_dim": [
     "2048"
   ]
