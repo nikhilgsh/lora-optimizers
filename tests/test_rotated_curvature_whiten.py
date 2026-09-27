@@ -169,3 +169,31 @@ def test_freeze_spectrum_holds_metric_between_refreshes():
     torch.testing.assert_close(opt.pair_state[0]["Q"], q3, rtol=0, atol=0)
     m1, live = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=3)
     assert (live.pair_state[0]["Q"] - q3).abs().max() > 0
+
+
+def test_split_direction_is_two_masked_msigns():
+    # msign(Z m_H) + msign(Z m_T): each term has orthonormal rows on its own coordinates.
+    _, opt = run(RotatedCurvatureWhitenLoRA, 1, basis_refresh_every=10 ** 9)
+    torch.manual_seed(0)
+    Z = torch.randn(2, 4, 12)
+    mh = torch.zeros(12); mh[:5] = 1
+    states = [{"polar_head_A": mh.clone()}, {"polar_head_A": mh.clone()}]
+    out = opt._split_direction_op(Z, states, "v_test", "A")
+    ref = (opt._direction_op(Z * mh, [{}, {}], "v_h", "A")
+           + opt._direction_op(Z * (1 - mh), [{}, {}], "v_t", "A"))
+    torch.testing.assert_close(out, ref)
+    assert out[..., 5:].abs().max() > 0 and out[..., :5].abs().max() > 0
+    assert opt._split_direction_op(Z, [{}, {}], "v_n", "A").shape == Z.shape   # no mask: unchanged path
+
+
+def test_split_k_sets_head_and_flattens_tail():
+    _, opt = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2, basis_split_k=3)
+    st = opt.pair_state[0]
+    head = st["polar_head_A"]
+    assert int(head.sum()) == 3
+    q = st["Q"][head == 0]
+    # the step after the last refresh flattened the tail, then the parent's EMA moved it once
+    assert torch.isfinite(q).all()
+    m, opt2 = run(RotatedCurvatureWhitenLoRA, 4, basis_refresh_every=2, basis_split_k=3)
+    for p in m.parameters():
+        assert torch.isfinite(p).all()

@@ -2329,6 +2329,27 @@ class CurvatureWhitenLoRA(Optimizer):
         branch."""
         return self.precond == "factorwise-diag"
 
+    def _split_direction_op(self, Z, states, key, side):
+        """``_direction_op``, or a head/tail split of it when every state in the
+        batch carries ``polar_head_<side>`` (a 0/1 mask over the d coordinates:
+        columns of the r x d_in Z_A, rows of the d_out x r Z_B)::
+
+            msign(Z m_H) + msign(Z m_T),   m_T = 1 - m_H.
+
+        Zeroed columns (rows) stay zero under msign, so each term acts on its own
+        coordinates only. Nothing sets the mask in this class (no-op); see
+        RotatedCurvatureWhitenLoRA.basis_split_k.
+        """
+        masks = [st.get(f"polar_head_{side}") for st in states]
+        if all(m is None for m in masks):
+            return self._direction_op(Z, states, key, side)
+        if any(m is None for m in masks):
+            raise RuntimeError(f"polar head mask set on only some {side} sides of a batch")
+        mh = torch.stack(masks).to(Z.dtype)
+        mh = mh.unsqueeze(1) if side == 'A' else mh.unsqueeze(-1)
+        return (self._direction_op(Z * mh, states, key + '_head', side)
+                + self._direction_op(Z * (1 - mh), states, key + '_tail', side))
+
     def _direction_op(self, Z, states, key, side):
         """The LMO direction operator applied to a whitened momentum batch.
 
@@ -3078,8 +3099,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     self._maybe_dump_pre_polar(t, idxs, zA, zB)
                 if self.use_polar:
                     if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
-                    zA = self._direction_op(zA, grp, 'v_sigma_zA', 'A')
-                    zB = self._direction_op(zB, grp, 'v_sigma_zB', 'B')
+                    zA = self._split_direction_op(zA, grp, 'v_sigma_zA', 'A')
+                    zB = self._split_direction_op(zB, grp, 'v_sigma_zB', 'B')
                     if timer: timer.stop()
                 if self.flat_outer:
                     # flat_outer: skip the un-whiten (flat-spectrum probe).
@@ -3316,13 +3337,20 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     between refreshes at the eigenvalues the refresh set, so the metric
     R diag(q) Rᵀ equals the dense EMA at the refresh and is held fixed until
     the next one (the whole metric is stale, not just its basis).
+    `basis_split_k` > 0 keeps, on each rotated side, the k largest-eigenvalue
+    directions of the dense metric (chosen at each refresh) as a head with their
+    live spectrum, sets the remaining tail's diagonal to its mean every step (an
+    isotropic tail, so the tail step does not depend on the basis inside the
+    complement), and takes the matrix sign of head and tail separately:
+    msign(Z m_H) + msign(Z m_T) (see _split_direction_op).
 
     Memory: two d x d matrices per rotated side (R and its dense EMA). This is a
     ceiling experiment, not a lightweight optimizer.
     """
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
-                 basis_min_dim=None, basis_freeze_spectrum=False, basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
+                 basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
+                 basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
@@ -3339,6 +3367,9 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.basis_max_dim = None if basis_max_dim is None else int(basis_max_dim)
         self.basis_min_dim = None if basis_min_dim is None else int(basis_min_dim)
         self.basis_freeze_spectrum = bool(basis_freeze_spectrum)
+        self.basis_split_k = int(basis_split_k)
+        if self.basis_split_k and (self.basis_freeze_spectrum or int(basis_rank_k)):
+            raise ValueError("basis_split_k is not combined with basis_freeze_spectrum / basis_rank_k")
         # 0 = use the dense EMA as is. k > 0 = truncate it at each refresh to
         # diagonal + rank k (see _truncate_diag_lowrank) before taking the basis:
         # an emulation of a diag + low-rank metric that still holds dense state.
@@ -3394,6 +3425,11 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st = self.pair_state[i]
             RA, RB = st.get("R_A"), st.get("R_B")
             r = A.shape[0]
+            for side, k in (("A", "Q"), ("B", "P")):
+                head = st.get(f"polar_head_{side}")
+                if head is not None:      # isotropic tail: its diagonal -> its mean
+                    tail = head == 0
+                    st[k][tail] = st[k][tail].mean()
             Af, Bf = A.detach().float(), B.detach().float()
             gA, gB = A.grad.float(), B.grad.float()
             Abar = Af @ RA if RA is not None else Af
@@ -3518,6 +3554,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     st[m_key].copy_(T.T @ st[m_key])
                 st[diag_key].copy_(evals.clamp_min(0))
                 R.copy_(V)
+                if 0 < self.basis_split_k < C.shape[0]:
+                    head = torch.zeros_like(evals)
+                    head[torch.argsort(evals, descending=True)[:self.basis_split_k]] = 1.0
+                    st[f"polar_head_{side}"] = head
 
     @staticmethod
     def _truncate_diag_lowrank(C, k):
@@ -13124,6 +13164,7 @@ def build_optimizer(
     basis_max_dim=None,
     basis_min_dim=None,
     basis_freeze_spectrum: bool = False,
+    basis_split_k: int = 0,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

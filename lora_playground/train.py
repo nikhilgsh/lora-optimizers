@@ -896,6 +896,10 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
+    parser.add_argument("--basis_split_k", type=int, default=0,
+                        help="kl-rotdiag-polar-lora: keep the top-k eigendirections of each rotated side as a "
+                             "head, flatten the tail's diagonal to its mean, and take msign of head and tail "
+                             "separately (0 = off).")
     parser.add_argument("--basis_freeze_spectrum", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-rotdiag-polar-lora: hold each rotated side's whole metric fixed between "
                              "basis refreshes (spectrum = eigenvalues at the refresh).")
@@ -1619,6 +1623,7 @@ def main():
         basis_max_dim=args.basis_max_dim,
         basis_min_dim=args.basis_min_dim,
         basis_freeze_spectrum=args.basis_freeze_spectrum,
+        basis_split_k=args.basis_split_k,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,
