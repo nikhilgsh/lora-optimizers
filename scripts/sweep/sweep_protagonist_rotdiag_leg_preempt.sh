@@ -37,7 +37,8 @@ maxdim_args=()
 [ "$basis_max_dim" != "none" ] && maxdim_args=(--basis_max_dim "$basis_max_dim")   # train.py default None = rotate all
 basis_min_dim=${15:-none}               # narrowest side given a dense basis ("none" = all sides)
 [ "$basis_min_dim" != "none" ] && maxdim_args+=(--basis_min_dim "$basis_min_dim")   # train.py default None = rotate all
-if [ "${16:-0}" = "1" ]; then maxdim_args+=(--basis_freeze_spectrum); else maxdim_args+=(--no-basis_freeze_spectrum); fi
+basis_freeze_spectrum=${16:-0}          # "1" = hold the whole metric fixed between refreshes
+if [ "$basis_freeze_spectrum" = "1" ]; then maxdim_args+=(--basis_freeze_spectrum); else maxdim_args+=(--no-basis_freeze_spectrum); fi
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
