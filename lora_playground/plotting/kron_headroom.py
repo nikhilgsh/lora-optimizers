@@ -44,11 +44,22 @@ def rotdiag_headroom_panel(model="meta-llama/Llama-3.2-1B", data_key="openmath",
     canon = _canonical_variant_key(common, {k: v for k, v in ROTDIAG_ARMS.items()
                                             if canonical_arm_label(v) is not None})
 
+    import dataclasses
+    from lora_playground.optim_config import OptimizerConfig
+    defaults = {f.name: f.default for f in dataclasses.fields(OptimizerConfig)}
+
     def recorded_fields_match(cfg, pred):
+        # A field a run does not record ran at its default (it predates the
+        # flag), so compare that default -- never treat absence as a wildcard,
+        # which let pre-`basis_rank_k` runs into the rank-k arms.
         for k, v in pred.items():
-            if k not in cfg:
+            if k in cfg:
+                val = cfg[k]
+            elif k in defaults:
+                val = defaults[k]
+            else:
                 continue
-            ok = cfg[k] in v if isinstance(v, (tuple, list, set, frozenset)) else cfg[k] == v
+            ok = val in v if isinstance(v, (tuple, list, set, frozenset)) else val == v
             if not ok:
                 return False
         return True

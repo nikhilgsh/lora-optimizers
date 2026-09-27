@@ -73,6 +73,29 @@ def action_correction(M, Qinv, Dinv_vec):
 MODULE_ORDER = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 
 
+def aro_rotation(M, Dt):
+    """One ARO Procrustes step from identity: R maximizing tr(Rᵀ K), K = Mᵀ Dt
+    (d x d, rank <= r), chosen as identity outside S = span(U, V) (dim <= 2r),
+    where K = U Σ Vᵀ is the compact SVD (from two d x r QRs and an r x r SVD).
+    On S: V -> U, and the complement of V in S -> the complement of U in S by the
+    Procrustes-closest orthogonal map. Returned dense for offline evaluation."""
+    Q1, R1 = torch.linalg.qr(M.T)
+    Q2, R2 = torch.linalg.qr(Dt.T)
+    u, _, vh = torch.linalg.svd(R1 @ R2.T)
+    U, V = Q1 @ u, Q2 @ vh.T
+    W, _ = torch.linalg.qr(torch.cat([U, V], 1))                   # basis of S
+    d, m, r = U.shape[0], W.shape[1], U.shape[1]
+    def compl(X):                                                   # complement of X in S
+        Pc = W - X @ (X.T @ W)
+        q, s_, _ = torch.linalg.svd(Pc, full_matrices=False)
+        return q[:, : m - r]
+    Uc, Vc = compl(U), compl(V)
+    a, _, bh = torch.linalg.svd(Uc.T @ Vc)
+    O = a @ bh
+    R = U @ V.T + Uc @ O @ Vc.T + torch.eye(d, device=M.device) - W @ W.T
+    return R
+
+
 def load(ckpt):
     """pair_state plus (A, B) per pair index. Pair i is the i-th LoRA module in
     model order (collect_lora_pairs walks named_modules: layer, then attention
@@ -140,6 +163,22 @@ def main():
             order = torch.argsort(ev.abs(), descending=True)
             row[f"{side}_d"] = M.shape[1]
             row[f"{side}_cos_diag"] = cos(D_diag, D_dense)
+            # (a) the step needs only M N: truncate the r x d correction M Delta.
+            MDelta = M @ Qinv - M * Dinv
+            uu, ss, vv = torch.linalg.svd(MDelta, full_matrices=False)
+            for k in [x for x in ks if x <= M.shape[0]]:
+                Tk = (uu[:, :k] * ss[:k]) @ vv[:k]
+                Dk, S = step_from_inverse(M, C, M * Dinv + Tk)
+                row[f"{side}_cosMD_k{k}"] = cos(Dk, D_dense)
+                row[f"{side}_pdMD_k{k}"] = bool(torch.linalg.eigvalsh(0.5 * (S + S.T)).min() > 0)
+            # (b) one ARO Procrustes rotation from identity, q refit in its basis
+            #     (oracle: the dense metric's diagonal in that basis).
+            Rr = aro_rotation(M, D_diag)
+            qR = (Rr * (Q @ Rr)).sum(0)                                 # diag(Rᵀ Q R)
+            QR = (Rr * qR) @ Rr.T
+            D_aro, _ = step_from_inverse(M, C, M @ torch.linalg.inv(QR))
+            row[f"{side}_cos_aro"] = cos(D_aro, D_dense)
+            row[f"{side}_aro_orth_err"] = (Rr.T @ Rr - torch.eye(Rr.shape[0], device=dev)).abs().max().item()
             for k in ks:
                 sel = order[:k]
                 Ek = (V[:, sel] * ev[sel]) @ V[:, sel].T
