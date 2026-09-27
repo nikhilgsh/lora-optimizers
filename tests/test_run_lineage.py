@@ -225,3 +225,20 @@ def test_versioned_catalog_records_use_actual_resume_not_launcher_intent():
     assert lineages[0].attempt_ids == ("attempt-a", "attempt-b")
     assert "attempt_id" not in lineages[0].semantic_config
     assert "semantic_revisions" not in lineages[0].semantic_config
+
+
+def test_resume_may_recompose_the_same_global_batch():
+    base = {"optimizer": "adamw", "lr": 1e-3, "model": "tiny", "global_batch_size": 16}
+    root = _run("attempt-a", [100], semantic_config={
+        **base, "batch_size": 4, "per_rank_batch_size": 4, "grad_accum_steps": 4})
+    child = _run("attempt-b", [200], parent="attempt-a", semantic_config={
+        **base, "batch_size": 1, "per_rank_batch_size": 1, "grad_accum_steps": 16})
+    (lineage,) = build_run_lineages([root, child])
+    assert lineage.attempt_ids == ("attempt-a", "attempt-b")
+
+    # a different global batch is still a mismatch
+    other = _run("attempt-c", [200], parent="attempt-a", semantic_config={
+        **base, "global_batch_size": 8, "batch_size": 1, "per_rank_batch_size": 1,
+        "grad_accum_steps": 8})
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([root, other])

@@ -222,6 +222,11 @@ def _differences(parent: Mapping[str, Any], child: Mapping[str, Any]):
     return out
 
 
+_BATCH_COMPOSITION_FIELDS = frozenset({
+    "batch_size", "per_rank_batch_size", "grad_accum_steps", "world_size",
+})
+
+
 def _validate_edge(parent: RunSegment, child: RunSegment) -> None:
     common = (child.attempt_id, parent.attempt_id)
     if child.checkpoint_identity != parent.checkpoint_identity:
@@ -229,6 +234,15 @@ def _validate_edge(parent: RunSegment, child: RunSegment) -> None:
               parent_value=parent.checkpoint_identity,
               child_value=child.checkpoint_identity)
     config_diff = _differences(parent.semantic_config, child.semantic_config)
+    # A resume may change how the same global batch is composed (e.g. a run moved
+    # to a smaller GPU at batch 1 x accum 16 instead of 4 x 4): same tokens per
+    # optimizer step, so the edge is a continuation. Everywhere else the
+    # composition still separates series (field_roles._WORKLOAD_FIELDS).
+    if (config_diff and set(config_diff) <= _BATCH_COMPOSITION_FIELDS
+            and parent.semantic_config.get("global_batch_size") is not None
+            and parent.semantic_config.get("global_batch_size")
+            == child.semantic_config.get("global_batch_size")):
+        config_diff = {}
     if config_diff:
         _fail(LineageMismatchError, "semantic_config_mismatch", *common,
               differences=config_diff)
