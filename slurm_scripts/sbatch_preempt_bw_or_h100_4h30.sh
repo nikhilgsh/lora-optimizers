@@ -1,5 +1,6 @@
 #!/bin/bash
 #SBATCH -p gpupreempt
+#SBATCH --qos=gpupreempt
 #SBATCH --requeue
 #SBATCH --constraint="rtxblackwell|h100"
 #SBATCH --gpus-per-task=1
