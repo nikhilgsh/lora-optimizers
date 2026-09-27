@@ -287,8 +287,6 @@ class LoggedFieldPredicate:
     event, allowing the catalog to reject nonmatches before reading histories.
     """
 
-    __slots__ = ("predicate", "cache_key")
-
     def __init__(self, predicate: Callable[[Any], Any], *, cache_key: str):
         if not callable(predicate):
             raise TypeError("predicate must be callable")

@@ -243,18 +243,9 @@ def _validate_predicates(
 class RunCatalog:
     """A snapshot of physical groups with lazy, per-group record parsing."""
 
-    __slots__ = (
-        "_logs_root",
-        "_groups",
-        "_loaded",
-        "_runtime_issues",
-        "_files",
-        "_headers",
-        "_semantic_headers",
-        "_semantic_values",
-        "_record_cache",
-        "_lineage_node_cache",
-    )
+    # No __slots__: a notebook's %autoreload 2 swaps this class under live
+    # instances, which fails for slotted classes whenever the slot list changes.
+    # Immutability comes from __setattr__ below.
 
     def __init__(self, logs_root: str | os.PathLike[str]):
         root = Path(logs_root).resolve()
