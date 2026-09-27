@@ -896,6 +896,9 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
+    parser.add_argument("--basis_freeze_spectrum", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-rotdiag-polar-lora: hold each rotated side's whole metric fixed between "
+                             "basis refreshes (spectrum = eigenvalues at the refresh).")
     parser.add_argument("--precond_refresh_every", type=int, default=1,
                         help="K-step cadence for refreshing the per-pair Gram-preconditioner cache "
                              "(adam-scaled-lora, adam-lin-lora, adam-lin-core-lora, "
@@ -1615,6 +1618,7 @@ def main():
         basis_refresh_every=args.basis_refresh_every,
         basis_max_dim=args.basis_max_dim,
         basis_min_dim=args.basis_min_dim,
+        basis_freeze_spectrum=args.basis_freeze_spectrum,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,

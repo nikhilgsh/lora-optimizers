@@ -156,3 +156,16 @@ def test_build_optimizer_forwards_basis_min_dim():
     opt = build_optimizer(make(), "kl-rotdiag-polar-lora", lr=1e-2, basis_min_dim=11,
                           precond_method="gram_ns", cw_picard_iters=1)
     assert opt.basis_min_dim == 11
+
+
+def test_freeze_spectrum_holds_metric_between_refreshes():
+    # Refresh every 3 steps: after the step-3 refresh, Q stays at the eigenvalues it
+    # set through steps 4 and 5; without the freeze it moves.
+    m, opt = run(RotatedCurvatureWhitenLoRA, 3, basis_refresh_every=3, basis_freeze_spectrum=True)
+    q3 = opt.pair_state[0]["Q"].clone()
+    torch.testing.assert_close(q3, torch.linalg.eigvalsh(opt.pair_state[0]["Cd_A"]).clamp_min(0))
+    for t in (4, 5):
+        grads(m, t); opt.step()
+    torch.testing.assert_close(opt.pair_state[0]["Q"], q3, rtol=0, atol=0)
+    m1, live = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=3)
+    assert (live.pair_state[0]["Q"] - q3).abs().max() > 0

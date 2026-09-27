@@ -18,6 +18,7 @@
 #  13: basis_rank_k (kl-rotdiag-polar-lora: truncate the dense metric to diag + rank k at refresh; 0 = none)
 #  14: basis_max_dim (kl-rotdiag-polar-lora: sides wider than this stay diagonal; "none" = rotate every side)
 #  15: basis_min_dim (kl-rotdiag-polar-lora: sides narrower than this stay diagonal; "none" = rotate every side)
+#  16: basis_freeze_spectrum ("1" = hold the whole metric fixed between basis refreshes)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -36,6 +37,7 @@ maxdim_args=()
 [ "$basis_max_dim" != "none" ] && maxdim_args=(--basis_max_dim "$basis_max_dim")   # train.py default None = rotate all
 basis_min_dim=${15:-none}               # narrowest side given a dense basis ("none" = all sides)
 [ "$basis_min_dim" != "none" ] && maxdim_args+=(--basis_min_dim "$basis_min_dim")   # train.py default None = rotate all
+if [ "${16:-0}" = "1" ]; then maxdim_args+=(--basis_freeze_spectrum); else maxdim_args+=(--no-basis_freeze_spectrum); fi
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)

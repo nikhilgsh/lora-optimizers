@@ -3312,13 +3312,17 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     stale basis with a live diagonal. `basis_max_dim` leaves any side wider than
     it diagonal (R = I, no dense state), as Shampoo-style max_precond_dim caps do;
     `basis_min_dim` leaves any side narrower than it diagonal.
+    `basis_freeze_spectrum` also freezes the diagonal of every rotated side
+    between refreshes at the eigenvalues the refresh set, so the metric
+    R diag(q) Rᵀ equals the dense EMA at the refresh and is held fixed until
+    the next one (the whole metric is stale, not just its basis).
 
     Memory: two d x d matrices per rotated side (R and its dense EMA). This is a
     ceiling experiment, not a lightweight optimizer.
     """
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
-                 basis_min_dim=None, basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
+                 basis_min_dim=None, basis_freeze_spectrum=False, basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar):
@@ -3334,6 +3338,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("basis_refresh_every must be >= 1")
         self.basis_max_dim = None if basis_max_dim is None else int(basis_max_dim)
         self.basis_min_dim = None if basis_min_dim is None else int(basis_min_dim)
+        self.basis_freeze_spectrum = bool(basis_freeze_spectrum)
         # 0 = use the dense EMA as is. k > 0 = truncate it at each refresh to
         # diagonal + rank k (see _truncate_diag_lowrank) before taking the basis:
         # an emulation of a diag + low-rank metric that still holds dense state.
@@ -3422,7 +3427,22 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             A.grad.copy_((gA @ RA if RA is not None else gA).to(A.grad.dtype))
             B.grad.copy_((RB.T @ gB if RB is not None else gB).to(B.grad.dtype))
 
+        # The parent folds this step's gradient into Q/P at the END of its step
+        # (after forming the direction), so restoring afterwards is an exact freeze.
+        # pair_state step counts completed steps; a refresh has happened once it
+        # reaches basis_refresh_every (refresh runs after step % K == 0).
+        frozen = {}
+        if self.basis_freeze_spectrum and self.pair_state[0]["step"] >= self.basis_refresh_every:
+            for i in range(len(self.pairs)):
+                st = self.pair_state[i]
+                frozen[i] = {k: st[k].clone() for side, k in (("A", "Q"), ("B", "P"))
+                             if f"R_{side}" in st}
+
         super().step()
+
+        for i, keep in frozen.items():
+            for k, v in keep.items():
+                self.pair_state[i][k].copy_(v)
 
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
@@ -13103,6 +13123,7 @@ def build_optimizer(
     basis_refresh_every: int = 50,
     basis_max_dim=None,
     basis_min_dim=None,
+    basis_freeze_spectrum: bool = False,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,
