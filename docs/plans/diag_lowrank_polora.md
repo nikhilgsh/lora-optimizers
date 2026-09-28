@@ -90,8 +90,14 @@ Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_
 | oracle (dense EMA) | 0.6809 / 0.6589 / 0.6469 | 42.0 GB |
 | FD, 1024 rows + exact diagonal | 0.6808 / 0.6569 / 0.6459 | 30.1 GB |
 | whitened Nyström, 320 columns | 0.6807 / 0.6590 / 0.6484 | 29.1 GB |
+| **kl-lowrank-polar-lora** k = 256, p = 64 (efficient implementation) | 0.6809 / 0.6584 / 0.6501 | — |
+| kl-diag-polar-lora (reference) | 0.6809 / 0.6816 / — | — |
 
-Correctness only (local card, 60 steps); not a performance number.
+Correctness only (local card, 60 steps); not a performance number. Indicative overhead on the
+A6000 at micro-batch 1: kl-lowrank-polar-lora k = 256 runs at 1.3-1.4k tok/s against
+kl-diag-polar-lora's 2.1k, i.e. about +0.5 s of optimizer time per step, a cost that does not
+scale with batch; the H100 benchmark at the production batch (`slurm_pending/bench_lowrank_h100.sbatch`,
+results in `results/bench/lowrank_h100/`) is the number to quote.
 
 ## Open questions, in order
 
@@ -106,8 +112,10 @@ Correctness only (local card, 60 steps); not a performance number.
 4. **Refresh cadence and window**: does refresh 500 + frozen metric + a 50-step
    estimator window match refresh 50 for rank-k (it did for dense: 0.4054 vs 0.4054
    at step 2000)?
-5. **k curve**: 32, 64, 128, 256 with the chosen estimator, each lr-bracketed.
-6. **Step time** on the production GPUs (H100 / Blackwell) for each Pareto point,
+5. **Efficient implementation in training**: `lowrank_llama32_openmath_r256_9k_k{64,256}`
+   (kl-lowrank-polar-lora, lr 1e-2, refresh 50, 9000 steps), submitted.
+6. **k curve**: 32, 64, 128, 256 with the chosen estimator, each lr-bracketed.
+7. **Step time** on the production GPUs (H100 / Blackwell) for each Pareto point,
    diagnostics off.
 
 ## The efficient implementation
