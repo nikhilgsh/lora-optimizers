@@ -92,6 +92,7 @@ Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_
 | whitened Nyström, 320 columns | 0.6807 / 0.6590 / 0.6484 | 29.1 GB |
 | **kl-lowrank-polar-lora** k = 256, p = 64 (efficient implementation) | 0.6809 / 0.6584 / 0.6501 | 15.9 GB |
 | kl-diag-polar-lora (reference) | 0.6809 / 0.6816 / 0.6850 | 12.7 GB |
+| kl-lowrank-polar-lora k = 256, live spectrum | 0.6812 / 0.6582 / 0.6500 | — |
 
 Correctness only (local card, 60 steps); not a performance number. Indicative overhead on the
 A6000 at micro-batch 1: kl-lowrank-polar-lora k = 256 runs at 1.3-1.4k tok/s against
@@ -131,7 +132,10 @@ Eval loss, lr 1e-2 unless noted; regenerate with the loader query behind
    estimator window match refresh 50 for rank-k (it did for dense: 0.4054 vs 0.4054
    at step 2000)?
 5. **Efficient implementation in training**: `lowrank_llama32_openmath_r256_9k_k{64,256}`
-   (kl-lowrank-polar-lora, lr 1e-2, refresh 50, 9000 steps), submitted.
+   (kl-lowrank-polar-lora, lr 1e-2, refresh 50, 9000 steps), submitted; plus lr brackets
+   `..._k64_br`, `..._k256_br` (3e-3, 3e-2), the k curve `..._k32`, `..._k128`, the refresh-cost
+   arm `..._k256_ref200`, and the live-spectrum arms `..._k64_live`, `..._k256_live`
+   (K = diag(UᵀRU) kept live between refreshes, aimed at the ≈ 25% gap to the oracle).
 6. **k curve**: 32, 64, 128, 256 with the chosen estimator, each lr-bracketed.
 7. **Step time** on the production GPUs (H100 / Blackwell) for each Pareto point,
    diagnostics off.
