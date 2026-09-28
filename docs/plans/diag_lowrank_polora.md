@@ -134,6 +134,21 @@ two d x d eigendecompositions per side per refresh.
 Persistent state per side: U (dk) + K (k) + probe Om and sketch Ny (2 d l, l = k + p) +
 Dw (d). Wrapper: `scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh`.
 
+Exact overhead on Llama-3.2-1B (r = 256, p = 64; k capped at d/2 per side), computed from the
+implementation (sketch feed 2 r d l + metric application ≈ 5 r d k flops per side per step):
+
+| k | state (numbers) | vs LoRA params (180 M) | fp32 | extra optimizer flops / step | same state without storing Om |
+|---|---|---|---|---|---|
+| 32 | 159 M | 0.88× | 0.59 GiB | 0.06 TFLOP | 92 M |
+| 64 | 227 M | 1.26× | 0.85 GiB | 0.10 TFLOP | 137 M |
+| 128 | 362 M | 2.01× | 1.35 GiB | 0.18 TFLOP | 227 M |
+| 256 | 633 M | 3.51× | 2.36 GiB | 0.35 TFLOP | 407 M |
+
+The model's forward + backward at the production batch is ≈ 244 TFLOP per step, so the extra
+arithmetic is < 0.15%; a measured slowdown is implementation overhead (per-pair loops, small
+GEMMs, Cholesky factorizations). Om is redundant state: its first k columns are U and the rest
+is regenerable from the seed, so a production version stores only U, K, Ny and the diagonals.
+
 ## Decisions
 
 - Dense P, Q is the oracle, not the product (2026-09-27).
