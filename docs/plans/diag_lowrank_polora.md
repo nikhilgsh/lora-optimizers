@@ -1,5 +1,40 @@
 # Diag + low-rank PoLoRA: finding the Pareto-optimal implementation
 
+## Answer (Llama-3.2-1B, OpenMathInstruct-2, r = 256; single seed; see the evidence below)
+
+**Implementation:** `kl-lowrank-polar-lora` — per side Q̂ = D^1/2 (I + U (K - I) Uᵀ) D^1/2 with D
+PoLoRA's live diagonal, U (d x k) and diagonal K from a whitened, re-seeded Nyström sketch with
+l = k + 64 probes, applied in factored form (O(r d k) per step, nothing d x d). K frozen between
+refreshes (a live K measured no better). Refresh every 200 steps is at least as good as every 50.
+
+| k | best lr | speedup vs AdamW (9000 steps) | H100 step time vs diagonal | extra GPU memory |
+|---|---|---|---|---|
+| 0 (diagonal PoLoRA) | 1e-2 | 1.70× | — | — |
+| 32 | 1e-2 | 1.83× | not measured | not measured |
+| 64 | 1e-2 | 1.88× | +2.9% | +1.0 GiB |
+| 128 | 1e-2 | running | | |
+| 256 | 3e-2 (1e-1 point running) | 2.07× | +4.2% | +3.0 GiB |
+| 256, refresh every 200 | 1e-2 | 2.04× | lower than refresh 50 (4x fewer refreshes; not timed) | same |
+| oracle rank-256 (dense d x d storage) | 1e-2 | 2.09× | +150% | +28.6 GiB |
+| dense P, Q (ceiling) | 3e-2 | 2.66× | — | — |
+
+Pareto points: k = 64 (+2.9% time, +1 GiB, 1.88×) and k = 256 (+4.2% time, +3 GiB, 2.07×). k = 256
+recovers essentially all of the oracle rank-256 gain; on wall clock it is ≈ (2.07/1.70)/1.042 ≈
+1.17x faster than diagonal PoLoRA on this workload.
+
+Correction (2026-09-28): the live spectrum was first credited with the k = 64 gain; that compared
+live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k = 256 2.02× vs 2.01×.
+
+## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
+
+1. Express k as k / r (state ≈ Adam x (1/2 + k/(4r)) if only U in bf16 persists) and test a fixed
+   k / r across LoRA ranks and model widths for a consistent wall-clock gain over diagonal.
+2. Slow U: refresh every 500 steps. Refresh 200 already matches 50. Offline, a 50-step Nyström
+   window built from zero kept only 62-83% of the oracle closure, so a windowed sketch must be
+   tested in training before it replaces the continuous one.
+3. Store less: Om is redundant (U plus a seed); Ny/U in bf16; staggered per-layer refresh windows.
+4. Kernel work (grouped GEMMs, fused diagonal scalings) after 2-3.
+
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
 and **overhead** (persistent optimizer state, refresh workspace, step time).
@@ -110,7 +145,7 @@ Speedup vs AdamW (final loss), single seed; σ ≈ 0.0017 at 9000 steps.
 | oracle rank-64 (harness) | running | 1.95× (0.3604) | running |
 | oracle rank-256 (harness) | running | 2.09× (0.3573) | running |
 | dense P, Q (harness) | — (0.3839) | 2.08× (0.3568) | **2.66× (0.3517)** |
-| kl-lowrank-polar-lora k = 64 | 1.14× (0.3787) | running (0.3634 at 8500) | 1.81× (0.3627) |
+| kl-lowrank-polar-lora k = 64 | 1.14× (0.3787) | **1.88× (0.3620)** | 1.81× (0.3627) |
 | kl-lowrank-polar-lora k = 64, live spectrum | — | **1.88× (0.3614)** | — |
 | kl-lowrank-polar-lora k = 256 | 1.14× (0.3790) | 2.01× (0.3589) | **2.07× (0.3582)** |
 
@@ -119,8 +154,7 @@ Speedup vs AdamW (final loss), single seed; σ ≈ 0.0017 at 9000 steps.
   essentially all of the oracle rank-256 gain at its best lr.
 - k = 256 is bracketed on 3e-3 but not above: 3e-2 beats 1e-2 by 0.0007 (0.4σ), so its best lr
   may be ≥ 3e-2; a 1e-1 point is needed.
-- k = 64 is not yet bracketed at 1e-2 (running); the live spectrum at 1e-2 (1.88×) beats frozen
-  K at 3e-2 (1.81×).
+- k = 64 is bracketed at 1e-2 (1.88×); the live spectrum at 1e-2 gives the same 1.88×.
 
 ### Interim training read (PROVISIONAL: step-matched, runs still in flight, single seed)
 
