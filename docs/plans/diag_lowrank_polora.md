@@ -59,11 +59,20 @@ Source: `python scripts/diag/rotdiag_speedups.py` (the canonical loader, `leader
 | FD, ℓ = 2k | 2dk | 58–100% (worst: gate/up B 8192, o/down B) | inflated (e.g. down_A 9.5 vs 6.4) |
 | FD, ℓ = 4k | 4dk | ≥ 90% on 12 of 14 sides; gate_B 72%, up_B 90% | ≈ oracle |
 | FD, whitened samples | same | never better than raw | worse on k_B |
-| Nyström (warm / cold, full / 50-step window) | (k+64)d | running | |
-| block-PAST tracker (l = k, k+64) | ≈ dk | running | |
+| Nyström, ℓ = k + 64, warm, continuous, raw | 2ℓd | ≈ oracle on 2048 sides; gate_B 81%; λmax up to 5.5 vs 3.4 (q_B) | slightly inflated |
+| **Nyström, ℓ = k + 64, warm, continuous, whitened** | 2ℓd | **≥ 95% on 12 of 14 sides** | ≈ oracle |
+| Nyström, cold (Gaussian probe) | 2ℓd | 78–90% on 2048 sides | — |
+| Nyström, 50-step window from zero | temporary | 62–83% (window too short) | — |
+| every Nyström variant on the 512-wide k_B / v_B at k = 256 | | k_B 92%, **v_B 29%** (the KL-selected directions include small eigenvalues a top-eigenspace sketch cannot see; FD matched only because 4k rows > d) | |
+| block-PAST tracker, l = k (+64) | ≈ dk | 55–83%; **λmax 30–215** vs 3–4 | dropped |
+| KL-objective Grassmann tracker | ≈ dk | running | |
+| Nyström re-seeded every 50 steps (what training does) | 2ℓd | running | |
 
 Sources: `results/kron_headroom/sketch_lowrank_variants_step8000.log`,
-`nystrom_lowrank_step8000.log`, `subspace_track_step8000.log`.
+`nystrom_lowrank_step8000.log`, `subspace_track_step8000.log` (9 of 14 sides; stopped once
+decisive), `kl_track_step8000.log`, `nystrom_reseed_step8000.log`.
+Rule that follows: probe width ℓ = min(k + p, d); a side with k ≥ d/2 keeps its exact
+dense EMA (at d = 512 that is 0.26 M numbers).
 
 ### Ruled out (not diag + low rank; kept for the record)
 
@@ -93,3 +102,6 @@ Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_
 - Dense P, Q is the oracle, not the product (2026-09-27).
 - Whitening the sketch input: dropped (never better offline).
 - FD ℓ = 2k: too lossy; ℓ = 4k is the FD default if FD is chosen.
+- Block-PAST: dropped (λmax 10-60x the oracle's).
+- Leading estimator offline: whitened, continuously maintained Nyström at ℓ = k + 64 (one third
+  of FD-4k's state at k = 256); pending the re-seeded variant that a training run can execute.
