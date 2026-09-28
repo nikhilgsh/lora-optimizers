@@ -89,7 +89,7 @@ Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_
 |---|---|---|
 | oracle (dense EMA) | 0.6809 / 0.6589 / 0.6469 | 42.0 GB |
 | FD, 1024 rows + exact diagonal | 0.6808 / 0.6569 / 0.6459 | 30.1 GB |
-| whitened Nyström, 320 columns | running | |
+| whitened Nyström, 320 columns | 0.6807 / 0.6590 / 0.6484 | 29.1 GB |
 
 Correctness only (local card, 60 steps); not a performance number.
 
@@ -100,7 +100,7 @@ Correctness only (local card, 60 steps); not a performance number.
 2. **Best estimator offline**: FD 4k vs Nyström vs block-PAST at k = 64, 256.
 3. **Estimator in training**: each estimator's arm vs the oracle arm at the same k and
    lr 1e-2, 9000 steps: `9kp_fd4k_k64`, `9kp_fd4k_k256` (submitted), `9kp_nysw_k64`,
-   `9kp_nysw_k256` (after the Nyström smoke). Flags: `--basis_sketch_rows` (FD) and
+   `9kp_nysw_k256` (submitted). Flags: `--basis_sketch_rows` (FD) and
    `--basis_nystrom_cols` + `--basis_nystrom_whiten`; both are tested equal to the dense
    EMA at full size.
 4. **Refresh cadence and window**: does refresh 500 + frozen metric + a 50-step
