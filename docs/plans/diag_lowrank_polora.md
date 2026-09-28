@@ -65,7 +65,8 @@ Source: `python scripts/diag/rotdiag_speedups.py` (the canonical loader, `leader
 | Nyström, 50-step window from zero | temporary | 62–83% (window too short) | — |
 | every Nyström variant on the 512-wide k_B / v_B at k = 256 | | k_B 92%, **v_B 29%** (the KL-selected directions include small eigenvalues a top-eigenspace sketch cannot see; FD matched only because 4k rows > d) | |
 | block-PAST tracker, l = k (+64) | ≈ dk | 55–83%; **λmax 30–215** vs 3–4 | dropped |
-| KL-objective Grassmann tracker | ≈ dk | running | |
+| KL-objective Grassmann tracker, U ← orth(U + η(I-UUᵀ)RU(I-T⁻¹)) | ≈ dk | **worse than diagonal** at every η tried (per-step 0.03/0.1/0.3, per-50-step 0.3/1.0): closed -0.5 to -20; λmax 14-1563 | dropped: the (I - T⁻¹) term chases noisy small projected eigenvalues |
+| same, U frozen for the 300 steps (K = UᵀRU live) | ≈ dk | 57-86% on 2048 sides | a stale rank-k subspace loses, unlike the stale dense basis |
 | Nyström re-seeded every 50 steps (what training does) | 2ℓd | running | |
 
 Sources: `results/kron_headroom/sketch_lowrank_variants_step8000.log`,
@@ -115,5 +116,8 @@ Correctness only (local card, 60 steps); not a performance number.
 - Whitening the sketch input: dropped (never better offline).
 - FD ℓ = 2k: too lossy; ℓ = 4k is the FD default if FD is chosen.
 - Block-PAST: dropped (λmax 10-60x the oracle's).
+- KL-objective Grassmann tracker: dropped (worse than diagonal at every step size tried).
+- A rank-k subspace must be re-estimated continuously: frozen for 300 steps it keeps 57-86%
+  of the oracle's closure, and a 50-step Nyström window from zero keeps 62-83%.
 - Leading estimator offline: whitened, continuously maintained Nyström at ℓ = k + 64 (one third
   of FD-4k's state at k = 256); pending the re-seeded variant that a training run can execute.
