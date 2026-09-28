@@ -26,7 +26,19 @@ ARMS = {
     "oracle rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256)),
     "dense P, Q (refresh 50)": ("kl-rotdiag-polar-lora",
                                 match(basis_refresh_every=50, basis_rank_k=0, basis_max_dim=None)),
+    "harness FD-4k rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64, basis_sketch_rows=256)),
+    "harness FD-4k rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256, basis_sketch_rows=1024)),
+    "harness Nyström rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64, basis_nystrom_cols=128)),
+    "harness Nyström rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256, basis_nystrom_cols=320)),
 }
+for _k in (32, 64, 128, 256):
+    for _ref in (50, 200):
+        for _live in (False, True):
+            ARMS[f"kl-lowrank k={_k} ref{_ref}{' live' if _live else ''}"] = (
+                "kl-lowrank-polar-lora",
+                (lambda k, ref, live: lambda c: c.get("lowrank_rank") == k
+                 and c.get("lowrank_refresh_every") == ref
+                 and bool(c.get("lowrank_live_spectrum")) == live)(_k, _ref, _live))
 
 
 def main():
@@ -47,7 +59,8 @@ def main():
                 (speedup_from_frac(reach_fraction(ev, a.target, a.horizon)), ev[-1]["eval_loss"]))
         cells = {lr: (round(st.median(s for s, _ in v), 2), round(st.median(l for _, l in v), 4))
                  for lr, v in sorted(out.items())}
-        print(f"{label:26s} {cells}")
+        if cells:
+            print(f"{label:34s} {cells}")
 
 
 if __name__ == "__main__":

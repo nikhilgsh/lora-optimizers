@@ -100,6 +100,28 @@ kl-diag-polar-lora's 2.1k, i.e. about +0.5 s of optimizer time per step, a cost 
 scale with batch; the H100 benchmark at the production batch (`slurm_pending/bench_lowrank_h100.sbatch`,
 results in `results/bench/lowrank_h100/`) is the number to quote.
 
+### Final 9000-step results so far (`python scripts/diag/rotdiag_speedups.py`)
+
+Speedup vs AdamW (final loss), single seed; σ ≈ 0.0017 at 9000 steps.
+
+| arm | lr 3e-3 | lr 1e-2 | lr 3e-2 |
+|---|---|---|---|
+| diagonal PoLoRA | 1.47× (0.3732) | **1.70× (0.3656)** | 1.28× (0.3784) |
+| oracle rank-64 (harness) | running | 1.95× (0.3604) | running |
+| oracle rank-256 (harness) | running | 2.09× (0.3573) | running |
+| dense P, Q (harness) | — (0.3839) | 2.08× (0.3568) | **2.66× (0.3517)** |
+| kl-lowrank-polar-lora k = 64 | 1.14× (0.3787) | running (0.3634 at 8500) | 1.81× (0.3627) |
+| kl-lowrank-polar-lora k = 64, live spectrum | — | **1.88× (0.3614)** | — |
+| kl-lowrank-polar-lora k = 256 | 1.14× (0.3790) | 2.01× (0.3589) | **2.07× (0.3582)** |
+
+- kl-lowrank-polar-lora k = 256 reaches 2.07× (lr 3e-2) against the oracle rank-256's 2.09× at
+  lr 1e-2 (the oracle's 3e-2 point is still running): the efficient implementation keeps
+  essentially all of the oracle rank-256 gain at its best lr.
+- k = 256 is bracketed on 3e-3 but not above: 3e-2 beats 1e-2 by 0.0007 (0.4σ), so its best lr
+  may be ≥ 3e-2; a 1e-1 point is needed.
+- k = 64 is not yet bracketed at 1e-2 (running); the live spectrum at 1e-2 (1.88×) beats frozen
+  K at 3e-2 (1.81×).
+
 ### Interim training read (PROVISIONAL: step-matched, runs still in flight, single seed)
 
 Eval loss, lr 1e-2 unless noted; regenerate with the loader query behind
