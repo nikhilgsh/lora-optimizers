@@ -24,6 +24,10 @@ ROTDIAG_ARMS = {
     "Diagonal + rank-256 P, Q": _arms.ROTDIAG_RANK256,
     "Diagonal + rank-64 P, Q": _arms.ROTDIAG_RANK64,
     "Dense P, Q on sides <= 2048 only": _arms.ROTDIAG_NARROW,
+    "Dense P, Q on 8192-wide sides only": _arms.ROTDIAG_WIDE,
+    "Whole metric frozen between refreshes (500)": _arms.ROTDIAG_FROZEN,
+    "Shared basis per input stream (q/k/v, gate/up)": _arms.ROTDIAG_SHARE_IN,
+    "8192-wide sides: top-256 head + msign tail": _arms.ROTDIAG_SPLIT_WIDE,
 }
 
 
