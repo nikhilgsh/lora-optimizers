@@ -57,13 +57,22 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    (live K = frozen K; refresh 200 ≥ 50). Plan: k = 0 + current at lr 3e-3 / 1e-2 / 3e-2 against
    diagonal 1.70×, and k = 0 + previous at 1e-2 (separates self-damping from correlation).
    Rank-k history + innovation only if k = 0 + current approaches k = 32's 1.83×.
-   Optimizer-only A6000 bench: diagonal 0.227 s/step, + innovation 0.376 (eigh-based: 1.43, eigh
-   was 80% of it; now Gram NS + Cholesky), k = 256 0.298.
+   Optimizer-only A6000 bench: diagonal 0.230 s/step, + innovation 0.466 (eigh: 1.43, 80% eigh;
+   now Gram NS + Cholesky + a λ_max power iteration), k = 256 0.298. The metric is normalized by
+   λ_max of the SUM and damped relative to it (f03b021); damping at the history's scale made C
+   indefinite at step 1 (history ~1e-12). 60-step smokes at lr 1e-2, eval at 20/40/60: current
+   0.6845/0.6833/0.6844, previous 0.6754/0.6774/0.6800, diagonal 0.6809/0.6816/0.6850.
+   9000-step runs: jobs 7128161 (current, 3 lr) and 7128225 (previous, 1e-2), gpupreempt.
 6. Low-bit U. Extra state at k = 256 is three fp32 tensors (Σ d = 704,512): U 0.67 GiB, the
    sketch Ny (d x 320) 0.84 GiB, probe columns G (d x 64) 0.17 GiB; total 1.68 GiB (measured
    +1.7). G is deterministic in (pair, side, refresh step) and can be regenerated instead of
    stored. U at 8 bits saves 0.50 GiB, at 4 bits 0.59. Ny is an EMA and is the largest item.
-   Offline test: `scripts/diag/quantize_lowrank_u.py` on the k = 256 step-9000 checkpoint.
+   Offline (`scripts/diag/quantize_lowrank_u.py`, k = 256 step-9000 checkpoint, 12 pairs x 2
+   sides; `results/kron_headroom/quantize_u_k256_step9000.json`): relative error of the d-side
+   direction vs fp32 U, median (max): bf16 0.16% (0.29%), int8 with 64-row block scales 0.59%
+   (0.99%), fp8 e4m3 per-column 2.5% (4.5%), int4 64-row blocks 10.6% (17.5%). Scale reference:
+   dropping the rank-k part entirely moves it 55% (79%). Re-orthonormalizing V (VᵀV)^-1/2 changes
+   each by < 7% of its value, so quantization error here is not loss of orthogonality.
 
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
