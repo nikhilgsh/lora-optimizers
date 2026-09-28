@@ -13,7 +13,7 @@ refreshes (a live K measured no better). Refresh every 200 steps is at least as 
 | 32 | 1e-2 | 1.83× | not measured | not measured |
 | 64 | 1e-2 | 1.88× | +1.8% | +0.7 GiB |
 | 128 | 1e-2 | 1.96× | not measured | not measured |
-| 256 | 3e-2 (1e-1 point running) | 2.07× | +3.3% | +1.7 GiB |
+| 256 | 3e-2 (bracketed: 1e-1 0.4123 vs 3e-2 0.3860 at step 4000) | 2.07× | +3.3% | +1.7 GiB |
 | 256, refresh every 200 | 1e-2 | 2.04× | lower than refresh 50 (4x fewer refreshes; not timed) | same |
 | oracle rank-256 (dense d x d storage) | 1e-2 | 2.09× | +150% | +28.6 GiB |
 | dense P, Q (ceiling) | 3e-2 | 2.66× | — | — |
