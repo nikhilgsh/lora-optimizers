@@ -3896,43 +3896,63 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     @torch.no_grad()
     def _lowrank_refresh(self):
+        """Re-estimate U, K on every side, batched over sides of equal (width, probe)."""
         self._lr_cache = {}
         step = int(self.pair_state[0]["step"])
+        groups = {}
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, dkey in (("A", "Q"), ("B", "P")):
-                raw = st[dkey].float()
-                if raw.abs().max() == 0:
+                if st[dkey].abs().max() == 0:
                     continue
-                Om, Y, Dw = st[f"lrOm_{side}"], st[f"lrNy_{side}"], st[f"lrDw_{side}"]
-                d, ell = Om.shape
-                k = min(self.lowrank_rank, d // 2)
-                # rank-l Nyström of R (coordinates whitened by Dw)
-                nu = 1e-6 * Y.norm()
-                Yn = Y + nu * Om
-                Bm = Om.T @ Yn
-                C = torch.linalg.cholesky(0.5 * (Bm + Bm.T))
-                F = torch.linalg.solve_triangular(C, Yn.T, upper=False).T
-                Uf, Sf, _ = torch.linalg.svd(F, full_matrices=False)
-                lamf = (Sf.square() - nu).clamp_min(0)
-                # re-base to the current raw diagonal; R in the new coordinates
-                s = (Dw / raw.clamp_min(raw.max() * 1e-12 + 1e-30)).sqrt()     # new D^-1/2 old D^1/2
-                G = s.unsqueeze(1) * Uf                                           # d x l
-                Qg, Rg = torch.linalg.qr(G)
-                core = (Rg * lamf) @ Rg.T                                         # R_low = Qg core Qgᵀ
-                res = (1.0 - (Qg @ core * Qg).sum(1)).clamp_min(0)                # diag(R) = 1 in the new coords
-                Kfull = core + Qg.T @ (res.unsqueeze(1) * Qg)
-                lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.T))
-                lam = lam.clamp_min(1e-8)
-                sel = torch.argsort(lam - 1 - lam.log(), descending=True)[:k]
-                U = Qg @ V[:, sel]
-                st[f"lrU_{side}"] = U.contiguous()
-                st[f"lrK_{side}"] = lam[sel].contiguous()
-                Dw.copy_(raw.clamp_min(raw.max() * 1e-12 + 1e-30))
+                groups.setdefault((side,) + tuple(st[f"lrOm_{side}"].shape), []).append((i, st, dkey))
+        for (side, d, ell), members in groups.items():
+            k = min(self.lowrank_rank, d // 2)
+            raw = torch.stack([st[dkey].float() for _, st, dkey in members])           # n x d
+            Om = torch.stack([st[f"lrOm_{side}"] for _, st, _ in members])            # n x d x l
+            Y = torch.stack([st[f"lrNy_{side}"] for _, st, _ in members])
+            Dw = torch.stack([st[f"lrDw_{side}"] for _, st, _ in members])
+            eye = torch.eye(ell, device=Y.device)
+            # rank-l Nyström of R (coordinates whitened by Dw)
+            nu = 1e-6 * Y.flatten(1).norm(dim=1).view(-1, 1, 1)
+            Yn = Y + nu * Om
+            Bm = Om.transpose(-2, -1) @ Yn
+            C = torch.linalg.cholesky(0.5 * (Bm + Bm.transpose(-2, -1)))
+            F = torch.linalg.solve_triangular(C, Yn.transpose(-2, -1), upper=False).transpose(-2, -1)
+            # thin SVD of F through its l x l Gram: FᵀF = V S² Vᵀ, U = F V / S
+            FtF = F.transpose(-2, -1) @ F
+            ev, Vf = torch.linalg.eigh(0.5 * (FtF + FtF.transpose(-2, -1)))
+            Sf = ev.clamp_min(0).sqrt()
+            Uf = (F @ Vf) / Sf.clamp_min(Sf.amax(-1, keepdim=True) * 1e-6 + 1e-30).unsqueeze(1)
+            lamf = (ev - nu.view(-1, 1)).clamp_min(0)
+            # re-base to the current raw diagonal: R in the new coordinates
+            floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
+            s = (Dw / raw.clamp_min(floor)).sqrt()
+            G = s.unsqueeze(-1) * Uf
+            Gg = G.transpose(-2, -1) @ G
+            Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
+            Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
+            Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
+            core = (Rg * lamf.unsqueeze(1)) @ Rg.transpose(-2, -1)                     # R_low = Qg core Qgᵀ
+            res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
+            Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
+            lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
+            lam = lam.clamp_min(1e-8)
+            sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+            lam_k = torch.gather(lam, 1, sel)
+            U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
+            Dw_new = raw.clamp_min(floor)
+            for j, (i, st, _) in enumerate(members):
+                st[f"lrU_{side}"] = U[j].contiguous()
+                st[f"lrK_{side}"] = lam_k[j].contiguous()
+                st[f"lrDw_{side}"].copy_(Dw_new[j])
+                # re-seed: U plus fresh unit-norm Gaussian columns (Nyström needs only a
+                # full-rank probe; its result depends on range(Om), not on its basis)
                 g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
-                On = torch.linalg.qr(torch.cat([U, torch.randn(d, ell - k, generator=g).to(U.device)], 1))[0]
-                Om.copy_(On)
-                Y.copy_(On + U @ ((lam[sel] - 1.0).unsqueeze(1) * (U.T @ On)))    # R̂ Om
+                Gn = torch.randn(d, ell - k, generator=g).to(U.device)
+                On = torch.cat([U[j], Gn / Gn.norm(dim=0, keepdim=True)], 1)
+                st[f"lrOm_{side}"].copy_(On)
+                st[f"lrNy_{side}"].copy_(On + U[j] @ ((lam_k[j] - 1.0).unsqueeze(1) * (U[j].T @ On)))   # R̂ Om
 
     def step(self, closure=None):
         loss = super().step(closure)
