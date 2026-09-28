@@ -47,7 +47,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stream_dir", required=True)
     ap.add_argument("--ks", default="64,256")
-    ap.add_argument("--ell_mult", type=int, default=2)
+    ap.add_argument("--variants", default="raw2,white2,raw4,white4",
+                    help="sketch variants: raw|white + ell multiple of k; white = samples scaled by "
+                         "the running diagonal D^-1/2 before insertion, reconstructed as "
+                         "D^1/2 BᵀB D^1/2")
     ap.add_argument("--delta", type=float, default=1e-4)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--out", required=True)
@@ -60,12 +63,17 @@ def main():
     keys = [(i, s) for i in sorted(first["pairs"]) for s in ("A", "B")]
     Q = {k: first["pairs"][k[0]][f"Cd_{k[1]}_before"].to(dev).float() for k in keys}
     diag = {k: Q[k].diagonal().clone() for k in keys}
+    variants = [(v.rstrip("0123456789"), int(v.lstrip("rawhite"))) for v in a.variants.split(",")]
     sk = {}
     for k in keys:
-        ev, V = torch.linalg.eigh(0.5 * (Q[k] + Q[k].T))
+        d0 = diag[k].clamp_min(1e-30).rsqrt()
+        seeds = {"raw": torch.linalg.eigh(0.5 * (Q[k] + Q[k].T)),
+                 "white": torch.linalg.eigh(0.5 * (Q[k] + Q[k].T) * d0.unsqueeze(1) * d0.unsqueeze(0))}
         for kk in ks:
-            ell = min(a.ell_mult * kk, Q[k].shape[0] - 1)
-            sk[(k, kk)] = ev[-ell:].clamp_min(0).sqrt().unsqueeze(1) * V[:, -ell:].T
+            for kind, mult in variants:
+                ev, V = seeds[kind]
+                ell = min(mult * kk, Q[k].shape[0] - 1)
+                sk[(k, kk, kind, mult)] = ev[-ell:].clamp_min(0).sqrt().unsqueeze(1) * V[:, -ell:].T
     for f in files:
         recs = torch.load(f, map_location="cpu")["pairs"]
         for k in keys:
@@ -79,10 +87,13 @@ def main():
             X = Kc.T @ g / r ** 0.5                                   # r x d, XᵀX = gᵀ C⁻¹ g / r
             Q[k].mul_(beta).add_(X.T @ X, alpha=1 - beta)
             diag[k].mul_(beta).add_(X.square().sum(0), alpha=1 - beta)
+            Xw = X * diag[k].clamp_min(1e-30).rsqrt().unsqueeze(0)
             for kk in ks:
-                ell = sk[(k, kk)].shape[0]
-                Y = torch.cat([beta ** 0.5 * sk[(k, kk)], (1 - beta) ** 0.5 * X])
-                sk[(k, kk)] = fd_shrink(Y, ell)
+                for kind, mult in variants:
+                    key = (k, kk, kind, mult)
+                    ell = sk[key].shape[0]
+                    Y = torch.cat([beta ** 0.5 * sk[key], (1 - beta) ** 0.5 * (Xw if kind == "white" else X)])
+                    sk[key] = fd_shrink(Y, ell)
     rows = []
     for k in keys:
         T = damp(Q[k], a.delta)
@@ -92,10 +103,15 @@ def main():
         for kk in ks:
             if kk >= T.shape[0]:
                 continue
-            B = sk[(k, kk)]
-            Qs = B.T @ B
-            Qs = Qs + torch.diag((diag[k] - Qs.diagonal()).clamp_min(0))
-            fits = {f"oracle{kk}": lowrank(T, kk), f"sketch{kk}": lowrank(damp(Qs, a.delta), kk)}
+            fits = {f"oracle{kk}": lowrank(T, kk)}
+            sq = diag[k].clamp_min(1e-30).sqrt()
+            for kind, mult in variants:
+                B = sk[(k, kk, kind, mult)]
+                Qs = B.T @ B
+                if kind == "white":
+                    Qs = sq.unsqueeze(1) * Qs * sq.unsqueeze(0)
+                Qs = Qs + torch.diag((diag[k] - Qs.diagonal()).clamp_min(0))
+                fits[f"{kind}{mult}_{kk}"] = lowrank(damp(Qs, a.delta), kk)
             for n, S in fits.items():
                 row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
                 row[f"{n}_hi"], row[f"{n}_lo"] = tails(T, 0.5 * (S + S.T))
