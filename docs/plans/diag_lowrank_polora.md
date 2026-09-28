@@ -62,7 +62,9 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    λ_max of the SUM and damped relative to it (f03b021); damping at the history's scale made C
    indefinite at step 1 (history ~1e-12). 60-step smokes at lr 1e-2, eval at 20/40/60: current
    0.6845/0.6833/0.6844, previous 0.6754/0.6774/0.6800, diagonal 0.6809/0.6816/0.6850.
-   9000-step runs: jobs 7128161 (current, 3 lr) and 7128225 (previous, 1e-2), gpupreempt.
+   **Dropped before running (user decision, 2026-09-28):** low expected effect, and the four
+   9000-step cells would compete in the queue with the compact run and the H100 benchmark.
+   The implementation stays (flag off by default).
 6. Low-bit U. Extra state at k = 256 is three fp32 tensors (Σ d = 704,512): U 0.67 GiB, the
    sketch Ny (d x 320) 0.84 GiB, probe columns G (d x 64) 0.17 GiB; total 1.68 GiB (measured
    +1.7). G is deterministic in (pair, side, refresh step) and can be regenerated instead of
