@@ -3817,10 +3817,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     KL mass lam - 1 - log lam give U and K; then Dw is re-based, Om re-seeded to
     [U | fresh Gaussian columns] and Ny = R̂ Om. On a side with d <= 2 p the
     rank is capped at d // 2.
+
+    Persistent state per side: U (d k), K (k), the sketch Ny (d l), the random probe
+    columns G (d p), and O(d) diagonals; nothing else survives a step (the probe
+    [U | G] is never materialized, and U is stored once, stacked per shape group).
     """
 
     def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
-                 lowrank_refresh_every=50, lowrank_live_spectrum=False, **kwargs):
+                 lowrank_refresh_every=50, lowrank_live_spectrum=False,
+                 lowrank_stagger=1, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
@@ -3833,38 +3838,77 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # projected samples (lam_i <- b lam_i + (1-b) ||X̃ u_i||²), the stale-basis /
         # fast-spectrum split of SOAP, instead of freezing it at the refresh value.
         self.lowrank_live_spectrum = bool(lowrank_live_spectrum)
-        if self.lowrank_rank < 1 or self.lowrank_refresh_every < 1:
-            raise ValueError("lowrank_rank and lowrank_refresh_every must be >= 1")
-        self._lr_cache = {}
+        # Stagger: shape groups' pairs are refreshed in `lowrank_stagger` phases spread
+        # over each refresh period (pair i at steps = (i mod S) * (period // S) mod period),
+        # so a refresh's temporary workspace and latency are 1/S of refreshing everything
+        # at once. 1 = every pair at the same step (the original schedule).
+        self.lowrank_stagger = int(lowrank_stagger)
+        if self.lowrank_rank < 1 or self.lowrank_refresh_every < 1 or self.lowrank_stagger < 1:
+            raise ValueError("lowrank_rank, lowrank_refresh_every and lowrank_stagger must be >= 1")
+        if self.lowrank_stagger > self.lowrank_refresh_every:
+            raise ValueError("lowrank_stagger must not exceed lowrank_refresh_every")
+        # Storage: one stacked tensor per (shape group, side) -- the same grouping the
+        # step uses -- so the step reads U, K without copying; pair_state holds VIEWS of
+        # them (checkpoints save compact clones of the views and restore by copy_ into
+        # them). Per side: U (d x k), K (k), the sketch Ny = R Om (d x l), the whitening
+        # diagonal Dw (d), a refresh counter, and only the random part G (d x p) of the
+        # probe Om = [U | G] (storing all of Om duplicated U). Before a pair's first
+        # refresh U is a random orthonormal basis and K = 1: R̂ = I + U (K - I) Uᵀ = I, so
+        # the step is the diagonal one, and [U | G] is already a full-rank probe.
+        groups = {}
         for i, (A, B) in enumerate(self.pairs):
-            st = self.pair_state[i]
-            for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
+            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        self._lr_groups = {tuple(idxs): key for key, idxs in groups.items()}
+        self._lr_store = {}
+        for (d_in, d_out), idxs in groups.items():
+            dev = self.pairs[idxs[0]][0].device
+            n = len(idxs)
+            for side, d in (("A", d_in), ("B", d_out)):
                 k = min(self.lowrank_rank, d // 2)
                 ell = min(k + self.lowrank_oversample, d)
-                g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1))
-                st[f"lrOm_{side}"] = torch.linalg.qr(torch.randn(d, ell, generator=g))[0].to(A.device)
-                st[f"lrNy_{side}"] = torch.zeros((d, ell), dtype=torch.float32, device=A.device)
-                st[f"lrDw_{side}"] = torch.ones(d, dtype=torch.float32, device=A.device)
-                # Fixed shapes from construction: checkpoints restore by copy_ into
-                # the live buffers, so a buffer that changes shape at the first
-                # refresh cannot be resumed. U = 0 means "no refresh yet".
-                st[f"lrU_{side}"] = torch.zeros((d, k), dtype=torch.float32, device=A.device)
-                st[f"lrK_{side}"] = torch.ones((k,), dtype=torch.float32, device=A.device)
+                G = torch.stack([self._probe_columns(i, side, 0, d, ell - k) for i in idxs]).to(dev)
+                U0 = torch.linalg.qr(torch.stack(
+                    [self._probe_columns(i, side, -1, d, k) for i in idxs]).to(dev))[0]
+                store = {
+                    "U": U0.contiguous(),
+                    "nref": torch.zeros((n,), dtype=torch.int64, device=dev),
+                    "K": torch.ones((n, k), dtype=torch.float32, device=dev),
+                    "Ny": torch.zeros((n, d, ell), dtype=torch.float32, device=dev),
+                    "Dw": torch.ones((n, d), dtype=torch.float32, device=dev),
+                    "G": G,
+                }
+                self._lr_store[((d_in, d_out), side)] = store
+                for j, i in enumerate(idxs):
+                    st = self.pair_state[i]
+                    for name in ("U", "K", "Ny", "Dw", "G", "nref"):
+                        st[f"lr{name}_{side}"] = store[name][j]
+
+    @staticmethod
+    def _probe_columns(i, side, step, d, p):
+        """p unit-norm Gaussian columns, deterministic in (pair, side, refresh step)."""
+        g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
+        Gn = torch.randn(d, p, generator=g)
+        return Gn / Gn.norm(dim=0, keepdim=True)
+
+    def _store(self, idxs, side):
+        key = self._lr_groups.get(tuple(idxs))
+        if key is None:
+            raise RuntimeError("shape group does not match the one the low-rank state was built for")
+        return self._lr_store[(key, side)]
+
+    def _probe(self, st, side, U, G):
+        """Om = [U | G], or the probe restored from a checkpoint written before G was
+        stored separately (kept until that pair's next refresh)."""
+        legacy = st.get(f"lrOm_{side}")
+        return legacy if legacy is not None else torch.cat([U, G], -1)
 
     # ── metric application ─────────────────────────────────────────────────────
     def _lowrank_group(self, idxs):
-        key = tuple(idxs)
-        if key in self._lr_cache:
-            return self._lr_cache[key]
-        out = None
-        S = self.pair_state
-        if all(bool(S[i]["lrU_A"].abs().amax() > 0) and bool(S[i]["lrU_B"].abs().amax() > 0) for i in idxs):
-            out = {}
-            for side in ("A", "B"):
-                U = torch.stack([S[i][f"lrU_{side}"] for i in idxs])        # n x d x k
-                lam = torch.stack([S[i][f"lrK_{side}"] for i in idxs])      # n x k (K is diagonal in U)
-                out[side] = (U, lam - 1.0, lam.rsqrt() - 1.0)
-        self._lr_cache[key] = out
+        out = {}
+        for side in ("A", "B"):
+            s = self._store(idxs, side)
+            lam = s["K"]
+            out[side] = (s["U"], lam - 1.0, lam.rsqrt() - 1.0)
         return out
 
     @staticmethod
@@ -3893,96 +3937,111 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         r = gA.shape[1]
         KA = torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1)))
         KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
-        ZA = KA.transpose(-2, -1) @ gA / r ** 0.5                      # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
-        ZB = KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5     # n x r x d_out
-        key_ready = self.lowrank_live_spectrum and self._lowrank_group(idxs) is not None
-        for j, i in enumerate(idxs):
-            st = self.pair_state[i]
-            for side, Z in (("A", ZA[j]), ("B", ZB[j])):
-                Zw = Z * st[f"lrDw_{side}"].rsqrt().unsqueeze(0)
-                st[f"lrNy_{side}"].mul_(cb).add_(Zw.T @ (Zw @ st[f"lrOm_{side}"]), alpha=1.0 - cb)
-                if self.lowrank_live_spectrum and key_ready:
-                    st[f"lrK_{side}"].mul_(cb).add_((Zw @ st[f"lrU_{side}"]).square().sum(0),
-                                                   alpha=1.0 - cb)
-        if self.lowrank_live_spectrum:
-            self._lr_cache.pop(tuple(idxs), None)    # K moved: rebuild the stacked factors
+        Zs = {"A": KA.transpose(-2, -1) @ gA / r ** 0.5,                  # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
+              "B": KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5} # n x r x d_out
+        for side, Z in Zs.items():
+            s = self._store(idxs, side)
+            Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
+            legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
+            if legacy:        # checkpoint from before G was stored: per-pair legacy probes
+                for j, i in enumerate(idxs):
+                    Om = self._probe(self.pair_state[i], side, s["U"][j], s["G"][j])
+                    s["Ny"][j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
+            else:             # Ny = R [U | G], accumulated per block: no d x l probe temporary
+                k = s["U"].shape[-1]
+                ZwT = Zw.transpose(-2, -1)
+                s["Ny"][..., :k].mul_(cb).add_(ZwT @ (Zw @ s["U"]), alpha=1.0 - cb)
+                s["Ny"][..., k:].mul_(cb).add_(ZwT @ (Zw @ s["G"]), alpha=1.0 - cb)
+            if self.lowrank_live_spectrum:     # only on pairs whose U has been estimated
+                live = (s["nref"] > 0).to(s["K"].dtype).unsqueeze(-1)
+                upd = cb * s["K"] + (1.0 - cb) * (Zw @ s["U"]).square().sum(1)
+                s["K"].copy_(live * upd + (1.0 - live) * s["K"])
+
+    def _due(self, i, step):
+        """Whether pair i refreshes after this step (staggered phases)."""
+        K, S = self.lowrank_refresh_every, self.lowrank_stagger
+        return (step - (i % S) * (K // S)) % K == 0
 
     @torch.no_grad()
-    def _lowrank_refresh(self):
-        """Re-estimate U, K on every side, batched over sides of equal (width, probe)."""
-        self._lr_cache = {}
-        step = int(self.pair_state[0]["step"])
-        groups = {}
-        for i, (A, B) in enumerate(self.pairs):
-            st = self.pair_state[i]
+    def _lowrank_refresh(self, step=None, force=False):
+        """Re-estimate U, K on the due pairs, batched per (shape group, side)."""
+        step = int(self.pair_state[0]["step"]) if step is None else int(step)
+        for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
+                s = self._lr_store[(gkey, side)]
                 # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
                 # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
-                if st[dkey].abs().max() == 0 or st[f"lrNy_{side}"].abs().max() == 0:
-                    continue
-                groups.setdefault((side,) + tuple(st[f"lrOm_{side}"].shape), []).append((i, st, dkey))
-        for (side, d, ell), members in groups.items():
-            k = min(self.lowrank_rank, d // 2)
-            raw = torch.stack([st[dkey].float() for _, st, dkey in members])           # n x d
-            Om = torch.stack([st[f"lrOm_{side}"] for _, st, _ in members])            # n x d x l
-            Y = torch.stack([st[f"lrNy_{side}"] for _, st, _ in members])
-            Dw = torch.stack([st[f"lrDw_{side}"] for _, st, _ in members])
-            eye = torch.eye(ell, device=Y.device)
-            # rank-l Nyström of R (coordinates whitened by Dw)
-            # Stability shift nu (Tropp et al. 2017). In fp32 a large, ill-conditioned Y can
-            # make Omᵀ(Y + nu Om) indefinite at the default shift (seen at lr 1e-1): raise nu
-            # tenfold for the failing batch elements, a few times, before giving up.
-            nu = 1e-6 * Y.flatten(1).norm(dim=1).view(-1, 1, 1)
-            for _ in range(6):
-                Yn = Y + nu * Om
-                Bm = Om.transpose(-2, -1) @ Yn
-                C, info = torch.linalg.cholesky_ex(0.5 * (Bm + Bm.transpose(-2, -1)))
-                bad = info != 0
-                if not bool(bad.any()):
-                    break
-                nu = torch.where(bad.view(-1, 1, 1), nu * 10.0, nu)
-            else:
-                raise torch.linalg.LinAlgError("Nyström core not positive definite after shift retries")
-            F = torch.linalg.solve_triangular(C, Yn.transpose(-2, -1), upper=False).transpose(-2, -1)
-            # thin SVD of F through its l x l Gram: FᵀF = V S² Vᵀ, U = F V / S
-            FtF = F.transpose(-2, -1) @ F
-            ev, Vf = torch.linalg.eigh(0.5 * (FtF + FtF.transpose(-2, -1)))
-            Sf = ev.clamp_min(0).sqrt()
-            Uf = (F @ Vf) / Sf.clamp_min(Sf.amax(-1, keepdim=True) * 1e-6 + 1e-30).unsqueeze(1)
-            lamf = (ev - nu.view(-1, 1)).clamp_min(0)
-            # re-base to the current raw diagonal: R in the new coordinates
-            floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
-            s = (Dw / raw.clamp_min(floor)).sqrt()
-            G = s.unsqueeze(-1) * Uf
-            Gg = G.transpose(-2, -1) @ G
-            Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
-            Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
-            Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
-            core = (Rg * lamf.unsqueeze(1)) @ Rg.transpose(-2, -1)                     # R_low = Qg core Qgᵀ
-            res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
-            Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
-            lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
-            lam = lam.clamp_min(1e-8)
-            sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
-            lam_k = torch.gather(lam, 1, sel)
-            U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
-            Dw_new = raw.clamp_min(floor)
-            for j, (i, st, _) in enumerate(members):
-                st[f"lrU_{side}"].copy_(U[j])
-                st[f"lrK_{side}"].copy_(lam_k[j])
-                st[f"lrDw_{side}"].copy_(Dw_new[j])
-                # re-seed: U plus fresh unit-norm Gaussian columns (Nyström needs only a
-                # full-rank probe; its result depends on range(Om), not on its basis)
-                g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
-                Gn = torch.randn(d, ell - k, generator=g).to(U.device)
-                On = torch.cat([U[j], Gn / Gn.norm(dim=0, keepdim=True)], 1)
-                st[f"lrOm_{side}"].copy_(On)
-                st[f"lrNy_{side}"].copy_(On + U[j] @ ((lam_k[j] - 1.0).unsqueeze(1) * (U[j].T @ On)))   # R̂ Om
+                js = [j for j, i in enumerate(idxs)
+                      if (force or self._due(i, step))
+                      and self.pair_state[i][dkey].abs().max() > 0 and s["Ny"][j].abs().max() > 0]
+                if js:
+                    self._refresh_members(idxs, js, side, dkey, s, step)
+
+    def _refresh_members(self, idxs, js, side, dkey, s, step):
+        jt = torch.tensor(js, device=s["U"].device)
+        d, k = s["U"].shape[1], s["U"].shape[2]
+        ell = s["Ny"].shape[2]
+        raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
+        Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, s["U"][j], s["G"][j]) for j in js])
+        Y = s["Ny"].index_select(0, jt)
+        Dw = s["Dw"].index_select(0, jt)
+        eye = torch.eye(ell, device=Y.device)
+        # rank-l Nyström of R (coordinates whitened by Dw). Stability shift nu (Tropp et
+        # al. 2017); in fp32 a large, ill-conditioned Y can make Omᵀ(Y + nu Om) indefinite
+        # at the default shift (seen at lr 1e-1): raise nu tenfold for the failing batch
+        # elements, a few times, before giving up.
+        nu = 1e-6 * Y.flatten(1).norm(dim=1).view(-1, 1, 1)
+        for _ in range(6):
+            Yn = Y + nu * Om
+            Bm = Om.transpose(-2, -1) @ Yn
+            C, info = torch.linalg.cholesky_ex(0.5 * (Bm + Bm.transpose(-2, -1)))
+            bad = info != 0
+            if not bool(bad.any()):
+                break
+            nu = torch.where(bad.view(-1, 1, 1), nu * 10.0, nu)
+        else:
+            raise torch.linalg.LinAlgError("Nyström core not positive definite after shift retries")
+        F = torch.linalg.solve_triangular(C, Yn.transpose(-2, -1), upper=False).transpose(-2, -1)
+        # thin SVD of F through its l x l Gram: FᵀF = V S² Vᵀ, U = F V / S
+        FtF = F.transpose(-2, -1) @ F
+        ev, Vf = torch.linalg.eigh(0.5 * (FtF + FtF.transpose(-2, -1)))
+        Sf = ev.clamp_min(0).sqrt()
+        Uf = (F @ Vf) / Sf.clamp_min(Sf.amax(-1, keepdim=True) * 1e-6 + 1e-30).unsqueeze(1)
+        lamf = (ev - nu.view(-1, 1)).clamp_min(0)
+        # re-base to the current raw diagonal: R in the new coordinates
+        floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
+        sc = (Dw / raw.clamp_min(floor)).sqrt()
+        G = sc.unsqueeze(-1) * Uf
+        Gg = G.transpose(-2, -1) @ G
+        Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
+        Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
+        Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
+        core = (Rg * lamf.unsqueeze(1)) @ Rg.transpose(-2, -1)                     # R_low = Qg core Qgᵀ
+        res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
+        Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
+        lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
+        lam = lam.clamp_min(1e-8)
+        sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+        lam_k = torch.gather(lam, 1, sel)
+        U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
+        Dw_new = raw.clamp_min(floor)
+        for t, j in enumerate(js):
+            i = idxs[j]
+            st = self.pair_state[i]
+            st.pop(f"lrOm_{side}", None)          # a restored legacy probe is used up
+            s["U"][j].copy_(U[t])
+            s["K"][j].copy_(lam_k[t])
+            s["Dw"][j].copy_(Dw_new[t])
+            s["nref"][j] += 1
+            # re-seed: U plus fresh unit-norm Gaussian columns (Nyström needs only a
+            # full-rank probe; its result depends on range(Om), not on its basis)
+            s["G"][j].copy_(self._probe_columns(i, side, step, d, ell - k).to(U.device))
+            On = torch.cat([U[t], s["G"][j]], 1)
+            s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
 
     def step(self, closure=None):
         loss = super().step(closure)
-        if int(self.pair_state[0]["step"]) % self.lowrank_refresh_every == 0:
-            self._lowrank_refresh()
+        self._lowrank_refresh()
         return loss
 
 
@@ -13576,6 +13635,7 @@ def build_optimizer(
     lowrank_oversample: int = 64,
     lowrank_refresh_every: int = 50,
     lowrank_live_spectrum: bool = False,
+    lowrank_stagger: int = 1,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

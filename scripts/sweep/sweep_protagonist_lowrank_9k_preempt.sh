@@ -14,6 +14,7 @@
 #  13: lowrank_oversample (extra Nyström probe columns p, l = k + p)
 #  14: lowrank_refresh_every (steps between re-estimates of U, K)
 #  15: lowrank_live_spectrum ("1" = keep K = diag(Uᵀ R U) live between refreshes)
+#  16: lowrank_stagger (refresh pairs in this many phases per refresh period; 1 = all at once)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -31,6 +32,7 @@ lowrank_refresh_every=${14:-50}         # steps between re-estimates of U, K
 lowrank_live_spectrum=${15:-0}          # "1" = live K between refreshes
 live_args=(--no-lowrank_live_spectrum)
 [ "$lowrank_live_spectrum" = "1" ] && live_args=(--lowrank_live_spectrum)
+lowrank_stagger=${16:-1}                # refresh phases per period
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -99,5 +101,6 @@ python train_lora.py \
     --lowrank_oversample "$lowrank_oversample" \
     --lowrank_refresh_every "$lowrank_refresh_every" \
     "${live_args[@]}" \
+    --lowrank_stagger "$lowrank_stagger" \
     "${ckpt_args[@]}" \
     --keep_checkpoints

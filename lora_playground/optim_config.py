@@ -55,6 +55,7 @@ class OptimizerConfig:
     lowrank_oversample: int = 64
     lowrank_refresh_every: int = 50
     lowrank_live_spectrum: bool = False
+    lowrank_stagger: int = 1
     basis_rank_k: int = 0
     dump_query_every: int = 0
     dump_query_dir: Optional[str] = None

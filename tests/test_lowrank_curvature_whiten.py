@@ -131,8 +131,38 @@ def test_refresh_survives_an_ill_conditioned_sketch():
     # a large entry) must still refresh: the shift is raised until the Cholesky succeeds.
     _, opt = _run(LR, 3, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=10 ** 9)
     st = opt.pair_state[0]
-    d, ell = st["lrOm_A"].shape
-    v = torch.randn(d, 1)
-    st["lrNy_A"].copy_(1e6 * v @ (v.T @ st["lrOm_A"]) - 1e-3 * st["lrOm_A"])   # PSD-violating by rounding
-    opt._lowrank_refresh()
+    Om = torch.cat([st["lrU_A"], st["lrG_A"]], 1)
+    v = torch.randn(Om.shape[0], 1)
+    st["lrNy_A"].copy_(1e6 * v @ (v.T @ Om) - 1e-3 * Om)   # PSD-violating by rounding
+    opt._lowrank_refresh(force=True)
     assert torch.isfinite(st["lrU_A"]).all() and torch.isfinite(st["lrK_A"]).all()
+
+
+def test_stagger_refreshes_pairs_in_phases():
+    _, opt = _run(LR, 2, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4, lowrank_stagger=2)
+    # refresh period 4, 2 phases: pair 0 at steps 4, 8, ...; pair 1 at steps 2, 6, ...
+    assert int(opt.pair_state[0]["lrnref_A"]) == 0 and int(opt.pair_state[1]["lrnref_A"]) == 1
+    assert opt._due(0, 4) and not opt._due(0, 2) and opt._due(1, 2) and not opt._due(1, 4)
+
+
+def test_state_is_not_duplicated():
+    _, opt = _run(LR, 5, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4)
+    st = opt.pair_state[0]
+    assert "lrOm_A" not in st and st["lrG_A"].shape == (24, 2)
+    s = opt._lr_store[((24, 20), "A")]
+    assert st["lrU_A"].data_ptr() == s["U"][0].data_ptr()       # pair state is a view, not a copy
+
+
+def test_legacy_probe_is_used_until_the_next_refresh():
+    # A checkpoint written before G was stored separately restores its full probe Om as
+    # lrOm_<side>; it must be used (the sketch was accumulated with it) and dropped at the
+    # pair's next refresh.
+    _, opt = _run(LR, 5, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4)
+    st = opt.pair_state[0]
+    legacy = torch.linalg.qr(torch.randn(24, 5))[0]
+    X = torch.randn(24, 24)
+    st["lrOm_A"] = legacy
+    st["lrNy_A"].copy_((X @ X.T / 24 + torch.eye(24)) @ legacy)   # a sketch built with that probe
+    torch.testing.assert_close(opt._probe(st, "A", st["lrU_A"], st["lrG_A"]), legacy)
+    opt._lowrank_refresh(force=True)
+    assert "lrOm_A" not in st
