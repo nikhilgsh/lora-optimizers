@@ -67,7 +67,7 @@ Source: `python scripts/diag/rotdiag_speedups.py` (the canonical loader, `leader
 | block-PAST tracker, l = k (+64) | ≈ dk | 55–83%; **λmax 30–215** vs 3–4 | dropped |
 | KL-objective Grassmann tracker, U ← orth(U + η(I-UUᵀ)RU(I-T⁻¹)) | ≈ dk | **worse than diagonal** at every η tried (per-step 0.03/0.1/0.3, per-50-step 0.3/1.0): closed -0.5 to -20; λmax 14-1563 | dropped: the (I - T⁻¹) term chases noisy small projected eigenvalues |
 | same, U frozen for the 300 steps (K = UᵀRU live) | ≈ dk | 57-86% on 2048 sides | a stale rank-k subspace loses, unlike the stale dense basis |
-| Nyström re-seeded every 50 steps (what training does) | 2ℓd | running | |
+| **Nyström re-seeded every 50 steps, whitened** (what training executes) | 2ℓd | ≈ continuous Nyström: ≥ 94% on 12 of 14 sides (q_A 0.77 vs 0.77, gate_B 0.34 vs 0.36); 512-wide v_B at k = 256: -0.35 | ≈ oracle |
 
 Sources: `results/kron_headroom/sketch_lowrank_variants_step8000.log`,
 `nystrom_lowrank_step8000.log`, `subspace_track_step8000.log` (9 of 14 sides; stopped once
@@ -143,5 +143,8 @@ Dw (d). Wrapper: `scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh`.
 - KL-objective Grassmann tracker: dropped (worse than diagonal at every step size tried).
 - A rank-k subspace must be re-estimated continuously: frozen for 300 steps it keeps 57-86%
   of the oracle's closure, and a 50-step Nyström window from zero keeps 62-83%.
-- Leading estimator offline: whitened, continuously maintained Nyström at ℓ = k + 64 (one third
-  of FD-4k's state at k = 256); pending the re-seeded variant that a training run can execute.
+- Estimator: whitened Nyström at ℓ = k + 64, re-seeded every refresh (one third of FD-4k's
+  state at k = 256, same fidelity offline). The 512-wide sides at k = 256 are the known weak
+  spot: the offline truncation there picks directions outside the sketch;
+  kl-lowrank-polar-lora selects only within the sketch's span and caps k at d/2 (unverified
+  on those sides until the training arms report).
