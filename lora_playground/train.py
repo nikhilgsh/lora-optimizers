@@ -896,6 +896,9 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
+    parser.add_argument("--basis_nystrom_cols", type=int, default=0,
+                        help="kl-rotdiag-polar-lora: replace the dense EMA by a warm re-seeded Nyström "
+                             "sketch with l probe columns plus the exact diagonal (0 = off).")
     parser.add_argument("--basis_sketch_rows", type=int, default=0,
                         help="kl-rotdiag-polar-lora: replace the dense EMA by an l-row frequent-directions "
                              "sketch plus its exact diagonal (0 = dense EMA).")
@@ -1632,6 +1635,7 @@ def main():
         basis_split_k=args.basis_split_k,
         basis_share=args.basis_share,
         basis_sketch_rows=args.basis_sketch_rows,
+        basis_nystrom_cols=args.basis_nystrom_cols,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,

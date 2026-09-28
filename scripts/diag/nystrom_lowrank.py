@@ -16,6 +16,9 @@ the recording's starting diagonal, mapped back at the end):
               of Q0 | p Gaussian columns], orthonormalised
   full_cold   the same with Ω = l Gaussian columns
   win_warm    Y from the LAST --window samples only (EMA weights, Y0 = 0), Ω warm
+  reseed      what a training run can do: every --window steps reconstruct Q̂ (rank-l
+              Nyström + exact diagonal), set Ω = [top-k eigenvectors of Q̂ | p fresh
+              Gaussian columns] and re-seed Y = Q̂ Ω, then keep accumulating
 Target: the true EMA at the last recorded step.
 """
 import argparse
@@ -79,6 +82,7 @@ def main():
                 st[(k, kind, kk, "full_warm")] = [warm, Q0 @ warm]
                 st[(k, kind, kk, "full_cold")] = [cold, Q0 @ cold]
                 st[(k, kind, kk, "win_warm")] = [warm, torch.zeros_like(warm)]
+                st[(k, kind, kk, "reseed")] = [warm.clone(), Q0 @ warm]
         st[(k, "s0")] = s0
     for t, f in enumerate(files):
         recs = torch.load(f, map_location="cpu")["pairs"]
@@ -96,11 +100,20 @@ def main():
             Xs = {"raw": X, "white": X * st[(k, "s0")].unsqueeze(0)}
             for kind in ("raw", "white"):
                 for kk in ks:
-                    for var in ("full_warm", "full_cold", "win_warm"):
+                    for var in ("full_warm", "full_cold", "win_warm", "reseed"):
                         if var == "win_warm" and not in_window:
                             continue
                         Om, Y = st[(k, kind, kk, var)]
                         Y.mul_(beta).add_(Xs[kind].T @ (Xs[kind] @ Om), alpha=1 - beta)
+                        if var == "reseed" and (t + 1) % a.window == 0 and t + 1 < len(files):
+                            dk = diag[k] if kind == "raw" else diag[k] * st[(k, "s0")].square()
+                            Ql = nystrom(Y, Om)
+                            Qh = Ql + torch.diag((dk - Ql.diagonal()).clamp_min(0))
+                            V = torch.linalg.eigh(0.5 * (Qh + Qh.T))[1]
+                            ell = Om.shape[1]
+                            On = torch.linalg.qr(torch.cat([V[:, -kk:], torch.randn(Qh.shape[0], ell - kk,
+                                                            dtype=Qh.dtype)], 1))[0]
+                            st[(k, kind, kk, var)] = [On, Qh @ On]
     rows = []
     for k in keys:
         T = damp(Q[k].float(), a.delta)            # score in float32 (as sketch_lowrank does)
@@ -113,7 +126,7 @@ def main():
                 continue
             fits = {f"oracle{kk}": lowrank(T, kk)}
             for kind in ("raw", "white"):
-                for var in ("full_warm", "full_cold", "win_warm"):
+                for var in ("full_warm", "full_cold", "win_warm", "reseed"):
                     Om, Y = st[(k, kind, kk, var)]
                     Ql = nystrom(Y, Om).float()
                     if kind == "white":

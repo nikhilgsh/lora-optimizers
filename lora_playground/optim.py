@@ -3363,7 +3363,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
                  basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
-                 basis_share=None, basis_sketch_rows=0,
+                 basis_share=None, basis_sketch_rows=0, basis_nystrom_cols=0,
                  basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
@@ -3413,8 +3413,17 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # EMA plus its exact diagonal Dg (O(l d + d) state); the refresh
         # reconstructs Q_sk = Skᵀ Sk + Diag(Dg - diag(Skᵀ Sk))_+ in place of Cd.
         self.basis_sketch_rows = int(basis_sketch_rows or 0)
-        if self.basis_sketch_rows and (basis_share or self.dump_stream_dir or self.dump_query_every):
-            raise ValueError("basis_sketch_rows is not combined with basis_share / stream / query dumps")
+        # 0 = off. l > 0 = replace the dense EMA by a Nyström sketch: a probe
+        # Om (d x l, orthonormal) and the exact EMA action Ny = Q Om, plus the exact
+        # diagonal Dg. At a refresh, Q_hat = Nyström(Ny, Om) + Diag(Dg - diag)_+
+        # stands in for Cd; then Om is re-seeded to [top-k eigenvectors of Q_hat |
+        # l - k Gaussian columns] and Ny = Q_hat Om (k = basis_rank_k).
+        self.basis_nystrom_cols = int(basis_nystrom_cols or 0)
+        if (self.basis_sketch_rows or self.basis_nystrom_cols) and (
+                basis_share or self.dump_stream_dir or self.dump_query_every):
+            raise ValueError("sketch estimators are not combined with basis_share / stream / query dumps")
+        if self.basis_sketch_rows and self.basis_nystrom_cols:
+            raise ValueError("choose one of basis_sketch_rows / basis_nystrom_cols")
         self.basis_share = basis_share or None
         self._share_groups = {}          # stream key -> [pair index], owner first
         if self.basis_share is not None:
@@ -3461,6 +3470,13 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         ell = min(self.basis_sketch_rows, d)
                         st[f"Sk_{side}"] = torch.zeros((ell, d), dtype=torch.float32, device=A.device)
                         st[f"Dg_{side}"] = torch.zeros(d, dtype=torch.float32, device=A.device)
+                    elif self.basis_nystrom_cols:
+                        ell = min(self.basis_nystrom_cols, d)
+                        g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1))
+                        Om = torch.linalg.qr(torch.randn(d, ell, generator=g))[0].to(A.device)
+                        st[f"Om_{side}"] = Om
+                        st[f"Ny_{side}"] = torch.zeros((d, ell), dtype=torch.float32, device=A.device)
+                        st[f"Dg_{side}"] = torch.zeros(d, dtype=torch.float32, device=A.device)
                     else:
                         st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
 
@@ -3481,12 +3497,29 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         V = (U[:, :ell].T @ Y) / ev[:ell].clamp_min(1e-30).sqrt().unsqueeze(1)
         Sk.copy_(keep.sqrt().unsqueeze(1) * V)
 
+    @staticmethod
+    def _nystrom(Y, Om):
+        """Fixed-rank PSD Nyström reconstruction from Y = Q Om (Tropp, Yurtsever,
+        Udell & Cevher 2017): a small shift nu for stability, C = chol(Omᵀ Y_nu),
+        F = Y_nu C^-T = U S Vᵀ, Q_low = U (S² - nu)_+ Uᵀ."""
+        nu = 1e-6 * Y.norm()
+        Yn = Y + nu * Om
+        Bm = Om.T @ Yn
+        C = torch.linalg.cholesky(0.5 * (Bm + Bm.T))
+        F = torch.linalg.solve_triangular(C, Yn.T, upper=False).T
+        U, S, _ = torch.linalg.svd(F, full_matrices=False)
+        return (U * (S.square() - nu).clamp_min(0)) @ U.T
+
     def _sketch_sample(self, st, side, g, Ci, cb, r):
         """Fold H = gᵀ Ci g / r (A side, g = g_A) or g Ci gᵀ / r (B side, g = g_Bᵀ
         passed in) into the side's sketch and exact diagonal."""
         K = torch.linalg.cholesky(0.5 * (Ci + Ci.T))
         Z = K.T @ g / r ** 0.5                     # r x d, Zᵀ Z = gᵀ Ci g / r
-        self._fd_update(st[f"Sk_{side}"], Z, cb)
+        if self.basis_nystrom_cols:
+            Om = st[f"Om_{side}"]
+            st[f"Ny_{side}"].mul_(cb).add_(Z.T @ (Z @ Om), alpha=1.0 - cb)
+        else:
+            self._fd_update(st[f"Sk_{side}"], Z, cb)
         st[f"Dg_{side}"].mul_(cb).add_(Z.square().sum(0), alpha=1.0 - cb)
 
     def _damped_inv_rr(self, C):
@@ -3541,7 +3574,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                A=Af.cpu().clone(), B=Bf.cpu().clone())
                     if not self._stream_started:
                         rec["Cd_A_before"] = st["Cd_A"].cpu().clone()
-                if self.basis_sketch_rows:
+                if self.basis_sketch_rows or self.basis_nystrom_cols:
                     self._sketch_sample(st, "A", gA, CBi, cb, r)
                 else:
                     st["Cd_A"].mul_(cb).add_(X @ gA, alpha=(1.0 - cb) / r)
@@ -3554,7 +3587,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     rec.update(gB=gB.detach().cpu().clone(), CAinv=CAi.cpu().clone())
                     if not self._stream_started:
                         rec["Cd_B_before"] = st["Cd_B"].cpu().clone()
-                if self.basis_sketch_rows:
+                if self.basis_sketch_rows or self.basis_nystrom_cols:
                     self._sketch_sample(st, "B", gB.T, CAi, cb, r)
                 else:
                     st["Cd_B"].mul_(cb).add_(X @ gB.T, alpha=(1.0 - cb) / r)
@@ -3662,6 +3695,21 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     Sk, Dg = st[f"Sk_{side}"], st[f"Dg_{side}"]
                     Cd = Sk.T @ Sk
                     Cd = Cd + torch.diag((Dg - Cd.diagonal()).clamp_min(0))
+                elif self.basis_nystrom_cols:
+                    Dg = st[f"Dg_{side}"]
+                    if Dg.abs().max() == 0:
+                        continue
+                    Cd = self._nystrom(st[f"Ny_{side}"], st[f"Om_{side}"])
+                    Cd = Cd + torch.diag((Dg - Cd.diagonal()).clamp_min(0))
+                    ell = st[f"Om_{side}"].shape[1]
+                    V = torch.linalg.eigh(0.5 * (Cd + Cd.T))[1]
+                    kk = min(self.basis_rank_k or ell, ell)
+                    g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1)
+                                                                 + 7919 * int(st["step"]))
+                    extra = torch.randn(Cd.shape[0], ell - kk, generator=g).to(Cd.device)
+                    Om = torch.linalg.qr(torch.cat([V[:, -kk:], extra], 1))[0]
+                    st[f"Om_{side}"].copy_(Om)
+                    st[f"Ny_{side}"].copy_(Cd @ Om)
                 else:
                     Cd = st[f"Cd_{side}"]
                 if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
@@ -13290,6 +13338,7 @@ def build_optimizer(
     basis_split_k: int = 0,
     basis_share=None,
     basis_sketch_rows: int = 0,
+    basis_nystrom_cols: int = 0,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

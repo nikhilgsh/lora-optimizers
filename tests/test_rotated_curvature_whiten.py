@@ -292,3 +292,27 @@ def test_small_sketch_runs_and_differs():
     assert opt.pair_state[0]["Sk_A"].shape == (4, 12)
     assert all(torch.isfinite(p).all() for p in m1.parameters())
     assert any((p0 - p1).abs().max() > 1e-6 for p0, p1 in zip(m0.parameters(), m1.parameters()))
+
+
+def test_nystrom_with_full_columns_matches_the_dense_ema():
+    # l = d: Om is a square orthonormal probe, so Nyström recovers Q exactly and
+    # re-seeding keeps Ny = Q Om; the trajectory equals the dense-EMA arm's. The
+    # first refresh is at step 4, when the EMA is full rank (4 steps x r=4 >= d=12):
+    # a rank-deficient EMA's null-space eigenvectors are arbitrary, and the live
+    # diagonal then updates in an arbitrary basis even for the dense arm.
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 9, basis_refresh_every=4, basis_rank_k=3)
+    m1, opt = run(RotatedCurvatureWhitenLoRA, 9, basis_refresh_every=4, basis_rank_k=3, basis_nystrom_cols=64)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-3, atol=1e-4)
+    st = opt.pair_state[0]
+    assert "Cd_A" not in st and st["Om_A"].shape == (12, 12) and st["Ny_A"].shape == (12, 12)
+
+
+def test_nystrom_small_probe_runs_and_differs():
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 6, basis_refresh_every=2, basis_rank_k=3)
+    m1, opt = run(RotatedCurvatureWhitenLoRA, 6, basis_refresh_every=2, basis_rank_k=3, basis_nystrom_cols=5)
+    Om = opt.pair_state[0]["Om_A"]
+    assert Om.shape == (12, 5)
+    torch.testing.assert_close(Om.T @ Om, torch.eye(5), rtol=0, atol=1e-5)
+    assert all(torch.isfinite(p).all() for p in m1.parameters())
+    assert any((p0 - p1).abs().max() > 1e-6 for p0, p1 in zip(m0.parameters(), m1.parameters()))
