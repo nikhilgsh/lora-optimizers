@@ -154,6 +154,18 @@ after the batched Gram-based refresh (af70f46):
 | kl-lowrank-polar-lora k = 64 | 0.257 s | ≈ 1.0 s | 0.278 s | 7.1 GiB |
 | kl-lowrank-polar-lora k = 256 | 0.270 s | 1.3 s | 0.331 s | 9.1 GiB |
 
+**End-to-end step time on H100 (PCIe)**, production flags (batch 4 x 4, seq 2048, --compile,
+diagnostics off), steady state = Δtrain_elapsed_sec / Δsteps between the evals at steps 200 and 300
+(includes the refresh every 50 steps). Source: `results/bench/lowrank_h100/*.log`, job 7122967,
+`slurm_pending/bench_lowrank_h100.sbatch`.
+
+| optimizer | s/step | tok/s | step-time overhead vs diagonal | peak memory | eval loss at step 300 |
+|---|---|---|---|---|---|
+| kl-diag-polar-lora | 1.483 | 22,099 | — | 25.3 GiB | 0.4924 |
+| kl-lowrank-polar-lora k = 64 | 1.526 | 21,472 | +2.9% | 26.3 GiB (+1.0) | 0.4867 |
+| kl-lowrank-polar-lora k = 256 | 1.546 | 21,191 | +4.2% | 28.3 GiB (+3.0) | 0.4852 |
+| kl-rotdiag harness, oracle rank-256 | running | | | | |
+
 The refresh was 5.3 s at k = 256 before af70f46 (60% tall-matrix SVD, 24% Householder QR, replaced
 by l x l Gram eigendecompositions and Cholesky-QR; identical result).
 
