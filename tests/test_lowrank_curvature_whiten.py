@@ -124,3 +124,15 @@ def test_live_spectrum_moves_K_between_refreshes():
     kf, kl = frozen.pair_state[0]["lrK_A"], live.pair_state[0]["lrK_A"]
     assert kf.shape == kl.shape and (kl > 0).all()
     assert (kf - kl).abs().max() > 1e-6          # refresh at step 4, then 3 live updates
+
+
+def test_refresh_survives_an_ill_conditioned_sketch():
+    # A sketch whose core Omᵀ Y is indefinite in fp32 at the default shift (rank-1 Y with
+    # a large entry) must still refresh: the shift is raised until the Cholesky succeeds.
+    _, opt = _run(LR, 3, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=10 ** 9)
+    st = opt.pair_state[0]
+    d, ell = st["lrOm_A"].shape
+    v = torch.randn(d, 1)
+    st["lrNy_A"].copy_(1e6 * v @ (v.T @ st["lrOm_A"]) - 1e-3 * st["lrOm_A"])   # PSD-violating by rounding
+    opt._lowrank_refresh()
+    assert torch.isfinite(st["lrU_A"]).all() and torch.isfinite(st["lrK_A"]).all()

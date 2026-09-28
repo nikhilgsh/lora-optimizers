@@ -3929,10 +3929,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Dw = torch.stack([st[f"lrDw_{side}"] for _, st, _ in members])
             eye = torch.eye(ell, device=Y.device)
             # rank-l Nyström of R (coordinates whitened by Dw)
+            # Stability shift nu (Tropp et al. 2017). In fp32 a large, ill-conditioned Y can
+            # make Omᵀ(Y + nu Om) indefinite at the default shift (seen at lr 1e-1): raise nu
+            # tenfold for the failing batch elements, a few times, before giving up.
             nu = 1e-6 * Y.flatten(1).norm(dim=1).view(-1, 1, 1)
-            Yn = Y + nu * Om
-            Bm = Om.transpose(-2, -1) @ Yn
-            C = torch.linalg.cholesky(0.5 * (Bm + Bm.transpose(-2, -1)))
+            for _ in range(6):
+                Yn = Y + nu * Om
+                Bm = Om.transpose(-2, -1) @ Yn
+                C, info = torch.linalg.cholesky_ex(0.5 * (Bm + Bm.transpose(-2, -1)))
+                bad = info != 0
+                if not bool(bad.any()):
+                    break
+                nu = torch.where(bad.view(-1, 1, 1), nu * 10.0, nu)
+            else:
+                raise torch.linalg.LinAlgError("Nyström core not positive definite after shift retries")
             F = torch.linalg.solve_triangular(C, Yn.transpose(-2, -1), upper=False).transpose(-2, -1)
             # thin SVD of F through its l x l Gram: FᵀF = V S² Vᵀ, U = F V / S
             FtF = F.transpose(-2, -1) @ F
