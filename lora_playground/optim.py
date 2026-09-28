@@ -3002,13 +3002,14 @@ class CurvatureWhitenLoRA(Optimizer):
                 PAinv_full = PAh @ PAh
                 QBinv_full = QBh @ QBh
             # Current-sample innovation (LowRankCurvatureWhitenLoRA): the step's metric
-            # gains the newest rank-r EMA term; returns replacement whiteners for the
-            # Grams C_B, C_A and the d-side factors E^-1/2. PAinv_full/QBinv_full stay
-            # the history ones, so the EMA updates below are unchanged.
+            # gains the newest rank-r EMA term; returns replacement r x r whiteners
+            # (whA, whB) and the d-side whiten / unwhiten maps (A_in, A_out, B_in, B_out).
+            # PAinv_full/QBinv_full stay the history ones, so the EMA updates below are
+            # unchanged.
             _inn = self._innovation(
                 idxs, gA=gA, gB=gB, Aw=Aw, Bw=Bw, PA=PA, QB=QB, PAh=PAh, QBh=QBh, Q=Q, P=P, Q_isqrt=Q_isqrt, P_isqrt=P_isqrt, cb=cb)
             if _inn is not None:
-                _whA, _whB, _innEA, _innEB = _inn
+                _whA, _whB = _inn["whA"], _inn["whB"]
             # SOAP v̂ EMA (state update, once) — only the SOAP-curvature arm.
             if self.soap_v:
                 gA_basis = UAt @ gA
@@ -3119,8 +3120,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         _lr = self._lowrank_group(idxs)
                         zA = self._lowrank_isqrt(_lr, "A", zA)
                         zB = self._lowrank_isqrt(_lr, "B", zB)
-                    if _inn is not None:
-                        zA = _innEA(zA); zB = _innEB(zB)
+                    if _inn is not None:     # the innovated metric's d-side whitening
+                        zA = _inn["A_in"](_whA(inA)); zB = _inn["B_in"](_whB(inB))
                     if timer: timer.stop()
                 if _pic == 0:
                     # H for the approximate-LMO scores: the matrix msign is about
@@ -3138,8 +3139,8 @@ class CurvatureWhitenLoRA(Optimizer):
                 else:
                     if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
                     if _inn is not None:
-                        zA = _innEA(zA); zB = _innEB(zB)
-                    if self.diag_metric and self._lowrank_group(idxs) is not None:
+                        WA = _inn["A_out"](_whA(zA)); WB = _inn["B_out"](_whB(zB))
+                    elif self.diag_metric and self._lowrank_group(idxs) is not None:
                         _lr = self._lowrank_group(idxs)
                         WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
                         WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
@@ -4013,6 +4014,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _innovation(self, idxs, *, gA, gB, Aw, Bw, PA, QB, PAh, QBh, Q, P, Q_isqrt, P_isqrt, cb):
         if self.lowrank_innovation == "off":
             return None
+        from .spectral import lambda_max_power_iter_psd_op_batched as _lmax_op
         r = gA.shape[1]
         # This step's samples, in the history whiteners (the same C_B^-1, C_A^-1 the EMA
         # update of Q, P uses): H_Q = X_Aᵀ X_A, H_P = X_Bᵀ X_B.
@@ -4026,33 +4028,74 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if any(a is None for a, _ in prev):
                 return None                                             # first step: history only
             XA = torch.stack([a for a, _ in prev]); XB = torch.stack([b for _, b in prev])
-        # Units: the history metric the step uses is Q̂ = D^1/2 R̂ D^1/2 with D = Q/Q_max + δ,
-        # and Q is the raw EMA, so in those units the newest term is (1-β)/(β Q_max) · H_Q
-        # (an overall factor β on the metric cancels from the direction: msign is
-        # scale-invariant and the ρ/σ_max(W) rescale removes it).
-        gQ = ((1.0 - cb) / (cb * Q.amax(-1).clamp_min(1e-30))).view(-1, 1, 1)
-        gP = ((1.0 - cb) / (cb * P.amax(-1).clamp_min(1e-30))).view(-1, 1, 1)
-        # Grams under the new metric: C_A = A Q̃ Aᵀ = QB + γ (X_A Aᵀ)ᵀ (X_A Aᵀ), C_B mirrors.
-        XAa = XA @ Aw.transpose(-2, -1)                                 # n x r x r
-        XBb = XB @ Bw                                                   # n x r x r
-        QBn = QB + gQ * (XAa.transpose(-2, -1) @ XAa)
-        PAn = PA + gP * (XBb.transpose(-2, -1) @ XBb)
-        PAh_n = gram_ns_inv_sqrt(self._sym(PAn), nsteps=self.higham_iters, eps=self.delta,
-                                 eps_relative=True)
-        QBh_n = gram_ns_inv_sqrt(self._sym(QBn), nsteps=self.higham_iters, eps=self.delta,
-                                 eps_relative=True)
-        # d-side factor: Q̃ = L0 (I + ZᵀZ) L0ᵀ with L0 = D^1/2 R̂^1/2 and Z = √γ X L0⁻ᵀ, so
-        # L = L0 E^1/2, and the step's L⁻ᵀ = L0⁻ᵀ E^-1/2 appends E^-1/2 after the history
-        # whitening (A: on the right; B: on the left, Z = √γ L0⁻¹ Xᵀ).
         lr = self._lowrank_group(idxs)
-        ZA = XA * Q_isqrt.unsqueeze(1)
-        ZB = P_isqrt.unsqueeze(-1) * XB.transpose(-2, -1)
-        if lr is not None:
-            ZA = self._lowrank_isqrt(lr, "A", ZA)
-            ZB = self._lowrank_isqrt(lr, "B", ZB)
-        EA = self._inv_sqrt_one_plus(gQ.sqrt() * ZA, left=False)
-        EB = self._inv_sqrt_one_plus(gP.sqrt() * ZB, left=True)
-        return (lambda x: PAh_n @ x), (lambda x: x @ QBh_n), EA, EB
+        out = {}
+        for side, X, q, isq, F in (("A", XA, Q, Q_isqrt, Aw), ("B", XB, P, P_isqrt, Bw)):
+            # History metric in the step's units: Q̂ = D^1/2 R̂ D^1/2, D = q/q_max + δ (the
+            # relative-damped diagonal). The EMA's newest term in those units is γ0 XᵀX,
+            # γ0 = (1-β)/(β q_max) (an overall factor β cancels from the direction).
+            # PoLoRA normalizes its metric by λ_max and damps relative to it, so do the
+            # same for the SUM O = Q̂ + γ0 XᵀX: μ = λ_max(O) >= max D >= 1, and use
+            # O/μ + δ(1 - 1/μ) I, i.e. D' = D/μ + δ(1 - 1/μ), γ = γ0/μ (the δ top-up is
+            # exact on the diagonal part; the rank-k part keeps R̂). Early in training the
+            # history is ~0 (Q starts at 1e-12), γ0 is huge and O is essentially the
+            # sample; damping relative to the history's scale then blew up C and E.
+            D = isq.square().reciprocal()                              # n x d
+            g0 = ((1.0 - cb) / (cb * q.amax(-1).clamp_min(1e-30))).view(-1, 1, 1)
+            U = lr[side][0] if lr is not None else None
+            km1 = lr[side][1] if lr is not None else None
+            sq = D.sqrt().unsqueeze(-1)
+            def O(V, X=X, sq=sq, U=U, km1=km1, g0=g0):                  # V: n x d x s
+                W = sq * V
+                if U is not None:
+                    W = W + U @ (km1.unsqueeze(-1) * (U.transpose(-2, -1) @ W))
+                return sq * W + g0 * (X.transpose(-2, -1) @ (X @ V))
+            dR = 1.0 if U is None else 1.0 + (U.square() * km1.unsqueeze(-2)).sum(-1)
+            mu = _lmax_op(O, D * dR + g0.view(-1, 1) * X.square().sum(-2)).clamp_min(1.0)
+            Dn = D / mu.unsqueeze(-1) + self.delta * (1.0 - 1.0 / mu.unsqueeze(-1))
+            gam = (g0 / mu.view(-1, 1, 1))
+            Dm = Dn.rsqrt()
+            if side == "A":
+                # C_A = A Q̃ Aᵀ; Z = √γ X L0⁻ᵀ, L0 = D'^1/2 R̂^1/2
+                XF = X @ F.transpose(-2, -1)                           # n x r x r
+                C = (F * Dn.unsqueeze(1)) @ F.transpose(-2, -1) + gam * (XF.transpose(-2, -1) @ XF)
+                if lr is not None:
+                    C = C + self._lowrank_gram(lr, "A", F, Dn)
+                Z = X * Dm.unsqueeze(1)
+                if lr is not None:
+                    Z = self._lowrank_isqrt(lr, "A", Z)
+                E = self._inv_sqrt_one_plus(gam.sqrt() * Z, left=False)
+                if lr is not None:
+                    out["A_in"] = lambda z, E=E, Dm=Dm: E(self._lowrank_isqrt(lr, "A", z * Dm.unsqueeze(1)))
+                    out["A_out"] = lambda z, E=E, Dm=Dm: self._lowrank_isqrt(lr, "A", E(z)) * Dm.unsqueeze(1)
+                else:
+                    out["A_in"] = lambda z, E=E, Dm=Dm: E(z * Dm.unsqueeze(1))
+                    out["A_out"] = lambda z, E=E, Dm=Dm: E(z) * Dm.unsqueeze(1)
+                CA = C
+            else:
+                # C_B = Bᵀ P̃ B; Z = √γ L0⁻¹ Xᵀ (d_out x r), applied on the left
+                XF = X @ F                                              # n x r x r
+                C = F.transpose(-2, -1) @ (Dn.unsqueeze(-1) * F) + gam * (XF.transpose(-2, -1) @ XF)
+                if lr is not None:
+                    C = C + self._lowrank_gram(lr, "B", F, Dn)
+                Z = Dm.unsqueeze(-1) * X.transpose(-2, -1)
+                if lr is not None:
+                    Z = self._lowrank_isqrt(lr, "B", Z)
+                E = self._inv_sqrt_one_plus(gam.sqrt() * Z, left=True)
+                if lr is not None:
+                    out["B_in"] = lambda z, E=E, Dm=Dm: E(self._lowrank_isqrt(lr, "B", Dm.unsqueeze(-1) * z))
+                    out["B_out"] = lambda z, E=E, Dm=Dm: Dm.unsqueeze(-1) * self._lowrank_isqrt(lr, "B", E(z))
+                else:
+                    out["B_in"] = lambda z, E=E, Dm=Dm: E(Dm.unsqueeze(-1) * z)
+                    out["B_out"] = lambda z, E=E, Dm=Dm: Dm.unsqueeze(-1) * E(z)
+                CB = C
+        PAh_n = gram_ns_inv_sqrt(self._sym(CB), nsteps=self.higham_iters, eps=self.delta,
+                                 eps_relative=True)
+        QBh_n = gram_ns_inv_sqrt(self._sym(CA), nsteps=self.higham_iters, eps=self.delta,
+                                 eps_relative=True)
+        out["whA"] = lambda x: PAh_n @ x
+        out["whB"] = lambda x: x @ QBh_n
+        return out
 
     def _due(self, i, step):
         """Whether pair i refreshes after this step (staggered phases)."""

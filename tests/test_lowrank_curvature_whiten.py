@@ -225,3 +225,31 @@ def test_innovation_previous_first_step_is_history_only():
     assert "innX_A" in opt.pair_state[0]
     for p0, p1 in zip(m0.parameters(), m1.parameters()):
         torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_innovation_matches_dense_normalized_metric():
+    # k = 0: the step's d-side metric is Q̃ = O/μ + δ(1 - 1/μ) I with O = D + γ0 XᵀX, D the
+    # relative-damped diagonal, X = C_B^-1/2 g_A / √r, γ0 = (1-β)/(β q_max), μ = λ_max(O).
+    # The direction must be msign(M Q̃^-1/2) Q̃^-1/2 and C_A must be A Q̃ Aᵀ.
+    _, opt = _run(LR, 1, lowrank_rank=0, lowrank_innovation="current")
+    g = torch.Generator().manual_seed(11)
+    n, r, di, do = 1, 4, 12, 10
+    gA = torch.randn(n, r, di, generator=g); gB = torch.randn(n, do, r, generator=g)
+    Aw = torch.randn(n, r, di, generator=g); Bw = torch.randn(n, do, r, generator=g)
+    Q = torch.rand(n, di, generator=g) + 0.1; P = torch.rand(n, do, generator=g) + 0.1
+    for q_scale in (1.0, 1e-9):                     # 1e-9: history ~0, sample dominates
+        Qs, Ps = Q * q_scale, P * q_scale
+        Qi = opt._rdinv(Qs); Pi = opt._rdinv(Ps)
+        PAh = torch.eye(r).expand(n, r, r) * 0.7; QBh = torch.eye(r).expand(n, r, r) * 1.3
+        out = opt._innovation((0,), gA=gA, gB=gB, Aw=Aw, Bw=Bw, PA=None, QB=None, PAh=PAh, QBh=QBh,
+                              Q=Qs, P=Ps, Q_isqrt=Qi, P_isqrt=Pi, cb=0.99)
+        X = (PAh @ gA / r ** 0.5)[0].double()
+        D = Qi[0].double().square().reciprocal()
+        O = torch.diag(D) + (0.01 / (0.99 * Qs.amax())).double() * X.T @ X
+        mu = torch.linalg.eigvalsh(O).max()
+        Qt = O / mu + 1e-4 * (1 - 1 / mu) * torch.eye(di, dtype=torch.float64)
+        M = torch.randn(r, di, generator=g).double()
+        Qm = _isqrt(Qt)
+        W = out["A_out"](_msign(out["A_in"](M.float().unsqueeze(0))[0]).unsqueeze(0))[0]
+        ref = _msign(M @ Qm) @ Qm
+        torch.testing.assert_close(W.double() / W.norm(), ref / ref.norm(), rtol=0, atol=5e-3)

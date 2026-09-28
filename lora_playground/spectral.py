@@ -348,6 +348,36 @@ def lambda_max_power_iter_psd_batched(H, v_init=None, n_iters=8, eps=1e-30):
     return lam.clamp_min(eps), best
 
 
+def lambda_max_power_iter_psd_op_batched(apply, diag, n_iters=10, eps=1e-30):
+    """λ_max of a batch of symmetric PSD operators given only their action.
+
+    ``apply`` maps (..., n, s) -> (..., n, s) (the operator on s column vectors);
+    ``diag`` (..., n) is the operator's exact diagonal, used for the same
+    deterministic max-diagonal start and lower-bound floors as
+    `lambda_max_power_iter_psd_batched` (whose start bundle this mirrors), so an
+    unlucky start cannot return an underestimate below max_i H_ii.
+    Returns lam (...,).
+    """
+    *batch, n = diag.shape
+    dev = diag.device
+    idx = torch.arange(n, device=dev, dtype=torch.float32)
+    starts = [torch.ones(n, device=dev),
+              torch.where((idx.to(torch.int64) % 2) == 0, 1.0, -1.0)]
+    for j in range(4):
+        phase = torch.sin((idx + 1.0) * (12.9898 + 7.233 * j))
+        starts.append(torch.where(phase >= 0, 1.0, -1.0))
+    V = torch.stack(starts, -1).expand(*batch, n, len(starts))
+    one_hot = torch.nn.functional.one_hot(diag.argmax(-1), num_classes=n).to(torch.float32)
+    V = torch.cat([V, one_hot.unsqueeze(-1)], -1)
+    V = V / V.norm(dim=-2, keepdim=True).clamp_min(eps)
+    for _ in range(n_iters):
+        V = apply(V)
+        V = V / V.norm(dim=-2, keepdim=True).clamp_min(eps)
+    lam = (V * apply(V)).sum(-2).clamp_min(0.0).amax(-1)
+    lam = torch.maximum(lam, diag.amax(-1).clamp_min(0.0))
+    return lam.clamp_min(eps)
+
+
 # (Spectral power-iters are bandwidth-bound — compiling them doesn't help and just
 # thrashes the recompile cache; the optimizer's polar/inv-sqrt leaves are compiled
 # via lora_playground.optim.enable_kernel_compile(), wired to train.py --compile.)
