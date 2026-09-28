@@ -211,13 +211,34 @@ def _segment(run: Any, ordinal: int) -> RunSegment:
     )
 
 
+def _config_defaults() -> Mapping[str, Any]:
+    """OptimizerConfig field defaults: what a run from before a flag existed ran with."""
+    import dataclasses
+    from .optim_config import OptimizerConfig
+    out = {}
+    for f in dataclasses.fields(OptimizerConfig):
+        if f.default is not dataclasses.MISSING:
+            out[f.name] = f.default
+        elif f.default_factory is not dataclasses.MISSING:  # type: ignore[misc]
+            out[f.name] = f.default_factory()               # type: ignore[misc]
+    return out
+
+
 def _differences(parent: Mapping[str, Any], child: Mapping[str, Any]):
     missing = "<missing>"
+    defaults = None
     out = {}
     for field in sorted(set(parent) | set(child)):
         parent_value = parent.get(field, missing)
         child_value = child.get(field, missing)
         if parent_value != child_value:
+            # A flag added after the parent segment ran: absent there means it
+            # ran with the default, so an explicit default in the child agrees.
+            if (parent_value is missing) != (child_value is missing):
+                defaults = _config_defaults() if defaults is None else defaults
+                present = child_value if parent_value is missing else parent_value
+                if field in defaults and present == defaults[field]:
+                    continue
             out[field] = {"parent": parent_value, "child": child_value}
     return out
 

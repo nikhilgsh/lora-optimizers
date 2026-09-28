@@ -259,3 +259,16 @@ def test_resume_may_extend_max_steps_under_a_constant_schedule():
     with pytest.raises(LineageMismatchError):
         build_run_lineages([root, _run("attempt-d", [200], parent="attempt-a",
                                        semantic_config={**base, "max_steps": 1000})])
+
+
+def test_resume_treats_a_later_added_flag_at_its_default_as_equal():
+    base = {"optimizer": "adamw", "lr": 1e-3, "model": "tiny"}
+    root = _run("attempt-a", [100], semantic_config=base)
+    child = _run("attempt-b", [200], parent="attempt-a",
+                 semantic_config={**base, "basis_split_k": 0, "basis_share": None})
+    (lineage,) = build_run_lineages([root, child])
+    assert lineage.attempt_ids == ("attempt-a", "attempt-b")
+    # a non-default value of the new flag is a real difference
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([root, _run("attempt-c", [200], parent="attempt-a",
+                                       semantic_config={**base, "basis_split_k": 256})])

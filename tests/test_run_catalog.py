@@ -433,6 +433,37 @@ def test_lineage_links_through_a_parent_segment_with_no_evals(tmp_path, whole_ca
     assert [event["step"] for event in resolved[0].history] == [200]
 
 
+def test_lineage_drops_an_earlier_launch_replayed_by_a_later_one(tmp_path):
+    # Launch b resumed from a's checkpoint, logged to step 250 and was preempted
+    # before writing its own; launch c resumed from a's checkpoint again and
+    # replays b's steps. b is superseded, not a branch.
+    log_dir = tmp_path / "resumed" / "run_info" / "logs"
+    log_dir.mkdir(parents=True)
+    common = {
+        "event": "config", "run_schema_version": 1,
+        "checkpoint_identity": "resumed/task_0",
+        "semantic_revisions": {"optimizer_impl": 1, "data_pipeline": "packed_v1.1",
+                               "measurement": 1},
+        "optimizer": "adamw", "lr": 1e-3, "data_pipeline_version": "packed_v1.1",
+    }
+    def seg(name, attempt, parent, steps):
+        ev = [{**common, "attempt_id": attempt, "resume_parent_attempt_id": None}]
+        if parent:
+            ev.append({"event": "resume", "attempt_id": attempt, "resume_parent_attempt_id": parent,
+                       "checkpoint_identity": "resumed/task_0"})
+        ev += [{"event": "eval", "step": s, "eval_loss": 1.0 / s, "lr": 1e-3} for s in steps]
+        (log_dir / name).write_text("\n".join(json.dumps(e) for e in ev) + "\n")
+    seg("log_0.out.resume_0", "attempt-a", None, [100])
+    seg("log_0.out.resume_1", "attempt-b", "attempt-a", [150, 250])
+    seg("log_0.out", "attempt-c", "attempt-a", [150])
+
+    resolved = RunCatalog(tmp_path).resolve_lineages()
+
+    assert len(resolved) == 1
+    assert resolved[0].attempt_ids == ("attempt-a", "attempt-c")
+    assert [e["step"] for e in resolved[0].history] == [100, 150]
+
+
 def test_query_lineage_closure_does_not_parse_unrelated_versioned_logs(
     tmp_path, monkeypatch,
 ):

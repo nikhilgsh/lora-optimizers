@@ -30,6 +30,7 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
 from structure_kl import damp, logdet, lowrank, split  # noqa: E402
 from head_tail import kl_best_scale  # noqa: E402
+from structured_rotation import bisect_perm  # noqa: E402
 
 MODS = ["q", "k", "v", "o", "gate", "up", "down"]
 
@@ -69,6 +70,12 @@ def main():
     ap.add_argument("--ms", default="2,4,8,16,32")
     ap.add_argument("--Ks", default="1,2,4,8,16,32")
     ap.add_argument("--delta", type=float, default=1e-4)
+    ap.add_argument("--perm", default="none", choices=["none", "bisect"],
+                    help="reorder coordinates before choosing the block pattern "
+                         "(structured_rotation.bisect_perm, groups of --block); all metrics are "
+                         "permutation-invariant")
+    ap.add_argument("--sides", default=None, help="only these module_side labels, e.g. q_A,o_B")
+    ap.add_argument("--no_kron", action="store_true")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     ps = torch.load(os.path.join(a.ckpt, "optimizer.pt"), map_location="cpu",
@@ -77,7 +84,12 @@ def main():
     for i in [int(x) for x in a.pairs.split(",")]:
         for side in ("A", "B"):
             t0 = time.time()
+            if a.sides and f"{MODS[i % 7]}_{side}" not in a.sides.split(","):
+                continue
             Q = damp(ps[i][f"Cd_{side}"].float(), a.delta).double()
+            if a.perm == "bisect":
+                pi = bisect_perm(Q, a.block)
+                Q = Q[pi][:, pi]
             d = Q.shape[0]
             ldQ = logdet(Q)
             Dm = Q.diagonal()
@@ -97,6 +109,11 @@ def main():
                 row[f"sic{m}_hi"], row[f"sic{m}_lo"] = ev.max().item(), ev.min().item()
                 row[f"sic{m}_frac_of_dense"] = (L != 0).sum().item() / (d * d)
             # 2. sum of Kronecker products on the whitened metric
+            if a.no_kron:
+                row["sec"] = round(time.time() - t0, 1)
+                rows.append(row)
+                print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)
+                continue
             d1, d2 = split(d)
             s = Dm.rsqrt()
             Wq = s.unsqueeze(1) * Q * s.unsqueeze(0)

@@ -105,9 +105,34 @@ def _prune_dead_launches(records: list[RunRecord]) -> list[RunRecord]:
         parents = {_resume_parent(r) for r in kept}
         dead = [r for r in kept
                 if not r.history and r.raw_config.get("attempt_id") not in parents]
+        # Superseded replays: two launches resumed from the same checkpoint (the
+        # first was preempted before writing one). The earlier launch, if nothing
+        # resumes from it, is replayed step for step by the later one; drop it.
+        siblings: dict[Any, list[RunRecord]] = {}
+        for r in kept:
+            if _resume_parent(r) is not None:
+                siblings.setdefault(_resume_parent(r), []).append(r)
+        for group in siblings.values():
+            if len(group) < 2:
+                continue
+            latest = max(group, key=_launch_rank)
+            dead += [r for r in group if r is not latest
+                     and r.raw_config.get("attempt_id") not in parents
+                     and _launch_rank(r) < _launch_rank(latest)]
         if not dead:
             return kept
         kept = [r for r in kept if not any(r is d for d in dead)]
+
+
+def _launch_rank(record: RunRecord) -> float:
+    """Launch order within one task's logs: log_N.out.resume_K by K, then log_N.out."""
+    name = record.log_filename or ""
+    if ".resume_" in name:
+        try:
+            return float(name.rsplit(".resume_", 1)[1])
+        except ValueError:
+            return -1.0
+    return float("inf") if name else -1.0
 
 
 def _has_scope_annotation(scope: Any) -> bool:
