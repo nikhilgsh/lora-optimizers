@@ -49,6 +49,21 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    done (the EMA sketch needs fp32; bf16 U would need mixed-precision application).
    H100 end-to-end numbers after the change: `slurm_pending/bench_lowrank_h100_v2.sbatch`.
 4. Kernel work (grouped GEMMs, fused diagonal scalings).
+5. Current-sample innovation (b5b024c, `--lowrank_innovation current|previous`, `--lowrank_rank 0`
+   for a diagonal history): the step's metric is β Q̂_{t-1} + (1-β) X_tᵀX_t with X_t = C_B^-1/2 g_A/√r,
+   no extra persistent state. Prior: small gain — with β = 0.99 the newest sample is 1% of the EMA
+   mass, it is built from the gradient it preconditions (msign(X Q̃^-1/2) keeps X's singular vectors,
+   so the effect is a reweighting of the current row span), and freshness has not mattered
+   (live K = frozen K; refresh 200 ≥ 50). Plan: k = 0 + current at lr 3e-3 / 1e-2 / 3e-2 against
+   diagonal 1.70×, and k = 0 + previous at 1e-2 (separates self-damping from correlation).
+   Rank-k history + innovation only if k = 0 + current approaches k = 32's 1.83×.
+   Optimizer-only A6000 bench: diagonal 0.227 s/step, + innovation 0.376 (eigh-based: 1.43, eigh
+   was 80% of it; now Gram NS + Cholesky), k = 256 0.298.
+6. Low-bit U. Extra state at k = 256 is three fp32 tensors (Σ d = 704,512): U 0.67 GiB, the
+   sketch Ny (d x 320) 0.84 GiB, probe columns G (d x 64) 0.17 GiB; total 1.68 GiB (measured
+   +1.7). G is deterministic in (pair, side, refresh step) and can be regenerated instead of
+   stored. U at 8 bits saves 0.50 GiB, at 4 bits 0.59. Ny is an EMA and is the largest item.
+   Offline test: `scripts/diag/quantize_lowrank_u.py` on the k = 256 step-9000 checkpoint.
 
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
