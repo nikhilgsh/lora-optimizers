@@ -82,14 +82,26 @@ sums of Kronecker products (K = 16 closes ≤ 0.12), Monarch / Kronecker rotatio
 online trackers of Q⁻¹Mᵀ, top-k head + msign tail (worse than diagonal in training).
 Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_rotation,action_replay}_*`.
 
+### Training smokes (production data, Llama-3.2-1B, r = 256, k = 256, micro-batch 1, 60 steps, refresh 20, A6000)
+
+| arm | eval loss at steps 20 / 40 / 60 | peak memory |
+|---|---|---|
+| oracle (dense EMA) | 0.6809 / 0.6589 / 0.6469 | 42.0 GB |
+| FD, 1024 rows + exact diagonal | 0.6808 / 0.6569 / 0.6459 | 30.1 GB |
+| whitened Nyström, 320 columns | running | |
+
+Correctness only (local card, 60 steps); not a performance number.
+
 ## Open questions, in order
 
 1. **Oracle ceiling of rank-k after lr tuning.** Jobs: rank-256 3e-3 (7122128),
    rank-256 3e-2 (7122144), rank-64 3e-3 (7122130), rank-64 3e-2 (7122146).
 2. **Best estimator offline**: FD 4k vs Nyström vs block-PAST at k = 64, 256.
-3. **Estimator in training**: the chosen estimator's arm vs the oracle arm at the
-   same k and lr (`--basis_sketch_rows` implements FD; tested equal to the dense EMA
-   when ℓ ≥ d).
+3. **Estimator in training**: each estimator's arm vs the oracle arm at the same k and
+   lr 1e-2, 9000 steps: `9kp_fd4k_k64`, `9kp_fd4k_k256` (submitted), `9kp_nysw_k64`,
+   `9kp_nysw_k256` (after the Nyström smoke). Flags: `--basis_sketch_rows` (FD) and
+   `--basis_nystrom_cols` + `--basis_nystrom_whiten`; both are tested equal to the dense
+   EMA at full size.
 4. **Refresh cadence and window**: does refresh 500 + frozen metric + a 50-step
    estimator window match refresh 50 for rank-k (it did for dense: 0.4054 vs 0.4054
    at step 2000)?
