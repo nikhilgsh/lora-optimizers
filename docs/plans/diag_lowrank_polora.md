@@ -32,8 +32,19 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
 2. Slow U: refresh every 500 steps. Refresh 200 already matches 50. Offline, a 50-step Nyström
    window built from zero kept only 62-83% of the oracle closure, so a windowed sketch must be
    tested in training before it replaces the continuous one.
-3. Store less: Om is redundant (U plus a seed); Ny/U in bf16; staggered per-layer refresh windows.
-4. Kernel work (grouped GEMMs, fused diagonal scalings) after 2-3.
+3. Store less — **done (94e289f)**: U, K, the sketch and the diagonal are one stacked tensor per
+   (shape group, side) with pair_state views (the per-step stacking cache duplicated U); only the
+   random probe columns G (d x p) are stored and the probe [U | G] is never materialized; U starts
+   random orthonormal with K = 1 (R̂ = I, the diagonal step; a full-rank probe from step 1);
+   `--lowrank_stagger S` refreshes pairs in S phases. Checkpoints from before the change resume
+   (their stored probe is used until the pair's next refresh): an A/B resume of the k = 32 step-8500
+   checkpoint, old vs new code, 60 steps across a refresh, matched train loss within 8e-5.
+   Optimizer-only peak, A6000 (`scripts/bench/optim_step_time.py`): k = 256 9.1 -> 7.7 GiB,
+   k = 64 7.1 -> 6.7 GiB (diagonal 6.0), i.e. extra state 3.1 -> 1.7 GiB and 1.1 -> 0.7 GiB;
+   stagger 5 cuts the k = 256 refresh spike from ~3.6 s to ~1.1 s at the same mean. bf16 U/Ny not
+   done (the EMA sketch needs fp32; bf16 U would need mixed-precision application).
+   H100 end-to-end numbers after the change: `slurm_pending/bench_lowrank_h100_v2.sbatch`.
+4. Kernel work (grouped GEMMs, fused diagonal scalings).
 
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
