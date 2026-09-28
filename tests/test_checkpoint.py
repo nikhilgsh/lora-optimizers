@@ -817,3 +817,41 @@ def test_old_checkpoint_resume_then_step_matches_no_resume(tmp_path):
         assert torch.allclose(v, ref_params[k], atol=1e-6), \
             f"final param {k!r} drifted: max abs diff = " \
             f"{(v - ref_params[k]).abs().max().item():.3e}"
+
+
+def test_lowrank_resumes_after_its_first_refresh(tmp_path):
+    """kl-lowrank-polar-lora: a checkpoint taken after the rank-k factors exist must
+    restore into a freshly built optimizer (its buffers restore by copy_, so they
+    must keep one shape from construction on), and training continues identically."""
+    from lora_playground.optim import build_optimizer
+
+    def make(model):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3,
+                               precond_method="gram_ns", cw_picard_iters=1,
+                               lowrank_rank=2, lowrank_oversample=1, lowrank_refresh_every=2)
+
+    def init(model):                                 # nonzero A and B, so both factor gradients are nonzero
+        for p in model.parameters():
+            torch.nn.init.normal_(p, std=0.3)
+        return model
+
+    torch.manual_seed(0)
+    src_model = _PeftLikeWrapper(init(_ToyModel()))
+    src_opt = make(src_model.inner)
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    for _ in range(4):                               # refreshes at steps 2 and 4
+        _step_once(src_model.inner, src_opt, x, y)
+    assert src_opt.pair_state[0]["lrU_A"].abs().max() > 0
+    ckpt = ckpt_dir_for_step(tmp_path, step=4)
+    save_checkpoint(ckpt, bare_model=src_model, optimizer=src_opt, scheduler=None, step=4,
+                    total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+    torch.manual_seed(99)
+    dst_model = _PeftLikeWrapper(init(_ToyModel()))
+    dst_opt = make(dst_model.inner)
+    load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst_opt, scheduler=None)
+    _equal_state(src_opt, dst_opt)
+    for _ in range(3):
+        _step_once(src_model.inner, src_opt, x, y)
+        _step_once(dst_model.inner, dst_opt, x, y)
+    for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
+        torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-6, msg=k)

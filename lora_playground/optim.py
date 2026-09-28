@@ -3845,8 +3845,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 st[f"lrOm_{side}"] = torch.linalg.qr(torch.randn(d, ell, generator=g))[0].to(A.device)
                 st[f"lrNy_{side}"] = torch.zeros((d, ell), dtype=torch.float32, device=A.device)
                 st[f"lrDw_{side}"] = torch.ones(d, dtype=torch.float32, device=A.device)
-                st[f"lrU_{side}"] = torch.zeros((d, 0), dtype=torch.float32, device=A.device)
-                st[f"lrK_{side}"] = torch.zeros((0,), dtype=torch.float32, device=A.device)
+                # Fixed shapes from construction: checkpoints restore by copy_ into
+                # the live buffers, so a buffer that changes shape at the first
+                # refresh cannot be resumed. U = 0 means "no refresh yet".
+                st[f"lrU_{side}"] = torch.zeros((d, k), dtype=torch.float32, device=A.device)
+                st[f"lrK_{side}"] = torch.ones((k,), dtype=torch.float32, device=A.device)
 
     # ── metric application ─────────────────────────────────────────────────────
     def _lowrank_group(self, idxs):
@@ -3855,7 +3858,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return self._lr_cache[key]
         out = None
         S = self.pair_state
-        if all(S[i]["lrU_A"].shape[1] > 0 and S[i]["lrU_B"].shape[1] > 0 for i in idxs):
+        if all(bool(S[i]["lrU_A"].abs().amax() > 0) and bool(S[i]["lrU_B"].abs().amax() > 0) for i in idxs):
             out = {}
             for side in ("A", "B"):
                 U = torch.stack([S[i][f"lrU_{side}"] for i in idxs])        # n x d x k
@@ -3892,12 +3895,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
         ZA = KA.transpose(-2, -1) @ gA / r ** 0.5                      # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
         ZB = KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5     # n x r x d_out
+        key_ready = self.lowrank_live_spectrum and self._lowrank_group(idxs) is not None
         for j, i in enumerate(idxs):
             st = self.pair_state[i]
             for side, Z in (("A", ZA[j]), ("B", ZB[j])):
                 Zw = Z * st[f"lrDw_{side}"].rsqrt().unsqueeze(0)
                 st[f"lrNy_{side}"].mul_(cb).add_(Zw.T @ (Zw @ st[f"lrOm_{side}"]), alpha=1.0 - cb)
-                if self.lowrank_live_spectrum and st[f"lrU_{side}"].shape[1] > 0:
+                if self.lowrank_live_spectrum and key_ready:
                     st[f"lrK_{side}"].mul_(cb).add_((Zw @ st[f"lrU_{side}"]).square().sum(0),
                                                    alpha=1.0 - cb)
         if self.lowrank_live_spectrum:
@@ -3912,7 +3916,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for i, (A, B) in enumerate(self.pairs):
             st = self.pair_state[i]
             for side, dkey in (("A", "Q"), ("B", "P")):
-                if st[dkey].abs().max() == 0:
+                # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
+                # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
+                if st[dkey].abs().max() == 0 or st[f"lrNy_{side}"].abs().max() == 0:
                     continue
                 groups.setdefault((side,) + tuple(st[f"lrOm_{side}"].shape), []).append((i, st, dkey))
         for (side, d, ell), members in groups.items():
@@ -3952,8 +3958,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
             Dw_new = raw.clamp_min(floor)
             for j, (i, st, _) in enumerate(members):
-                st[f"lrU_{side}"] = U[j].contiguous()
-                st[f"lrK_{side}"] = lam_k[j].contiguous()
+                st[f"lrU_{side}"].copy_(U[j])
+                st[f"lrK_{side}"].copy_(lam_k[j])
                 st[f"lrDw_{side}"].copy_(Dw_new[j])
                 # re-seed: U plus fresh unit-norm Gaussian columns (Nyström needs only a
                 # full-rank probe; its result depends on range(Om), not on its basis)
