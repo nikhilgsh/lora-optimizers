@@ -1,0 +1,117 @@
+"""LowRankCurvatureWhitenLoRA (kl-lowrank-polar-lora): diag + rank-k metric in O(r d k).
+
+1. The rank-k terms of the r x r Grams equal A Q̂ Aᵀ / Bᵀ P̂ B formed densely.
+2. The whitened direction equals msign(X Q̂^-1/2) Q̂^-1/2 with a dense Q̂^-1/2.
+3. Before the first refresh the optimizer is kl-diag-polar-lora exactly.
+4. After refreshes the factors stay finite and the update differs from the diagonal one.
+"""
+import torch
+from torch import nn
+
+from lora_playground.optim import CurvatureWhitenLoRA, LowRankCurvatureWhitenLoRA as LR
+
+PROD = dict(betas=(0.9, 0.999), delta=1e-4, curvature_beta=0.99, ns_steps=8,
+            polar_method="polar_express", cw_picard_iters=1, cw_nesterov=True,
+            precond_method="gram_ns", higham_iters=8, kl_coupled=True, soap_v=False,
+            diag_metric=True, use_polar=True)
+
+
+def _metric(d, k, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    U = torch.linalg.qr(torch.randn(d, k, generator=g, dtype=torch.float64))[0]
+    lam = torch.rand(k, generator=g, dtype=torch.float64) * 4 + 0.1
+    D = torch.rand(d, generator=g, dtype=torch.float64) + 0.2
+    R = torch.eye(d, dtype=torch.float64) + (U * (lam - 1)) @ U.T
+    Qh = D.sqrt().unsqueeze(1) * R * D.sqrt().unsqueeze(0)
+    lr = {s: (U.unsqueeze(0), (lam - 1).unsqueeze(0), (lam.rsqrt() - 1).unsqueeze(0)) for s in ("A", "B")}
+    return D, Qh, lr
+
+
+def _isqrt(M):
+    w, V = torch.linalg.eigh(M)
+    return (V * w.rsqrt()) @ V.T
+
+
+def _msign(X):
+    U, _, Vh = torch.linalg.svd(X, full_matrices=False)
+    return U @ Vh
+
+
+def test_gram_terms_match_dense():
+    d, k, r = 12, 3, 4
+    D, Qh, lr = _metric(d, k)
+    A = torch.randn(1, r, d, dtype=torch.float64)
+    B = torch.randn(1, d, r, dtype=torch.float64)
+    CA = (A * D) @ A.transpose(-2, -1) + LR._lowrank_gram(lr, "A", A, D.unsqueeze(0))
+    CB = B.transpose(-2, -1) @ (D.unsqueeze(-1) * B) + LR._lowrank_gram(lr, "B", B, D.unsqueeze(0))
+    torch.testing.assert_close(CA[0], A[0] @ Qh @ A[0].T)
+    torch.testing.assert_close(CB[0], B[0].T @ Qh @ B[0])
+
+
+def test_whitened_direction_matches_dense_msign():
+    d, k, r = 12, 3, 4
+    D, Qh, lr = _metric(d, k)
+    X = torch.randn(1, r, d, dtype=torch.float64)
+    Dm = D.rsqrt()
+    z = LR._lowrank_isqrt(lr, "A", X * Dm)
+    W = LR._lowrank_isqrt(lr, "A", _msign(z[0]).unsqueeze(0)) * Dm
+    Qm = _isqrt(Qh)
+    torch.testing.assert_close(W[0], _msign(X[0] @ Qm) @ Qm)
+    Y = torch.randn(1, d, r, dtype=torch.float64)                 # B side: metric on the left
+    zb = LR._lowrank_isqrt(lr, "B", Dm.unsqueeze(-1) * Y)
+    Wb = Dm.unsqueeze(-1) * LR._lowrank_isqrt(lr, "B", _msign(zb[0]).unsqueeze(0))
+    torch.testing.assert_close(Wb[0], Qm @ _msign(Qm @ Y[0]))
+
+
+class Lora(nn.Module):
+    def __init__(self, d_in, d_out, r):
+        super().__init__()
+        self.lora_A = nn.ModuleDict({"default": nn.Linear(d_in, r, bias=False)})
+        self.lora_B = nn.ModuleDict({"default": nn.Linear(r, d_out, bias=False)})
+
+
+class Tiny(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.l1 = Lora(24, 20, 4)
+        self.l2 = Lora(20, 24, 4)
+
+
+def _run(cls, steps, **kw):
+    torch.manual_seed(0)
+    m = Tiny()
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    opt = cls(m, lr=1e-2, **PROD, **kw)
+    for t in range(1, steps + 1):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        opt.step()
+    return m, opt
+
+
+def test_before_first_refresh_is_the_diagonal_step():
+    m0, _ = _run(CurvatureWhitenLoRA, 5)
+    m1, _ = _run(LR, 5, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=10 ** 9)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_after_refresh_finite_and_different():
+    m0, _ = _run(CurvatureWhitenLoRA, 12)
+    m1, opt = _run(LR, 12, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4)
+    st = opt.pair_state[0]
+    assert st["lrU_A"].shape == (24, 3) and st["lrU_B"].shape == (20, 3)
+    torch.testing.assert_close(st["lrU_A"].T @ st["lrU_A"], torch.eye(3), rtol=0, atol=1e-4)
+    assert (st["lrK_A"] > 0).all()
+    assert all(torch.isfinite(p).all() for p in m1.parameters())
+    assert any((p0 - p1).abs().max() > 1e-6 for p0, p1 in zip(m0.parameters(), m1.parameters()))
+
+
+def test_build_optimizer_registers_it():
+    from lora_playground.optim import build_optimizer
+    torch.manual_seed(0)
+    opt = build_optimizer(Tiny(), "kl-lowrank-polar-lora", lr=1e-2, precond_method="gram_ns",
+                          cw_picard_iters=1, lowrank_rank=5, lowrank_oversample=3, lowrank_refresh_every=7)
+    assert isinstance(opt, LR) and opt.lowrank_rank == 5 and opt.lowrank_refresh_every == 7

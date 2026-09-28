@@ -144,6 +144,10 @@ spec("kl-diag-polar-lora", _CW, skip=_CW_PRECOND_SKIP,
 # stale-basis arm). Same identity flags; the class asserts the branch it supports.
 spec("kl-rotdiag-polar-lora", _optim.RotatedCurvatureWhitenLoRA, skip=_CW_PRECOND_SKIP,
      fixed={"kl_coupled": True, "soap_v": False, "diag_metric": True, "use_polar": True})
+# kl-diag-polar with a diagonal + rank-k metric per side applied in O(r d k)
+# (Nyström-estimated rank-k part); the class asserts the branch it supports.
+spec("kl-lowrank-polar-lora", _optim.LowRankCurvatureWhitenLoRA, skip=_CW_PRECOND_SKIP,
+     fixed={"kl_coupled": True, "soap_v": False, "diag_metric": True, "use_polar": True})
 spec("kl-diag-polar-flatout-lora", _CW, skip=_CW_ABL_SKIP,
      fixed={"kl_coupled": True, "soap_v": False, "diag_metric": True, "use_polar": True,
             "flat_outer": True})

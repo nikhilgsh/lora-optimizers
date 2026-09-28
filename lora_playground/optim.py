@@ -1065,6 +1065,7 @@ OPTIMIZER_CHOICES = {
     "kl-diag-lora",
     "kl-diag-polar-lora",
     "kl-rotdiag-polar-lora",
+    "kl-lowrank-polar-lora",
     "kl-diag-polar-flatout-lora",
     "kl-diag-flatout-lora",
     "diag-shampoo-lora",
@@ -2329,6 +2330,13 @@ class CurvatureWhitenLoRA(Optimizer):
         branch."""
         return self.precond == "factorwise-diag"
 
+    # ── Low-rank metric hooks (no-ops here; LowRankCurvatureWhitenLoRA) ──────
+    def _lowrank_group(self, idxs):
+        return None
+
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+        return None
+
     def _split_direction_op(self, Z, states, key, side):
         """``_direction_op``, or a head/tail split of it when every state in the
         batch carries ``polar_head_<side>`` (a 0/1 mask over the d coordinates:
@@ -2851,6 +2859,10 @@ class CurvatureWhitenLoRA(Optimizer):
                 if timer: timer.start("op_curv_gram")   # C_B=BᵀPB, C_A=AQAᵀ
                 PA = Bw.transpose(-2, -1) @ (P_dmp.unsqueeze(-1) * Bw)
                 QB = (Aw * Q_dmp.unsqueeze(1)) @ Aw.transpose(-2, -1)
+                _lr = self._lowrank_group(idxs)
+                if _lr is not None:     # + the rank-k terms of Bᵀ P̂ B and A Q̂ Aᵀ
+                    PA = PA + self._lowrank_gram(_lr, "B", Bw, P_dmp)
+                    QB = QB + self._lowrank_gram(_lr, "A", Aw, Q_dmp)
                 if timer: timer.stop()
             else:
                 # precond="factorwise": PA/QB hold the FREE Kronecker factors
@@ -3091,6 +3103,10 @@ class CurvatureWhitenLoRA(Optimizer):
                     if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
                     zA = _whA(inA) * Q_isqrt.unsqueeze(1)
                     zB = _whB(inB) * P_isqrt.unsqueeze(-1)
+                    if self.diag_metric and self._lowrank_group(idxs) is not None:
+                        _lr = self._lowrank_group(idxs)
+                        zA = self._lowrank_isqrt(_lr, "A", zA)
+                        zB = self._lowrank_isqrt(_lr, "B", zB)
                     if timer: timer.stop()
                 if _pic == 0:
                     # H for the approximate-LMO scores: the matrix msign is about
@@ -3107,8 +3123,13 @@ class CurvatureWhitenLoRA(Optimizer):
                     WA, WB = zA, zB
                 else:
                     if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
-                    WA = _whA(zA) * Q_isqrt.unsqueeze(1)
-                    WB = _whB(zB) * P_isqrt.unsqueeze(-1)
+                    if self.diag_metric and self._lowrank_group(idxs) is not None:
+                        _lr = self._lowrank_group(idxs)
+                        WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
+                        WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
+                    else:
+                        WA = _whA(zA) * Q_isqrt.unsqueeze(1)
+                        WB = _whB(zB) * P_isqrt.unsqueeze(-1)
                     if timer: timer.stop()
                 if timer: timer.start("op_sigmax_rescale")  # σ_max(W_A),σ_max(W_B) for the ρ/σ_max operator-norm rescale
                 if mm_rescale:
@@ -3256,6 +3277,7 @@ class CurvatureWhitenLoRA(Optimizer):
                 else:
                     Q.mul_(cb).add_((gA * (PAinv @ gA)).sum(dim=1), alpha=(1.0 - cb) / r)
                     P.mul_(cb).add_((gB * (gB @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
+                    self._lowrank_observe(idxs, gA, PAinv, gB, QBinv, cb)
             else:
                 # diag_metric recomputes PA/QB from the diagonals each step (above), so
                 # do NOT clobber them with a Gram EMA — only accumulate the plain diagonals.
@@ -3768,6 +3790,155 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Mk = torch.eye(C.shape[0], dtype=C.dtype, device=C.device) + (Vk * (lam_n[idx] - 1)) @ Vk.T
         h = d.sqrt()
         return g * h.unsqueeze(1) * Mk * h.unsqueeze(0)
+
+
+class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
+    """PoLoRA with a diagonal + rank-k metric per side, applied in O(r d k).
+
+    Each side's metric (Q on d_in for A, P on d_out for B) is
+        Q̂ = D^1/2 (I + U (K - I) Uᵀ) D^1/2,    Uᵀ U = I_k,
+    D = PoLoRA's own relative-damped diagonal (Q_dmp / P_dmp, live every step),
+    U (d x k) and K (k x k) re-estimated every `lowrank_refresh_every` steps and
+    fixed in between. Nothing d x d is formed. With R̂^s = I + U (K^s - I) Uᵀ
+    and the factor L = D^1/2 R̂^1/2 (L Lᵀ = Q̂),
+        C_A = A Q̂ Aᵀ = Ã Ãᵀ + (Ã U)(K - I)(Ã U)ᵀ,    Ã = A D^1/2,
+        z_A = (C_B^-1/2 M̂_A D^-1/2) R̂^-1/2,   W_A = (C_B^-1/2 msign(z_A) R̂^-1/2) D^-1/2,
+    which equals PoLoRA's msign(C_B^-1/2 M̂ Q̂^-1/2) Q̂^-1/2 direction exactly
+    (L⁻ᵀ = Q̂^-1/2 O with O orthogonal, and msign(X O) = msign(X) O); the B side
+    mirrors it on the left. With U empty (before the first refresh) the step is
+    kl-diag-polar-lora's.
+
+    Estimator (scripts/diag/nystrom_lowrank.py, the re-seeded whitened variant):
+    per side a probe Om (d x l, l = k + p) and Ny = R Om, the EMA of the
+    statistic H = gᵀ C⁻¹ g / r in coordinates whitened by Dw (the raw diagonal at
+    the last refresh), fed through its r x d factor. At a refresh: the rank-l
+    Nyström reconstruction F Fᵀ of R, its Rayleigh-Ritz matrix
+    Kf = Fᵀ(FFᵀ + Diag(res))F-form on span(F), the k eigenpairs with the largest
+    KL mass lam - 1 - log lam give U and K; then Dw is re-based, Om re-seeded to
+    [U | fresh Gaussian columns] and Ny = R̂ Om. On a side with d <= 2 p the
+    rank is capped at d // 2.
+    """
+
+    def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
+                 lowrank_refresh_every=50, **kwargs):
+        super().__init__(model, *args, **kwargs)
+        if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
+            raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
+        if self.rr_identity or self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
+            raise ValueError("LowRankCurvatureWhitenLoRA requires precond='product', cw_picard_iters=1.")
+        self.lowrank_rank = int(lowrank_rank)
+        self.lowrank_oversample = int(lowrank_oversample)
+        self.lowrank_refresh_every = int(lowrank_refresh_every)
+        if self.lowrank_rank < 1 or self.lowrank_refresh_every < 1:
+            raise ValueError("lowrank_rank and lowrank_refresh_every must be >= 1")
+        self._lr_cache = {}
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            for side, d in (("A", A.shape[1]), ("B", B.shape[0])):
+                k = min(self.lowrank_rank, d // 2)
+                ell = min(k + self.lowrank_oversample, d)
+                g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1))
+                st[f"lrOm_{side}"] = torch.linalg.qr(torch.randn(d, ell, generator=g))[0].to(A.device)
+                st[f"lrNy_{side}"] = torch.zeros((d, ell), dtype=torch.float32, device=A.device)
+                st[f"lrDw_{side}"] = torch.ones(d, dtype=torch.float32, device=A.device)
+                st[f"lrU_{side}"] = torch.zeros((d, 0), dtype=torch.float32, device=A.device)
+                st[f"lrK_{side}"] = torch.zeros((0,), dtype=torch.float32, device=A.device)
+
+    # ── metric application ─────────────────────────────────────────────────────
+    def _lowrank_group(self, idxs):
+        key = tuple(idxs)
+        if key in self._lr_cache:
+            return self._lr_cache[key]
+        out = None
+        S = self.pair_state
+        if all(S[i]["lrU_A"].shape[1] > 0 and S[i]["lrU_B"].shape[1] > 0 for i in idxs):
+            out = {}
+            for side in ("A", "B"):
+                U = torch.stack([S[i][f"lrU_{side}"] for i in idxs])        # n x d x k
+                lam = torch.stack([S[i][f"lrK_{side}"] for i in idxs])      # n x k (K is diagonal in U)
+                out[side] = (U, lam - 1.0, lam.rsqrt() - 1.0)
+        self._lr_cache[key] = out
+        return out
+
+    @staticmethod
+    def _lowrank_gram(lr, side, F, dmp):
+        """Rank-k term of the r x r Gram: (F̃ U)(K - I)(F̃ U)ᵀ with F̃ = F D^1/2."""
+        U, km1, _ = lr["A" if side == "A" else "B"]
+        sq = dmp.sqrt()
+        if side == "A":                     # F = A (r x d_in): Ã = A * sqrt(Q_dmp)
+            FU = (F * sq.unsqueeze(1)) @ U                                   # n x r x k
+            return (FU * km1.unsqueeze(1)) @ FU.transpose(-2, -1)
+        FU = U.transpose(-2, -1) @ (sq.unsqueeze(-1) * F)                      # n x k x r   (F = B, d_out x r)
+        return FU.transpose(-2, -1) @ (km1.unsqueeze(-1) * FU)
+
+    @staticmethod
+    def _lowrank_isqrt(lr, side, z):
+        """Apply R̂^-1/2 = I + U (K^-1/2 - I) Uᵀ: on the right for A (z: r x d),
+        on the left for B (z: d x r)."""
+        U, _, kmh = lr[side]
+        if side == "A":
+            return z + ((z @ U) * kmh.unsqueeze(1)) @ U.transpose(-2, -1)
+        return z + U @ (kmh.unsqueeze(-1) * (U.transpose(-2, -1) @ z))
+
+    # ── estimator ──────────────────────────────────────────────────────────────
+    @torch.no_grad()
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+        r = gA.shape[1]
+        KA = torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1)))
+        KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
+        ZA = KA.transpose(-2, -1) @ gA / r ** 0.5                      # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
+        ZB = KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5     # n x r x d_out
+        for j, i in enumerate(idxs):
+            st = self.pair_state[i]
+            for side, Z in (("A", ZA[j]), ("B", ZB[j])):
+                Zw = Z * st[f"lrDw_{side}"].rsqrt().unsqueeze(0)
+                st[f"lrNy_{side}"].mul_(cb).add_(Zw.T @ (Zw @ st[f"lrOm_{side}"]), alpha=1.0 - cb)
+
+    @torch.no_grad()
+    def _lowrank_refresh(self):
+        self._lr_cache = {}
+        step = int(self.pair_state[0]["step"])
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            for side, dkey in (("A", "Q"), ("B", "P")):
+                raw = st[dkey].float()
+                if raw.abs().max() == 0:
+                    continue
+                Om, Y, Dw = st[f"lrOm_{side}"], st[f"lrNy_{side}"], st[f"lrDw_{side}"]
+                d, ell = Om.shape
+                k = min(self.lowrank_rank, d // 2)
+                # rank-l Nyström of R (coordinates whitened by Dw)
+                nu = 1e-6 * Y.norm()
+                Yn = Y + nu * Om
+                Bm = Om.T @ Yn
+                C = torch.linalg.cholesky(0.5 * (Bm + Bm.T))
+                F = torch.linalg.solve_triangular(C, Yn.T, upper=False).T
+                Uf, Sf, _ = torch.linalg.svd(F, full_matrices=False)
+                lamf = (Sf.square() - nu).clamp_min(0)
+                # re-base to the current raw diagonal; R in the new coordinates
+                s = (Dw / raw.clamp_min(raw.max() * 1e-12 + 1e-30)).sqrt()     # new D^-1/2 old D^1/2
+                G = s.unsqueeze(1) * Uf                                           # d x l
+                Qg, Rg = torch.linalg.qr(G)
+                core = (Rg * lamf) @ Rg.T                                         # R_low = Qg core Qgᵀ
+                res = (1.0 - (Qg @ core * Qg).sum(1)).clamp_min(0)                # diag(R) = 1 in the new coords
+                Kfull = core + Qg.T @ (res.unsqueeze(1) * Qg)
+                lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.T))
+                lam = lam.clamp_min(1e-8)
+                sel = torch.argsort(lam - 1 - lam.log(), descending=True)[:k]
+                U = Qg @ V[:, sel]
+                st[f"lrU_{side}"] = U.contiguous()
+                st[f"lrK_{side}"] = lam[sel].contiguous()
+                Dw.copy_(raw.clamp_min(raw.max() * 1e-12 + 1e-30))
+                g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
+                On = torch.linalg.qr(torch.cat([U, torch.randn(d, ell - k, generator=g).to(U.device)], 1))[0]
+                Om.copy_(On)
+                Y.copy_(On + U @ ((lam[sel] - 1.0).unsqueeze(1) * (U.T @ On)))    # R̂ Om
+
+    def step(self, closure=None):
+        loss = super().step(closure)
+        if int(self.pair_state[0]["step"]) % self.lowrank_refresh_every == 0:
+            self._lowrank_refresh()
+        return loss
 
 
 class AdamLinCoreLoRA(Optimizer):
@@ -13356,6 +13527,9 @@ def build_optimizer(
     basis_sketch_rows: int = 0,
     basis_nystrom_cols: int = 0,
     basis_nystrom_whiten: bool = False,
+    lowrank_rank: int = 64,
+    lowrank_oversample: int = 64,
+    lowrank_refresh_every: int = 50,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

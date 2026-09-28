@@ -896,6 +896,12 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
+    parser.add_argument("--lowrank_rank", type=int, default=64,
+                        help="kl-lowrank-polar-lora: rank k of the metric's low-rank part per side.")
+    parser.add_argument("--lowrank_oversample", type=int, default=64,
+                        help="kl-lowrank-polar-lora: extra Nyström probe columns (l = k + p).")
+    parser.add_argument("--lowrank_refresh_every", type=int, default=50,
+                        help="kl-lowrank-polar-lora: steps between re-estimates of U, K.")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-rotdiag-polar-lora: run the Nyström sketch in coordinates whitened by the "
                              "exact diagonal at the last refresh.")
@@ -1640,6 +1646,9 @@ def main():
         basis_sketch_rows=args.basis_sketch_rows,
         basis_nystrom_cols=args.basis_nystrom_cols,
         basis_nystrom_whiten=args.basis_nystrom_whiten,
+        lowrank_rank=args.lowrank_rank,
+        lowrank_oversample=args.lowrank_oversample,
+        lowrank_refresh_every=args.lowrank_refresh_every,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,
