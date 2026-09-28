@@ -242,3 +242,20 @@ def test_resume_may_recompose_the_same_global_batch():
         "grad_accum_steps": 8})
     with pytest.raises(LineageMismatchError):
         build_run_lineages([root, other])
+
+
+def test_resume_may_extend_max_steps_under_a_constant_schedule():
+    base = {"optimizer": "adamw", "lr": 1e-3, "model": "tiny", "lr_scheduler_type": "constant"}
+    root = _run("attempt-a", [100], semantic_config={**base, "max_steps": 2000})
+    child = _run("attempt-b", [200], parent="attempt-a", semantic_config={**base, "max_steps": 9000})
+    (lineage,) = build_run_lineages([root, child])
+    assert lineage.attempt_ids == ("attempt-a", "attempt-b")
+    # a cosine schedule depends on max_steps: still a mismatch
+    cos = {**base, "lr_scheduler_type": "cosine"}
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([_run("attempt-a", [100], semantic_config={**cos, "max_steps": 2000}),
+                            _run("attempt-c", [200], parent="attempt-a", semantic_config={**cos, "max_steps": 9000})])
+    # shrinking is not an extension
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([root, _run("attempt-d", [200], parent="attempt-a",
+                                       semantic_config={**base, "max_steps": 1000})])

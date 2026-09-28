@@ -243,6 +243,19 @@ def _validate_edge(parent: RunSegment, child: RunSegment) -> None:
             and parent.semantic_config.get("global_batch_size")
             == child.semantic_config.get("global_batch_size")):
         config_diff = {}
+    # Extending a run (a resume with a larger max_steps) under a constant LR
+    # schedule changes no update: the per-step LR does not depend on max_steps.
+    if (config_diff and set(config_diff) <= _BATCH_COMPOSITION_FIELDS | {"max_steps"}
+            and "max_steps" in config_diff
+            and all(cfg.get("lr_scheduler_type") == "constant"
+                    for cfg in (parent.semantic_config, child.semantic_config))
+            and (child.semantic_config.get("max_steps") or 0)
+            >= (parent.semantic_config.get("max_steps") or 0)):
+        rest = {k: v for k, v in config_diff.items() if k != "max_steps"}
+        if not rest or (parent.semantic_config.get("global_batch_size") is not None
+                        and parent.semantic_config.get("global_batch_size")
+                        == child.semantic_config.get("global_batch_size")):
+            config_diff = {}
     if config_diff:
         _fail(LineageMismatchError, "semantic_config_mismatch", *common,
               differences=config_diff)
