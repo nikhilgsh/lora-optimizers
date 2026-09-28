@@ -116,12 +116,16 @@ def main():
                 U = s["U"]
                 Tm = 0.5 * (U.T @ s["Y"] + s["Y"].T @ U)
                 lam, V = torch.linalg.eigh(Tm)
-                Rh = torch.eye(U.shape[0]) + ((U @ V) * (lam.clamp_min(1e-8) - 1)) @ (U @ V).T
+                lam = lam.clamp_min(a.delta * lam.max())   # same relative floor as the damped Q
+                Rh = torch.eye(U.shape[0]) + ((U @ V) * (lam - 1)) @ (U @ V).T
                 fits[f"{m}_{kk}"] = sq.unsqueeze(1) * Rh * sq.unsqueeze(0)
             for n, S in fits.items():
                 S = 0.5 * (S + S.T)
-                row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
-                row[f"{n}_hi"], row[f"{n}_lo"] = tails(T, S)
+                try:
+                    row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
+                    row[f"{n}_hi"], row[f"{n}_lo"] = tails(T, S)
+                except torch._C._LinAlgError:          # a non-PD estimate is a result: record it
+                    row[f"{n}_closed"] = row[f"{n}_hi"] = row[f"{n}_lo"] = float("nan")
         rows.append(row)
         print(json.dumps({kk: (round(v, 4) if isinstance(v, float) else v) for kk, v in row.items()}), flush=True)
     json.dump(dict(args=vars(a), rows=rows), open(a.out, "w"), indent=1)
