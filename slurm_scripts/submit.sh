@@ -88,10 +88,19 @@ python ~/hp_scaling/generate_task_file.py \
 # attempt ID is new on every invocation. train.py records the actual parent
 # only after a checkpoint load succeeds, so an empty first-run directory never
 # masquerades as a continuation. Opt out with NO_CHECKPOINTS=1.
+# Checkpoints are GB-scale and live on ceph, never under logs/ on /mnt/home
+# (home quota). A group whose checkpoints predate this move keeps resuming
+# from its old run_info/checkpoints.
+CKPT_ROOT_BASE="${CKPT_ROOT_BASE:-/mnt/ceph/users/${USER}/lora_ckpt}"
+if [[ -d "${RUN_DIR}/checkpoints" && -n "$(ls -A "${RUN_DIR}/checkpoints" 2>/dev/null)" ]]; then
+    CKPT_ROOT="${RUN_DIR}/checkpoints"
+else
+    CKPT_ROOT="${CKPT_ROOT_BASE}/${GROUP}"
+fi
 if [[ -z "${NO_CHECKPOINTS:-}" ]]; then
     python "${REPO_DIR}/lora_playground/submission.py" inject-task-metadata \
         --tasks "${RUN_DIR}/tasks" \
-        --checkpoint-root "${RUN_DIR}/checkpoints" \
+        --checkpoint-root "${CKPT_ROOT}" \
         --group "${GROUP}"
 fi
 
