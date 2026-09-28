@@ -3820,7 +3820,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     """
 
     def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
-                 lowrank_refresh_every=50, **kwargs):
+                 lowrank_refresh_every=50, lowrank_live_spectrum=False, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
@@ -3829,6 +3829,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_rank = int(lowrank_rank)
         self.lowrank_oversample = int(lowrank_oversample)
         self.lowrank_refresh_every = int(lowrank_refresh_every)
+        # Live spectrum: between refreshes, keep K = diag(Uᵀ R U) as an EMA of the
+        # projected samples (lam_i <- b lam_i + (1-b) ||X̃ u_i||²), the stale-basis /
+        # fast-spectrum split of SOAP, instead of freezing it at the refresh value.
+        self.lowrank_live_spectrum = bool(lowrank_live_spectrum)
         if self.lowrank_rank < 1 or self.lowrank_refresh_every < 1:
             raise ValueError("lowrank_rank and lowrank_refresh_every must be >= 1")
         self._lr_cache = {}
@@ -3893,6 +3897,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for side, Z in (("A", ZA[j]), ("B", ZB[j])):
                 Zw = Z * st[f"lrDw_{side}"].rsqrt().unsqueeze(0)
                 st[f"lrNy_{side}"].mul_(cb).add_(Zw.T @ (Zw @ st[f"lrOm_{side}"]), alpha=1.0 - cb)
+                if self.lowrank_live_spectrum and st[f"lrU_{side}"].shape[1] > 0:
+                    st[f"lrK_{side}"].mul_(cb).add_((Zw @ st[f"lrU_{side}"]).square().sum(0),
+                                                   alpha=1.0 - cb)
+        if self.lowrank_live_spectrum:
+            self._lr_cache.pop(tuple(idxs), None)    # K moved: rebuild the stacked factors
 
     @torch.no_grad()
     def _lowrank_refresh(self):
@@ -13550,6 +13559,7 @@ def build_optimizer(
     lowrank_rank: int = 64,
     lowrank_oversample: int = 64,
     lowrank_refresh_every: int = 50,
+    lowrank_live_spectrum: bool = False,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

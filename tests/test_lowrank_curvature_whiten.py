@@ -115,3 +115,12 @@ def test_build_optimizer_registers_it():
     opt = build_optimizer(Tiny(), "kl-lowrank-polar-lora", lr=1e-2, precond_method="gram_ns",
                           cw_picard_iters=1, lowrank_rank=5, lowrank_oversample=3, lowrank_refresh_every=7)
     assert isinstance(opt, LR) and opt.lowrank_rank == 5 and opt.lowrank_refresh_every == 7
+
+
+def test_live_spectrum_moves_K_between_refreshes():
+    _, frozen = _run(LR, 7, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4)
+    _, live = _run(LR, 7, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4,
+                   lowrank_live_spectrum=True)
+    kf, kl = frozen.pair_state[0]["lrK_A"], live.pair_state[0]["lrK_A"]
+    assert kf.shape == kl.shape and (kl > 0).all()
+    assert (kf - kl).abs().max() > 1e-6          # refresh at step 4, then 3 live updates

@@ -900,6 +900,8 @@ def make_parser():
                         help="kl-lowrank-polar-lora: rank k of the metric's low-rank part per side.")
     parser.add_argument("--lowrank_oversample", type=int, default=64,
                         help="kl-lowrank-polar-lora: extra Nyström probe columns (l = k + p).")
+    parser.add_argument("--lowrank_live_spectrum", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora: keep K = diag(Uᵀ R U) live (EMA) between refreshes.")
     parser.add_argument("--lowrank_refresh_every", type=int, default=50,
                         help="kl-lowrank-polar-lora: steps between re-estimates of U, K.")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
@@ -1649,6 +1651,7 @@ def main():
         lowrank_rank=args.lowrank_rank,
         lowrank_oversample=args.lowrank_oversample,
         lowrank_refresh_every=args.lowrank_refresh_every,
+        lowrank_live_spectrum=args.lowrank_live_spectrum,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,
