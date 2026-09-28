@@ -3364,6 +3364,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
                  basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
                  basis_share=None, basis_sketch_rows=0, basis_nystrom_cols=0,
+                 basis_nystrom_whiten=False,
                  basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
@@ -3419,6 +3420,9 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # stands in for Cd; then Om is re-seeded to [top-k eigenvectors of Q_hat |
         # l - k Gaussian columns] and Ny = Q_hat Om (k = basis_rank_k).
         self.basis_nystrom_cols = int(basis_nystrom_cols or 0)
+        # Whitened Nyström: samples and probes live in Dw^-1/2 coordinates, Dw the
+        # exact diagonal at the last refresh (fixed in between; ones before the first).
+        self.basis_nystrom_whiten = bool(basis_nystrom_whiten)
         if (self.basis_sketch_rows or self.basis_nystrom_cols) and (
                 basis_share or self.dump_stream_dir or self.dump_query_every):
             raise ValueError("sketch estimators are not combined with basis_share / stream / query dumps")
@@ -3477,6 +3481,8 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         st[f"Om_{side}"] = Om
                         st[f"Ny_{side}"] = torch.zeros((d, ell), dtype=torch.float32, device=A.device)
                         st[f"Dg_{side}"] = torch.zeros(d, dtype=torch.float32, device=A.device)
+                        if self.basis_nystrom_whiten:
+                            st[f"Dw_{side}"] = torch.ones(d, dtype=torch.float32, device=A.device)
                     else:
                         st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
 
@@ -3517,7 +3523,8 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Z = K.T @ g / r ** 0.5                     # r x d, Zᵀ Z = gᵀ Ci g / r
         if self.basis_nystrom_cols:
             Om = st[f"Om_{side}"]
-            st[f"Ny_{side}"].mul_(cb).add_(Z.T @ (Z @ Om), alpha=1.0 - cb)
+            Zw = Z * st[f"Dw_{side}"].rsqrt().unsqueeze(0) if self.basis_nystrom_whiten else Z
+            st[f"Ny_{side}"].mul_(cb).add_(Zw.T @ (Zw @ Om), alpha=1.0 - cb)
         else:
             self._fd_update(st[f"Sk_{side}"], Z, cb)
         st[f"Dg_{side}"].mul_(cb).add_(Z.square().sum(0), alpha=1.0 - cb)
@@ -3700,16 +3707,25 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if Dg.abs().max() == 0:
                         continue
                     Cd = self._nystrom(st[f"Ny_{side}"], st[f"Om_{side}"])
+                    if self.basis_nystrom_whiten:
+                        sw = st[f"Dw_{side}"].sqrt()
+                        Cd = sw.unsqueeze(1) * Cd * sw.unsqueeze(0)
                     Cd = Cd + torch.diag((Dg - Cd.diagonal()).clamp_min(0))
                     ell = st[f"Om_{side}"].shape[1]
-                    V = torch.linalg.eigh(0.5 * (Cd + Cd.T))[1]
+                    if self.basis_nystrom_whiten:        # re-base the whitening on the current diagonal
+                        st[f"Dw_{side}"].copy_(Dg.clamp_min(Dg.max() * 1e-12 + 1e-30))
+                        sr = st[f"Dw_{side}"].rsqrt()
+                        Cw = sr.unsqueeze(1) * Cd * sr.unsqueeze(0)
+                    else:
+                        Cw = Cd
+                    V = torch.linalg.eigh(0.5 * (Cw + Cw.T))[1]
                     kk = min(self.basis_rank_k or ell, ell)
                     g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1)
                                                                  + 7919 * int(st["step"]))
                     extra = torch.randn(Cd.shape[0], ell - kk, generator=g).to(Cd.device)
                     Om = torch.linalg.qr(torch.cat([V[:, -kk:], extra], 1))[0]
                     st[f"Om_{side}"].copy_(Om)
-                    st[f"Ny_{side}"].copy_(Cd @ Om)
+                    st[f"Ny_{side}"].copy_(Cw @ Om)
                 else:
                     Cd = st[f"Cd_{side}"]
                 if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
@@ -13339,6 +13355,7 @@ def build_optimizer(
     basis_share=None,
     basis_sketch_rows: int = 0,
     basis_nystrom_cols: int = 0,
+    basis_nystrom_whiten: bool = False,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

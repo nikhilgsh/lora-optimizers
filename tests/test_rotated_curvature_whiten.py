@@ -316,3 +316,14 @@ def test_nystrom_small_probe_runs_and_differs():
     torch.testing.assert_close(Om.T @ Om, torch.eye(5), rtol=0, atol=1e-5)
     assert all(torch.isfinite(p).all() for p in m1.parameters())
     assert any((p0 - p1).abs().max() > 1e-6 for p0, p1 in zip(m0.parameters(), m1.parameters()))
+
+
+def test_whitened_nystrom_with_full_columns_matches_the_dense_ema():
+    # Whitening is a fixed change of coordinates between refreshes: with l = d the
+    # reconstruction is still exact, so the trajectory equals the dense-EMA arm's.
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 9, basis_refresh_every=4, basis_rank_k=3)
+    m1, opt = run(RotatedCurvatureWhitenLoRA, 9, basis_refresh_every=4, basis_rank_k=3,
+                  basis_nystrom_cols=64, basis_nystrom_whiten=True)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-3, atol=1e-4)
+    assert (opt.pair_state[0]["Dw_A"] != 1).any()

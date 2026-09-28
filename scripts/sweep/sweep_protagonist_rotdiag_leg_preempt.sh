@@ -23,6 +23,7 @@
 #  18: basis_share ("input_streams" = one basis per layer for q/k/v inputs and for gate/up inputs; "none" = off)
 #  19: basis_sketch_rows (frequent-directions sketch rows replacing the dense EMA; 0 = dense EMA)
 #  20: basis_nystrom_cols (Nyström probe columns replacing the dense EMA; 0 = off)
+#  21: basis_nystrom_whiten ("1" = Nyström in diagonally whitened coordinates)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -51,6 +52,8 @@ basis_sketch_rows=${19:-0}              # frequent-directions sketch rows (0 = d
 maxdim_args+=(--basis_sketch_rows "$basis_sketch_rows")
 basis_nystrom_cols=${20:-0}             # Nyström probe columns (0 = off)
 maxdim_args+=(--basis_nystrom_cols "$basis_nystrom_cols")
+basis_nystrom_whiten=${21:-0}           # "1" = whitened Nyström
+if [ "$basis_nystrom_whiten" = "1" ]; then maxdim_args+=(--basis_nystrom_whiten); else maxdim_args+=(--no-basis_nystrom_whiten); fi
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
