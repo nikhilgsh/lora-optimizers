@@ -90,8 +90,8 @@ Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_
 | oracle (dense EMA) | 0.6809 / 0.6589 / 0.6469 | 42.0 GB |
 | FD, 1024 rows + exact diagonal | 0.6808 / 0.6569 / 0.6459 | 30.1 GB |
 | whitened Nyström, 320 columns | 0.6807 / 0.6590 / 0.6484 | 29.1 GB |
-| **kl-lowrank-polar-lora** k = 256, p = 64 (efficient implementation) | 0.6809 / 0.6584 / 0.6501 | — |
-| kl-diag-polar-lora (reference) | 0.6809 / 0.6816 / — | — |
+| **kl-lowrank-polar-lora** k = 256, p = 64 (efficient implementation) | 0.6809 / 0.6584 / 0.6501 | 15.9 GB |
+| kl-diag-polar-lora (reference) | 0.6809 / 0.6816 / 0.6850 | 12.7 GB |
 
 Correctness only (local card, 60 steps); not a performance number. Indicative overhead on the
 A6000 at micro-batch 1: kl-lowrank-polar-lora k = 256 runs at 1.3-1.4k tok/s against
