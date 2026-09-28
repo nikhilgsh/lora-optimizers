@@ -16,6 +16,7 @@
 #  15: lowrank_live_spectrum ("1" = keep K = diag(Uᵀ R U) live between refreshes)
 #  16: lowrank_stagger (refresh pairs in this many phases per refresh period; 1 = all at once)
 #  17: lowrank_innovation (off | current | previous)
+#  18: lowrank_state (fp32 | compact)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -35,6 +36,7 @@ live_args=(--no-lowrank_live_spectrum)
 [ "$lowrank_live_spectrum" = "1" ] && live_args=(--lowrank_live_spectrum)
 lowrank_stagger=${16:-1}                # refresh phases per period
 lowrank_innovation=${17:-off}           # off | current | previous (newest EMA sample in the step's metric)
+lowrank_state=${18:-fp32}               # fp32 | compact (int8 U, regenerated probe columns)
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -105,5 +107,6 @@ python train_lora.py \
     "${live_args[@]}" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
+    --lowrank_state "$lowrank_state" \
     "${ckpt_args[@]}" \
     --keep_checkpoints

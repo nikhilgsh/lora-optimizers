@@ -253,3 +253,35 @@ def test_innovation_matches_dense_normalized_metric():
         W = out["A_out"](_msign(out["A_in"](M.float().unsqueeze(0))[0]).unsqueeze(0))[0]
         ref = _msign(M @ Qm) @ Qm
         torch.testing.assert_close(W.double() / W.norm(), ref / ref.norm(), rtol=0, atol=5e-3)
+
+
+# ── compact state (int8 U, regenerated G) ─────────────────────────────────────
+def test_q8_roundtrip_is_close():
+    U = torch.linalg.qr(torch.randn(3, 200, 16))[0]
+    q, sc = LR._q8(U)
+    assert q.dtype == torch.int8 and q.shape == (3, 256, 16) and sc.shape == (3, 4, 16)
+    err = (LR._dq8(q, sc, 200) - U).norm() / U.norm()
+    assert err < 1e-2
+
+
+def test_compact_before_first_refresh_is_the_diagonal_step():
+    m0, _ = _run(CurvatureWhitenLoRA, 5)
+    m1, opt = _run(LR, 5, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=10 ** 9,
+                   lowrank_state="compact")
+    s = opt._lr_store[((24, 20), "A")]
+    assert "U" not in s and "G" not in s and s["Uq"].dtype == torch.int8
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_compact_tracks_fp32_after_refreshes():
+    m0, o0 = _run(LR, 12, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4)
+    m1, o1 = _run(LR, 12, lowrank_rank=3, lowrank_oversample=2, lowrank_refresh_every=4,
+                  lowrank_state="compact")
+    assert all(torch.isfinite(p).all() for p in m1.parameters())
+    assert int(o1.pair_state[0]["lrnref_A"]) == 3 and int(o1.pair_state[0]["lrgstep_A"]) == 12
+    U = o1._U(o1._lr_store[((24, 20), "A")])[0]
+    torch.testing.assert_close(U.T @ U, torch.eye(3), rtol=0, atol=3e-2)
+    # different probes (CUDA/CPU generator) and int8 U: close to, not equal to, fp32
+    rel = max(((p1 - p0).norm() / p0.norm()).item() for p0, p1 in zip(m0.parameters(), m1.parameters()))
+    assert rel < 0.2

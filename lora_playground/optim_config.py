@@ -57,6 +57,7 @@ class OptimizerConfig:
     lowrank_live_spectrum: bool = False
     lowrank_stagger: int = 1
     lowrank_innovation: str = "off"
+    lowrank_state: str = "fp32"
     basis_rank_k: int = 0
     dump_query_every: int = 0
     dump_query_dir: Optional[str] = None

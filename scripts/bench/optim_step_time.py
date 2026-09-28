@@ -40,6 +40,7 @@ def main():
     ap.add_argument("--lowrank_refresh_every", type=int, default=50)
     ap.add_argument("--lowrank_stagger", type=int, default=1)
     ap.add_argument("--lowrank_innovation", default="off")
+    ap.add_argument("--lowrank_state", default="fp32")
     ap.add_argument("--profile", action="store_true")
     a = ap.parse_args()
     torch.manual_seed(0)
@@ -50,7 +51,7 @@ def main():
     if a.optimizer == "kl-lowrank-polar-lora":
         kw.update(lowrank_rank=a.lowrank_rank, lowrank_oversample=64,
                   lowrank_refresh_every=a.lowrank_refresh_every, lowrank_stagger=a.lowrank_stagger,
-                  lowrank_innovation=a.lowrank_innovation)
+                  lowrank_innovation=a.lowrank_innovation, lowrank_state=a.lowrank_state)
     opt = build_optimizer(m, a.optimizer, lr=1e-2, **kw)
     g = torch.Generator(device="cuda").manual_seed(0)
     grads = [torch.randn(p.shape, device="cuda", generator=g) * 1e-3 for p in m.parameters()]
@@ -73,9 +74,10 @@ def main():
     for _ in range(a.steps):
         t0 = time.perf_counter(); step(); torch.cuda.synchronize(); t.append(time.perf_counter() - t0)
     t = torch.tensor(t)
-    print(f"{a.optimizer} k={a.lowrank_rank} refresh={a.lowrank_refresh_every} stagger={a.lowrank_stagger} innovation={a.lowrank_innovation}: "
+    print(f"{a.optimizer} k={a.lowrank_rank} refresh={a.lowrank_refresh_every} stagger={a.lowrank_stagger} innovation={a.lowrank_innovation} state={a.lowrank_state}: "
           f"median {t.median():.3f} s/step, mean {t.mean():.3f}, max {t.max():.3f} "
-          f"(max includes a refresh when steps span one); peak {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+          f"(max includes a refresh when steps span one); peak {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB, "
+          f"persistent {torch.cuda.memory_allocated() / 2**30:.2f} GiB")
 
 
 if __name__ == "__main__":

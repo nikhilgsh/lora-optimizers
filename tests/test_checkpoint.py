@@ -855,3 +855,48 @@ def test_lowrank_resumes_after_its_first_refresh(tmp_path):
         _step_once(dst_model.inner, dst_opt, x, y)
     for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
         torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-6, msg=k)
+
+
+def test_lowrank_compact_resumes_and_migrates_from_fp32(tmp_path):
+    """kl-lowrank-polar-lora --lowrank_state compact: a compact checkpoint resumes
+    identically; an fp32-state checkpoint (lrU/lrG plain entries) loads into a compact
+    optimizer, is quantized once, and trains finitely."""
+    from lora_playground.optim import build_optimizer
+
+    def make(model, state):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3,
+                               precond_method="gram_ns", cw_picard_iters=1, lowrank_rank=2,
+                               lowrank_oversample=1, lowrank_refresh_every=2, lowrank_state=state)
+
+    def init(model):
+        for p in model.parameters():
+            torch.nn.init.normal_(p, std=0.3)
+        return model
+
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    for src_state in ("compact", "fp32"):
+        torch.manual_seed(0)
+        src_model = _PeftLikeWrapper(init(_ToyModel()))
+        src_opt = make(src_model.inner, src_state)
+        for _ in range(4):
+            _step_once(src_model.inner, src_opt, x, y)
+        ckpt = ckpt_dir_for_step(tmp_path / src_state, step=4)
+        save_checkpoint(ckpt, bare_model=src_model, optimizer=src_opt, scheduler=None, step=4,
+                        total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+        torch.manual_seed(99)
+        dst_model = _PeftLikeWrapper(init(_ToyModel()))
+        dst_opt = make(dst_model.inner, "compact")
+        load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst_opt, scheduler=None)
+        if src_state == "compact":
+            _equal_state(src_opt, dst_opt)
+            for _ in range(3):
+                _step_once(src_model.inner, src_opt, x, y)
+                _step_once(dst_model.inner, dst_opt, x, y)
+            for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
+                torch.testing.assert_close(b, a, rtol=1e-5, atol=1e-6, msg=k)
+        else:
+            assert "lrU_A" in dst_opt.pair_state[0]            # restored as a plain entry
+            for _ in range(3):
+                _step_once(dst_model.inner, dst_opt, x, y)
+            assert "lrU_A" not in dst_opt.pair_state[0] and "lrG_A" not in dst_opt.pair_state[0]
+            assert all(torch.isfinite(p).all() for p in dst_model.inner.parameters())

@@ -3842,7 +3842,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
                  lowrank_refresh_every=50, lowrank_live_spectrum=False,
-                 lowrank_stagger=1, lowrank_innovation="off", **kwargs):
+                 lowrank_stagger=1, lowrank_innovation="off", lowrank_state="fp32", **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
@@ -3872,6 +3872,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if lowrank_innovation not in {"off", "current", "previous"}:
             raise ValueError(f"lowrank_innovation must be off/current/previous, got {lowrank_innovation!r}")
         self.lowrank_innovation = str(lowrank_innovation)
+        # State layout. "fp32": U and the probe columns G stored in fp32. "compact": U stored
+        # int8 with one fp32 scale per 64 rows of each column (dequantized once per step per
+        # shape group; offline, 0.6% median change in the direction against 55% for dropping
+        # U), and G not stored at all but regenerated each step from a per-pair CUDA
+        # generator seeded by (pair, side, step of its last refresh). At k = 256 on
+        # Llama-3.2-1B this cuts the extra state from 1.68 to ~1.0 GiB (the sketch Ny stays
+        # fp32). Its probe values differ from "fp32"'s CPU-generated ones.
+        if lowrank_state not in {"fp32", "compact"}:
+            raise ValueError(f"lowrank_state must be 'fp32' or 'compact', got {lowrank_state!r}")
+        self.lowrank_state = str(lowrank_state)
+        self._compact = self.lowrank_state == "compact"
+        self._lr_cache = {}
         if self.lowrank_innovation != "off" and (
                 self.precond_method != "gram_ns" or self.cw_unpinned or self.rdinv_variant != "A"
                 or self.cw_no_diag_curv):
@@ -3898,21 +3910,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for side, d in (("A", d_in), ("B", d_out)):
                 k = min(self.lowrank_rank, d // 2)
                 ell = min(k + self.lowrank_oversample, d)
-                G = torch.stack([self._probe_columns(i, side, 0, d, ell - k) for i in idxs]).to(dev)
                 U0 = torch.linalg.qr(torch.stack(
                     [self._probe_columns(i, side, -1, d, k) for i in idxs]).to(dev))[0]
                 store = {
-                    "U": U0.contiguous(),
                     "nref": torch.zeros((n,), dtype=torch.int64, device=dev),
                     "K": torch.ones((n, k), dtype=torch.float32, device=dev),
                     "Ny": torch.zeros((n, d, ell), dtype=torch.float32, device=dev),
                     "Dw": torch.ones((n, d), dtype=torch.float32, device=dev),
-                    "G": G,
                 }
+                if self._compact:
+                    store["Uq"], store["Us"] = self._q8(U0)
+                    store["gstep"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    names = ("Uq", "Us", "K", "Ny", "Dw", "gstep", "nref")
+                else:
+                    store["U"] = U0.contiguous()
+                    store["G"] = torch.stack([self._probe_columns(i, side, 0, d, ell - k)
+                                              for i in idxs]).to(dev)
+                    names = ("U", "K", "Ny", "Dw", "G", "nref")
                 self._lr_store[((d_in, d_out), side)] = store
                 for j, i in enumerate(idxs):
                     st = self.pair_state[i]
-                    for name in ("U", "K", "Ny", "Dw", "G", "nref"):
+                    for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
 
     @staticmethod
@@ -3921,6 +3939,97 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
         Gn = torch.randn(d, p, generator=g)
         return Gn / Gn.norm(dim=0, keepdim=True)
+
+    # ── compact state: int8 U, regenerated G ───────────────────────────────────
+    _QB = 64          # rows per int8 scale block
+
+    @classmethod
+    def _q8(cls, U):
+        """U (n, d, k) fp32 -> (int8 (n, nb*64, k) zero-padded, fp32 scales (n, nb, k))."""
+        n, d, k = U.shape
+        nb = -(-d // cls._QB)
+        V = torch.zeros((n, nb * cls._QB, k), dtype=U.dtype, device=U.device)
+        V[:, :d] = U
+        V = V.view(n, nb, cls._QB, k)
+        sc = V.abs().amax(2).clamp_min(1e-30) / 127.0
+        q = (V / sc.unsqueeze(2)).round_().clamp_(-127, 127).to(torch.int8)
+        return q.view(n, nb * cls._QB, k), sc
+
+    @classmethod
+    def _dq8(cls, q, sc, d):
+        n, dp, k = q.shape
+        V = q.view(n, dp // cls._QB, cls._QB, k).float() * sc.unsqueeze(2)
+        return V.view(n, dp, k)[:, :d]
+
+    def _U(self, s):
+        """This store's U (n, d, k) in fp32: the tensor itself, or (compact) its per-step
+        dequantization, cached until the next write."""
+        if not self._compact:
+            return s["U"]
+        key = ("U", id(s))
+        U = self._lr_cache.get(key)
+        if U is None:
+            U = self._cache_put(key, self._dq8(s["Uq"], s["Us"], s["Ny"].shape[1]))
+        return U
+
+    def _cache_put(self, key, val, keep=2):
+        """Keep at most `keep` entries per kind (the current shape group's two sides), so
+        the fp32 transients never exceed one group's worth -- caching every group's
+        dequantized U / regenerated G for the whole step would give back the saving."""
+        same = [k for k in self._lr_cache if k[0] == key[0]]
+        for k in same[: max(0, len(same) - keep + 1)]:
+            del self._lr_cache[k]
+        self._lr_cache[key] = val
+        return val
+
+    def _set_U(self, s, js, U):
+        if self._compact:
+            q, sc = self._q8(U)
+            jt = torch.tensor(js, device=q.device)
+            s["Uq"].index_copy_(0, jt, q); s["Us"].index_copy_(0, jt, sc)
+            self._lr_cache.pop(("U", id(s)), None)
+        else:
+            for t, j in enumerate(js):
+                s["U"][j].copy_(U[t])
+
+    def _gen_columns(self, i, side, gstep, d, p, dev):
+        g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * gstep)
+        Gn = torch.randn(d, p, generator=g, device=dev)
+        return Gn / Gn.norm(dim=0, keepdim=True)
+
+    def _G(self, s, idxs, side):
+        """Probe columns G (n, d, p): stored, or (compact) regenerated. A G restored from an
+        fp32-state checkpoint (a plain lrG_<side> entry) is used until that pair's next refresh."""
+        if not self._compact:
+            return s["G"]
+        key = ("G", id(s))
+        G = self._lr_cache.get(key)
+        if G is None:
+            d, ell = s["Ny"].shape[1], s["Ny"].shape[2]
+            p = ell - s["K"].shape[1]
+            dev = s["Ny"].device
+            steps = s["gstep"].tolist()
+            cols = []
+            for j, i in enumerate(idxs):
+                legacy = self.pair_state[i].get(f"lrG_{side}")
+                cols.append(legacy.to(dev) if legacy is not None
+                            else self._gen_columns(i, side, steps[j], d, p, dev))
+            G = self._cache_put(key, torch.stack(cols))
+        return G
+
+    def _migrate_to_compact(self):
+        """A checkpoint written with fp32 state restores lrU_<side> as plain entries (there is
+        no live view for them in compact mode): quantize them into the store once."""
+        if not self._compact:
+            return
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                js = [j for j, i in enumerate(idxs) if f"lrU_{side}" in self.pair_state[i]]
+                if js:
+                    U = torch.stack([self.pair_state[idxs[j]].pop(f"lrU_{side}").to(s["Ny"].device).float()
+                                     for j in js])
+                    self._set_U(s, js, U)
 
     def _store(self, idxs, side):
         key = self._lr_groups.get(tuple(idxs))
@@ -3942,7 +4051,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side in ("A", "B"):
             s = self._store(idxs, side)
             lam = s["K"]
-            out[side] = (s["U"], lam - 1.0, lam.rsqrt() - 1.0)
+            out[side] = (self._U(s), lam - 1.0, lam.rsqrt() - 1.0)
         return out
 
     @staticmethod
@@ -3978,19 +4087,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side, Z in Zs.items():
             s = self._store(idxs, side)
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
+            U, G = self._U(s), self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             if legacy:        # checkpoint from before G was stored: per-pair legacy probes
                 for j, i in enumerate(idxs):
-                    Om = self._probe(self.pair_state[i], side, s["U"][j], s["G"][j])
+                    Om = self._probe(self.pair_state[i], side, U[j], G[j])
                     s["Ny"][j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
             else:             # Ny = R [U | G], accumulated per block: no d x l probe temporary
-                k = s["U"].shape[-1]
+                k = U.shape[-1]
                 ZwT = Zw.transpose(-2, -1)
-                s["Ny"][..., :k].mul_(cb).add_(ZwT @ (Zw @ s["U"]), alpha=1.0 - cb)
-                s["Ny"][..., k:].mul_(cb).add_(ZwT @ (Zw @ s["G"]), alpha=1.0 - cb)
+                s["Ny"][..., :k].mul_(cb).add_(ZwT @ (Zw @ U), alpha=1.0 - cb)
+                s["Ny"][..., k:].mul_(cb).add_(ZwT @ (Zw @ G), alpha=1.0 - cb)
             if self.lowrank_live_spectrum:     # only on pairs whose U has been estimated
                 live = (s["nref"] > 0).to(s["K"].dtype).unsqueeze(-1)
-                upd = cb * s["K"] + (1.0 - cb) * (Zw @ s["U"]).square().sum(1)
+                upd = cb * s["K"] + (1.0 - cb) * (Zw @ U).square().sum(1)
                 s["K"].copy_(live * upd + (1.0 - live) * s["K"])
 
     # ── current-sample innovation ──────────────────────────────────────────────
@@ -4120,11 +4230,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     self._refresh_members(idxs, js, side, dkey, s, step)
 
     def _refresh_members(self, idxs, js, side, dkey, s, step):
-        jt = torch.tensor(js, device=s["U"].device)
-        d, k = s["U"].shape[1], s["U"].shape[2]
+        U_all, G_all = self._U(s), self._G(s, idxs, side)
+        jt = torch.tensor(js, device=s["Ny"].device)
+        d, k = U_all.shape[1], U_all.shape[2]
         ell = s["Ny"].shape[2]
         raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
-        Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, s["U"][j], s["G"][j]) for j in js])
+        Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, U_all[j], G_all[j]) for j in js])
         Y = s["Ny"].index_select(0, jt)
         Dw = s["Dw"].index_select(0, jt)
         eye = torch.eye(ell, device=Y.device)
@@ -4167,23 +4278,35 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         lam_k = torch.gather(lam, 1, sel)
         U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
         Dw_new = raw.clamp_min(floor)
+        self._set_U(s, js, U)
+        if self._compact:          # the probe must be built from the U the step will read
+            self._lr_cache.pop(("G", id(s)), None)
+            U = self._U(s).index_select(0, jt)
         for t, j in enumerate(js):
             i = idxs[j]
             st = self.pair_state[i]
             st.pop(f"lrOm_{side}", None)          # a restored legacy probe is used up
-            s["U"][j].copy_(U[t])
             s["K"][j].copy_(lam_k[t])
             s["Dw"][j].copy_(Dw_new[t])
             s["nref"][j] += 1
             # re-seed: U plus fresh unit-norm Gaussian columns (Nyström needs only a
             # full-rank probe; its result depends on range(Om), not on its basis)
-            s["G"][j].copy_(self._probe_columns(i, side, step, d, ell - k).to(U.device))
-            On = torch.cat([U[t], s["G"][j]], 1)
+            if self._compact:
+                st.pop(f"lrG_{side}", None)       # a restored fp32-state probe is used up
+                s["gstep"][j] = step
+                Gj = self._gen_columns(i, side, step, d, ell - k, U.device)
+            else:
+                s["G"][j].copy_(self._probe_columns(i, side, step, d, ell - k).to(U.device))
+                Gj = s["G"][j]
+            On = torch.cat([U[t], Gj], 1)
             s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
 
     def step(self, closure=None):
+        self._lr_cache = {}
+        self._migrate_to_compact()
         loss = super().step(closure)
         self._lowrank_refresh()
+        self._lr_cache = {}
         return loss
 
 
@@ -13779,6 +13902,7 @@ def build_optimizer(
     lowrank_live_spectrum: bool = False,
     lowrank_stagger: int = 1,
     lowrank_innovation: str = "off",
+    lowrank_state: str = "fp32",
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,
