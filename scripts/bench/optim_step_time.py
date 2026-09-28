@@ -47,7 +47,7 @@ def main():
     m = Model(a.r, a.layers).cuda()
     for p in m.parameters():
         nn.init.normal_(p, std=0.02)
-    kw = dict(precond_method="gram_ns", cw_picard_iters=1)
+    kw = {} if a.optimizer == "adamw" else dict(precond_method="gram_ns", cw_picard_iters=1)
     if a.optimizer == "kl-lowrank-polar-lora":
         kw.update(lowrank_rank=a.lowrank_rank, lowrank_oversample=64,
                   lowrank_refresh_every=a.lowrank_refresh_every, lowrank_stagger=a.lowrank_stagger,

@@ -26,6 +26,8 @@ ARMS = {
     "oracle rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256)),
     "dense P, Q (refresh 50)": ("kl-rotdiag-polar-lora",
                                 match(basis_refresh_every=50, basis_rank_k=0, basis_max_dim=None)),
+    "dense P, Q on sides <= 2048 only (refresh 50)": ("kl-rotdiag-polar-lora",
+                                match(basis_refresh_every=50, basis_rank_k=0, basis_max_dim=2048)),
     "harness FD-4k rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64, basis_sketch_rows=256)),
     "harness FD-4k rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256, basis_sketch_rows=1024)),
     "harness Nyström rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64, basis_nystrom_cols=128)),

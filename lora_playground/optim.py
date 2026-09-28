@@ -3872,13 +3872,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if lowrank_innovation not in {"off", "current", "previous"}:
             raise ValueError(f"lowrank_innovation must be off/current/previous, got {lowrank_innovation!r}")
         self.lowrank_innovation = str(lowrank_innovation)
-        # State layout. "fp32": U and the probe columns G stored in fp32. "compact": U stored
+        # State layout. "fp32": U, the sketch Ny and the probe columns G in fp32. "compact": U stored
         # int8 with one fp32 scale per 64 rows of each column (dequantized once per step per
         # shape group; offline, 0.6% median change in the direction against 55% for dropping
         # U), and G not stored at all but regenerated each step from a per-pair CUDA
-        # generator seeded by (pair, side, step of its last refresh). At k = 256 on
-        # Llama-3.2-1B this cuts the extra state from 1.68 to ~1.0 GiB (the sketch Ny stays
-        # fp32). Its probe values differ from "fp32"'s CPU-generated ones.
+        # generator seeded by (pair, side, step of its last refresh), and Ny stored bf16
+        # (updates formed in fp32, rounded once). At k = 256 on Llama-3.2-1B this cuts the
+        # extra state from 1.68 to ~0.6 GiB. Its probe values differ from "fp32"'s.
         if lowrank_state not in {"fp32", "compact"}:
             raise ValueError(f"lowrank_state must be 'fp32' or 'compact', got {lowrank_state!r}")
         self.lowrank_state = str(lowrank_state)
@@ -3915,7 +3915,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 store = {
                     "nref": torch.zeros((n,), dtype=torch.int64, device=dev),
                     "K": torch.ones((n, k), dtype=torch.float32, device=dev),
-                    "Ny": torch.zeros((n, d, ell), dtype=torch.float32, device=dev),
+                    "Ny": torch.zeros((n, d, ell), device=dev,
+                                      dtype=torch.bfloat16 if self._compact else torch.float32),
                     "Dw": torch.ones((n, d), dtype=torch.float32, device=dev),
                 }
                 if self._compact:
@@ -4089,15 +4090,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
             U, G = self._U(s), self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
+            # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
+            # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
+            Ny = s["Ny"].float() if self._compact else s["Ny"]
             if legacy:        # checkpoint from before G was stored: per-pair legacy probes
                 for j, i in enumerate(idxs):
                     Om = self._probe(self.pair_state[i], side, U[j], G[j])
-                    s["Ny"][j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
+                    Ny[j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
             else:             # Ny = R [U | G], accumulated per block: no d x l probe temporary
                 k = U.shape[-1]
                 ZwT = Zw.transpose(-2, -1)
-                s["Ny"][..., :k].mul_(cb).add_(ZwT @ (Zw @ U), alpha=1.0 - cb)
-                s["Ny"][..., k:].mul_(cb).add_(ZwT @ (Zw @ G), alpha=1.0 - cb)
+                Ny[..., :k].mul_(cb).add_(ZwT @ (Zw @ U), alpha=1.0 - cb)
+                Ny[..., k:].mul_(cb).add_(ZwT @ (Zw @ G), alpha=1.0 - cb)
+            if self._compact:
+                s["Ny"].copy_(Ny)
             if self.lowrank_live_spectrum:     # only on pairs whose U has been estimated
                 live = (s["nref"] > 0).to(s["K"].dtype).unsqueeze(-1)
                 upd = cb * s["K"] + (1.0 - cb) * (Zw @ U).square().sum(1)
@@ -4236,7 +4242,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         ell = s["Ny"].shape[2]
         raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
         Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, U_all[j], G_all[j]) for j in js])
-        Y = s["Ny"].index_select(0, jt)
+        Y = s["Ny"].index_select(0, jt).float()
         Dw = s["Dw"].index_select(0, jt)
         eye = torch.eye(ell, device=Y.device)
         # rank-l Nyström of R (coordinates whitened by Dw). Stability shift nu (Tropp et

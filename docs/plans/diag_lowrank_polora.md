@@ -73,6 +73,27 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    (0.99%), fp8 e4m3 per-column 2.5% (4.5%), int4 64-row blocks 10.6% (17.5%). Scale reference:
    dropping the rank-k part entirely moves it 55% (79%). Re-orthonormalizing V (VᵀV)^-1/2 changes
    each by < 7% of its value, so quantization error here is not loss of orthogonality.
+   **Built: `--lowrank_state compact`** (c95ac32 + bf16 sketch): int8 U with 64-row block scales,
+   G regenerated per step from a per-pair CUDA generator (seed = pair, side, last refresh step),
+   Ny stored bf16 (updates formed in fp32, rounded once); transients capped at one shape group.
+   Optimizer-only A6000 bench (`scripts/bench/optim_step_time.py`, same toy LoRA model, persistent
+   = allocated after a step): AdamW 3.36 GiB, diagonal PoLoRA 2.81, k = 256 fp32 state 4.49,
+   k = 256 compact 3.41 (i.e. +0.60 over diagonal, +0.05 over AdamW); step 0.297 -> 0.315 s.
+   60-step production-chain smoke (k = 256, refresh 20, lr 1e-2): eval 0.6810/0.6583 at steps
+   20/40 vs fp32 state 0.6812/0.6582. 9000-step A/B vs k256_ref200 (2.04x): job 7128550.
+7. Sketch update stride and bf16 Ny, offline (`scripts/diag/sketch_stride.py`, one refresh-200
+   cycle on the recorded stream, layer 7, 14 sides; `results/kron_headroom/sketch_stride_step8000.json`).
+   Median closure at k = 256 (oracle 0.750): stride 1 fp32 0.688, bf16 round-to-nearest 0.684,
+   bf16 stochastic 0.685; stride 2 0.684; stride 4 0.672 (gate_B 0.347 -> 0.309); stride 8
+   0.656 (worst side negative). At k = 64 stride 4 costs 0.004. The 512-wide v_B at k = 256 is
+   the known weak side in every arm (0.256 at stride 1). So bf16 Ny is free (no stochastic
+   rounding needed); stride 2 is near-free; stride 4 would need a training check at k = 256.
+8. Hybrid (dense P, Q on sides <= 2048, rank-k on the 8192 sides): the trained dense-narrow arm
+   (`kron_rotdiag_llama32_openmath_r256_9k_narrow_lr3e-2`, lr 3e-2 only) is 2.15x, i.e. 47% of
+   the diagonal (1.70x) to dense (2.66x) speedup gap, vs 2.07x for rank-256 everywhere
+   (`scripts/diag/rotdiag_speedups.py`). Its H100 step time is in the v4 benchmark
+   (job 7128580: AdamW, diagonal, k = 256 refresh-200 fp32 and compact, k = 64 compact, dense
+   <= 2048), which is also the first overhead-vs-AdamW measurement.
 
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
