@@ -110,6 +110,22 @@ Correctness only (local card, 60 steps); not a performance number.
 6. **Step time** on the production GPUs (H100 / Blackwell) for each Pareto point,
    diagnostics off.
 
+## The efficient implementation
+
+`kl-lowrank-polar-lora` (`LowRankCurvatureWhitenLoRA`, commit c4eaee2): the metric per side is
+Q̂ = D^1/2 (I + U (K - I) Uᵀ) D^1/2 with D PoLoRA's live damped diagonal and U (d x k), K
+(diagonal, k) from the whitened re-seeded Nyström sketch, refreshed every
+`--lowrank_refresh_every` steps. Applied through three hooks in PoLoRA's product step
+(Grams, whitening, un-whitening): O(r d k) per step, nothing d x d. Unit tests
+(`tests/test_lowrank_curvature_whiten.py`) check the Grams and the direction against dense
+references and equality with kl-diag-polar-lora before the first refresh.
+The harness arms (`kl-rotdiag-polar-lora`) remain the performance reference; they cannot
+measure overhead, since they store and apply the metric as a dense d x d rotation and run
+two d x d eigendecompositions per side per refresh.
+
+Persistent state per side: U (dk) + K (k) + probe Om and sketch Ny (2 d l, l = k + p) +
+Dw (d). Wrapper: `scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh`.
+
 ## Decisions
 
 - Dense P, Q is the oracle, not the product (2026-09-27).
