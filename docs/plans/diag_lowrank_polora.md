@@ -11,16 +11,20 @@ refreshes (a live K measured no better). Refresh every 200 steps is at least as 
 |---|---|---|---|---|
 | 0 (diagonal PoLoRA) | 1e-2 | 1.70× | — | — |
 | 32 | 1e-2 | 1.83× | not measured | not measured |
-| 64 | 1e-2 | 1.88× | +2.9% | +1.0 GiB |
-| 128 | 1e-2 | running | | |
-| 256 | 3e-2 (1e-1 point running) | 2.07× | +4.2% | +3.0 GiB |
+| 64 | 1e-2 | 1.88× | +1.8% | +0.7 GiB |
+| 128 | 1e-2 | 1.96× | not measured | not measured |
+| 256 | 3e-2 (1e-1 point running) | 2.07× | +3.3% | +1.7 GiB |
 | 256, refresh every 200 | 1e-2 | 2.04× | lower than refresh 50 (4x fewer refreshes; not timed) | same |
 | oracle rank-256 (dense d x d storage) | 1e-2 | 2.09× | +150% | +28.6 GiB |
 | dense P, Q (ceiling) | 3e-2 | 2.66× | — | — |
 
-Pareto points: k = 64 (+2.9% time, +1 GiB, 1.88×) and k = 256 (+4.2% time, +3 GiB, 2.07×). k = 256
-recovers essentially all of the oracle rank-256 gain; on wall clock it is ≈ (2.07/1.70)/1.042 ≈
-1.17x faster than diagonal PoLoRA on this workload.
+Step time and memory: H100 PCIe, production flags, after the state reduction (94e289f);
+`results/bench/lowrank_h100_v2/`, job 7125563 (k = 64 with --lowrank_stagger 5; k = 256 unstaggered,
+staggered 5 gives 1.539 s/step, same memory). Diagonal: 1.488 s/step, 25.3 GiB.
+
+Pareto points: k = 64 (+1.8% time, +0.7 GiB, 1.88×), k = 128 (1.96×), k = 256 (+3.3% time,
++1.7 GiB, 2.07×). k = 256 recovers essentially all of the oracle rank-256 gain; on wall clock it
+is ≈ (2.07/1.70)/1.033 ≈ 1.18x faster than diagonal PoLoRA on this workload.
 
 Correction (2026-09-28): the live spectrum was first credited with the k = 64 gain; that compared
 live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k = 256 2.02× vs 2.01×.
