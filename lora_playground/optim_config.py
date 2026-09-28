@@ -48,6 +48,7 @@ class OptimizerConfig:
     basis_freeze_spectrum: bool = False
     basis_split_k: int = 0
     basis_share: Optional[str] = None
+    basis_sketch_rows: int = 0
     basis_rank_k: int = 0
     dump_query_every: int = 0
     dump_query_dir: Optional[str] = None

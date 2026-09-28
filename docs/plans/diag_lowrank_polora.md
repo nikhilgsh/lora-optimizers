@@ -1,0 +1,95 @@
+# Diag + low-rank PoLoRA: finding the Pareto-optimal implementation
+
+Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
+the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)
+and **overhead** (persistent optimizer state, refresh workspace, step time).
+Dense P, Q is the oracle ceiling, not a candidate (quadratic state).
+
+Workload for every number below unless stated: Llama-3.2-1B, OpenMathInstruct-2,
+r = 256, global batch 16, 9000 steps, `packed_v1.1`. Speedup = 1 / `reach_fraction`
+of AdamW's final loss 0.3835 (AdamW lr 1e-4), via `lora_playground.leaderboard`.
+Offline numbers: the dense lr 1e-2 run's metric (checkpoint step 7000 or 8000, or the
+300-step stream recording from step 8001, layer 7); "closed" = 1 - KL(Q‖Q̂)/KL(Q‖diag Q).
+
+## Candidate space
+
+| axis | values |
+|---|---|
+| rank k | 32, 64, 128, 256 |
+| estimator of the rank-k part | dense EMA (oracle), frequent directions (FD) with ℓ rows, Nyström, block-PAST subspace tracker |
+| refresh | every 50 steps (current oracle arms) or every 500 with the metric frozen in between |
+| refresh mode | continuous estimator, or a ~50-step window seeded from the previous rank-k factors |
+
+The truncation is the same in every arm: the KL-selected diag + rank-k of the
+estimate (`RotatedCurvatureWhitenLoRA._truncate_diag_lowrank`), with the exact
+diagonal EMA.
+
+## Overhead model (Llama-3.2-1B)
+
+Σ side widths over all 112 LoRA pairs = 704,512 (per layer: A sides 6×2048 + 8192,
+B sides 2048+512+512+2048+8192+8192+2048). r = 256 LoRA parameters = 180 M.
+
+| component | numbers | vs LoRA params |
+|---|---|---|
+| diagonal PoLoRA metric | 0.7 M | ≈ 0 |
+| rank-k factors (persistent) | k × 0.70 M: k=64 → 45 M, k=256 → 180 M | 0.25× / 1× |
+| FD sketch, ℓ = 4k | 4 × the rank-k factors | 1× / 4× |
+| block-PAST tracker, l = k (+p) | ≈ the rank-k factors | 0.25× / 1× |
+
+If the estimator only runs during a refresh window, its workspace is temporary and
+the persistent state is the rank-k factors alone.
+
+## Evidence so far
+
+### Training (9000 steps)
+
+| arm | best lr so far | speedup | final loss | bracketed? |
+|---|---|---|---|---|
+| diagonal PoLoRA | 1e-2 | 1.70× | 0.3656 | yes |
+| oracle diag + rank-64, refresh 50 | 1e-2 | 1.95× | 0.3604 | no (3e-3, 3e-2 queued) |
+| oracle diag + rank-256, refresh 50 | 1e-2 | 2.09× | 0.3573 | no (3e-3, 3e-2 queued) |
+| dense P, Q (oracle ceiling), refresh 50 | 3e-2 | 2.66× | 0.3517 | 1e-1 extension running |
+
+Source: `python scripts/diag/rotdiag_speedups.py` (the canonical loader, `leaderboard.reach_fraction`).
+
+### Offline: estimator fidelity (k = 256, layer 7, stream recording)
+
+| estimator | state | closed, as % of the oracle's | λmax vs oracle |
+|---|---|---|---|
+| FD, ℓ = 2k | 2dk | 58–100% (worst: gate/up B 8192, o/down B) | inflated (e.g. down_A 9.5 vs 6.4) |
+| FD, ℓ = 4k | 4dk | ≥ 90% on 12 of 14 sides; gate_B 72%, up_B 90% | ≈ oracle |
+| FD, whitened samples | same | never better than raw | worse on k_B |
+| Nyström (warm / cold, full / 50-step window) | (k+64)d | running | |
+| block-PAST tracker (l = k, k+64) | ≈ dk | running | |
+
+Sources: `results/kron_headroom/sketch_lowrank_variants_step8000.log`,
+`nystrom_lowrank_step8000.log`, `subspace_track_step8000.log`.
+
+### Ruled out (not diag + low rank; kept for the record)
+
+Sparse inverse Cholesky (hidden sides need m = 16 blocks ≈ 23% of d² to tie
+rank-256; reordering by `bisect_perm` changes closure by ≤ 0.02),
+sums of Kronecker products (K = 16 closes ≤ 0.12), Monarch / Kronecker rotations,
+online trackers of Q⁻¹Mᵀ, top-k head + msign tail (worse than diagonal in training).
+Sources: `results/kron_headroom/{sparse_kron_screen,sparse_ic_bisect,structured_rotation,action_replay}_*`.
+
+## Open questions, in order
+
+1. **Oracle ceiling of rank-k after lr tuning.** Jobs: rank-256 3e-3 (7122128),
+   rank-256 3e-2 (7122144), rank-64 3e-3 (7122130), rank-64 3e-2 (7122146).
+2. **Best estimator offline**: FD 4k vs Nyström vs block-PAST at k = 64, 256.
+3. **Estimator in training**: the chosen estimator's arm vs the oracle arm at the
+   same k and lr (`--basis_sketch_rows` implements FD; tested equal to the dense EMA
+   when ℓ ≥ d).
+4. **Refresh cadence and window**: does refresh 500 + frozen metric + a 50-step
+   estimator window match refresh 50 for rank-k (it did for dense: 0.4054 vs 0.4054
+   at step 2000)?
+5. **k curve**: 32, 64, 128, 256 with the chosen estimator, each lr-bracketed.
+6. **Step time** on the production GPUs (H100 / Blackwell) for each Pareto point,
+   diagnostics off.
+
+## Decisions
+
+- Dense P, Q is the oracle, not the product (2026-09-27).
+- Whitening the sketch input: dropped (never better offline).
+- FD ℓ = 2k: too lossy; ℓ = 4k is the FD default if FD is chosen.

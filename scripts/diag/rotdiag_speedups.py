@@ -1,0 +1,54 @@
+"""Speedup vs AdamW at 9000 steps for the diag / rank-k / dense arms, per lr.
+
+Llama-3.2-1B, OpenMathInstruct-2, r = 256, global batch 16. Speedup = 1 / reach_fraction
+of AdamW's final loss (lora_playground.leaderboard), median over repeats. Regenerates the
+training table in docs/plans/diag_lowrank_polora.md.
+"""
+import argparse
+import statistics as st
+
+from lora_playground.leaderboard import reach_fraction, speedup_from_frac
+from lora_playground.loader import load_runs
+
+NEW = dict(basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
+           basis_share=None, basis_sketch_rows=0)
+
+
+def match(**kw):
+    kw = {**NEW, **kw}
+    return lambda c: all((c.get(k) in (None, 0, False)) if v in (None, 0, False) else c.get(k) == v
+                         for k, v in kw.items())
+
+
+ARMS = {
+    "diagonal PoLoRA": ("kl-diag-polar-lora", lambda c: c.get("precond_refresh_every") == 10),
+    "oracle rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64)),
+    "oracle rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256)),
+    "dense P, Q (refresh 50)": ("kl-rotdiag-polar-lora",
+                                match(basis_refresh_every=50, basis_rank_k=0, basis_max_dim=None)),
+}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", type=float, default=0.3835, help="AdamW lr 1e-4 final loss at 9000")
+    ap.add_argument("--horizon", type=int, default=9000)
+    a = ap.parse_args()
+    for label, (opt, pred) in ARMS.items():
+        out = {}
+        for c, h in load_runs(where={"optimizer": opt, "model_name": "meta-llama/Llama-3.2-1B",
+                                     "lora_r": 256}, warn_cross_commit=False):
+            if "openmath" not in c.get("data_dir", "") or c.get("global_batch_size") != 16 or not pred(c):
+                continue
+            ev = [e for e in h if "eval_loss" in e]
+            if max(e["step"] for e in ev) < a.horizon:
+                continue
+            out.setdefault(c["lr"], []).append(
+                (speedup_from_frac(reach_fraction(ev, a.target, a.horizon)), ev[-1]["eval_loss"]))
+        cells = {lr: (round(st.median(s for s, _ in v), 2), round(st.median(l for _, l in v), 4))
+                 for lr, v in sorted(out.items())}
+        print(f"{label:26s} {cells}")
+
+
+if __name__ == "__main__":
+    main()

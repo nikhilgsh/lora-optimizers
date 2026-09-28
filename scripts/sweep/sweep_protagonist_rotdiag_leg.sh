@@ -21,6 +21,7 @@
 #  16: basis_freeze_spectrum ("1" = hold the whole metric fixed between basis refreshes)
 #  17: basis_split_k (top-k head + isotropic tail, separate msigns; 0 = off)
 #  18: basis_share ("input_streams" = one basis per layer for q/k/v inputs and for gate/up inputs; "none" = off)
+#  19: basis_sketch_rows (frequent-directions sketch rows replacing the dense EMA; 0 = dense EMA)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -45,6 +46,8 @@ basis_split_k=${17:-0}                  # head size for the head/tail split msig
 maxdim_args+=(--basis_split_k "$basis_split_k")
 basis_share=${18:-none}                 # "input_streams" = shared input-stream bases ("none" = off)
 [ "$basis_share" != "none" ] && maxdim_args+=(--basis_share "$basis_share")
+basis_sketch_rows=${19:-0}              # frequent-directions sketch rows (0 = dense EMA)
+maxdim_args+=(--basis_sketch_rows "$basis_sketch_rows")
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)

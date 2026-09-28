@@ -896,6 +896,9 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
+    parser.add_argument("--basis_sketch_rows", type=int, default=0,
+                        help="kl-rotdiag-polar-lora: replace the dense EMA by an l-row frequent-directions "
+                             "sketch plus its exact diagonal (0 = dense EMA).")
     parser.add_argument("--basis_share", default=None, choices=["input_streams"],
                         help="kl-rotdiag-polar-lora: one dense basis per (layer, input stream) shared by "
                              "the A sides of q/k/v and of gate/up; every other side stays diagonal.")
@@ -1628,6 +1631,7 @@ def main():
         basis_freeze_spectrum=args.basis_freeze_spectrum,
         basis_split_k=args.basis_split_k,
         basis_share=args.basis_share,
+        basis_sketch_rows=args.basis_sketch_rows,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,

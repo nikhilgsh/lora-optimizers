@@ -3363,7 +3363,7 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, basis_refresh_every=50, basis_max_dim=None,
                  basis_min_dim=None, basis_freeze_spectrum=False, basis_split_k=0,
-                 basis_share=None,
+                 basis_share=None, basis_sketch_rows=0,
                  basis_rank_k=0, dump_query_every=0, dump_query_dir=None,
                  dump_query_pairs=None, dump_stream_dir=None, **kwargs):
         super().__init__(model, *args, **kwargs)
@@ -3408,6 +3408,13 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Q_t = b Q_{t-1} + (1-b)/r g_Aᵀ C_B^-1 g_A is rebuilt exactly.
         self.dump_stream_dir = str(dump_stream_dir) if dump_stream_dir else None
         self._stream_started = False
+        # 0 = keep the dense EMA Cd (d x d). l > 0 = replace it by an l-row
+        # exponentially weighted frequent-directions sketch Sk (l x d) of the same
+        # EMA plus its exact diagonal Dg (O(l d + d) state); the refresh
+        # reconstructs Q_sk = Skᵀ Sk + Diag(Dg - diag(Skᵀ Sk))_+ in place of Cd.
+        self.basis_sketch_rows = int(basis_sketch_rows or 0)
+        if self.basis_sketch_rows and (basis_share or self.dump_stream_dir or self.dump_query_every):
+            raise ValueError("basis_sketch_rows is not combined with basis_share / stream / query dumps")
         self.basis_share = basis_share or None
         self._share_groups = {}          # stream key -> [pair index], owner first
         if self.basis_share is not None:
@@ -3450,7 +3457,37 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if ((self.basis_max_dim is None or d <= self.basis_max_dim)
                         and (self.basis_min_dim is None or d >= self.basis_min_dim)):
                     st[f"R_{side}"] = torch.eye(d, dtype=torch.float32, device=A.device)
-                    st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
+                    if self.basis_sketch_rows:
+                        ell = min(self.basis_sketch_rows, d)
+                        st[f"Sk_{side}"] = torch.zeros((ell, d), dtype=torch.float32, device=A.device)
+                        st[f"Dg_{side}"] = torch.zeros(d, dtype=torch.float32, device=A.device)
+                    else:
+                        st[f"Cd_{side}"] = torch.zeros((d, d), dtype=torch.float32, device=A.device)
+
+    @staticmethod
+    def _fd_update(Sk, Z, cb):
+        """One exponentially weighted frequent-directions step on the sketch
+        Sk (l x d): stack [sqrt(cb) Sk; sqrt(1-cb) Z] and keep its top l right
+        singular directions shrunk by the (l+1)-th squared singular value
+        (Liberty 2013). Z (r x d) is this step's sample factor, H = Zᵀ Z. With
+        l >= d nothing is shrunk and SkᵀSk is the EMA exactly."""
+        ell = Sk.shape[0]
+        Y = torch.cat([Sk * cb ** 0.5, Z * (1.0 - cb) ** 0.5])
+        G = Y @ Y.T
+        ev, U = torch.linalg.eigh(0.5 * (G + G.T))
+        ev, U = ev.flip(0).clamp_min(0), U.flip(1)
+        cut = ev[ell] if ev.numel() > ell else ev.new_zeros(())
+        keep = (ev[:ell] - cut).clamp_min(0)
+        V = (U[:, :ell].T @ Y) / ev[:ell].clamp_min(1e-30).sqrt().unsqueeze(1)
+        Sk.copy_(keep.sqrt().unsqueeze(1) * V)
+
+    def _sketch_sample(self, st, side, g, Ci, cb, r):
+        """Fold H = gᵀ Ci g / r (A side, g = g_A) or g Ci gᵀ / r (B side, g = g_Bᵀ
+        passed in) into the side's sketch and exact diagonal."""
+        K = torch.linalg.cholesky(0.5 * (Ci + Ci.T))
+        Z = K.T @ g / r ** 0.5                     # r x d, Zᵀ Z = gᵀ Ci g / r
+        self._fd_update(st[f"Sk_{side}"], Z, cb)
+        st[f"Dg_{side}"].mul_(cb).add_(Z.square().sum(0), alpha=1.0 - cb)
 
     def _damped_inv_rr(self, C):
         lam, _ = lambda_max_power_iter_psd_batched(C.unsqueeze(0), n_iters=16)
@@ -3504,7 +3541,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                A=Af.cpu().clone(), B=Bf.cpu().clone())
                     if not self._stream_started:
                         rec["Cd_A_before"] = st["Cd_A"].cpu().clone()
-                st["Cd_A"].mul_(cb).add_(X @ gA, alpha=(1.0 - cb) / r)
+                if self.basis_sketch_rows:
+                    self._sketch_sample(st, "A", gA, CBi, cb, r)
+                else:
+                    st["Cd_A"].mul_(cb).add_(X @ gA, alpha=(1.0 - cb) / r)
             if RB is not None:
                 C_A = (Abar * qt) @ Abar.T
                 CAi = self._damped_inv_rr(C_A)
@@ -3514,7 +3554,10 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     rec.update(gB=gB.detach().cpu().clone(), CAinv=CAi.cpu().clone())
                     if not self._stream_started:
                         rec["Cd_B_before"] = st["Cd_B"].cpu().clone()
-                st["Cd_B"].mul_(cb).add_(X @ gB.T, alpha=(1.0 - cb) / r)
+                if self.basis_sketch_rows:
+                    self._sketch_sample(st, "B", gB.T, CAi, cb, r)
+                else:
+                    st["Cd_B"].mul_(cb).add_(X @ gB.T, alpha=(1.0 - cb) / r)
             saved.append((A.detach().clone(), B.detach().clone(),
                           Abar.clone(), Bbar.clone()))
             A.data.copy_(Abar.to(A.dtype)); B.data.copy_(Bbar.to(B.dtype))
@@ -3615,7 +3658,12 @@ class RotatedCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 R = st.get(f"R_{side}")
                 if R is None:
                     continue
-                Cd = st[f"Cd_{side}"]
+                if self.basis_sketch_rows:
+                    Sk, Dg = st[f"Sk_{side}"], st[f"Dg_{side}"]
+                    Cd = Sk.T @ Sk
+                    Cd = Cd + torch.diag((Dg - Cd.diagonal()).clamp_min(0))
+                else:
+                    Cd = st[f"Cd_{side}"]
                 if not torch.isfinite(Cd).all() or Cd.abs().max() == 0:
                     continue
                 C = 0.5 * (Cd + Cd.T)
@@ -13241,6 +13289,7 @@ def build_optimizer(
     basis_freeze_spectrum: bool = False,
     basis_split_k: int = 0,
     basis_share=None,
+    basis_sketch_rows: int = 0,
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

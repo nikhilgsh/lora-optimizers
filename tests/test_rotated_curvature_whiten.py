@@ -274,3 +274,21 @@ def test_share_refresh_carries_the_diagonal_metric_into_the_new_basis():
     tr0 = st["Q"].sum().item()
     opt._refresh_bases()
     assert abs(st["Q"].sum().item() - tr0) <= 1e-5 * max(1.0, abs(tr0))
+
+
+def test_sketch_with_full_rows_matches_the_dense_ema():
+    # l >= d: frequent directions never shrinks, so the sketch IS the EMA and the
+    # trajectory equals the dense-EMA arm's (up to float error), at any rank_k.
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2, basis_rank_k=3)
+    m1, opt = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2, basis_rank_k=3, basis_sketch_rows=64)
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-3, atol=1e-4)
+    assert "Cd_A" not in opt.pair_state[0] and opt.pair_state[0]["Sk_A"].shape == (12, 12)
+
+
+def test_small_sketch_runs_and_differs():
+    m0, _ = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2, basis_rank_k=3)
+    m1, opt = run(RotatedCurvatureWhitenLoRA, 5, basis_refresh_every=2, basis_rank_k=3, basis_sketch_rows=4)
+    assert opt.pair_state[0]["Sk_A"].shape == (4, 12)
+    assert all(torch.isfinite(p).all() for p in m1.parameters())
+    assert any((p0 - p1).abs().max() > 1e-6 for p0, p1 in zip(m0.parameters(), m1.parameters()))
