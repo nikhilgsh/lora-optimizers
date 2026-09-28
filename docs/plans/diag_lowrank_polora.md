@@ -144,6 +144,19 @@ implementation (sketch feed 2 r d l + metric application ≈ 5 r d k flops per s
 | 128 | 362 M | 2.01× | 1.35 GiB | 0.18 TFLOP | 227 M |
 | 256 | 633 M | 3.51× | 2.36 GiB | 0.35 TFLOP | 407 M |
 
+Optimizer-only step time (`scripts/bench/optim_step_time.py`: the 112 Llama-3.2-1B pairs at
+r = 256 on the GPU, random gradients, no model; A6000, a hotspot tool, not a production number),
+after the batched Gram-based refresh (af70f46):
+
+| optimizer | per-step median | refresh | mean incl. refresh every 50 | peak |
+|---|---|---|---|---|
+| kl-diag-polar-lora | 0.226 s | — | 0.227 s | 6.0 GiB |
+| kl-lowrank-polar-lora k = 64 | 0.257 s | ≈ 1.0 s | 0.278 s | 7.1 GiB |
+| kl-lowrank-polar-lora k = 256 | 0.270 s | 1.3 s | 0.331 s | 9.1 GiB |
+
+The refresh was 5.3 s at k = 256 before af70f46 (60% tall-matrix SVD, 24% Householder QR, replaced
+by l x l Gram eigendecompositions and Cholesky-QR; identical result).
+
 The model's forward + backward at the production batch is ≈ 244 TFLOP per step, so the extra
 arithmetic is < 0.15%; a measured slowdown is implementation overhead (per-pair loops, small
 GEMMs, Cholesky factorizations). Om is redundant state: its first k columns are U and the rest
