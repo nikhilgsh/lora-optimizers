@@ -99,6 +99,24 @@ kl-diag-polar-lora's 2.1k, i.e. about +0.5 s of optimizer time per step, a cost 
 scale with batch; the H100 benchmark at the production batch (`slurm_pending/bench_lowrank_h100.sbatch`,
 results in `results/bench/lowrank_h100/`) is the number to quote.
 
+### Interim training read (PROVISIONAL: step-matched, runs still in flight, single seed)
+
+Eval loss, lr 1e-2 unless noted; regenerate with the loader query behind
+`scripts/diag/rotdiag_speedups.py` (widen its ARMS to kl-lowrank-polar-lora).
+
+| arm | step 2500 | step 4000 |
+|---|---|---|
+| diagonal PoLoRA | 0.4105 | 0.3936 |
+| kl-lowrank-polar-lora k = 64 | 0.4061 | 0.3898 |
+| oracle rank-64 (harness) | 0.4048 | 0.3885 |
+| kl-lowrank-polar-lora k = 256 | 0.4043 | — |
+| oracle rank-256 (harness) | 0.4023 | 0.3858 |
+| dense P, Q, lr 3e-2 (ceiling) | 0.3951 | 0.3782 |
+
+- kl-lowrank-polar-lora keeps ≈ 75-77% of the oracle rank-k gain over diagonal at both steps.
+- lr brackets so far point to 1e-2 as interior for oracle rank-64 / rank-256 and kl-lowrank k = 64
+  (3e-3 clearly worse; 3e-2 behind by 0.001-0.007); dense is bracketed (1e-1 worse than 3e-2).
+
 ## Open questions, in order
 
 1. **Oracle ceiling of rank-k after lr tuning.** Jobs: rank-256 3e-3 (7122128),
@@ -164,7 +182,7 @@ diagnostics off), steady state = Δtrain_elapsed_sec / Δsteps between the evals
 | kl-diag-polar-lora | 1.483 | 22,099 | — | 25.3 GiB | 0.4924 |
 | kl-lowrank-polar-lora k = 64 | 1.526 | 21,472 | +2.9% | 26.3 GiB (+1.0) | 0.4867 |
 | kl-lowrank-polar-lora k = 256 | 1.546 | 21,191 | +4.2% | 28.3 GiB (+3.0) | 0.4852 |
-| kl-rotdiag harness, oracle rank-256 | running | | | | |
+| kl-rotdiag harness, oracle rank-256 (dense d x d storage) | 3.700 | 8,857 | +150% | 53.9 GiB | 0.4838 |
 
 The refresh was 5.3 s at k = 256 before af70f46 (60% tall-matrix SVD, 24% Householder QR, replaced
 by l x l Gram eigendecompositions and Cholesky-QR; identical result).
