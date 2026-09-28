@@ -140,6 +140,17 @@ Eval loss, lr 1e-2 unless noted; regenerate with the loader query behind
 - lr brackets so far point to 1e-2 as interior for oracle rank-64 / rank-256 and kl-lowrank k = 64
   (3e-3 clearly worse; 3e-2 behind by 0.001-0.007); dense is bracketed (1e-1 worse than 3e-2).
 
+### Run incidents (what they cost, what fixed them)
+
+- kl-lowrank-polar-lora could not resume from a checkpoint (U grew from d x 0 to d x k at the first
+  refresh; load restores by copy_). Hit k32, k128, k256_ref200 and k64 lr 1e-2 at a requeue; fixed
+  in a9ffb08 (fixed-shape U, K; regression test in tests/test_checkpoint.py). All four resume from
+  their ceph checkpoints; no steps lost.
+- The kl-rotdiag harness (dense d x d state) exceeds 160 GB of host memory at steps 4500-6000
+  (seff: 163 GB of 160 GB; the step shows OUT_OF_MEMORY while the job reports COMPLETED). The
+  oracle rank-k bracket runs are resubmitted at 300 GB host memory from their checkpoints
+  (`slurm_pending/*_mem300.sbatch`). kl-lowrank-polar-lora is unaffected.
+
 ## Open questions, in order
 
 1. **Oracle ceiling of rank-k after lr tuning.** Jobs: rank-256 3e-3 (7122128),
