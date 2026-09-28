@@ -2337,6 +2337,9 @@ class CurvatureWhitenLoRA(Optimizer):
     def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
         return None
 
+    def _innovation(self, idxs, **kw):
+        return None
+
     def _split_direction_op(self, Z, states, key, side):
         """``_direction_op``, or a head/tail split of it when every state in the
         batch carries ``polar_head_<side>`` (a 0/1 mask over the d coordinates:
@@ -2908,6 +2911,7 @@ class CurvatureWhitenLoRA(Optimizer):
             # as PAinv_full/QBinv_full. eigh: Q diag(λ^{-1/2}) Qᵀ from the QR
             # eigenbasis + Rayleigh λ. higham: the batched Newton–Schulz inverse-sqrt
             # of the small-side Gram directly (form-once: S^{-1} = S^{-1/2} @ S^{-1/2}).
+            PAh = QBh = None
             if self.rr_identity:
                 # C_B = C_A = I: the whiteners and their squares are the identity, so
                 # skip the inverse-sqrt entirely (it is the dominant per-step cost).
@@ -2997,6 +3001,14 @@ class CurvatureWhitenLoRA(Optimizer):
                 def _whB(x): return x @ QBh
                 PAinv_full = PAh @ PAh
                 QBinv_full = QBh @ QBh
+            # Current-sample innovation (LowRankCurvatureWhitenLoRA): the step's metric
+            # gains the newest rank-r EMA term; returns replacement whiteners for the
+            # Grams C_B, C_A and the d-side factors E^-1/2. PAinv_full/QBinv_full stay
+            # the history ones, so the EMA updates below are unchanged.
+            _inn = self._innovation(
+                idxs, gA=gA, gB=gB, Aw=Aw, Bw=Bw, PA=PA, QB=QB, PAh=PAh, QBh=QBh, Q=Q, P=P, Q_isqrt=Q_isqrt, P_isqrt=P_isqrt, cb=cb)
+            if _inn is not None:
+                _whA, _whB, _innEA, _innEB = _inn
             # SOAP v̂ EMA (state update, once) — only the SOAP-curvature arm.
             if self.soap_v:
                 gA_basis = UAt @ gA
@@ -3107,6 +3119,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         _lr = self._lowrank_group(idxs)
                         zA = self._lowrank_isqrt(_lr, "A", zA)
                         zB = self._lowrank_isqrt(_lr, "B", zB)
+                    if _inn is not None:
+                        zA = _innEA(zA); zB = _innEB(zB)
                     if timer: timer.stop()
                 if _pic == 0:
                     # H for the approximate-LMO scores: the matrix msign is about
@@ -3123,6 +3137,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     WA, WB = zA, zB
                 else:
                     if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
+                    if _inn is not None:
+                        zA = _innEA(zA); zB = _innEB(zB)
                     if self.diag_metric and self._lowrank_group(idxs) is not None:
                         _lr = self._lowrank_group(idxs)
                         WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
@@ -3825,7 +3841,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
                  lowrank_refresh_every=50, lowrank_live_spectrum=False,
-                 lowrank_stagger=1, **kwargs):
+                 lowrank_stagger=1, lowrank_innovation="off", **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
@@ -3843,8 +3859,23 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # so a refresh's temporary workspace and latency are 1/S of refreshing everything
         # at once. 1 = every pair at the same step (the original schedule).
         self.lowrank_stagger = int(lowrank_stagger)
-        if self.lowrank_rank < 1 or self.lowrank_refresh_every < 1 or self.lowrank_stagger < 1:
-            raise ValueError("lowrank_rank, lowrank_refresh_every and lowrank_stagger must be >= 1")
+        if self.lowrank_rank < 0 or self.lowrank_refresh_every < 1 or self.lowrank_stagger < 1:
+            raise ValueError("lowrank_rank must be >= 0; lowrank_refresh_every, lowrank_stagger >= 1")
+        # Innovation: the step's metric is the history plus the newest EMA term exactly,
+        #   Q̃_t = β Q̂_{t-1} + (1-β) X_tᵀ X_t,   X_t = C_B^-1/2 g_A / √r   (r x d_in),
+        # the rank-r sample whose diagonal the Q EMA already folds in (P mirrors it with
+        # X = (g_B C_A^-1/2)ᵀ / √r). Nothing is stored: "current" uses this step's sample;
+        # "previous" uses the last step's (a control: a sample that is not built from the
+        # gradient being preconditioned). "off" is the history-only metric. With
+        # lowrank_rank = 0 the history is the diagonal alone.
+        if lowrank_innovation not in {"off", "current", "previous"}:
+            raise ValueError(f"lowrank_innovation must be off/current/previous, got {lowrank_innovation!r}")
+        self.lowrank_innovation = str(lowrank_innovation)
+        if self.lowrank_innovation != "off" and (
+                self.precond_method != "gram_ns" or self.cw_unpinned or self.rdinv_variant != "A"
+                or self.cw_no_diag_curv):
+            raise ValueError("lowrank_innovation requires precond_method='gram_ns', rdinv_variant='A', "
+                             "and the pinned, curvature-on step")
         if self.lowrank_stagger > self.lowrank_refresh_every:
             raise ValueError("lowrank_stagger must not exceed lowrank_refresh_every")
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
@@ -3860,7 +3891,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
         self._lr_groups = {tuple(idxs): key for key, idxs in groups.items()}
         self._lr_store = {}
-        for (d_in, d_out), idxs in groups.items():
+        for (d_in, d_out), idxs in (groups.items() if self.lowrank_rank > 0 else ()):
             dev = self.pairs[idxs[0]][0].device
             n = len(idxs)
             for side, d in (("A", d_in), ("B", d_out)):
@@ -3904,6 +3935,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     # ── metric application ─────────────────────────────────────────────────────
     def _lowrank_group(self, idxs):
+        if self.lowrank_rank == 0:
+            return None
         out = {}
         for side in ("A", "B"):
             s = self._store(idxs, side)
@@ -3934,6 +3967,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # ── estimator ──────────────────────────────────────────────────────────────
     @torch.no_grad()
     def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+        if self.lowrank_rank == 0:
+            return
         r = gA.shape[1]
         KA = torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1)))
         KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
@@ -3957,6 +3992,68 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 upd = cb * s["K"] + (1.0 - cb) * (Zw @ s["U"]).square().sum(1)
                 s["K"].copy_(live * upd + (1.0 - live) * s["K"])
 
+    # ── current-sample innovation ──────────────────────────────────────────────
+    def _inv_sqrt_one_plus(self, Z, left):
+        """Closure applying E^-1/2, E = I + ZᵀZ (Z: n x r x d, rows = sample directions),
+        on the right of an r x d operand, or with E = I + Z Zᵀ (Z: n x d x r) on the
+        left of a d x r operand, through the r x r Gram M = Z Zᵀ (resp. Zᵀ Z):
+            E^-1/2 = I + Zᵀ Φ Z,   Φ = f(M),   f(λ) = ((1+λ)^-1/2 - 1)/λ = -1/(s(1+s)), s = √(1+λ),
+        i.e. Φ = -(I + M + (I+M)^1/2)⁻¹. (I+M)^-1/2 is the step's Gram Newton-Schulz with
+        its δ-relative damping (eigh was 80% of the step), then one Cholesky inverse."""
+        M = Z.transpose(-2, -1) @ Z if left else Z @ Z.transpose(-2, -1)
+        eye = torch.eye(M.shape[-1], dtype=M.dtype, device=M.device)
+        IM = self._sym(M) + eye
+        S = IM @ gram_ns_inv_sqrt(IM, nsteps=self.higham_iters, eps=self.delta, eps_relative=True)
+        T = IM + 0.5 * (S + S.transpose(-2, -1))
+        Phi = -torch.cholesky_inverse(torch.linalg.cholesky(0.5 * (T + T.transpose(-2, -1))))
+        if left:
+            return lambda z: z + Z @ (Phi @ (Z.transpose(-2, -1) @ z))
+        return lambda z: z + ((z @ Z.transpose(-2, -1)) @ Phi) @ Z
+
+    def _innovation(self, idxs, *, gA, gB, Aw, Bw, PA, QB, PAh, QBh, Q, P, Q_isqrt, P_isqrt, cb):
+        if self.lowrank_innovation == "off":
+            return None
+        r = gA.shape[1]
+        # This step's samples, in the history whiteners (the same C_B^-1, C_A^-1 the EMA
+        # update of Q, P uses): H_Q = X_Aᵀ X_A, H_P = X_Bᵀ X_B.
+        XA = PAh @ gA / r ** 0.5                                        # n x r x d_in
+        XB = (gB @ QBh).transpose(-2, -1) / r ** 0.5                    # n x r x d_out
+        if self.lowrank_innovation == "previous":
+            grp = [self.pair_state[i] for i in idxs]
+            prev = [(st.get("innX_A"), st.get("innX_B")) for st in grp]
+            for st, xa, xb in zip(grp, XA, XB):
+                st["innX_A"] = xa.detach().clone(); st["innX_B"] = xb.detach().clone()
+            if any(a is None for a, _ in prev):
+                return None                                             # first step: history only
+            XA = torch.stack([a for a, _ in prev]); XB = torch.stack([b for _, b in prev])
+        # Units: the history metric the step uses is Q̂ = D^1/2 R̂ D^1/2 with D = Q/Q_max + δ,
+        # and Q is the raw EMA, so in those units the newest term is (1-β)/(β Q_max) · H_Q
+        # (an overall factor β on the metric cancels from the direction: msign is
+        # scale-invariant and the ρ/σ_max(W) rescale removes it).
+        gQ = ((1.0 - cb) / (cb * Q.amax(-1).clamp_min(1e-30))).view(-1, 1, 1)
+        gP = ((1.0 - cb) / (cb * P.amax(-1).clamp_min(1e-30))).view(-1, 1, 1)
+        # Grams under the new metric: C_A = A Q̃ Aᵀ = QB + γ (X_A Aᵀ)ᵀ (X_A Aᵀ), C_B mirrors.
+        XAa = XA @ Aw.transpose(-2, -1)                                 # n x r x r
+        XBb = XB @ Bw                                                   # n x r x r
+        QBn = QB + gQ * (XAa.transpose(-2, -1) @ XAa)
+        PAn = PA + gP * (XBb.transpose(-2, -1) @ XBb)
+        PAh_n = gram_ns_inv_sqrt(self._sym(PAn), nsteps=self.higham_iters, eps=self.delta,
+                                 eps_relative=True)
+        QBh_n = gram_ns_inv_sqrt(self._sym(QBn), nsteps=self.higham_iters, eps=self.delta,
+                                 eps_relative=True)
+        # d-side factor: Q̃ = L0 (I + ZᵀZ) L0ᵀ with L0 = D^1/2 R̂^1/2 and Z = √γ X L0⁻ᵀ, so
+        # L = L0 E^1/2, and the step's L⁻ᵀ = L0⁻ᵀ E^-1/2 appends E^-1/2 after the history
+        # whitening (A: on the right; B: on the left, Z = √γ L0⁻¹ Xᵀ).
+        lr = self._lowrank_group(idxs)
+        ZA = XA * Q_isqrt.unsqueeze(1)
+        ZB = P_isqrt.unsqueeze(-1) * XB.transpose(-2, -1)
+        if lr is not None:
+            ZA = self._lowrank_isqrt(lr, "A", ZA)
+            ZB = self._lowrank_isqrt(lr, "B", ZB)
+        EA = self._inv_sqrt_one_plus(gQ.sqrt() * ZA, left=False)
+        EB = self._inv_sqrt_one_plus(gP.sqrt() * ZB, left=True)
+        return (lambda x: PAh_n @ x), (lambda x: x @ QBh_n), EA, EB
+
     def _due(self, i, step):
         """Whether pair i refreshes after this step (staggered phases)."""
         K, S = self.lowrank_refresh_every, self.lowrank_stagger
@@ -3966,6 +4063,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lowrank_refresh(self, step=None, force=False):
         """Re-estimate U, K on the due pairs, batched per (shape group, side)."""
         step = int(self.pair_state[0]["step"]) if step is None else int(step)
+        if self.lowrank_rank == 0:
+            return
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
                 s = self._lr_store[(gkey, side)]
@@ -13636,6 +13735,7 @@ def build_optimizer(
     lowrank_refresh_every: int = 50,
     lowrank_live_spectrum: bool = False,
     lowrank_stagger: int = 1,
+    lowrank_innovation: str = "off",
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

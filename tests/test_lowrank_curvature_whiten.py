@@ -166,3 +166,62 @@ def test_legacy_probe_is_used_until_the_next_refresh():
     torch.testing.assert_close(opt._probe(st, "A", st["lrU_A"], st["lrG_A"]), legacy)
     opt._lowrank_refresh(force=True)
     assert "lrOm_A" not in st
+
+
+# ── current-sample innovation (lowrank_innovation) ────────────────────────────
+def test_inv_sqrt_one_plus_matches_dense():
+    g = torch.Generator().manual_seed(3)
+    d, r = 10, 3
+    Z = torch.randn(1, r, d, generator=g, dtype=torch.float64)
+    x = torch.randn(1, 4, d, generator=g, dtype=torch.float64)
+    Em = _isqrt(torch.eye(d, dtype=torch.float64) + Z[0].T @ Z[0])
+    _, opt = _run(LR, 1, lowrank_rank=0)
+    torch.testing.assert_close(opt._inv_sqrt_one_plus(Z, left=False)(x)[0], x[0] @ Em, rtol=1e-3, atol=1e-4)
+    Zc = Z.transpose(-2, -1)                                            # d x r, B side
+    y = x.transpose(-2, -1)
+    torch.testing.assert_close(opt._inv_sqrt_one_plus(Zc, left=True)(y)[0], Em @ y[0], rtol=1e-3, atol=1e-4)
+
+
+def test_innovated_direction_matches_dense_msign():
+    # Q̃ = Q̂ + γ XsᵀXs; the step applies E^-1/2 after the history whitening on both sides
+    # of msign, which must equal msign(M Q̃^-1/2) Q̃^-1/2 with a dense Q̃^-1/2.
+    d, k, r = 12, 3, 4
+    D, Qh, lr = _metric(d, k)
+    g = torch.Generator().manual_seed(5)
+    Xs = torch.randn(1, r, d, generator=g, dtype=torch.float64)
+    M = torch.randn(1, r, d, generator=g, dtype=torch.float64)
+    gam = 0.7
+    Dm = D.rsqrt()
+    _, opt = _run(LR, 1, lowrank_rank=0)
+    E = opt._inv_sqrt_one_plus(gam ** 0.5 * LR._lowrank_isqrt(lr, "A", Xs * Dm), left=False)
+    z = E(LR._lowrank_isqrt(lr, "A", M * Dm))
+    W = LR._lowrank_isqrt(lr, "A", E(_msign(z[0]).unsqueeze(0))) * Dm
+    Qm = _isqrt(Qh + gam * Xs[0].T @ Xs[0])
+    torch.testing.assert_close(W[0], _msign(M[0] @ Qm) @ Qm, rtol=1e-3, atol=1e-4)
+
+
+def test_innovation_off_at_rank_zero_is_the_diagonal_step():
+    m0, _ = _run(CurvatureWhitenLoRA, 5)
+    m1, opt = _run(LR, 5, lowrank_rank=0)
+    assert opt._lr_store == {}
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)
+
+
+def test_innovation_changes_the_step_and_stays_finite():
+    m0, _ = _run(CurvatureWhitenLoRA, 6)
+    for k in (0, 3):
+        for mode in ("current", "previous"):
+            m1, _ = _run(LR, 6, lowrank_rank=k, lowrank_oversample=2, lowrank_refresh_every=3,
+                         lowrank_innovation=mode)
+            assert all(torch.isfinite(p).all() for p in m1.parameters()), (k, mode)
+            assert any((p0 - p1).abs().max() > 1e-6
+                       for p0, p1 in zip(m0.parameters(), m1.parameters())), (k, mode)
+
+
+def test_innovation_previous_first_step_is_history_only():
+    m0, _ = _run(CurvatureWhitenLoRA, 1)
+    m1, opt = _run(LR, 1, lowrank_rank=0, lowrank_innovation="previous")
+    assert "innX_A" in opt.pair_state[0]
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        torch.testing.assert_close(p1, p0, rtol=1e-5, atol=1e-6)

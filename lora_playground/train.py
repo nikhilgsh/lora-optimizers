@@ -903,6 +903,10 @@ def make_parser():
     parser.add_argument("--lowrank_stagger", type=int, default=1,
                         help="kl-lowrank-polar-lora: refresh pairs in this many phases across each refresh "
                              "period (1 = all pairs at once).")
+    parser.add_argument("--lowrank_innovation", choices=["off", "current", "previous"], default="off",
+                        help="kl-lowrank-polar-lora: add the newest rank-r EMA sample to the step's metric "
+                             "exactly (current), or last step's sample (previous, control). "
+                             "--lowrank_rank 0 makes the history the diagonal alone.")
     parser.add_argument("--lowrank_live_spectrum", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: keep K = diag(Uᵀ R U) live (EMA) between refreshes.")
     parser.add_argument("--lowrank_refresh_every", type=int, default=50,
@@ -1656,6 +1660,7 @@ def main():
         lowrank_refresh_every=args.lowrank_refresh_every,
         lowrank_live_spectrum=args.lowrank_live_spectrum,
         lowrank_stagger=args.lowrank_stagger,
+        lowrank_innovation=args.lowrank_innovation,
         basis_rank_k=args.basis_rank_k,
         dump_query_every=args.dump_query_every,
         dump_query_dir=args.dump_query_dir,
