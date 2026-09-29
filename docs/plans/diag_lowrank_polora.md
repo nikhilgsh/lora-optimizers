@@ -19,17 +19,20 @@ flags; `scripts/diag/wall_speedups.py`):
 | AdamW (lr 1e-4) | 1.00x | — | 1.00x | 25.88 GiB |
 | diagonal PoLoRA | 1.70x | +6.1% | 1.60x | 25.35 GiB |
 | k = 64, refresh 200, compact | 1.88x (refresh-50 fp32 run) | +8.4% | 1.74x | 25.57 GiB |
-| **k = 256 = r, refresh 200, compact** | **2.04x** | **+9.7%** | **1.86x** | **25.95 GiB** |
+| **k = 256 = r, refresh 200, compact** | **2.08x at lr 3e-2** (2.04x at 1e-2) | **+9.9% (v5)** | **1.89x** | **25.95 GiB** |
 | k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
-| k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2; 1e-1 running) | +10.1% (v5) | 1.92x | 26.45 GiB |
+| k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2, 1.04x at 1e-1) | +10.1% (v5) | 1.92x | 26.45 GiB |
 | dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
 Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
 50 2.07x at lr 3e-2 (bracketed); oracle rank-256 (dense storage) 2.09x; dense P, Q 2.66x (ceiling,
 quadratic state). Compact vs fp32 state at k = 256: final eval 0.3584 vs 0.3589, same 2.04x.
 
-So k = r compact is AdamW-sized in memory, 2.04x in steps and 1.86x in wall clock over AdamW
-(1.16x over diagonal PoLoRA); k trades memory for speed below it, and the dense-narrow hybrid
+So k = r compact at lr 3e-2 is AdamW-sized in memory, 2.08x in steps and 1.89x in wall clock over
+AdamW (1.18x over diagonal PoLoRA); k trades memory for speed below it. At matched lr 3e-2, k = 2r
+adds 0.04x in steps / 0.03x wall (final 0.3561 vs 0.3579, a 0.0018 gap ~ 1 sigma of AdamW's seed
+spread, single seed) for ~35% more optimizer state: the rank frontier is flattening past k = r.
+k = 1024 (lr 1e-2 / 3e-2) queued on eval, gpu, gpupreempt. The dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
