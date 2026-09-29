@@ -21,7 +21,7 @@ flags; `scripts/diag/wall_speedups.py`):
 | k = 64, refresh 200, compact | 1.88x (refresh-50 fp32 run) | +8.4% | 1.74x | 25.57 GiB |
 | **k = 256 = r, refresh 200, compact** | **2.04x** | **+9.7%** | **1.86x** | **25.95 GiB** |
 | k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
-| k = 512 = 2r, refresh 200, compact | running (lr 1e-2, 3e-2) | — | — | — |
+| k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2; 1e-1 running) | H100 timing running | — | 26.38 GiB (L40S) |
 | dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
 Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
@@ -30,7 +30,9 @@ quadratic state). Compact vs fp32 state at k = 256: final eval 0.3584 vs 0.3589,
 
 So k = r compact is AdamW-sized in memory, 2.04x in steps and 1.86x in wall clock over AdamW
 (1.16x over diagonal PoLoRA); k trades memory for speed below it, and the dense-narrow hybrid
-loses on wall clock. Whether k = 2r still pays is the open point (runs above).
+loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
+k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
+lr 1e-1 bracket, and k = 512's H100 step time are running (multiqueue/lowrank_frontier).
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
