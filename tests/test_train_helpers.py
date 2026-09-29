@@ -356,3 +356,14 @@ def test_heldout_factor_direction_losses_token_weight_multiple_batches():
     assert result["heldout_probe_batches"] == 2
     for label in ("pre", "lagged", "fresh", "identity"):
         assert result[f"heldout_loss_{label}"] == expected
+
+
+def test_wall_speedup_and_steady_state_step_time(tmp_path):
+    import json
+    from lora_playground.leaderboard import wall_speedup_from_frac
+    from lora_playground.timing import steady_state_s_per_step
+    log = tmp_path / "x.log"
+    log.write_text("\n".join(json.dumps({"event": "eval", "step": s, "train_elapsed_sec": t})
+                             for s, t in [(100, 50.0), (200, 150.0), (300, 250.0)]) + "\nnot json\n")
+    assert steady_state_s_per_step(log, 100, 300) == 1.0
+    assert abs(wall_speedup_from_frac(0.5, 1.1, 1.0) - 2.0 / 1.1) < 1e-12   # 2x in steps, 10% slower per step

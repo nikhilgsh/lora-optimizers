@@ -94,8 +94,24 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    (`kron_rotdiag_llama32_openmath_r256_9k_narrow_lr3e-2`, lr 3e-2 only) is 2.15x, i.e. 47% of
    the diagonal (1.70x) to dense (2.66x) speedup gap, vs 2.07x for rank-256 everywhere
    (`scripts/diag/rotdiag_speedups.py`). Its H100 step time is in the v4 benchmark
-   (job 7128580: AdamW, diagonal, k = 256 refresh-200 fp32 and compact, k = 64 compact, dense
    <= 2048), which is also the first overhead-vs-AdamW measurement.
+9. **Wall-clock speedup vs AdamW** (`scripts/diag/wall_speedups.py <bench dir>` = step speedup
+   x AdamW s/step / arm s/step, both step times from one benchmark job, steps 100-300;
+   `leaderboard.wall_speedup_from_frac`, `timing.steady_state_s_per_step`). Provisional, L40S
+   (eval partition, node shared with a training job; `results/bench/lowrank_l40s_v4`):
+
+   | arm | s/step | vs AdamW | step speedup | wall speedup |
+   |---|---|---|---|---|
+   | AdamW | 2.182 | — | 1.00x | 1.00x |
+   | diagonal PoLoRA | 2.310 | +5.9% | 1.70x | 1.61x |
+   | k = 64 refresh 200 compact | 2.358 | +8.1% | 1.88x (from k = 64 refresh 50 fp32) | 1.74x |
+   | k = 256 refresh 200 fp32 | 2.375 | +8.9% | 2.04x | 1.87x |
+   | k = 256 refresh 200 compact | 2.378 | +9.0% | (run in progress) | — |
+   | dense P, Q on sides <= 2048 | 2.639 | +21.0% | 2.15x (lr 3e-2 only) | 1.78x |
+
+   The hybrid's extra step speedup does not pay for its step time: 1.78x wall vs 1.87x for
+   rank-256 everywhere. H100 numbers (target hardware) replace these when
+   `results/bench/lowrank_h100_v4` lands.
 
 Goal: the implementation of PoLoRA with a diagonal + rank-k metric (in place of
 the diagonal P, Q) that is Pareto-optimal in **performance** (speedup vs AdamW)

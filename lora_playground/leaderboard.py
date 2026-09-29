@@ -118,6 +118,14 @@ def speedup_from_frac(frac: float) -> float:
     return 1.0 / frac
 
 
+def wall_speedup_from_frac(frac: float, s_per_step: float, s_per_step_adamw: float) -> float:
+    """Wall-clock speedup vs AdamW: ``speedup_from_frac(frac) * s_per_step_adamw / s_per_step``,
+    i.e. AdamW's time to its own final loss over this arm's time to the same loss. Both
+    step times must come from the same benchmark job (same hardware, flags, batch), e.g.
+    `timing.steady_state_s_per_step` on each arm's log."""
+    return speedup_from_frac(frac) * s_per_step_adamw / s_per_step
+
+
 def labeled_completed_runs(
     runs: list[tuple[dict, list[dict]]],
     variant_key: Callable[[dict], str | None],

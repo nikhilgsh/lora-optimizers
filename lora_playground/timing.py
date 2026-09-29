@@ -179,6 +179,25 @@ def s_per_step_from_log(log_path: str | Path) -> tuple[float, int, float]:
     return (max(median(deltas), last_el / last_step), last_step, last_el)
 
 
+def steady_state_s_per_step(log_path: str | Path, lo: int, hi: int) -> float:
+    """Seconds per step between the evals at steps ``lo`` and ``hi`` (cumulative
+    ``train_elapsed_sec``), for step-time COMPARISONS between arms of one benchmark job
+    -- unlike `s_per_step_from_log`, which is a conservative budget for a wall request.
+    Choose [lo, hi] past compile warmup and wide enough to include any periodic work
+    (e.g. a refresh every N steps) at its true frequency."""
+    el = {}
+    for line in Path(log_path).read_text().splitlines():
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if e.get("event") == "eval" and "train_elapsed_sec" in e:
+            el[int(e["step"])] = float(e["train_elapsed_sec"])
+    if lo not in el or hi not in el:
+        raise ValueError(f"{log_path}: no eval at step {lo} and/or {hi} (have {sorted(el)})")
+    return (el[hi] - el[lo]) / (hi - lo)
+
+
 def _config_event(log_path: str | Path) -> dict:
     for line in Path(log_path).read_text().splitlines():
         line = line.strip()

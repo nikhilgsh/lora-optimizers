@@ -36,18 +36,19 @@ ARMS = {
 for _k in (32, 64, 128, 256):
     for _ref in (50, 200):
         for _live in (False, True):
-            ARMS[f"kl-lowrank k={_k} ref{_ref}{' live' if _live else ''}"] = (
-                "kl-lowrank-polar-lora",
-                (lambda k, ref, live: lambda c: c.get("lowrank_rank") == k
-                 and c.get("lowrank_refresh_every") == ref
-                 and bool(c.get("lowrank_live_spectrum")) == live)(_k, _ref, _live))
+            for _state in ("fp32", "compact"):
+                ARMS[f"kl-lowrank k={_k} ref{_ref}{' live' if _live else ''}{' compact' if _state == 'compact' else ''}"] = (
+                    "kl-lowrank-polar-lora",
+                    (lambda k, ref, live, state: lambda c: c.get("lowrank_rank") == k
+                     and c.get("lowrank_refresh_every") == ref
+                     and bool(c.get("lowrank_live_spectrum")) == live
+                     and (c.get("lowrank_state") or "fp32") == state
+                     and (c.get("lowrank_innovation") or "off") == "off")(_k, _ref, _live, _state))
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--target", type=float, default=0.3835, help="AdamW lr 1e-4 final loss at 9000")
-    ap.add_argument("--horizon", type=int, default=9000)
-    a = ap.parse_args()
+def step_speedups(target=0.3835, horizon=9000):
+    """{arm label: {lr: (median speedup vs AdamW, median final eval loss)}} over completed runs."""
+    table = {}
     for label, (opt, pred) in ARMS.items():
         out = {}
         for c, h in load_runs(where={"optimizer": opt, "model_name": "meta-llama/Llama-3.2-1B",
@@ -55,14 +56,23 @@ def main():
             if "openmath" not in c.get("data_dir", "") or c.get("global_batch_size") != 16 or not pred(c):
                 continue
             ev = [e for e in h if "eval_loss" in e]
-            if max(e["step"] for e in ev) < a.horizon:
+            if max(e["step"] for e in ev) < horizon:
                 continue
             out.setdefault(c["lr"], []).append(
-                (speedup_from_frac(reach_fraction(ev, a.target, a.horizon)), ev[-1]["eval_loss"]))
-        cells = {lr: (round(st.median(s for s, _ in v), 2), round(st.median(l for _, l in v), 4))
-                 for lr, v in sorted(out.items())}
+                (speedup_from_frac(reach_fraction(ev, target, horizon)), ev[-1]["eval_loss"]))
+        cells = {lr: (st.median(s for s, _ in v), st.median(l for _, l in v)) for lr, v in sorted(out.items())}
         if cells:
-            print(f"{label:34s} {cells}")
+            table[label] = cells
+    return table
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", type=float, default=0.3835, help="AdamW lr 1e-4 final loss at 9000")
+    ap.add_argument("--horizon", type=int, default=9000)
+    a = ap.parse_args()
+    for label, cells in step_speedups(a.target, a.horizon).items():
+        print(f"{label:34s} {({lr: (round(s, 2), round(l, 4)) for lr, (s, l) in cells.items()})}")
 
 
 if __name__ == "__main__":
