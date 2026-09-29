@@ -109,7 +109,13 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    | k = 256 refresh 200 compact | 2.378 | +9.0% | (run in progress) | — |
    | dense P, Q on sides <= 2048 | 2.639 | +21.0% | 2.15x (lr 3e-2 only) | 1.78x |
 
-   The hybrid's extra step speedup does not pay for its step time: 1.78x wall vs 1.87x for
+   Memory per LoRA parameter (compact state): AdamW 8 bytes; diagonal PoLoRA ~4; the rank-k
+   part adds ~(3.06 k + 128)/r (int8 U 1.06 k, bf16 sketch 2 (k + 64), per unit side width),
+   so **k = r gives total state ~7.6 bytes/parameter, about AdamW's** -- now the default
+   (fa73c93: `--lowrank_rank` defaults to `--lora_r`, `--lowrank_refresh_every` to 200).
+   k = 512 = 2r (~10.6 bytes/parameter, 1.3x AdamW) at lr 1e-2 / 3e-2 is running to locate the
+   frontier past AdamW-sized state (jobs 7131059, 7131061; eval L40S).
+      The hybrid's extra step speedup does not pay for its step time: 1.78x wall vs 1.87x for
    rank-256 everywhere. H100 numbers (target hardware) replace these when
    `results/bench/lowrank_h100_v4` lands.
 
