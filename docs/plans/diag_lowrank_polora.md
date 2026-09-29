@@ -35,7 +35,11 @@ k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 ru
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
 (`results/bench/lowrank_h100_v5`, one job): AdamW 1.389 s/step, k = 256 compact 1.527 (+9.9%,
 1.85x wall), k = 512 compact 1.529 (+10.1%, 1.92x wall at its lr 3e-2); doubling k costs 0.2
-points of step time and 0.5 GiB of peak memory.
+points of step time and 0.5 GiB of peak memory. k = 512 lr bracket: at step 8250, 1e-2 0.3609,
+3e-2 0.3591, 1e-1 0.3849, so 3e-2 is its best; at matched lr 3e-2, k = 256 compact is 0.3609.
+k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 sides;
+≈ 16.7 bytes/parameter total, ≈ 2.1x AdamW) at lr 1e-2 / 3e-2 queued (multiqueue/lowrank_k1024);
+30-step smoke: finite, 20.8 GB peak at batch 1.
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
