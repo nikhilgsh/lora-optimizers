@@ -230,6 +230,7 @@ def _config_defaults() -> Mapping[str, Any]:
 _EARLIER_DEFAULTS: Mapping[str, tuple] = {
     "lowrank_rank": (64,),             # k = r (None) since fa73c93
     "lowrank_refresh_every": (50,),    # 200 since fa73c93
+    "lowrank_state": ("fp32",),        # compact since the k = 256 compact run matched fp32
 }
 
 

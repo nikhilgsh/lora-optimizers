@@ -2,32 +2,35 @@
 
 ## Answer (Llama-3.2-1B, OpenMathInstruct-2, r = 256; single seed; see the evidence below)
 
-**Implementation:** `kl-lowrank-polar-lora` — per side Q̂ = D^1/2 (I + U (K - I) Uᵀ) D^1/2 with D
-PoLoRA's live diagonal, U (d x k) and diagonal K from a whitened, re-seeded Nyström sketch with
-l = k + 64 probes, applied in factored form (O(r d k) per step, nothing d x d). K frozen between
-refreshes (a live K measured no better). Refresh every 200 steps is at least as good as every 50.
+**Implementation (the code defaults):** `kl-lowrank-polar-lora` with k = r, refresh every 200
+steps, `--lowrank_state compact`. Per side Q̂ = D^1/2 (I + U (K - I) Uᵀ) D^1/2 with D PoLoRA's
+live diagonal, U (d x k) and diagonal K from a whitened, re-seeded Nyström sketch with l = k + 64
+probes, applied in factored form (O(r d k) per step, nothing d x d); K frozen between refreshes.
+Compact state: U int8 with 64-row block scales, the sketch bf16, the probe columns regenerated
+from a seed. State ≈ (3.06 k + 128)/r bytes per LoRA parameter on top of PoLoRA's fp32
+momentum, so at k = r the whole optimizer state is ≈ AdamW's.
 
-| k | best lr | speedup vs AdamW (9000 steps) | H100 step time vs diagonal | extra GPU memory |
+Wall-clock speedup vs AdamW = step speedup (9000 steps, best lr) x AdamW s/step / arm s/step,
+step times from one H100 PCIe job (`results/bench/lowrank_h100_v4`, steps 100-300, production
+flags; `scripts/diag/wall_speedups.py`):
+
+| arm | step speedup | s/step vs AdamW | wall speedup | peak GPU memory |
 |---|---|---|---|---|
-| 0 (diagonal PoLoRA) | 1e-2 | 1.70× | — | — |
-| 32 | 1e-2 | 1.83× | not measured | not measured |
-| 64 | 1e-2 | 1.88× | +1.8% | +0.7 GiB |
-| 128 | 1e-2 | 1.96× | not measured | not measured |
-| 256 | 3e-2 (bracketed: 1e-1 0.4123 vs 3e-2 0.3860 at step 4000) | 2.07× | +3.3% | +1.7 GiB |
-| 256, refresh every 200 | 1e-2 | 2.04× | lower than refresh 50 (4x fewer refreshes; not timed) | same |
-| oracle rank-256 (dense d x d storage) | 1e-2 | 2.09× | +150% | +28.6 GiB |
-| dense P, Q (ceiling) | 3e-2 | 2.66× | — | — |
+| AdamW (lr 1e-4) | 1.00x | — | 1.00x | 25.88 GiB |
+| diagonal PoLoRA | 1.70x | +6.1% | 1.60x | 25.35 GiB |
+| k = 64, refresh 200, compact | 1.88x (refresh-50 fp32 run) | +8.4% | 1.74x | 25.57 GiB |
+| **k = 256 = r, refresh 200, compact** | **2.04x** | **+9.7%** | **1.86x** | **25.95 GiB** |
+| k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
+| k = 512 = 2r, refresh 200, compact | running (lr 1e-2, 3e-2) | — | — | — |
+| dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
-Step time and memory: H100 PCIe, production flags, after the state reduction (94e289f);
-`results/bench/lowrank_h100_v2/`, job 7125563 (k = 64 with --lowrank_stagger 5; k = 256 unstaggered,
-staggered 5 gives 1.539 s/step, same memory). Diagonal: 1.488 s/step, 25.3 GiB.
+Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
+50 2.07x at lr 3e-2 (bracketed); oracle rank-256 (dense storage) 2.09x; dense P, Q 2.66x (ceiling,
+quadratic state). Compact vs fp32 state at k = 256: final eval 0.3584 vs 0.3589, same 2.04x.
 
-Pareto points: k = 64 (+1.8% time, +0.7 GiB, 1.88×), k = 128 (1.96×), k = 256 (+3.3% time,
-+1.7 GiB, 2.07×). k = 256 recovers essentially all of the oracle rank-256 gain; on wall clock it
-is ≈ (2.07/1.70)/1.033 ≈ 1.18x faster than diagonal PoLoRA on this workload.
-
-Correction (2026-09-28): the live spectrum was first credited with the k = 64 gain; that compared
-live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k = 256 2.02× vs 2.01×.
+So k = r compact is AdamW-sized in memory, 2.04x in steps and 1.86x in wall clock over AdamW
+(1.16x over diagonal PoLoRA); k trades memory for speed below it, and the dense-narrow hybrid
+loses on wall clock. Whether k = 2r still pays is the open point (runs above).
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 

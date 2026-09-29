@@ -82,6 +82,8 @@ def _run(cls, steps, **kw):
     m = Tiny()
     for p in m.parameters():
         nn.init.normal_(p, std=0.3)
+    if cls is LR:                  # these tests read the fp32 layout unless they pick a state
+        kw.setdefault("lowrank_state", "fp32")
     opt = cls(m, lr=1e-2, **PROD, **kw)
     for t in range(1, steps + 1):
         g = torch.Generator().manual_seed(1000 + t)
@@ -287,6 +289,7 @@ def test_compact_tracks_fp32_after_refreshes():
     assert rel < 0.2
 
 
-def test_default_rank_is_the_lora_rank():
-    _, opt = _run(LR, 1)                     # Tiny: r = 4 on every pair
-    assert opt.lowrank_rank == 4 and opt.lowrank_refresh_every == 200
+def test_defaults_are_k_equals_r_refresh_200_compact():
+    torch.manual_seed(0)
+    opt = LR(Tiny(), lr=1e-2, **PROD)        # Tiny: r = 4 on every pair
+    assert opt.lowrank_rank == 4 and opt.lowrank_refresh_every == 200 and opt.lowrank_state == "compact"

@@ -36,7 +36,7 @@ live_args=(--no-lowrank_live_spectrum)
 [ "$lowrank_live_spectrum" = "1" ] && live_args=(--lowrank_live_spectrum)
 lowrank_stagger=${16:-1}                # refresh phases per period
 lowrank_innovation=${17:-off}           # off | current | previous (newest EMA sample in the step's metric)
-lowrank_state=${18:-fp32}               # fp32 | compact (int8 U, regenerated probe columns)
+lowrank_state=${18:-compact}            # compact (int8 U, bf16 sketch, regenerated probe) | fp32
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)

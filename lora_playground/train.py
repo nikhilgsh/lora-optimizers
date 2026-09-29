@@ -908,7 +908,7 @@ def make_parser():
                         help="kl-lowrank-polar-lora: add the newest rank-r EMA sample to the step's metric "
                              "exactly (current), or last step's sample (previous, control). "
                              "--lowrank_rank 0 makes the history the diagonal alone.")
-    parser.add_argument("--lowrank_state", choices=["fp32", "compact"], default="fp32",
+    parser.add_argument("--lowrank_state", choices=["fp32", "compact"], default="compact",
                         help="kl-lowrank-polar-lora: 'compact' stores U in int8 (64-row block scales) "
                              "and regenerates the probe columns instead of storing them.")
     parser.add_argument("--lowrank_live_spectrum", action=argparse.BooleanOptionalAction, default=False,

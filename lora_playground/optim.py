@@ -3842,7 +3842,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
-                 lowrank_stagger=1, lowrank_innovation="off", lowrank_state="fp32", **kwargs):
+                 lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact", **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
@@ -13915,7 +13915,7 @@ def build_optimizer(
     lowrank_live_spectrum: bool = False,
     lowrank_stagger: int = 1,
     lowrank_innovation: str = "off",
-    lowrank_state: str = "fp32",
+    lowrank_state: str = "compact",
     basis_rank_k: int = 0,
     dump_query_every: int = 0,
     dump_query_dir=None,

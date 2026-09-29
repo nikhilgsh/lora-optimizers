@@ -828,7 +828,8 @@ def test_lowrank_resumes_after_its_first_refresh(tmp_path):
     def make(model):
         return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3,
                                precond_method="gram_ns", cw_picard_iters=1,
-                               lowrank_rank=2, lowrank_oversample=1, lowrank_refresh_every=2)
+                               lowrank_rank=2, lowrank_oversample=1, lowrank_refresh_every=2,
+                               lowrank_state="fp32")
 
     def init(model):                                 # nonzero A and B, so both factor gradients are nonzero
         for p in model.parameters():
