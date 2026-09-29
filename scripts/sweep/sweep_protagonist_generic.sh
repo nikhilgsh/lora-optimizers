@@ -20,6 +20,7 @@ lora_r=${8:-256}
 precond_method=${9:-gram_ns}            # protagonist inverse-sqrt: Polar-Express Gram NS (was eigh)
 cw_metric_init=${10:-1e-12}             # diagonal-metric (Q/P) init: εI=1e-12 (default, branch-free, ≡zero); zero/ones/delta are ablations
 cw_solved_rho=${11:-0}                  # "1" = solved magnitude rule (ρ·t+ρ²=η, GPT-opt solved_rho port)
+cw_rebalance_every=${12:-0}             # K>0: re-factor each pair to B'ᵀB'=A'A'ᵀ (same BA) every K steps; 0 = off
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -79,6 +80,7 @@ python train_lora.py \
     --cw_nesterov \
     --cw_metric_init "$cw_metric_init" \
     "${solved_args[@]}" \
+    --cw_rebalance_every "$cw_rebalance_every" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \

@@ -1106,6 +1106,11 @@ def make_parser():
                              "measured, instead of the bound ρ=η/(σmax(A)+σmax(B)). Keeps the "
                              "certificate ‖Δ(BA)‖₂≤η while spending the full budget. "
                              "Incompatible with --cw_unpinned/--cw_no_radius.")
+    parser.add_argument("--cw_rebalance_every", type=int, default=0,
+                        help="Every K optimizer steps, re-factor each LoRA pair into the "
+                             "balanced gauge B'ᵀB' = A'A'ᵀ with B'A' = BA unchanged, "
+                             "transporting m_A, m_B (utils.balance_lora_pair). 0 = off. "
+                             "kl-diag-polar-lora with --precond_method gram_ns only.")
     parser.add_argument("--cw_factor_a", type=float, default=0.0,
                         help="Per-factor shape exponent for A: c_A=(r/d_in)^a, folded "
                              "into the operator-norm radius (product cap preserved). "
@@ -1699,6 +1704,7 @@ def main():
         msign=args.msign,
         cw_unpinned=args.cw_unpinned,
         cw_solved_rho=args.cw_solved_rho,
+        cw_rebalance_every=args.cw_rebalance_every,
         cw_factor_a=args.cw_factor_a,
         cw_factor_b=args.cw_factor_b,
         rdinv_variant=args.rdinv_variant,
@@ -1880,6 +1886,7 @@ def main():
             "msign": getattr(optimizer, "msign", args.msign),
             "cw_unpinned": getattr(optimizer, "cw_unpinned", args.cw_unpinned),
             "cw_solved_rho": getattr(optimizer, "cw_solved_rho", args.cw_solved_rho),
+            "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
             "cw_factor_b": getattr(optimizer, "cw_factor_b", args.cw_factor_b),
             "anderson_m": args.anderson_m,
@@ -2173,6 +2180,9 @@ def main():
                 log_event({"event": "optim_heldout_probe_exit", "step": step})
                 break
         scheduler.step()
+        _rb = getattr(optimizer, "_last_rebalance", None)
+        if _rb is not None and _rb.get("step") == step:
+            log_event({"event": "rebalance", **_rb})
         total_tokens += step_tokens
         window_loss_sum += step_loss
         window_tokens += step_tokens

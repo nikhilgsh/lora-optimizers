@@ -788,3 +788,41 @@ def collect_lora_pairs_named(model, adapter_name=None):
                 if hasattr(mod.lora_A, "weight") and hasattr(mod.lora_B, "weight"):
                     triples.append((mod.lora_A.weight, mod.lora_B.weight, mod_name))
     return triples
+
+
+@torch.no_grad()
+def balance_lora_pair(A, B, m_A=None, m_B=None, min_rel_sv=1e-10):
+    """Re-factor B A into the balanced gauge, in place; returns a status dict.
+
+    With B = Q_b R_b, Aᵀ = Q_a R_a and the r x r product R_b R_aᵀ = U S Vᵀ,
+
+        B' = Q_b U S^1/2,   A' = S^1/2 Vᵀ Q_aᵀ,
+
+    so B'A' = BA and B'ᵀB' = A'A'ᵀ = S. Equivalently A' = R A, B' = B R⁻¹ with
+    R = S^1/2 Vᵀ R_a^-ᵀ. Factor gradients transform as G_A' = B'ᵀG = R⁻ᵀ G_A and
+    G_B' = G A'ᵀ = G_B Rᵀ, so momenta (EMAs of them) are transported the same
+    way: m_A' = R⁻ᵀ m_A = S^-1/2 Vᵀ R_a m_A,  m_B' = m_B Rᵀ = m_B R_a⁻¹ V S^1/2.
+
+    Computed in float64. A pair whose product is numerically rank deficient
+    (s_min / s_max < ``min_rel_sv``, e.g. B = 0 at init) is left untouched,
+    since R would be singular.
+    """
+    A64, B64 = A.double(), B.double()
+    Qb, Rb = torch.linalg.qr(B64)
+    Qa, Ra = torch.linalg.qr(A64.T)
+    U, S, Vh = torch.linalg.svd(Rb @ Ra.T)
+    if S[0] <= 0 or (S[-1] / S[0]) < min_rel_sv:
+        return {"balanced": False, "rel_err_BA": 0.0}
+    sh = S.sqrt()
+    Bn = Qb @ (U * sh)
+    An = (sh.unsqueeze(1) * Vh) @ Qa.T
+    BA = B64 @ A64
+    rel_err = ((Bn @ An - BA).norm() / BA.norm().clamp_min(1e-300)).item()
+    A.copy_(An.to(A.dtype))
+    B.copy_(Bn.to(B.dtype))
+    if m_A is not None:
+        m_A.copy_(((sh.reciprocal().unsqueeze(1) * Vh) @ (Ra @ m_A.double())).to(m_A.dtype))
+    if m_B is not None:
+        RT = torch.linalg.solve_triangular(Ra, Vh.T * sh, upper=True)   # R_a⁻¹ V S^1/2
+        m_B.copy_((m_B.double() @ RT).to(m_B.dtype))
+    return {"balanced": True, "rel_err_BA": rel_err}

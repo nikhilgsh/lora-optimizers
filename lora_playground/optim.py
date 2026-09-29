@@ -1611,7 +1611,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  precond_refresh_every=10, kl_coupled=False, soap_v=True,
                  diag_metric=False, cw_picard_iters=1, flat_outer=False,
                  cw_nesterov=None, cw_no_radius=False, cw_no_diag_curv=False,
-                 cw_unpinned=False, cw_solved_rho=False,
+                 cw_unpinned=False, cw_solved_rho=False, cw_rebalance_every=0,
                  precond=None, freeze_factorwise_slots=False, msign="full",
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
@@ -1904,6 +1904,23 @@ class CurvatureWhitenLoRA(Optimizer):
             raise ValueError(
                 "cw_solved_rho re-sizes the operator-norm magnitude rule; it is "
                 "incompatible with cw_unpinned/cw_no_radius (which remove it).")
+        # Gauge rebalancing (0 = off). Every K steps, after the update, re-factor each
+        # pair so B'A' = BA and B'ᵀB' = A'A'ᵀ (utils.balance_lora_pair), transporting
+        # m_A, m_B as the factor gradients transform. P, Q describe the weight
+        # gradient and are left as they are. Only the protagonist path is supported:
+        # the eigh path's stored eigenbases U_A/U_B and the SOAP second moments are
+        # gauge-dependent state this does not transport.
+        self.cw_rebalance_every = int(cw_rebalance_every)
+        if self.cw_rebalance_every < 0:
+            raise ValueError("cw_rebalance_every must be >= 0.")
+        if self.cw_rebalance_every:
+            bad = [n for n, ok in {"diag_metric": self.diag_metric, "soap_v=False": not self.soap_v,
+                                   "precond_method!=eigh": self.precond_method != "eigh",
+                                   "class=CurvatureWhitenLoRA": type(self) is CurvatureWhitenLoRA}.items()
+                   if not ok]
+            if bad:
+                raise ValueError("cw_rebalance_every requires " + ", ".join(bad))
+        self._last_rebalance = None
         # Per-factor shape scaling (sweep knob). c_A = (r/d_in)^a, c_B = (d_out/r)^b,
         # folded into the operator-norm radius so the merged product cap stays η:
         #   ρ = η / (c_A·σmax(B) + c_B·σmax(A)),  σmax(dA)=c_A·ρ,  σmax(dB)=c_B·ρ.
@@ -2129,6 +2146,23 @@ class CurvatureWhitenLoRA(Optimizer):
         return rec
 
     @torch.no_grad()
+    def _rebalance_pairs(self):
+        """Re-factor every pair into the balanced gauge (see cw_rebalance_every)."""
+        from .utils import balance_lora_pair
+        n_bal, max_err = 0, 0.0
+        for i, (A, B) in enumerate(self.pairs):
+            st = self.pair_state[i]
+            out = balance_lora_pair(A, B, st['m_A'], st['m_B'])
+            if out["balanced"]:
+                n_bal += 1
+                max_err = max(max_err, out["rel_err_BA"])
+                for k in [k for k in st if k.startswith('v_sigma')]:
+                    del st[k]
+        self._last_rebalance = {"step": int(self.pair_state[0]['step']),
+                                "n_balanced": n_bal, "n_pairs": len(self.pairs),
+                                "max_rel_err_BA": max_err}
+
+    @torch.no_grad()
     def step(self, closure=None):
         self._validate_factorwise_shadow_config()
         if closure is not None:
@@ -2160,6 +2194,10 @@ class CurvatureWhitenLoRA(Optimizer):
         if _timer: _timer.start("cw_pairstep")
         self._cw_apply_grouped(lr, cb, b1, eps)
         if _timer: _timer.stop()
+        if self.cw_rebalance_every and self.pair_state[0]['step'] % self.cw_rebalance_every == 0:
+            if _timer: _timer.start("cw_rebalance")
+            self._rebalance_pairs()
+            if _timer: _timer.stop()
 
         # ── Refresh the eigenbasis for the NEXT step. First refresh = ONE eigh
         # to seed Q (Alg 4 init); thereafter ONE warm-started power-iteration +
@@ -2480,6 +2518,7 @@ class CurvatureWhitenLoRA(Optimizer):
             "cw_unpinned=False": not self.cw_unpinned,
             "cw_solved_rho=False": not self.cw_solved_rho,
             "cw_no_radius=False": not self.cw_no_radius,
+            "cw_rebalance_every=0": not self.cw_rebalance_every,
             "cw_no_diag_curv=False": not self.cw_no_diag_curv,
             "multimoment_rescale=False": os.environ.get("LORA_MULTIMOMENT_RESCALE", "0") != "1",
         }
@@ -13943,6 +13982,7 @@ def build_optimizer(
     msign: str = "full",
     cw_unpinned: bool = False,
     cw_solved_rho: bool = False,
+    cw_rebalance_every: int = 0,
     cw_factor_a: float = 0.0,
     cw_factor_b: float = 0.0,
     rdinv_variant: str = "A",
