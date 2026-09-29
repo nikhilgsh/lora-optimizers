@@ -33,7 +33,7 @@ ARMS = {
     "harness Nyström rank-64": ("kl-rotdiag-polar-lora", match(basis_rank_k=64, basis_nystrom_cols=128)),
     "harness Nyström rank-256": ("kl-rotdiag-polar-lora", match(basis_rank_k=256, basis_nystrom_cols=320)),
 }
-for _k in (32, 64, 128, 256):
+for _k in (32, 64, 128, 256, 512):
     for _ref in (50, 200):
         for _live in (False, True):
             for _state in ("fp32", "compact"):
