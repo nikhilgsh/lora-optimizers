@@ -114,7 +114,9 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    wall, step speedup from its refresh-50 fp32 run); k = 256 refresh 200 fp32 1.507 (+8.8%,
    1.87x wall); k = 256 refresh 200 compact 1.519 (+9.7%; step speedup from its run in
    progress). Peak memory: AdamW 25.88 GiB, diagonal 25.35, k = 256 compact 25.95, k = 256 fp32
-   27.03. Dense <= 2048 arm still running. Same ordering and within ~1 point of the L40S.
+   27.03, dense <= 2048 29.91. Dense P, Q on sides <= 2048: 1.939 s/step (+40.0%), so 1.54x wall
+   -- below diagonal PoLoRA (1.60x) on H100, although it is 2.15x in steps. The low-rank arms
+   are within ~1 point of the L40S; the dense arm's cost is hardware-dependent (+21% on L40S).
       Memory per LoRA parameter (compact state): AdamW 8 bytes; diagonal PoLoRA ~4; the rank-k
    part adds ~(3.06 k + 128)/r (int8 U 1.06 k, bf16 sketch 2 (k + 64), per unit side width),
    so **k = r gives total state ~7.6 bytes/parameter, about AdamW's** -- now the default
