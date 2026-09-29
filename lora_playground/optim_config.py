@@ -51,9 +51,9 @@ class OptimizerConfig:
     basis_sketch_rows: int = 0
     basis_nystrom_cols: int = 0
     basis_nystrom_whiten: bool = False
-    lowrank_rank: int = 64
+    lowrank_rank: Optional[int] = None
     lowrank_oversample: int = 64
-    lowrank_refresh_every: int = 50
+    lowrank_refresh_every: int = 200
     lowrank_live_spectrum: bool = False
     lowrank_stagger: int = 1
     lowrank_innovation: str = "off"

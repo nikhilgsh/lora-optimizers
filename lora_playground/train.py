@@ -896,8 +896,9 @@ def make_parser():
                         help="kl-rotdiag-polar-lora: sides wider than this stay diagonal (default: rotate all).")
     parser.add_argument("--basis_min_dim", type=int, default=None,
                         help="kl-rotdiag-polar-lora: sides narrower than this stay diagonal (default: rotate all).")
-    parser.add_argument("--lowrank_rank", type=int, default=64,
-                        help="kl-lowrank-polar-lora: rank k of the metric's low-rank part per side.")
+    parser.add_argument("--lowrank_rank", type=int, default=None,
+                        help="kl-lowrank-polar-lora: rank k of the metric's low-rank part per side "
+                             "(default: the LoRA rank r, which makes the compact state AdamW-sized).")
     parser.add_argument("--lowrank_oversample", type=int, default=64,
                         help="kl-lowrank-polar-lora: extra Nyström probe columns (l = k + p).")
     parser.add_argument("--lowrank_stagger", type=int, default=1,
@@ -912,7 +913,7 @@ def make_parser():
                              "and regenerates the probe columns instead of storing them.")
     parser.add_argument("--lowrank_live_spectrum", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: keep K = diag(Uᵀ R U) live (EMA) between refreshes.")
-    parser.add_argument("--lowrank_refresh_every", type=int, default=50,
+    parser.add_argument("--lowrank_refresh_every", type=int, default=200,
                         help="kl-lowrank-polar-lora: steps between re-estimates of U, K.")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-rotdiag-polar-lora: run the Nyström sketch in coordinates whitened by the "
@@ -1338,6 +1339,8 @@ def make_parser():
 
 def main():
     args = make_parser().parse_args()
+    if args.lowrank_rank is None:        # k = r default, resolved before the config event is logged
+        args.lowrank_rank = args.lora_r
     if args.freeze_factorwise_slots and args.resume_from is None:
         raise ValueError("--freeze_factorwise_slots requires --resume_from.")
     resume_replay_original_dataloader = _resume_replays_original_dataloader(args)

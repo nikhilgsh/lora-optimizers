@@ -285,3 +285,8 @@ def test_compact_tracks_fp32_after_refreshes():
     # different probes (CUDA/CPU generator) and int8 U: close to, not equal to, fp32
     rel = max(((p1 - p0).norm() / p0.norm()).item() for p0, p1 in zip(m0.parameters(), m1.parameters()))
     assert rel < 0.2
+
+
+def test_default_rank_is_the_lora_rank():
+    _, opt = _run(LR, 1)                     # Tiny: r = 4 on every pair
+    assert opt.lowrank_rank == 4 and opt.lowrank_refresh_every == 200

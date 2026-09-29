@@ -28,9 +28,9 @@ lora_r=${8:-256}
 precond_method=${9:-gram_ns}            # protagonist inverse-sqrt: Polar-Express Gram NS (was eigh)
 cw_metric_init=${10:-1e-12}             # diagonal-metric (Q/P) init: εI=1e-12 (default, branch-free, ≡zero); zero/ones/delta are ablations
 cw_solved_rho=${11:-0}                  # "1" = solved magnitude rule (ρ·t+ρ²=η, GPT-opt solved_rho port)
-lowrank_rank=${12:-64}                  # rank k of the metric's low-rank part
+lowrank_rank=${12:-$lora_r}             # rank k of the metric's low-rank part (default k = r)
 lowrank_oversample=${13:-64}            # extra Nyström probe columns
-lowrank_refresh_every=${14:-50}         # steps between re-estimates of U, K
+lowrank_refresh_every=${14:-200}        # steps between re-estimates of U, K
 lowrank_live_spectrum=${15:-0}          # "1" = live K between refreshes
 live_args=(--no-lowrank_live_spectrum)
 [ "$lowrank_live_spectrum" = "1" ] && live_args=(--lowrank_live_spectrum)

@@ -3840,14 +3840,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     [U | G] is never materialized, and U is stored once, stacked per shape group).
     """
 
-    def __init__(self, model, *args, lowrank_rank=64, lowrank_oversample=64,
-                 lowrank_refresh_every=50, lowrank_live_spectrum=False,
+    def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
+                 lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="fp32", **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
         if self.rr_identity or self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
             raise ValueError("LowRankCurvatureWhitenLoRA requires precond='product', cw_picard_iters=1.")
+        # Default k = r (the LoRA rank): with the compact state the rank-k part then costs
+        # ~(3.06 k + 128)/r bytes per LoRA parameter, so PoLoRA's total state is ~AdamW's.
+        if lowrank_rank is None:
+            ranks = {A.shape[0] for A, _ in self.pairs}
+            if len(ranks) != 1:
+                raise ValueError(f"lowrank_rank=None (k = r) needs one LoRA rank, got {sorted(ranks)}")
+            lowrank_rank = ranks.pop()
         self.lowrank_rank = int(lowrank_rank)
         self.lowrank_oversample = int(lowrank_oversample)
         self.lowrank_refresh_every = int(lowrank_refresh_every)
@@ -13902,9 +13909,9 @@ def build_optimizer(
     basis_sketch_rows: int = 0,
     basis_nystrom_cols: int = 0,
     basis_nystrom_whiten: bool = False,
-    lowrank_rank: int = 64,
+    lowrank_rank: int | None = None,
     lowrank_oversample: int = 64,
-    lowrank_refresh_every: int = 50,
+    lowrank_refresh_every: int = 200,
     lowrank_live_spectrum: bool = False,
     lowrank_stagger: int = 1,
     lowrank_innovation: str = "off",
