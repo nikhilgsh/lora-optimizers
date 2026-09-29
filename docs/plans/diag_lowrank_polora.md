@@ -21,7 +21,7 @@ flags; `scripts/diag/wall_speedups.py`):
 | k = 64, refresh 200, compact | 1.88x (refresh-50 fp32 run) | +8.4% | 1.74x | 25.57 GiB |
 | **k = 256 = r, refresh 200, compact** | **2.04x** | **+9.7%** | **1.86x** | **25.95 GiB** |
 | k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
-| k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2; 1e-1 running) | H100 timing running | — | 26.38 GiB (L40S) |
+| k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2; 1e-1 running) | +10.1% (v5) | 1.92x | 26.45 GiB |
 | dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
 Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
@@ -32,7 +32,10 @@ So k = r compact is AdamW-sized in memory, 2.04x in steps and 1.86x in wall cloc
 (1.16x over diagonal PoLoRA); k trades memory for speed below it, and the dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
-lr 1e-1 bracket, and k = 512's H100 step time are running (multiqueue/lowrank_frontier).
+lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
+(`results/bench/lowrank_h100_v5`, one job): AdamW 1.389 s/step, k = 256 compact 1.527 (+9.9%,
+1.85x wall), k = 512 compact 1.529 (+10.1%, 1.92x wall at its lr 3e-2); doubling k costs 0.2
+points of step time and 0.5 GiB of peak memory.
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
