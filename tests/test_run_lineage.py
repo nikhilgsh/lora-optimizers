@@ -272,3 +272,17 @@ def test_resume_treats_a_later_added_flag_at_its_default_as_equal():
     with pytest.raises(LineageMismatchError):
         build_run_lineages([root, _run("attempt-c", [200], parent="attempt-a",
                                        semantic_config={**base, "basis_split_k": 256})])
+
+
+def test_resume_accepts_a_changed_default_at_its_earlier_value():
+    # a segment from before lowrank_* existed, resumed by one that recorded the defaults of
+    # that time (64, 50) after OptimizerConfig's defaults changed to (None, 200)
+    base = {"optimizer": "kl-rotdiag-polar-lora", "lr": 1e-2, "model": "tiny"}
+    root = _run("attempt-a", [100], semantic_config=base)
+    child = _run("attempt-b", [200], parent="attempt-a",
+                 semantic_config={**base, "lowrank_rank": 64, "lowrank_refresh_every": 50})
+    (lineage,) = build_run_lineages([root, child])
+    assert lineage.attempt_ids == ("attempt-a", "attempt-b")
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([root, _run("attempt-c", [200], parent="attempt-a",
+                                       semantic_config={**base, "lowrank_rank": 128})])

@@ -109,7 +109,13 @@ live at lr 1e-2 against frozen at 3e-2. Matched lr: k = 64 1.88× vs 1.88×, k =
    | k = 256 refresh 200 compact | 2.378 | +9.0% | (run in progress) | — |
    | dense P, Q on sides <= 2048 | 2.639 | +21.0% | 2.15x (lr 3e-2 only) | 1.78x |
 
-   Memory per LoRA parameter (compact state): AdamW 8 bytes; diagonal PoLoRA ~4; the rank-k
+   **H100 PCIe** (target hardware, `results/bench/lowrank_h100_v4`, job 7129209): AdamW 1.385
+   s/step; diagonal 1.470 (+6.1%, 1.60x wall); k = 64 refresh 200 compact 1.502 (+8.4%, 1.74x
+   wall, step speedup from its refresh-50 fp32 run); k = 256 refresh 200 fp32 1.507 (+8.8%,
+   1.87x wall); k = 256 refresh 200 compact 1.519 (+9.7%; step speedup from its run in
+   progress). Peak memory: AdamW 25.88 GiB, diagonal 25.35, k = 256 compact 25.95, k = 256 fp32
+   27.03. Dense <= 2048 arm still running. Same ordering and within ~1 point of the L40S.
+      Memory per LoRA parameter (compact state): AdamW 8 bytes; diagonal PoLoRA ~4; the rank-k
    part adds ~(3.06 k + 128)/r (int8 U 1.06 k, bf16 sketch 2 (k + 64), per unit side width),
    so **k = r gives total state ~7.6 bytes/parameter, about AdamW's** -- now the default
    (fa73c93: `--lowrank_rank` defaults to `--lora_r`, `--lowrank_refresh_every` to 200).

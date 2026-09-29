@@ -224,6 +224,15 @@ def _config_defaults() -> Mapping[str, Any]:
     return out
 
 
+# OptimizerConfig defaults that have CHANGED: a segment written before a flag existed ran
+# with the default of that time, so "absent" must also match these earlier defaults. Add
+# the old value here whenever an OptimizerConfig default changes.
+_EARLIER_DEFAULTS: Mapping[str, tuple] = {
+    "lowrank_rank": (64,),             # k = r (None) since fa73c93
+    "lowrank_refresh_every": (50,),    # 200 since fa73c93
+}
+
+
 def _differences(parent: Mapping[str, Any], child: Mapping[str, Any]):
     missing = "<missing>"
     defaults = None
@@ -237,7 +246,8 @@ def _differences(parent: Mapping[str, Any], child: Mapping[str, Any]):
             if (parent_value is missing) != (child_value is missing):
                 defaults = _config_defaults() if defaults is None else defaults
                 present = child_value if parent_value is missing else parent_value
-                if field in defaults and present == defaults[field]:
+                if field in defaults and (present == defaults[field]
+                                          or present in _EARLIER_DEFAULTS.get(field, ())):
                     continue
             out[field] = {"parent": parent_value, "child": child_value}
     return out
