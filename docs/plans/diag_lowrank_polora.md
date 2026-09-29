@@ -32,7 +32,10 @@ So k = r compact at lr 3e-2 is AdamW-sized in memory, 2.08x in steps and 1.89x i
 AdamW (1.18x over diagonal PoLoRA); k trades memory for speed below it. At matched lr 3e-2, k = 2r
 adds 0.04x in steps / 0.03x wall (final 0.3561 vs 0.3579, a 0.0018 gap ~ 1 sigma of AdamW's seed
 spread, single seed) for ~35% more optimizer state: the rank frontier is flattening past k = r.
-k = 1024 (lr 1e-2 / 3e-2) queued on eval, gpu, gpupreempt. The dense-narrow hybrid
+k = 1024 = 4r (≈ 2.1x AdamW state): 2.05x at lr 1e-2 (final 0.3580), **2.23x at lr 3e-2**
+(final 0.3556). Its step time is not measured yet (A6000 optimizer-only: 0.457 s vs 0.366 at
+k = 512, so an H100 step of ~1.62 s, i.e. ~1.91x wall -- an estimate); H100 and A100 benchmark
+copies (multiqueue/lowrank_bench_v6) are queued. The dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
