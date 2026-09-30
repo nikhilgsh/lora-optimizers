@@ -39,7 +39,10 @@ seed spread, the r -> 4r step (final 0.3579 -> 0.3556) ~1.4 sigma. On sides narr
 is capped at half the width, so k = 1024 is full-rank-half on the 2048 sides (256 on the 512 ones).
 k = 1024 = 4r: 2.05x at lr 1e-2, 2.23x at lr 3e-2; H100 v6 (`results/bench/lowrank_h100_v6`,
 AdamW 1.366 s/step in that job): 1.538 s/step (+12.5%), 1.98x wall. The A6000-based estimate
-(~1.91x) was wrong on both inputs: the per-step cost was lower and the step speedup higher. The dense-narrow hybrid
+(~1.91x) was wrong on both inputs: the per-step cost was lower and the step speedup higher.
+   k = 2048 = 8r (changes only the 8192 sides; the 2048 sides are capped at 1024) at lr 3e-2 and
+   its H100 benchmark are queued (multiqueue/lowrank_k2048) to find where the frontier ends. Smoke:
+   finite; 37.2 GB peak at batch 1 (refresh workspace), so 80 GB cards only. The dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
