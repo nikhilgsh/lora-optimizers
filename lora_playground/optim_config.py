@@ -146,6 +146,8 @@ class OptimizerConfig:
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0
+    # Path to a realized merged-step schedule JSON (CurvatureWhitenLoRA cw_step_schedule).
+    cw_step_schedule: str | None = None
     cw_factor_a: float = 0.0
     cw_factor_b: float = 0.0
     # Pre-polar (H) dump — the matrices msign is applied to, saved for the

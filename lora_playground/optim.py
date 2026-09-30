@@ -1620,7 +1620,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  precond_refresh_every=10, kl_coupled=False, soap_v=True,
                  diag_metric=False, cw_picard_iters=1, flat_outer=False,
                  cw_nesterov=None, cw_no_radius=False, cw_no_diag_curv=False,
-                 cw_unpinned=False, cw_solved_rho=False, cw_rebalance_every=0,
+                 cw_unpinned=False, cw_solved_rho=False, cw_rebalance_every=0, cw_step_schedule=None,
                  precond=None, freeze_factorwise_slots=False, msign="full",
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
@@ -1930,6 +1930,27 @@ class CurvatureWhitenLoRA(Optimizer):
             if bad:
                 raise ValueError("cw_rebalance_every requires " + ", ".join(bad))
         self._last_rebalance = None
+        # Realized merged-step schedule (None = off). A JSON file {"stat": "median"|"rss",
+        # "steps": [...], "S": [...]}: after the step is formed, one global multiplier m_t
+        # rescales every pair's (dA, dB) so that the chosen statistic of the per-pair merged
+        # step ||B dA + dB A||_F over pairs equals S(t) (linear interpolation in step,
+        # clamped at the ends). Direction, A/B split and layer allocation are unchanged;
+        # the per-pair diagnostics inside the step report the step BEFORE m_t.
+        self.cw_step_schedule = cw_step_schedule
+        self._step_schedule = None
+        if cw_step_schedule:
+            with open(cw_step_schedule) as fh:
+                sch = json.load(fh)
+            if sch.get("stat") not in ("median", "rss"):
+                raise ValueError("cw_step_schedule stat must be 'median' or 'rss'")
+            st_ = [float(x) for x in sch["steps"]]; S_ = [float(x) for x in sch["S"]]
+            if len(st_) != len(S_) or len(st_) < 1 or any(b <= a for a, b in zip(st_, st_[1:])) or min(S_) <= 0:
+                raise ValueError("cw_step_schedule needs increasing steps and positive S of equal length")
+            if type(self) is not CurvatureWhitenLoRA or not self.diag_metric or self.soap_v:
+                raise ValueError("cw_step_schedule requires the kl-diag-polar-lora protagonist path")
+            self._step_schedule = (sch["stat"], st_, S_)
+        self._sched_buf = []
+        self._last_step_schedule = None
         # Per-factor shape scaling (sweep knob). c_A = (r/d_in)^a, c_B = (d_out/r)^b,
         # folded into the operator-norm radius so the merged product cap stays η:
         #   ρ = η / (c_A·σmax(B) + c_B·σmax(A)),  σmax(dA)=c_A·ρ,  σmax(dB)=c_B·ρ.
@@ -2155,6 +2176,32 @@ class CurvatureWhitenLoRA(Optimizer):
         return rec
 
     @torch.no_grad()
+    def _apply_step_schedule(self):
+        """Rescale this step's (dA, dB) by one global m_t so the chosen statistic of the
+        per-pair merged step hits the schedule (see cw_step_schedule)."""
+        stat, st_, S_ = self._step_schedule
+        t = float(self.pair_state[0]['step'])
+        if t <= st_[0]:
+            target = S_[0]
+        elif t >= st_[-1]:
+            target = S_[-1]
+        else:
+            k = next(k for k in range(1, len(st_)) if st_[k] >= t)
+            w = (t - st_[k - 1]) / (st_[k] - st_[k - 1])
+            target = (1.0 - w) * S_[k - 1] + w * S_[k]
+        norms = torch.cat([n.reshape(-1) for _, _, _, n in self._sched_buf])
+        cur = float(norms.median()) if stat == "median" else float(norms.square().sum().sqrt())
+        m = target / max(cur, 1e-30)
+        for idxs, dA, dB, _ in self._sched_buf:
+            for j, i in enumerate(idxs):
+                A_, B_ = self.pairs[i]
+                A_.add_((m - 1.0) * dA[j].to(dtype=A_.dtype, device=A_.device))
+                B_.add_((m - 1.0) * dB[j].to(dtype=B_.dtype, device=B_.device))
+        self._sched_buf = []
+        self._last_step_schedule = {"step": int(t), "stat": stat, "target": target,
+                                    "unscaled": cur, "multiplier": m}
+
+    @torch.no_grad()
     def _rebalance_pairs(self):
         """Re-factor every pair into the balanced gauge (see cw_rebalance_every)."""
         from .utils import balance_lora_pair
@@ -2203,6 +2250,8 @@ class CurvatureWhitenLoRA(Optimizer):
         if _timer: _timer.start("cw_pairstep")
         self._cw_apply_grouped(lr, cb, b1, eps)
         if _timer: _timer.stop()
+        if self._step_schedule is not None:
+            self._apply_step_schedule()
         if self.cw_rebalance_every and self.pair_state[0]['step'] % self.cw_rebalance_every == 0:
             if _timer: _timer.start("cw_rebalance")
             self._rebalance_pairs()
@@ -3370,6 +3419,14 @@ class CurvatureWhitenLoRA(Optimizer):
             # pinned identity, idempotent.
             PA_st, QB_st = ((PA_raw, QB_raw) if self.rr_factorwise
                             else (PA, QB))
+            if self._step_schedule is not None:
+                # per-pair ||B dA + dB A||_F from r x r Grams of the pre-step factors
+                dAf, dBf = dA.float(), dB.float()
+                Af, Bf = Aw.float(), Bw.float()
+                t2 = ((Bf.transpose(-2, -1) @ Bf) * (dAf @ dAf.transpose(-2, -1))).sum((-2, -1)) \
+                    + ((dBf.transpose(-2, -1) @ dBf) * (Af @ Af.transpose(-2, -1))).sum((-2, -1)) \
+                    + 2.0 * ((Bf.transpose(-2, -1) @ dBf) * (dAf @ Af.transpose(-2, -1))).sum((-2, -1))
+                self._sched_buf.append((list(idxs), dA, dB, t2.clamp_min(0.0).sqrt()))
             for j, i in enumerate(idxs):
                 A_, B_ = pairs[i]
                 A_.add_(dA[j].to(dtype=A_.dtype, device=A_.device))
@@ -13992,6 +14049,7 @@ def build_optimizer(
     cw_unpinned: bool = False,
     cw_solved_rho: bool = False,
     cw_rebalance_every: int = 0,
+    cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,
     cw_factor_b: float = 0.0,
     rdinv_variant: str = "A",

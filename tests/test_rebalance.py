@@ -117,3 +117,53 @@ def test_guards():
         CurvatureWhitenLoRA(_Model(), lr=1e-2, use_polar=True, kl_coupled=True,
                             diag_metric=True, soap_v=False, precond_method="eigh",
                             cw_rebalance_every=5)
+
+
+# ── cw_step_schedule: realized merged-step replay ──────────────────────────────
+import json as _json
+
+
+def _run_sched(tmp_path, stat, target, n_steps=4, **kw):
+    sch = tmp_path / "sched.json"
+    sch.write_text(_json.dumps({"stat": stat, "steps": [0, 100], "S": [target, target]}))
+    torch.manual_seed(0)
+    model = _Model()
+    for mod in (model.l1, model.l2):
+        mod.lora_B["default"].weight.data.normal_(0, 0.1)
+    opt = _opt(model, cw_step_schedule=str(sch), **kw)
+    g = torch.Generator().manual_seed(1)
+    realized = []
+    for _ in range(n_steps):
+        pre = [(A.detach().clone(), B.detach().clone()) for A, B in opt.pairs]
+        for A, B in opt.pairs:
+            A.grad = torch.randn(A.shape, generator=g); B.grad = torch.randn(B.shape, generator=g)
+        opt.step()
+        # linearized merged step from the realized (dA, dB)
+        norms = torch.stack([(B0 @ (A.detach() - A0) + (B.detach() - B0) @ A0).norm()
+                             for (A, B), (A0, B0) in zip(opt.pairs, pre)])
+        realized.append(norms)
+    return opt, realized
+
+
+@pytest.mark.parametrize("stat", ["median", "rss"])
+def test_step_schedule_hits_target(tmp_path, stat):
+    target = 0.0123
+    opt, realized = _run_sched(tmp_path, stat, target)
+    for n in realized:
+        got = n.median() if stat == "median" else n.square().sum().sqrt()
+        assert torch.allclose(got, torch.tensor(target), rtol=1e-4), (stat, got)
+    assert opt._last_step_schedule["target"] == pytest.approx(target)
+
+
+def test_step_schedule_preserves_direction(tmp_path):
+    # same state, two targets: the realized per-pair merged steps differ by one common factor
+    _, r1 = _run_sched(tmp_path, "median", 0.01, n_steps=1)
+    _, r2 = _run_sched(tmp_path, "median", 0.03, n_steps=1)
+    ratio = r2[0] / r1[0]
+    assert torch.allclose(ratio, torch.full_like(ratio, 3.0), rtol=1e-4)
+
+
+def test_step_schedule_guards(tmp_path):
+    bad = tmp_path / "bad.json"; bad.write_text(_json.dumps({"stat": "mean", "steps": [0], "S": [1.0]}))
+    with pytest.raises(ValueError):
+        _opt(_Model(), cw_step_schedule=str(bad))
