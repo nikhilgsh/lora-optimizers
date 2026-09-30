@@ -944,11 +944,18 @@ def _emit_optimizer_pair_stats(step_count, group_id, group_global_indices,
     print(json.dumps(payload, sort_keys=True, default=float), flush=True)
 
 
+# Per-pair norms that are also reported as a root-sum-square over pairs (``<key>_rss``):
+# the Frobenius norm of the concatenation of all adapted layers, e.g. the global merged
+# step sqrt(Σ_ℓ ||B_ℓ dA_ℓ + dB_ℓ A_ℓ||_F²) from ``product_tangent_over_lr``.
+_RSS_DIAG_KEYS = frozenset({"product_tangent_over_lr", "tangent_step_norm", "ba_fro"})
+
+
 def _emit_optim_diagnostics(step_count, per_pair_records, event="optim_step", metadata=None):
     """Aggregate per-pair diagnostic records and emit one JSONL `optim_step` event.
 
     Each record is a flat dict of float-valued stats; we report median/min/max
-    across pairs to keep log size bounded.
+    across pairs to keep log size bounded, plus a root-sum-square for the
+    norms in ``_RSS_DIAG_KEYS``.
     """
     if not per_pair_records:
         return
@@ -964,6 +971,8 @@ def _emit_optim_diagnostics(step_count, per_pair_records, event="optim_step", me
         payload[k + "_median"] = statistics.median(vals)
         payload[k + "_min"] = min(vals)
         payload[k + "_max"] = max(vals)
+        if k in _RSS_DIAG_KEYS:
+            payload[k + "_rss"] = math.sqrt(sum(v * v for v in vals))
     if _is_main_process():
         print(json.dumps(payload, sort_keys=True), flush=True)
 
