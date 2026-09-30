@@ -23,6 +23,7 @@ flags; `scripts/diag/wall_speedups.py`):
 | k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
 | k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2, 1.04x at 1e-1) | +10.1% (v5) | 1.92x | 26.45 GiB |
 | k = 1024 = 4r, refresh 200, compact | 2.23x at 3e-2 (2.05x at 1e-2) | +12.5% (v6) | **1.98x** | 27.46 GiB |
+| k = 2048 = 8r, refresh 200, compact | 2.26x at 3e-2 | +16.7% (v7, H100 95 GB) | 1.94x | 37.84 GiB |
 | dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
 Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
@@ -43,9 +44,11 @@ is capped at half the width, so k = 1024 is full-rank-half on the 2048 sides (25
 k = 1024 = 4r: 2.05x at lr 1e-2, 2.23x at lr 3e-2; H100 v6 (`results/bench/lowrank_h100_v6`,
 AdamW 1.366 s/step in that job): 1.538 s/step (+12.5%), 1.98x wall. The A6000-based estimate
 (~1.91x) was wrong on both inputs: the per-step cost was lower and the step speedup higher.
-   k = 2048 = 8r (changes only the 8192 sides; the 2048 sides are capped at 1024) at lr 3e-2 and
-   its H100 benchmark are queued (multiqueue/lowrank_k2048) to find where the frontier ends. Smoke:
-   finite; 37.2 GB peak at batch 1 (refresh workspace), so 80 GB cards only. The dense-narrow hybrid
+   k = 2048 = 8r (changes only the 8192 sides; the 2048 sides are capped at 1024): 2.26x in steps
+   at lr 3e-2, final 0.3556 (= k = 1024's); H100 v7 (95 GB variant; AdamW 0.993 s/step in that
+   job): +16.7% per step, 1.94x wall, 37.84 GiB peak (the refresh workspace on the 8192 sides).
+   **Dominated by k = 1024** (slower wall clock, 10 GiB more peak): the wall-clock frontier ends
+   at k = 1024. Step speedup still creeps up (2.23x -> 2.26x) while the per-step cost rises faster. The dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark
