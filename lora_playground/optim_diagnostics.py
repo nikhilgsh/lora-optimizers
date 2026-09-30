@@ -26,6 +26,7 @@ FACTOR_DIAG_KEYS = (
     "nrank_A_1e3", "nrank_A_1e2", "nrank_B_1e3", "nrank_B_1e2",
     "stable_rank_A", "stable_rank_B",
     "sigma_max_A", "sigma_max_B", "sigma_ratio",
+    "sigma_min_A", "sigma_min_B", "ba_sigma_max", "ba_sigma_min", "ba_cond",
 )
 
 
@@ -55,6 +56,10 @@ def factor_diagnostics(A, B):
     - ``sigma_max_{A,B}`` = σ_max(A), σ_max(B) — the very quantities the chord/
       Spectron rescale ρ = η/(σ_max(A)+σ_max(B)) divides by, so logging them lets
       the balance↔σ_max-fragility link be tested directly from logs.
+    - ``sigma_min_{A,B}`` = σ_min(A), σ_min(B), the r-th singular values.
+    - ``ba_sigma_{max,min}``, ``ba_cond`` — the extreme nonzero singular values of the
+      adapter product BA and their ratio, from the r×r matrix (AAᵀ)^½ BᵀB (AAᵀ)^½, whose
+      eigenvalues are σ²(BA). Gauge-invariant, unlike the factor-wise fields.
     """
     A_f = A.detach().float()
     B_f = B.detach().float()
@@ -69,7 +74,8 @@ def factor_diagnostics(A, B):
         gB_fro = float(G_B.norm())
         rec["balance_resid"] = float(
             (G_A - G_B).norm() / max(gA_fro, gB_fro, 1e-30))
-        eigA = torch.linalg.eigvalsh(G_A).clamp_min(0.0)
+        eigA_raw, V_A = torch.linalg.eigh(G_A)
+        eigA = eigA_raw.clamp_min(0.0)
         eigB = torch.linalg.eigvalsh(G_B).clamp_min(0.0)
         smax_A = float(eigA.max())     # = σ_max(A)²
         smax_B = float(eigB.max())
@@ -84,6 +90,13 @@ def factor_diagnostics(A, B):
         # per-pair gauge coordinate σ_max(A)/σ_max(B); aggregate (min/median/max across
         # pairs) is the RIGHT gauge-balance stat — ratio-of-medians ≠ median-of-ratios.
         rec["sigma_ratio"] = float(smax_A ** 0.5 / (smax_B ** 0.5 + 1e-30))
+        rec["sigma_min_A"] = float(eigA.min() ** 0.5)
+        rec["sigma_min_B"] = float(eigB.min() ** 0.5)
+        GA_half = (V_A * eigA.sqrt()) @ V_A.T
+        eigBA = torch.linalg.eigvalsh(GA_half @ G_B @ GA_half).clamp_min(0.0)
+        rec["ba_sigma_max"] = float(eigBA.max() ** 0.5)
+        rec["ba_sigma_min"] = float(eigBA.min() ** 0.5)
+        rec["ba_cond"] = float((eigBA.max() / eigBA.min().clamp_min(1e-30)) ** 0.5)
     except torch._C._LinAlgError:
         for k in FACTOR_DIAG_KEYS:
             rec[k] = float("nan")
