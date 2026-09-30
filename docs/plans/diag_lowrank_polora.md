@@ -33,7 +33,10 @@ So k = r compact at lr 3e-2 is AdamW-sized in memory, 2.08x in steps and 1.89x i
 AdamW (1.18x over diagonal PoLoRA); k trades memory for speed below it. At matched lr 3e-2 the wall-clock
 speedup keeps rising with k: 1.89x (k = r) -> 1.92x (2r) -> 1.98x (4r), with total optimizer state
 ≈ 0.95x -> 1.3x -> 2.1x AdamW's (peak GPU memory 25.95 -> 26.45 -> 27.46 GiB vs AdamW 25.88). Each
-point is Pareto-optimal (more memory, more speed); k = r is the AdamW-memory point and the
+point is Pareto-optimal (more memory, more speed). k is a training-time-only knob: the rank-k
+state is discarded after training and the trained adapter is the same rank-r LoRA at every k, so
+spending training memory up to full fine-tuning's (~9-10 GiB of AdamW state here) keeps all of
+LoRA's inference benefits. k = r is the AdamW-memory point and the
 default, k = 4r the fastest measured. Single seed; the k = r -> 2r step is ~1 sigma of AdamW's
 seed spread, the r -> 4r step (final 0.3579 -> 0.3556) ~1.4 sigma. On sides narrower than 2k, k
 is capped at half the width, so k = 1024 is full-rank-half on the 2048 sides (256 on the 512 ones).
