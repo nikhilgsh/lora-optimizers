@@ -26,7 +26,7 @@ FACTOR_DIAG_KEYS = (
     "nrank_A_1e3", "nrank_A_1e2", "nrank_B_1e3", "nrank_B_1e2",
     "stable_rank_A", "stable_rank_B",
     "sigma_max_A", "sigma_max_B", "sigma_ratio",
-    "sigma_min_A", "sigma_min_B", "ba_sigma_max", "ba_sigma_min", "ba_cond",
+    "sigma_min_A", "sigma_min_B", "ba_sigma_max", "ba_sigma_min", "ba_cond", "ba_fro",
 )
 
 
@@ -60,6 +60,7 @@ def factor_diagnostics(A, B):
     - ``ba_sigma_{max,min}``, ``ba_cond`` — the extreme nonzero singular values of the
       adapter product BA and their ratio, from the r×r matrix (AAᵀ)^½ BᵀB (AAᵀ)^½, whose
       eigenvalues are σ²(BA). Gauge-invariant, unlike the factor-wise fields.
+    - ``ba_fro`` = ‖BA‖_F = sqrt(tr(AAᵀ BᵀB)), the adapter's total size in weight space.
     """
     A_f = A.detach().float()
     B_f = B.detach().float()
@@ -97,6 +98,7 @@ def factor_diagnostics(A, B):
         rec["ba_sigma_max"] = float(eigBA.max() ** 0.5)
         rec["ba_sigma_min"] = float(eigBA.min() ** 0.5)
         rec["ba_cond"] = float((eigBA.max() / eigBA.min().clamp_min(1e-30)) ** 0.5)
+        rec["ba_fro"] = float((G_A * G_B).sum().clamp_min(0.0) ** 0.5)
     except torch._C._LinAlgError:
         for k in FACTOR_DIAG_KEYS:
             rec[k] = float("nan")
