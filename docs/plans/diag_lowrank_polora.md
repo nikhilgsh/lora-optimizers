@@ -22,6 +22,7 @@ flags; `scripts/diag/wall_speedups.py`):
 | **k = 256 = r, refresh 200, compact** | **2.08x at lr 3e-2** (2.04x at 1e-2) | **+9.9% (v5)** | **1.89x** | **25.95 GiB** |
 | k = 256, refresh 200, fp32 state | 2.04x | +8.8% | 1.87x | 27.03 GiB |
 | k = 512 = 2r, refresh 200, compact | 2.12x at 3e-2 (2.06x at 1e-2, 1.04x at 1e-1) | +10.1% (v5) | 1.92x | 26.45 GiB |
+| k = 1024 = 4r, refresh 200, compact | 2.23x at 3e-2 (2.05x at 1e-2) | +12.5% (v6) | **1.98x** | 27.46 GiB |
 | dense P, Q on sides <= 2048 | 2.15x (lr 3e-2 only) | +40.0% | 1.54x | 29.91 GiB |
 
 Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); k = 256 refresh
@@ -29,13 +30,16 @@ Other step speedups (no H100 timing): k = 32 1.83x, k = 128 1.96x (refresh 50); 
 quadratic state). Compact vs fp32 state at k = 256: final eval 0.3584 vs 0.3589, same 2.04x.
 
 So k = r compact at lr 3e-2 is AdamW-sized in memory, 2.08x in steps and 1.89x in wall clock over
-AdamW (1.18x over diagonal PoLoRA); k trades memory for speed below it. At matched lr 3e-2, k = 2r
-adds 0.04x in steps / 0.03x wall (final 0.3561 vs 0.3579, a 0.0018 gap ~ 1 sigma of AdamW's seed
-spread, single seed) for ~35% more optimizer state: the rank frontier is flattening past k = r.
-k = 1024 = 4r (≈ 2.1x AdamW state): 2.05x at lr 1e-2 (final 0.3580), **2.23x at lr 3e-2**
-(final 0.3556). Its step time is not measured yet (A6000 optimizer-only: 0.457 s vs 0.366 at
-k = 512, so an H100 step of ~1.62 s, i.e. ~1.91x wall -- an estimate); H100 and A100 benchmark
-copies (multiqueue/lowrank_bench_v6) are queued. The dense-narrow hybrid
+AdamW (1.18x over diagonal PoLoRA); k trades memory for speed below it. At matched lr 3e-2 the wall-clock
+speedup keeps rising with k: 1.89x (k = r) -> 1.92x (2r) -> 1.98x (4r), with total optimizer state
+≈ 0.95x -> 1.3x -> 2.1x AdamW's (peak GPU memory 25.95 -> 26.45 -> 27.46 GiB vs AdamW 25.88). Each
+point is Pareto-optimal (more memory, more speed); k = r is the AdamW-memory point and the
+default, k = 4r the fastest measured. Single seed; the k = r -> 2r step is ~1 sigma of AdamW's
+seed spread, the r -> 4r step (final 0.3579 -> 0.3556) ~1.4 sigma. On sides narrower than 2k, k
+is capped at half the width, so k = 1024 is full-rank-half on the 2048 sides (256 on the 512 ones).
+k = 1024 = 4r: 2.05x at lr 1e-2, 2.23x at lr 3e-2; H100 v6 (`results/bench/lowrank_h100_v6`,
+AdamW 1.366 s/step in that job): 1.538 s/step (+12.5%), 1.98x wall. The A6000-based estimate
+(~1.91x) was wrong on both inputs: the per-step cost was lower and the step speedup higher. The dense-narrow hybrid
 loses on wall clock. k = 2r gains a little more in steps (2.12x at lr 3e-2, final 0.3561), but
 k = 256 refresh 200 was only run at 1e-2; the matched k = 256 compact lr 3e-2 run, the k = 512
 lr 1e-1 bracket are running (multiqueue/lowrank_frontier). H100 v5 benchmark

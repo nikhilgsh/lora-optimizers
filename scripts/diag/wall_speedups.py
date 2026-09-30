@@ -27,6 +27,7 @@ PAIRS = {
     "k256_r200_fp32": ("kl-lowrank k=256 ref200", ""),
     "k256_r200_compact": ("kl-lowrank k=256 ref200 compact", ""),
     "k512_r200_compact": ("kl-lowrank k=512 ref200 compact", ""),
+    "k1024_r200_compact": ("kl-lowrank k=1024 ref200 compact", ""),
     "dense_le2048": ("dense P, Q on sides <= 2048 only (refresh 50)", "one lr (3e-2) trained"),
 }
 
