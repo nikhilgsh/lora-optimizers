@@ -167,3 +167,21 @@ def test_step_schedule_guards(tmp_path):
     bad = tmp_path / "bad.json"; bad.write_text(_json.dumps({"stat": "mean", "steps": [0], "S": [1.0]}))
     with pytest.raises(ValueError):
         _opt(_Model(), cw_step_schedule=str(bad))
+
+
+def test_step_schedule_leaves_steps_before_first_entry_unscaled(tmp_path):
+    sch = tmp_path / "late.json"
+    sch.write_text(_json.dumps({"stat": "median", "steps": [50, 100], "S": [1.0, 1.0]}))
+    torch.manual_seed(0)
+    m1 = _Model(); m2 = _Model()
+    m2.load_state_dict(m1.state_dict())
+    o1 = _opt(m1); o2 = _opt(m2, cw_step_schedule=str(sch))
+    g = torch.Generator().manual_seed(1)
+    for A, B in o1.pairs:
+        A.grad = torch.randn(A.shape, generator=g); B.grad = torch.randn(B.shape, generator=g)
+    for (A1, B1), (A2, B2) in zip(o1.pairs, o2.pairs):
+        A2.grad = A1.grad.clone(); B2.grad = B1.grad.clone()
+    o1.step(); o2.step()
+    for (A1, B1), (A2, B2) in zip(o1.pairs, o2.pairs):
+        assert torch.equal(A1, A2) and torch.equal(B1, B2)
+    assert o2._last_step_schedule["multiplier"] == 1.0

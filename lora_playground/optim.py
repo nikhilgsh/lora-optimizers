@@ -1934,7 +1934,8 @@ class CurvatureWhitenLoRA(Optimizer):
         # "steps": [...], "S": [...]}: after the step is formed, one global multiplier m_t
         # rescales every pair's (dA, dB) so that the chosen statistic of the per-pair merged
         # step ||B dA + dB A||_F over pairs equals S(t) (linear interpolation in step,
-        # clamped at the ends). Direction, A/B split and layer allocation are unchanged;
+        # clamped at the end; steps before the first entry are left unscaled). Direction,
+        # A/B split and layer allocation are unchanged;
         # the per-pair diagnostics inside the step report the step BEFORE m_t.
         self.cw_step_schedule = cw_step_schedule
         self._step_schedule = None
@@ -2181,6 +2182,12 @@ class CurvatureWhitenLoRA(Optimizer):
         per-pair merged step hits the schedule (see cw_step_schedule)."""
         stat, st_, S_ = self._step_schedule
         t = float(self.pair_state[0]['step'])
+        if t < st_[0]:
+            # before the schedule's first entry the step is left as PoLoRA formed it
+            self._sched_buf = []
+            self._last_step_schedule = {"step": int(t), "stat": stat, "target": None,
+                                        "unscaled": None, "multiplier": 1.0}
+            return
         if t <= st_[0]:
             target = S_[0]
         elif t >= st_[-1]:
