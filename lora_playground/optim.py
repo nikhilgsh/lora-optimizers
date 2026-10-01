@@ -390,6 +390,11 @@ def _finite_step_product_diagnostics(A_f, B_f, dA, dB, eps=1e-30):
         "finite_step_norm": float(second_norm),
         "tangent_step_norm": float(tangent_norm),
         "finite_step_to_tangent": float(second_norm / (tangent_norm + eps)),
+        # the two product branches of the linearized step: ||B dA||_F, ||dB A||_F and the
+        # Frobenius cosine between B dA and dB A
+        "branch_A_norm": float(bdA_sq.sqrt()),
+        "branch_B_norm": float(dBA_sq.sqrt()),
+        "branch_cos": float(cross / (bdA_sq.sqrt() * dBA_sq.sqrt() + eps)),
     }
 
     try:
@@ -950,6 +955,16 @@ def _emit_optimizer_pair_stats(step_count, group_id, group_global_indices,
 _RSS_DIAG_KEYS = frozenset({"product_tangent_over_lr", "tangent_step_norm", "ba_fro"})
 
 
+# Per-pair fields written as full per-layer arrays (event ``optim_pairs``) every
+# ``_PAIR_DUMP_EVERY`` steps, so cross-field per-layer quantities can be formed offline
+# without the median-pairing problem of the aggregate event.
+_PAIR_DUMP_EVERY = 500
+_PAIR_DUMP_KEYS = ("branch_A_over_lr", "branch_B_over_lr", "branch_cos", "product_tangent_over_lr",
+                   "sigma_min_A", "sigma_min_B", "sigma_max_A", "sigma_max_B",
+                   "ba_sigma_min", "ba_sigma_max", "ba_fro", "cw_rho", "cw_sigma_A", "cw_sigma_B",
+                   "norm_A", "norm_B", "stable_rank_A", "stable_rank_B")
+
+
 def _emit_optim_diagnostics(step_count, per_pair_records, event="optim_step", metadata=None):
     """Aggregate per-pair diagnostic records and emit one JSONL `optim_step` event.
 
@@ -975,6 +990,10 @@ def _emit_optim_diagnostics(step_count, per_pair_records, event="optim_step", me
             payload[k + "_rss"] = math.sqrt(sum(v * v for v in vals))
     if _is_main_process():
         print(json.dumps(payload, sort_keys=True), flush=True)
+        if event == "optim_step" and int(step_count) % _PAIR_DUMP_EVERY == 0 and _is_main_process():
+            pairs = {k: [r.get(k, float("nan")) for r in per_pair_records]
+                     for k in _PAIR_DUMP_KEYS if k in per_pair_records[0]}
+            print(json.dumps({"event": "optim_pairs", "step": int(step_count), **pairs}), flush=True)
 
 
 def _emit_batched_optim_diagnostics(
@@ -2172,6 +2191,8 @@ class CurvatureWhitenLoRA(Optimizer):
             "cw_sigma_WA": float(sigma_WA),
             "cw_sigma_WB": float(sigma_WB),
             "product_tangent_over_lr": float(tangent / max(lr_f, 1e-30)),
+            "branch_A_over_lr": float(rec.get("branch_A_norm", float("nan")) / max(lr_f, 1e-30)),
+            "branch_B_over_lr": float(rec.get("branch_B_norm", float("nan")) / max(lr_f, 1e-30)),
             "product_finite_over_lr": float(finite / max(lr_f, 1e-30)),
         })
         return rec
