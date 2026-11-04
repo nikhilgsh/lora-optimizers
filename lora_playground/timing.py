@@ -57,6 +57,9 @@ def optimizer_family(optimizer: Optional[str]) -> str:
     o = (optimizer or "").lower()
     if "polar-product" in o:
         return "polar-product"
+    if "dimuon" in o:
+        # Diagonally conditioned per-factor Polar Express; not the muon cost profile.
+        return "dimuon"
     if "imuon" in o:
         # iMuon's vendored per-pair QR step costs ~2x the batched in-house muon
         # families — never share a wall-budget key with them.

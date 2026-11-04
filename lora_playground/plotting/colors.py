@@ -22,6 +22,7 @@ OPTIM_COLORS = {
     "lin-lora":                    "#2ca02c",
     "muon-lora":                   "#e377c2",
     "imuon-lora":                  "#17becf",   # iMuon reference baseline (arXiv:2605.09238, v5)
+    "dimuon-lora":                 "#d95f02",   # Dimuon reference baseline (vendored, github.com/catid/dimuon)
     "lora-rite":                   "#8c6d31",   # LoRA-RITE adaptive baseline (arXiv:2410.20625, ICLR'25)
     "polar-product-lora":          "#c49c94",
     # pre-Adam preconditioning (geometry → Adam)
@@ -178,6 +179,7 @@ OPTIM_FAMILIES = {
         "adamw",
         "muon-lora",
         "imuon-lora",
+        "dimuon-lora",
         "lora-rite",
         "polar-product-lora",
         "lin-lora",
@@ -249,6 +251,7 @@ OPTIM_MARKERS = {
     "adamuon-lora":                "X",
     "muon-lora":                   "*",
     "imuon-lora":                  "X",
+    "dimuon-lora":                 "h",
     "lora-rite":                   "d",
     # Blues/cyans cluster
     "adamuon-polar-product-lora":  "o",

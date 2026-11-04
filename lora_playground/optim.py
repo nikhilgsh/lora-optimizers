@@ -96,6 +96,9 @@ _CONFIG_DICT_ALIASES = {
     # tensors themselves are neither json-safe nor meaningful provenance. Record
     # the split's SHAPE instead: how many tensors went to each side, which is the
     # part a later reader would actually want to check.
+    # third_party.dimuon.Dimuon stores two torch.dtype kwargs; record them by name.
+    "state_dtype": lambda opt: str(opt.state_dtype).removeprefix("torch."),
+    "momentum_dtype": lambda opt: str(opt.momentum_dtype).removeprefix("torch."),
     "muon_params": lambda opt: _muon_group_size(opt, "muon"),
     "adamw_params": lambda opt: _muon_group_size(opt, "adamw"),
 }
@@ -1145,6 +1148,7 @@ OPTIMIZER_CHOICES = {
     "adamuon-polar-product-lora",
     "adamuon-lora",
     "muon-lora",
+    "dimuon-lora",  # Dimuon VENDORED & run verbatim (third_party/dimuon.py; github.com/catid/dimuon, anpaure/dimuon)
     "imuon-lora",   # authors' iMuon reference VENDORED & run verbatim (third_party/imuon_muon.py) — not our reimpl
     "lora-rite",    # faithful PORT of authors' official LoRA-RITE impl, algorithm unchanged (lora_rite.py)
     "product-muon-lora",

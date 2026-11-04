@@ -426,6 +426,7 @@ CW_PRODUCTION = dict(
 ADAMW = arm("adamw")
 # max_steps pins exclude the 1000-step lr pilots (ranking-only, never measured).
 IMUON = arm("imuon-lora", max_steps=9000)
+DIMUON = arm("dimuon-lora", max_steps=9000)
 MUON = arm("muon-lora", max_steps=9000,
            muon_ns_steps=8, polar_method="polar_express")
 LORARITE = arm("lora-rite", max_steps=9000)

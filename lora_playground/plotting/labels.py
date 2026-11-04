@@ -465,6 +465,8 @@ def canonical_label(cfg: dict, *,
     opt = cfg.get("optimizer")
     if opt == "imuon-lora":
         return "iMuon" + _shared_knobs(cfg, skip=skip_fields)
+    if opt == "dimuon-lora":
+        return "Dimuon" + _shared_knobs(cfg, skip=skip_fields)
     if opt == "lora-rite":
         return "LoRA-RITE" + _shared_knobs(cfg, skip=skip_fields)
     if opt == "muon-lora":
@@ -580,6 +582,7 @@ def order_labels(labels) -> list:
 # color, so panel-specific suffixes ("(kl-diag)", "(ours)") stay consistent.
 PINNED_LABEL_COLORS = {
     "iMuon": OPTIM_COLORS["imuon-lora"],
+    "Dimuon": OPTIM_COLORS["dimuon-lora"],
     "w/o curvature control": "#2a9d8f",
     "w/o magnitude control": "#e76f51",
     "w/o curvature+magnitude": "#8c510a",

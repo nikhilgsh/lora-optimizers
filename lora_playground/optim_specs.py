@@ -380,6 +380,22 @@ spec("adafactor", build=_build_adafactor)
 spec("sgd", build=_sgd_builder(0.0))
 spec("sgd-m", build=_sgd_builder(0.9))
 spec("imuon-lora", build=_build_imuon)
+
+
+def _build_dimuon(model, config):
+    """Dimuon, run verbatim from the vendored batched reference
+    (third_party/dimuon.py). Every LoRA factor A and B is its own matrix; all
+    hyperparameters are the reference defaults (beta1=0.9 plain EMA, no grad
+    clipping, fp16 Polar Express, damping 1e-4, bf16 stored momentum); only lr
+    comes from the run. Per-factor step: ||dW||_F = lr * sqrt(r) * (r/32)^0.175."""
+    pairs = _collect_lora_pairs(model)
+    if not pairs:
+        raise ValueError("No LoRA (A,B) tensors found on model for dimuon-lora.")
+    from .third_party.dimuon import Dimuon as _DimuonRef
+    return _DimuonRef([p for A, B in pairs for p in (A, B)], lr=config.lr)
+
+
+spec("dimuon-lora", build=_build_dimuon)
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the
