@@ -103,3 +103,29 @@ def factor_diagnostics(A, B):
         for k in FACTOR_DIAG_KEYS:
             rec[k] = float("nan")
     return rec
+
+
+@torch.no_grad()
+def snapshot_lora_factors(pairs):
+    """Copy (A, B) of every LoRA pair before an optimizer step (for merged_step_norms)."""
+    return [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
+
+
+@torch.no_grad()
+def merged_step_norms(pairs, pre):
+    """Per-pair ||B dA + dB A||_F of the step just applied, any optimizer.
+
+    ``pairs`` are the live (A, B) after the step, ``pre`` their copies before it, so
+    dA = A - A_pre, dB = B - B_pre, and the tangent product step uses the pre-step
+    factors (same definition as optim._finite_step_product_diagnostics' tangent_step_norm,
+    raw factors, no alpha/r). Computed from r x r Grams; one host sync for all pairs.
+    """
+    out = []
+    for (A, B), (A0, B0) in zip(pairs, pre):
+        A0f, B0f = A0.float(), B0.float()
+        dA, dB = A.float() - A0f, B.float() - B0f
+        dA_g, dB_g = dA @ dA.T, dB.T @ dB
+        sq = ((B0f.T @ B0f) * dA_g).sum() + (dB_g * (A0f @ A0f.T)).sum() \
+            + 2.0 * torch.trace((B0f.T @ dB) @ (A0f @ dA.T))
+        out.append(sq.clamp_min(0.0).sqrt())
+    return torch.stack(out).cpu().tolist() if out else []

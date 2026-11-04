@@ -11,6 +11,7 @@ seed=${3:-0}
 model=${4:-allenai/OLMo-2-0425-1B}
 data_dir=${5:-data/opc_sft_stage2_all_packed_seq2048}
 lora_r=${6:-256}
+lr_scheduler=${7:-constant}             # HF scheduler name (project default constant)
 
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
@@ -46,6 +47,7 @@ python train_lora.py \
     --seed "$seed" \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
+    --lr_scheduler_type "$lr_scheduler" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
     "${ckpt_args[@]}"

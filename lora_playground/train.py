@@ -51,6 +51,8 @@ from .optim import (
     optimizer_effective_config,
 )
 from .publication_semantics import build_optimizer_variant_semantics_payload
+from .optim_diagnostics import merged_step_norms, snapshot_lora_factors
+from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
 from .run_schema import (
     ATTEMPT_ID_ENV,
@@ -801,6 +803,10 @@ def make_parser():
                              "accuracy reference (extra eigh), power-iter accuracy probes, "
                              "Picard contraction/oscillation. ~10x wall at r=64. OFF by "
                              "default; enable only for mechanism-investigation sweeps.")
+    parser.add_argument("--merged_step_every", type=int, default=100,
+                        help="Every N steps, log per-LoRA-pair ||B dA + dB A||_F / lr of the applied "
+                             "step (event merged_step), measured from parameter deltas so it works "
+                             "for any optimizer and includes any post-step rescale. 0 disables.")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -2132,6 +2138,7 @@ def main():
     # treated as "complete" — checkpoints get deleted by default.
     run_completed_cleanly = True
 
+    merged_pairs = None
     for step in range(start_step, args.max_steps + 1):
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
@@ -2162,6 +2169,12 @@ def main():
             def pre_step_callback(batch=heldout_batch):
                 attach_heldout_factor_grads(model, optimizer, batch, device)
 
+        merged_pre = None
+        if args.merged_step_every > 0 and step % args.merged_step_every == 0:
+            if merged_pairs is None:
+                merged_pairs = [(A, B) for A, B, _ in collect_lora_pairs_named(model)]
+            merged_pre = snapshot_lora_factors(merged_pairs)
+            merged_lr = scheduler.get_last_lr()[0]
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -2186,6 +2199,22 @@ def main():
             if args.optim_heldout_probe_exit:
                 log_event({"event": "optim_heldout_probe_exit", "step": step})
                 break
+        if merged_pre is not None:
+            norms = merged_step_norms(merged_pairs, merged_pre)
+            merged_pre = None
+            if norms:
+                ptl = [n / max(merged_lr, 1e-30) for n in norms]
+                srt = sorted(ptl)
+                log_event({
+                    "event": "merged_step",
+                    "step": step,
+                    "lr": merged_lr,
+                    "lora_scaling": args.lora_alpha / args.lora_r,
+                    "merged_tangent_over_lr": ptl,
+                    "merged_tangent_over_lr_median": srt[len(srt) // 2] if len(srt) % 2 else 0.5 * (srt[len(srt) // 2 - 1] + srt[len(srt) // 2]),
+                    "merged_tangent_over_lr_mean": sum(ptl) / len(ptl),
+                    "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
+                })
         scheduler.step()
         _rb = getattr(optimizer, "_last_rebalance", None)
         if _rb is not None and _rb.get("step") == step:

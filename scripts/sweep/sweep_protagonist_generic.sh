@@ -22,6 +22,7 @@ cw_metric_init=${10:-1e-12}             # diagonal-metric (Q/P) init: εI=1e-12 
 cw_solved_rho=${11:-0}                  # "1" = solved magnitude rule (ρ·t+ρ²=η, GPT-opt solved_rho port)
 cw_rebalance_every=${12:-0}             # K>0: re-factor each pair to B'ᵀB'=A'A'ᵀ (same BA) every K steps; 0 = off
 cw_step_schedule=${13:-none}            # path to a realized merged-step schedule JSON; "none" = off
+lr_scheduler=${14:-constant}            # HF scheduler name (project default constant; "cosine" for the schedule-transfer test)
 
 sched_args=()
 [ "$cw_step_schedule" != "none" ] && sched_args=(--cw_step_schedule "$cw_step_schedule")
@@ -85,6 +86,7 @@ python train_lora.py \
     --cw_metric_init "$cw_metric_init" \
     "${solved_args[@]}" \
     --cw_rebalance_every "$cw_rebalance_every" \
+    --lr_scheduler_type "$lr_scheduler" \
     "${sched_args[@]}" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \
