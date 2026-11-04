@@ -1,5 +1,5 @@
 {
-  "lr": ["1e-3", "3e-3", "1e-2", "3e-2"],
+  "lr": ["3e-4", "1e-3", "3e-3", "1e-2"],
   "optimizer": ["dimuon-lora"],
   "seed": ["0"],
   "model": ["meta-llama/Llama-3.2-1B"],
