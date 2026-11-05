@@ -25,6 +25,7 @@ cw_step_schedule=${13:-none}            # path to a realized merged-step schedul
 lr_scheduler=${14:-constant}            # HF scheduler name (project default constant; "cosine" for the schedule-transfer test)
 loss_delta_probe_batches=${15:-0}     # >0: log per-example held-out loss change of one step (event loss_delta) every merged_step_every steps
 merged_step_spectrum=${16:-0}     # 1: also log event merged_spectrum (exact singular values of each pair's merged step)
+grad_accum=${17:-${GRAD_ACCUM:-4}}     # gradient-accumulation microbatches per step (tokens/step = 4 x 2048 x grad_accum); batch-size sweep
 spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && spectrum_args=(--merged_step_spectrum)
 
 sched_args=()
@@ -70,7 +71,7 @@ python train_lora.py \
     --bf16 \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
-    --grad_accum_steps "${GRAD_ACCUM:-4}" \
+    --grad_accum_steps "$grad_accum" \
     --max_steps "${MAX_STEPS:-9000}" \
     --eval_every "${EVAL_EVERY:-250}" \
     --lr "$lr" \
