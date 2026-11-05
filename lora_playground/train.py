@@ -2276,6 +2276,8 @@ def main():
                     "srank": [(sv.square().sum() / sv[0].square().clamp_min(1e-60)).item() for sv in spectra],
                     "A_smax": [sigma_max_power_iter(A0.float())[0].item() for A0, _ in merged_pre_for_spectrum],
                     "B_smax": [sigma_max_power_iter(B0.float())[0].item() for _, B0 in merged_pre_for_spectrum],
+                    "A_smin": [torch.linalg.eigvalsh(A0.float() @ A0.float().T)[0].clamp_min(0).sqrt().item() for A0, _ in merged_pre_for_spectrum],
+                    "B_smin": [torch.linalg.eigvalsh(B0.float().T @ B0.float())[0].clamp_min(0).sqrt().item() for _, B0 in merged_pre_for_spectrum],
                     "A_fro": [A0.float().norm().item() for A0, _ in merged_pre_for_spectrum],
                     "B_fro": [B0.float().norm().item() for _, B0 in merged_pre_for_spectrum],
                 }
