@@ -190,9 +190,10 @@ def _ms_worker_init():
 
 
 def _ms_one(x0):
-    rj, huber_delta = _MS_STATE
+    rj, huber_delta, bounds = _MS_STATE
     try:
-        res = least_squares(rj.resid, x0, jac=rj.jac, loss="huber", f_scale=huber_delta, method="trf", max_nfev=400)
+        res = least_squares(rj.resid, x0, jac=rj.jac, loss="huber", f_scale=huber_delta, method="trf", max_nfev=400,
+                            bounds=bounds)
     except ValueError:
         return None
     if np.all(np.isfinite(res.x)):
@@ -200,11 +201,12 @@ def _ms_one(x0):
     return None
 
 
-def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_delta=1e-3, n_jobs=1):
+def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_delta=1e-3, n_jobs=1, L_inf_bounds=None):
     """Multi-start fit (Huber loss on log-loss residuals, after Mlodozeniec & Frei, arXiv:2610.34514).
     Returns [(params, fitting_loss)] sorted by loss, one per start; use near_optimal() for the envelope.
     n_jobs > 1 runs the starts in a fork-context process pool (one BLAS thread per worker); all x0 are
-    drawn up front from the same rng, so the result is identical to n_jobs=1."""
+    drawn up front from the same rng, so the result is identical to n_jobs=1.
+    L_inf_bounds=(lo, hi) constrains the loss floor (other parameters stay free); None = unconstrained."""
     global _MS_STATE
     data = []
     for run in runs:
@@ -217,8 +219,13 @@ def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_del
     rng = np.random.default_rng(seed)
     lo = np.array([0.0, -8, np.log(scale) - 2, 0.01, -6 - np.log(scale), np.log(scale) - 2, 0.1])
     hi = np.array([0.6, 2, np.log(scale) + 12, 3.0, 6 - np.log(scale), np.log(scale) + 12, 4.0])
+    bounds = (-np.inf, np.inf)
+    if L_inf_bounds is not None:
+        lo[0], hi[0] = L_inf_bounds
+        blo = np.full(7, -np.inf); bhi = np.full(7, np.inf); blo[0], bhi[0] = L_inf_bounds
+        bounds = (blo, bhi)
     x0s = [lo + rng.random(7) * (hi - lo) for _ in range(n_starts)]
-    _MS_STATE = (rj, huber_delta)
+    _MS_STATE = (rj, huber_delta, bounds)
     try:
         if n_jobs == 1:
             out = [_ms_one(x0) for x0 in x0s]
