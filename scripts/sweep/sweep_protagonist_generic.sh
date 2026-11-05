@@ -24,6 +24,8 @@ cw_rebalance_every=${12:-0}             # K>0: re-factor each pair to B'ᵀB'=A'
 cw_step_schedule=${13:-none}            # path to a realized merged-step schedule JSON; "none" = off
 lr_scheduler=${14:-constant}            # HF scheduler name (project default constant; "cosine" for the schedule-transfer test)
 loss_delta_probe_batches=${15:-0}     # >0: log per-example held-out loss change of one step (event loss_delta) every merged_step_every steps
+merged_step_spectrum=${16:-0}     # 1: also log event merged_spectrum (exact singular values of each pair's merged step)
+spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && spectrum_args=(--merged_step_spectrum)
 
 sched_args=()
 [ "$cw_step_schedule" != "none" ] && sched_args=(--cw_step_schedule "$cw_step_schedule")
@@ -89,6 +91,7 @@ python train_lora.py \
     --cw_rebalance_every "$cw_rebalance_every" \
     --lr_scheduler_type "$lr_scheduler" \
     --loss_delta_probe_batches "$loss_delta_probe_batches" \
+    "${spectrum_args[@]}" \
     "${sched_args[@]}" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \

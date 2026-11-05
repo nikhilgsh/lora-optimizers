@@ -129,3 +129,20 @@ def merged_step_norms(pairs, pre):
             + 2.0 * torch.trace((B0f.T @ dB) @ (A0f @ dA.T))
         out.append(sq.clamp_min(0.0).sqrt())
     return torch.stack(out).cpu().tolist() if out else []
+
+
+@torch.no_grad()
+def merged_step_spectra(pairs, pre):
+    """Exact singular values of each pair's first-order merged step U = B0 dA + dB A0.
+
+    U = [B0, dB] @ [dA; A0] has rank <= 2r, so with thin QRs [B0, dB] = Q1 R1 and
+    [dA; A0]^T = Q2 R2, U = Q1 (R1 R2^T) Q2^T and sigma(U) = sigma(R1 R2^T), a (2r x 2r) SVD.
+    Returns one descending float32 CPU tensor per pair."""
+    out = []
+    for (A, B), (A0, B0) in zip(pairs, pre):
+        A0f, B0f = A0.float(), B0.float()
+        dA, dB = A.float() - A0f, B.float() - B0f
+        _, R1 = torch.linalg.qr(torch.cat([B0f, dB], dim=1))
+        _, R2 = torch.linalg.qr(torch.cat([dA, A0f], dim=0).T)
+        out.append(torch.linalg.svdvals(R1 @ R2.T).cpu())
+    return out

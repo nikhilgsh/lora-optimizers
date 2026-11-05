@@ -51,7 +51,8 @@ from .optim import (
     optimizer_effective_config,
 )
 from .publication_semantics import build_optimizer_variant_semantics_payload
-from .optim_diagnostics import merged_step_norms, snapshot_lora_factors
+from .optim_diagnostics import merged_step_norms, merged_step_spectra, snapshot_lora_factors
+from .spectral import sigma_max_power_iter
 from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
 from .run_schema import (
@@ -831,6 +832,10 @@ def make_parser():
                         help="Every N steps, log per-LoRA-pair ||B dA + dB A||_F / lr of the applied "
                              "step (event merged_step), measured from parameter deltas so it works "
                              "for any optimizer and includes any post-step rescale. 0 disables.")
+    parser.add_argument("--merged_step_spectrum", action=argparse.BooleanOptionalAction, default=False,
+                        help="With --merged_step_every, also log event merged_spectrum: exact singular "
+                             "values of each pair's first-order merged step (2r x 2r SVD via thin QR), "
+                             "||U||_2/lr, srank(U), and factor norms.")
     parser.add_argument("--loss_delta_probe_batches", type=int, default=0,
                         help="If >0, at every --merged_step_every step, evaluate per-example held-out "
                              "loss on this many fixed eval batches before and after the optimizer step "
@@ -2202,7 +2207,9 @@ def main():
         merged_pre = None
         if args.merged_step_every > 0 and step % args.merged_step_every == 0:
             if merged_pairs is None:
-                merged_pairs = [(A, B) for A, B, _ in collect_lora_pairs_named(model)]
+                _named = collect_lora_pairs_named(model)
+                merged_pairs = [(A, B) for A, B, _ in _named]
+                merged_names = [n for _, _, n in _named]
             merged_pre = snapshot_lora_factors(merged_pairs)
             merged_lr = scheduler.get_last_lr()[0]
         loss_probe_pre = None
@@ -2240,6 +2247,7 @@ def main():
                 break
         if merged_pre is not None:
             norms = merged_step_norms(merged_pairs, merged_pre)
+            merged_pre_for_spectrum = merged_pre
             merged_pre = None
             if norms:
                 ptl = [n / max(merged_lr, 1e-30) for n in norms]
@@ -2254,6 +2262,29 @@ def main():
                     "merged_tangent_over_lr_mean": sum(ptl) / len(ptl),
                     "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
                 })
+            if args.merged_step_spectrum:
+                # chi = ||U||_2 / lr (fraction of the spectral budget used; PoLoRA bounds it by 1),
+                # srank(U) = ||U||_F^2 / ||U||_2^2, factor spectral norms, and the full spectrum of
+                # the middle decoder layer's pairs every 10th logging step.
+                spectra = merged_step_spectra(merged_pairs, merged_pre_for_spectrum)
+                lr_ = max(merged_lr, 1e-30)
+                ev = {
+                    "event": "merged_spectrum",
+                    "step": step,
+                    "lr": merged_lr,
+                    "smax_over_lr": [sv[0].item() / lr_ for sv in spectra],
+                    "srank": [(sv.square().sum() / sv[0].square().clamp_min(1e-60)).item() for sv in spectra],
+                    "A_smax": [sigma_max_power_iter(A0.float())[0].item() for A0, _ in merged_pre_for_spectrum],
+                    "B_smax": [sigma_max_power_iter(B0.float())[0].item() for _, B0 in merged_pre_for_spectrum],
+                    "A_fro": [A0.float().norm().item() for A0, _ in merged_pre_for_spectrum],
+                    "B_fro": [B0.float().norm().item() for _, B0 in merged_pre_for_spectrum],
+                }
+                if step % (10 * args.merged_step_every) == 0 or step == args.merged_step_every:
+                    _depths = sorted({int(n.split("layers.")[1].split(".")[0]) for n in merged_names if "layers." in n})
+                    mid = f"layers.{_depths[len(_depths) // 2]}." if _depths else "\0"
+                    ev["spectrum_over_lr"] = {n: (sv / lr_).tolist() for n, sv in zip(merged_names, spectra) if mid in n}
+                log_event(ev)
+            merged_pre_for_spectrum = None
         if loss_probe_pre is not None:
             # Along the factor path (A0 + t dA, B0 + t dB), per-example loss f_i(t) = a_i t + b_i t² + O(t³).
             # Evaluating t = 1 (post-step) and t = 1/2 gives a_i = 4 f_i(1/2) - f_i(1) (first-order

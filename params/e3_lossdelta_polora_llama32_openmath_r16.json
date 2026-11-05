@@ -40,5 +40,8 @@
  ],
  "loss_delta_probe_batches": [
   "8"
+ ],
+ "merged_step_spectrum": [
+  "1"
  ]
 }
