@@ -144,5 +144,15 @@ def merged_step_spectra(pairs, pre):
         dA, dB = A.float() - A0f, B.float() - B0f
         _, R1 = torch.linalg.qr(torch.cat([B0f, dB], dim=1))
         _, R2 = torch.linalg.qr(torch.cat([dA, A0f], dim=0).T)
-        out.append(torch.linalg.svdvals(R1 @ R2.T).cpu())
+        M = R1 @ R2.T
+        try:
+            sv = torch.linalg.svdvals(M)
+        except torch.linalg.LinAlgError:
+            # Degenerate (e.g. a near-zero step); ROCm's SVD can fail to converge where CUDA's does not.
+            # Diagnostics must never kill training: retry in float64 on CPU, else report NaN.
+            try:
+                sv = torch.linalg.svdvals(M.double().cpu()).float()
+            except torch.linalg.LinAlgError:
+                sv = torch.full((min(M.shape),), float("nan"))
+        out.append(sv.cpu())
     return out
