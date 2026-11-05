@@ -1900,6 +1900,9 @@ def main():
             "bf16": use_bf16,
             "tf32": device.type == "cuda" and not args.no_tf32,
             "compile": args.compile,
+            "merged_step_every": args.merged_step_every,
+            "merged_step_spectrum": args.merged_step_spectrum,
+            "loss_delta_probe_batches": args.loss_delta_probe_batches,
             "compile_mode": args.compile_mode,
             "attn_implementation": getattr(bare_model.config, "_attn_implementation",
                                            args.attn_implementation),
@@ -2219,7 +2222,9 @@ def main():
                 loss_probe_batches = [batch_to_device(next(probe_it), device)
                                       for _ in range(args.loss_delta_probe_batches)]
                 del probe_it
-            loss_probe_pre = per_example_losses(model, loss_probe_batches)
+            loss_probe_pre = per_example_losses(bare_model, loss_probe_batches)
+            # Repeat on identical weights: the measurement's own noise floor.
+            loss_probe_repeat = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
             loss_probe_factors = merged_pre
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
@@ -2291,13 +2296,13 @@ def main():
             # Along the factor path (A0 + t dA, B0 + t dB), per-example loss f_i(t) = a_i t + b_i t² + O(t³).
             # Evaluating t = 1 (post-step) and t = 1/2 gives a_i = 4 f_i(1/2) - f_i(1) (first-order
             # progress) and b_i = 2 (f_i(1) - 2 f_i(1/2)) (second-order cost). Params are restored exactly.
-            dl = per_example_losses(model, loss_probe_batches) - loss_probe_pre
+            dl = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
             post = snapshot_lora_factors(merged_pairs)
             with torch.no_grad():
                 for (A, B), (A0, B0), (A1, B1) in zip(merged_pairs, loss_probe_factors, post):
                     A.copy_(0.5 * (A0.float() + A1.float()))
                     B.copy_(0.5 * (B0.float() + B1.float()))
-            dh = per_example_losses(model, loss_probe_batches) - loss_probe_pre
+            dh = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
             with torch.no_grad():
                 for (A, B), (A1, B1) in zip(merged_pairs, post):
                     A.copy_(A1)
@@ -2310,6 +2315,7 @@ def main():
                 "n_examples": int(dl.numel()),
                 "loss_before_mean": loss_probe_pre.mean().item(),
                 "delta_rms": dl.square().mean().sqrt().item(),
+                "repeat_rms": loss_probe_repeat.square().mean().sqrt().item(),
                 "delta_mean": dl.mean().item(),
                 "delta_abs_mean": dl.abs().mean().item(),
                 "delta_half_mean": dh.mean().item(),
