@@ -378,6 +378,30 @@ def evaluate(model, dataloader, device):
     return all_reduce_mean(loss_t, toks_t)
 
 
+@torch.no_grad()
+def per_example_losses(model, batches):
+    """Mean token NLL of each held-out example (one doc per row under PadToMaxCollator).
+
+    Used by --loss_delta_probe_batches: called before and after one optimizer step on the
+    same fixed batches, so Δℓ_i = after_i - before_i is the realized per-example loss change of
+    that step, and D = RMS_i Δℓ_i is its loss-sensitive magnitude (any optimizer)."""
+    was_training = model.training
+    model.eval()
+    out = []
+    for batch in batches:
+        labels = batch["labels"]
+        logits = model(**{k: v for k, v in batch.items() if k != "labels"}).logits
+        tgt = labels[:, 1:]
+        for i in range(tgt.shape[0]):
+            m = tgt[i] != -100
+            if bool(m.any()):
+                out.append(torch.nn.functional.cross_entropy(logits[i, :-1][m].float(), tgt[i][m]))
+        del logits
+    if was_training:
+        model.train()
+    return torch.stack(out) if out else torch.zeros(0, device=batches[0]["labels"].device)
+
+
 def attach_heldout_factor_grads(model, optimizer, batch, device):
     """Attach token-weighted held-out gradients without changing the train step.
 
@@ -807,6 +831,10 @@ def make_parser():
                         help="Every N steps, log per-LoRA-pair ||B dA + dB A||_F / lr of the applied "
                              "step (event merged_step), measured from parameter deltas so it works "
                              "for any optimizer and includes any post-step rescale. 0 disables.")
+    parser.add_argument("--loss_delta_probe_batches", type=int, default=0,
+                        help="If >0, at every --merged_step_every step, evaluate per-example held-out "
+                             "loss on this many fixed eval batches before and after the optimizer step "
+                             "and log event loss_delta (RMS and mean of Δℓ_i). 0 disables.")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -2139,6 +2167,7 @@ def main():
     run_completed_cleanly = True
 
     merged_pairs = None
+    loss_probe_batches = None
     for step in range(start_step, args.max_steps + 1):
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
@@ -2175,6 +2204,14 @@ def main():
                 merged_pairs = [(A, B) for A, B, _ in collect_lora_pairs_named(model)]
             merged_pre = snapshot_lora_factors(merged_pairs)
             merged_lr = scheduler.get_last_lr()[0]
+        loss_probe_pre = None
+        if merged_pre is not None and args.loss_delta_probe_batches > 0:
+            if loss_probe_batches is None:
+                probe_it = iter(eval_loader)
+                loss_probe_batches = [batch_to_device(next(probe_it), device)
+                                      for _ in range(args.loss_delta_probe_batches)]
+                del probe_it
+            loss_probe_pre = per_example_losses(model, loss_probe_batches)
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -2215,6 +2252,19 @@ def main():
                     "merged_tangent_over_lr_mean": sum(ptl) / len(ptl),
                     "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
                 })
+        if loss_probe_pre is not None:
+            dl = per_example_losses(model, loss_probe_batches) - loss_probe_pre
+            log_event({
+                "event": "loss_delta",
+                "step": step,
+                "lr": merged_lr,
+                "n_examples": int(dl.numel()),
+                "loss_before_mean": loss_probe_pre.mean().item(),
+                "delta_rms": dl.square().mean().sqrt().item(),
+                "delta_mean": dl.mean().item(),
+                "delta_abs_mean": dl.abs().mean().item(),
+            })
+            loss_probe_pre = None
         scheduler.step()
         _rb = getattr(optimizer, "_last_rebalance", None)
         if _rb is not None and _rb.get("step") == step:

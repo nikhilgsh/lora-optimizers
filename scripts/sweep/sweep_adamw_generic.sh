@@ -12,6 +12,7 @@ model=${4:-allenai/OLMo-2-0425-1B}
 data_dir=${5:-data/opc_sft_stage2_all_packed_seq2048}
 lora_r=${6:-256}
 lr_scheduler=${7:-constant}             # HF scheduler name (project default constant)
+loss_delta_probe_batches=${8:-0}     # >0: log per-example held-out loss change of one step (event loss_delta) every merged_step_every steps
 
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
@@ -48,6 +49,7 @@ python train_lora.py \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
     --lr_scheduler_type "$lr_scheduler" \
+    --loss_delta_probe_batches "$loss_delta_probe_batches" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
     "${ckpt_args[@]}"
