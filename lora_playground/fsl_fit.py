@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import glob
 import json
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -173,9 +176,36 @@ def load_llama_openmath(r, logs_root=DEFAULT_LOGS_ROOT):
     return const, cos
 
 
-def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_delta=1e-3):
+_MS_STATE = None  # (rj, huber_delta) for multistart workers; inherited through fork
+
+
+def _ms_worker_init():
+    for v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        os.environ[v] = "1"
+    try:  # env vars do not reach a BLAS pool the parent already initialized
+        from threadpoolctl import threadpool_limits
+        threadpool_limits(1)
+    except ImportError:
+        pass
+
+
+def _ms_one(x0):
+    rj, huber_delta = _MS_STATE
+    try:
+        res = least_squares(rj.resid, x0, jac=rj.jac, loss="huber", f_scale=huber_delta, method="trf", max_nfev=400)
+    except ValueError:
+        return None
+    if np.all(np.isfinite(res.x)):
+        return res.x, float(2 * res.cost / len(res.fun))
+    return None
+
+
+def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_delta=1e-3, n_jobs=1):
     """Multi-start fit (Huber loss on log-loss residuals, after Mlodozeniec & Frei, arXiv:2610.34514).
-    Returns [(params, fitting_loss)] sorted by loss, one per start; use near_optimal() for the envelope."""
+    Returns [(params, fitting_loss)] sorted by loss, one per start; use near_optimal() for the envelope.
+    n_jobs > 1 runs the starts in a fork-context process pool (one BLAS thread per worker); all x0 are
+    drawn up front from the same rng, so the result is identical to n_jobs=1."""
+    global _MS_STATE
     data = []
     for run in runs:
         ks = np.array(sorted(s for s in run["eval"] if s >= min_step))
@@ -187,16 +217,18 @@ def fit_multistart(runs, rate="S", min_step=500, n_starts=100, seed=0, huber_del
     rng = np.random.default_rng(seed)
     lo = np.array([0.0, -8, np.log(scale) - 2, 0.01, -6 - np.log(scale), np.log(scale) - 2, 0.1])
     hi = np.array([0.6, 2, np.log(scale) + 12, 3.0, 6 - np.log(scale), np.log(scale) + 12, 4.0])
-    fits = []
-    for _ in range(n_starts):
-        x0 = lo + rng.random(7) * (hi - lo)
-        try:
-            res = least_squares(rj.resid, x0, jac=rj.jac, loss="huber", f_scale=huber_delta, method="trf", max_nfev=400)
-        except ValueError:
-            continue
-        if np.all(np.isfinite(res.x)):
-            fits.append((res.x, float(2 * res.cost / len(res.fun))))
-    return sorted(fits, key=lambda f: f[1])
+    x0s = [lo + rng.random(7) * (hi - lo) for _ in range(n_starts)]
+    _MS_STATE = (rj, huber_delta)
+    try:
+        if n_jobs == 1:
+            out = [_ms_one(x0) for x0 in x0s]
+        else:
+            ctx = multiprocessing.get_context("fork")
+            with ProcessPoolExecutor(max_workers=n_jobs, mp_context=ctx, initializer=_ms_worker_init) as ex:
+                out = list(ex.map(_ms_one, x0s, chunksize=max(1, n_starts // (4 * n_jobs))))
+    finally:
+        _MS_STATE = None
+    return sorted([f for f in out if f is not None], key=lambda f: f[1])
 
 
 def near_optimal(fits, eps=0.01):
