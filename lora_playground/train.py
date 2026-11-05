@@ -2168,6 +2168,7 @@ def main():
 
     merged_pairs = None
     loss_probe_batches = None
+    loss_probe_factors = None
     for step in range(start_step, args.max_steps + 1):
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
@@ -2212,6 +2213,7 @@ def main():
                                       for _ in range(args.loss_delta_probe_batches)]
                 del probe_it
             loss_probe_pre = per_example_losses(model, loss_probe_batches)
+            loss_probe_factors = merged_pre
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -2253,7 +2255,21 @@ def main():
                     "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
                 })
         if loss_probe_pre is not None:
+            # Along the factor path (A0 + t dA, B0 + t dB), per-example loss f_i(t) = a_i t + b_i t² + O(t³).
+            # Evaluating t = 1 (post-step) and t = 1/2 gives a_i = 4 f_i(1/2) - f_i(1) (first-order
+            # progress) and b_i = 2 (f_i(1) - 2 f_i(1/2)) (second-order cost). Params are restored exactly.
             dl = per_example_losses(model, loss_probe_batches) - loss_probe_pre
+            post = snapshot_lora_factors(merged_pairs)
+            with torch.no_grad():
+                for (A, B), (A0, B0), (A1, B1) in zip(merged_pairs, loss_probe_factors, post):
+                    A.copy_(0.5 * (A0.float() + A1.float()))
+                    B.copy_(0.5 * (B0.float() + B1.float()))
+            dh = per_example_losses(model, loss_probe_batches) - loss_probe_pre
+            with torch.no_grad():
+                for (A, B), (A1, B1) in zip(merged_pairs, post):
+                    A.copy_(A1)
+                    B.copy_(B1)
+            lin, quad = 4.0 * dh - dl, 2.0 * (dl - 2.0 * dh)
             log_event({
                 "event": "loss_delta",
                 "step": step,
@@ -2263,8 +2279,12 @@ def main():
                 "delta_rms": dl.square().mean().sqrt().item(),
                 "delta_mean": dl.mean().item(),
                 "delta_abs_mean": dl.abs().mean().item(),
+                "delta_half_mean": dh.mean().item(),
+                "first_order_rms": lin.square().mean().sqrt().item(),
+                "first_order_mean": lin.mean().item(),
+                "second_order_mean": quad.mean().item(),
             })
-            loss_probe_pre = None
+            loss_probe_pre = loss_probe_factors = post = None
         scheduler.step()
         _rb = getattr(optimizer, "_last_rebalance", None)
         if _rb is not None and _rb.get("step") == step:
