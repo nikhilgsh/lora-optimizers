@@ -33,15 +33,27 @@ def main():
     ap.add_argument("--n_batches", type=int, default=256)
     ap.add_argument("--batch_size", type=int, default=4)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--adapter", default=None,
+                    help="PEFT adapter dir: gradient taken at W0 + BA, and also projected onto the rank-r tangent "
+                         "space T = {B X + Y A} (where every LoRA merged step U = B dA + dB A lies)")
     args = ap.parse_args()
 
     dev = torch.device("cuda")
     tok = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to(dev)
+    factors = {}
+    if args.adapter:
+        from peft import PeftModel
+        model = PeftModel.from_pretrained(model, args.adapter).to(dev)
+        sd = {k: v for k, v in model.named_parameters() if "lora_" in k}
+        for k, v in sd.items():
+            if "lora_A" in k:
+                base = k.replace(".lora_A.default.weight", ".base_layer.weight")
+                factors[base] = (v.detach().float(), sd[k.replace("lora_A", "lora_B")].detach().float())
     model.train()
     params = {}
     for name, p in model.named_parameters():
-        keep = name.endswith(".weight") and any(f".{t}." in name for t in TARGETS)
+        keep = name.endswith(".weight") and "lora_" not in name and any(f".{t}." in name for t in TARGETS)
         p.requires_grad_(keep)
         if keep:
             params[name] = p
@@ -75,6 +87,17 @@ def main():
             c = np.cumsum(s)
             res[tag] = {"sv_top512": s[:512].tolist(), "fro": float(np.sqrt((s ** 2).sum())),
                         "R_256_16": float(c[255] / c[15]), "R_64_16": float(c[63] / c[15])}
+        if nm in factors:
+            A, B = factors[nm]
+            G = acc[nm] / ntok
+            Qb, _ = torch.linalg.qr(B); Qa, _ = torch.linalg.qr(A.T)
+            GQ = G @ Qa
+            PT = Qb @ (Qb.T @ G) + GQ @ Qa.T - Qb @ ((Qb.T @ GQ) @ Qa.T)
+            t = torch.linalg.svdvals(PT).cpu().numpy()[: 2 * A.shape[0]]
+            fro = float(np.sqrt((t ** 2).sum())); nuc = float(t.sum())
+            res["tangent"] = {"fro": fro, "nuc": nuc, "fro_frac_of_G": fro / res["full"]["fro"],
+                              "spread": nuc / (np.sqrt(len(t)) * fro), "one_step_S": nuc / np.sqrt(len(t)),
+                              "sv": t.tolist()}
         out["layers"][nm] = res
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     json.dump(out, open(args.out, "w"))
@@ -85,6 +108,12 @@ def main():
     for t in TARGETS:
         v = [x["full"]["R_256_16"] for k, x in out["layers"].items() if f".{t}." in k]
         print(f"  {t:10s} median R {np.median(v):.2f}")
+    tl = [v["tangent"] for v in out["layers"].values() if "tangent" in v]
+    if tl:
+        med = lambda k: float(np.median([x[k] for x in tl]))
+        print(f"tangent-projected gradient P_T G over {len(tl)} matrices (medians): ||P_T G||_F = {med('fro'):.3e} "
+              f"({med('fro_frac_of_G'):.3f} of ||G||_F), ||P_T G||_* = {med('nuc'):.3e}, "
+              f"spread = ||.||_*/(sqrt(2r)||.||_F) = {med('spread'):.3f}, one-step S* proxy ||.||_*/sqrt(2r) = {med('one_step_S'):.3e}")
     print("GRAD_SPECTRUM_DONE")
 
 
