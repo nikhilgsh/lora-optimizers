@@ -43,7 +43,8 @@ def main():
     if draws == "--floor":
         lr = float(next(toks[i + 1] for i, t in enumerate(toks) if t == "--lr"))
         step0 = json.load(open(os.path.join(ckpt, "meta.json")))["step"]
-        argv = [a for a in argv if a not in ("--merged_step_every", "0")]
+        k = argv.index("--merged_step_every")
+        del argv[k:k + 2]   # replaced below; remove the flag and its value only
         argv += ["--resume_override_lr", "--lr", repr(lr * float(accums)), "--max_steps",
                  str(step0 + int(sys.argv[6])), "--eval_every", "25", "--merged_step_every", "10"]
     elif draws == "--supp":
