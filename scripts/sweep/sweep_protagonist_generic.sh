@@ -62,6 +62,7 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
         --checkpoint_keep_last "${CHECKPOINT_KEEP_LAST:-2}"
     )
     [ -n "${CHECKPOINT_EVERY:-}" ] && ckpt_args+=(--checkpoint_every "$CHECKPOINT_EVERY")
+    [ "${KEEP_CHECKPOINTS:-0}" = "1" ] && ckpt_args+=(--keep_checkpoints)   # retain after a clean finish (a later probe loads them)
 fi
 
 python train_lora.py \
