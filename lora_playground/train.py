@@ -875,6 +875,14 @@ def make_parser():
                         help="Run the loss_delta probe forwards in float32 with TF32 off (weights restored to "
                              "their own dtypes after). A bf16 forward's per-example rounding noise (~2e-3) "
                              "swamps the step's loss change; see floor_rms in the loss_delta event.")
+    parser.add_argument("--update_noise_draws", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/update_noise.py): reload --resume_from this many "
+                             "times per variant, take one step on fresh microbatches, and report the between-draw "
+                             "scatter of the merged step U_b = B0 dA + dB A0. 0 = off (normal training).")
+    parser.add_argument("--update_noise_accum", type=str, default="4,1",
+                        help="Comma list of grad_accum values (minibatch sizes) for --update_noise_draws.")
+    parser.add_argument("--update_noise_out", type=str, default=None,
+                        help="JSON path for the per-pair --update_noise_draws results.")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -2210,6 +2218,23 @@ def main():
     # treated as "complete" — checkpoints get deleted by default.
     run_completed_cleanly = True
 
+    if args.update_noise_draws > 0:
+        from lora_playground import update_noise
+        if resume_state is None:
+            raise ValueError("--update_noise_draws requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        log_event({"event": "update_noise_start", "optimizer_class": type(optimizer).__name__,
+                   "has_beta1_attr": hasattr(optimizer, "beta1"), "step": resume_state["step"]})
+        res = update_noise.update_noise_probe(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, n_draws=args.update_noise_draws,
+            accums=[int(x) for x in args.update_noise_accum.split(",")], max_grad_norm=args.max_grad_norm,
+            device=device, log=log_event)
+        if args.update_noise_out:
+            update_noise.write(res, args.update_noise_out)
+        log_event({"event": "update_noise_done"})
+        return
     merged_pairs = None
     loss_probe_batches = None
     loss_probe_factors = None

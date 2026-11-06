@@ -1,0 +1,42 @@
+"""Run the update-noise probe (lora_playground/update_noise.py) on a checkpoint, reusing the source run's
+recorded command line so model / data / optimizer flags match the run exactly.
+
+Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> [draws] [accums]
+"""
+import json
+import os
+import shlex
+import subprocess
+import sys
+
+DROP_WITH_VALUE = {"--checkpoint_dir", "--resume_from", "--checkpoint_keep_last", "--loss_delta_probe_batches",
+                   "--optim_diagnostics_every"}
+DROP_FLAGS = {"--compile", "--merged_step_spectrum", "--loss_delta_probe_fp32", "--log_basic_diagnostics"}
+
+
+def main():
+    log, ckpt, out = sys.argv[1:4]
+    draws = sys.argv[4] if len(sys.argv) > 4 else "16"
+    accums = sys.argv[5] if len(sys.argv) > 5 else "4,1"
+    cmd = next(json.loads(l)["command"] for l in open(log) if '"event": "config"' in l)
+    toks = shlex.split(cmd)[1:]
+    keep, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t in DROP_WITH_VALUE:
+            i += 2
+            continue
+        if t not in DROP_FLAGS:
+            keep.append(t)
+        i += 1
+    argv = [sys.executable, "train_lora.py", *keep, "--no-log_basic_diagnostics", "--merged_step_every", "0",
+            "--resume_from", ckpt, "--update_noise_draws", draws, "--update_noise_accum", accums,
+            "--update_noise_out", out]
+    print(" ".join(argv), flush=True)
+    # Same checkpoint lineage as the source run, so train.py's resume guard accepts it as a continuation.
+    ident = json.load(open(os.path.join(ckpt, "meta.json")))["checkpoint_identity"]
+    sys.exit(subprocess.call(argv, env={**os.environ, "LORA_CHECKPOINT_IDENTITY": ident}))
+
+
+if __name__ == "__main__":
+    main()
