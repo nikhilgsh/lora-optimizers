@@ -4,6 +4,8 @@ recorded command line so model / data / optimizer flags match the run exactly.
 Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> [draws] [accums]
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --act <n_batches>
          (activation-weighted step size, lora_playground/activation_step.py)
+       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --supp <n_microbatches>
+         (gradient / noise energy in the LoRA support, lora_playground/support_grad.py)
 """
 import json
 import os
@@ -13,7 +15,8 @@ import sys
 
 DROP_WITH_VALUE = {"--checkpoint_dir", "--resume_from", "--checkpoint_keep_last", "--loss_delta_probe_batches",
                    "--optim_diagnostics_every", "--update_noise_draws", "--update_noise_accum", "--update_noise_out",
-                   "--activation_step_batches", "--activation_step_out"}
+                   "--activation_step_batches", "--activation_step_out",
+                   "--support_grad_microbatches", "--support_grad_out"}
 DROP_FLAGS = {"--compile", "--merged_step_spectrum", "--loss_delta_probe_fp32", "--log_basic_diagnostics"}
 
 
@@ -34,7 +37,9 @@ def main():
         i += 1
     argv = [sys.executable, "train_lora.py", *keep, "--no-log_basic_diagnostics", "--merged_step_every", "0",
             "--resume_from", ckpt]
-    if draws == "--act":
+    if draws == "--supp":
+        argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
+    elif draws == "--act":
         argv += ["--activation_step_batches", accums, "--activation_step_out", out]
     else:
         argv += ["--update_noise_draws", draws, "--update_noise_accum", accums, "--update_noise_out", out]

@@ -881,6 +881,11 @@ def make_parser():
                              "scatter of the merged step U_b = B0 dA + dB A0. 0 = off (normal training).")
     parser.add_argument("--update_noise_accum", type=str, default="4,1",
                         help="Comma list of grad_accum values (minibatch sizes) for --update_noise_draws.")
+    parser.add_argument("--support_grad_microbatches", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/support_grad.py): at --resume_from, gradient and "
+                             "gradient-noise energy projected onto each pair's LoRA support, from this many microbatches.")
+    parser.add_argument("--support_grad_out", type=str, default=None,
+                        help="JSON path for the per-pair --support_grad_microbatches results.")
     parser.add_argument("--activation_step_batches", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/activation_step.py): from --resume_from take one "
                              "step and report sqrt(E||U x||^2) per LoRA pair over this many held-out batches.")
@@ -2239,6 +2244,20 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.support_grad_microbatches > 0:
+        from lora_playground import support_grad
+        if resume_state is None:
+            raise ValueError("--support_grad_microbatches requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        log_event({"event": "support_grad_start", "step": resume_state["step"]})
+        rec = support_grad.support_grad_probe(
+            model=model, pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, n_micro=args.support_grad_microbatches,
+            device=device, log=log_event)
+        if args.support_grad_out:
+            support_grad.write(rec, args.support_grad_out)
+        log_event({"event": "support_grad_done"})
         return
     if args.activation_step_batches > 0:
         from lora_playground import activation_step
