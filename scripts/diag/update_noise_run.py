@@ -6,6 +6,9 @@ Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.
          (activation-weighted step size, lora_playground/activation_step.py)
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --supp <n_microbatches>
          (gradient / noise energy in the LoRA support, lora_playground/support_grad.py)
+       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.log> --floor <lr_factor> <steps>
+         (loss-floor test: continue the checkpoint at lr x lr_factor for <steps> steps, eval every 25,
+          no checkpoints written; the eval events go to stdout / <out.log> is unused)
 """
 import json
 import os
@@ -37,7 +40,13 @@ def main():
         i += 1
     argv = [sys.executable, "train_lora.py", *keep, "--no-log_basic_diagnostics", "--merged_step_every", "0",
             "--resume_from", ckpt]
-    if draws == "--supp":
+    if draws == "--floor":
+        lr = float(next(toks[i + 1] for i, t in enumerate(toks) if t == "--lr"))
+        step0 = json.load(open(os.path.join(ckpt, "meta.json")))["step"]
+        argv = [a for a in argv if a not in ("--merged_step_every", "0")]
+        argv += ["--resume_override_lr", "--lr", repr(lr * float(accums)), "--max_steps",
+                 str(step0 + int(sys.argv[6])), "--eval_every", "25", "--merged_step_every", "10"]
+    elif draws == "--supp":
         argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
     elif draws == "--act":
         argv += ["--activation_step_batches", accums, "--activation_step_out", out]
