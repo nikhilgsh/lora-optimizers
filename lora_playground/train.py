@@ -1401,6 +1401,12 @@ def make_parser():
              "regardless of this flag.",
     )
     parser.add_argument(
+        "--resume_override_lr", action="store_true",
+        help="With --resume_from: after loading the checkpoint, set every param group's lr and the "
+             "scheduler's base_lrs to --lr instead of the checkpoint's lr, and allow the lineage "
+             "fork. For step-size swap experiments (train at lr1, continue at lr2).",
+    )
+    parser.add_argument(
         "--resume_from", default=None,
         help="Path to a specific checkpoint dir, OR a parent dir containing "
              "`ckpt_step{N}` children (auto-picks the latest). Idempotent: if "
@@ -2103,10 +2109,27 @@ def main():
             resume_event = _resume_lineage_event(
                 _attempt,
                 resume_state,
-                allow_checkpoint_fork=args.freeze_factorwise_slots,
+                allow_checkpoint_fork=args.freeze_factorwise_slots or args.resume_override_lr,
             )
             resume_segment = resume_event["resume_segment"]
             log_event(resume_event)
+            if args.resume_override_lr:
+                # load_checkpoint restored the checkpoint's lr into optimizer.param_groups
+                # (pytorch_state) and the scheduler's base_lrs; replace both with --lr.
+                checkpoint_lrs = sorted({float(g["lr"]) for g in optimizer.param_groups})
+                for g in optimizer.param_groups:
+                    g["lr"] = args.lr
+                    g["initial_lr"] = args.lr
+                if scheduler is not None and hasattr(scheduler, "base_lrs"):
+                    scheduler.base_lrs = [args.lr] * len(scheduler.base_lrs)
+                    if getattr(scheduler, "_last_lr", None) is not None:
+                        scheduler._last_lr = [args.lr] * len(scheduler._last_lr)
+                log_event({
+                    "event": "resume_lr_override",
+                    "step": resume_state["step"],
+                    "checkpoint_lrs": checkpoint_lrs,
+                    "lr": args.lr,
+                })
             if resume_restore_rng_state:
                 log_event({
                     "event": "resume_debug_replay",
