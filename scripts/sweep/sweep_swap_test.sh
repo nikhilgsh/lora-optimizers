@@ -6,10 +6,12 @@
 # 250-multiples line up with the un-swapped references, merged-step size logged every 10 steps.
 # Flags copied from the reference runs' recorded commands (e3_fp32probe_polora_full_r256 at
 # lr 1.16e-2, e3_lossdelta_adamw_llama32_openmath_r256 at lr 7.6e-5) minus their loss probes.
-# One positional "cell" = optimizer:lr1:lr2:swap_step, because the cells are four specific tuples,
-# not a Cartesian product. Llama-3.2-1B / OpenMathInstruct-2 packed_v1.1 / r256 / full batch.
+# One positional "cell" = optimizer:lr1:lr2:swap_step[:rank], because the cells are specific tuples,
+# not a Cartesian product; rank defaults to 256 (alpha = rank). Llama-3.2-1B / OpenMathInstruct-2
+# packed_v1.1 / full batch.
 cell=${1:-kl-diag-polar-lora:0.003:0.0116:1000}
-IFS=: read -r optimizer lr1 lr2 swap_step <<< "$cell"
+IFS=: read -r optimizer lr1 lr2 swap_step rank <<< "$cell"
+rank=${rank:-256}
 after=${AFTER_STEPS:-2000}
 
 common=(
@@ -18,7 +20,7 @@ common=(
     --data_pipeline_version packed_v1.1
     --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16
     --batch_size 4 --grad_accum_steps 4 --seed 0
-    --lora_r 256 --lora_alpha 256
+    --lora_r "$rank" --lora_alpha "$rank"
     --optimizer "$optimizer" --lr_scheduler_type constant
     --log_basic_diagnostics --optim_diagnostics_every 100
 )
