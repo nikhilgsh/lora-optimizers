@@ -7,7 +7,7 @@ Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --supp <n_microbatches>
          (gradient / noise energy in the LoRA support, lora_playground/support_grad.py)
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.log> --floor <lr_factor> <steps>
-         (loss-floor test: continue the checkpoint at lr x lr_factor for <steps> steps, eval every 25,
+         (loss-floor test: continue the checkpoint at lr x lr_factor for <steps> steps, eval every 50 (eval is ~130 s on an A6000),
           no checkpoints written; the eval events go to stdout / <out.log> is unused)
 """
 import json
@@ -46,7 +46,7 @@ def main():
         k = argv.index("--merged_step_every")
         del argv[k:k + 2]   # replaced below; remove the flag and its value only
         argv += ["--resume_override_lr", "--lr", repr(lr * float(accums)), "--max_steps",
-                 str(step0 + int(sys.argv[6])), "--eval_every", "25", "--merged_step_every", "10"]
+                 str(step0 + int(sys.argv[6])), "--eval_every", "50", "--merged_step_every", "10"]
     elif draws == "--supp":
         argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
     elif draws == "--act":
