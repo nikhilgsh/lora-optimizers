@@ -58,7 +58,11 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
                         A0f, B0f = A0.float(), B0.float()
                         U = B0f @ (A.float() - A0f) + (B.float() - B0f) @ A0f
                         sq[i] += U.square().sum().item()
-                        ssum[i] = U if ssum[i] is None else ssum[i].add_(U)
+                        Uc = U.cpu()  # running sums live on host: a dense fp32 copy of every target weight is ~4 GB
+                        ssum[i] = Uc if ssum[i] is None else ssum[i].add_(Uc)
+                        del U
+                del pre
+                torch.cuda.empty_cache()
                 log({"event": "update_noise_draw", "momentum": momentum, "grad_accum": k, "draw": d})
             per = []
             for i in range(len(pairs)):
