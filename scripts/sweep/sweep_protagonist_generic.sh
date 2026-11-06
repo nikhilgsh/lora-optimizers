@@ -28,6 +28,8 @@ merged_step_spectrum=${16:-0}     # 1: also log event merged_spectrum (exact sin
 grad_accum=${17:-4}     # gradient-accumulation microbatches per step (tokens/step = 4 x 2048 x grad_accum); batch-size sweep
 [ -z "${17:-}" ] && [ -n "${GRAD_ACCUM:-}" ] && grad_accum=$GRAD_ACCUM     # legacy env override when the positional is absent
 spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && spectrum_args=(--merged_step_spectrum)
+probe_fp32=${18:-0}     # 1: run the loss_delta probe forwards in float32, TF32 off (bf16 probe is rounding-noise dominated)
+probe_fp32_args=(--no-loss_delta_probe_fp32); [ "$probe_fp32" = "1" ] && probe_fp32_args=(--loss_delta_probe_fp32)
 
 sched_args=()
 [ "$cw_step_schedule" != "none" ] && sched_args=(--cw_step_schedule "$cw_step_schedule")
@@ -94,6 +96,7 @@ python train_lora.py \
     --lr_scheduler_type "$lr_scheduler" \
     --loss_delta_probe_batches "$loss_delta_probe_batches" \
     "${spectrum_args[@]}" \
+    "${probe_fp32_args[@]}" \
     "${sched_args[@]}" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \

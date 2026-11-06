@@ -15,6 +15,8 @@ lr_scheduler=${7:-constant}             # HF scheduler name (project default con
 loss_delta_probe_batches=${8:-0}     # >0: log per-example held-out loss change of one step (event loss_delta) every merged_step_every steps
 merged_step_spectrum=${9:-0}     # 1: also log event merged_spectrum (exact singular values of each pair's merged step)
 spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && spectrum_args=(--merged_step_spectrum)
+probe_fp32=${10:-0}     # 1: run the loss_delta probe forwards in float32, TF32 off (bf16 probe is rounding-noise dominated)
+probe_fp32_args=(--no-loss_delta_probe_fp32); [ "$probe_fp32" = "1" ] && probe_fp32_args=(--loss_delta_probe_fp32)
 
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
@@ -53,6 +55,7 @@ python train_lora.py \
     --lr_scheduler_type "$lr_scheduler" \
     --loss_delta_probe_batches "$loss_delta_probe_batches" \
     "${spectrum_args[@]}" \
+    "${probe_fp32_args[@]}" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
     "${ckpt_args[@]}"

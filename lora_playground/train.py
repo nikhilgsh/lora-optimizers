@@ -379,13 +379,44 @@ def evaluate(model, dataloader, device):
     return all_reduce_mean(loss_t, toks_t)
 
 
+class _Fp32Forward:
+    """Run a block with every parameter and floating buffer of `model` in float32 and TF32 off,
+    then restore each tensor's own dtype (bf16 -> fp32 -> bf16 is exact, fp32 adapters untouched).
+    Parameter objects are kept (only .data changes), so optimizer references stay valid."""
+
+    def __init__(self, model):
+        self.model = model
+
+    def __enter__(self):
+        self.dtypes = [(t, t.dtype) for t in list(self.model.parameters()) + list(self.model.buffers())
+                       if t.is_floating_point()]
+        for t, _ in self.dtypes:
+            t.data = t.data.float()
+        self.tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32,
+                     torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+
+    def __exit__(self, *exc):
+        for t, dt in self.dtypes:
+            t.data = t.data.to(dt)
+        torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = self.tf32[:2]
+        torch.set_float32_matmul_precision(self.tf32[2])
+
+
 @torch.no_grad()
-def per_example_losses(model, batches):
+def per_example_losses(model, batches, fp32=False):
     """Mean token NLL of each held-out example (one doc per row under PadToMaxCollator).
 
     Used by --loss_delta_probe_batches: called before and after one optimizer step on the
     same fixed batches, so Δℓ_i = after_i - before_i is the realized per-example loss change of
-    that step, and D = RMS_i Δℓ_i is its loss-sensitive magnitude (any optimizer)."""
+    that step, and D = RMS_i Δℓ_i is its loss-sensitive magnitude (any optimizer).
+    fp32=True runs the forward in float32 with TF32 off: in bf16, D barely moved across a 5x range of
+    step size, consistent with per-example rounding noise from any nonzero weight change dominating it."""
+    if fp32:
+        with _Fp32Forward(model):
+            return per_example_losses(model, batches)
     was_training = model.training
     model.eval()
     out = []
@@ -840,6 +871,10 @@ def make_parser():
                         help="If >0, at every --merged_step_every step, evaluate per-example held-out "
                              "loss on this many fixed eval batches before and after the optimizer step "
                              "and log event loss_delta (RMS and mean of Δℓ_i). 0 disables.")
+    parser.add_argument("--loss_delta_probe_fp32", action=argparse.BooleanOptionalAction, default=False,
+                        help="Run the loss_delta probe forwards in float32 with TF32 off (weights restored to "
+                             "their own dtypes after). A bf16 forward's per-example rounding noise (~2e-3) "
+                             "swamps the step's loss change; see floor_rms in the loss_delta event.")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -1903,6 +1938,7 @@ def main():
             "merged_step_every": args.merged_step_every,
             "merged_step_spectrum": args.merged_step_spectrum,
             "loss_delta_probe_batches": args.loss_delta_probe_batches,
+            "loss_delta_probe_fp32": args.loss_delta_probe_fp32,
             "compile_mode": args.compile_mode,
             "attn_implementation": getattr(bare_model.config, "_attn_implementation",
                                            args.attn_implementation),
@@ -2222,9 +2258,9 @@ def main():
                 loss_probe_batches = [batch_to_device(next(probe_it), device)
                                       for _ in range(args.loss_delta_probe_batches)]
                 del probe_it
-            loss_probe_pre = per_example_losses(bare_model, loss_probe_batches)
+            loss_probe_pre = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32)
             # Repeat on identical weights: the measurement's own noise floor.
-            loss_probe_repeat = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
+            loss_probe_repeat = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32) - loss_probe_pre
             loss_probe_factors = merged_pre
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
@@ -2296,13 +2332,25 @@ def main():
             # Along the factor path (A0 + t dA, B0 + t dB), per-example loss f_i(t) = a_i t + b_i t² + O(t³).
             # Evaluating t = 1 (post-step) and t = 1/2 gives a_i = 4 f_i(1/2) - f_i(1) (first-order
             # progress) and b_i = 2 (f_i(1) - 2 f_i(1/2)) (second-order cost). Params are restored exactly.
-            dl = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
+            dl = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32) - loss_probe_pre
             post = snapshot_lora_factors(merged_pairs)
             with torch.no_grad():
                 for (A, B), (A0, B0), (A1, B1) in zip(merged_pairs, loss_probe_factors, post):
                     A.copy_(0.5 * (A0.float() + A1.float()))
                     B.copy_(0.5 * (B0.float() + B1.float()))
-            dh = per_example_losses(bare_model, loss_probe_batches) - loss_probe_pre
+            dh = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32) - loss_probe_pre
+            with torch.no_grad():
+                for (A, B), (A1, B1) in zip(merged_pairs, post):
+                    A.copy_(A1)
+                    B.copy_(B1)
+            # Noise-floor control: same eval at A0 + 1e-3 dA, B0 + 1e-3 dB. Its true loss change is ~1e-3 of
+            # the step's first-order term, so floor_rms measures the forward's rounding noise under a nonzero
+            # weight change (repeat_rms only covers an identical-weight rerun, which is bit-exact).
+            with torch.no_grad():
+                for (A, B), (A0, B0), (A1, B1) in zip(merged_pairs, loss_probe_factors, post):
+                    A.copy_(A0.float() + 1e-3 * (A1.float() - A0.float()))
+                    B.copy_(B0.float() + 1e-3 * (B1.float() - B0.float()))
+            dfloor = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32) - loss_probe_pre
             with torch.no_grad():
                 for (A, B), (A1, B1) in zip(merged_pairs, post):
                     A.copy_(A1)
@@ -2316,6 +2364,9 @@ def main():
                 "loss_before_mean": loss_probe_pre.mean().item(),
                 "delta_rms": dl.square().mean().sqrt().item(),
                 "repeat_rms": loss_probe_repeat.square().mean().sqrt().item(),
+                "floor_rms": dfloor.square().mean().sqrt().item(),
+                "floor_mean": dfloor.mean().item(),
+                "probe_fp32": bool(args.loss_delta_probe_fp32),
                 "delta_mean": dl.mean().item(),
                 "delta_abs_mean": dl.abs().mean().item(),
                 "delta_half_mean": dh.mean().item(),
