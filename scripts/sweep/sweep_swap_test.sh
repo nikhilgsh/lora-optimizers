@@ -57,12 +57,18 @@ case "$err" in *.err) phase2_err="${err%.err}_phase2.err";; esac
 if [ ! -d "$CHECKPOINT_DIR/ckpt_step${swap_step}" ]; then
     python train_lora.py "${common[@]}" "${ckpt_args[@]}" \
         --lr "$lr1" --max_steps "$swap_step" --eval_every 250
+else
+    echo "phase 1 skipped: $CHECKPOINT_DIR/ckpt_step${swap_step} already exists (its log is in log_N.out.resume_*)"
 fi
 [ -d "$CHECKPOINT_DIR/ckpt_step${swap_step}" ] || { echo "phase 1 left no ckpt_step${swap_step} in $CHECKPOINT_DIR" >&2; exit 3; }
 
 # Phase 2: resume at lr2. A restarted phase 2 resumes its own latest checkpoint instead.
 resume_src="$CHECKPOINT_DIR/ckpt_step${swap_step}"
 if ls "$CHECKPOINT_DIR/phase2"/ckpt_step* >/dev/null 2>&1; then resume_src="$CHECKPOINT_DIR/phase2"; fi
+# The task line exports LORA_ATTEMPT_ID / LORA_CHECKPOINT_IDENTITY for phase 1 (lora_playground/submission.py);
+# phase 2 must present a different identity or train.py's lineage guard sees a self-parent resume.
+LORA_ATTEMPT_ID="${LORA_ATTEMPT_ID:+${LORA_ATTEMPT_ID}:phase2}" \
+LORA_CHECKPOINT_IDENTITY="${LORA_CHECKPOINT_IDENTITY:+${LORA_CHECKPOINT_IDENTITY}/phase2}" \
 python train_lora.py "${common[@]}" \
     --checkpoint_dir "$CHECKPOINT_DIR/phase2" --resume_from "$resume_src" --checkpoint_keep_last 2 \
     --resume_override_lr --lr "$lr2" --max_steps "$((swap_step + after))" \

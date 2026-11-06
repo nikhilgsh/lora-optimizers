@@ -1,0 +1,96 @@
+"""Step-size swap test (group e3_swap_llama32_openmath_r256): offset versus the eta* reference before and
+after the swap, per cell, with a one-exponential fit of the shed fraction.
+
+Cell i: phase 1 trains swap_step steps at lr1 (log_i.out), phase 2 resumes at lr2 = eta* (log_i_phase2.out).
+References (un-swapped, same config): the run at lr1 continuing past the swap, and the run at lr2.
+    off(t)  = loss_swapped(t) - loss_ref_lr2(t)               offset against eta*, at shared eval steps
+    off0    = loss_ref_lr1(swap) - loss_ref_lr2(swap)          the offset the cell carried into the swap
+    f(t)    = off(t) / off0                                    fraction still carried (1 = kept, 0 = shed)
+    fit     f(t) = f_inf + (1 - f_inf) exp(-(t - swap)/tau)    grid search over (tau, f_inf)
+S(t) = lr * median_pair merged_tangent_over_lr (event merged_step) after the swap, against the lr2 reference.
+Usage: python scripts/analysis/swap_test_table.py  -> results/swap_test/table.json
+"""
+import glob, json, os, statistics, warnings
+import numpy as np
+warnings.filterwarnings("ignore")
+from lora_playground.loader import load_runs
+
+GROUP = "e3_swap_llama32_openmath_r256"
+CELLS = [("kl-diag-polar-lora", 0.003, 0.0116, 1000), ("kl-diag-polar-lora", 0.03, 0.0116, 1000),
+         ("adamw", 3e-5, 7.6e-5, 3000), ("adamw", 1.7e-4, 7.6e-5, 3000)]
+
+
+def read_log(path):
+    ev, S = {}, {}
+    if not os.path.exists(path):
+        return ev, S
+    for line in open(path):
+        if not line.startswith("{"):
+            continue
+        d = json.loads(line); e = d.get("event")
+        if e == "eval":
+            ev[d["step"]] = d["eval_loss"]
+        elif e == "merged_step" and d.get("merged_tangent_over_lr"):
+            S[d["step"]] = d["lr"] * statistics.median(d["merged_tangent_over_lr"])
+    return ev, S
+
+
+def reference(optimizer, lr):
+    """Un-swapped constant-lr r256 full-batch run at this lr: (eval{step: loss}, S{step: S})."""
+    runs = load_runs(where={"model_name": "meta-llama/Llama-3.2-1B", "data_dir": lambda d: "openmath" in str(d),
+                            "optimizer": optimizer, "lora_r": 256, "grad_accum_steps": 4, "max_steps": 9000,
+                            "lr": lambda x: abs(x - lr) < 1e-12, "log_group": lambda g: not g.startswith(GROUP)})
+    best = None
+    for cfg, hist in runs:
+        if cfg.get("lr_scheduler_type") not in (None, "constant") or cfg.get("cw_rebalance_every"):
+            continue
+        if cfg.get("precond") not in (None, "product"):
+            continue
+        ev = {e["step"]: e["eval_loss"] for e in hist if e.get("event") == "eval"}
+        path = os.path.join("logs", cfg["log_group"], "run_info", "logs", cfg["_log_filename"])
+        _, S = read_log(path)
+        if best is None or len(ev) > len(best[0]):
+            best = (ev, S, cfg["log_group"])
+    return best or ({}, {}, None)
+
+
+def fit_tau(ts, fs):
+    if len(ts) < 3:
+        return None, None
+    ts, fs = np.array(ts, float), np.array(fs, float)
+    best = (np.inf, None, None)
+    for tau in np.geomspace(10, 5000, 120):
+        for finf in np.linspace(-0.5, 1.5, 201):
+            r = np.sum((finf + (1 - finf) * np.exp(-ts / tau) - fs) ** 2)
+            if r < best[0]:
+                best = (r, tau, finf)
+    return best[1], best[2]
+
+
+rows = []
+for i, (opt, lr1, lr2, swap) in enumerate(CELLS):
+    ev1, _ = read_log(f"logs/{GROUP}/run_info/logs/log_{i}.out")
+    for arch in sorted(glob.glob(f"logs/{GROUP}/run_info/logs/log_{i}.out.resume_*")):   # phase 1 archived by a relaunch
+        ev_a, _ = read_log(arch); ev1 = {**ev_a, **ev1}
+    ev2, S2 = read_log(f"logs/{GROUP}/run_info/logs/log_{i}_phase2.out")
+    ref1, _, g1 = reference(opt, lr1)
+    ref2, Sref, g2 = reference(opt, lr2)
+    off0 = ref1.get(swap, np.nan) - ref2.get(swap, np.nan)
+    pre = ev1.get(swap, np.nan) - ref1.get(swap, np.nan)      # phase 1 should reproduce the lr1 reference
+    pts = []
+    for s in sorted(ev2):
+        if s > swap and s in ref2:
+            off = ev2[s] - ref2[s]
+            pts.append({"step": s, "loss": ev2[s], "ref_lr2": ref2[s], "ref_lr1": ref1.get(s),
+                        "off": off, "f": off / off0 if off0 else None})
+    tau, finf = fit_tau([p["step"] - swap for p in pts], [p["f"] for p in pts]) if off0 else (None, None)
+    Srel = {s: (S2[s], Sref.get(s)) for s in sorted(S2) if s > swap}
+    rows.append({"cell": i, "optimizer": opt, "lr1": lr1, "lr2": lr2, "swap_step": swap, "ref_lr1": g1, "ref_lr2": g2,
+                 "off0": off0, "phase1_minus_ref_lr1_at_swap": pre, "points": pts, "tau_steps": tau, "f_inf": finf,
+                 "S_after_swap": {str(k): v for k, v in Srel.items()}})
+    print(f"cell {i} {opt} {lr1}->{lr2} @{swap}: off0={off0:+.4f} phase1-ref(lr1)@swap={pre:+.4f} "
+          f"n_pts={len(pts)} tau={tau} f_inf={finf}")
+    for p in pts:
+        print(f"   step {p['step']:5d} loss {p['loss']:.4f} ref_eta* {p['ref_lr2']:.4f} off {p['off']:+.4f} f {p['f']:+.2f}" if p['f'] is not None else f"   step {p['step']} loss {p['loss']:.4f}")
+os.makedirs("results/swap_test", exist_ok=True)
+json.dump(rows, open("results/swap_test/table.json", "w"), indent=1)
