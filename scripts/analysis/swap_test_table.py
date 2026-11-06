@@ -6,7 +6,10 @@ References (un-swapped, same config): the run at lr1 continuing past the swap, a
     off(t)  = loss_swapped(t) - loss_ref_lr2(t)               offset against eta*, at shared eval steps
     off0    = loss_ref_lr1(swap) - loss_ref_lr2(swap)          the offset the cell carried into the swap
     f(t)    = off(t) / off0                                    fraction still carried (1 = kept, 0 = shed)
-    fit     f(t) = f_inf + (1 - f_inf) exp(-(t - swap)/tau)    grid search over (tau, f_inf)
+    fit     off(t) = off_inf + (off(t1) - off_inf) exp(-(t - t1)/tau), t1 = first eval after the swap;
+            grid over tau, off_inf in closed form per tau; f_inf = off_inf / off0.
+            (An exponential anchored at off0 cannot fit the arms: the first post-swap point already
+            overshoots or undershoots off0, so that fit pins tau at the grid floor.)
 S(t) = lr * median_pair merged_tangent_over_lr (event merged_step) after the swap, against the lr2 reference.
 Usage: python scripts/analysis/swap_test_table.py  -> results/swap_test/table.json
 """
@@ -54,16 +57,21 @@ def reference(optimizer, lr):
     return best or ({}, {}, None)
 
 
-def fit_tau(ts, fs):
+def fit_decay(ts, offs):
+    """off(t) = o1 + (off_inf - o1) * (1 - exp(-(t - t1)/tau)), anchored at the first point (t1, o1).
+    For each tau the asymptote off_inf is the least-squares solution in closed form. Returns (tau, off_inf);
+    tau at the grid edge (50 or 50000) means the decay is unresolved on these points."""
     if len(ts) < 3:
         return None, None
-    ts, fs = np.array(ts, float), np.array(fs, float)
+    ts, offs = np.array(ts, float), np.array(offs, float)
+    t1, o1 = ts[0], offs[0]
     best = (np.inf, None, None)
-    for tau in np.geomspace(10, 5000, 120):
-        for finf in np.linspace(-0.5, 1.5, 201):
-            r = np.sum((finf + (1 - finf) * np.exp(-ts / tau) - fs) ** 2)
-            if r < best[0]:
-                best = (r, tau, finf)
+    for tau in np.geomspace(50, 50000, 400):
+        w = 1 - np.exp(-(ts - t1) / tau)
+        oinf = o1 + np.sum((offs - o1) * w) / np.sum(w * w)
+        r = np.sum((o1 + (oinf - o1) * w - offs) ** 2)
+        if r < best[0]:
+            best = (r, tau, oinf)
     return best[1], best[2]
 
 
@@ -83,13 +91,14 @@ for i, (opt, lr1, lr2, swap) in enumerate(CELLS):
             off = ev2[s] - ref2[s]
             pts.append({"step": s, "loss": ev2[s], "ref_lr2": ref2[s], "ref_lr1": ref1.get(s),
                         "off": off, "f": off / off0 if off0 else None})
-    tau, finf = fit_tau([p["step"] - swap for p in pts], [p["f"] for p in pts]) if off0 else (None, None)
+    tau, oinf = fit_decay([p["step"] for p in pts], [p["off"] for p in pts])
+    finf = oinf / off0 if (oinf is not None and off0) else None
     Srel = {s: (S2[s], Sref.get(s)) for s in sorted(S2) if s > swap}
     rows.append({"cell": i, "optimizer": opt, "lr1": lr1, "lr2": lr2, "swap_step": swap, "ref_lr1": g1, "ref_lr2": g2,
-                 "off0": off0, "phase1_minus_ref_lr1_at_swap": pre, "points": pts, "tau_steps": tau, "f_inf": finf,
-                 "S_after_swap": {str(k): v for k, v in Srel.items()}})
-    print(f"cell {i} {opt} {lr1}->{lr2} @{swap}: off0={off0:+.4f} phase1-ref(lr1)@swap={pre:+.4f} "
-          f"n_pts={len(pts)} tau={tau} f_inf={finf}")
+                 "off0": off0, "phase1_minus_ref_lr1_at_swap": pre, "points": pts, "tau_steps": tau, "off_inf": oinf,
+                 "f_inf": finf, "S_after_swap": {str(k): v for k, v in Srel.items()}})
+    print(f"cell {i} {opt} {lr1}->{lr2} @{swap}: off0={off0:+.4f} phase1-ref(lr1)@swap={pre:+.4f} n_pts={len(pts)} "
+          + (f"tau={tau:.0f} off_inf={oinf:+.4f} f_inf={finf:+.2f}" if tau is not None else "fit: n/a"))
     for p in pts:
         print(f"   step {p['step']:5d} loss {p['loss']:.4f} ref_eta* {p['ref_lr2']:.4f} off {p['off']:+.4f} f {p['f']:+.2f}" if p['f'] is not None else f"   step {p['step']} loss {p['loss']:.4f}")
 os.makedirs("results/swap_test", exist_ok=True)
