@@ -2,6 +2,8 @@
 recorded command line so model / data / optimizer flags match the run exactly.
 
 Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> [draws] [accums]
+       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --act <n_batches>
+         (activation-weighted step size, lora_playground/activation_step.py)
 """
 import json
 import os
@@ -10,14 +12,15 @@ import subprocess
 import sys
 
 DROP_WITH_VALUE = {"--checkpoint_dir", "--resume_from", "--checkpoint_keep_last", "--loss_delta_probe_batches",
-                   "--optim_diagnostics_every"}
+                   "--optim_diagnostics_every", "--update_noise_draws", "--update_noise_accum", "--update_noise_out",
+                   "--activation_step_batches", "--activation_step_out"}
 DROP_FLAGS = {"--compile", "--merged_step_spectrum", "--loss_delta_probe_fp32", "--log_basic_diagnostics"}
 
 
 def main():
     log, ckpt, out = sys.argv[1:4]
     draws = sys.argv[4] if len(sys.argv) > 4 else "16"
-    accums = sys.argv[5] if len(sys.argv) > 5 else "4,1"
+    accums = sys.argv[5] if len(sys.argv) > 5 else ("8" if draws == "--act" else "4,1")
     cmd = next(json.loads(l)["command"] for l in open(log) if '"event": "config"' in l)
     toks = shlex.split(cmd)[1:]
     keep, i = [], 0
@@ -30,8 +33,11 @@ def main():
             keep.append(t)
         i += 1
     argv = [sys.executable, "train_lora.py", *keep, "--no-log_basic_diagnostics", "--merged_step_every", "0",
-            "--resume_from", ckpt, "--update_noise_draws", draws, "--update_noise_accum", accums,
-            "--update_noise_out", out]
+            "--resume_from", ckpt]
+    if draws == "--act":
+        argv += ["--activation_step_batches", accums, "--activation_step_out", out]
+    else:
+        argv += ["--update_noise_draws", draws, "--update_noise_accum", accums, "--update_noise_out", out]
     print(" ".join(argv), flush=True)
     # Same checkpoint lineage as the source run, so train.py's resume guard accepts it as a continuation.
     ident = json.load(open(os.path.join(ckpt, "meta.json")))["checkpoint_identity"]

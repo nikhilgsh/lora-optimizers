@@ -881,6 +881,11 @@ def make_parser():
                              "scatter of the merged step U_b = B0 dA + dB A0. 0 = off (normal training).")
     parser.add_argument("--update_noise_accum", type=str, default="4,1",
                         help="Comma list of grad_accum values (minibatch sizes) for --update_noise_draws.")
+    parser.add_argument("--activation_step_batches", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/activation_step.py): from --resume_from take one "
+                             "step and report sqrt(E||U x||^2) per LoRA pair over this many held-out batches.")
+    parser.add_argument("--activation_step_out", type=str, default=None,
+                        help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
                         help="JSON path for the per-pair --update_noise_draws results.")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
@@ -2234,6 +2239,22 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.activation_step_batches > 0:
+        from lora_playground import activation_step
+        if resume_state is None:
+            raise ValueError("--activation_step_batches requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        log_event({"event": "activation_step_start", "step": resume_state["step"]})
+        rec = activation_step.activation_step_probe(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, eval_loader=eval_loader,
+            n_batches=args.activation_step_batches, grad_accum=args.grad_accum_steps,
+            max_grad_norm=args.max_grad_norm, device=device, log=log_event)
+        if args.activation_step_out:
+            activation_step.write(rec, args.activation_step_out)
+        log_event({"event": "activation_step_done"})
         return
     merged_pairs = None
     loss_probe_batches = None
