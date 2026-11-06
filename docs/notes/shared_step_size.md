@@ -104,9 +104,73 @@ Values at steps $\ge 1000$, from the fp32 probe runs (`logs/e3_fp32probe_*`).
 - So every ratio of step quantities ($t^*$ given $\kappa_u \propto 1/S$, $N/\mathrm{signal}$, align) depends on $\eta$ only through the trajectory's state.
 - For that reason an off-optimum noise test (PoLoRA full batch at $\tfrac12\eta^*$ and $2\eta^*$) was dropped before it finished.
 
+**(d) Swap test: which part of a run's loss offset survives a switch to $\eta^*$.** Phase 1 trains `swap_step` steps at $\eta_1$, phase 2 resumes that checkpoint at $\eta_2 = \eta^*$ (`--resume_override_lr`) for 2000 more steps, r256, full batch.
+- $\mathrm{off}(t) = \ell_{\text{swapped}}(t) - \ell_{\eta^*}(t)$ against the un-swapped $\eta^*$ run at the same step; $\mathrm{off}_0 = \ell_{\eta_1}(\text{swap}) - \ell_{\eta^*}(\text{swap})$ is the offset carried into the swap.
+- Fit $\mathrm{off}(t) = \mathrm{off}_\infty + (\mathrm{off}(t_1) - \mathrm{off}_\infty)\,e^{-(t-t_1)/\tau}$ anchored at the first eval after the swap, $\tau$ on a grid, $\mathrm{off}_\infty$ in closed form; $f_\infty = \mathrm{off}_\infty/\mathrm{off}_0$.
+
+| cell (r256) | $\mathrm{off}_0$ | off at +250 / +1000 / +2000 | $\tau$ (steps) | $\mathrm{off}_\infty$ |
+|---|---|---|---|---|
+| PoLoRA 0.003 → 0.0116 at 1000 | +0.013 | +0.031 / +0.015 / +0.009 | 730 | +0.007 ($f_\infty = 0.53$) |
+| PoLoRA 0.03 → 0.0116 at 1000 | +0.009 | −0.008 / −0.009 / −0.006 | unresolved | lead, slow drift |
+| AdamW 3e-5 → 7.6e-5 at 3000 | +0.020 | +0.033 / +0.025 / +0.019 | 1740 | +0.010 ($f_\infty = 0.52$) |
+| AdamW 1.7e-4 → 7.6e-5 at 3000 | +0.005 | −0.013 / −0.016 / −0.014 | immediate | −0.015 (flat lead) |
+
+- Reading: the offset of a run at $\eta' \ne \eta^*$ is $\Delta(S) = \mathrm{floor}(S) - \mathrm{lead}(S, t)$. The floor is shed within 250 steps of a rate drop (both high arms sit below the $\eta^*$ run at the first eval, by 0.017 for PoLoRA and 0.020 for AdamW). The lead, the head start or deficit the early trajectory built, relaxes on 700–1700 steps and only halfway ($f_\infty \approx 0.5$ for both optimizers); the AdamW lead stayed flat for 2000 steps.
+- $S$ at a fixed $\eta$ is a trajectory property with opposite sign per optimizer: after the swap the PoLoRA high arm steps 18% below the $\eta^*$ run (0.0251 vs 0.0305, mean over steps $\ge 2000$) and the AdamW high arm 22% above (0.0131 vs 0.0107).
+- Same design at r16 (`params/e3_swap_llama32_openmath_r16.json`, swap at 1000 to $\eta^* = 0.0176$; phase 1 reproduced each arm's reference to within 0.0003):
+
+| cell (r16) | $\mathrm{off}_0$ | off at +250 / +1000 / +2000 | $\tau$ (steps) | $\mathrm{off}_\infty$ |
+|---|---|---|---|---|
+| PoLoRA 0.003 → 0.0176 | +0.0275 | +0.030 / +0.015 / +0.009 | 615 | +0.008 ($f_\infty = 0.28$) |
+| PoLoRA 0.03 → 0.0176 | +0.0004 | −0.0056 / −0.0040 / −0.0017 | unresolved | lead, decaying |
+| PoLoRA 0.1 → 0.0176 | +0.0186 | −0.0049 / −0.0047 / −0.0017 | unresolved | lead, decaying |
+
+- Finite differences against the $\eta^*$ run, with $S_1$ the mean $S$ over the first 1000 steps at the arm's rate, $S^*$ the same at $\eta^*$, $\Delta S = S_1 - S^*$; for the high arms $\mathrm{lead} = -\mathrm{off}(+250)$ and shed floor $= \mathrm{off}_0 - \mathrm{off}(+250) = F(\eta_1) - F(\eta^*)$; for the low arm the progress deficit lies in $[\mathrm{off}_0, \mathrm{off}_0 + F(\eta^*)]$ because $F(\eta_{\text{low}}) - F(\eta^*) \in [-F(\eta^*), 0]$ ($F(\eta^*)$ from §3(e)). Single seed.
+
+| arm | $S_1/S^*$ | lead | lead / $\Delta S$ | lead / $\log(S_1/S^*)$ | shed floor / $\Delta S$ | shed floor / $\log(S_1/S^*)$ |
+|---|---|---|---|---|---|---|
+| r16 0.03 | 1.64 | 0.0056 | 0.29 | 0.0114 | 0.31 | 0.012 |
+| r16 0.1 | 4.31 | 0.0049 | 0.05 | 0.0034 | 0.23 | 0.016 |
+| r256 0.03 | 1.86 | 0.0081 | 0.23 | 0.0130 | 0.48 | 0.028 |
+
+| low arm | $S^*/S_1$ | deficit bracket | per $\log(S^*/S_1)$ | per $\Delta S$ |
+|---|---|---|---|---|
+| r16 0.003 | 5.0 | 0.0275 – 0.034 | 0.017 – 0.021 | 1.1 – 1.4 |
+| r256 0.003 | 2.8 | 0.013 – 0.020 | 0.013 – 0.020 | 0.5 – 0.8 |
+
+- The progress half (hidden lead above $S^*$, deficit below) is consistent with rank-free per unit $\log S$; the floor half is not ($2.3\times$ per unit $\log S$, $1.5\times$ per unit $S$). The lead saturates: the r16 0.1 arm carries no more lead than the 0.03 arm. The low arm's rise after the switch up to $\eta^*$ (0.0027 at r16, 0.0184 at r256, the latter above the whole $\eta^*$ floor) is a switch-up transient, so $\mathrm{off}(+250)$ does not isolate the low arm's lead. Relaxation is faster at r16: low-arm $\tau$ 615 with $f_\infty = 0.28$ against 730 and 0.53 at r256, and the high-arm lead is 0.0017 by +2000 against 0.006 at r256.
+- Scripts: `scripts/sweep/sweep_swap_test.sh`, `params/e3_swap_llama32_openmath_r{256,16}.json`, `scripts/analysis/swap_test_table.py <group>` → `results/swap_test/<group>.json`.
+
+**(e) Floor test: the noise floor at $\eta^*$, drained by dropping the rate.** Resume the $\eta^*$ checkpoint of the probe run at $\eta^*/10$, eval every 25 (r16) or 50 steps, and bracket the drained floor $F$ against the run the checkpoint came from (`ref`, resolved from the checkpoint's `meta.json`):
+- $\mathrm{upper}(t) = \mathrm{ref}(t_0) - \mathrm{floor}(t)$ and $\mathrm{lower}(t) = \mathrm{ref}(t) - \mathrm{floor}(t)$, $t_0$ the resume step; the second subtracts the reference's own descent and exists only at its eval steps.
+- $c = \mathbb E\|U_{\text{noise}}\|_F^2 / (4 F \eta)$, with the noise energy summed over the 112 pairs from the update-noise probe at the same checkpoint (momentum as checkpointed, `grad_accum` 4). For an isotropic quadratic with noise covariance $C$ and preconditioner $P$, $F = \eta\,\mathrm{tr}(PCP)/(4B)$ and $c\,\eta = \mathrm{tr}(PCP)/\mathrm{tr}(PC)$.
+
+| run (resume step) | $F$ at +250 steps [lower, upper] | $c$ |
+|---|---|---|
+| PoLoRA r16 (6500) | 0.0053 – 0.0062 | 111 – 130 |
+| PoLoRA r256 (5250) | 0.0062 – 0.0072 | 116 – 134 |
+| AdamW r256 (5750) | 0.0095 – 0.0099 | 1690 – 1760 |
+
+- Within PoLoRA the floor at the shared $\bar S^*$ is rank-free to 15%, and $c$ is the same at both ranks. Across optimizers $c$ differs $14\times$ while $\bar S^*$ differs $2.5\times$, so $c$ alone does not set $\bar S^*$.
+- Scaling of $F$ with $\eta$, PoLoRA r256/r16 ratio: $F \propto \mathbb E\|U_{\text{noise}}\|_F^2/\eta$ predicts 1.21 against the measured 1.0–1.36; $1/\eta^2$ gives 1.84 and $\eta^0$ gives 0.80, both outside the bracket.
+- Caveat on $c$: it summarizes a nonlinear step map, not a preconditioner eigenvalue. One-step scatter with momentum off is only $2\times$ the scatter with momentum on for PoLoRA, and the linear momentum-EMA model ($F_{\text{single}}/F_{\text{true}} = (1-\beta_1)^2$) is off by $10^4$.
+- EMA floor at unchanged $\eta^*$: $F_{\text{EMA}}(t) = \ell(w_t) - \ell(\bar w_t)$, with $\bar w_t$ the bias-corrected exponential moving average of the merged weights at $\beta = 0.995$, from the same snapshots trained on at $\eta^*$ (`results/ema_floor/polora_full_r{16,256}.out`, event `ema_eval`, run on L40S). At matched steps after $t_0$ it sits at or above the lr/10 drop $\mathrm{upper}(t)$ and agrees with it to about 10%, so the rate drop releases nothing beyond the noise floor. At $\beta = 0.99$ the r16 point at +300 ties the drop (0.0066) and the r256 point sits below it (0.0074 vs 0.0078), as a 100-step average under-averages the slow modes. Both curves still rise at +300, so every $F$ quoted here is a lower bound and every $c$ an upper bound.
+
+| steps after $t_0$ | r16 $F_{\text{EMA}}$ / lr10 drop | r256 $F_{\text{EMA}}$ / lr10 drop |
+|---|---|---|
+| 100 | 0.0045 / 0.0041 | |
+| 150 | | 0.0059 / 0.0055 |
+| 200 | 0.0064 / 0.0056 | |
+| 250 | | 0.0077 / 0.0072 |
+| 300 | 0.0071 / 0.0066 | 0.0081 / 0.0078 |
+
+- Drain time against curvature, $F$ vs $b\tau/2$ with $b$ the curvature along the step (Definitions): inconclusive. A single-$\tau$ fit of the lr/10 rows to $F(1 - e^{-t/\tau})$ gives $\tau$ = 97–117 (r16) and 135–161 (r256); a single-$\tau$ Ornstein–Uhlenbeck fit to the EMA curve (`scripts/analysis/ema_floor_fit.py` → `results/ema_floor/fit.json`) gives 47–53 and 60–65 with $F$ = 0.0100–0.0111 and 0.0125–0.0136. The floor has more than one timescale, so $F/(b\tau/2)$ spans 0.95–3.5 at r16 depending on which $\tau$ is used.
+- Provenance: the floor runs were executed on the local RTX A6000 (`scripts/diag/update_noise_run.py --floor`, from the checkpoints in `/mnt/ceph/users/nghosh/lora_ckpt/noise_test_snapshots`); the bracket is `scripts/analysis/floor_test_bracket.py` → `results/floor_test/bracket.json`.
+
 ## 4. Open
 
-- What over the trajectory sets $\bar S^*$ at a rank-independent $\|U\|_F$? No candidate yet.
+- $\bar S^*$ is where $\mathrm d\,\mathrm{floor}/\mathrm dS = \mathrm d\,\mathrm{lead}/\mathrm dS$. The floor at $\bar S^*$ is rank-free within PoLoRA (§3(e)). Over a 1.6–1.9× jump in $S$ the lead and floor slopes are the same order at both ranks (lead 0.29 / 0.23, floor 0.31 / 0.48 per unit $S$, §3(d)), but which unit is rank-free differs between the two halves (progress per $\log S$, floor in neither), and a single seed with 1.6–4× jumps cannot pin either slope at $S^*$; a ladder at 1.2–1.4× $S^*$ would.
+- Why $c$ is rank-free within an optimizer, and why it differs $14\times$ between PoLoRA and AdamW, is open.
 - Why does the Frobenius norm, which sums over directions, matter rather than the per-direction size $\|U\|_2$?
 
 ## Reproduce
@@ -115,4 +179,5 @@ Values at steps $\ge 1000$, from the fp32 probe runs (`logs/e3_fp32probe_*`).
 - Constant-lr PoLoRA joint fit: `lora_playground.sstar_collapse` (`load_grid`, `collapse_points(grid, 9000)`, `fit_shared_sstar`).
 - Noise test: `python scripts/diag/update_noise_run.py <source log> <ckpt> <out.json> 16 4,1`. Results are in `results/update_noise/`.
 - Activation-weighted size: `python scripts/diag/update_noise_run.py <source log> <ckpt> <out.json> --act 32`. Results are in `results/activation_step/`.
+- Swap test: `python scripts/analysis/swap_test_table.py <group>` (cells from `params/<group>.json`). Floor test: `scripts/diag/update_noise_run.py --floor`, then `python scripts/analysis/floor_test_bracket.py`.
 - Probe-run params: `params/e3_fp32probe_*.json`. Cosine grids: `params/e3_cosine_*`.
