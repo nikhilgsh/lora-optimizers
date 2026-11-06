@@ -889,6 +889,10 @@ def make_parser():
     parser.add_argument("--activation_step_batches", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/activation_step.py): from --resume_from take one "
                              "step and report sqrt(E||U x||^2) per LoRA pair over this many held-out batches.")
+    parser.add_argument("--weight_ema_betas", type=str, default=None,
+                        help="Comma list of betas (lora_playground/weight_ema.py): keep a bias-corrected EMA of the "
+                             "trainable parameters per beta from the first step of this run segment, and at every eval "
+                             "also log event ema_eval with the eval loss at each average. Off when unset.")
     parser.add_argument("--activation_step_out", type=str, default=None,
                         help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
@@ -2298,6 +2302,12 @@ def main():
             activation_step.write(rec, args.activation_step_out)
         log_event({"event": "activation_step_done"})
         return
+    weight_ema = None
+    if args.weight_ema_betas:
+        from lora_playground.weight_ema import WeightEMA
+        weight_ema = WeightEMA(model.parameters(), [float(x) for x in args.weight_ema_betas.split(",")])
+        log_event({"event": "weight_ema_start", "step": start_step, "betas": weight_ema.betas,
+                   "n_params": sum(p.numel() for p in weight_ema.params)})
     merged_pairs = None
     loss_probe_batches = None
     loss_probe_factors = None
@@ -2464,6 +2474,8 @@ def main():
             })
             loss_probe_pre = loss_probe_factors = post = None
         scheduler.step()
+        if weight_ema is not None:
+            weight_ema.update()
         _rb = getattr(optimizer, "_last_rebalance", None)
         if _rb is not None and _rb.get("step") == step:
             log_event({"event": "rebalance", **_rb})
@@ -2563,6 +2575,10 @@ def main():
                 "mfu_flops_per_token_per_param": mfu_flops_per_token_per_param,
             }
             log_event(eval_payload)
+            if weight_ema is not None and weight_ema.n > 0:
+                for _b, _l in weight_ema.evaluate(lambda: evaluate(model, eval_loader, device)).items():
+                    log_event({"event": "ema_eval", "step": step, "beta": _b, "n_avg": weight_ema.n,
+                               "eval_loss_ema": _l, "eval_loss": eval_loss, "floor_ema": eval_loss - _l})
             if wandb_run is not None:
                 wandb_run.log(
                     {k: v for k, v in eval_payload.items() if k not in ("event",)},

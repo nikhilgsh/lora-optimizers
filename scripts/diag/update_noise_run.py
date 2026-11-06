@@ -9,6 +9,9 @@ Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.log> --floor <lr_factor> <steps>
          (loss-floor test: continue the checkpoint at lr x lr_factor for <steps> steps, eval every 50 (eval is ~130 s on an A6000),
           no checkpoints written; the eval events go to stdout / <out.log> is unused)
+       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.log> --ema <betas> <steps> <eval_every>
+         (EMA floor test: continue the checkpoint at the SAME lr for <steps> steps and, at every eval, also evaluate
+          the bias-corrected weight EMA per beta (lora_playground/weight_ema.py, event ema_eval); <out.log> is unused)
 """
 import json
 import os
@@ -19,7 +22,7 @@ import sys
 DROP_WITH_VALUE = {"--checkpoint_dir", "--resume_from", "--checkpoint_keep_last", "--loss_delta_probe_batches",
                    "--optim_diagnostics_every", "--update_noise_draws", "--update_noise_accum", "--update_noise_out",
                    "--activation_step_batches", "--activation_step_out",
-                   "--support_grad_microbatches", "--support_grad_out"}
+                   "--support_grad_microbatches", "--support_grad_out", "--weight_ema_betas"}
 DROP_FLAGS = {"--compile", "--merged_step_spectrum", "--loss_delta_probe_fp32", "--log_basic_diagnostics"}
 
 
@@ -47,6 +50,13 @@ def main():
         del argv[k:k + 2]   # replaced below; remove the flag and its value only
         argv += ["--resume_override_lr", "--lr", repr(lr * float(accums)), "--max_steps",
                  str(step0 + int(sys.argv[6])), "--eval_every", "50", "--merged_step_every", "10"]
+    elif draws == "--ema":
+        lr = next(toks[i + 1] for i, t in enumerate(toks) if t == "--lr")
+        step0 = json.load(open(os.path.join(ckpt, "meta.json")))["step"]
+        k = argv.index("--merged_step_every")
+        del argv[k:k + 2]
+        argv += ["--resume_override_lr", "--lr", lr, "--max_steps", str(step0 + int(sys.argv[6])),
+                 "--eval_every", sys.argv[7], "--merged_step_every", "10", "--weight_ema_betas", accums]
     elif draws == "--supp":
         argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
     elif draws == "--act":
