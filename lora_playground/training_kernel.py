@@ -115,6 +115,7 @@ def build_peft_model(
     gradient_checkpointing: bool = False,
     compile_mode: str | None = None,
     random_init_base: bool = False,
+    random_init_overrides: str | None = None,
     device: torch.device,
     world_size: int = 1,
     local_rank: int = 0,
@@ -174,6 +175,13 @@ def build_peft_model(
     if random_init_base:
         cfg = model.config
         del model
+        for kv in (random_init_overrides or "").split(","):
+            if kv.strip():
+                k, v = kv.split("=")
+                old = getattr(cfg, k.strip())
+                setattr(cfg, k.strip(), type(old)(v) if old is not None else int(v))
+        if random_init_overrides:
+            print(f"# random_init_base: config overrides {random_init_overrides}", flush=True)
         torch.manual_seed(0)
         model = AutoModelForCausalLM.from_config(cfg, **model_kwargs)
         print("# random_init_base: base weights re-initialized from config (seed 0)", flush=True)
