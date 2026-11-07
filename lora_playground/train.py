@@ -359,6 +359,14 @@ def cuda_sync():
 
 
 @torch.no_grad()
+def _smin_gram(G):
+    """sqrt of the smallest eigenvalue of a PSD Gram, float64 on CPU; NaN if eigvalsh still fails (diagnostic only)."""
+    try:
+        return torch.linalg.eigvalsh(G.double().cpu())[0].clamp_min(0).sqrt().item()
+    except torch.linalg.LinAlgError:
+        return float("nan")
+
+
 def evaluate(model, dataloader, device):
     """Held-out NLL. Under DDP, each rank evaluates its DistributedSampler
     shard; the per-rank (loss-sum, token-count) pair is then all-reduced so
@@ -2423,8 +2431,10 @@ def main():
                     "srank": [(sv.square().sum() / sv[0].square().clamp_min(1e-60)).item() for sv in spectra],
                     "A_smax": [sigma_max_power_iter(A0.float())[0].item() for A0, _ in merged_pre_for_spectrum],
                     "B_smax": [sigma_max_power_iter(B0.float())[0].item() for _, B0 in merged_pre_for_spectrum],
-                    "A_smin": [torch.linalg.eigvalsh(A0.float() @ A0.float().T)[0].clamp_min(0).sqrt().item() for A0, _ in merged_pre_for_spectrum],
-                    "B_smin": [torch.linalg.eigvalsh(B0.float().T @ B0.float())[0].clamp_min(0).sqrt().item() for _, B0 in merged_pre_for_spectrum],
+                    # float64 on CPU: the float32 CUDA eigvalsh fails to converge on near-degenerate Grams at r256
+                    # (and raises asynchronously, past any guard), which killed whole runs from a diagnostic.
+                    "A_smin": [_smin_gram(A0.float() @ A0.float().T) for A0, _ in merged_pre_for_spectrum],
+                    "B_smin": [_smin_gram(B0.float().T @ B0.float()) for _, B0 in merged_pre_for_spectrum],
                     "A_fro": [A0.float().norm().item() for A0, _ in merged_pre_for_spectrum],
                     "B_fro": [B0.float().norm().item() for _, B0 in merged_pre_for_spectrum],
                 }
