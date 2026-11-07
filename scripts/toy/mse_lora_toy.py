@@ -44,6 +44,9 @@ def run(rank, lrs, a, dev):
     Q1, _ = torch.linalg.qr(rn(d, d)); Q2, _ = torch.linalg.qr(rn(d, d))
     Dst = (Q1 * s) @ Q2.T
     lam = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.xalpha); lam = lam / lam.mean()
+    if a.spike:
+        # set lam_1 / mean(lam) = spike exactly: lam_1 = spike * sum_{i>1} lam_i / (d - spike), then renormalise to mean 1
+        lam[0] = a.spike * lam[1:].sum() / (d - a.spike); lam = lam / lam.mean()
     Qx, _ = torch.linalg.qr(rn(d, d))
     Lx = Qx * lam.sqrt()
     Sig = (Qx * lam) @ Qx.T
@@ -110,6 +113,7 @@ def main():
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda"); p.add_argument("--out", default=None)
     p.add_argument("--drain", type=int, default=0, help=">0: floor test, continue at eta/10 for this many steps")
     p.add_argument("--uninformative_top", type=int, default=0, help="k>0: remove the teacher's component on Sigma_x's top-k directions")
+    p.add_argument("--spike", type=float, default=0.0, help=">0: set lam_1/mean(lam) to this value (default power law gives ~136 at d=1024)")
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
