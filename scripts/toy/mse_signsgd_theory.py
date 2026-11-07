@@ -74,7 +74,12 @@ CORRELATED = False
 
 if __name__ == "__main__":
     CORRELATED = "--correlated" in sys.argv
-    J = json.load(open(sys.argv[1])); a = J["args"]; lrs = np.array(J["lrs"]); dev = "cuda" if torch.cuda.is_available() else "cpu"
+    J = json.load(open(sys.argv[1])); a = J["args"]; lrs = np.array(J["lrs"])
+    # build() redraws (D*, Sigma, A) from the seed, and CPU and CUDA generators give different streams: the theory must
+    # run on the device type the sim used, or it describes a different instance (CPU run of a CUDA sim: L offset ~ -0.04).
+    dev = a["device"]
+    if dev.startswith("cuda") and not torch.cuda.is_available():
+        sys.exit(f"sim ran on {dev}; run the theory on a CUDA device so build() reproduces the same instance")
     rows = []
     for rk, res in J["res"].items():
         r = int(rk)
