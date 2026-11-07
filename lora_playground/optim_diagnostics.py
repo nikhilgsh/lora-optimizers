@@ -146,7 +146,9 @@ def merged_step_spectra(pairs, pre):
         _, R2 = torch.linalg.qr(torch.cat([dA, A0f], dim=0).T)
         M = R1 @ R2.T
         try:
-            sv = torch.linalg.svdvals(M)
+            # .cpu() inside the try: CUDA reports a non-converged SVD asynchronously, so without the sync the
+            # LinAlgError surfaces later at the caller's .item(), outside this guard, and kills training.
+            sv = torch.linalg.svdvals(M).cpu()
         except torch.linalg.LinAlgError:
             # Degenerate (e.g. a near-zero step); ROCm's SVD can fail to converge where CUDA's does not.
             # Diagnostics must never kill training: retry in float64 on CPU, else report NaN.
