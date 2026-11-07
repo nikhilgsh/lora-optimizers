@@ -1,0 +1,8 @@
+rank 4 done
+rank 16 done
+rank 64 done
+cenorm opt=adam d=1024 K=1024 alpha=0.5 dnorm=4.0 vscale=16.0
+T=100: r4: S*=0.0001689 eta*=9.96e-06 Lmin=0.4214  r16: edge lr=3e-06  r64: S*=0.0003099 eta*=4.43e-06 Lmin=0.4214
+T=300: r4: S*=0.001158 eta*=7.39e-05 Lmin=0.421  r16: S*=0.001373 eta*=4.4e-05 Lmin=0.4209  r64: S*=0.001367 eta*=2.14e-05 Lmin=0.4209
+T=1000: r4: S*=0.0007332 eta*=4.89e-05 Lmin=0.4208  r16: S*=0.001044 eta*=3.5e-05 Lmin=0.4204  r64: S*=0.002402 eta*=3.91e-05 Lmin=0.4167
+T=3000: r4: S*=0.008783 eta*=0.000542 Lmin=0.3894  r16: S*=0.007773 eta*=0.000262 Lmin=0.407  r64: S*=0.00189 eta*=3.1e-05 Lmin=0.415
