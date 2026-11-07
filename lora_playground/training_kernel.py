@@ -114,6 +114,7 @@ def build_peft_model(
     liger_flce: bool = False,
     gradient_checkpointing: bool = False,
     compile_mode: str | None = None,
+    random_init_base: bool = False,
     device: torch.device,
     world_size: int = 1,
     local_rank: int = 0,
@@ -168,6 +169,14 @@ def build_peft_model(
                 raise
             print(f"# {cur} unavailable ({e}); falling back to {nxt}", flush=True)
             model_kwargs["attn_implementation"] = nxt
+
+    # 2b. Optional: same architecture, freshly initialized base weights (no pretraining), seeded for reproducibility.
+    if random_init_base:
+        cfg = model.config
+        del model
+        torch.manual_seed(0)
+        model = AutoModelForCausalLM.from_config(cfg, **model_kwargs)
+        print("# random_init_base: base weights re-initialized from config (seed 0)", flush=True)
 
     # 3.
     model.config.use_cache = False

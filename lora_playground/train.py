@@ -889,6 +889,9 @@ def make_parser():
     parser.add_argument("--activation_step_batches", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/activation_step.py): from --resume_from take one "
                              "step and report sqrt(E||U x||^2) per LoRA pair over this many held-out batches.")
+    parser.add_argument("--random_init_base", action=argparse.BooleanOptionalAction, default=False,
+                        help="Load --model_name's architecture but re-initialize the base weights from its config "
+                             "(seed 0) instead of using the pretrained weights. For the shared-S* reduction study.")
     parser.add_argument("--weight_ema_betas", type=str, default=None,
                         help="Comma list of betas (lora_playground/weight_ema.py): keep a bias-corrected EMA of the "
                              "trainable parameters per beta from the first step of this run segment, and at every eval "
@@ -1683,6 +1686,7 @@ def main():
         liger_flce=False,
         gradient_checkpointing=args.gradient_checkpointing,
         compile_mode=(args.compile_mode if args.compile else None),
+        random_init_base=args.random_init_base,
         device=device,
         world_size=world_size,
         local_rank=local_rank,
