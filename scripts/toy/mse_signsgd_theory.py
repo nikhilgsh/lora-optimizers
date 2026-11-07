@@ -40,6 +40,11 @@ def predict(a, rank, lrs, dev):
     B = torch.zeros(L, d, rank, device=dev, dtype=torch.float64)
     C = torch.zeros(L, rank, rank, device=dev, dtype=torch.float64)
     I = torch.eye(rank, device=dev, dtype=torch.float64)
+    # jitter covariance of one row of sign(G_B): label noise makes column noises xi_k = eps . (a_k^T x) correlated with
+    # rho = normalised A Sigma A^T; for Gaussian noise E[sign xi_k sign xi_k'] = (2/pi) arcsin(rho_kk')  (arcsine law).
+    dg = torch.diagonal(ASA).sqrt()
+    rho = (ASA / dg[:, None] / dg[None, :]).clamp(-1, 1)
+    Jit = (2 / math.pi) * torch.arcsin(rho) if CORRELATED else I
     def loss(B, C):
         E = B @ A - Dst
         return 0.5 * ((E @ Sig) * E).sum((1, 2)) + 0.5 * d * (C * ASA).sum((1, 2))
@@ -50,7 +55,7 @@ def predict(a, rank, lrs, dev):
         G = B @ ASA - DSA
         B = B - c * G * Dinv.unsqueeze(1)
         M = I - c * ASA.unsqueeze(0) * Dinv.unsqueeze(1)                                              # I - c K, K = ASA Dinv
-        C = M.transpose(1, 2) @ C @ M + eta ** 2 * I
+        C = M.transpose(1, 2) @ C @ M + eta ** 2 * Jit
         Lt = loss(B, C)
     S = (eta.view(-1) * math.sqrt(d) * torch.linalg.matrix_norm(A)).cpu().numpy()
     return Lt.cpu().numpy(), S
@@ -63,15 +68,20 @@ def vertex(x, y, i):
     return float(np.exp(-cc[1] / (2 * cc[0]))) if cc[0] > 0 else x[i]
 
 
+CORRELATED = False
+
 if __name__ == "__main__":
+    CORRELATED = "--correlated" in sys.argv
     J = json.load(open(sys.argv[1])); a = J["args"]; lrs = np.array(J["lrs"]); dev = "cuda" if torch.cuda.is_available() else "cpu"
     rows = []
     for rk, res in J["res"].items():
         r = int(rk)
-        Lp, Sp = predict(a, r, list(lrs), dev)
-        Lm = np.array(res[str(a["steps"])]["loss"]); Sm = np.array(res[str(a["steps"])]["Sbar"])
+        Lm0 = np.array(res[str(a["steps"])]["loss"]); i0 = int(np.nanargmin(Lm0))
+        sl = slice(max(0, i0 - 6), min(len(lrs), i0 + 7))          # predict only near the measured optimum (cost)
+        Lp, Sp = predict(a, r, list(lrs[sl]), dev)
+        Lm = Lm0[sl]; Sm = np.array(res[str(a["steps"])]["Sbar"])[sl]
         ip, im = int(np.nanargmin(Lp)), int(np.nanargmin(Lm))
-        rows.append((r, vertex(lrs, Lp, ip), vertex(lrs, Lm, im), vertex(Sp, Lp, ip), vertex(Sm, Lm, im), Lp[ip], Lm[im]))
+        rows.append((r, vertex(lrs[sl], Lp, ip), vertex(lrs[sl], Lm, im), vertex(Sp, Lp, ip), vertex(Sm, Lm, im), Lp[ip], Lm[im]))
         print(f"r{r:4d} eta* pred {rows[-1][1]:.3g} meas {rows[-1][2]:.3g} | S* pred {rows[-1][3]:.4g} meas {rows[-1][4]:.4g} | "
               f"Lmin pred {Lp[ip]:.4f} meas {Lm[im]:.4f}", flush=True)
         print("      L(eta) pred/meas at grid: " + " ".join(f"{lp:.3f}/{lm:.3f}" for lp, lm in zip(Lp[max(0, im - 4):im + 5], Lm[max(0, im - 4):im + 5])))
