@@ -216,17 +216,24 @@ def run(rank, lrs, args, DEV, DT):
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
-            AL = A @ Lx
-            lam_asa = torch.linalg.eigvalsh(AL @ AL.transpose(1, 2))[:, -1]
+            def lmax(Msym):
+                # largest eigenvalue, float64; NaN for a diverged lr (non-finite input or no convergence)
+                if not torch.isfinite(Msym).all():
+                    return float("nan")
+                try:
+                    return torch.linalg.eigvalsh(Msym.double())[-1].item()
+                except torch.linalg.LinAlgError:
+                    return float("nan")
             P_ = torch.softmax(Ze, dim=1)                                   # L x K x n
-            lmM, lmBMB = [], []
+            lmASA, lmM, lmBMB = [], [], []
             for i in range(L):
+                AL = A[i] @ Lx
+                lmASA.append(lmax(AL @ AL.T))
                 Mk = torch.diag(P_[i].mean(-1)) - P_[i] @ P_[i].T / P_.shape[-1]
                 M = V.T @ Mk @ V
-                lmM.append(torch.linalg.eigvalsh(M)[-1])
-                lmBMB.append(torch.linalg.eigvalsh(B[i].T @ M @ B[i])[-1])
-            diag_at[t].update({"lam_max_ASA": lam_asa.tolist(), "lam_max_M": torch.stack(lmM).tolist(),
-                               "lam_max_BMB": torch.stack(lmBMB).tolist()})
+                lmM.append(lmax(M))
+                lmBMB.append(lmax(B[i].T @ M @ B[i]))
+            diag_at[t].update({"lam_max_ASA": lmASA, "lam_max_M": lmM, "lam_max_BMB": lmBMB})
             if acc[t][9]:
                 k_ = acc[t][9]
                 diag_at[t].update({"noise_frac2": (acc[t][6] / k_).tolist(), "kappa_drift": (acc[t][7] / k_).tolist(),
