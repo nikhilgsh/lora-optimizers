@@ -77,6 +77,7 @@ def run(rank, lrs, args, DEV, DT):
     lam = torch.arange(1, d + 1, dtype=DT, device=DEV) ** (-args.xalpha)
     lam = lam / lam.mean()
     Qx, _ = torch.linalg.qr(rn(d, d))
+    U_SPLIT_K = [k for k in (1, 4, 16, 64) if k <= d]
     Lx = Qx @ torch.diag(lam.sqrt())
     Wt = W0 + Dst
     Xe = Lx @ rn(d, args.n_eval)
@@ -179,9 +180,14 @@ def run(rank, lrs, args, DEV, DT):
             fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
             f1 = pop_loss64(A + dA, B + dB) - l0
             if nxt not in acc:
-                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0]          # ..., sum f1, loss at window start
+                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0]       # ..., sum f1, loss at window start, U energy split
             acc[nxt][0] += 4 * fh - f1; acc[nxt][1] += 2 * (f1 - 2 * fh)
             acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1; acc[nxt][4] += f1
+            # input-side energy split of the merged step U = B dA + dB A: fraction of ||U||_F^2 on the top-k
+            # eigendirections of Sigma_x (k in U_SPLIT_K; k=1 is ||U q1||^2 / ||U||_F^2)
+            Ud = (B @ dA + dB @ A).double()
+            cum = (Ud @ Qx[:, :U_SPLIT_K[-1]].double()).square().sum(1).cumsum(-1)           # L x kmax
+            acc[nxt][10] += cum[:, [k - 1 for k in U_SPLIT_K]] / Ud.square().sum((1, 2)).unsqueeze(1)
             if args.opt == "sgd":
                 # second fresh draw from the same state: noise fraction f^2 = N^2/||U||^2 with N^2 = ||U1 - U2||^2 / 2,
                 # and curvature along the mean step (drift) and along the half-difference (noise), in W space
@@ -212,7 +218,8 @@ def run(rank, lrs, args, DEV, DT):
                           "BA_fro": torch.linalg.matrix_norm(B @ A).tolist(),
                           "n2": ((W0 @ Xe + B @ (A @ Xe)).square().sum(1).mean(-1) / d).tolist(),
                           "student_entropy": (-(lp.exp() * lp).sum(1).mean(-1)).tolist(),
-                          "logit_std": Ze.std(dim=1).mean(-1).tolist()}
+                          "logit_std": Ze.std(dim=1).mean(-1).tolist(),
+                          "U_split_k": U_SPLIT_K, "U_topk_frac": (acc[t][10] / n_).tolist()}
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
