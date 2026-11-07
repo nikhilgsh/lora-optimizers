@@ -57,7 +57,9 @@ def predict(a, rank, lrs, dev):
         M = I - c * ASA.unsqueeze(0) * Dinv.unsqueeze(1)                                              # I - c K, K = ASA Dinv
         C = M.transpose(1, 2) @ C @ M + eta ** 2 * Jit
         Lt = loss(B, C)
-    S = (eta.view(-1) * math.sqrt(d) * torch.linalg.matrix_norm(A)).cpu().numpy()
+    # S = eta ||sign(G_B) A||_F: E||s_i A||^2 = sum_kk' (A A^T)_kk' E[s_k s_k'] per row, with the same sign correlation Jit
+    # (= I without --correlated, giving eta sqrt(d) ||A||_F). Refinement from lora-85.
+    S = (eta.view(-1) * math.sqrt(d * ((A @ A.T) * Jit).sum().item())).cpu().numpy()
     return Lt.cpu().numpy(), S
 
 
