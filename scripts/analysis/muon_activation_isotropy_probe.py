@@ -29,6 +29,7 @@ from datasets import load_from_disk
 from torch.utils.data import DataLoader
 from transformers import AutoTokenizer
 
+from lora_playground.checkpoint import load_optimizer_payload
 from lora_playground.data import PadToMaxCollator
 from lora_playground.train import make_parser, parse_target_modules
 from lora_playground.training_kernel import build_peft_model
@@ -348,7 +349,7 @@ def main() -> None:
     use_bf16 = bool(run_args.bf16 and device.type == "cuda")
     dtype = torch.bfloat16 if use_bf16 else None
 
-    sd = torch.load(ckpt_dir / "optimizer.pt", map_location="cpu", weights_only=False)
+    sd = load_optimizer_payload(ckpt_dir)
     pair_state = sd["pair_state"]
     group_state = sd["group_state"]
 

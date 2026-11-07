@@ -4,6 +4,18 @@ Saves PEFT adapter weights + optimizer state (including custom `pair_state` /
 `group_state`) + scheduler + step / total_tokens metadata. Used by `train.py`
 to resume from SLURM wall-timeouts.
 
+Write/read mechanics live in `ml_utils.checkpoint`: the directory is committed
+atomically (`<dir>.tmp` -> fsync -> rename; stale `.tmp`/`.old` siblings are
+removed by the next save or prune), and the optimizer payload is streamed one
+tensor at a time to `optimizer.pkl` (skeleton) + `optimizer.safetensors`
+(tensor bytes) instead of being copied to host memory whole and handed to
+`torch.save`, which held one extra host copy of the full optimizer state at
+the save peak. The PEFT adapter is streamed the same way into the standard
+`adapter/adapter_model.safetensors` that `load_adapter` reads.
+
+Checkpoints written before the port (`optimizer.pt`, a `torch.save` pickle) are
+still loaded: `load_optimizer_payload` picks the reader by which file exists.
+
 Normal resume is not bitwise-resumable: by default the sampler is reseeded
 with `(seed, step)` so the post-resume trajectory is stochastically continuous
 but not identical to an uninterrupted run. Debug resumes can opt in to
@@ -13,18 +25,23 @@ restoring checkpointed RNG state and replaying the original dataloader stream.
 from __future__ import annotations
 
 import json
-import os
-import random
-import re
-import shutil
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
 import torch
+
+from ml_utils import checkpoint as _mu
 
 
 CHECKPOINT_META_SCHEMA_VERSION = 2
+CKPT_PREFIX = "ckpt_step"
+# Every lora checkpoint -- pre-port and post-port -- writes meta.json inside the
+# scratch dir before the atomic rename, so it is the completion marker for
+# resolution and pruning. Post-port dirs additionally carry
+# `ml_utils.checkpoint.COMPLETE_MARKER`.
+CKPT_MARKER = "meta.json"
+OPTIM_STATE_NAME = "optimizer"
+LEGACY_OPTIM_FILE = "optimizer.pt"
 
 
 # pair_state: persist EVERY entry. Each optimizer's pair_state schema is its
@@ -135,23 +152,12 @@ def _adapter_dir(ckpt_dir: Path) -> Path:
 
 
 def _optim_path(ckpt_dir: Path) -> Path:
-    return ckpt_dir / "optimizer.pt"
+    """Pre-port (`torch.save`) optimizer payload path."""
+    return ckpt_dir / LEGACY_OPTIM_FILE
 
 
 def _meta_path(ckpt_dir: Path) -> Path:
     return ckpt_dir / "meta.json"
-
-
-def _checkpoint_value(v):
-    if isinstance(v, torch.Tensor):
-        return v.detach().clone().cpu()
-    if isinstance(v, list):
-        return [_checkpoint_value(x) for x in v]
-    if isinstance(v, tuple):
-        return tuple(_checkpoint_value(x) for x in v)
-    if isinstance(v, dict):
-        return {k: _checkpoint_value(x) for k, x in v.items()}
-    return v
 
 
 def _restore_value(v, *, device):
@@ -167,18 +173,12 @@ def _restore_value(v, *, device):
 
 
 def capture_rng_state() -> dict:
-    """Capture process RNG state for opt-in bitwise-debug resume."""
-    state = {
-        "python": random.getstate(),
-        "numpy": np.random.get_state(),
-        "torch_cpu": torch.get_rng_state(),
-        "torch_cuda": None,
-    }
-    if torch.cuda.is_available():
-        state["torch_cuda"] = [
-            s.detach().clone().cpu() for s in torch.cuda.get_rng_state_all()
-        ]
-    return _checkpoint_value(state)
+    """Capture process RNG state for opt-in bitwise-debug resume.
+
+    Keys `python`, `numpy`, `torch_cpu`, `torch_cuda` (per-device list or
+    None); see `ml_utils.checkpoint.capture_rng_state`.
+    """
+    return _mu.capture_rng_state()
 
 
 def restore_rng_state(rng_state: Optional[dict]) -> dict:
@@ -187,40 +187,7 @@ def restore_rng_state(rng_state: Optional[dict]) -> dict:
     Returns a small status dict for logging. Missing keys are tolerated so old
     checkpoints remain loadable.
     """
-    status = {
-        "python": False,
-        "numpy": False,
-        "torch_cpu": False,
-        "torch_cuda": False,
-        "torch_cuda_devices_restored": 0,
-        "torch_cuda_devices_available": (
-            torch.cuda.device_count() if torch.cuda.is_available() else 0
-        ),
-        "torch_cuda_devices_checkpointed": 0,
-    }
-    if not rng_state:
-        return status
-
-    if "python" in rng_state:
-        random.setstate(rng_state["python"])
-        status["python"] = True
-    if "numpy" in rng_state:
-        np.random.set_state(rng_state["numpy"])
-        status["numpy"] = True
-    if "torch_cpu" in rng_state:
-        torch.set_rng_state(rng_state["torch_cpu"].cpu())
-        status["torch_cpu"] = True
-
-    cuda_states = rng_state.get("torch_cuda")
-    if cuda_states is not None:
-        status["torch_cuda_devices_checkpointed"] = len(cuda_states)
-    if cuda_states is not None and torch.cuda.is_available():
-        n_restore = min(len(cuda_states), torch.cuda.device_count())
-        for device_idx, cuda_state in enumerate(cuda_states[:n_restore]):
-            torch.cuda.set_rng_state(cuda_state.cpu(), device=device_idx)
-        status["torch_cuda_devices_restored"] = n_restore
-        status["torch_cuda"] = n_restore == len(cuda_states) == torch.cuda.device_count()
-    return status
+    return _mu.restore_rng_state(rng_state)
 
 
 def _keep_group_state_key(k, keep_keys):
@@ -232,23 +199,83 @@ def _keep_group_state_key(k, keep_keys):
 
 
 def _filter_entries(entries, keep_keys=None):
-    """Yield `(key, filtered_dict)` with tensor values detached/cloned/CPU.
+    """Yield `(key, filtered_dict)` holding the LIVE values (no copies).
 
     keep_keys=None means "keep all keys" (pair_state semantics — every key is
     meaningful per-optimizer state, no scratch). A non-None whitelist filters
     keys (group_state semantics — must drop scratch buffers).
 
-    Cloning detaches views: without it, torch.save records the underlying
-    storage backing every view in a shape-group at once and inflates the
-    checkpoint by the size of the group's scratch buffers.
+    No clone is needed to keep views from dragging their backing storage into
+    the file: `ml_utils.checkpoint.save_state` writes every tensor as its own
+    elements, so a view into a shape-group's stacked buffer costs only the
+    view's bytes. Not cloning is what keeps the save from holding a second
+    host copy of the whole optimizer state.
     """
     for key, entry in entries:
-        kept = {}
-        for k, v in entry.items():
-            if not _keep_group_state_key(k, keep_keys):
-                continue
-            kept[k] = _checkpoint_value(v)
-        yield key, kept
+        yield key, {
+            k: v for k, v in entry.items() if _keep_group_state_key(k, keep_keys)
+        }
+
+
+def _peft_adapter_state(bare_model):
+    """PEFT's own adapter state dict for the single `default` adapter, or None
+    when `bare_model` is not a single-adapter `PeftModel` (the caller then
+    falls back to `save_pretrained`). The values are live parameter tensors."""
+    try:
+        from peft import PeftModel
+        from peft.utils import get_peft_model_state_dict
+    except ImportError:
+        return None
+    if not isinstance(bare_model, PeftModel):
+        return None
+    if list(getattr(bare_model, "peft_config", None) or {}) != ["default"]:
+        return None
+    return get_peft_model_state_dict(
+        bare_model, adapter_name="default", save_embedding_layers="auto")
+
+
+def _save_adapter(bare_model, adapter_dir: Path) -> None:
+    """Write the adapter so `load_adapter` reads it, without a host copy.
+
+    `PeftModel.save_pretrained` serializes through `safetensors.save_file`,
+    which first materializes every tensor as a host `bytes` object (one full
+    copy of the adapter). Here PEFT still writes its config and model card
+    (given an empty state dict, its weight file is trivial), and the weight
+    file is then replaced by a streamed one holding the state dict
+    `save_pretrained` would have built (same `get_peft_model_state_dict`
+    call, same `{"format": "pt"}` metadata).
+    """
+    state = _peft_adapter_state(bare_model)
+    if state is None:
+        bare_model.save_pretrained(str(adapter_dir))
+        return
+    bare_model.save_pretrained(str(adapter_dir), state_dict={})
+    _mu.write_safetensors(
+        adapter_dir / "adapter_model.safetensors", state,
+        metadata={"format": "pt"})
+
+
+def load_optimizer_payload(path) -> dict:
+    """The optimizer payload dict of a checkpoint dir, in either format.
+
+    `path` is a checkpoint dir (or its legacy `optimizer.pt` file). Returns
+    `{"pytorch_state", "pair_state"?, "group_state"?, "scheduler"?,
+    "rng_state"}` with CPU tensors. Pre-port dirs are read with `torch.load`,
+    post-port dirs with `ml_utils.checkpoint.load_state`. Analysis code that
+    used to `torch.load(<dir>/optimizer.pt)` calls this instead.
+    """
+    p = Path(path)
+    if p.name == LEGACY_OPTIM_FILE:
+        p = p.parent
+    if _optim_path(p).is_file():
+        # weights_only=False because pair_state contains Python scalars
+        # (`step`) alongside tensors; the legacy unpickling path is required.
+        return torch.load(_optim_path(p), map_location="cpu", weights_only=False)
+    if _mu.has_state(p, OPTIM_STATE_NAME):
+        return _mu.load_state(p, name=OPTIM_STATE_NAME, map_location="cpu")
+    raise FileNotFoundError(
+        f"{p} holds neither {LEGACY_OPTIM_FILE} nor "
+        f"{OPTIM_STATE_NAME}.pkl + {OPTIM_STATE_NAME}.safetensors")
 
 
 def save_checkpoint(
@@ -270,74 +297,58 @@ def save_checkpoint(
     optimizer: standard PyTorch or one of the custom pair/group-state ones.
     """
     ckpt_dir = Path(ckpt_dir)
-    tmp_dir = ckpt_dir.with_name(ckpt_dir.name + ".tmp")
-    if tmp_dir.exists():
-        shutil.rmtree(tmp_dir)
-    tmp_dir.mkdir(parents=True, exist_ok=True)
+    with _mu.atomic_checkpoint_dir(
+        ckpt_dir, marker_payload={"step": int(step)},
+    ) as tmp_dir:
+        # 1. PEFT adapter weights only — base model frozen, not saved.
+        _save_adapter(bare_model, _adapter_dir(tmp_dir))
 
-    # 1. PEFT adapter weights only — base model frozen, not saved.
-    bare_model.save_pretrained(str(_adapter_dir(tmp_dir)))
-
-    # 2. Optimizer state — stock state_dict + custom pair/group state.
-    state_payload: dict = {"pytorch_state": optimizer.state_dict()}
-    if getattr(optimizer, "pair_state", None):
-        # Save EVERY key in each pair entry (schema is optimizer-specific).
-        state_payload["pair_state"] = dict(
-            _filter_entries(optimizer.pair_state.items(), keep_keys=None)
-        )
-    if getattr(optimizer, "group_state", None):
-        state_payload["group_state"] = [
-            kept
-            for _, kept in _filter_entries(
-                enumerate(optimizer.group_state), _GROUP_STATE_PERSIST
+        # 2. Optimizer state — stock state_dict + custom pair/group state.
+        #    Values are the live objects; save_state streams the tensors.
+        state_payload: dict = {"pytorch_state": optimizer.state_dict()}
+        if getattr(optimizer, "pair_state", None):
+            # Save EVERY key in each pair entry (schema is optimizer-specific).
+            state_payload["pair_state"] = dict(
+                _filter_entries(optimizer.pair_state.items(), keep_keys=None)
             )
-        ]
-    if scheduler is not None:
-        state_payload["scheduler"] = scheduler.state_dict()
-    state_payload["rng_state"] = capture_rng_state()
-    torch.save(state_payload, _optim_path(tmp_dir))
+        if getattr(optimizer, "group_state", None):
+            state_payload["group_state"] = [
+                kept
+                for _, kept in _filter_entries(
+                    enumerate(optimizer.group_state), _GROUP_STATE_PERSIST
+                )
+            ]
+        if scheduler is not None:
+            state_payload["scheduler"] = scheduler.state_dict()
+        state_payload["rng_state"] = capture_rng_state()
+        report = _mu.save_state(tmp_dir, state_payload, name=OPTIM_STATE_NAME)
 
-    # 3. Sidecar JSON with scalar metadata.
-    meta = {
-        "checkpoint_meta_schema_version": CHECKPOINT_META_SCHEMA_VERSION,
-        "step": int(step),
-        "total_tokens": int(total_tokens),
-        "resume_segment": int(resume_segment),
-        "cfg_snapshot": cfg_snapshot,
-        # These two fields make a later resume relationship observable.  They
-        # are plain identifiers, not content attestations: load returns what
-        # the checkpoint recorded and the run schema decides whether the
-        # parent/lineage declaration is complete enough to merge.
-        "attempt_id": attempt_id,
-        "checkpoint_identity": checkpoint_identity,
-    }
-    with open(_meta_path(tmp_dir), "w") as fh:
-        json.dump(meta, fh, indent=2, sort_keys=True)
-
-    # 4. Atomic rename: replace target dir with the freshly-written one.
-    if ckpt_dir.exists():
-        shutil.rmtree(ckpt_dir)
-    os.replace(tmp_dir, ckpt_dir)
+        # 3. Sidecar JSON with scalar metadata. Written last: its presence is
+        #    what marks a ckpt dir complete for resolution and pruning.
+        meta = {
+            "checkpoint_meta_schema_version": CHECKPOINT_META_SCHEMA_VERSION,
+            "optimizer_state_format": _mu.FORMAT,
+            "step": int(step),
+            "total_tokens": int(total_tokens),
+            "resume_segment": int(resume_segment),
+            "cfg_snapshot": cfg_snapshot,
+            # These two fields make a later resume relationship observable.  They
+            # are plain identifiers, not content attestations: load returns what
+            # the checkpoint recorded and the run schema decides whether the
+            # parent/lineage declaration is complete enough to merge.
+            "attempt_id": attempt_id,
+            "checkpoint_identity": checkpoint_identity,
+        }
+        with open(_meta_path(tmp_dir), "w") as fh:
+            json.dump(meta, fh, indent=2, sort_keys=True)
+    # 4. On leaving the block, atomic_checkpoint_dir fsyncs tmp_dir and
+    #    renames it onto ckpt_dir (an existing ckpt_dir is replaced).
+    return report
 
 
 def _resolve_ckpt_dir(path) -> Optional[Path]:
     """Return the specific ckpt dir to load, or None if nothing usable."""
-    p = Path(path)
-    if not p.exists():
-        return None
-    if _meta_path(p).exists():
-        return p
-    if not p.is_dir():
-        return None
-    candidates = [
-        d for d in p.iterdir()
-        if d.is_dir()
-        and re.fullmatch(r"ckpt_step\d+", d.name)
-        and _meta_path(d).exists()
-    ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda d: int(d.name[len("ckpt_step"):]))
+    return _mu.resolve_checkpoint(path, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
 
 
 def load_checkpoint(
@@ -368,12 +379,8 @@ def load_checkpoint(
         is_trainable=True,
     )
 
-    # 2. Optimizer state. weights_only=False because pair_state contains
-    #    Python scalars (`step`) alongside tensors; the legacy unpickling
-    #    path is required.
-    payload = torch.load(
-        _optim_path(ckpt_dir), map_location="cpu", weights_only=False
-    )
+    # 2. Optimizer state, either format (see `load_optimizer_payload`).
+    payload = load_optimizer_payload(ckpt_dir)
 
     if "pytorch_state" in payload:
         try:
@@ -457,23 +464,11 @@ def load_checkpoint(
 
 def prune_checkpoints(parent_dir, keep_last: int) -> None:
     """Delete all but the latest `keep_last` `ckpt_step{N}` dirs in
-    `parent_dir`. Tolerant of missing dirs."""
-    p = Path(parent_dir)
-    if not p.exists():
-        return
-    candidates = [
-        d for d in p.iterdir()
-        if d.is_dir()
-        and re.fullmatch(r"ckpt_step\d+", d.name)
-        and _meta_path(d).exists()
-    ]
-    candidates.sort(key=lambda d: int(d.name[len("ckpt_step"):]), reverse=True)
-    for d in candidates[keep_last:]:
-        try:
-            shutil.rmtree(d)
-        except OSError:
-            pass
+    `parent_dir`, and any `.tmp`/`.old` leftovers of killed saves. Tolerant
+    of missing dirs."""
+    _mu.prune_checkpoints(
+        parent_dir, keep_last, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
 
 
 def ckpt_dir_for_step(parent_dir, step: int) -> Path:
-    return Path(parent_dir) / f"ckpt_step{step}"
+    return _mu.checkpoint_dir_for_step(parent_dir, step, prefix=CKPT_PREFIX)
