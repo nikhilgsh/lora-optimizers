@@ -9,8 +9,11 @@ groups = sys.argv[1:] or ["e5_modsplit_attn_r16", "e5_modsplit_attn_r256", "e5_m
 for g in groups:
     rows = []
     for f in sorted(glob.glob(f"logs/{g}/run_info/logs/log_*.out")):
-        lr, S, ev, a, b, fin = None, [], {}, [], [], None
-        for line in open(f):
+        # a resumed task leaves its earlier segment(s) in <log>.resume_<k>; read them first, key events by step
+        segs = sorted(glob.glob(f + ".resume_*"), key=lambda p: int(p.rsplit("_", 1)[1])) + [f]
+        lines = (line for p in segs for line in open(p))
+        lr, S, ev, a, b, fin = None, {}, {}, {}, {}, None
+        for line in lines:
             if not line.startswith("{"):
                 continue
             try:
@@ -23,14 +26,14 @@ for g in groups:
             elif e == "eval":
                 ev[d["step"]] = d["eval_loss"]
             elif e == "merged_step" and d.get("merged_tangent_over_lr"):
-                S.append(d["lr"] * statistics.median(d["merged_tangent_over_lr"]))
+                S[d["step"]] = d["lr"] * statistics.median(d["merged_tangent_over_lr"])
             elif e == "loss_delta" and d["step"] >= 1000:
-                a.append(d["first_order_mean"]); b.append(d["second_order_mean"])
+                a[d["step"]] = d["first_order_mean"]; b[d["step"]] = d["second_order_mean"]
         if lr is None or not ev:
             continue
         last = max(ev)
-        rows.append({"lr": lr, "step": last, "loss": ev[last], "Sbar": float(np.mean(S)) if S else float("nan"),
-                     "t_star": -np.mean(a) / (2 * np.mean(b)) if a else float("nan")})
+        rows.append({"lr": lr, "step": last, "loss": ev[last], "Sbar": float(np.mean(list(S.values()))) if S else float("nan"),
+                     "t_star": -np.mean(list(a.values())) / (2 * np.mean(list(b.values()))) if a else float("nan")})
     rows.sort(key=lambda r: r["lr"])
     done = [r for r in rows if r["step"] == 2000]
     print(f"== {g}: {len(done)}/{len(rows)} runs at step 2000")
