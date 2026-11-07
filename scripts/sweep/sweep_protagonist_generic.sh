@@ -57,6 +57,8 @@ mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
 [ -n "${TARGET_MODULES:-}" ] && mstep_args+=(--target_modules "$TARGET_MODULES")   # e.g. q_proj,k_proj,v_proj,o_proj
 
+[ "${NO_TF32:-0}" = "1" ] && mstep_args+=(--no_tf32)   # TF32 off: needed where r > a layer's width under --compile (singular r x r Gram)
+
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
 
