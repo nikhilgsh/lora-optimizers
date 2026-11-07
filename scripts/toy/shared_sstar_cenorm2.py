@@ -209,6 +209,20 @@ def run(rank, lrs, args, DEV, DT):
                           "n2": ((W0 @ Xe + B @ (A @ Xe)).square().sum(1).mean(-1) / d).tolist(),
                           "student_entropy": (-(lp.exp() * lp).sum(1).mean(-1)).tolist(),
                           "logit_std": Ze.std(dim=1).mean(-1).tolist()}
+            # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
+            # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
+            # (no RMSNorm Jacobian; the runs that use these are --norm none)
+            AL = A @ Lx
+            lam_asa = torch.linalg.eigvalsh(AL @ AL.transpose(1, 2))[:, -1]
+            P_ = torch.softmax(Ze, dim=1)                                   # L x K x n
+            lmM, lmBMB = [], []
+            for i in range(L):
+                Mk = torch.diag(P_[i].mean(-1)) - P_[i] @ P_[i].T / P_.shape[-1]
+                M = V.T @ Mk @ V
+                lmM.append(torch.linalg.eigvalsh(M)[-1])
+                lmBMB.append(torch.linalg.eigvalsh(B[i].T @ M @ B[i])[-1])
+            diag_at[t].update({"lam_max_ASA": lam_asa.tolist(), "lam_max_M": torch.stack(lmM).tolist(),
+                               "lam_max_BMB": torch.stack(lmBMB).tolist()})
             if acc[t][9]:
                 k_ = acc[t][9]
                 diag_at[t].update({"noise_frac2": (acc[t][6] / k_).tolist(), "kappa_drift": (acc[t][7] / k_).tolist(),
