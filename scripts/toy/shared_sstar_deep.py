@@ -34,6 +34,7 @@ def main():
     p.add_argument("--xalpha", type=float, default=1.0)
     p.add_argument("--dnorm", type=float, default=1.0)
     p.add_argument("--n_eval", type=int, default=2048)
+    p.add_argument("--act", choices=["linear", "tanh"], default="linear")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
     p.add_argument("--out", type=str, default=None)
@@ -72,7 +73,7 @@ def run(rank, lrs, args, DEV, DT):
     Qx, _ = torch.linalg.qr(rn(d, d))
     Lx = Qx @ torch.diag(lam.sqrt())
     Xe = Lx @ rn(d, args.n_eval)
-    Ye = T2 @ (T1 @ Xe)
+    Ye = T2 @ (torch.tanh(T1 @ Xe) if args.act == "tanh" else T1 @ Xe)
     lr = torch.tensor(lrs, dtype=DT, device=DEV).view(L, 1, 1)
     P = []   # [A1, B1, A2, B2]
     for _ in range(2):
@@ -81,10 +82,13 @@ def run(rank, lrs, args, DEV, DT):
     m = [torch.zeros_like(x) for x in P]
     v = [torch.zeros_like(x) for x in P]
 
+    act = torch.tanh if args.act == "tanh" else (lambda z: z)
+
     def fwd(P, X):
+        """returns (H, Y): H = act((W1 + B1 A1) X) is the input of layer 2."""
         A1, B1, A2, B2 = P
-        Z = W1 @ X + B1 @ (A1 @ X)                                 # L x d x n
-        return Z, W2 @ Z + B2 @ (A2 @ Z)
+        H = act(W1 @ X + B1 @ (A1 @ X))                            # L x d x n
+        return H, W2 @ H + B2 @ (A2 @ H)
 
     def pop_loss(P):
         out = []
@@ -98,14 +102,16 @@ def run(rank, lrs, args, DEV, DT):
     evals = set(args.evals)
     for t in range(1, args.steps + 1):
         X = Lx @ rn(d, args.batch)
-        Y = T2 @ (T1 @ X) + args.noise * rn(d, args.batch)
+        Y = T2 @ act(T1 @ X) + args.noise * rn(d, args.batch)
         A1, B1, A2, B2 = P
-        Z, Yh = fwd(P, X)
+        Z, Yh = fwd(P, X)                                           # Z = layer-2 input (post-activation)
         R = (Yh - Y) / args.batch                                   # dL/dY, L x d x b
-        # layer 2: G2 = R Z^T ; layer 1: G1 = W2'^T R X^T with W2' = W2 + B2 A2
+        # layer 2: G2 = R Z^T ; layer 1: G1 = (W2'^T R) * act'(.) X^T with W2' = W2 + B2 A2
         GA2 = (B2.transpose(1, 2) @ R) @ Z.transpose(1, 2)
         GB2 = R @ (A2 @ Z).transpose(1, 2)
         Rb = W2.T @ R + A2.transpose(1, 2) @ (B2.transpose(1, 2) @ R)
+        if args.act == "tanh":
+            Rb = Rb * (1 - Z * Z)
         GA1 = (B1.transpose(1, 2) @ Rb) @ X.T
         GB1 = Rb @ (A1 @ X).transpose(1, 2)
         G = [GA1, GB1, GA2, GB2]
