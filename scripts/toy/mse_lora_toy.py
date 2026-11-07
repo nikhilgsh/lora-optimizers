@@ -47,6 +47,11 @@ def run(rank, lrs, a, dev):
     Qx, _ = torch.linalg.qr(rn(d, d))
     Lx = Qx * lam.sqrt()
     Sig = (Qx * lam) @ Qx.T
+    if a.uninformative_top:
+        # teacher carries no signal on Sigma_x's top-k directions: D* <- D* (I - P P^T), P = top-k eigenvectors.
+        # Applied after the RNG draws, so the rest of the instance is unchanged.
+        P = Qx[:, :a.uninformative_top]
+        Dst = Dst - (Dst @ P) @ P.T
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
     eta = torch.tensor(lrs, device=dev, dtype=torch.float32).view(L, 1, 1)
     B = torch.zeros(L, d, rank, device=dev)
@@ -104,6 +109,7 @@ def main():
     p.add_argument("--dnorm", type=float, default=1.0); p.add_argument("--noise_std", type=float, default=4.0)
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda"); p.add_argument("--out", default=None)
     p.add_argument("--drain", type=int, default=0, help=">0: floor test, continue at eta/10 for this many steps")
+    p.add_argument("--uninformative_top", type=int, default=0, help="k>0: remove the teacher's component on Sigma_x's top-k directions")
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
