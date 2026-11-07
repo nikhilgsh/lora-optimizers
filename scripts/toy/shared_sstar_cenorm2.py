@@ -183,7 +183,7 @@ def run(rank, lrs, args, DEV, DT):
             fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
             f1 = pop_loss64(A + dA, B + dB) - l0
             if nxt not in acc:
-                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0, 0, 0]  # ..., U energy split, g decomposition, gradient sizes, signal/noise
+                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0, 0, 0, 0]  # ..., g decomposition, gradient sizes, signal/noise, per-column
             acc[nxt][0] += 4 * fh - f1; acc[nxt][1] += 2 * (f1 - 2 * fh)
             acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1; acc[nxt][4] += f1
             # input-side energy split of the merged step U = B dA + dB A: fraction of ||U||_F^2 on the top-k
@@ -224,6 +224,11 @@ def run(rank, lrs, args, DEV, DT):
                 muA = B.double().transpose(1, 2) @ Gp                        # A's population gradient
                 sigA = (GA.double() - muA).square().mean((1, 2)).sqrt()
                 predA = (muA.abs() * torch.erf(muA.abs() / (sigA.view(L, 1, 1) * math.sqrt(2)).clamp_min(1e-300))).sum((1, 2))
+                # per column k of B, sorted by population energy e_k = ||mu_k||^2 (descending):
+                # [e_k, gain_k = <mu_k, sign(G_B,k)>, noise_k = mean xi_k^2]  -> L x 3 x r
+                e_k = mu.square().sum(1); g_k = (mu * torch.sign(GB.double())).sum(1); n_k = xi.square().mean(1)
+                order = torch.argsort(e_k, dim=1, descending=True)
+                acc[nxt][14] += torch.stack([e_k.gather(1, order), g_k.gather(1, order), n_k.gather(1, order)], 1)
                 acc[nxt][13] += torch.stack([mu.square().sum((1, 2)), Gp.square().sum((1, 2)), sig.square(),
                                              (mu * torch.sign(GB.double())).sum((1, 2)), pred,
                                              muA.square().sum((1, 2)), sigA.square(),
@@ -270,6 +275,8 @@ def run(rank, lrs, args, DEV, DT):
                 # four for A: ||muA||^2, sigA^2, <muA, sign(G_A)>, its prediction; mu = G_pop A^T, muA = B^T G_pop.
                 # <mu, sign(G_B)> + <muA, sign(G_A)> = -a/lr to first order (checked: equal to 4 digits)
                 diag_at[t]["signal_noise"] = (acc[t][13] / n_).tolist()
+                # per column of B sorted by population energy: [e_k, gain_k, noise_k], window means (L x 3 x r)
+                diag_at[t]["col_signal"] = (acc[t][14] / n_).tolist()
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
