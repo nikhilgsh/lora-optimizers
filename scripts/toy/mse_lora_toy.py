@@ -66,6 +66,7 @@ def run(rank, lrs, a, dev):
     al_sum = torch.zeros(L, device=dev)
     sn_sum = torch.zeros(L, 4, device=dev)
     fo_sum = torch.zeros(L, 3, device=dev)
+    fo_late = torch.zeros(L, 3, device=dev)
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
         R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
@@ -85,6 +86,8 @@ def run(rank, lrs, a, dev):
         S_sum += torch.linalg.matrix_norm(U)
         ESw = (B @ A - Dst) @ Sig                                      # grad_W L before this step's update
         fo_sum += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
+        if t > a.steps - a.steps // 4:
+            fo_late += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
         if t > a.steps - 200:
             # input alignment of the step: ||U Sigma^1/2||_F^2 / (||U||_F^2 tr(Sigma)/d); 1 = blind to Sigma_x
             al_sum += ((U @ Sig) * U).sum((1, 2)) / (U.square().sum((1, 2)) * (torch.trace(Sig) / d))
@@ -106,6 +109,7 @@ def run(rank, lrs, a, dev):
         "signal_noise": (sn_sum / 200).tolist(),
         # whole-run means: [first-order gain -<E Sigma, U>, second-order cost 1/2 ||U Sigma^1/2||^2, ||U||_F^2]
         "step_terms": (fo_sum / a.steps).tolist(),
+        "step_terms_late": (fo_late / (a.steps // 4)).tolist(),                # same, last quarter of the run
         # ||A q1||^2 / (||A||_F^2 / d): energy of A on Sigma_x's top direction relative to a random A of the same norm
         "Aq1_rel": ((A @ q1).square().sum(1) / (A.square().sum((1, 2)) / d)).tolist()})
     if a.drain:
