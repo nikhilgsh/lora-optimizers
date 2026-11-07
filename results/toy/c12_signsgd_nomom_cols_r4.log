@@ -1,0 +1,9 @@
+rank 4 done
+cenorm opt=signsgd d=1024 K=1024 alpha=0.5 dnorm=4.0 vscale=16.0
+T=100: r4: edge lr=0.000456
+T=300: r4: edge lr=0.000456
+T=1000: r4: S*=0.01623 eta*=0.000241 Lmin=0.3533
+T=2000: r4: S*=0.01974 eta*=0.000288 Lmin=0.3367
+T=2500: r4: S*=0.02333 eta*=0.000334 Lmin=0.3188
+T=2800: r4: S*=0.02275 eta*=0.000325 Lmin=0.312
+T=3000: r4: S*=0.02319 eta*=0.00033 Lmin=0.3139
