@@ -97,12 +97,14 @@ def main():
         X = Lx @ torch.randn(d, args.batch, generator=g, dtype=DT, device=DEV)
         E = args.noise * torch.randn(1, d, args.batch, generator=g, dtype=DT, device=DEV)
         if t in probes:
-            Us = []
+            Us, dAs, dBs = [], [], []
             for _ in range(args.draws):
                 Xk = Lx @ torch.randn(d, args.batch, generator=gp, dtype=DT, device=DEV)
                 Ek = args.noise * torch.randn(1, d, args.batch, generator=gp, dtype=DT, device=DEV)
                 dA, dB, _ = update(A, B, st, Xk, Ek, t)
                 Us.append((B @ dA + dB @ A)[0])
+                dAs.append(dA)
+                dBs.append(dB)
             Us = torch.stack(Us)
             Um = Us.mean(0)
             K = args.draws
@@ -120,6 +122,16 @@ def main():
             a_k = torch.einsum("ij,kij->k", (B @ A)[0].sub(Wst) @ Sx, Us)
             b_k = 0.5 * torch.einsum("kij,jl,kil->k", Us, Sx, Us)
             a1, b1 = a_k.mean().item(), b_k.mean().item()
+            # same quantities along the FACTOR path (A0 + t dA, B0 + t dB), as the real loss_delta probe does
+            # (train.py: midpoint of the factors at t = 1/2): W(t) = BA + tU + t^2 dB dA, so b includes <G_W, dB dA>
+            l0 = pop_loss((B @ A)[0])
+            fa, fb = [], []
+            for k in range(len(dAs)):
+                f1 = pop_loss(((B + dBs[k]) @ (A + dAs[k]))[0]) - l0
+                fh = pop_loss(((B + 0.5 * dBs[k]) @ (A + 0.5 * dAs[k]))[0]) - l0
+                fa.append(4 * fh - f1)
+                fb.append(2 * (f1 - 2 * fh))
+            af, bf = sum(fa) / len(fa), sum(fb) / len(fb)
             # population factor gradients: ||G||_1 / (sqrt(N) ||G||_F) over [G_A, G_B], and their Frobenius norm
             Gw = ((B @ A)[0] - Wst) @ Sx
             Gf = torch.cat([(B[0].T @ Gw).flatten(), (Gw @ A[0].T).flatten()])
@@ -130,6 +142,8 @@ def main():
                    "swap_at": args.swap_at, "S_phase1": sum(S_hist[:n1]) / max(len(S_hist[:n1]), 1), "S": math.sqrt(mean_sq), "noise_frac": N2 / mean_sq,
                    "kappa_u": kappa, "a": a1, "b": b1, "t_star": -a1 / (2 * b1) if b1 > 0 else float("nan"),
                    "a_over_S": a1 / math.sqrt(mean_sq), "b_over_S2": b1 / mean_sq,
+                   "a_fac": af, "b_fac": bf, "t_star_fac": -af / (2 * bf) if bf > 0 else float("nan"),
+                   "kappa_fac": 2 * bf / mean_sq,
                    "g_S_over_lr": math.sqrt(mean_sq) / lr, "l1_ratio": l1_ratio, "Gfac_F": gfac_F,
                    "N_over_signal": math.sqrt(N2 / sig2) if sig2 > 0 else float("inf"), "align": al,
                    "loss": pop_loss(W), "F_ema": F, "c": N2 / (4 * F * lr) if F > 0 else float("nan")}
