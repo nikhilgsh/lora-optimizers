@@ -183,7 +183,7 @@ def run(rank, lrs, args, DEV, DT):
             fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
             f1 = pop_loss64(A + dA, B + dB) - l0
             if nxt not in acc:
-                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0, 0]  # ..., U energy split, g decomposition, gradient sizes
+                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0, 0, 0]  # ..., U energy split, g decomposition, gradient sizes, signal/noise
             acc[nxt][0] += 4 * fh - f1; acc[nxt][1] += 2 * (f1 - 2 * fh)
             acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1; acc[nxt][4] += f1
             # input-side energy split of the merged step U = B dA + dB A: fraction of ||U||_F^2 on the top-k
@@ -205,6 +205,29 @@ def run(rank, lrs, args, DEV, DT):
             GW = (last_grad["Gu"] @ last_grad["X"].T).double()
             acc[nxt][12] += torch.stack([GW.square().sum((1, 2)), GB.double().abs().sum((1, 2)), GB.double().square().sum((1, 2)),
                                          GA.double().abs().sum((1, 2)), GA.double().square().sum((1, 2))], 1)
+            if args.norm == "none":
+                # population gradient on the merged weight, closed form for --norm none: G_pop = V^T (softmax(Z) - P) Xe^T / n,
+                # Z = V W Xe over the eval set Xe with teacher probabilities P (the same population pop_loss64 uses).
+                # mu = G_pop A^T (B's population gradient), xi = G_B - mu (batch noise), sig = rms(xi). Logged:
+                # [||mu||_F^2, ||G_pop||_F^2, sig^2, <mu, sign(G_B)> (= -a/lr to first order),
+                #  sum mu erf(|mu|/(sig sqrt 2)) sign... i.e. sum |mu| erf(|mu|/(sig sqrt 2)) (Gaussian-noise prediction of it)]
+                Gp = []
+                for i in range(0, L, 2):
+                    W_ = W0d + B[i:i + 2].double() @ A[i:i + 2].double()
+                    Rz = (torch.softmax(Vd @ (W_ @ Xed), dim=1) - Ped) / Xed.shape[-1]
+                    Gp.append(Vd.T @ Rz @ Xed.T)
+                Gp = torch.cat(Gp)
+                mu = Gp @ A.double().transpose(1, 2)                         # B's population gradient
+                xi = GB.double() - mu
+                sig = xi.square().mean((1, 2)).sqrt()
+                pred = (mu.abs() * torch.erf(mu.abs() / (sig.view(L, 1, 1) * math.sqrt(2)))).sum((1, 2))
+                muA = B.double().transpose(1, 2) @ Gp                        # A's population gradient
+                sigA = (GA.double() - muA).square().mean((1, 2)).sqrt()
+                predA = (muA.abs() * torch.erf(muA.abs() / (sigA.view(L, 1, 1) * math.sqrt(2)).clamp_min(1e-300))).sum((1, 2))
+                acc[nxt][13] += torch.stack([mu.square().sum((1, 2)), Gp.square().sum((1, 2)), sig.square(),
+                                             (mu * torch.sign(GB.double())).sum((1, 2)), pred,
+                                             muA.square().sum((1, 2)), sigA.square(),
+                                             (muA * torch.sign(GA.double())).sum((1, 2)), predA], 1)
             if args.opt == "sgd":
                 # second fresh draw from the same state: noise fraction f^2 = N^2/||U||^2 with N^2 = ||U1 - U2||^2 / 2,
                 # and curvature along the mean step (drift) and along the half-difference (noise), in W space
@@ -242,6 +265,11 @@ def run(rank, lrs, args, DEV, DT):
                           "g_decomp": (acc[t][11] / n_).tolist(),
                           # window means: ||G_W||_F^2, ||G_B||_1, ||G_B||_F^2, ||G_A||_1, ||G_A||_F^2
                           "grad_sizes": (acc[t][12] / n_).tolist()}
+            if args.norm == "none":
+                # window means: ||mu||^2, ||G_pop||^2, sig^2, <mu, sign(G_B)>, sum |mu| erf(|mu|/(sig sqrt 2)), then the same
+                # four for A: ||muA||^2, sigA^2, <muA, sign(G_A)>, its prediction; mu = G_pop A^T, muA = B^T G_pop.
+                # <mu, sign(G_B)> + <muA, sign(G_A)> = -a/lr to first order (checked: equal to 4 digits)
+                diag_at[t]["signal_noise"] = (acc[t][13] / n_).tolist()
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
