@@ -226,14 +226,23 @@ def run(rank, lrs, args, DEV, DT):
                     return float("nan")
             P_ = torch.softmax(Ze, dim=1)                                   # L x K x n
             lmASA, lmM, lmBMB = [], [], []
+            specASA, Aq1 = [], []
+            q1 = Qx[:, 0]                                                   # top eigenvector of Sigma_x
             for i in range(L):
                 AL = A[i] @ Lx
                 lmASA.append(lmax(AL @ AL.T))
+                G_ = (AL @ AL.T).double()
+                try:
+                    specASA.append(torch.linalg.eigvalsh(G_).flip(0).tolist() if torch.isfinite(G_).all() else [])
+                except torch.linalg.LinAlgError:
+                    specASA.append([])
+                Aq1.append((A[i] @ q1).square().sum().item())
                 Mk = torch.diag(P_[i].mean(-1)) - P_[i] @ P_[i].T / P_.shape[-1]
                 M = V.T @ Mk @ V
                 lmM.append(lmax(M))
                 lmBMB.append(lmax(B[i].T @ M @ B[i]))
-            diag_at[t].update({"lam_max_ASA": lmASA, "lam_max_M": lmM, "lam_max_BMB": lmBMB})
+            diag_at[t].update({"lam_max_ASA": lmASA, "lam_max_M": lmM, "lam_max_BMB": lmBMB,
+                               "spec_ASA": specASA, "Aq1_sq": Aq1, "lam1_Sigma_x": (lam[0]).item()})
             if acc[t][9]:
                 k_ = acc[t][9]
                 diag_at[t].update({"noise_frac2": (acc[t][6] / k_).tolist(), "kappa_drift": (acc[t][7] / k_).tolist(),
