@@ -21,7 +21,8 @@ def main():
     p.add_argument("--d", type=int, default=1024)
     p.add_argument("--K", type=int, default=1024)
     p.add_argument("--ranks", type=str, default="4,16,64")
-    p.add_argument("--opt", choices=["adam", "polora_w"], default="adam")
+    p.add_argument("--opt", choices=["sgd", "adam", "polora_w"], default="adam")
+    p.add_argument("--norm", choices=["rms", "none"], default="rms")
     p.add_argument("--lr_min", type=float, default=1e-5)
     p.add_argument("--lr_max", type=float, default=3e-2)
     p.add_argument("--n_lr", type=int, default=13)
@@ -62,6 +63,8 @@ def rmsnorm(u):
 
 def run(rank, lrs, args, DEV, DT):
     from shared_sstar_nl import inv_sqrt_rel, diag_inv_sqrt_rel
+    global NORM
+    NORM = rmsnorm if args.norm == "rms" else (lambda u: u)
     g = torch.Generator(device=DEV).manual_seed(args.seed)
     d, K, L = args.d, args.K, len(lrs)
     rn = lambda *s: torch.randn(*s, generator=g, dtype=DT, device=DEV)
@@ -77,7 +80,7 @@ def run(rank, lrs, args, DEV, DT):
     Lx = Qx @ torch.diag(lam.sqrt())
     Wt = W0 + Dst
     Xe = Lx @ rn(d, args.n_eval)
-    Pe = torch.softmax(V @ rmsnorm(Wt @ Xe), dim=0)
+    Pe = torch.softmax(V @ NORM(Wt @ Xe), dim=0)
     He = -(Pe * torch.log(Pe.clamp_min(1e-30))).sum(0).mean()
     W0d, Xed, Vd, Ped = W0.double(), Xe.double(), V.double(), Pe.double()
     Hed = -(Ped * torch.log(Ped.clamp_min(1e-300))).sum(0).mean()
@@ -91,14 +94,14 @@ def run(rank, lrs, args, DEV, DT):
     def pop_loss(A, B):
         out = []
         for i in range(0, L, 4):
-            Z = V @ rmsnorm(W0 @ Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe))
+            Z = V @ NORM(W0 @ Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe))
             out.append(-(Pe * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - He)
         return torch.cat(out)
 
     def pop_loss64(A, B):
         out = []
         for i in range(0, L, 2):
-            Z = Vd @ rmsnorm(W0d @ Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed))
+            Z = Vd @ NORM(W0d @ Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed))
             out.append(-(Ped * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - Hed)
         return torch.cat(out)
 
@@ -106,17 +109,23 @@ def run(rank, lrs, args, DEV, DT):
     evals = set(args.evals)
     for t in range(1, args.steps + 1):
         X = Lx @ rn(d, args.batch)
-        Pt = torch.softmax(V @ rmsnorm(Wt @ X), dim=0)
+        Pt = torch.softmax(V @ NORM(Wt @ X), dim=0)
         y = torch.multinomial(Pt.T, 1, generator=g).squeeze(1)
         Yoh = torch.nn.functional.one_hot(y, K).T.to(DT)
         U_ = W0 @ X + B @ (A @ X)                                     # L x d x b
-        n = U_.square().mean(-2, keepdim=True).add(1e-12).sqrt()      # L x 1 x b
-        H = U_ / n
+        if args.norm == "rms":
+            n = U_.square().mean(-2, keepdim=True).add(1e-12).sqrt()  # L x 1 x b
+            H = U_ / n
+        else:
+            H = U_
         Gh = V.T @ ((torch.softmax(V @ H, dim=1) - Yoh) / args.batch)  # dL/dh
-        Gu = (Gh - H * (H * Gh).mean(-2, keepdim=True)) / n           # through RMSNorm
+        Gu = (Gh - H * (H * Gh).mean(-2, keepdim=True)) / n if args.norm == "rms" else Gh   # through RMSNorm
         GA = (B.transpose(1, 2) @ Gu) @ X.T
         GB = Gu @ (A @ X).transpose(1, 2)
-        if args.opt == "adam":
+        if args.opt == "sgd":
+            mA = args.beta * mA + GA; mB = args.beta * mB + GB
+            dA, dB = -lr * mA, -lr * mB
+        elif args.opt == "adam":
             b1, b2 = 0.9, 0.999
             mA = b1 * mA + (1 - b1) * GA; mB = b1 * mB + (1 - b1) * GB
             vA = b2 * vA + (1 - b2) * GA ** 2; vB = b2 * vB + (1 - b2) * GB ** 2
