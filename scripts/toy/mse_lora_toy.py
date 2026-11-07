@@ -65,6 +65,7 @@ def run(rank, lrs, a, dev):
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
     al_sum = torch.zeros(L, device=dev)
     sn_sum = torch.zeros(L, 4, device=dev)
+    sr_sum, sr_n = torch.zeros(L, device=dev, dtype=torch.float64), 0
     fo_sum = torch.zeros(L, 3, device=dev)
     fo_late = torch.zeros(L, 3, device=dev)
     for t in range(1, a.steps + 1):
@@ -91,6 +92,10 @@ def run(rank, lrs, a, dev):
         if t > a.steps - 200:
             # input alignment of the step: ||U Sigma^1/2||_F^2 / (||U||_F^2 tr(Sigma)/d); 1 = blind to Sigma_x
             al_sum += ((U @ Sig) * U).sum((1, 2)) / (U.square().sum((1, 2)) * (torch.trace(Sig) / d))
+            if t % 20 == 0:
+                # stable rank of the merged step, ||U||_F^2 / ||U||_2^2 (U has rank <= 2r)
+                sv = torch.linalg.matrix_norm(U.double(), ord=2)
+                sr_sum += U.double().square().sum((1, 2)) / sv.square(); sr_n += 1
             # signal and noise of the factor gradients: population gradients and per-entry rms of (batch - population)
             ES = (B @ A - Dst) @ Sig
             PB, PA = ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
@@ -105,6 +110,7 @@ def run(rank, lrs, a, dev):
     q1 = Qx[:, 0]
     out[a.steps].update({
         "align": (al_sum / 200).tolist(),
+        "step_srank": (sr_sum / max(sr_n, 1)).tolist(),          # mean stable rank of U over the last 200 steps (every 20th)
         # last-200-step means: [||G_B,pop||_F^2, ||G_A,pop||_F^2, sigma_B^2, sigma_A^2] (sigma^2 = per-entry batch-noise var)
         "signal_noise": (sn_sum / 200).tolist(),
         # whole-run means: [first-order gain -<E Sigma, U>, second-order cost 1/2 ||U Sigma^1/2||^2, ||U||_F^2]
