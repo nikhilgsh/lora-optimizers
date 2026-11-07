@@ -18,7 +18,7 @@ def main():
     for path in sys.argv[1:]:
         d = json.load(open(path))
         a, lrs = d["args"], d["lrs"]
-        print(f"== {path.split('/')[-1]}  opt={a.get('opt', 'adam')} alpha={a['alpha']} d={a['d']} batch={a.get('batch')} noise={a['noise']}")
+        print(f"== {path.split('/')[-1]}  opt={a.get('opt', 'adam')} alpha={a['alpha']} d={a['d']} batch={a.get('batch')} noise={a.get('noise')}")
         ranks = sorted(int(r) for r in d["res"])
         for T in a["evals"]:
             rows = []
