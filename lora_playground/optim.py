@@ -1648,7 +1648,8 @@ class CurvatureWhitenLoRA(Optimizer):
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
                  dump_pre_polar_dir=None, dump_pre_polar_every=0,
-                 dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6):
+                 dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
+                 cw_small_side=True):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -1656,6 +1657,10 @@ class CurvatureWhitenLoRA(Optimizer):
         super().__init__([{"params": params, "lr": lr}], {})
         self.pairs = pairs
         self.eps = eps
+        # cw_small_side: when r exceeds a layer's width, do the product-metric
+        # whitening on the d x d side instead of the rank-deficient r x r Gram
+        # (see `_small_side_sides`). Inert for every pair with r <= min(d_in, d_out).
+        self.cw_small_side = bool(cw_small_side)
         # Alg 1 line 436's epsilon: dX = -rho * D / max(||D||_2, eps). The
         # manuscript states eps = 1e-12 (main.tex:684, app:init); self.eps is
         # 1e-8 and is ALSO the SOAP Adam denominator, _direction_op's relative
@@ -2458,6 +2463,50 @@ class CurvatureWhitenLoRA(Optimizer):
         branch."""
         return self.precond == "factorwise-diag"
 
+    def _small_side_sides(self, idxs, r, d_in, d_out):
+        """Which factor sides of this shape group whiten on the SMALL (d x d) side.
+
+        On the product branch the A-side whitener is built from the r x r Gram
+        C_B = B̃ᵀB̃ with B̃ = P^{1/2} B (d_out x r), and the B-side one from
+        C_A = Ã Ãᵀ with Ã = A Q^{1/2} (r x d_in). When r > d_out, C_B has rank
+        <= d_out, so (C_B + δλ_max I)^{-1/2} multiplies the r - d_out null
+        directions by (δλ_max)^{-1/2}: any momentum there (left over from
+        earlier B's, or rounding) dominates W_A, and under TF32 the Gram-form
+        Newton-Schulz iterations on the near-singular inputs diverge.
+
+        The small-side form restricts the whitener to range(B̃ᵀ) by the
+        push-through identity B̃ᵀ f(B̃B̃ᵀ) = f(B̃ᵀB̃) B̃ᵀ, with K_B = B̃B̃ᵀ
+        (d_out x d_out) and K_B^{-1} := (K_B + δλ_max I)^{-1}:
+
+            z_A = K_B^{-1} B̃ M̂_A Q^{-1/2}            (d_out x d_in)
+            W_A = B̃ᵀ K_B^{-1} msign(z_A) Q^{-1/2}     (r x d_in)
+
+        which equals the r x r path with the whitener C_B^{1/2}(C_B+δλ_max)^{-1}
+        = V diag(σ/(σ²+δλ_max)) Vᵀ  (B̃ = U diag(σ) Vᵀ) in place of
+        (C_B+δλ_max)^{-1/2}: identical up to a factor σ/(σ²+δλ_max)^{1/2} per
+        range direction (→1 for σ² ≫ δλ_max) and ZERO on null(B̃). The KL
+        coupling uses the square of the same whitener, so p, q stay coherent with
+        the step. Mirror for the B side when r > d_in (K_A = ÃᵀÃ).
+
+        Gated to the paths where the identity holds as written: product
+        (diag_metric) slots, gram_ns inverse-sqrt, closed-form (soap_v=False)
+        core, a direction operator that commutes with an orthogonal factor on the
+        small side (full msign or none), and no low-rank / innovation hooks.
+        """
+        if not self.cw_small_side or r <= min(d_in, d_out):
+            return False, False
+        base = CurvatureWhitenLoRA
+        ok = (self.diag_metric and self.precond == "product"
+              and self.precond_method == "gram_ns" and not self.soap_v
+              and not self.flat_outer
+              and (not self.use_polar or self.msign == "full")
+              and type(self)._lowrank_group is base._lowrank_group
+              and type(self)._innovation is base._innovation
+              and type(self)._lowrank_observe is base._lowrank_observe)
+        if not ok:
+            return False, False
+        return d_out < r, d_in < r
+
     # ── Low-rank metric hooks (no-ops here; LowRankCurvatureWhitenLoRA) ──────
     def _lowrank_group(self, idxs):
         return None
@@ -2971,6 +3020,8 @@ class CurvatureWhitenLoRA(Optimizer):
                 P_isqrt = self._rdinv(P, partner_trace=Q.sum(dim=-1, keepdim=True))
             Q_dmp = Q_isqrt.square().reciprocal()
             P_dmp = P_isqrt.square().reciprocal()
+            ss_A, ss_B = self._small_side_sides(
+                idxs, Aw.shape[-2], Aw.shape[-1], Bw.shape[-2])
             if self.rr_identity:
                 # precond="one-sided": C_B = C_A = I_r. Nothing forms the slots and
                 # nothing EMAs them (see the KL update below); PA/QB are pinned to
@@ -2989,8 +3040,16 @@ class CurvatureWhitenLoRA(Optimizer):
                 # coupling are unchanged; the write-back of P_A/Q_B below stores M so
                 # the eigenbasis refresh tracks it.
                 if timer: timer.start("op_curv_gram")   # C_B=BᵀPB, C_A=AQAᵀ
-                PA = Bw.transpose(-2, -1) @ (P_dmp.unsqueeze(-1) * Bw)
-                QB = (Aw * Q_dmp.unsqueeze(1)) @ Aw.transpose(-2, -1)
+                if ss_A:    # r > d_out: K_B = B̃B̃ᵀ (d_out x d_out), B̃ = P^{1/2}B
+                    Bt_ss = P_isqrt.reciprocal().unsqueeze(-1) * Bw
+                    KB_ss = Bt_ss @ Bt_ss.transpose(-2, -1)
+                else:
+                    PA = Bw.transpose(-2, -1) @ (P_dmp.unsqueeze(-1) * Bw)
+                if ss_B:    # r > d_in: K_A = ÃᵀÃ (d_in x d_in), Ã = A Q^{1/2}
+                    At_ss = Aw * Q_isqrt.reciprocal().unsqueeze(1)
+                    KA_ss = At_ss.transpose(-2, -1) @ At_ss
+                else:
+                    QB = (Aw * Q_dmp.unsqueeze(1)) @ Aw.transpose(-2, -1)
                 _lr = self._lowrank_group(idxs)
                 if _lr is not None:     # + the rank-k terms of Bᵀ P̂ B and A Q̂ Aᵀ
                     PA = PA + self._lowrank_gram(_lr, "B", Bw, P_dmp)
@@ -3105,7 +3164,7 @@ class CurvatureWhitenLoRA(Optimizer):
                     QBh = torch.diag_embed(qb_h)
                     PAinv_full = torch.diag_embed(pa_h * pa_h)
                     QBinv_full = torch.diag_embed(qb_h * qb_h)
-                else:
+                elif not (ss_A or ss_B):
                     PAh = gram_ns_inv_sqrt(
                         self._sym(PA), nsteps=self.higham_iters, eps=self.delta,
                         eps_relative=_wh_rel)
@@ -3116,6 +3175,44 @@ class CurvatureWhitenLoRA(Optimizer):
                     def _whB(x): return x @ QBh
                     PAinv_full = PAh @ PAh
                     QBinv_full = QBh @ QBh
+                else:
+                    # Small-side whitening (`_small_side_sides`) on the side(s)
+                    # where r exceeds the width; the other side is unchanged.
+                    if ss_A:
+                        KBh_ss = gram_ns_inv_sqrt(
+                            self._sym(KB_ss), nsteps=self.higham_iters, eps=self.delta,
+                            eps_relative=_wh_rel)
+                        KBinv_ss = KBh_ss @ KBh_ss
+                        PAh = PAinv_full = None
+                    else:
+                        PAh = gram_ns_inv_sqrt(
+                            self._sym(PA), nsteps=self.higham_iters, eps=self.delta,
+                            eps_relative=_wh_rel)
+                        PAinv_full = PAh @ PAh
+                    if ss_B:
+                        KAh_ss = gram_ns_inv_sqrt(
+                            self._sym(KA_ss), nsteps=self.higham_iters, eps=self.delta,
+                            eps_relative=_wh_rel)
+                        KAinv_ss = KAh_ss @ KAh_ss
+                        QBh = QBinv_full = None
+                    else:
+                        QBh = gram_ns_inv_sqrt(
+                            self._sym(QB), nsteps=self.higham_iters, eps=self.delta,
+                            eps_relative=_wh_rel)
+                        QBinv_full = QBh @ QBh
+                    # _whA/_whB map INTO the space msign acts on; _unA/_unB map back.
+                    if ss_A:
+                        def _whA(x): return KBinv_ss @ (Bt_ss @ x)
+                        def _unA(z): return Bt_ss.transpose(-2, -1) @ (KBinv_ss @ z)
+                    else:
+                        def _whA(x): return PAh @ x
+                        _unA = _whA
+                    if ss_B:
+                        def _whB(x): return (x @ At_ss) @ KAinv_ss
+                        def _unB(z): return (z @ KAinv_ss) @ At_ss.transpose(-2, -1)
+                    else:
+                        def _whB(x): return x @ QBh
+                        _unB = _whB
                 if timer: timer.stop()
             else:  # "higham" — coupled Iannazzo/Denman–Beavers (needs ≥16 iters;
                    # under-converged at the default 10. Kept for the A/B retiming).
@@ -3259,8 +3356,12 @@ class CurvatureWhitenLoRA(Optimizer):
                     self._maybe_dump_pre_polar(t, idxs, zA, zB)
                 if self.use_polar:
                     if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
-                    zA = self._split_direction_op(zA, grp, 'v_sigma_zA', 'A')
-                    zB = self._split_direction_op(zB, grp, 'v_sigma_zB', 'B')
+                    # Small-side z has a different shape than the r-side z, so its
+                    # warm σ_max start vector is cached under its own key.
+                    zA = self._split_direction_op(
+                        zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
+                    zB = self._split_direction_op(
+                        zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
                     if timer: timer.stop()
                 if self.flat_outer:
                     # flat_outer: skip the un-whiten (flat-spectrum probe).
@@ -3273,6 +3374,9 @@ class CurvatureWhitenLoRA(Optimizer):
                         _lr = self._lowrank_group(idxs)
                         WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
                         WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
+                    elif ss_A or ss_B:
+                        WA = _unA(zA) * Q_isqrt.unsqueeze(1)
+                        WB = _unB(zB) * P_isqrt.unsqueeze(-1)
                     else:
                         WA = _whA(zA) * Q_isqrt.unsqueeze(1)
                         WB = _whB(zB) * P_isqrt.unsqueeze(-1)
@@ -3420,6 +3524,19 @@ class CurvatureWhitenLoRA(Optimizer):
                     P.mul_(cb).add_(
                         (gB.square() * QBinv_diag.unsqueeze(1)).sum(dim=2),
                         alpha=(1.0 - cb) / r)
+                elif ss_A or ss_B:
+                    # diag(g_Aᵀ Wh_A² g_A) with Wh_A² = B̃ᵀ K_B^{-2} B̃ on the small
+                    # side: the column norms² of K_B^{-1} B̃ g_A (mirror for p).
+                    if ss_A:
+                        HA = KBinv_ss @ (Bt_ss @ gA)
+                        Q.mul_(cb).add_(HA.square().sum(dim=1), alpha=(1.0 - cb) / r)
+                    else:
+                        Q.mul_(cb).add_((gA * (PAinv @ gA)).sum(dim=1), alpha=(1.0 - cb) / r)
+                    if ss_B:
+                        HB = (gB @ At_ss) @ KAinv_ss
+                        P.mul_(cb).add_(HB.square().sum(dim=2), alpha=(1.0 - cb) / r)
+                    else:
+                        P.mul_(cb).add_((gB * (gB @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
                 else:
                     Q.mul_(cb).add_((gA * (PAinv @ gA)).sum(dim=1), alpha=(1.0 - cb) / r)
                     P.mul_(cb).add_((gB * (gB @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
@@ -3481,7 +3598,12 @@ class CurvatureWhitenLoRA(Optimizer):
                 S[i]['m_A'].copy_(mA[j]); S[i]['m_B'].copy_(mB[j])
                 if self.soap_v:
                     S[i]['v_A'].copy_(vA[j]); S[i]['v_B'].copy_(vB[j])
-                S[i]['P_A'].copy_(PA_st[j]); S[i]['Q_B'].copy_(QB_st[j])
+                # A small-side group never forms the r x r Gram; its (write-only
+                # on the product+gram_ns path) slot keeps its stored value.
+                if not ss_A:
+                    S[i]['P_A'].copy_(PA_st[j])
+                if not ss_B:
+                    S[i]['Q_B'].copy_(QB_st[j])
                 S[i]['Q'].copy_(Q[j]); S[i]['P'].copy_(P[j])
                 A_.grad.zero_(); B_.grad.zero_()
 
