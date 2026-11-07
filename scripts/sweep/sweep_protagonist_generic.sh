@@ -51,6 +51,11 @@ export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/inductor_${USER:
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
 
+init_args=()
+[ "${RANDOM_INIT_BASE:-0}" = "1" ] && init_args=(--random_init_base)     # base weights re-initialized (no pretraining)
+mstep_args=()
+[ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
 
@@ -101,5 +106,7 @@ python train_lora.py \
     "${sched_args[@]}" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \
+    "${init_args[@]}" \
+    "${mstep_args[@]}" \
     --optim_diagnostics_every 100 \
     "${ckpt_args[@]}"
