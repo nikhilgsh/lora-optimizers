@@ -65,6 +65,7 @@ def run(rank, lrs, a, dev):
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
     al_sum = torch.zeros(L, device=dev)
     sn_sum = torch.zeros(L, 4, device=dev)
+    fo_sum = torch.zeros(L, 3, device=dev)
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
         R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
@@ -82,6 +83,8 @@ def run(rank, lrs, a, dev):
             dA = torch.zeros_like(A)
         U = dB @ A + B @ dA
         S_sum += torch.linalg.matrix_norm(U)
+        ESw = (B @ A - Dst) @ Sig                                      # grad_W L before this step's update
+        fo_sum += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
         if t > a.steps - 200:
             # input alignment of the step: ||U Sigma^1/2||_F^2 / (||U||_F^2 tr(Sigma)/d); 1 = blind to Sigma_x
             al_sum += ((U @ Sig) * U).sum((1, 2)) / (U.square().sum((1, 2)) * (torch.trace(Sig) / d))
@@ -91,6 +94,8 @@ def run(rank, lrs, a, dev):
             sn_sum += torch.stack([PB.square().sum((1, 2)), PA.square().sum((1, 2)),
                                    (GB - PB).square().mean((1, 2)),
                                    (GA - PA).square().mean((1, 2)) if GA is not None else torch.zeros(L, device=dev)], 1)
+            # measured per-step loss change split: first order -<grad_W L, U> (grad_W L = E Sigma) and second order
+            # 1/2 ||U Sigma^1/2||_F^2 (exact for this quadratic loss, merged-step part only)
         A, B = A + dA, B + dB
         if t in evals:
             out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist()}
@@ -99,6 +104,8 @@ def run(rank, lrs, a, dev):
         "align": (al_sum / 200).tolist(),
         # last-200-step means: [||G_B,pop||_F^2, ||G_A,pop||_F^2, sigma_B^2, sigma_A^2] (sigma^2 = per-entry batch-noise var)
         "signal_noise": (sn_sum / 200).tolist(),
+        # whole-run means: [first-order gain -<E Sigma, U>, second-order cost 1/2 ||U Sigma^1/2||^2, ||U||_F^2]
+        "step_terms": (fo_sum / a.steps).tolist(),
         # ||A q1||^2 / (||A||_F^2 / d): energy of A on Sigma_x's top direction relative to a random A of the same norm
         "Aq1_rel": ((A @ q1).square().sum(1) / (A.square().sum((1, 2)) / d)).tolist()})
     if a.drain:
