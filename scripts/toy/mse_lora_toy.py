@@ -67,10 +67,15 @@ def run(rank, lrs, a, dev):
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
         R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
-        GB = (R @ (A @ X).transpose(1, 2)) / a.batch
+        if a.noise_free:
+            # population gradients (draws above kept so the RNG stream matches the noisy run)
+            ES = (B @ A - Dst) @ Sig
+            GB, GA = ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
+        else:
+            GB = (R @ (A @ X).transpose(1, 2)) / a.batch
+            GA = (B.transpose(1, 2) @ R @ X.T) / a.batch if a.train_A else None
         dB = -eta * step(GB)
         if a.train_A:
-            GA = (B.transpose(1, 2) @ R @ X.T) / a.batch
             dA = -eta * step(GA) if t > 1 else torch.zeros_like(A)      # G_A = 0 at B = 0
         else:
             dA = torch.zeros_like(A)
@@ -113,6 +118,7 @@ def main():
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda"); p.add_argument("--out", default=None)
     p.add_argument("--drain", type=int, default=0, help=">0: floor test, continue at eta/10 for this many steps")
     p.add_argument("--uninformative_top", type=int, default=0, help="k>0: remove the teacher's component on Sigma_x's top-k directions")
+    p.add_argument("--noise_free", action="store_true", help="step on the population gradient (same RNG stream); progress-only reference")
     p.add_argument("--spike", type=float, default=0.0, help=">0: set lam_1/mean(lam) to this value (default power law gives ~136 at d=1024)")
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
