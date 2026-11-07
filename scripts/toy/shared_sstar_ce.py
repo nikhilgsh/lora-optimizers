@@ -36,6 +36,7 @@ def main():
     p.add_argument("--dnorm", type=float, default=8.0)
     p.add_argument("--w0scale", type=float, default=2.0, help="std of base logits")
     p.add_argument("--n_eval", type=int, default=2048)
+    p.add_argument("--probe_window", type=int, default=20, help="steps before each eval averaged in the one-step probe")
     p.add_argument("--beta", type=float, default=0.9)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
@@ -91,7 +92,17 @@ def run(rank, lrs, args, DEV, DT):
             out.append(-(Pe * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - He)
         return torch.cat(out)
 
-    S_hist, loss_at, diag_at = [], {}, {}
+    W0d, Xed, Ped = W0.double(), Xe.double(), Pe.double()
+    Hed = -(Ped * torch.log(Ped.clamp_min(1e-300))).sum(0).mean()
+
+    def pop_loss64(A, B):
+        out = []
+        for i in range(0, L, 2):
+            Z = W0d @ Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed)
+            out.append(-(Ped * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - Hed)
+        return torch.cat(out)
+
+    S_hist, loss_at, diag_at, acc = [], {}, {}, {}
     evals = set(args.evals)
     for t in range(1, args.steps + 1):
         X = Lx @ rn(d, args.batch)
@@ -125,13 +136,21 @@ def run(rank, lrs, args, DEV, DT):
         U = B @ dA + dB @ A
         Snow = torch.linalg.matrix_norm(U)
         S_hist.append(Snow.clone())
+        nxt = min([e for e in args.evals if e >= t], default=None)
+        if nxt is not None and nxt - t < args.probe_window:
+            # one-step probe in float64 (one-step loss changes are ~1e-6, below float32 resolution), averaged over the
+            # last probe_window steps before each eval, as the real probe averages a and b over many events
+            l0 = pop_loss64(A, B)
+            fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
+            f1 = pop_loss64(A + dA, B + dB) - l0
+            acc.setdefault(nxt, [0, 0, 0, 0])
+            acc[nxt][0] += (4 * fh - f1); acc[nxt][1] += 2 * (f1 - 2 * fh)
+            acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1
         if t in evals:
-            l0 = pop_loss(A, B)
-            fh = pop_loss(A + 0.5 * dA, B + 0.5 * dB) - l0
-            f1 = pop_loss(A + dA, B + dB) - l0
-            a, b = 4 * fh - f1, 2 * (f1 - 2 * fh)
-            diag_at[t] = {"a": a.tolist(), "b": b.tolist(), "kappa": (2 * b / Snow.square()).tolist(),
-                          "t_star": (-a / (2 * b)).tolist(), "S_now": Snow.tolist()}
+            sa, sb, ss, n = acc[t]
+            a, b, s2 = sa / n, sb / n, ss / n
+            diag_at[t] = {"a": a.tolist(), "b": b.tolist(), "kappa": (2 * b / s2).tolist(),
+                          "t_star": (-a / (2 * b)).tolist(), "S_now": s2.sqrt().tolist(), "probe_n": n}
         A = A + dA
         B = B + dB
         if t in evals:
