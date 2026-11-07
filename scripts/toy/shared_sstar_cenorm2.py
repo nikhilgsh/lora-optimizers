@@ -36,6 +36,7 @@ def main():
     p.add_argument("--n_eval", type=int, default=2048)
     p.add_argument("--probe_window", type=int, default=20)
     p.add_argument("--beta", type=float, default=0.9)
+    p.add_argument("--freeze_A", action="store_true", help="train B only; A stays at its random init")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
     p.add_argument("--out", type=str, default=None)
@@ -175,6 +176,8 @@ def run(rank, lrs, args, DEV, DT):
             rho = lr / (torch.linalg.matrix_norm(A, ord=2) + torch.linalg.matrix_norm(B, ord=2)).view(L, 1, 1)
             dA = -rho * rA / torch.linalg.matrix_norm(rA, ord=2).clamp_min(1e-30).view(L, 1, 1)
             dB = -rho * rB / torch.linalg.matrix_norm(rB, ord=2).clamp_min(1e-30).view(L, 1, 1)
+        if args.freeze_A:
+            dA = torch.zeros_like(dA)
         Snow = torch.linalg.matrix_norm(B @ dA + dB @ A)
         S_hist.append(Snow.clone())
         nxt = min([e for e in args.evals if e >= t], default=None)
