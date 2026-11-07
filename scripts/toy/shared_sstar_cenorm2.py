@@ -21,7 +21,7 @@ def main():
     p.add_argument("--d", type=int, default=1024)
     p.add_argument("--K", type=int, default=1024)
     p.add_argument("--ranks", type=str, default="4,16,64")
-    p.add_argument("--opt", choices=["sgd", "adam", "polora_w"], default="adam")
+    p.add_argument("--opt", choices=["sgd", "signsgd", "adam", "polora_w"], default="adam")
     p.add_argument("--norm", choices=["rms", "none"], default="rms")
     p.add_argument("--lr_min", type=float, default=1e-5)
     p.add_argument("--lr_max", type=float, default=3e-2)
@@ -147,6 +147,10 @@ def run(rank, lrs, args, DEV, DT):
         if args.opt == "sgd":
             mA = args.beta * mA + GA; mB = args.beta * mB + GB
             dA, dB = -lr * mA, -lr * mB
+        elif args.opt == "signsgd":
+            # signSGD with momentum: per-coordinate step of fixed size lr (Adam without the second moment)
+            mA = args.beta * mA + (1 - args.beta) * GA; mB = args.beta * mB + (1 - args.beta) * GB
+            dA, dB = -lr * torch.sign(mA), -lr * torch.sign(mB)
         elif args.opt == "adam":
             b1, b2 = 0.9, 0.999
             mA = b1 * mA + (1 - b1) * GA; mB = b1 * mB + (1 - b1) * GB
