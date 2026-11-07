@@ -35,6 +35,8 @@ def main():
     p.add_argument("--beta", type=float, default=0.9)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
+    p.add_argument("--swap_factor", type=float, default=1.0, help="run at lr*swap_factor for steps <= swap_at")
+    p.add_argument("--swap_at", type=int, default=0)
     args = p.parse_args()
     DEV = args.device
     DT = torch.float32 if DEV != "cpu" else torch.float64
@@ -51,7 +53,8 @@ def main():
     Qx, _ = torch.linalg.qr(torch.randn(d, d, generator=g, dtype=DT, device=DEV))
     Sx = Qx @ torch.diag(lam) @ Qx.T
     Lx = Qx @ torch.diag(lam.sqrt())
-    lr = args.lr
+    lr = args.lr * args.swap_factor if args.swap_at > 0 else args.lr
+    S_hist = []
     # leading batch dim 1 so the RNG stream matches the grid run's per-lr slice only when L=1 (n_lr=1)
     A = (torch.randn(r, d, generator=g, dtype=DT, device=DEV) / math.sqrt(d)).unsqueeze(0)
     B = torch.zeros(1, d, r, dtype=DT, device=DEV)
@@ -117,14 +120,25 @@ def main():
             a_k = torch.einsum("ij,kij->k", (B @ A)[0].sub(Wst) @ Sx, Us)
             b_k = 0.5 * torch.einsum("kij,jl,kil->k", Us, Sx, Us)
             a1, b1 = a_k.mean().item(), b_k.mean().item()
-            rec = {"step": t, "rank": r, "lr": lr, "opt": args.opt, "S": math.sqrt(mean_sq), "noise_frac": N2 / mean_sq,
+            # population factor gradients: ||G||_1 / (sqrt(N) ||G||_F) over [G_A, G_B], and their Frobenius norm
+            Gw = ((B @ A)[0] - Wst) @ Sx
+            Gf = torch.cat([(B[0].T @ Gw).flatten(), (Gw @ A[0].T).flatten()])
+            l1_ratio = (Gf.abs().sum() / (math.sqrt(Gf.numel()) * Gf.norm())).item()
+            gfac_F = Gf.norm().item()
+            n1 = args.swap_at if args.swap_at else len(S_hist)
+            rec = {"step": t, "rank": r, "lr": lr, "opt": args.opt, "swap_factor": args.swap_factor,
+                   "swap_at": args.swap_at, "S_phase1": sum(S_hist[:n1]) / max(len(S_hist[:n1]), 1), "S": math.sqrt(mean_sq), "noise_frac": N2 / mean_sq,
                    "kappa_u": kappa, "a": a1, "b": b1, "t_star": -a1 / (2 * b1) if b1 > 0 else float("nan"),
                    "a_over_S": a1 / math.sqrt(mean_sq), "b_over_S2": b1 / mean_sq,
+                   "g_S_over_lr": math.sqrt(mean_sq) / lr, "l1_ratio": l1_ratio, "Gfac_F": gfac_F,
                    "N_over_signal": math.sqrt(N2 / sig2) if sig2 > 0 else float("inf"), "align": al,
                    "loss": pop_loss(W), "F_ema": F, "c": N2 / (4 * F * lr) if F > 0 else float("nan")}
             print(json.dumps(rec), flush=True)
             out.append(rec)
+        if args.swap_at and t == args.swap_at + 1:
+            lr = args.lr
         dA, dB, st = update(A, B, st, X, E, t)
+        S_hist.append(torch.linalg.matrix_norm((B @ dA + dB @ A)[0]).item())
         A, B = A + dA, B + dB
         Wbar = args.beta_ema * Wbar + (1 - args.beta_ema) * (B @ A)[0]
 

@@ -77,6 +77,26 @@ def run(rank, lrs, args, seed):
             mA = args.beta * mA + GA
             mB = args.beta * mB + GB
             dA, dB = -lr * polar(mA), -lr * polar(mB)
+        elif args.opt == "polora_w":
+            # PoLoRA whitening (same as shared_sstar_nl.py polora_w): r x r factor on the small side, diagonal on the
+            # large side, whiten -> polar -> unwhiten, each factor step rescaled to sigma_max = rho
+            from shared_sstar_nl import inv_sqrt_rel, diag_inv_sqrt_rel
+            if t == 1:
+                CB = torch.zeros(L, rank, rank, dtype=DT, device=DEV); CA = torch.zeros_like(CB)
+                Qd = torch.zeros(L, d, dtype=DT, device=DEV); Pd = torch.zeros_like(Qd)
+            mA = args.beta * mA + GA
+            mB = args.beta * mB + GB
+            CB = 0.99 * CB + 0.01 * GA @ GA.transpose(1, 2)
+            CA = 0.99 * CA + 0.01 * GB.transpose(1, 2) @ GB
+            Qd = 0.99 * Qd + 0.01 * GA.square().sum(1)
+            Pd = 0.99 * Pd + 0.01 * GB.square().sum(2)
+            CBi, CAi = inv_sqrt_rel(CB), inv_sqrt_rel(CA)
+            qi, pi = diag_inv_sqrt_rel(Qd).unsqueeze(1), diag_inv_sqrt_rel(Pd).unsqueeze(2)
+            rA = CBi @ polar(CBi @ mA * qi) * qi
+            rB = pi * polar(pi * mB @ CAi) @ CAi
+            rho = lr / (torch.linalg.matrix_norm(A, ord=2) + torch.linalg.matrix_norm(B, ord=2)).view(L, 1, 1)
+            dA = -rho * rA / torch.linalg.matrix_norm(rA, ord=2).clamp_min(1e-30).view(L, 1, 1)
+            dB = -rho * rB / torch.linalg.matrix_norm(rB, ord=2).clamp_min(1e-30).view(L, 1, 1)
         else:
             b1, b2 = 0.9, 0.999
             mA = b1 * mA + (1 - b1) * GA; mB = b1 * mB + (1 - b1) * GB
@@ -113,7 +133,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--d", type=int, default=128)
     p.add_argument("--ranks", type=str, default="2,4,8,16,32")
-    p.add_argument("--opt", choices=["sgd", "polar", "polora", "adam"], default="polar")
+    p.add_argument("--opt", choices=["sgd", "polar", "polora", "polora_w", "adam"], default="polar")
     p.add_argument("--lr_min", type=float, default=1e-3)
     p.add_argument("--lr_max", type=float, default=0.3)
     p.add_argument("--n_lr", type=int, default=16)
