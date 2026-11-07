@@ -180,7 +180,7 @@ def run(rank, lrs, args, DEV, DT):
             fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
             f1 = pop_loss64(A + dA, B + dB) - l0
             if nxt not in acc:
-                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0]       # ..., sum f1, loss at window start, U energy split
+                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0]    # ..., sum f1, loss at window start, U energy split, g decomposition
             acc[nxt][0] += 4 * fh - f1; acc[nxt][1] += 2 * (f1 - 2 * fh)
             acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1; acc[nxt][4] += f1
             # input-side energy split of the merged step U = B dA + dB A: fraction of ||U||_F^2 on the top-k
@@ -188,6 +188,15 @@ def run(rank, lrs, args, DEV, DT):
             Ud = (B @ dA + dB @ A).double()
             cum = (Ud @ Qx[:, :U_SPLIT_K[-1]].double()).square().sum(1).cumsum(-1)           # L x kmax
             acc[nxt][10] += cum[:, [k - 1 for k in U_SPLIT_K]] / Ud.square().sum((1, 2)).unsqueeze(1)
+            # Frobenius decomposition of the merged step, raw (divide by lr^2 offline): [||B dA||^2,
+            # sum_k ||b_k||^2 ||dA_k||^2, ||dB A||^2, sum_k ||dB_k||^2 ||a_k||^2, ||U||^2, ||A||_F^2, ||B||_F^2].
+            # Entry 0 / entry 1 (2 / 3) is 1 when the r rank-one terms b_k dA_k^T (dB_k a_k^T) are mutually orthogonal.
+            BdA, dBA = (B @ dA).double(), (dB @ A).double()
+            diagA = (B.double().square().sum(1) * dA.double().square().sum(2)).sum(1)           # sum_k ||b_k||^2 ||dA_k||^2
+            diagB = (dB.double().square().sum(1) * A.double().square().sum(2)).sum(1)           # sum_k ||dB_k||^2 ||a_k||^2
+            acc[nxt][11] += torch.stack([BdA.square().sum((1, 2)), diagA, dBA.square().sum((1, 2)), diagB,
+                                         Ud.square().sum((1, 2)), A.double().square().sum((1, 2)),
+                                         B.double().square().sum((1, 2))], 1)
             if args.opt == "sgd":
                 # second fresh draw from the same state: noise fraction f^2 = N^2/||U||^2 with N^2 = ||U1 - U2||^2 / 2,
                 # and curvature along the mean step (drift) and along the half-difference (noise), in W space
@@ -219,7 +228,10 @@ def run(rank, lrs, args, DEV, DT):
                           "n2": ((W0 @ Xe + B @ (A @ Xe)).square().sum(1).mean(-1) / d).tolist(),
                           "student_entropy": (-(lp.exp() * lp).sum(1).mean(-1)).tolist(),
                           "logit_std": Ze.std(dim=1).mean(-1).tolist(),
-                          "U_split_k": U_SPLIT_K, "U_topk_frac": (acc[t][10] / n_).tolist()}
+                          "U_split_k": U_SPLIT_K, "U_topk_frac": (acc[t][10] / n_).tolist(),
+                          # window means, raw: ||B dA||^2, sum_k ||b_k||^2||dA_k||^2, ||dB A||^2,
+                          # sum_k ||dB_k||^2||a_k||^2, ||U||^2, ||A||_F^2, ||B||_F^2
+                          "g_decomp": (acc[t][11] / n_).tolist()}
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
