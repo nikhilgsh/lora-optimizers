@@ -55,6 +55,7 @@ init_args=()
 [ "${RANDOM_INIT_BASE:-0}" = "1" ] && init_args=(--random_init_base)     # base weights re-initialized (no pretraining)
 mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+[ -n "${TARGET_MODULES:-}" ] && mstep_args+=(--target_modules "$TARGET_MODULES")   # e.g. q_proj,k_proj,v_proj,o_proj
 
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
