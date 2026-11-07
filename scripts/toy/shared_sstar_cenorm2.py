@@ -128,6 +128,8 @@ def run(rank, lrs, args, DEV, DT):
         y = torch.multinomial(Pt.T, 1, generator=gen).squeeze(1)
         return X, torch.nn.functional.one_hot(y, K).T.to(DT)
 
+    last_grad = {}
+
     def grads(A, B, X, Yoh):
         U_ = W0 @ X + B @ (A @ X)                                     # L x d x b
         if args.norm == "rms":
@@ -137,6 +139,7 @@ def run(rank, lrs, args, DEV, DT):
             H = U_
         Gh = V.T @ ((torch.softmax(V @ H, dim=1) - Yoh) / args.batch)  # dL/dh
         Gu = (Gh - H * (H * Gh).mean(-2, keepdim=True)) / n if args.norm == "rms" else Gh   # through RMSNorm
+        last_grad["Gu"], last_grad["X"] = Gu, X                          # for the merged-weight gradient G_W = Gu X^T
         return (B.transpose(1, 2) @ Gu) @ X.T, Gu @ (A @ X).transpose(1, 2)
 
     S_hist, loss_at, diag_at, acc = [], {}, {}, {}
@@ -180,7 +183,7 @@ def run(rank, lrs, args, DEV, DT):
             fh = pop_loss64(A + 0.5 * dA, B + 0.5 * dB) - l0
             f1 = pop_loss64(A + dA, B + dB) - l0
             if nxt not in acc:
-                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0]    # ..., sum f1, loss at window start, U energy split, g decomposition
+                acc[nxt] = [0, 0, 0, 0, 0, l0.clone(), 0, 0, 0, 0, 0, 0, 0]  # ..., U energy split, g decomposition, gradient sizes
             acc[nxt][0] += 4 * fh - f1; acc[nxt][1] += 2 * (f1 - 2 * fh)
             acc[nxt][2] += Snow.double().square(); acc[nxt][3] += 1; acc[nxt][4] += f1
             # input-side energy split of the merged step U = B dA + dB A: fraction of ||U||_F^2 on the top-k
@@ -197,6 +200,11 @@ def run(rank, lrs, args, DEV, DT):
             acc[nxt][11] += torch.stack([BdA.square().sum((1, 2)), diagA, dBA.square().sum((1, 2)), diagB,
                                          Ud.square().sum((1, 2)), A.double().square().sum((1, 2)),
                                          B.double().square().sum((1, 2))], 1)
+            # gradient sizes at this step (the batch that produced GA, GB): ||G_W||_F^2 with G_W = Gu X^T the
+            # merged-weight gradient, ||G_B||_1, ||G_B||_F^2, ||G_A||_1, ||G_A||_F^2
+            GW = (last_grad["Gu"] @ last_grad["X"].T).double()
+            acc[nxt][12] += torch.stack([GW.square().sum((1, 2)), GB.double().abs().sum((1, 2)), GB.double().square().sum((1, 2)),
+                                         GA.double().abs().sum((1, 2)), GA.double().square().sum((1, 2))], 1)
             if args.opt == "sgd":
                 # second fresh draw from the same state: noise fraction f^2 = N^2/||U||^2 with N^2 = ||U1 - U2||^2 / 2,
                 # and curvature along the mean step (drift) and along the half-difference (noise), in W space
@@ -231,7 +239,9 @@ def run(rank, lrs, args, DEV, DT):
                           "U_split_k": U_SPLIT_K, "U_topk_frac": (acc[t][10] / n_).tolist(),
                           # window means, raw: ||B dA||^2, sum_k ||b_k||^2||dA_k||^2, ||dB A||^2,
                           # sum_k ||dB_k||^2||a_k||^2, ||U||^2, ||A||_F^2, ||B||_F^2
-                          "g_decomp": (acc[t][11] / n_).tolist()}
+                          "g_decomp": (acc[t][11] / n_).tolist(),
+                          # window means: ||G_W||_F^2, ||G_B||_1, ||G_B||_F^2, ||G_A||_1, ||G_A||_F^2
+                          "grad_sizes": (acc[t][12] / n_).tolist()}
             # curvature scales for the edge-limited reading (lora-85): lambda_max(A Sigma_x A^T), lambda_max(M),
             # lambda_max(B^T M B), with M = V^T (diag(pbar) - E[p p^T]) V the student's softmax Hessian pulled back to h
             # (no RMSNorm Jacobian; the runs that use these are --norm none)
