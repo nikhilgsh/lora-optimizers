@@ -1,0 +1,7 @@
+lrs=0.0001 loss=0.3999 S=0.0002978 b=5.658e-08 kappa=1.274 kin_A=1.307 kout_P=1 kout_B=1 share_dBA=0.9997 normA=4.052 normB=0.08295
+lrs=0.0003 loss=0.3491 S=0.0008457 b=6.021e-07 kappa=1.692 kin_A=1.946 kout_P=1 kout_B=1 share_dBA=0.9983 normA=4.07 normB=0.1958
+lrs=0.0006 loss=0.342 S=0.001622 b=2.409e-06 kappa=1.834 kin_A=1.859 kout_P=1 kout_B=1 share_dBA=0.9952 normA=4.019 normB=0.3053
+lrs=0.001 loss=0.3462 S=0.002643 b=5.709e-06 kappa=1.634 kin_A=1.466 kout_P=1 kout_B=1 share_dBA=0.9905 normA=3.901 normB=0.4166
+lrs=0.002 loss=0.3661 S=0.005032 b=1.689e-05 kappa=1.336 kin_A=0.9472 kout_P=1 kout_B=1 share_dBA=0.9752 normA=3.583 normB=0.649
+lrs=0.004 loss=0.4065 S=0.008439 b=7.165e-05 kappa=2.02 kin_A=0.6237 kout_P=1 kout_B=1 share_dBA=0.9211 normA=3.039 normB=0.9805
+lrs=0.008 loss=0.4957 S=0.01456 b=0.0004605 kappa=4.373 kin_A=0.6924 kout_P=1 kout_B=1 share_dBA=0.7671 normA=2.311 normB=1.414

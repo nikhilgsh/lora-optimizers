@@ -40,7 +40,8 @@ $$m'=\beta_1m+(1-\beta_1)(\lambda_ix+\xi),\qquad x'=x-\ell m',\qquad u=-\ell m',
 
 **[derived]** Under A1–A4, at stationarity:
 $$Q_i=\frac{\ell c_i}{2\lambda_i},\qquad F_i=\tfrac14\ell c_i,\qquad
-b_i=\tfrac12\lambda_i\,\mathbb Eu_i^2=\tfrac12\lambda_i\ell^2c_i\bigl(s_m+\tfrac12\ell\lambda_i\bigr),\qquad a_i=-b_i\ \text{(stationary)}.$$
+b_i=\tfrac12\lambda_i\,\mathbb Eu_i^2=\tfrac12\lambda_i\ell^2c_i\,s_m\bigl(1+O(\ell\lambda_i(1-\beta_1))\bigr),\qquad a_i=-b_i\ \text{(stationary)}.$$
+(Correction to the first version, which had $s_m+\tfrac12\ell\lambda_i$. The exact closed-loop stationary $\operatorname{Var}(m)/c$ at $\beta_1=0.9$ is 0.0526, 0.0528, 0.0541 and 0.0714 at $\ell\lambda$ = 0.01, 0.1, 1 and 10, so the restoring term is small. None of the conclusions change.)
 
 At leading order in $\ell\lambda$, summing over modes gives
 $$\boxed{\,\frac{F}{b}=\frac{\tau_C}{s_m},\qquad\tau_C=\frac1{2\ell\langle\lambda\rangle_C}\,}\tag{2}$$
@@ -91,8 +92,9 @@ $$p=2+\frac{\mathrm d\ln\kappa}{\mathrm d\ln S},\qquad\kappa=\sum_i\lambda_i\pi_
 
 Equivalently, since $b\approx-a=g_\parallel S$ near stationarity, with $g_\parallel$ the probe gradient's component along the step, $p\approx1+\mathrm d\ln g_\parallel/\mathrm d\ln S$.
 
-**[derived] With fixed $H$ and $C$, $p\ge2$ in the stationary noise-dominated regime.**
-- From §2, $\pi_i\propto c_i(s_m+\tfrac12\ell\lambda_i)$. The $\ell$-dependent term moves step energy towards stiff modes, so $\kappa$ does not decrease.
+**[derived] With fixed $H$ and $C$ and a step that is a fixed per-mode map of the momentum, $p\ge2$ in the stationary noise-dominated regime.**
+- From §2, $\pi_i\propto c_i\,s_m(1+O(\ell\lambda_i))$. Step energy does not move away from stiff modes as $\ell$ grows, so $\kappa$ does not decrease.
+- **The assumption that fails for LoRA.** The argument takes the step to be $u_i=-\ell_i m_i$ with $\ell_i/\ell$ independent of $\eta$. Then the step's distribution over $H$-modes is set by $C$ and each mode's own closed loop. For LoRA, $U=\mathrm dB\,A+B\,\mathrm dA$ is bilinear in the optimizer output and the factor state. The map from momentum to weight space, meaning $A$'s row Gram on the input side and $B$'s column Gram on the output side, is an iterate whose state depends on $\eta$, and the step is confined to rank $r$ on each side. The result therefore covers only per-mode steps. §4a gives the counter-example and its mechanism.
 - Signal makes $\pi_i$ larger by $\lambda_i^2e_i(T)^2$. Raising $\ell$ depletes the stiff signal first, which lowers $\kappa$. But signal-dominated step energy means $|a|\gg b$, hence $t^*\gg\tfrac12$.
 
 **[checked]** `search_regime.py` covered 200 random power-law quadratics, 152 of them with an interior $\eta^*$. They varied the spectral range $10^{-8}$–$10^{-4}$ to 1, $c(\lambda)\propto\lambda^{-0.5\ldots2.5}$, $e^2(\lambda)\propto\lambda^{-1.5\ldots0.5}$, $\operatorname{tr}C$ over $10^{-6}$–$10$, and $\beta_1\in\{0,0.9\}$.
@@ -100,9 +102,84 @@ Equivalently, since $b\approx-a=g_\parallel S$ near stationarity, with $g_\paral
 - No case with $p<1.6$ had an interior optimum.
 - This agrees with the existing toys ($b\propto S^{\sim2}$) and with `shared_step_size.md` §5, where $\kappa$ rises with $S$ in every fixed-landscape toy.
 
-**Conclusion.** The real $p$ of 1.23 (Qwen r16), 1.35 (Qwen r256) and about 0.9 (Llama, $\kappa\propto S^{-1.1}$) requires the curvature along the step to fall with $S$ through **state dependence**. Either the landscape the run ends in is flatter at larger $\eta$, or the optimizer's state redirects the step towards flatter directions at larger $\eta$. A fixed-$\Sigma_x$ linear MSE toy cannot reach $p\approx1.3$ for any knob setting.
+**Conclusion (revised).** The real $p$ of 1.23 (Qwen r16), 1.35 (Qwen r256) and about 0.9 (Llama, $\kappa\propto S^{-1.1}$) requires the curvature along the step to fall with $S$ through **state dependence**.
+- That state can belong to the landscape (§4b) or to the optimizer: the LoRA factors (§4a).
+- The first version wrongly said that a fixed-$\Sigma_x$ linear MSE toy cannot reach $p<2$. The H3 toy N4 is a counter-example: fixed $H=\Omega\otimes\Sigma$ with $p=1.64$ (r16). The factor-state channel explains it.
 
-**[conjecture] Two mechanisms, each with an exponent.**
+## 4a. The factor-state channel: erosion of $A$'s initial rows (derived and checked)
+
+**Code and data.** `factor_state_sim.py` reproduces N4 in $H$'s eigenbasis, on CPU, with synthetic noise of covariance $s\,\Omega\otimes\Sigma$ (the toy's N5 c = 1 form). Outputs: `fs_r16.json`, `fs_r256.json`, `fs_r16_freezeA.json`, `fs_r16_om{0,2}.json`, and `fsb_r{16,256}.json`, the last pair binned by input mode.
+
+**Readouts** (end of run, $T=2000$):
+- $\kappa_{\rm in}(A)=\operatorname{tr}(A\Sigma A^\top)/\|A\|_F^2$, the input-side curvature of $A$'s rows.
+- $\kappa_{\rm out}(W)=\operatorname{tr}(W^\top\Omega W)/r$, with $W=\operatorname{polar}(m_B)$, the output-side curvature of the column space of $\mathrm dB$.
+
+**[checked] Where $\kappa$ moves** (r16, $\eta^*=10^{-3}$, $\Omega\propto k^{-1}$):
+
+| $\eta$ | 3e-4 | 6e-4 | 1e-3 | 2e-3 | 4e-3 |
+|---|---|---|---|---|---|
+| $\kappa$ (step) | 24.6 | 24.6 | 22.0 | 15.6 | 12.9 |
+| $\kappa_{\rm in}(A_T)$ | 1.40 | 1.42 | 1.17 | 0.81 | 0.63 |
+| $\kappa_{\rm out}(W)$ | 16.0 | 16.1 | 16.1 | 16.0 | 16.0 |
+| $\|A_T\|_F$ (init 4.02) | 4.02 | 3.96 | 3.85 | 3.53 | 2.94 |
+| $\kappa$, $A$ frozen at init | 16.0 | 16.0 | 15.9 | 15.9 | 15.9 |
+
+- $p$ over $[\eta^*/2,4\eta^*]$ is 1.63, against N4's 1.64.
+- $\kappa_{\rm out}(W)$ is flat over 27× in $\eta$, as H3 found on seed 2.
+- With $A$ frozen, $\kappa$ is flat and $p=2.00$. **The whole of $p<2$ comes from $A$'s state.**
+- $\kappa_{\rm out}(W)$ matches a leverage (deterministic-equivalent) model with no fit: 15.1 at r16 and 2.76 at r256, against 16.0 and 2.9 measured. In that model the column space of a noise-dominated $d\times r$ matrix with row variances $\omega_k$ puts weight $\ell_k=\omega_k/(\omega_k+\mu_r)$ on output mode $k$, with $\sum_k\ell_k=r$. That weighting depends on $r$ and on $\Omega$'s exponent, not on $\eta$.
+
+**[checked] What happens to $A$ is erosion, not diffusion into flat directions.** This differs from the coordinator's reading. Split $A_T$ along each input eigen-octave $j$ of $\Sigma$ as $A_T=c_jA_0+\delta A$, where $c_j=1+\langle\delta A,A_0\rangle_j/\|A_0\|^2_j$ is the retained amplitude of the initial rows:
+- r16, $\eta=10^{-3}$: $-\ln c_j/\lambda_j$ = 0.16, 0.16, 0.16, 0.13, 0.12, then $\to0$ for $\lambda\gtrsim10$. So $-\ln c_j\approx\Lambda\lambda_j$ with $\Lambda=0.16$, saturating at the stiff end.
+- r16, $\eta=4\times10^{-3}$: $\Lambda=1.4$.
+- r256, $\eta=1.6\times10^{-3}$: $\Lambda=0.28$.
+- **$\|A_T\|_F$ falls with $\eta$.** The cross term $2\langle\delta A,A_0\rangle$ is negative and dominates $\|\delta A\|^2$ in every soft bin.
+- The noise part $\|\delta A\|^2_j/\|A_0\|^2_j$ rises in proportion to $\lambda_j$ and then saturates (r16, $\eta^*$: 0.006, 0.014, 0.04, 0.11, 0.27, 0.5, 0.6, 1.0, …). So the noise accumulates in the **stiff** input directions, up to a flat floor, not in the flat ones.
+- $\kappa_{\rm in}$ falls because $A$ loses the stiff-to-mid part of its initial mass while its initial soft-direction mass survives. $A$'s mass retreats to the flat directions; it does not diffuse into them.
+
+**[derived] Dynamics of $A$'s rows.**
+
+The gradient on $A$ is $G_A=B^\top G_W$. Its mean is $K_B(A-A^\star)\Sigma$, with $K_B=B^\top\Omega B$ and $A^\star$ the minimizer for the current $B$. Its noise has covariance $s\,K_B\otimes\Sigma$, so it is aligned with $\Sigma$ on the input side.
+
+For a wide noise-dominated $m_A$ ($r\ll d$), polar normalization acts only on the $r$-side: $\operatorname{polar}(m_A)\approx(m_Am_A^\top)^{-1/2}m_A$, with $m_Am_A^\top\approx s_m s\operatorname{tr}\Sigma\,K_B$. Projecting onto input eigenvector $q_j$:
+$$\mathbb E\,\mathrm dA\,q_j=-\gamma_j\,(A-A^\star)q_j,\qquad
+\gamma_j=\frac{\rho\,\lambda_j\,\bar b}{\sqrt{s_m s\operatorname{tr}\Sigma}},\qquad \bar b\equiv\text{typical eigenvalue of }K_B^{1/2}.$$
+
+1. **Initial rows.** The initial rows decay as $c_j=e^{-\lambda_j\Lambda}$, with
+   $$\Lambda(\eta,T)=\sum_{t\le T}\frac{\rho_t\,\bar b_t}{\sqrt{s_m s\operatorname{tr}\Sigma}}.$$
+2. **Saturation.** The decay saturates where $\gamma_j\gtrsim1$ per momentum time, or where the signal $A^\star$ dominates.
+3. **Noise.** The polar step injects energy $\rho^2r\lambda_j/\operatorname{tr}\Sigma$ per step into input $j$ (its share of the noise). Momentum correlation multiplies this by $1/s_m$. Hence
+   $$v_j=\min\Bigl(\frac{\rho^2r\lambda_jT}{s_m\operatorname{tr}\Sigma},\ \frac{\rho\,r\sqrt{s}}{2\bar b\sqrt{s_m\operatorname{tr}\Sigma}}\Bigr),$$
+   which rises as $\lambda_j$ and then is flat. This matches the binned $\|\delta A\|^2$ profile.
+4. **Result.**
+   $$\kappa_{\rm in}(A_T)=\frac{\sum_j\lambda_j\bigl(a_{0j}^2e^{-2\lambda_j\Lambda}+v_j+a^{\star2}_j\bigr)}{\sum_j\bigl(a_{0j}^2e^{-2\lambda_j\Lambda}+v_j+a^{\star2}_j\bigr)}.\tag{4a}$$
+   - $a_{0j}^2=r/d$ per mode for an isotropic init.
+   - The $a^\star$ term is why $\kappa_{\rm in}$ first rises at low $\eta$: r16 goes from 0.91 at init to 1.42, as $A$ aligns to informative directions.
+5. **Order-of-magnitude check of $\Lambda$.** r16, $\eta^*$: $\rho\approx8.9\times10^{-4}$, $\bar b\approx0.065$ averaged over the run, $\sqrt{s_ms\operatorname{tr}\Sigma}=0.92$. This gives $\Lambda\approx0.12$ against the measured 0.16.
+6. **$\eta$-scaling.** With $\rho\propto\eta$ and $\|B\|\propto\eta^{0.68}$ (measured), $\Lambda\propto\eta^{1.7}$. The fitted exponent is 1.4–1.6 at r16 and 1.1–1.4 at r256.
+
+**[derived] $p$ from this channel.** Write $\kappa=\operatorname{tr}(W^\top\Omega W\,A\Sigma A^\top)/\|A\|_F^2$, which is exact for $U=\mathrm dB\,A$ and has $\eta$-flat output weights. For the exponentially eroding part of (4a),
+$$p-2=\frac{\mathrm d\ln\kappa}{\mathrm d\ln\kappa_{\rm in}^{(\Omega)}}\cdot\Bigl(-2\Lambda\,\frac{\operatorname{Var}_w(\lambda)}{\langle\lambda\rangle_w}\Bigr)\cdot\frac{\mathrm d\ln\Lambda}{\mathrm d\ln\bar S},\qquad\frac{\mathrm d\ln\Lambda}{\mathrm d\ln\bar S}\approx1+\frac{\mathrm d\ln\bar b}{\mathrm d\ln\bar S}\approx1.5\text{–}1.7.\tag{4b}$$
+- $w$ is $A_T$'s own energy distribution over $\Sigma$-modes, restricted to the unsaturated part.
+- $\kappa_{\rm in}^{(\Omega)}$ is $\kappa_{\rm in}$ taken over the $r$-space directions weighted by $W^\top\Omega W$. Only the $A$ rows paired with stiff output directions count. For a steep $\Omega$, few $r$-directions carry $b$. If those rows hold signal and are not eroded, as at $\Omega^2$ r16, $\kappa$ decouples from $\kappa_{\rm in}$ and $p\to2$.
+- **[checked]** At r16, $\mathrm d\ln\kappa_{\rm in}/\mathrm d\ln\bar S=-0.47$ and $\mathrm d\ln\kappa/\mathrm d\ln\bar S=-0.37$ over $[\eta^*/2,4\eta^*]$, so $p=1.63$.
+- **[checked] The $\Omega$ exponent.**
+
+  | $\Omega$ exponent | $\eta^*$ | $p$ | $\kappa_{\rm in}$ from $\eta^*/2$ to $4\eta^*$ |
+  |---|---|---|---|
+  | 0 | 6e-4 | 1.87 | falls 1.95 → 0.62, but with $\Omega=I$ the output weights are uniform and the B·dA share grows |
+  | 1 | 1e-3 | 1.63 | falls |
+  | 2 | 2.5e-3 | 1.96 | falls 0.77 → 0.57, but $\kappa$ (68 → 55 → 64) is carried by signal-aligned rows paired with the top 1–2 $\Omega$ modes |
+
+**[derived] Why r16 and r256 differ.**
+- In $\Lambda$, both $\rho=\eta/(\sigma_A+\sigma_B)$ and $\bar b$ are per-direction factor scales.
+- At fixed $\eta$, $\Lambda$ is about the same at both ranks: 0.16 at r16 against about 0.14 interpolated at r256, both at $\eta=10^{-3}$.
+- But the toy's $\eta^*$ is 5× lower at r256, and $\sigma_{\max}(A_0)=1+\sqrt{r/d}$ is larger there. So $\Lambda(\eta^*)$ is about 0.16 at r16 against about 0.02 at r256: $A$ is barely eroded at the r256 optimum (‖A‖ 15.92 against 16.0).
+- Erosion turns on only above $\eta^*$, which gives the smaller $p$-deficit at r256 (1.84–1.88 against 1.63).
+- The same erosion profile also sets $t^*$. Erosion lowers $b$ relative to $D$, and r256 at $\eta^*$ keeps the larger $t^*$ because its $b$ is not reduced.
+- General rule: **the rank with the smaller $\Lambda(\eta^*_r)\,\operatorname{Var}(\lambda)/\langle\lambda\rangle$ has $p$ closer to 2.**
+
+## 4b. Landscape channels (conjecture)
 
 1. **Edge pinning.** Directions at the preconditioned stability edge are held at $\lambda_{\rm edge}=\theta/\ell$, the analogue of central-flow self-stabilization; for EMA momentum, $\theta=2(1+\beta_1)/(1-\beta_1)$. Each contributes $b\propto\ell^2\lambda_{\rm edge}\propto S$. Directions below the edge contribute $\propto S^2$. Hence
    $$p\approx1+w_{\rm free},\qquad w_{\rm free}=\frac{b_{\rm below\ edge}}{b}.$$
@@ -115,7 +192,22 @@ Equivalently, since $b\approx-a=g_\parallel S$ near stationarity, with $g_\paral
    - $p$ lies between 0 (the whole spectrum regulated) and 2 (none regulated). The real value says about half of $b$ is in regulated directions.
    - This mechanism does not depend on a stability edge.
 
-The two mechanisms differ in one place. Under mechanism 1, only the **top** curvatures of $H$ in the step metric move as $\propto1/\eta$ across the ladder. Under mechanism 2, the **noise-weighted mean** $\langle\lambda\rangle_C$ moves while the top need not (measurement M1).
+### Telling the three channels apart
+
+The three channels are factor state (§4a), edge pinning (§4b.1) and noise-regulated curvature (§4b.2).
+
+1. **Freeze $A$ (B-only LoRA) and rerun a short PoLoRA ladder over $[\eta^*/2,4\eta^*]$.**
+   - Factor state predicts $p\to2$, with $\kappa$ flat. In the toy this is **[checked]**: $p=2.00$.
+   - Both landscape channels predict $p$ unchanged, since the loss surface still flattens.
+   - A partial move splits $p-2$ between the channels.
+2. **Cross-evaluate.** Take each $\eta_i$ run's endpoint step $U_i$. Evaluate $\kappa_{ij}=\langle U_i,H_jU_i\rangle/\|U_i\|^2$ with the Hessian $H_j$ at a different run's endpoint, using one fixed probe set.
+   - Factor state: $\kappa$ follows the step ($i$) and not the Hessian ($j$).
+   - Landscape: $\kappa$ follows $j$.
+3. **Only if the landscape carries it:** Lanczos on $H_j$ along the ladder.
+   - Edge pinning: the top eigenvalues move as $1/\eta$.
+   - Regulation: $\langle\lambda\rangle_C$ moves while the top stays flat.
+
+Supporting readout for the factor-state channel: $\kappa_{\rm in}(A_T)$ and $\|A_T\|_F$ against $\eta$ (§7 M6). These come from the final adapters plus activation statistics, with no new training.
 
 ## 5. $\bar S^*(r,T)$ and when it is shared across rank
 
@@ -177,9 +269,23 @@ $$\frac{\mathrm d\ln\bar S^*}{\mathrm d\ln T}=\frac1\nu\frac{\mathrm d\ln\beta_{
    - Prediction from (4) with $\tau_C$ and $\omega_{\rm eff}$ unchanged: $t^*(\eta^*)-\tfrac12$ falls about 4×.
    - If $\omega_{\rm eff}$ falls with $T$, as it does on the update-count clock, the fall is smaller. The size of the drop measures $\mathrm d\ln\omega_{\rm eff}/\mathrm d\ln T$.
 
+6. **M6. Input-side state of $A$.** No training needed. Use the final adapters of the existing e4d Qwen ladders together with each adapted layer's input-activation covariance $\Sigma_x$, as in `scripts/diag/lora_input_spectrum.py`. Readouts:
+   - $\kappa_{\rm in}(A_T)=\operatorname{tr}(A_T\Sigma_xA_T^\top)/\|A_T\|_F^2$;
+   - $\|A_T\|_F/\|A_0\|_F$, with $A_0$ rebuilt from the PEFT init seed;
+   - the retained amplitude $c_j=\langle A_Tq_j,A_0q_j\rangle/\|A_0q_j\|^2$ along the eigenvectors $q_j$ of $\Sigma_x$.
+
+   Predictions, if the factor-state channel acts:
+   - $\kappa_{\rm in}(A_T)$ falls with $\eta$ at both ranks. Where $U\approx\mathrm dB\,A$, $\mathrm d\ln\kappa_{\rm in}/\mathrm d\ln\bar S\approx p-2$: −0.77 at r16 and −0.65 at r256 if this channel is all of $p$.
+   - $\|A_T\|_F$ **decreases** with $\eta$, because the initial rows erode. If it increases instead, the cause is diffusion, which this derivation rules out in the toy.
+   - $-\ln c_j\approx\Lambda\lambda_j$ for soft-to-mid $\lambda_j$ and saturates at the top, with $\Lambda\propto\eta^{1.4\text{–}1.7}$.
+   - **Rank.** $\Lambda\propto\rho\,\bar b$, with $\rho=\eta/(\sigma_A+\sigma_B)$ and $\bar b\sim\|B\|_F/\sqrt r$. Real $\eta^*_{256}/\eta^*_{16}=0.5$. $\sigma_{\max}(A_0)$ is about 1.35× larger at r256 (PEFT init, $d_{in}=896$). With $\|BA\|^*$ shared, $\bar b$ is 4× smaller at r256. So $\Lambda(\eta^*_{256})/\Lambda(\eta^*_{16})\approx0.5\times0.74\times0.25\approx0.1$. The channel then predicts r256 erosion at $\eta^*$ about 10× weaker, and $p_{256}$ much closer to 2 than $p_{16}$.
+   - The real values are 1.35 against 1.23. So at r256 this channel can carry only part of $p-2$, and a landscape channel (§4b) has to make up the rest. That holds unless M6 shows the predicted $\Lambda$ ratio is wrong.
+   - **Caveat.** Real PoLoRA whitens the $A$ step with the diagonal $Q$ fitted to the input side. That flattens the $\lambda_j$-dependence of $\gamma_j$ along coordinate axes, though not along the off-diagonal spike of $\Sigma_x$, and would weaken the channel. M6 measures the net effect. The existing observation that trained $A$ has 0.04–0.5 of the random overlap with $\Sigma_x$'s top direction (`shared_step_size.md` §5) is the erosion signature.
+7. **M7. Freeze-$A$ ladder plus cross-evaluation.** These discriminate between the three channels; see "Telling the three channels apart" in §4b.
+
 ## 8. What I could not derive
 
-- **$p$ itself.** I only show that $p<2$ cannot come from a fixed landscape, and give two state-dependent mechanisms with their exponent relations. Which one acts, and why the share is 65–77%, is open (M1).
+- **$p$ on the real model.** In the toy, §4a derives and checks $p<2$ from $A$-erosion. On the real model I cannot tell how $p-2$ divides between factor state and landscape; M6 and M7 decide. The erosion law $-\ln c_j=\Lambda\lambda_j$ and the $\eta$-scaling of $\Lambda$ rest on a linearized polar step and a measured $\|B\|\propto\eta^{0.68}$. I did not derive $B$'s growth exponent.
 - **Rank sharing.** Why $\beta_{\rm p}/(f^2\kappa_n\tau_C)$ does not depend on rank under the normalized step. The note's open item ($\beta_r\propto g_r$) is not closed here.
 - **The SGD ratio.** The value 1.57 for SGD with momentum. I only give the structural reason it is not 1: its optimum is set by a factor-metric stability edge.
 - **The polar map.** The per-mode model linearizes the polar step and treats momentum as a linear EMA. The note's §3(e) finds that the linear EMA model misprices PoLoRA's one-step scatter by $10^4$. So the $s_m$ in (2), (4) and (5) is the least secure factor, and M2 tests it directly.

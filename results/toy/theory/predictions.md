@@ -34,28 +34,49 @@ The toy F's $t^*\approx8$–11 is 16–20 times the toy v0's value of about 0.5 
 
 **Measurement for the toy agents.** Compute $\tau_C$ and $\omega_{\rm eff}$ at $\eta^*$ and check the formula. If it holds, the toy's large $t^*$ means that its floor is not stationary ($\tau_C$ of order $T$).
 
-## P2. A fixed curvature cannot give $p<2$ together with $t^*\approx\tfrac12$ (derived, plus a numerical search)
+## P2. $p<2$ with a fixed landscape: only through the factor state (revised after the H3 toy N4)
 
-$$p=2+\frac{\mathrm d\ln\kappa}{\mathrm d\ln\bar S},\qquad \kappa=\frac{2b}{\bar S^2}=\sum_i\lambda_i\pi_i,$$
+$$p=2+\frac{\mathrm d\ln\kappa}{\mathrm d\ln\bar S},\qquad \kappa=\frac{2b}{\bar S^2}.$$
 
-where $\pi_i$ is the share of step energy in mode $i$. When the step is dominated by stationary noise,
-$\pi_i\propto c_i(s_m+\ell\lambda_i/2)$, so $\kappa$ does not decrease as $\ell$ grows, and $p\ge2$.
+**What still holds.**
+- If the step is a fixed per-mode map of the momentum, a fixed $H$ and $C$ give $p\ge2$.
+- Evidence: 152 power-law quadratics with an interior optimum; the smallest $p$ among those with $t^*(\eta^*)<0.8$ was 2.00.
 
-- Signal depletion can lower $\kappa$, but only when signal dominates the step energy, and then $t^*\gg\tfrac12$.
-- Search over 152 random power-law quadratics with an interior optimum (exponents of $C$ and signal, noise level, spectral range, $\beta_1\in\{0,0.9\}$):
-  - minimum $p$ among those with $t^*(\eta^*)<0.8$: $2.00$;
-  - none with $p<1.6$ has an interior optimum.
-- **Toy requirement:** $p\approx1.3$ needs a curvature that depends on the state, so that the curvature along the step falls with $\bar S$. A linear MSE toy with a fixed $\Sigma_x$ cannot do this, whatever its knobs.
+**What the first version got wrong.** It said that no linear MSE toy can reach $p<2$. LoRA breaks the per-mode assumption: $U=\mathrm dB\,A+B\,\mathrm dA$ passes through the factor state, and that state depends on $\eta$. N4 has $p=1.64$ with fixed $H$.
 
-## P3. What would produce $p\approx1.3$ (conjecture; one test decides it)
+**Mechanism, derived and checked** (`factor_state_sim.py`, which reproduces N4 on CPU):
+- **The output side does not move.** $\kappa_{\rm out}=\operatorname{tr}(W^\top\Omega W)/r$, with $W=\operatorname{polar}(m_B)$, stays at 16.0 ± 0.1 (r16) and 2.9 (r256) over 27× in $\eta$. A leverage model gives 15.1 and 2.76 with no fit.
+- **$A$'s rows lose their initial mass, stiffest directions first.** Along $\Sigma$-mode $j$ the retained amplitude of $A_0$ is $c_j=e^{-\lambda_j\Lambda}$, saturating at the stiff end, with
+  $$\Lambda=\sum_t\frac{\rho_t\,\bar b_t}{\sqrt{s_m s\operatorname{tr}\Sigma}}\propto\eta^{1.4\text{–}1.7},$$
+  where $\bar b$ is the typical eigenvalue of $(B^\top\Omega B)^{1/2}$.
+  - $\|A\|_F$ falls with $\eta$: at r16 it goes 4.02 → 2.94 at $4\eta^*$.
+  - The noise mass grows in proportion to $\lambda_j$ and then flattens. So it sits in **stiff** directions, not flat ones: $A$ retreats to the flat directions rather than diffusing into them.
+- **$\kappa_{\rm in}(A)=\operatorname{tr}(A\Sigma A^\top)/\|A\|^2$ falls**: 1.42 → 0.63 at r16 between $\eta^*/2$ and $4\eta^*$. This gives $p=1.63$.
+- **Freezing $A$ makes $\kappa$ flat (15.9) and $p=2.00$.**
+- **Rank.** $\Lambda$ at a fixed $\eta$ is about the same at both ranks. The toy's r256 $\eta^*$ is 5× lower, so $\Lambda(\eta^*)$ is 0.02 against 0.16, $A$ is not eroded at the r256 optimum, and $p_{256}$ is 1.84–1.88. Rule: the rank with the smaller $\Lambda(\eta^*)\operatorname{Var}(\lambda)/\langle\lambda\rangle$ has $p$ closer to 2.
+- **$\Omega$ exponent.**
+  - At $\Omega^2$ r16, $b$ is carried by the $A$ rows paired with the top 1–2 output modes. Those rows hold signal, so $p=1.96$ although $\kappa_{\rm in}$ falls.
+  - $\Omega=I$ gives $p=1.87$.
 
-Edge pinning. Directions at the preconditioned stability edge have curvature $\lambda_{\rm edge}\propto1/\ell$, so they contribute $b\propto\bar S$.
+**Toy requirement.** $p\approx1.3$ at a given rank needs $A$ to be eroded at that rank's $\eta^*$, that is, $\Lambda(\eta^*)\lambda_{\rm mid}\gtrsim1$, with $b$ carried by the eroding rows.
 
-$$p\approx1+w_{\rm free},$$
+## P3. Three channels for $p<2$, and the test that separates them
 
-with $w_{\rm free}$ the share of $b$ from directions below the edge. The real $p=1.23$–1.35 would mean that 65–77% of $b$ comes from edge-pinned directions.
+1. **Factor state** (P2): derived and checked in the toy.
+2. **Edge pinning** (conjecture): $p\approx1+w_{\rm free}$, with top curvatures moving as $1/\eta$.
+3. **Noise-regulated curvature** (conjecture): $\langle\lambda\rangle_C$ moves as $\eta^{-0.7}$ while the top stays flat.
 
-Toy implication: the toy needs a landscape that sharpens progressively (a nonlinear student, or a curvature that grows with $\|BA\|$) so that its top directions can sit at the edge. A linear-regression student cannot.
+Discriminators, in order:
+- **(a) A freeze-$A$ ladder.** Channel 1 predicts $p\to2$ (checked in the toy); channels 2 and 3 predict no change.
+- **(b) Cross-evaluation.** Evaluate $\kappa$ for run $i$'s step under run $j$'s Hessian. If it follows the step, the channel is 1; if it follows the Hessian, 2 or 3.
+- **(c) Lanczos along the ladder.** Top eigenvalues against $\langle\lambda\rangle_C$ separates 2 from 3.
+
+**Real-model prediction** (M6, from existing adapters plus $\Sigma_x$):
+- $\operatorname{tr}(A_T\Sigma_xA_T^\top)/\|A_T\|_F^2$ falls with $\eta$, with elasticity in $\bar S$ of about $p-2$ if channel 1 is all of $p$.
+- $\|A_T\|_F$ decreases with $\eta$.
+- At $\eta^*$, the r256 erosion $\Lambda$ is about 0.1× r16's. This follows from $\eta^*$ ratio 0.5, $\sigma_{\max}(A_0)$ ratio 0.74, and per-direction $\|B\|$ ratio 0.25 at shared $\|BA\|^*$.
+- So channel 1 predicts $p_{256}$ much closer to 2 than $p_{16}$. The real values 1.35 against 1.23 then mean a landscape channel carries part of $p$ at r256.
+- Caveat: real PoLoRA's diagonal $Q$ whitening of the $A$ step may weaken channel 1.
 
 ## P4. $\bar S^*$ (derived from the optimality condition)
 
