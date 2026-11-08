@@ -16,6 +16,11 @@ import numpy as np
 import torch
 
 NS = (3.4445, -4.7750, 2.0315)
+# --pq_probe columns. P, Q: probe-convention first/second-order coefficients on the factor path (P = -(4f(1/2)-f(1)),
+# Q = 2(f(1)-2f(1/2))); S = ||U||_F; lin = -c1 = -<grad_W L, U>; c2u = 1/2 <U Sigma, U>; c2v = <grad_W L, V> (V = dB dA);
+# c3, c4: cubic/quartic coefficients; gnorm = ||grad_W L||_F; cos = lin / (gnorm S); kappa = <U Sigma, U> / S^2;
+# Svert = P S / (2Q) (per-step loss-vertex scale in S units); Vnorm = ||V||_F; S2 = S^2; f1 = L(after) - L(before); n = 1
+PQ_KEYS = ["P", "Q", "S", "lin", "c2u", "c2v", "c3", "c4", "gnorm", "cos", "kappa", "Svert", "Vnorm", "S2", "f1", "n"]
 
 
 def polar_tall(X):
@@ -101,6 +106,9 @@ def run(rank, lrs, a, dev):
     sr_sum, sr_n = torch.zeros(L, device=dev, dtype=torch.float64), 0
     fo_sum = torch.zeros(L, 3, device=dev)
     fo_late = torch.zeros(L, 3, device=dev)
+    pq_nb = 10                                                          # --pq_probe: time bins of steps // 10
+    pq_sum = torch.zeros(L, pq_nb, len(PQ_KEYS), device=dev, dtype=torch.float64)
+    pq_loss = torch.zeros(L, pq_nb, device=dev, dtype=torch.float64)
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
         R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
@@ -141,7 +149,22 @@ def run(rank, lrs, a, dev):
                                    (GA - PA).square().mean((1, 2)) if GA is not None else torch.zeros(L, device=dev)], 1)
             # measured per-step loss change split: first order -<grad_W L, U> (grad_W L = E Sigma) and second order
             # 1/2 ||U Sigma^1/2||_F^2 (exact for this quadratic loss, merged-step part only)
+        if a.pq_probe:
+            # Per-step loss change along the FACTOR path (A + s dA, B + s dB), mirroring train.py's loss_delta probe but
+            # on the exact population loss: f(s) = L(s) - L(0) = c1 s + c2 s^2 + c3 s^3 + c4 s^4 with W(s) = W + s U + s^2 V,
+            # U = dB A + B dA, V = dB dA. Probe convention: a = 4 f(1/2) - f(1), b = 2 (f(1) - 2 f(1/2)); P = -a, Q = b.
+            US, V = U @ Sig, dB @ dA
+            c1 = (ESw * U).sum((1, 2)); c2u = 0.5 * (US * U).sum((1, 2)); c2v = (ESw * V).sum((1, 2))
+            c3 = (US * V).sum((1, 2)); c4 = 0.5 * ((V @ Sig) * V).sum((1, 2))
+            f1 = c1 + c2u + c2v + c3 + c4; fh = c1 / 2 + (c2u + c2v) / 4 + c3 / 8 + c4 / 16
+            Pp, Qp = -(4 * fh - f1), 2 * (f1 - 2 * fh)
+            Sn, gn = torch.linalg.matrix_norm(U), torch.linalg.matrix_norm(ESw)
+            pq_sum[:, (t - 1) * pq_nb // a.steps] += torch.stack([
+                Pp, Qp, Sn, -c1, c2u, c2v, c3, c4, gn, -c1 / (gn * Sn + 1e-30), 2 * c2u / (Sn.square() + 1e-30),
+                Pp * Sn / (2 * Qp), torch.linalg.matrix_norm(V), Sn.square(), f1, torch.ones_like(Sn)], 1).double()
         A, B = A + dA, B + dB
+        if a.pq_probe and t % (a.steps // pq_nb) == 0:
+            pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
         if t in evals:
             out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(),
                       "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}     # ||Delta W_t||_F, final adapter displacement
@@ -156,6 +179,31 @@ def run(rank, lrs, a, dev):
         "step_terms_late": (fo_late / (a.steps // 4)).tolist(),                # same, last quarter of the run
         # ||A q1||^2 / (||A||_F^2 / d): energy of A on Sigma_x's top direction relative to a random A of the same norm
         "Aq1_rel": ((A @ q1).square().sum(1) / (A.square().sum((1, 2)) / d)).tolist()})
+    if a.pq_probe:
+        # per rate, per time bin: sums over the bin's steps of PQ_KEYS (divide by the "n" column for means); loss at bin end
+        out[a.steps]["pq"] = {"keys": PQ_KEYS, "sum": pq_sum.tolist(), "loss_end": pq_loss.tolist()}
+    if a.drop:
+        # drop test through the run's own step map (momentum buffers continued, PoLoRA magnitude rule kept): continue at
+        # eta/10 for a.drop steps; drop_floor = L(T) - L(T + drop); losses after 1/8, 1/4, 1/2, 1 of the drop recorded
+        eta_run, eta = eta, 0.1 * eta; A2, B2, L0, Ld = A.clone(), B.clone(), pop(A, B), []
+        mB2 = mB.clone() if a.beta1 else None; mA2 = mA.clone() if a.beta1 and a.train_A else None
+        for k in range(1, a.drop + 1):
+            X = Lx @ rn(d, a.batch)
+            R = (B2 @ A2 - Dst) @ X - a.noise_std * rn(d, a.batch)
+            GB = (R @ (A2 @ X).transpose(1, 2)) / a.batch
+            GA = (B2.transpose(1, 2) @ R @ X.T) / a.batch if a.train_A else None
+            MB, MA = GB, GA
+            if a.beta1:
+                mB2 = a.beta1 * mB2 + (1 - a.beta1) * GB; MB = mB2
+                if a.train_A:
+                    mA2 = a.beta1 * mA2 + (1 - a.beta1) * GA; MA = mA2
+            dB2, dA2 = fstep(MB, MA, A2, B2, True)
+            A2, B2 = A2 + dA2, B2 + dB2
+            if k in (a.drop // 8, a.drop // 4, a.drop // 2, a.drop):
+                Ld.append(pop(A2, B2).tolist())
+        eta = eta_run
+        out[a.steps]["drop_floor"] = (L0 - pop(A2, B2)).tolist()
+        out[a.steps]["drop_losses"] = Ld
     if a.drain:
         # floor test: continue at eta/10 for a.drain steps; floor = L(T) - L(T + drain), same as the real-model drop test
         A2, B2, L0 = A.clone(), B.clone(), pop(A, B)
@@ -198,6 +246,8 @@ def main():
     p.add_argument("--alpha", type=float, default=0.5); p.add_argument("--xalpha", type=float, default=1.0)
     p.add_argument("--dnorm", type=float, default=1.0); p.add_argument("--noise_std", type=float, default=4.0)
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda"); p.add_argument("--out", default=None)
+    p.add_argument("--drop", type=int, default=0,
+                   help=">0: drop test through the run's step map (momentum and magnitude rule kept) at eta/10")
     p.add_argument("--drain", type=int, default=0, help=">0: floor test, continue at eta/10 for this many steps")
     p.add_argument("--uninformative_top", type=int, default=0, help="k>0: remove the teacher's component on Sigma_x's top-k directions")
     p.add_argument("--noise_free", action="store_true", help="step on the population gradient (same RNG stream); progress-only reference")
@@ -208,6 +258,9 @@ def main():
     p.add_argument("--beta1", type=float, default=0.0, help="EMA momentum on factor gradients before the step map (0 = none)")
     p.add_argument("--teacher_k", type=int, default=0, help="k>0: teacher = k equal top singular values plus a power-law tail")
     p.add_argument("--teacher_tail", type=float, default=0.0, help="fraction of ||D*||_F^2 in the tail when --teacher_k > 0")
+    p.add_argument("--pq_probe", action="store_true",
+                   help="per-step factor-path loss-change coefficients P, Q (train.py loss_delta convention), exact on the "
+                        "population loss, with their decomposition; binned into 10 time bins (steps must divide by 10)")
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
