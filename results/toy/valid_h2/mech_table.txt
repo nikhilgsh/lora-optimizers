@@ -1,0 +1,18 @@
+V7_mlp_tanh_w0zero_al1.5_s0.json   r 16  p=1.47 | dln kRf=-0.18 dln(kappa/kRf)=-0.35 | dln kU=-0.46 = base +0.20 + state -0.66 | dln lmax=-0.30 dln eta=+1.06 dln||BA||=+0.34 | n=7
+V7_mlp_tanh_w0zero_al1.5_s0.json   r256  p=1.27 | dln kRf=-0.37 dln(kappa/kRf)=-0.36 | dln kU=-1.04 = base -0.52 + state -0.52 | dln lmax=-0.57 dln eta=+1.07 dln||BA||=+0.53 | n=7
+V7_s1.json                         r 16  p=1.44 | dln kRf=-0.16 dln(kappa/kRf)=-0.40 | dln kU=-0.64 = base -0.19 + state -0.44 | dln lmax=-0.32 dln eta=+1.03 dln||BA||=+0.35 | n=7
+V7_s1.json                         r256  p=1.13 | dln kRf=-0.34 dln(kappa/kRf)=-0.53 | dln kU=-1.00 = base -0.56 + state -0.44 | dln lmax=-0.56 dln eta=+1.08 dln||BA||=+0.55 | n=7
+V7_s2.json                         r 16  p=1.54 | dln kRf=-0.17 dln(kappa/kRf)=-0.29 | dln kU=-0.51 = base -0.31 + state -0.20 | dln lmax=-0.27 dln eta=+1.07 dln||BA||=+0.32 | n=7
+V7_s2.json                         r256  p=1.36 | dln kRf=-0.35 dln(kappa/kRf)=-0.29 | dln kU=-1.08 = base -0.38 + state -0.71 | dln lmax=-0.56 dln eta=+1.08 dln||BA||=+0.51 | n=7
+V7_w0.1_s0.json                    r 16  p=1.43 | dln kRf=-0.15 dln(kappa/kRf)=-0.42 | dln kU=-0.76 = base -0.65 + state -0.11 | dln lmax=-0.25 dln eta=+1.05 dln||BA||=+0.36 | n=7
+V7_w0.1_s0.json                    r256  p=1.26 | dln kRf=-0.28 dln(kappa/kRf)=-0.46 | dln kU=-0.88 = base -0.45 + state -0.43 | dln lmax=-0.39 dln eta=+1.08 dln||BA||=+0.48 | n=7
+V7_w0.25_s0.json                   r 16  p=1.58 | dln kRf=-0.10 dln(kappa/kRf)=-0.32 | dln kU=-0.39 = base -0.49 + state +0.10 | dln lmax=-0.15 dln eta=+1.06 dln||BA||=+0.23 | n=7
+V7_w0.25_s0.json                   r256  p=1.32 | dln kRf=-0.30 dln(kappa/kRf)=-0.38 | dln kU=-0.92 = base -0.48 + state -0.44 | dln lmax=-0.48 dln eta=+1.03 dln||BA||=+0.46 | n=8
+V7_w0.5_s0.json                    r 16  p=1.78 | dln kRf=-0.03 dln(kappa/kRf)=-0.19 | dln kU=-0.37 = base -0.54 + state +0.17 | dln lmax=-0.04 dln eta=+1.07 dln||BA||=+0.12 | n=7
+V7_w0.5_s0.json                    r256  p=1.59 | dln kRf=-0.15 dln(kappa/kRf)=-0.26 | dln kU=-0.46 = base -0.26 + state -0.20 | dln lmax=-0.17 dln eta=+0.98 dln||BA||=+0.26 | n=7
+V6b_mlp_tanh_d64_s0.json           r 16  p=1.81 | dln kRf=-0.06 dln(kappa/kRf)=-0.13 | dln kU=-0.17 = base -0.06 + state -0.11 | dln lmax=-0.00 dln eta=+0.99 dln||BA||=+0.15 | n=7
+V6b_mlp_tanh_d64_s0.json           r256  p=1.19 | dln kRf=-0.47 dln(kappa/kRf)=-0.34 | dln kU=-0.92 = base -0.38 + state -0.55 | dln lmax=-0.49 dln eta=+1.05 dln||BA||=+0.40 | n=7
+V2c_mlp_ce_al1.5_b256_s0.json      r 16  p=2.05 | dln kRf=-0.00 dln(kappa/kRf)=+0.06 | dln kU=-0.02 = base +0.01 + state -0.03 | dln lmax=+0.02 dln eta=+1.08 dln||BA||=+0.30 | n=7
+V2c_mlp_ce_al1.5_b256_s0.json      r256  p=1.82 | dln kRf=-0.01 dln(kappa/kRf)=-0.17 | dln kU=-0.06 = base -0.02 + state -0.04 | dln lmax=-0.05 dln eta=+1.20 dln||BA||=+0.56 | n=7
+V5ah_lin_ce_w0zero_al1.5_s0.json   r 16  p=1.78 | dln kRf=+0.00 dln(kappa/kRf)=-0.22 | dln kU=-0.17 = base +0.08 + state -0.25 | dln lmax=-0.07 dln eta=+1.03 dln||BA||=+0.12 | n=8
+V5ah_lin_ce_w0zero_al1.5_s0.json   r256  p=1.60 | dln kRf=-0.00 dln(kappa/kRf)=-0.40 | dln kU=-0.54 = base -0.16 + state -0.38 | dln lmax=-0.03 dln eta=+0.98 dln||BA||=+0.22 | n=8

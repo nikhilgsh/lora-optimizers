@@ -1,0 +1,49 @@
+Written BEFORE running each variant (H2 agent). p = slope of log b vs log Sbar near eta*; t*(eta) = t*_slope.
+V1 lin_ce  (logits = (W0+BA)x, w0=4, dnorm=16, K=d): Hessian in W = E[x x^T (x) (diag p - p p^T)], depends on state only
+   through the student's softmax p; ||BA|| << ||W0|| so p barely moves across the ladder. Predict p ~ 1.9-2.0, t*(eta*) >> 1
+   (progress-dominated, like the linear toy), t* falls to ~0.5 only well above eta*. R1 fail, R2 fail.
+V2 mlp_ce  (z = V gelu((W0+BA)x), w0=1, vscale=8, dnorm=6): adds a phi'' residual term and an activation-pattern-dependent
+   GN term; adapter moves preactivations by ~dnorm/sqrt(d) ~ 0.2 of their O(1) scale. Predict p ~ 1.85-2.0 (mild), R1 fail.
+V3 norm_ce (z = V rms_norm((W0+BA)x), vscale=8, dnorm=3): radial curvature ~ 1/||u||^2, but ||u|| set by W0x. Predict p ~ 2.
+V4 mlp_ce tanh saturated (w0=3, act=tanh, vscale=8, dnorm=8): units near saturation, phi' small and state-sensitive; the
+   strongest state dependence available at small adapter norm. Predict p ~ 1.7-2.0; only variant with a plausible R2 pass.
+Common prior: b is a quadratic form at the current state; p < 2 needs the curvature along the step to FALL with eta,
+which needs the end state (or the step's direction distribution) to move to flatter regions as eta grows. At ||BA|| << ||W0||
+the state moves little, so all four are predicted to keep p near 2.
+
+--- Round 1 outcome (single seed 0): V1-V4 all FAIL R1 (r256 t*(eta*) 1.6-3.5) and R2 (p 1.63-2.01). Mechanism check (--spec):
+kU (own step dir, own state) == kU_base (same dir at BA=0) to <3%, and fixed random directions kRr/kRf move <2% across a
+200x ladder -> curvature is NOT state-dependent at these adapter sizes; kappa's variation with eta (and p<2 where seen) is
+step-direction composition, not H2.
+--- Round 2 predictions (written before launch):
+V2a  mlp_ce gelu, alpha=1.5 (effectively low-rank teacher): r256 progress ~ r16, so t*(eta*) at r256 drops toward r16's
+     (~0.8); Lmin ratio -> ~0.95. p unchanged (~1.8-1.9); still no state dependence. R1 maybe, R2 fail.
+V2b  mlp_ce gelu, batch 256: more noise -> eta* lower, t*(eta*) closer to 0.5 at both ranks; p ~1.9-2. R2 fail.
+V2c  alpha=1.5 + batch 256: best R1 candidate; R2 fail.
+V5   lin_ce, ZERO base (w0=0, logits = BA x only), dnorm=64 (teacher logit std ~2): the adapter IS the model, softmax
+     sharpens as it learns, so the logit-Hessian diag(p)-pp^T shrinks with progress; larger eta -> more progress -> lower
+     curvature. First variant with genuine state dependence: predict kRf falls with eta (>=20% over the ladder),
+     p ~1.6-1.8. Edge pinning (lmax ~ 1/eta) NOT predicted: CE curvature falls with progress, it does not sharpen.
+V5a  V5 with alpha=1.5.
+V6   mlp tanh, w0=1, dnorm=32: the adapter moves preactivations by O(1) -> units saturate as it learns -> curvature
+     falls with progress. Predict kRf falls with eta, p ~1.6-1.8; lmax ~ 1/eta not predicted.
+
+--- Round 2 outcome: large-adapter variants (V5 zero-base lin CE, V6 tanh dnorm 32) lower p to 1.5-1.7 at r256 and bring
+t*(eta*) to 0.54-0.96. V6 r256: fixed-direction curvature kRf falls 35% and lmax falls 33->20 over eta*/10..4eta* (state
+dependence, saturation) but eta*lmax rises 29x (no edge pinning). V5ah: kRf, lmax flat; kU >> kU_base at low eta (trained
+state is sharp along the learned directions the step occupies). p readout window switched to [eta*/2, 8eta*] (valid_gate.py).
+--- Round 3 predictions:
+V6a  V6 + alpha 1.5: L ratio closer to 1, t*(eta*) r256 ~0.7; p ~1.5-1.7.
+V6b  V6 with dnorm 64 (deeper saturation): stronger state dependence, p ~1.4-1.6 at r256, r16 still >1.6.
+V7   mlp tanh with ZERO base (w0=0) dnorm 32 alpha 1.5: the adapter builds the whole layer; strongest state dependence;
+     p ~1.4; lmax ~1/eta still not expected (saturation lowers curvature with progress, it does not sharpen).
+V5ah_b256: noisier -> t* closer to 0.5 at both ranks, p unchanged.
+
+--- Round 3 outcome: V7 (mlp tanh, zero base, dnorm 32, alpha 1.5) PASSES R1 (t* 0.52/0.56) and R2 (p 1.47/1.27), seed 0.
+R3 fails (S* ratio 1.19 vs 0.78), g ratio 1.98 (real ~1.8), Lmin ratio 1.18 (real 0.98).
+--- Round 4 predictions:
+V7 s1, s2: replicate within +-0.15 in p and +-0.05 in t*.
+V7 sgdm (R5): SGD-m has no magnitude normalization, so S-bar* is not set by the PoLoRA rule; predict S* ratio far from 1
+   (>1.5 or <0.6), as in the real model (1.57).
+V7 w0=0.25 / 0.5 (toward a pretrained-like base): the base dominates more of the preactivation, state dependence weakens,
+   p rises toward the V6a value (~1.8); R2 expected to fail by w0=0.5.
