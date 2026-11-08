@@ -47,3 +47,12 @@ V7 sgdm (R5): SGD-m has no magnitude normalization, so S-bar* is not set by the 
    (>1.5 or <0.6), as in the real model (1.57).
 V7 w0=0.25 / 0.5 (toward a pretrained-like base): the base dominates more of the preactivation, state dependence weakens,
    p rises toward the V6a value (~1.8); R2 expected to fail by w0=0.5.
+
+--- Round 4 outcome: V7 R1+R2 pass at seeds 0,1,2 and at w0=0.1, 0.25; R2 fails at w0=0.5 (p 1.78/1.59). R3 fails (S*
+ratio 1.14-1.29 vs 0.78); g ratio 1.9-2.2 (real 1.8); SGD-m on V7 SHARES S* (ratio 1.04), unlike the real (1.57) -> R5 fail.
+Edge pinning refuted in W-space: dln(lmax)/dln(Sbar) = -0.27..-0.57 vs dln(eta)/dln(Sbar) = +1.05 (pinning needs ~-1.05).
+--- Round 5 predictions (last): V7_sgdm_s1 replicates R5 failure (ratio 0.8-1.25). V7 batch 256: t* nearer 0.5, p similar,
+S* ratio unchanged (~1.2). V7 alpha 1.0: more high-rank signal, r256 progress-dominated -> t*(eta*) r256 rises (~0.7), S*
+ratio rises (>1.3).
+
+--- Round 5 outcome: V7_sgdm_s1 S* ratio 1.34 (s0: 1.04; real 1.57) -> R5 unresolved (seed spread 1.04-1.34, both below real). V7 b256 and alpha 1.0 keep R1+R2 PASS; S* ratio stays 1.24. V7_s1_rerun is a bit-exact rerun of V7_s1 (determinism check).
