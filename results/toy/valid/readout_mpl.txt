@@ -1,0 +1,17 @@
+  rank | eta*_pred eta*_meas | S*_pred  S*_meas  ratio | Lmin_pred Lmin_meas | t*_pred t*_meas | at eta*_pred: L_mean N_B N_A
+    16 | 0.000495   0.00055   | 1.630e-03 1.516e-03 1.08 | 0.3421    0.3481    | 7.29    8.48   | 0.3127 0.0289 0.0005
+   256 | 0.0002   0.000252   | 2.088e-03 2.226e-03 0.94 | 0.3110    0.3212    | 10.58    9.22   | 0.2531 0.0578 0.0001
+  S* ratio r256/r16: pred 1.28  meas 1.47 | eta* ratio: pred 0.40  meas 0.46
+  rank | eta*_pred eta*_meas | S*_pred  S*_meas  ratio | Lmin_pred Lmin_meas | t*_pred t*_meas | at eta*_pred: L_mean N_B N_A
+    16 | 0.00289   0.00398   | 6.866e-03 7.399e-03 0.93 | 0.2037    0.2028    | 0.64    0.66   | 0.1859 0.0132 0.0047
+   256 | 0.000441   0.000626   | 4.282e-03 5.100e-03 0.84 | 0.1454    0.1420    | 1.80    1.55   | 0.1150 0.0296 0.0008
+  S* ratio r256/r16: pred 0.62  meas 0.69 | eta* ratio: pred 0.15  meas 0.16
+  rank | eta*_pred eta*_meas | S*_pred  S*_meas  ratio | Lmin_pred Lmin_meas | t*_pred t*_meas | at eta*_pred: L_mean N_B N_A
+    16 | 0.00228   0.00305   | 5.463e-03 5.925e-03 0.92 | 0.1849    0.1844    | 0.62    0.59   | 0.1810 0.0029 0.0011
+   256 | 0.00285   0.00298   | 1.927e-02 1.773e-02 1.09 | 0.0662    0.0599    | 0.56    0.59   | 0.0382 0.0202 0.0079
+  S* ratio r256/r16: pred 3.53  meas 2.99 | eta* ratio: pred 1.25  meas 0.98
+SGD-momentum (meanflow Sbar is polar-only, so S* pred is NOT valid for sgd; loss/eta* are)
+  rank | eta*_pred eta*_meas | S*_pred  S*_meas  ratio | Lmin_pred Lmin_meas | t*_pred t*_meas | at eta*_pred: L_mean N_B N_A
+    16 | 0.164   0.239   | 5.057e-01 1.432e-02 35.30 | 0.1907    0.1872    | nan    0.52   | 0.1848 0.0052 0.0007
+   256 | 0.208   0.208   | 2.838e+00 5.201e-02 54.57 | 0.1095    0.1079    | nan    0.53   | 0.0614 0.0453 0.0028 EDGE
+  S* ratio r256/r16: pred 5.61  meas 3.63 | eta* ratio: pred 1.27  meas 0.87

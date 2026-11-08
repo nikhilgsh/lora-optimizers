@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/scripts/toy/mse_lora_toy.py", line 404, in <module>
+    main()
+  File "/mnt/home/nghosh/lora/scripts/toy/mse_lora_toy.py", line 391, in main
+    res[r] = run(r, lrs, a, a.device)
+  File "/mnt/home/nghosh/lora/scripts/toy/mse_lora_toy.py", line 179, in run
+    return meanflow(A, Dst, Sig, lam, Qx, eta, a, dev)
+  File "/mnt/home/nghosh/lora/scripts/toy/mse_lora_toy.py", line 108, in meanflow
+    smA = torch.linalg.eigvalsh(Ab @ Ab.transpose(1, 2) + AAn)[:, -1].clamp_min(0).sqrt()
+torch._C._LinAlgError: linalg.eigh: (Batch element 10): The algorithm failed to converge because the input matrix is ill-conditioned or has too many repeated eigenvalues (error code: 257).
+srun: error: workergpu201: task 0: Exited with exit code 1

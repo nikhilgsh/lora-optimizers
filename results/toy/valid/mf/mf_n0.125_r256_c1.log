@@ -1,0 +1,8 @@
+srun: forcing job termination
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 62 seconds for job step to finish.
+srun: got SIGCONT
+srun: got SIGCONT
+srun: forcing job termination
+[2026-11-08T11:55:38.525] error: *** STEP 7427408.43 ON workergpu201 CANCELLED AT 2026-11-08T11:55:38 DUE to SIGNAL Killed ***
+srun: error: workergpu201: task 0: Killed

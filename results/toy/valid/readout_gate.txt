@@ -1,0 +1,56 @@
+== s1_F.json
+  r16   eta*=0.00055 S*=0.001516 t*(eta*)=8.48 t*(eta*/4)=116.72 t*(8eta*)=0.71 mono=Y p=1.89 kappa*=1.85 learned=0.19
+  r256  eta*=0.000252 S*=0.002226 t*(eta*)=9.22 t*(eta*/4)=86.12 t*(8eta*)=0.69 mono=N p=1.85 kappa*=1.02 learned=0.25
+  R1=fail R2=fail | ratios r256/r16: S*=1.47 BA*=1.42 g=3.21 L=0.923
+== s1_F_T8k.json
+  r16   eta*=0.000874 S*=0.0022 t*(eta*)=1.59 t*(eta*/4)=8.40 t*(8eta*)=0.51 mono=Y p=2.58 kappa*=1.74 learned=0.32
+  r256  eta*=0.000148 S*=0.001288 t*(eta*)=6.91 t*(eta*/4)=112.11 t*(8eta*)=0.85 mono=N p=1.74 kappa*=1.07 learned=0.44
+  R1=fail R2=fail | ratios r256/r16: S*=0.59 BA*=0.94 g=3.45 L=0.827
+== s2_n1.json
+  r16   eta*=0.00401 S*=0.008004 t*(eta*)=0.73 t*(eta*/4)=2.41 t*(8eta*)=0.50 mono=Y p=2.83 kappa*=3.20 learned=0.46
+  r256  eta*=0.000364 S*=0.003092 t*(eta*)=4.37 t*(eta*/4)=97.90 t*(8eta*)=0.78 mono=Y p=1.72 kappa*=1.07 learned=0.57
+  R1=fail R2=fail | ratios r256/r16: S*=0.39 BA*=0.97 g=4.27 L=0.790
+== s2_n0.5.json
+  r16   eta*=0.00398 S*=0.007399 t*(eta*)=0.66 t*(eta*/4)=2.15 t*(8eta*)=0.50 mono=Y p=2.78 kappa*=3.55 learned=0.53
+  r256  eta*=0.000626 S*=0.0051 t*(eta*)=1.55 t*(eta*/4)=26.40 t*(8eta*)=0.60 mono=Y p=1.62 kappa*=0.99 learned=0.67
+  R1=fail R2=fail | ratios r256/r16: S*=0.69 BA*=1.21 g=4.38 L=0.700
+== s2_n0.25.json
+  r16   eta*=0.00354 S*=0.006545 t*(eta*)=0.63 t*(eta*/4)=2.43 t*(8eta*)=0.50 mono=Y p=2.91 kappa*=3.20 learned=0.56
+  r256  eta*=0.00291 S*=0.01813 t*(eta*)=0.66 t*(eta*/4)=1.37 t*(8eta*)=0.50 mono=Y p=2.73 kappa*=0.74 learned=0.78
+  R1=PASS R2=fail | ratios r256/r16: S*=2.77 BA*=1.56 g=3.37 L=0.487
+== s3_n0.125.json
+  r16   eta*=0.00305 S*=0.005925 t*(eta*)=0.59 t*(eta*/4)=2.97 t*(8eta*)=0.50 mono=Y p=2.93 kappa*=2.83 learned=0.58
+  r256  eta*=0.00298 S*=0.01773 t*(eta*)=0.59 t*(eta*/4)=1.43 t*(8eta*)=0.50 mono=Y p=2.74 kappa*=0.88 learned=0.86
+  R1=PASS R2=fail | ratios r256/r16: S*=2.99 BA*=1.66 g=3.06 L=0.325
+== s11_n0.125_s2.json
+  r16   eta*=0.00317 S*=0.006171 t*(eta*)=0.59 t*(eta*/4)=2.50 t*(8eta*)=0.50 mono=Y p=2.95 kappa*=2.91 learned=0.57
+  r256  eta*=0.0029 S*=0.01724 t*(eta*)=0.60 t*(eta*/4)=1.46 t*(8eta*)=0.50 mono=Y p=2.74 kappa*=0.87 learned=0.86
+  R1=PASS R2=fail | ratios r256/r16: S*=2.79 BA*=1.49 g=3.06 L=0.322
+== s11_n0.125_s3.json
+  r16   eta*=0.00305 S*=0.005961 t*(eta*)=0.58 t*(eta*/4)=2.70 t*(8eta*)=0.50 mono=Y p=2.97 kappa*=2.87 learned=0.57
+  r256  eta*=0.00293 S*=0.01743 t*(eta*)=0.60 t*(eta*/4)=1.45 t*(8eta*)=0.50 mono=Y p=2.74 kappa*=0.88 learned=0.86
+  R1=PASS R2=fail | ratios r256/r16: S*=2.92 BA*=1.49 g=3.05 L=0.319
+== s8_n0.125_T8k.json
+  r16   eta*=0.00108 S*=0.00218 t*(eta*)=0.56 t*(eta*/4)=4.62 t*(8eta*)=0.50 mono=Y p=2.75 kappa*=2.77 learned=0.59
+  r256  eta*=0.00135 S*=0.00796 t*(eta*)=0.55 t*(eta*/4)=1.43 t*(8eta*)=0.50 mono=Y p=2.70 kappa*=0.97 learned=0.90
+  R1=PASS R2=fail | ratios r256/r16: S*=3.65 BA*=1.48 g=2.92 L=0.238
+== s4_k8_n0.125.json
+  r16   eta*=0.00251 S*=0.005377 t*(eta*)=0.92 t*(eta*/4)=12.86 t*(8eta*)=0.50 mono=Y p=2.74 kappa*=2.44 learned=0.93
+  r256  eta*=0.00285 S*=0.01567 t*(eta*)=0.59 t*(eta*/4)=2.63 t*(8eta*)=0.50 mono=Y p=2.97 kappa*=0.87 learned=0.95
+  R1=fail R2=fail | ratios r256/r16: S*=2.91 BA*=1.06 g=2.56 L=0.704
+== s5_x05k8_n0.125.json
+  r16   eta*=0.0022 S*=0.004739 t*(eta*)=1.43 t*(eta*/4)=71.35 t*(8eta*)=0.50 mono=Y p=2.12 kappa*=1.13 learned=0.91
+  r256  eta*=0.00282 S*=0.0137 t*(eta*)=0.66 t*(eta*/4)=5.51 t*(8eta*)=0.50 mono=Y p=2.34 kappa*=0.96 learned=0.94
+  R1=fail R2=fail | ratios r256/r16: S*=2.89 BA*=1.04 g=2.25 L=0.667
+== s7_a1_n0.125.json
+  r16   eta*=0.00362 S*=0.006177 t*(eta*)=0.87 t*(eta*/4)=11.24 t*(8eta*)=0.50 mono=Y p=3.17 kappa*=3.04 learned=0.97
+  r256  eta*=0.00322 S*=0.01424 t*(eta*)=0.63 t*(eta*/4)=3.46 t*(8eta*)=0.50 mono=Y p=3.48 kappa*=0.88 learned=0.97
+  R1=fail R2=fail | ratios r256/r16: S*=2.31 BA*=1.06 g=2.59 L=0.788
+== s6_U64_n0.0625.json
+  r16   eta*=0.00285 S*=0.005921 t*(eta*)=0.67 t*(eta*/4)=19.05 t*(8eta*)=0.50 mono=Y p=3.05 kappa*=1.14 learned=0.46
+  r256  eta*=0.00284 S*=0.01693 t*(eta*)=0.58 t*(eta*/4)=1.98 t*(8eta*)=0.50 mono=Y p=2.75 kappa*=0.57 learned=0.81
+  R1=PASS R2=fail | ratios r256/r16: S*=2.86 BA*=1.45 g=2.87 L=0.360
+== s9b_sgd_n0.125.json
+  r16   eta*=0.239 S*=0.01432 t*(eta*)=0.52 t*(eta*/4)=0.58 t*(8eta*)=0.50 mono=Y p=12.02 kappa*=7.44 learned=0.56
+  r256  eta*=0.208 S*=0.05201 t*(eta*)=0.53 t*(eta*/4)=0.54 t*(8eta*)=0.53 mono=Y p=nan kappa*=0.64 learned=0.75 EDGE
+  R1=PASS R2=fail | ratios r256/r16: S*=3.63 BA*=1.58 g=4.17 L=0.576

@@ -49,10 +49,101 @@ def smax(M):
 
 
 def vertex(x, y, i):
-    if not 0 < i < len(x) - 1:
+    if not 0 < i < len(x) - 1 or not np.all(np.isfinite(y[i - 1:i + 2])):
         return float(x[i]), True
     c = np.polyfit(np.log(x[i - 1:i + 2]), y[i - 1:i + 2], 2)
     return (float(np.exp(-c[1] / (2 * c[0]))) if c[0] > 0 else float(x[i])), False
+
+
+def eigh_safe(M):
+    """batched eigh, retried in float64 when the float32 solver fails to converge"""
+    try:
+        return torch.linalg.eigh(M)
+    except torch._C._LinAlgError:
+        g, V = torch.linalg.eigh(M.double())
+        return g.float(), V.float()
+
+
+def meanflow(A, Dst, Sig, lam, Qx, eta, a, dev):
+    """--meanflow: no-sampling prediction of the run from the instance's spectra only (Sigma = curvature, gradient noise
+    s (I (x) Sigma) with s = noise_std^2 / batch, teacher D*), no loss data used. Central-flow / linear-response closure:
+      mean factors (Ab, Bb) follow the step map linearised in the noise-dominated regime: polar(m) ~ m Gram^-1/2 with
+      Gram = E[m^T m] = d s_m K_A + mb^T mb (B), E[m m^T] = s_m tr(Sigma) K_B + mb mb^T (A), s_m = s (1-beta)/(1+beta)
+      the EMA variance; K_A = E[A Sigma A^T], K_B = E[B^T B] including the iterate noise; mean gradients E[G_B] =
+      Bb K_A - D* Sigma Ab^T, E[G_A] = K_B Ab Sigma - Bb^T D* Sigma; PoLoRA rho = eta / (smax A + smax B) (sgd: rho = eta,
+      Gram = I).
+      iterate noise per mode (adiabatic, in the current eigenbasis of the Grams): B-mode k (eigvec v_k of Gram_B, per
+      output row): curvature mu_k = v_k^T K_A v_k, lr l_k = rho / sqrt(g_k), x <- (1 - l_k mu_k)^2 x + l_k^2 s mu_k;
+      A-mode (l, j) (eigvec u_l of Gram_A, input mode q_j): curvature nu_l lam_j, x <- (1 - l_l nu_l lam_j)^2 x + l_l^2 s nu_l lam_j.
+    Predicted E L = L(Ab, Bb) + 1/2 d sum_k mu_k x_k + 1/2 sum_lj nub_l lam_j x_lj (nub from Bb^T Bb, no double count);
+    S^2 = rho^2 (E||A||_F^2 + E||B||_F^2) (unit singular values of the polar factor)."""
+    L, r, d = A.shape
+    s = a.noise_std ** 2 / a.batch; sm = s * (1 - a.beta1) / (1 + a.beta1); trS = float(torch.trace(Sig))
+    lamq = lam.view(1, 1, d); DS = Dst @ Sig; I = torch.eye(r, device=dev)
+    Ab, Bb = A.clone(), torch.zeros(L, d, r, device=dev)
+    xB = torch.zeros(L, r, device=dev); xA = torch.zeros(L, r, d, device=dev)
+    VB = I.expand(L, r, r).clone(); UA = I.expand(L, r, r).clone()
+    sgd = a.opt == "sgd"; out = {}; S_sum = torch.zeros(L, device=dev); hist = {k: [] for k in ("L_mean", "N_B", "N_A")}
+    ev = set(a.evals) | {a.steps // 2}; b_sum = torch.zeros(L, device=dev)
+    for t in range(1, a.steps + 1):
+        AAn =(UA * xA.sum(2).unsqueeze(1)) @ UA.transpose(1, 2)
+        ASAn = (UA * (xA * lamq).sum(2).unsqueeze(1)) @ UA.transpose(1, 2)
+        BBn = d * (VB * xB.unsqueeze(1)) @ VB.transpose(1, 2)
+        KA = Ab @ Sig @ Ab.transpose(1, 2) + ASAn; KB = Bb.transpose(1, 2) @ Bb + BBn
+        GB = Bb @ KA - DS @ Ab.transpose(1, 2); GA = KB @ Ab @ Sig - Bb.transpose(1, 2) @ DS
+        if a.beta1:
+            mB = GB.clone() if t == 1 else a.beta1 * mB + (1 - a.beta1) * GB
+            if t > 1:
+                mA = GA.clone() if t == 2 else a.beta1 * mA + (1 - a.beta1) * GA
+        else:
+            mB, mA = GB, GA
+        if sgd:
+            rho = eta.view(-1); gB, VB = torch.ones(L, r, device=dev), I.expand(L, r, r).clone(); gA, UA = gB.clone(), VB.clone()
+        else:
+            # diverged rates (non-finite Grams) are replaced by I so the batched eigh stays defined; their loss is non-finite anyway
+            fin = lambda M: torch.where(torch.isfinite(M).all((1, 2), keepdim=True) & (M.abs().amax((1, 2), keepdim=True) < 1e30), M, I)
+            gB, VB = eigh_safe(fin(d * sm * KA + mB.transpose(1, 2) @ mB + 1e-12 * I))
+            gA, UA = eigh_safe(fin(sm * trS * KB + (mA @ mA.transpose(1, 2) if t > 1 else 0) + 1e-12 * I))
+            gB, gA = gB.clamp_min(1e-30), gA.clamp_min(1e-30)
+            smA = eigh_safe(fin(Ab @ Ab.transpose(1, 2) + AAn))[0][:, -1].clamp_min(0).sqrt()
+            smB = eigh_safe(fin(KB))[0][:, -1].clamp_min(0).sqrt()
+            rho = eta.view(-1) / (smA + smB)
+        lB = rho.view(L, 1) / gB.sqrt(); lA = rho.view(L, 1) / gA.sqrt()
+        S_sum += rho * ((Ab.square().sum((1, 2)) + AAn.diagonal(dim1=1, dim2=2).sum(1)) + KB.diagonal(dim1=1, dim2=2).sum(1)).sqrt()
+        if t > a.steps // 2 and not sgd:
+            # second-order step cost b = 1/2 E<U Sigma, U>, noise part: B factor 1/2 rho^2 tr(K_A Gram_B^-1 d s_m K_A ...)
+            # ~ 1/2 rho^2 tr(K_A) (Gram_B ~ E m^T m), A factor 1/2 rho^2 tr(K_B Gram_A^-1/2 E[m_A Sigma m_A^T] Gram_A^-1/2)
+            GAih = (UA / gA.sqrt().unsqueeze(1)) @ UA.transpose(1, 2)
+            EmSm = sm * float(torch.trace(Sig @ Sig)) * KB + (mA @ Sig @ mA.transpose(1, 2) if t > 1 else 0)
+            b_sum = b_sum + 0.5 * rho.square() * (KA.diagonal(dim1=1, dim2=2).sum(1)
+                                                  + (KB * (GAih @ EmSm @ GAih)).sum((1, 2)) * float(a.train_A))
+        # mean steps: dB = -mB (lB in VB basis), dA = -(lA in UA basis) mA
+        dB = -((mB @ VB) * lB.unsqueeze(1)) @ VB.transpose(1, 2)
+        dA = -(UA * lA.unsqueeze(1)) @ UA.transpose(1, 2) @ mA if t > 1 and a.train_A else torch.zeros_like(Ab)
+        mu = ((VB.transpose(1, 2) @ KA) * VB.transpose(1, 2)).sum(2)                 # v_k^T K_A v_k
+        nu = ((UA.transpose(1, 2) @ KB) * UA.transpose(1, 2)).sum(2)                 # u_l^T K_B u_l
+        xB = (1 - lB * mu).square() * xB + lB.square() * s * mu
+        if t > 1 and a.train_A:
+            rA = (lA * nu).unsqueeze(2) * lamq
+            xA = (1 - rA).square() * xA + (lA.square() * s * nu).unsqueeze(2) * lamq
+        Ab, Bb = Ab + dA, Bb + dB
+        if t in ev:
+            E = Bb @ Ab - Dst; Lm = 0.5 * ((E @ Sig) * E).sum((1, 2))
+            # loss-side noise terms with the updated state (K_A, Bb^T Bb recomputed after the step)
+            KA2 = Ab @ Sig @ Ab.transpose(1, 2) + (UA * (xA * lamq).sum(2).unsqueeze(1)) @ UA.transpose(1, 2)
+            NB = 0.5 * d * (((VB.transpose(1, 2) @ KA2) * VB.transpose(1, 2)).sum(2) * xB).sum(1)
+            nub = ((UA.transpose(1, 2) @ (Bb.transpose(1, 2) @ Bb)) * UA.transpose(1, 2)).sum(2)
+            NA = 0.5 * ((nub.unsqueeze(2) * lamq) * xA).sum((1, 2))
+            out[t] = {"loss": (Lm + NB + NA).tolist(), "L_mean": Lm.tolist(), "N_B": NB.tolist(), "N_A": NA.tolist(),
+                      "Sbar": (S_sum / t).tolist(), "BA_norm": torch.linalg.matrix_norm(Bb @ Ab).tolist(),
+                      "rate_B_med": (lB * mu).median(1).values.tolist(),
+                      "rate_A_top": (lA * nu).max(1).values.tolist()}            # per-step relaxation rates (lam_j = 1 for A)
+    if not sgd:
+        # predicted 2nd-half t* = -a / (2b), a = (per-step predicted loss change) - b
+        h = a.steps - a.steps // 2; b = b_sum / h
+        dl = (torch.tensor(out[a.steps]["loss"], device=dev) - torch.tensor(out[a.steps // 2]["loss"], device=dev)) / h
+        out[a.steps].update({"b_pred": b.tolist(), "tstar_pred": (-(dl - b) / (2 * b)).tolist()})
+    return out
 
 
 def run(rank, lrs, a, dev):
@@ -84,7 +175,9 @@ def run(rank, lrs, a, dev):
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
     eta = torch.tensor(lrs, device=dev, dtype=torch.float32).view(L, 1, 1)
     B = torch.zeros(L, d, rank, device=dev)
-    step = {"signsgd": torch.sign, "polar": polar, "polora": polar, "sgd": lambda G: G}[a.opt]   # sgd: plain gradient step, no momentum
+    if a.meanflow:
+        return meanflow(A, Dst, Sig, lam, Qx, eta, a, dev)
+    step ={"signsgd": torch.sign, "polar": polar, "polora": polar, "sgd": lambda G: G}[a.opt]   # sgd: plain gradient step, no momentum
     def fstep(MB, MA, A, B, a_on):
         """Factor steps from the step inputs MB, MA; a_on = A is trained this step."""
         if a.opt == "polora":
@@ -109,6 +202,19 @@ def run(rank, lrs, a, dev):
     pq_nb = 10                                                          # --pq_probe: time bins of steps // 10
     pq_sum = torch.zeros(L, pq_nb, len(PQ_KEYS), device=dev, dtype=torch.float64)
     pq_loss = torch.zeros(L, pq_nb, device=dev, dtype=torch.float64)
+    if a.diag_modes:
+        # weight-space Hessian of the population loss is I_d (x) Sigma: curvature modes = Sigma's eigenvectors q_j (eigenvalue
+        # lam_j, multiplicity d). Modes binned by index octave j in [2^k, 2^(k+1)). Per bin, 2nd-half means sampled every
+        # diag_every steps: ell = sum 1/2 lam_j ||E q_j||^2 (loss), a1 = sum lam_j <E q_j, U q_j> (first-order loss change),
+        # b2 = sum 1/2 lam_j ||U q_j||^2 (second-order), sE = sum ||U q_j||^2 (step energy), c = sum ||(G_W - E Sigma) q_j||^2
+        # (gradient-noise energy, G_W = R X^T / batch the full-weight minibatch gradient), cb = sum lam_j * that,
+        # sB / sA = ||dB A q_j||^2 / ||B dA q_j||^2 (step energy split by factor)
+        jj = torch.arange(1, d + 1, device=dev); md_bin = torch.floor(torch.log2(jj.float())).long(); md_nb = int(md_bin.max()) + 1
+        md_oh = torch.zeros(d, md_nb, device=dev); md_oh[torch.arange(d, device=dev), md_bin] = 1.0
+        MD_KEYS = ["ell", "a1", "b2", "sE", "c", "cb", "sB", "sA"]
+        md_sum = torch.zeros(L, len(MD_KEYS), md_nb, device=dev, dtype=torch.float64); md_n = 0
+        ell_of = lambda E: (0.5 * lam * (E @ Qx).square().sum(1)) @ md_oh                          # L x nb
+        md_ell0 = ell_of((B @ A - Dst))
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
         R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
@@ -162,6 +268,13 @@ def run(rank, lrs, a, dev):
             pq_sum[:, (t - 1) * pq_nb // a.steps] += torch.stack([
                 Pp, Qp, Sn, -c1, c2u, c2v, c3, c4, gn, -c1 / (gn * Sn + 1e-30), 2 * c2u / (Sn.square() + 1e-30),
                 Pp * Sn / (2 * Qp), torch.linalg.matrix_norm(V), Sn.square(), f1, torch.ones_like(Sn)], 1).double()
+        if a.diag_modes and t > a.steps // 2 and t % a.diag_every == 0:
+            EQ, UQ = (B @ A - Dst) @ Qx, U @ Qx
+            GW = (R @ X.T) / a.batch if not a.noise_free else ESw
+            NQ = (GW - ESw) @ Qx; sBQ, sAQ = (dB @ A) @ Qx, (B @ dA) @ Qx
+            md_sum += torch.stack([0.5 * lam * EQ.square().sum(1), lam * (EQ * UQ).sum(1), 0.5 * lam * UQ.square().sum(1),
+                                   UQ.square().sum(1), NQ.square().sum(1), lam * NQ.square().sum(1),
+                                   sBQ.square().sum(1), sAQ.square().sum(1)], 1).matmul(md_oh).double(); md_n += 1
         A, B = A + dA, B + dB
         if a.pq_probe and t % (a.steps // pq_nb) == 0:
             pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
@@ -179,6 +292,11 @@ def run(rank, lrs, a, dev):
         "step_terms_late": (fo_late / (a.steps // 4)).tolist(),                # same, last quarter of the run
         # ||A q1||^2 / (||A||_F^2 / d): energy of A on Sigma_x's top direction relative to a random A of the same norm
         "Aq1_rel": ((A @ q1).square().sum(1) / (A.square().sum((1, 2)) / d)).tolist()})
+    if a.diag_modes:
+        out[a.steps]["L0"] = float(md_ell0[0].sum())                                # loss at BA = 0 (same for every rate)
+        out[a.steps]["modes"] = {"keys": MD_KEYS, "mean": (md_sum / max(md_n, 1)).tolist(), "ell0": md_ell0[0].tolist(),
+                                 "ellT": ell_of(B @ A - Dst).tolist(), "lam_bin": ((lam @ md_oh) / md_oh.sum(0)).tolist(),
+                                 "n_bin": md_oh.sum(0).tolist(), "Aq": ((A @ Qx).square().sum(1) @ md_oh).tolist()}
     if a.pq_probe:
         # per rate, per time bin: sums over the bin's steps of PQ_KEYS (divide by the "n" column for means); loss at bin end
         out[a.steps]["pq"] = {"keys": PQ_KEYS, "sum": pq_sum.tolist(), "loss_end": pq_loss.tolist()}
@@ -261,6 +379,11 @@ def main():
     p.add_argument("--pq_probe", action="store_true",
                    help="per-step factor-path loss-change coefficients P, Q (train.py loss_delta convention), exact on the "
                         "population loss, with their decomposition; binned into 10 time bins (steps must divide by 10)")
+    p.add_argument("--diag_modes", action="store_true",
+                   help="per-curvature-mode (Sigma eigenbasis, octave bins) loss / step-energy / gradient-noise diagnostics, 2nd half")
+    p.add_argument("--diag_every", type=int, default=10, help="--diag_modes sampling interval (steps)")
+    p.add_argument("--meanflow", action="store_true",
+                   help="no-sampling central-flow prediction of loss and Sbar from the instance spectra (see meanflow())")
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
