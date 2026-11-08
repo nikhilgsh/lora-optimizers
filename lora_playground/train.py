@@ -51,7 +51,7 @@ from .optim import (
     optimizer_effective_config,
 )
 from .publication_semantics import build_optimizer_variant_semantics_payload
-from .optim_diagnostics import adapter_norms, merged_step_norms, merged_step_spectra, snapshot_lora_factors
+from .optim_diagnostics import adapter_norms, merged_step_norms, merged_step_parts, merged_step_spectra, snapshot_lora_factors
 from .spectral import sigma_max_power_iter
 from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
@@ -879,6 +879,13 @@ def make_parser():
                         help="If >0, at every --merged_step_every step, evaluate per-example held-out "
                              "loss on this many fixed eval batches before and after the optimizer step "
                              "and log event loss_delta (RMS and mean of Δℓ_i). 0 disables.")
+    parser.add_argument("--freeze_lora_A", action=argparse.BooleanOptionalAction, default=False,
+                        help="Diagnostic: restore every LoRA A to its pre-step value after each optimizer step, so only B "
+                             "trains (A stays at init). Optimizer-agnostic; the optimizer still computes its A step and "
+                             "state, which is discarded. Tests whether A's state drives the rate dependence of curvature.")
+    parser.add_argument("--save_final_adapter", type=str, default=None,
+                        help="Path (.safetensors) to write the final LoRA factors (<module>.A, <module>.B, raw, no alpha/r) "
+                             "at the end of training. Default off.")
     parser.add_argument("--loss_delta_probe_fp32", action=argparse.BooleanOptionalAction, default=False,
                         help="Run the loss_delta probe forwards in float32 with TF32 off (weights restored to "
                              "their own dtypes after). A bf16 forward's per-example rounding noise (~2e-3) "
@@ -2327,6 +2334,7 @@ def main():
     merged_pairs = None
     loss_probe_batches = None
     loss_probe_factors = None
+    freeze_A_params = None
     for step in range(start_step, args.max_steps + 1):
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
@@ -2376,6 +2384,11 @@ def main():
             # Repeat on identical weights: the measurement's own noise floor.
             loss_probe_repeat = per_example_losses(bare_model, loss_probe_batches, args.loss_delta_probe_fp32) - loss_probe_pre
             loss_probe_factors = merged_pre
+        if args.freeze_lora_A:
+            if freeze_A_params is None:
+                freeze_A_params = [A for A, _, _ in collect_lora_pairs_named(model)]
+                log_event({"event": "freeze_lora_A", "n_pairs": len(freeze_A_params)})
+            freeze_A_snap = [A.detach().clone() for A in freeze_A_params]
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -2387,6 +2400,11 @@ def main():
                 and heldout_batch is not None
             ),
         )
+        if args.freeze_lora_A:
+            with torch.no_grad():
+                for A, A0 in zip(freeze_A_params, freeze_A_snap):
+                    A.copy_(A0)
+            freeze_A_snap = None
         if heldout_batch is not None:
             heldout_direction_losses = measure_heldout_factor_directions(
                 model, optimizer, heldout_batch, device,
@@ -2418,6 +2436,9 @@ def main():
                     "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
                     # ||B A||_F per pair after this step (raw factors): final-adapter displacement, the
                     # alternative to S-bar as the rank-transfer quantity
+                    # (||dB A0||^2, ||B0 dA||^2) per pair: which factor's step carries the merged step
+                    "step_parts_sq": (sp := merged_step_parts(merged_pairs, merged_pre_for_spectrum)),
+                    "dBA_share_median": sorted(x[0] / max(x[0] + x[1], 1e-30) for x in sp)[len(sp) // 2] if sp else None,
                     "adapter_norm": (an := adapter_norms(merged_pairs)),
                     "adapter_norm_median": sorted(an)[len(an) // 2] if len(an) % 2 else 0.5 * (sorted(an)[len(an) // 2 - 1] + sorted(an)[len(an) // 2]),
                 })
@@ -2715,6 +2736,17 @@ def main():
         profiler.stop()
     if wandb_run is not None:
         wandb_run.finish()
+
+    if args.save_final_adapter and is_main():
+        from safetensors.torch import save_file
+        tensors = {}
+        for A, B, name in collect_lora_pairs_named(model):
+            tensors[f"{name}.A"] = A.detach().float().cpu().contiguous()
+            tensors[f"{name}.B"] = B.detach().float().cpu().contiguous()
+        os.makedirs(os.path.dirname(os.path.abspath(args.save_final_adapter)), exist_ok=True)
+        save_file(tensors, args.save_final_adapter, metadata={"step": str(step), "lora_r": str(args.lora_r)})
+        log_event({"event": "final_adapter_saved", "path": args.save_final_adapter, "step": step,
+                   "n_pairs": len(tensors) // 2})
 
     # End-of-run checkpoint cleanup. Successful completion deletes the
     # checkpoint dir (it's no longer needed for resume) unless the user

@@ -58,6 +58,9 @@ mstep_args=()
 [ -n "${TARGET_MODULES:-}" ] && mstep_args+=(--target_modules "$TARGET_MODULES")   # e.g. q_proj,k_proj,v_proj,o_proj
 
 [ "${NO_TF32:-0}" = "1" ] && mstep_args+=(--no_tf32)   # TF32 off: needed where r > a layer's width under --compile (singular r x r Gram)
+[ "${FREEZE_LORA_A:-0}" = "1" ] && mstep_args+=(--freeze_lora_A)   # diagnostic: only B trains (A restored after each step)
+# SAVE_FINAL_ADAPTER=1: write final LoRA factors next to the (cleaned-up) checkpoint dir, which is per-task unique
+[ "${SAVE_FINAL_ADAPTER:-0}" = "1" ] && [ -n "${CHECKPOINT_DIR:-}" ] && mstep_args+=(--save_final_adapter "${CHECKPOINT_DIR%/}_final_adapter.safetensors")
 
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
