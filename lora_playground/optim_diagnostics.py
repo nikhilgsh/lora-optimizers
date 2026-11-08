@@ -132,6 +132,17 @@ def merged_step_norms(pairs, pre):
 
 
 @torch.no_grad()
+def adapter_norms(pairs):
+    """Per-pair ||B A||_F of the current adapter (raw factors, no alpha/r, as merged_step_norms).
+    B starts at zero, so this is the displacement of the merged weight from the base. From r x r Grams:
+    ||BA||_F^2 = sum((B^T B) * (A A^T)); one host sync for all pairs."""
+    out = []
+    for A, B in pairs:
+        Af, Bf = A.float(), B.float()
+        out.append(((Bf.T @ Bf) * (Af @ Af.T)).sum().clamp_min(0.0).sqrt())
+    return torch.stack(out).cpu().tolist() if out else []
+
+@torch.no_grad()
 def merged_step_spectra(pairs, pre):
     """Exact singular values of each pair's first-order merged step U = B0 dA + dB A0.
 

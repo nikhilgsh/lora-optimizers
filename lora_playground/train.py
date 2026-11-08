@@ -51,7 +51,7 @@ from .optim import (
     optimizer_effective_config,
 )
 from .publication_semantics import build_optimizer_variant_semantics_payload
-from .optim_diagnostics import merged_step_norms, merged_step_spectra, snapshot_lora_factors
+from .optim_diagnostics import adapter_norms, merged_step_norms, merged_step_spectra, snapshot_lora_factors
 from .spectral import sigma_max_power_iter
 from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
@@ -2416,6 +2416,10 @@ def main():
                     "merged_tangent_over_lr_median": srt[len(srt) // 2] if len(srt) % 2 else 0.5 * (srt[len(srt) // 2 - 1] + srt[len(srt) // 2]),
                     "merged_tangent_over_lr_mean": sum(ptl) / len(ptl),
                     "merged_tangent_rss": math.sqrt(sum(n * n for n in norms)),
+                    # ||B A||_F per pair after this step (raw factors): final-adapter displacement, the
+                    # alternative to S-bar as the rank-transfer quantity
+                    "adapter_norm": (an := adapter_norms(merged_pairs)),
+                    "adapter_norm_median": sorted(an)[len(an) // 2] if len(an) % 2 else 0.5 * (sorted(an)[len(an) // 2 - 1] + sorted(an)[len(an) // 2]),
                 })
             if args.merged_step_spectrum:
                 # chi = ||U||_2 / lr (fraction of the spectral budget used; PoLoRA bounds it by 1),
