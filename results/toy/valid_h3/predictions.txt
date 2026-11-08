@@ -65,3 +65,33 @@ slower AND the per-mode rate is lower: tau_C longer relative to T. Predictions f
 Mechanism test (N4 seed 2, marginal bins): predict the B-step column space (colB) at r16 concentrates on Omega
 octaves k <= 16 and moves to flatter octaves as eta grows (kappa falls above eta*), while at r256 colB is spread over
 k <= 256 with little eta dependence.
+
+After N4 s2 (replicates s1: r16 t* 0.79 p 1.62; r256 t* 2.09 p 1.86) and N4w2 (omega_alpha 2: r16 t* 0.53 p 1.96;
+r256 t* 0.57 p 1.12; R1 PASS both ranks, R2 fails at r16). Mechanism readout on N4 s2: the B-step column space mix
+(omega-weighted colB) is FLAT in eta (r16 15.4-16.5, r256 2.7-2.9 across 1e4x); kappa falls with eta because A's ROWS
+(the state, lam-weighted 1.25 -> 0.6 at r16) drift onto flat Sigma directions as eta grows; U ~ dB A (>99% near eta*).
+Before N4w15 (omega_alpha 1.5, s1) and N4w2 s2: predict omega_alpha 1.5 lands between: r16 t* ~0.6, p ~1.7-1.9;
+r256 t* ~0.8-1.2, p ~1.3-1.6. N4w2 s2 replicates s1 within +-0.1 in t* and +-0.2 in p.
+
+After N4n1 (omega 1, noise_std 1): R1 PASS both (0.53 / 0.73); p r16 1.96, r256 1.22. Pattern with N4w2: once a
+rank's t*(eta*) reaches ~0.53 its kappa has a trough AT eta* (A-row drift lowers kappa below eta*, the rising
+B dA share with Sigma-stiff dA rows raises it above), so the fit window [eta*/2, 8 eta*] straddles the trough, p ~ 2.
+Before N4n2 (noise_std 2) and N4n025 (noise_std 0.25): predict N4n2 interpolates: r16 t* ~0.6, p ~1.8; r256 t* ~1.0,
+p ~1.5 (R1 marginal at r256). N4n025: both ranks t* ~0.52, p r16 ~2.0, r256 ~1.6-2.0 (trough reaches r256 too).
+
+After N4w2 s2 (R1 PASS both: 0.54/0.69; p 1.88/1.61) and N4n2 (r16 0.56 p 2.01; r256 1.22 p 1.66):
+Before N4n1 s2: replicate s1 (R1 pass both, r256 p ~1.2-1.6, r16 p ~2).
+Before N4S (synth noise, Omega-aligned output a = 1, input c in {1, 0.5}, omega 1, noise_std 1): c = 1 reproduces N4n1
+within seed noise. c = 0.5 makes the A-step rows (dA, from G_A = B^T G_W, input covariance Sigma^c) less stiff, so the
+rise of kappa above eta* from the growing B dA share is weaker -> r16 p falls below 2 (predict 1.6-1.8) while R1 holds.
+
+Fan-out on extra GPUs (before launch): seeds for the R1-passing variants (N4w2 s3, N4w15 s2, N4n1 s3) - predict R1
+holds at both ranks in every seed, p(r256) in 1.1-1.7, p(r16) 1.8-2.0. N4w2Sc05 (omega 2, synth input c = 0.5): r16 p
+1.6-1.8 if the dA-row stiffness explains the r16 kappa rise. N4w2n2 (omega 2, noise 2) and N4w15n2: t* ~0.52-0.6 at
+both ranks; p r256 1.2-1.6, r16 ~2.
+
+After fan-out 1: every R1-passing setting has r16 p 1.88-2.09 and r256 p 1.05-1.21. synth input c = 0.5 (omega 2,
+noise 4) lowered r16 p to 1.71 (vs 1.96 at c = 1) but r256 t* rose to 1.09 (R1 fail). Before fan-out 2 (synth, output
+a = 1 aligned, input c < 1, with lower noise to restore r256 stationarity): predict omega 2, c 0.5, noise 2: r16 t* ~0.53
+p ~1.7; r256 t* 0.6-0.75 p ~1.1-1.4 -> first R1+R2-at-both-ranks candidate if it holds (credence 35%). c = 0: r16 p
+~1.5-1.7 but r256 t* > 0.75 (credence 15%).

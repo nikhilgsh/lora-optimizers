@@ -57,8 +57,8 @@ def smax(M):
 
 
 def vertex(x, y, i):
-    if not 0 < i < len(x) - 1:
-        return float(x[i]), True
+    if not 0 < i < len(x) - 1 or not np.all(np.isfinite(y[i - 1:i + 2])):
+        return float(x[i]), True                                         # grid edge or a diverged neighbour
     c = np.polyfit(np.log(x[i - 1:i + 2]), y[i - 1:i + 2], 2)
     return (float(np.exp(-c[1] / (2 * c[0]))) if c[0] > 0 else float(x[i])), False
 

@@ -38,6 +38,9 @@ def main(f, ladder=False, modes=False):
             sh = lambda X, key: X[:, MK.index(key)] / X[:, MK.index(key)].sum(1, keepdims=True)
             # step-direction curvature scalars per rate: omega-weighted share of the B-step column space and of B's own
             # columns; lam-weighted share of the A-step row space and of A's own rows; share of b on Omega octaves k<=16
+            Mh = np.array(md["mean"]); hk = md["keys"]; hb_ = np.array(md["h_bin"])
+            hC = (Mh[:, hk.index("nE")] @ hb_) / Mh[:, hk.index("nE")].sum(1)       # <h>_C = tr(H C) / tr C (gradient noise in W)
+            print(f"  r{r} <h>_C = tr(HC)/trC per rate (W-space gradient noise): " + " ".join(f"{x:.2f}" for x in hC))
             kcB, kcBs = sh(Mo, "colB") @ omb, sh(Mo, "colB_state") @ omb
             krA, krAs = sh(Mi, "rowA") @ lab, sh(Mi, "rowA_state") @ lab
             bo, bi = sh(Mo, "b2"), sh(Mi, "b2"); bsplit = Mo[:, MK.index("sB")].sum(1) / (Mo[:, MK.index("sB")].sum(1) + Mo[:, MK.index("sA")].sum(1))
