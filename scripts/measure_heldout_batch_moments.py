@@ -40,7 +40,7 @@ from datasets import load_from_disk
 from torch.utils.data import DataLoader
 from transformers import AutoTokenizer, set_seed
 
-from lora_playground.checkpoint import load_checkpoint
+from lora_playground.checkpoint import load_checkpoint, load_optimizer_payload
 from lora_playground.data import PadToMaxCollator
 from lora_playground.optim import (
     CurvatureWhitenLoRA,
@@ -282,9 +282,10 @@ def _quantiles(values: list[float]) -> dict:
 
 
 def _resolve_optimizer_state_path(checkpoint: Path) -> Path:
-    path = checkpoint / "optimizer.pt" if checkpoint.is_dir() else checkpoint
-    if not path.is_file():
-        raise FileNotFoundError(f"optimizer state not found: {path}")
+    """The checkpoint dir holding the optimizer state (either format)."""
+    path = checkpoint if checkpoint.is_dir() else checkpoint.parent
+    if not path.is_dir():
+        raise FileNotFoundError(f"optimizer state not found: {checkpoint}")
     return path
 
 
@@ -624,7 +625,7 @@ def analyze_pullback(args: argparse.Namespace) -> None:
     expected_rank = args.rank if args.rank is not None else int(cli["lora_r"])
     checkpoint = args.checkpoint or Path(artifact["checkpoint"])
     optimizer_path = _resolve_optimizer_state_path(checkpoint.resolve())
-    checkpoint_state = torch.load(optimizer_path, map_location="cpu", weights_only=False)
+    checkpoint_state = load_optimizer_payload(optimizer_path)
     states = checkpoint_state["pair_state"]
     pairs = artifact["pairs"]
     if len(pairs) != len(states):

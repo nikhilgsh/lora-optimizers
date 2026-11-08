@@ -26,12 +26,32 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lora_playground.checkpoint import (
+    LEGACY_OPTIM_FILE,
+    OPTIM_STATE_NAME,
     _pair_state_aliases,
     ckpt_dir_for_step,
     load_checkpoint,
+    load_optimizer_payload,
     prune_checkpoints,
     save_checkpoint,
 )
+from ml_utils import checkpoint as mu_ckpt
+
+
+def _read_payload(ckpt_dir):
+    """The saved optimizer payload, whichever format the dir holds."""
+    return load_optimizer_payload(ckpt_dir)
+
+
+def _write_payload(ckpt_dir, payload):
+    """Rewrite the saved optimizer payload in the format the dir already
+    holds, so a test that edits a checkpoint on disk exercises the same
+    reader production will use on it."""
+    legacy = Path(ckpt_dir) / LEGACY_OPTIM_FILE
+    if legacy.exists():
+        torch.save(payload, legacy)
+    else:
+        mu_ckpt.save_state(ckpt_dir, payload, name=OPTIM_STATE_NAME)
 
 
 class _LoRAModule(nn.Module):
@@ -371,7 +391,7 @@ def test_save_load_round_trips_rng_state_for_debug_replay(tmp_path):
     assert info["rng_restore_status"]["numpy"] is True
     assert info["rng_restore_status"]["torch_cpu"] is True
 
-    payload = torch.load(ckpt / "optimizer.pt", map_location="cpu", weights_only=False)
+    payload = _read_payload(ckpt)
     assert "rng_state" in payload
     if torch.cuda.is_available():
         assert len(payload["rng_state"]["torch_cuda"]) == torch.cuda.device_count()
@@ -399,10 +419,9 @@ def test_load_checkpoint_without_rng_state_still_loads(tmp_path):
         cfg_snapshot={},
     )
 
-    optim_path = ckpt / "optimizer.pt"
-    payload = torch.load(optim_path, map_location="cpu", weights_only=False)
+    payload = _read_payload(ckpt)
     payload.pop("rng_state", None)
-    torch.save(payload, optim_path)
+    _write_payload(ckpt, payload)
 
     dst_model = _PeftLikeWrapper(_ToyModel())
     dst_opt = _make_optimizer(dst_model.inner, "adam-lin-lora")
@@ -637,8 +656,7 @@ def _downgrade_pair_state_keys(ckpt_dir, aliases):
     same reason load applies it that way — `Q_B` is both a retired name and a
     current one. Returns the number of keys downgraded.
     """
-    path = Path(ckpt_dir) / "optimizer.pt"
-    payload = torch.load(path, map_location="cpu", weights_only=False)
+    payload = _read_payload(ckpt_dir)
     back = {new: old for old, new in aliases.items()}
     assert len(back) == len(aliases), "alias map is not invertible"
     n = 0
@@ -649,7 +667,7 @@ def _downgrade_pair_state_keys(ckpt_dir, aliases):
                 n += 1
             renamed[back.get(k, k)] = v
         payload["pair_state"][i] = renamed
-    torch.save(payload, path)
+    _write_payload(ckpt_dir, payload)
     return n
 
 
@@ -719,14 +737,13 @@ def test_intermediate_pair_state_names_load_without_qb_collision(tmp_path):
     from lora_playground.optim import CurvatureWhitenLoRA
 
     _src_model, src_opt, ckpt, _aliases = _save_cw_checkpoint(tmp_path)
-    path = Path(ckpt) / "optimizer.pt"
-    payload = torch.load(path, map_location="cpu", weights_only=False)
+    payload = _read_payload(ckpt)
     small_side_stage = CurvatureWhitenLoRA.PAIR_STATE_ALIAS_STAGES[0]
     for i, entry in payload["pair_state"].items():
         payload["pair_state"][i] = {
             small_side_stage.get(k, k): v for k, v in entry.items()
         }
-    torch.save(payload, path)
+    _write_payload(ckpt, payload)
 
     torch.manual_seed(99)
     dst_model = _PeftLikeWrapper(_ToyModel())

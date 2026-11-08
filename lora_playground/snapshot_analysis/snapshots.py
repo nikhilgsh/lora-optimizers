@@ -58,8 +58,8 @@ RUNS: list[tuple] = [
 @lru_cache(maxsize=32)
 def _load_snapshot_cached(step: int, root_str: str) -> dict:
     root = Path(root_str)
-    sd = torch.load(root / f'step_{step}' / 'optimizer.pt',
-                    map_location='cpu', weights_only=False)
+    from lora_playground.checkpoint import load_optimizer_payload
+    sd = load_optimizer_payload(root / f'step_{step}')
     meta = json.loads((root / f'step_{step}' / 'meta.json').read_text())
     return {
         'pair_state': sd['pair_state'],
