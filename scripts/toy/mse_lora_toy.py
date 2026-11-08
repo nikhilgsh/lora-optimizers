@@ -106,7 +106,8 @@ def run(rank, lrs, a, dev):
             # 1/2 ||U Sigma^1/2||_F^2 (exact for this quadratic loss, merged-step part only)
         A, B = A + dA, B + dB
         if t in evals:
-            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist()}
+            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(),
+                      "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}     # ||Delta W_t||_F, final adapter displacement
     q1 = Qx[:, 0]
     out[a.steps].update({
         "align": (al_sum / 200).tolist(),
