@@ -1,0 +1,13 @@
+r16: S*=0.001671 eta*=0.000609 BA*=0.3132 Lmin=0.3432 L0=0.4506
+308.84 s
+r16: S*=0.001671 eta*=0.000609 BA*=0.3132 Lmin=0.3432 L0=0.4506
+310.06 s
+r16: S*=0.001671 eta*=0.000609 BA*=0.3132 Lmin=0.3432 L0=0.4506
+r16: S*=0.001671 eta*=0.000609 BA*=0.3132 Lmin=0.3432 L0=0.4506
+srun: forcing job termination
+srun: got SIGCONT
+srun: forcing job termination
+srun: Job step aborted: Waiting up to 62 seconds for job step to finish.
+srun: forcing job termination
+[2026-11-08T11:47:49.575] error: *** STEP 7427418.2 ON workergpu069 CANCELLED AT 2026-11-08T11:47:49 DUE to SIGNAL Killed ***
+srun: error: workergpu069: tasks 0-1: Killed

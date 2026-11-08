@@ -1,0 +1,67 @@
+H3 predictions, written BEFORE each variant's screen (2026-11-08). Base = F (polora beta1 0.9, d 1024, alpha 0.5,
+xalpha 1, uninformative_top 1, train A), ranks 16 and 256, T 2000, factor-path probe exact on population loss.
+Symbols: t*(eta) = P/(2Q) (2nd-half means); p = slope of log Q vs log Sbar over [eta*/2, 8 eta*]; kappa = <U,HU>/|U|^2.
+Q = b = c2u + c2v + ..., ~ 1/2 kappa S^2, so p = 2 + dlog kappa / dlog S.
+
+Premise check (before any run): in this toy H = I (x) Sigma and the label-noise gradient covariance is
+noise_std^2 I (x) Sigma / n, i.e. ALREADY proportional to H. The MSE label noise is the exact analogue of CE's
+irreducible-entropy noise (C = Fisher = H at the optimum). So "make C ~ H" is not by itself a new ingredient here;
+what label noise lacks relative to a real LM is (i) state dependence (C scales with the residual), (ii) heavy-tailed
+per-example gradients, (iii) correlated tokens, (iv) curvature/noise anisotropy on the OUTPUT side (real Fisher
+Omega (x) Sigma with a steep Omega; the toy has Omega = I).
+
+N0 label (control, = F seed 1): t*(eta*) ~ 8, p ~ 2.0-2.3 (reproduces pqF). Fails R1.
+
+N1 mult (noise_std 0, batch 64; noise = E (X X^T/n - Sigma)): with rank r < d the unreachable part of D* keeps a
+residual floor, so the noise behaves like label noise with sigma_eff^2 ~ 2 L(t) and output covariance E Sigma E^T.
+Input side still ~ Sigma. Predict: same regime as N0 (progress-limited at eta*, t*(eta*) >~ 3), p ~ 2.0-2.3 (noise
+grows with loss at large eta, which if anything pushes energy toward high curvature -> p >= 2). Credence of R1+R2: 10%.
+
+N2 heavy (nu = 3, label noise_std 4, batch 1024): per-step gradient dominated by a few examples (low-rank spiky noise),
+but the DIRECTION distribution of an outlier example is x ~ Sigma^1/2 z, same as the bulk, so the curvature mix of
+the step is unchanged after the polar map. Predict t*(eta*) within 30% of N0, p ~ 2. Credence 10%.
+
+N3 seq (seq_len 64, rho 0.5): equivalent to a smaller effective batch with the same covariance shape; shifts eta*
+down, no regime change. Predict t*(eta*) ~ N0, p ~ 2. Credence 5%. (Run only if time permits.)
+
+N4 kron-aligned (omega_alpha 1, noise_out_pow 1: H = Omega (x) Sigma, C = sigma^2 Omega (x) Sigma / n): output-side
+noise concentrates in top-Omega directions, so polar(m_B)'s column space (r directions) sits on high-Omega modes,
+more so at r16 than r256 (rank-dependent kappa). Step energy moves toward fast (high-h) modes that equilibrate early,
+so b is dominated by equilibrated modes -> t*(eta*) closer to the stationary 0.5 than N0 (predict 1-3). p: as eta
+grows the momentum becomes MORE noise-dominated relative to the signal which is spread over the unlearned slow
+modes... direction of the kappa trend uncertain; predict p in 1.8-2.2. Credence of R1+R2: 20%.
+
+N4i kron-misaligned control (omega_alpha 1, noise_out_pow 2: C output-isotropic): polar(m_B) column space ~ random in
+output -> kappa_out ~ mean(Omega); predict t* larger than N4 (like N0). If N4 moves t* and N4i does not, alignment
+is the ingredient.
+
+Added before launch (after the N0 r16 check showed t*(eta*) = 7.7, p = 1.95, -slope/b = 19 at eta*):
+Working model: at eta*, -slope/b = 2t* - 1 ~ 1/(2 gamma T), gamma = per-step relaxation rate of the modes that carry b
+(stationary mode: per-step injection b_j = l^2 h_j c_j/2 balances restoring; loss excess = b_j / (2 l h_j)). Real
+-slope/b = 0.18 needs gamma T ~ 3 for the b-carrying modes; the toy's 19 means b sits in modes that do not relax
+in T. With lam ~ i^-1, b-weight per octave of h is flat for a Sigma-blind step, so slow octaves carry as much b as fast.
+N5 synth (no samples; G_W = H E + noise with cov ~ Omega^a (x) Sigma^c, trace matched to label noise):
+  N5c1 (c = 1): control, predict = N0 within seed noise (t*(eta*) ~ 8, p ~ 2).
+  N5c2 (c = 2, noise concentrated on high-lam input modes): the A-step row space (polar(m_A)) moves to high-lam
+       modes; the B-step input space stays A's row space (random at init), so only half of the step concentrates.
+       Predict t*(eta*) lower than N0 (3-6), p ~ 2. Credence R1+R2: 10%.
+  N5c0 (c = 0, curvature-blind noise): predict t*(eta*) >= N0, p ~ 2.
+
+After N4 (omega_alpha 1, aligned; single seed): r16 t*(eta*) = 0.70, p = 1.64; r256 t*(eta*) = 2.16, p = 1.84.
+Before N4w2 (omega_alpha 2, aligned): steeper output curvature concentrates the B-step column space and b on the top
+few Omega modes at both ranks; predict r256 t*(eta*) falls toward 1 (0.8-1.5), r16 stays ~0.6-0.7, p for both
+1.5-1.8. Credence R1+R2 at both ranks: 25%.
+
+After N1 (mult): R1 PASS both ranks (t* 0.60/0.59), p 2.53/2.45 (R2 fail), r256/r16 L ratio 0.19. N4i (misaligned,
+r16 only): t* 3.88, p 1.90 vs aligned N4 0.70/1.64 -> alignment of C with Omega is what moves r16.
+r256 failure (N4 r256 t* 2.16): by P1, t* - 1/2 ~ tau_C / (omega_eff s_m T). At r256 eta* is 6x lower than r16
+(1.8e-4 vs 1.1e-3) because the polar step's Frobenius size grows ~sqrt(r) per unit eta and the noise floor with it,
+and the column space of polar(m_B) spreads over 256 Omega modes (kappa* 7.9 vs 20), so the b-carrying modes are
+slower AND the per-mode rate is lower: tau_C longer relative to T. Predictions for r256 t*(eta*) (r16 in brackets):
+  N4w2  omega_alpha 2 : b concentrated on fewer, stiffer Omega modes -> r256 1.0-1.5 (r16 0.6-0.7).
+  N4T8k T = 8000      : tau_C / T down 4x at fixed eta, eta* drops ~1.5x -> r256 ~1.0-1.3 (r16 ~0.6).
+  N4n1  noise_std 1   : weaker noise raises eta* and the per-mode rate rho/sigma -> tau_C down; but cos (signal share)
+                        rises, so progress share rises too. Predict r256 1.2-1.8 (r16 0.6-0.8). Least confident.
+Mechanism test (N4 seed 2, marginal bins): predict the B-step column space (colB) at r16 concentrates on Omega
+octaves k <= 16 and moves to flatter octaves as eta grows (kappa falls above eta*), while at r256 colB is spread over
+k <= 256 with little eta dependence.
