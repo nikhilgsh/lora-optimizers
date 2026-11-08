@@ -1,6 +1,6 @@
 # Shared optimal step size $\bar S^*$ across LoRA rank
 
-Status as of 2026-11-07. Llama-3.2-1B on OpenMathInstruct-2 (`packed_v1.1`), seed 0, 9000 steps.
+Status as of 2026-11-08. Llama-3.2-1B on OpenMathInstruct-2 (`packed_v1.1`), seed 0, 9000 steps.
 All numbers are single-seed. Regenerate the tables with
 `python scripts/analysis/shared_step_size_table.py`, which writes `results/shared_step_size/{table,probe_runs}.json`,
 and with `lora_playground/sstar_collapse.py` for the constant-lr PoLoRA fit.
@@ -229,6 +229,26 @@ The four attention projections follow the toy law quantitatively; the three MLP 
 - Pre-registered predictions, both wrong for one subset. The per-type law of the previous paragraph, $\eta^*_T \propto 1/\lambda_{\max}(A_T\Sigma_xA_T^\top)$ with the trained ratios in the table, predicted attention-only $\eta^*_{256}/\eta^*_{16} = 0.6$–0.77 and $\bar S^*$ ratio 0.68–0.87, MLP-only $\eta^*$ ratio 1.5–8 and $\bar S^*$ ratio 2.4–13; measured 1.32 / 1.18 and 0.66 / 1.02, so the law fails for the attention types trained alone and is refuted for the MLP types. The alternative, that each type's $\bar S$ at the joint $\eta^*$ is what it does on its own, predicted MLP-only 1.0 / 0.65 (measured 1.02 / 0.66) and attention-only $\bar S^*$ ratio 0.74 (measured 1.18): the attention pairs inside the full model at the joint $\eta^*$ do not share, attention alone does, and the difference is the rate the full model picks, not the per-pair step.
 - $t^*$ over steps 1000–2000 (window means, 90% bootstrap CI over 21 probes): MLP-only 0.52–0.96 at both ranks and attention-only r256 0.56–0.89, every CI containing $\tfrac12$; attention-only r16 0.20–0.48, consistent with its drift at $z = 1.4$–2.7 (§3(a)).
 
+## 6. Base model: $\bar S^*$ is shared across rank on Qwen2.5-0.5B, pretrained and random-init, and differs between bases
+
+Setup (`params/e4_reduce_qwen05_{pretrained,randinit}.json` for r16; `params/e4{b,c}_qwen05_{pretrained,randinit}_r256.json` for r256; `logs/e4_reduce_qwen05_*`, `logs/e4{b,c}_qwen05_*_r256`; `scripts/analysis/e4_topdown_readout.py`):
+
+- PoLoRA on Qwen2.5-0.5B / OpenMathInstruct-2; horizon, batch and fp32 probe cadence as in the module split of §5.
+- Two bases: the pretrained checkpoint, and the same architecture at random init (`--random_init_base`).
+- Rates: five per base at r16 ($2\times$ spacing pretrained, $4\times$ random-init); seven at r256 (the same five plus two past the edge).
+- Qwen2.5-0.5B's k and v projections are 128 wide, below r256. The r256 ladders run on commit 39700c3, which restricts PoLoRA's whitener to the factor's range on pairs with $r > \min(d_{in}, d_{out})$ and is inert otherwise, so the r16 rows (earlier code) are comparable.
+- Before 39700c3 every r256 cell went non-finite within 10 steps under `--compile` with TF32 on; those cells are discarded.
+
+| base, step 2000 | $\eta^*_{16}$ / $\eta^*_{256}$ | $\bar S^*_{16}$ / $\bar S^*_{256}$ | ratio | $\bar S^*$ 16–84% range under loss jitter ($\sigma = 0.0017$), r16 / r256 | best loss r16 / r256 | $t^*$ at $\eta^*$, r16 / r256 |
+|---|---|---|---|---|---|---|
+| pretrained | 0.006 / 0.003 | 0.0101 / 0.0080 | 0.79 | 0.0083–0.0127 / 0.0063–0.0097 | 0.3771 / 0.3701 | 0.62 / 0.34 |
+| random init | 0.064 / 0.256 | 0.192 / 0.193 | 1.00 | 0.191–0.193 / 0.193–0.194 (the $\sigma$ anchor is for losses near 0.4) | 2.813 / 1.924 | 0.52 / 0.56 |
+
+- $\bar S^*$ is shared across rank on both bases while $\eta^*$ moves in opposite directions on the two bases (down $2\times$ pretrained, up $4\times$ random-init).
+- Between the two bases $\bar S^*$ differs about $20\times$. Llama-3.2-1B at the same horizon (§5) sits at 0.0363 / 0.0371. $\bar S^*$ is set by the base model, not by the rank.
+- Pretrained caveat: each ladder's three fitted losses span under $1.5\sigma$, so the jitter range is wide and the rank ratio is loosely pinned.
+- Random-init caveat: the r16 grid is $4\times$ in $\eta$ and its two best losses differ by 0.014; the r256 minimum is peaked. Both are far from converged at this horizon.
+
 ## Reproduce
 
 - Tables: `scripts/analysis/shared_step_size_table.py`.
@@ -241,3 +261,4 @@ The four attention projections follow the toy law quantitatively; the three MLP 
 - Real-model input spectrum: `python scripts/diag/lora_input_spectrum.py --adapter /mnt/ceph/users/nghosh/lora_ckpt/_gradspec/<adapter> --out results/lora_input_spectrum/<adapter>.json` for the two $\eta^*$ PoLoRA adapter exports.
 - Module split: `python scripts/analysis/e5_modsplit_readout.py` (reads `logs/e5_modsplit_*`); same-horizon full-model comparand from `collapse_points(load_grid(), 2000)`.
 - Stationarity reading of the probe: `python scripts/analysis/loss_delta_stationarity.py <log groups> --json results/shared_step_size/loss_delta_stationarity.json`.
+- Base-model reduction (§6): `python scripts/analysis/e4_topdown_readout.py` (reads `logs/e4_reduce_qwen05_*` for r16 and `logs/e4{b,c}_qwen05_*_r256` for r256; prints the ladders, the vertex $\bar S^*$, and the jitter range).
