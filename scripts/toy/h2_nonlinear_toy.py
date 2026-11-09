@@ -92,7 +92,10 @@ def run(rank, lrs, a, dev):
     L0 = eval_loss(A, B, M, a)
     mB = mA = None
     t_start = time.perf_counter()
-    for t in range(1, T + 1):
+    fin_T = None
+    for t in range(1, T + a.drain_steps + 1):
+        if t == T + 1:                                                         # drain: continue at eta*drain_factor
+            fin_T = eval_loss(A, B, M, a); eta = eta * a.drain_factor
         if t in (10, 50) or t % max(T // 10, 1) == 0:                         # progress + ETA on stdout
             el = time.perf_counter() - t_start
             print(f"  [r{rank}] step {t}/{T}  {el:.0f}s elapsed  eta {el / t * (T - t):.0f}s", flush=True)
@@ -124,8 +127,8 @@ def run(rank, lrs, a, dev):
             dB = -eta.view(-1, 1, 1) * mB
             dA = -eta.view(-1, 1, 1) * mA if t > 1 else torch.zeros_like(A)
         U = dB @ A + B @ dA
-        Sn = torch.linalg.matrix_norm(U).double(); S_sum += Sn
-        if t > h0 and (t - h0) % a.probe_every == 0:
+        Sn = torch.linalg.matrix_norm(U).double(); S_sum += Sn * (t <= T)
+        if h0 < t <= T and (t - h0) % a.probe_every == 0:
             f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
             f1 = eval_loss(A + dA, B + dB, M, a) - f0
             for k, v in (("a", 4 * fh - f1), ("b", 2 * (f1 - 2 * fh)), ("S", Sn), ("S2", Sn ** 2), ("f1", f1),
@@ -140,10 +143,13 @@ def run(rank, lrs, a, dev):
             A[bad] = 0; B[bad] = 0                                             # diverged rates: freeze at 0 (marked by loss=nan)
             eta[bad] = 0
     fin = eval_loss(A, B, M, a); fin[eta == 0] = float("nan")
+    drained = None
+    if fin_T is not None:
+        drained = fin.tolist(); fin = fin_T; fin[eta == 0] = float("nan")
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in acc if k != "n"}
     tt = np.array(tl, float); LL = torch.stack(Ls).cpu().numpy()                                      # n_probe x L
     slope = np.polyfit(tt, LL, 1)[0]
-    out = {"loss": fin.tolist(), "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(),
+    out = {"loss": fin.tolist(), "drained": drained, "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(),
            "b": m["b"].tolist(), "S_late": m["S"].tolist(), "S2_late": m["S2"].tolist(), "f1": m["f1"].tolist(),
            "slope": slope.tolist(), "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(),
            "tstar_slope": (-(slope - m["b"]) / (2 * m["b"])).tolist(), "kappa": (2 * m["b"] / m["S2"]).tolist(),
@@ -215,6 +221,8 @@ def main():
     p.add_argument("--n_eval", type=int, default=4096); p.add_argument("--probe_every", type=int, default=5)
     p.add_argument("--evals", default="250,500,1000"); p.add_argument("--spec", action="store_true")
     p.add_argument("--lmax_iters", type=int, default=20)
+    p.add_argument("--drain_steps", type=int, default=0, help="after T, continue this many steps at eta*drain_factor; loss at T is 'loss', after drain 'drained'")
+    p.add_argument("--drain_factor", type=float, default=0.1)
     p.add_argument("--sig_offset", type=int, default=-1, help="-1: random teacher input directions; k>=0: aligned to input eigvecs k, k+1, ...")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default=None)
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]
