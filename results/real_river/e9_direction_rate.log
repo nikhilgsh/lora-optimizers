@@ -1,0 +1,3 @@
+`torch_dtype` is deprecated! Use `dtype` instead!
+r16: gain +0.00238 first-order +0.00424 |P| 9.972 |G| 1.5731 cos 0.0003 | top-k (1/4/16/64) gain frac 0.12 0.34 1.06 1.00 energy 0.10 0.34 0.93 1.00 nuclear 0.07 0.24 0.79 1.00
+r256: gain +0.00470 first-order +0.00650 |P| 5.657 |G| 1.5784 cos 0.0007 | top-k (1/4/16/64) gain frac 0.02 0.03 0.11 0.40 energy 0.02 0.06 0.19 0.54 nuclear 0.01 0.04 0.13 0.41
