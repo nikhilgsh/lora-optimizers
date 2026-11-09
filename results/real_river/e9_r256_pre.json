@@ -1,0 +1,29 @@
+{
+ "n_batches": 48,
+ "pairs": [
+  {
+   "r": 256,
+   "tag": "e9_pre",
+   "files": [
+    "/mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_2_pre.safetensors",
+    "/mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_3_pre.safetensors"
+   ],
+   "lr_a": null,
+   "lr_b": null,
+   "L_a": 0.38316078740420934,
+   "L_b": 0.3801187129317051,
+   "frac": {
+    "1": 0.012469422220563273,
+    "4": 0.04153277719469422,
+    "16": 0.1557318315594176,
+    "64": 0.517224100024029
+   },
+   "dL_k": {
+    "1": -3.7932911024052274e-05,
+    "4": -0.00012634580127618422,
+    "16": -0.00047374782934322957,
+    "64": -0.0015734342312470617
+   }
+  }
+ ]
+}

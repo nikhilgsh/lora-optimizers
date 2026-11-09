@@ -1,0 +1,2 @@
+`torch_dtype` is deprecated! Use `dtype` instead!
+r16 e9_pre: L_a 0.38872 L_b 0.38671 (dL -0.00201) progress fraction k1 dL -0.00029 k4 dL -0.00046 k16 dL +0.00059 k64 dL -0.00201  [81s]
