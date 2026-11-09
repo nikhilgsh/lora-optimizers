@@ -1,0 +1,8 @@
+Q_al2.0_xa1_so0 --act id --loss mse --alpha 2.0 --xalpha 1.0 --sig_offset 0
+V7_al1.2_xa1_so0 --alpha 1.2 --xalpha 1.0 --sig_offset 0
+Q_al2.0_xa1_so64 --act id --loss mse --alpha 2.0 --xalpha 1.0 --sig_offset 64
+V7_al1.2_xa1_so64 --alpha 1.2 --xalpha 1.0 --sig_offset 64
+Q_al2.0_xa1_so256 --act id --loss mse --alpha 2.0 --xalpha 1.0 --sig_offset 256
+V7_al1.2_xa1_so256 --alpha 1.2 --xalpha 1.0 --sig_offset 256
+Q_al2.0_xa1_so512 --act id --loss mse --alpha 2.0 --xalpha 1.0 --sig_offset 512
+V7_al1.2_xa1_so512 --alpha 1.2 --xalpha 1.0 --sig_offset 512

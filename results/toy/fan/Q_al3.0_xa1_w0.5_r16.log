@@ -1,0 +1,32 @@
+  [r16] step 10/2000  0s elapsed  eta 61s
+  [r16] step 50/2000  1s elapsed  eta 43s
+  [r16] step 200/2000  4s elapsed  eta 36s
+  [r16] step 400/2000  8s elapsed  eta 32s
+  [r16] step 600/2000  12s elapsed  eta 28s
+  [r16] step 800/2000  16s elapsed  eta 24s
+  [r16] step 1000/2000  20s elapsed  eta 20s
+  [r16] step 1200/2000  27s elapsed  eta 18s
+  [r16] step 1400/2000  34s elapsed  eta 15s
+  [r16] step 1600/2000  41s elapsed  eta 10s
+  [r16] step 1800/2000  49s elapsed  eta 5s
+  [r16] step 2000/2000  56s elapsed  eta 0s
+r16: S*=0.05983 eta*=0.0783 Lmin=1.0801 L0=44829 t*slope@best=0.526 t*probe@best=0.503
+  lr=0.001 L=31261 Sbar=0.00126 b=-0.000491 a=-7.34 slope=-7.28 t*s=-7405.960 t*p=-7467.290 kappa=-707
+  lr=0.00147 L=25230 Sbar=0.00181 b=0.000526 a=-9.91 slope=-10 t*s=9516.617 t*p=9423.856 kappa=358
+  lr=0.00215 L=19995 Sbar=0.0026 b=0.00255 a=-10.1 slope=-9.94 t*s=1950.023 t*p=1982.566 kappa=822
+  lr=0.00316 L=15055 Sbar=0.00384 b=0.00667 a=-9.07 slope=-8.98 t*s=673.503 t*p=679.783 kappa=930
+  lr=0.00464 L=11038 Sbar=0.00557 b=0.0138 a=-7.97 slope=-7.66 t*s=277.677 t*p=288.566 kappa=903
+  lr=0.00681 L=7593.6 Sbar=0.00786 b=0.0245 a=-6.67 slope=-6.46 t*s=132.242 t*p=136.059 kappa=886
+  lr=0.01 L=4864.3 Sbar=0.0113 b=0.0527 a=-5.43 slope=-5.19 t*s=49.717 t*p=51.523 kappa=911
+  lr=0.0147 L=2707 Sbar=0.0161 b=0.101 a=-4.25 slope=-4.01 t*s=20.306 t*p=20.980 kappa=912
+  lr=0.0215 L=1128.1 Sbar=0.0229 b=0.428 a=-3.63 slope=-3.11 t*s=4.133 t*p=4.247 kappa=1.87e+03
+  lr=0.0316 L=263.45 Sbar=0.0312 b=1.16 a=-3.26 slope=-1.95 t*s=1.342 t*p=1.404 kappa=2.98e+03
+  lr=0.0464 L=10.016 Sbar=0.0425 b=1.72 a=-2.71 slope=-0.813 t*s=0.736 t*p=0.786 kappa=2.53e+03
+  lr=0.0681 L=1.0801 Sbar=0.0543 b=2.13 a=-2.14 slope=-0.111 t*s=0.526 t*p=0.503 kappa=2.16e+03
+  lr=0.1 L=2.5091 Sbar=0.0704 b=4.23 a=-4.18 slope=-0.00118 t*s=0.500 t*p=0.495 kappa=3e+03
+  lr=0.147 L=2.1939 Sbar=0.0943 b=7.83 a=-7.79 slope=-0.000269 t*s=0.500 t*p=0.498 kappa=2.73e+03
+  lr=0.215 L=20.931 Sbar=0.13 b=17.8 a=-17.8 slope=-0.000784 t*s=0.500 t*p=0.499 kappa=2.85e+03
+  lr=0.316 L=4.8712 Sbar=0.185 b=37.2 a=-37 slope=-0.00194 t*s=0.500 t*p=0.496 kappa=2.63e+03
+  lr=0.464 L=77.784 Sbar=0.269 b=75.1 a=-75.6 slope=-0.00638 t*s=0.500 t*p=0.503 kappa=2.35e+03
+  lr=0.681 L=120.33 Sbar=0.392 b=128 a=-129 slope=-0.0209 t*s=0.500 t*p=0.503 kappa=1.81e+03
+  lr=1 L=26.791 Sbar=0.585 b=200 a=-200 slope=-0.0324 t*s=0.500 t*p=0.499 kappa=1.23e+03

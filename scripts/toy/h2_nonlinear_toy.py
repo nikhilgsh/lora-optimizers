@@ -36,6 +36,8 @@ def build(a, dev):
     W0 = a.w0 * rn(d, d) / math.sqrt(d)
     s = torch.arange(1, d + 1, device=dev, dtype=torch.float64) ** (-a.alpha); s = a.dnorm * s / s.norm()
     Q1, _ = torch.linalg.qr(rn(d, d)); Q2, _ = torch.linalg.qr(rn(d, d))
+    if a.sig_offset >= 0:                    # teacher input directions = input eigvecs from index sig_offset (cyclic):
+        Q2 = torch.roll(Qx, -a.sig_offset, 1)  # large offset puts the signal on low-variance (flat) inputs
     Dst = (Q1 * s) @ Q2.T
     V = a.vscale * rn(K, d) / math.sqrt(d)
     Xe = Lx @ rn(d, a.n_eval)
@@ -213,6 +215,7 @@ def main():
     p.add_argument("--n_eval", type=int, default=4096); p.add_argument("--probe_every", type=int, default=5)
     p.add_argument("--evals", default="250,500,1000"); p.add_argument("--spec", action="store_true")
     p.add_argument("--lmax_iters", type=int, default=20)
+    p.add_argument("--sig_offset", type=int, default=-1, help="-1: random teacher input directions; k>=0: aligned to input eigvecs k, k+1, ...")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default=None)
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]
     torch.backends.cuda.matmul.allow_tf32 = False

@@ -1,0 +1,6 @@
+Q_al3.0_xa1_w0.5 --act id --loss mse --alpha 3.0 --xalpha 1.0 --w0 0.5
+Q_al3.0_xa1_w1 --act id --loss mse --alpha 3.0 --xalpha 1.0 --w0 1.0
+Q_al3.0_xa1_w2 --act id --loss mse --alpha 3.0 --xalpha 1.0 --w0 2.0
+V7_xa1.0_w0.5 --xalpha 1.0 --w0 0.5
+V7_xa1.0_w1 --xalpha 1.0 --w0 1.0
+V7_xa1.0_w2 --xalpha 1.0 --w0 2.0
