@@ -1,0 +1,7 @@
+Q_al1.5_xa0_b1024 --act id --loss mse --alpha 1.5 --xalpha 0.0
+Q_al1.5_xa1_b1024 --act id --loss mse --alpha 1.5 --xalpha 1.0
+Q_al3.0_xa0_b1024 --act id --loss mse --alpha 3.0 --xalpha 0.0
+Q_al3.0_xa1_b1024 --act id --loss mse --alpha 3.0 --xalpha 1.0
+Q_al1.5_xa0_b64 --act id --loss mse --alpha 1.5 --xalpha 0.0 --batch 64
+Q_al3.0_xa0_b64 --act id --loss mse --alpha 3.0 --xalpha 0.0 --batch 64
+Q_al3.0_xa1_b64 --act id --loss mse --alpha 3.0 --xalpha 1.0 --batch 64
