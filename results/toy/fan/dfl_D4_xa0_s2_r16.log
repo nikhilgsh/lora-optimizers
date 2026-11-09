@@ -1,0 +1,15 @@
+  [r16 D4] step 10/2000  0s elapsed  eta 77s
+  [r16 D4] step 50/2000  2s elapsed  eta 64s
+  [r16 D4] step 200/2000  6s elapsed  eta 57s
+  [r16 D4] step 400/2000  13s elapsed  eta 51s
+  [r16 D4] step 600/2000  19s elapsed  eta 44s
+  [r16 D4] step 800/2000  25s elapsed  eta 38s
+  [r16 D4] step 1000/2000  32s elapsed  eta 32s
+  [r16 D4] step 1200/2000  38s elapsed  eta 25s
+  [r16 D4] step 1400/2000  44s elapsed  eta 19s
+  [r16 D4] step 1600/2000  51s elapsed  eta 13s
+  [r16 D4] step 1800/2000  57s elapsed  eta 6s
+  [r16 D4] step 2000/2000  62s elapsed  eta 0s
+  [r16 D4] step 2200/2000  68s elapsed  eta -6s
+  [r16 D4] step 2400/2000  73s elapsed  eta -12s
+r16: S*=0.101 eta*=0.0687 Lmin=0.54497 L0=4.2297 t*probe@best=0.228

@@ -85,6 +85,35 @@ def xprobe(A, B, dA, dB, M, a, n=2048):
     return (cross / D).tolist(), (self_ / D).tolist()
 
 
+def forward_merged(X, Wm, M, a):
+    """X: d x n ; Wm: D x L x d x d merged weights W0 + BA (float64) -> logits L x K x n."""
+    act = ACT[a.act]; h = X.double().expand(Wm.shape[1], *X.shape)
+    for l in range(a.depth):
+        h = h + act(Wm[l] @ h) / math.sqrt(a.depth)
+    return M["V"].double() @ h
+
+
+@torch.no_grad()
+def floor_geometry(BA_T, BA_D, M, a, chunk=1024):
+    """Drain displacement D = BA_T - BA_drained over all layers; F = L(T) - L(drained) = F_first + F_quad exactly along D;
+    curvature along D-hat at the drained state; |D|^2 per layer; input variance along D (per layer, mean)."""
+    W0 = M["W0"].double().unsqueeze(1)
+    def Lm(Wd):
+        tot = 0
+        for i in range(0, M["Xe"].shape[1], chunk):
+            X = M["Xe"][:, i:i + chunk]
+            tot = tot + loss(forward_merged(X, W0 + Wd, M, a), M["Zt"][:, i:i + chunk].double(), a) * X.shape[1]
+        return tot / M["Xe"].shape[1]
+    D = BA_T - BA_D; n = D.square().sum((0, 2, 3)).sqrt(); Dh = D / n.view(1, -1, 1, 1).clamp_min(1e-30)
+    L0, LT, Lmn = Lm(BA_D), Lm(BA_T), Lm(BA_D - D)
+    h = 0.5; st = (h * n).view(1, -1, 1, 1)
+    kD = (Lm(BA_D + st * Dh) - 2 * L0 + Lm(BA_D - st * Dh)) / (h * n).clamp_min(1e-30) ** 2
+    Lx = M["Lx"].double()
+    e_in = ((Dh @ Lx).square().sum((2, 3)) / Dh.square().sum((2, 3)).clamp_min(1e-30)).mean(0)
+    return {"D_norm": n.tolist(), "D_layer_sq": D.square().sum((2, 3)).T.tolist(), "kD": kD.tolist(), "e_in_D": e_in.tolist(),
+            "F_first": ((LT - Lmn) / 2).tolist(), "F_quad": ((LT + Lmn - 2 * L0) / 2).tolist()}
+
+
 def run(rank, lrs, a, dev):
     M = build(a, dev); g = M["g"]; d, D, L = a.d, a.depth, len(lrs)
     M["Zt"] = teacher(M["Xe"], M, a)
@@ -96,7 +125,10 @@ def run(rank, lrs, a, dev):
     acc = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("a", "b", "n")}
     L0 = eval_loss(A, B, M, a); mA = mB = None; evals = {}; xp = {}; t0 = time.perf_counter()
     flat = lambda Z: Z.reshape(D * L, *Z.shape[2:])
-    for t in range(1, T + 1):
+    fin_T = None
+    for t in range(1, T + a.drain_steps + 1):
+        if t == T + 1:                                                         # drain at eta*drain_factor
+            fin_T = eval_loss(A, B, M, a); eta = eta * a.drain_factor; BA_T = (B @ A).double()
         if t in (10, 50) or t % max(T // 10, 1) == 0:
             el = time.perf_counter() - t0
             print(f"  [r{rank} D{D}] step {t}/{T}  {el:.0f}s elapsed  eta {el / t * (T - t):.0f}s", flush=True)
@@ -125,10 +157,10 @@ def run(rank, lrs, a, dev):
             S_sum += torch.linalg.matrix_norm(dB[keep] @ A[keep] + B[keep] @ dA[keep]).double()
         else:
             S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                  # trained layers x L
-            S_sum += S.median(0).values.double()
+            S_sum += S.median(0).values.double() * (t <= T)
         if t in a.xprobe_steps and a.n_lora > 1:
             xp[t] = dict(zip(("cross", "self"), xprobe(A, B, dA, dB, M, a)), S=S.median(0).values.tolist() if not a.round_robin else None)
-        if t > h0 and (t - h0) % a.probe_every == 0:
+        if h0 < t <= T and (t - h0) % a.probe_every == 0:
             f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
             f1 = eval_loss(A + dA, B + dB, M, a) - f0
             acc["a"] += 4 * fh - f1; acc["b"] += 2 * (f1 - 2 * fh); acc["n"] += 1
@@ -138,10 +170,12 @@ def run(rank, lrs, a, dev):
         bad = ~(torch.isfinite(A).flatten(2).all(-1).all(0) & torch.isfinite(B).flatten(2).all(-1).all(0))
         if bad.any():
             A[:, bad] = 0; B[:, bad] = 0; eta[:, bad] = 0
-    fin = eval_loss(A, B, M, a); fin[eta.view(-1) == 0] = float("nan")
+    fin = eval_loss(A, B, M, a); fin[eta.view(-1) == 0] = float("nan"); drained = fl = None
+    if fin_T is not None:
+        drained = fin.tolist(); fl = floor_geometry(BA_T, (B @ A).double(), M, a); fin = fin_T; fin[eta.view(-1) == 0] = float("nan")
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in ("a", "b")}
     return {"loss": fin.tolist(), "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(), "b": m["b"].tolist(),
-            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp}
+            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp, "drained": drained, "fluct": fl}
 
 
 def main():
@@ -160,6 +194,7 @@ def main():
     p.add_argument("--n_lora", type=int, default=None, help="train LoRA on the first n_lora layers only (default: all)")
     p.add_argument("--round_robin", action="store_true", help="update one trained layer per step, cycling")
     p.add_argument("--xprobe_steps", default="", help="steps at which to measure cross-layer gradient coupling")
+    p.add_argument("--drain_steps", type=int, default=0); p.add_argument("--drain_factor", type=float, default=0.1)
     p.add_argument("--out", default=None)
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth; a.xprobe_steps = [int(x) for x in a.xprobe_steps.split(",") if x]
     torch.backends.cuda.matmul.allow_tf32 = False

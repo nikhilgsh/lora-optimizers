@@ -1,0 +1,8 @@
+dfl_D1_xa1_s1 --depth 1 --seed 1 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D1_xa1_s2 --depth 1 --seed 2 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D1_xa1_s3 --depth 1 --seed 3 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D4_xa1_s1 --depth 4 --seed 1 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D4_xa1_s2 --depth 4 --seed 2 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D4_xa1_s3 --depth 4 --seed 3 --xalpha 1.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D4_xa0_s1 --depth 4 --seed 1 --xalpha 0.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500
+dfl_D4_xa0_s2 --depth 4 --seed 2 --xalpha 0.0 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 1000 --probe_every 1000 --drain_steps 500

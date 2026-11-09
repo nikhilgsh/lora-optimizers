@@ -1,0 +1,36 @@
+  [r16] step 10/2000  0s elapsed  eta 87s
+  [r16] step 50/2000  2s elapsed  eta 65s
+  [r16] step 200/2000  6s elapsed  eta 56s
+  [r16] step 400/2000  12s elapsed  eta 50s
+  [r16] step 600/2000  19s elapsed  eta 44s
+  [r16] step 800/2000  25s elapsed  eta 37s
+  [r16] step 1000/2000  31s elapsed  eta 31s
+  [r16] step 1200/2000  37s elapsed  eta 25s
+  [r16] step 1400/2000  43s elapsed  eta 19s
+  [r16] step 1600/2000  49s elapsed  eta 12s
+  [r16] step 1800/2000  56s elapsed  eta 6s
+  [r16] step 2000/2000  62s elapsed  eta 0s
+  [r16] step 2200/2000  68s elapsed  eta -6s
+  [r16] step 2400/2000  74s elapsed  eta -12s
+/mnt/home/nghosh/lora/scripts/toy/h2_nonlinear_toy.py:205: RankWarning: Polyfit may be poorly conditioned
+  slope = np.polyfit(tt, LL, 1)[0]
+r16: S*=0.02366 eta*=0.0214 Lmin=0.04595 L0=5.1099 t*slope@best=0.495 t*probe@best=0.949
+  lr=0.001 L=0.28031 Sbar=0.00213 b=4.32e-05 a=-0.000213 slope=7.01e-05 t*s=-0.311 t*p=2.460 kappa=24.9
+  lr=0.00147 L=0.18709 Sbar=0.00294 b=8.88e-05 a=-0.000118 slope=4.68e-05 t*s=0.237 t*p=0.663 kappa=35.6
+  lr=0.00215 L=0.13224 Sbar=0.00398 b=0.000146 a=-0.000121 slope=3.31e-05 t*s=0.387 t*p=0.415 kappa=36.5
+  lr=0.00316 L=0.099313 Sbar=0.00533 b=0.000122 a=-0.000231 slope=2.49e-05 t*s=0.398 t*p=0.943 kappa=15.6
+  lr=0.00464 L=0.07913 Sbar=0.0071 b=0.000233 a=-0.000338 slope=1.98e-05 t*s=0.457 t*p=0.726 kappa=14.7
+  lr=0.00681 L=0.065704 Sbar=0.00944 b=0.00053 a=-0.00126 slope=1.66e-05 t*s=0.484 t*p=1.190 kappa=17.5
+  lr=0.01 L=0.055675 Sbar=0.0127 b=0.000738 a=-0.00176 slope=1.42e-05 t*s=0.490 t*p=1.193 kappa=14.5
+  lr=0.0147 L=0.049397 Sbar=0.0171 b=0.000753 a=-0.00212 slope=1.27e-05 t*s=0.492 t*p=1.407 kappa=9.07
+  lr=0.0215 L=0.04595 Sbar=0.0234 b=0.00124 a=-0.00235 slope=1.18e-05 t*s=0.495 t*p=0.949 kappa=7.23
+  lr=0.0316 L=0.049691 Sbar=0.0332 b=0.0018 a=-0.000193 slope=1.2e-05 t*s=0.497 t*p=0.054 kappa=4.28
+  lr=0.0464 L=0.051961 Sbar=0.0504 b=0.00261 a=-0.00125 slope=1.27e-05 t*s=0.498 t*p=0.240 kappa=2.36
+  lr=0.0681 L=0.052099 Sbar=0.0752 b=0.00486 a=-0.00911 slope=1.41e-05 t*s=0.499 t*p=0.938 kappa=2.37
+  lr=0.1 L=0.061389 Sbar=0.108 b=0.00916 a=-0.0126 slope=1.62e-05 t*s=0.499 t*p=0.690 kappa=2.13
+  lr=0.147 L=0.08653 Sbar=0.153 b=0.00845 a=-0.00886 slope=2.17e-05 t*s=0.499 t*p=0.524 kappa=0.971
+  lr=0.215 L=0.10867 Sbar=0.216 b=0.0127 a=-0.0164 slope=2.81e-05 t*s=0.499 t*p=0.647 kappa=0.741
+  lr=0.316 L=0.11663 Sbar=0.308 b=0.0301 a=-0.0491 slope=3.39e-05 t*s=0.499 t*p=0.816 kappa=0.791
+  lr=0.464 L=0.1959 Sbar=0.457 b=0.0318 a=-0.00579 slope=4.25e-05 t*s=0.499 t*p=0.091 kappa=0.383
+  lr=0.681 L=0.25327 Sbar=0.665 b=0.083 a=-0.0435 slope=5.34e-05 t*s=0.500 t*p=0.262 kappa=0.5
+  lr=1 L=0.28879 Sbar=1.01 b=0.107 a=-0.13 slope=7.79e-05 t*s=0.500 t*p=0.606 kappa=0.242

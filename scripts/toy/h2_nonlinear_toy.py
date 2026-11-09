@@ -100,6 +100,32 @@ def floor_geometry(BA_T, BA_D, M, a, hs=(0.25, 0.5)):
     return out
 
 
+def river_geometry(BA_D, M, a, ks=(1, 4, 16, 64)):
+    """Is the progress low-dimensional? P_j = BA_drained(lr_{j+1}) - BA_drained(lr_j), the extra displacement a larger
+    rate buys after the floor is drained. Per adjacent pair j: Frobenius energy fraction in P_j's top-k singular
+    directions, and loss fraction = [L(BA_j + P_j^(k)) - L(BA_j)] / [L(BA_j + P_j) - L(BA_j)] with P_j^(k) the rank-k
+    truncation. Also the singular vectors' overlap with the teacher's top-16 input/output directions."""
+    W0, V, Xe, Zt = M["W0"], M["V"], M["Xe"], M["Zt"]
+    def Lw(Dw, chunk=1024):
+        tot = 0
+        for i in range(0, Xe.shape[1], chunk):
+            X = Xe[:, i:i + chunk]; tot = tot + per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
+        return tot / Xe.shape[1]
+    P = BA_D[1:] - BA_D[:-1]; base = BA_D[:-1]
+    U, sv, Vh = torch.linalg.svd(P)
+    e2 = sv.square(); tot = e2.sum(-1).clamp_min(1e-30)
+    L0 = Lw(base); dfull = Lw(base + P) - L0
+    out = {"energy": {}, "loss_frac": {}, "dL_full": dfull.tolist()}
+    for k in ks:
+        out["energy"][k] = (e2[:, :k].sum(-1) / tot).tolist()
+        Pk = (U[:, :, :k] * sv[:, None, :k]) @ Vh[:, :k]
+        out["loss_frac"][k] = ((Lw(base + Pk) - L0) / dfull).tolist()
+    Ut, _, Vt = torch.linalg.svd(M["Dst"])                                  # teacher's top-16 output / input directions
+    out["teacher_overlap_out16"] = ((Ut[:, :16].T @ U[:, :, :16]).square().sum((1, 2)) / 16).tolist()
+    out["teacher_overlap_in16"] = ((Vt[:16] @ Vh[:, :16].transpose(1, 2)).square().sum((1, 2)) / 16).tolist()
+    return out
+
+
 def run(rank, lrs, a, dev):
     M = build(a, dev); g = M["g"]; d = a.d; L = len(lrs)
     W0f, Vf, Lx = M["W0"].float(), M["V"].float(), M["Lx"].float()
@@ -173,6 +199,7 @@ def run(rank, lrs, a, dev):
     if fin_T is not None:
         drained = fin.tolist(); fin = fin_T; fin[eta == 0] = float("nan")
         fluct = floor_geometry(BA_T, (B @ A).double(), M, a); fluct["e_in_A"] = e_in_A
+        fluct["river"] = river_geometry((B @ A).double(), M, a)
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in acc if k != "n"}
     tt = np.array(tl, float); LL = torch.stack(Ls).cpu().numpy()                                      # n_probe x L
     slope = np.polyfit(tt, LL, 1)[0]
