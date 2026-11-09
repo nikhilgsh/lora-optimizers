@@ -32,8 +32,12 @@ def main():
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_qwen25")
     ap.add_argument("--n_batches", type=int, default=16); ap.add_argument("--h", type=float, default=0.5)
     ap.add_argument("--ranks", default="16,256"); ap.add_argument("--dirs", default="P,D"); ap.add_argument("--blocks", default="all", help="a-b block range for the split")
+    ap.add_argument("--spec", default=None, help="rank:ckpt_root:task_a:task_b, overrides the e9 pairs")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(); dev = torch.device("cuda")
+    global C
+    if a.spec:
+        sr, root, ta, tb = a.spec.split(":"); C = root + "/task_{}_{}.safetensors"; PAIRS[int(sr)] = (int(ta), int(tb)); a.ranks = sr
     tok = AutoTokenizer.from_pretrained(a.model)
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev).eval()
     mods = dict(model.named_modules()); base = {}
