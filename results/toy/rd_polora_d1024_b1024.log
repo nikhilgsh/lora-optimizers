@@ -1,0 +1,4 @@
+opt=polora_w d=1024 alpha=0.5 xalpha=1.0 batch=1024 noise=0.1
+T=100: r16: edge lr=0.03  r64: edge lr=0.03  r256: edge lr=0.03
+T=300: r16: edge lr=0.03  r64: edge lr=0.03  r256: edge lr=0.03
+T=1000: r16: S*=0.01705 eta*=0.0146 S*/eta*=1.16 Lmin=0.1909  r64: S*=0.02289 eta*=0.0141 S*/eta*=1.63 Lmin=0.1043  r256: S*=0.03646 eta*=0.0122 S*/eta*=2.98 Lmin=0.06165
