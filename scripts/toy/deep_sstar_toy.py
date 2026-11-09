@@ -100,8 +100,13 @@ def run(rank, lrs, a, dev):
             dA = torch.zeros_like(A)
         if a.n_lora < D:                                                       # only the first n_lora layers are trained
             dA[a.n_lora:] = 0; dB[a.n_lora:] = 0
-        S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                      # trained layers x L
-        S_sum += S.median(0).values.double()
+        if a.round_robin:                                                     # one layer's pair updated per step:
+            keep = (t - 1) % a.n_lora                                          # no same-step cross-layer interference
+            m = torch.zeros(D, 1, 1, 1, device=dev); m[keep] = 1; dA = dA * m; dB = dB * m
+            S_sum += torch.linalg.matrix_norm(dB[keep] @ A[keep] + B[keep] @ dA[keep]).double()
+        else:
+            S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                  # trained layers x L
+            S_sum += S.median(0).values.double()
         if t > h0 and (t - h0) % a.probe_every == 0:
             f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
             f1 = eval_loss(A + dA, B + dB, M, a) - f0
@@ -132,6 +137,7 @@ def main():
     p.add_argument("--n_eval", type=int, default=4096); p.add_argument("--probe_every", type=int, default=5)
     p.add_argument("--evals", default="250,500,1000"); p.add_argument("--seed", type=int, default=1)
     p.add_argument("--n_lora", type=int, default=None, help="train LoRA on the first n_lora layers only (default: all)")
+    p.add_argument("--round_robin", action="store_true", help="update one trained layer per step, cycling")
     p.add_argument("--out", default=None)
     a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth
     torch.backends.cuda.matmul.allow_tf32 = False
