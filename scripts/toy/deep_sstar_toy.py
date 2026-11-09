@@ -108,9 +108,13 @@ def floor_geometry(BA_T, BA_D, M, a, chunk=1024):
     L0, LT, Lmn = Lm(BA_D), Lm(BA_T), Lm(BA_D - D)
     h = 0.5; st = (h * n).view(1, -1, 1, 1)
     kD = (Lm(BA_D + st * Dh) - 2 * L0 + Lm(BA_D - st * Dh)) / (h * n).clamp_min(1e-30) ** 2
+    kdiag = torch.zeros_like(kD)                                               # within-layer part: perturb one layer at a time
+    for l in range(D.shape[0]):
+        mk = torch.zeros(D.shape[0], 1, 1, 1, device=D.device, dtype=D.dtype); mk[l] = 1
+        kdiag = kdiag + (Lm(BA_D + st * Dh * mk) - 2 * L0 + Lm(BA_D - st * Dh * mk)) / (h * n).clamp_min(1e-30) ** 2
     Lx = M["Lx"].double()
     e_in = ((Dh @ Lx).square().sum((2, 3)) / Dh.square().sum((2, 3)).clamp_min(1e-30)).mean(0)
-    return {"D_norm": n.tolist(), "D_layer_sq": D.square().sum((2, 3)).T.tolist(), "kD": kD.tolist(), "e_in_D": e_in.tolist(),
+    return {"D_norm": n.tolist(), "D_layer_sq": D.square().sum((2, 3)).T.tolist(), "kD": kD.tolist(), "kD_diag": kdiag.tolist(), "kD_cross": (kD - kdiag).tolist(), "e_in_D": e_in.tolist(),
             "F_first": ((LT - Lmn) / 2).tolist(), "F_quad": ((LT + Lmn - 2 * L0) / 2).tolist()}
 
 

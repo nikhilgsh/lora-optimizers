@@ -59,6 +59,7 @@ mstep_args=()
 
 [ "${NO_TF32:-0}" = "1" ] && mstep_args+=(--no_tf32)   # TF32 off: needed where r > a layer's width under --compile (singular r x r Gram)
 [ "${FREEZE_LORA_A:-0}" = "1" ] && mstep_args+=(--freeze_lora_A)   # diagnostic: only B trains (A restored after each step)
+[ "${RESUME_OVERRIDE_LR:-0}" = "1" ] && mstep_args+=(--resume_override_lr)   # resume a checkpoint at this task's --lr (drain / swap tests)
 # SAVE_FINAL_ADAPTER=1: write final LoRA factors next to the (cleaned-up) checkpoint dir, which is per-task unique
 [ "${SAVE_FINAL_ADAPTER:-0}" = "1" ] && [ -n "${CHECKPOINT_DIR:-}" ] && mstep_args+=(--save_final_adapter "${CHECKPOINT_DIR%/}_final_adapter.safetensors")
 
