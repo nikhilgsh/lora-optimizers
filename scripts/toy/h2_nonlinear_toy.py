@@ -20,7 +20,7 @@ t*_slope = -(slope - b) / (2 b) (as e4d_probe_variance.txt's t*_slope); kappa = 
 --spec: at the end, curvature of the eval loss along the late steps split by component: the merged-update
 direction's Hessian quadratic form (Gauss-Newton + residual) via exact second differences in W along U and along V.
 """
-import argparse, json, math
+import argparse, json, math, time
 import numpy as np
 import torch
 
@@ -89,7 +89,11 @@ def run(rank, lrs, a, dev):
     tl, Ls, evals = [], [], {}
     L0 = eval_loss(A, B, M, a)
     mB = mA = None
+    t_start = time.perf_counter()
     for t in range(1, T + 1):
+        if t in (10, 50) or t % max(T // 10, 1) == 0:                         # progress + ETA on stdout
+            el = time.perf_counter() - t_start
+            print(f"  [r{rank}] step {t}/{T}  {el:.0f}s elapsed  eta {el / t * (T - t):.0f}s", flush=True)
         X = Lx @ torch.randn(d, a.batch, generator=g, device=dev)
         with torch.no_grad():
             zt = head(Wtf @ X, a, Vf)
