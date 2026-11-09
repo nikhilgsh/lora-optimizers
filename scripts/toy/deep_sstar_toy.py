@@ -66,6 +66,25 @@ def eval_loss(A, B, M, a, chunk=1024):
     return tot / M["Xe"].shape[1]
 
 
+def xprobe(A, B, dA, dB, M, a, n=2048):
+    """Cross-layer coupling of one step: apply layer m's step alone, measure the change of the eval-loss gradient
+    (w.r.t. all factors) on the OTHER layers vs on layer m itself. Returns per-lr means over m of
+    cross = ||dgrad_other|| / ||grad_other||, self = ||dgrad_m|| / ||grad_m||."""
+    X, Zt = M["Xe"][:, :n], M["Zt"][:, :n]
+    def grads(A_, B_):
+        Ar, Br = A_.clone().requires_grad_(True), B_.clone().requires_grad_(True)
+        loss(forward(X, M["W0"], Ar, Br, M, a), Zt, a).sum().backward()
+        return Ar.grad, Br.grad
+    nrm = lambda gA, gB, idx: (gA[idx].square().flatten(2).sum(-1) + gB[idx].square().flatten(2).sum(-1)).sum(0).sqrt()
+    gA0, gB0 = grads(A, B); D = a.n_lora; cross, self_ = 0, 0
+    for m in range(D):
+        mk = torch.zeros(A.shape[0], 1, 1, 1, device=A.device); mk[m] = 1
+        gA, gB = grads(A + dA * mk, B + dB * mk); oth = [l for l in range(D) if l != m]
+        cross = cross + nrm(gA - gA0, gB - gB0, oth) / nrm(gA0, gB0, oth).clamp_min(1e-30)
+        self_ = self_ + nrm(gA - gA0, gB - gB0, [m]) / nrm(gA0, gB0, [m]).clamp_min(1e-30)
+    return (cross / D).tolist(), (self_ / D).tolist()
+
+
 def run(rank, lrs, a, dev):
     M = build(a, dev); g = M["g"]; d, D, L = a.d, a.depth, len(lrs)
     M["Zt"] = teacher(M["Xe"], M, a)
@@ -75,7 +94,7 @@ def run(rank, lrs, a, dev):
     T, h0 = a.steps, a.steps // 2
     S_sum = torch.zeros(L, device=dev, dtype=torch.float64)
     acc = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("a", "b", "n")}
-    L0 = eval_loss(A, B, M, a); mA = mB = None; evals = {}; t0 = time.perf_counter()
+    L0 = eval_loss(A, B, M, a); mA = mB = None; evals = {}; xp = {}; t0 = time.perf_counter()
     flat = lambda Z: Z.reshape(D * L, *Z.shape[2:])
     for t in range(1, T + 1):
         if t in (10, 50) or t % max(T // 10, 1) == 0:
@@ -107,6 +126,8 @@ def run(rank, lrs, a, dev):
         else:
             S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                  # trained layers x L
             S_sum += S.median(0).values.double()
+        if t in a.xprobe_steps and a.n_lora > 1:
+            xp[t] = dict(zip(("cross", "self"), xprobe(A, B, dA, dB, M, a)), S=S.median(0).values.tolist() if not a.round_robin else None)
         if t > h0 and (t - h0) % a.probe_every == 0:
             f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
             f1 = eval_loss(A + dA, B + dB, M, a) - f0
@@ -120,7 +141,7 @@ def run(rank, lrs, a, dev):
     fin = eval_loss(A, B, M, a); fin[eta.view(-1) == 0] = float("nan")
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in ("a", "b")}
     return {"loss": fin.tolist(), "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(), "b": m["b"].tolist(),
-            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals}
+            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp}
 
 
 def main():
@@ -138,8 +159,9 @@ def main():
     p.add_argument("--evals", default="250,500,1000"); p.add_argument("--seed", type=int, default=1)
     p.add_argument("--n_lora", type=int, default=None, help="train LoRA on the first n_lora layers only (default: all)")
     p.add_argument("--round_robin", action="store_true", help="update one trained layer per step, cycling")
+    p.add_argument("--xprobe_steps", default="", help="steps at which to measure cross-layer gradient coupling")
     p.add_argument("--out", default=None)
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth
+    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth; a.xprobe_steps = [int(x) for x in a.xprobe_steps.split(",") if x]
     torch.backends.cuda.matmul.allow_tf32 = False
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
