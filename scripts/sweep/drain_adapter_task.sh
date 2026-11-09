@@ -12,9 +12,14 @@ P1=${P1_STEPS:-2000}; P2=${P2_STEPS:-500}
 : "${CHECKPOINT_DIR:?CHECKPOINT_DIR must be set (submit.sh injects it)}"
 W=scripts/sweep/sweep_protagonist_generic.sh
 args=(kl-diag-polar-lora 0 1e-4 0.9 Qwen/Qwen2.5-0.5B data/openmath_instruct_2_2m_packed_seq2048_qwen25 "$lora_r" gram_ns 1e-12 0 0 none constant 0 0 4 0)
-MAX_STEPS=$P1 CHECKPOINT_EVERY=$P1 CHECKPOINT_KEEP_LAST=1 KEEP_CHECKPOINTS=1 SAVE_FINAL_ADAPTER=1 bash "$W" "$lr" "${args[@]}"
-mv "${CHECKPOINT_DIR%/}_final_adapter.safetensors" "${CHECKPOINT_DIR%/}_pre.safetensors"
-MAX_STEPS=$((P1 + P2)) CHECKPOINT_EVERY=$((P1 + P2)) CHECKPOINT_KEEP_LAST=1 RESUME_OVERRIDE_LR=1 SAVE_FINAL_ADAPTER=1 bash "$W" "$lr2" "${args[@]}"
+if [ -f "${CHECKPOINT_DIR%/}_pre.safetensors" ] && [ -d "${CHECKPOINT_DIR%/}/ckpt_step$P1" ]; then
+    echo "phase 1 already done (pre adapter + ckpt_step$P1 present): skipping to the drain"
+else
+    MAX_STEPS=$P1 CHECKPOINT_EVERY=$P1 CHECKPOINT_KEEP_LAST=1 KEEP_CHECKPOINTS=1 SAVE_FINAL_ADAPTER=1 bash "$W" "$lr" "${args[@]}"
+    mv "${CHECKPOINT_DIR%/}_final_adapter.safetensors" "${CHECKPOINT_DIR%/}_pre.safetensors"
+fi
+# phase 2 is a new attempt resuming phase 1's checkpoint: a distinct attempt id, or train.py refuses a self-parent lineage
+LORA_ATTEMPT_ID="${LORA_ATTEMPT_ID:-drain_task}.drain.$(cat /proc/sys/kernel/random/uuid | tr -d -)" MAX_STEPS=$((P1 + P2)) CHECKPOINT_EVERY=$((P1 + P2)) CHECKPOINT_KEEP_LAST=1 RESUME_OVERRIDE_LR=1 SAVE_FINAL_ADAPTER=1 bash "$W" "$lr2" "${args[@]}"
 mv "${CHECKPOINT_DIR%/}_final_adapter.safetensors" "${CHECKPOINT_DIR%/}_drained.safetensors"
 [ -f "${CHECKPOINT_DIR%/}_pre.safetensors" ] && [ -f "${CHECKPOINT_DIR%/}_drained.safetensors" ] && rm -rf "$CHECKPOINT_DIR"
 echo "DRAIN_TASK_OK cell=$cell pre+drained adapters written"
