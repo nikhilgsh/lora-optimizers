@@ -1,0 +1,149 @@
+"""Depth-D residual toy for S̄* sharing across LoRA rank, with a LoRA pair on every layer (the real model has 112 pairs).
+
+Student/teacher: h_0 = x ~ N(0, Σx) (spectrum i^-xalpha, mean 1); h_{l+1} = h_l + act(W_l h_l)/sqrt(D); logits z = V h_D.
+Teacher W_l = W0_l + D*_l (D*_l power-law singular values i^-alpha, ||D*_l||_F = dnorm); student W_l = W0_l + B_l A_l.
+Loss: CE on labels sampled from the teacher softmax (or MSE with --loss mse). Optimizer: PoLoRA polar step per pair with
+heavy-ball momentum, rho = eta/(smax A + smax B), every learning rate of the ladder trained in one batched pass.
+Logged per lr: final eval loss, S̄ = run mean of the median over layers of ||B dA + dB A||_F, and the one-step probe
+a = 4f(1/2) - f(1), b = 2(f(1) - 2f(1/2)) of the whole step (all layers) on the eval set, averaged over the second half.
+Usage: python scripts/toy/deep_sstar_toy.py --depth 4 --ranks 16 --out results/toy/deep/x_r16.json"""
+import argparse, json, math, time
+import numpy as np
+import torch
+from mse_lora_toy import polar, smax, vertex
+
+ACT = {"tanh": torch.tanh, "gelu": torch.nn.functional.gelu, "id": lambda x: x}
+
+
+def build(a, dev):
+    g = torch.Generator(device=dev).manual_seed(a.seed)
+    rn = lambda *s: torch.randn(*s, generator=g, device=dev)
+    d = a.d
+    lam = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.xalpha); lam = lam / lam.mean()
+    Qx, _ = torch.linalg.qr(rn(d, d)); Lx = Qx * lam.sqrt()
+    s = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.alpha); s = a.dnorm * s / s.norm()
+    W0, Dst = [], []
+    for _ in range(a.depth):
+        W0.append(a.w0 * rn(d, d) / math.sqrt(d))
+        Q1, _ = torch.linalg.qr(rn(d, d)); Q2, _ = torch.linalg.qr(rn(d, d)); Dst.append((Q1 * s) @ Q2.T)
+    V = a.vscale * rn(a.K, d) / math.sqrt(d)
+    Xe = Lx @ rn(d, a.n_eval)
+    return dict(g=g, Lx=Lx, W0=torch.stack(W0), Dst=torch.stack(Dst), V=V, Xe=Xe)
+
+
+def forward(X, W0, A, B, M, a):
+    """X: d x n (shared) ; A: D x L x r x d ; B: D x L x d x r -> logits L x K x n."""
+    act = ACT[a.act]; h = X.expand(A.shape[1], *X.shape)
+    for l in range(a.depth):
+        u = W0[l] @ h + B[l] @ (A[l] @ h)
+        h = h + act(u) / math.sqrt(a.depth)
+    return M["V"] @ h
+
+
+def teacher(X, M, a):
+    act = ACT[a.act]; h = X
+    for l in range(a.depth):
+        h = h + act((M["W0"][l] + M["Dst"][l]) @ h) / math.sqrt(a.depth)
+    return M["V"] @ h
+
+
+def loss(z, zt, a, lab=None):
+    if a.loss == "mse":
+        return 0.5 * (z - (zt if lab is None else lab)).square().sum(-2).mean(-1)
+    ls = torch.log_softmax(z, -2)
+    if lab is not None:
+        return -ls.gather(-2, lab.expand(z.shape[0], 1, lab.shape[-1])).squeeze(-2).mean(-1)
+    lt = torch.log_softmax(zt, -2)
+    return (lt.exp() * (lt - ls)).sum(-2).mean(-1)
+
+
+@torch.no_grad()
+def eval_loss(A, B, M, a, chunk=1024):
+    tot = 0
+    for i in range(0, M["Xe"].shape[1], chunk):
+        X = M["Xe"][:, i:i + chunk]
+        tot = tot + loss(forward(X, M["W0"], A, B, M, a), M["Zt"][:, i:i + chunk], a) * X.shape[1]
+    return tot / M["Xe"].shape[1]
+
+
+def run(rank, lrs, a, dev):
+    M = build(a, dev); g = M["g"]; d, D, L = a.d, a.depth, len(lrs)
+    M["Zt"] = teacher(M["Xe"], M, a)
+    A = (torch.randn(D, 1, rank, d, generator=g, device=dev) / math.sqrt(d)).expand(D, L, rank, d).clone()
+    B = torch.zeros(D, L, d, rank, device=dev)
+    eta = torch.tensor(lrs, device=dev, dtype=torch.float32).view(1, L, 1, 1)
+    T, h0 = a.steps, a.steps // 2
+    S_sum = torch.zeros(L, device=dev, dtype=torch.float64)
+    acc = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("a", "b", "n")}
+    L0 = eval_loss(A, B, M, a); mA = mB = None; evals = {}; t0 = time.perf_counter()
+    flat = lambda Z: Z.reshape(D * L, *Z.shape[2:])
+    for t in range(1, T + 1):
+        if t in (10, 50) or t % max(T // 10, 1) == 0:
+            el = time.perf_counter() - t0
+            print(f"  [r{rank} D{D}] step {t}/{T}  {el:.0f}s elapsed  eta {el / t * (T - t):.0f}s", flush=True)
+        X = M["Lx"] @ torch.randn(d, a.batch, generator=g, device=dev)
+        with torch.no_grad():
+            zt = teacher(X, M, a)
+            lab = (torch.multinomial(torch.softmax(zt, 0).T, 1, generator=g).T if a.loss == "ce"
+                   else zt + a.noise_std * torch.randn(zt.shape, generator=g, device=dev))
+        Ar, Br = A.clone().requires_grad_(True), B.clone().requires_grad_(True)
+        loss(forward(X, M["W0"], Ar, Br, M, a), None, a, lab).sum().backward()
+        GA, GB = Ar.grad, Br.grad
+        mB = GB.clone() if t == 1 else a.beta1 * mB + (1 - a.beta1) * GB
+        if t > 1:
+            mA = GA.clone() if t == 2 else a.beta1 * mA + (1 - a.beta1) * GA
+        rho = eta / (smax(flat(A)) + smax(flat(B)) + 1e-30).view(D, L, 1, 1)
+        WB = polar(flat(mB)); dB = -rho * (WB / (smax(WB).view(-1, 1, 1) + 1e-30)).view_as(B)
+        if t > 1:
+            WA = polar(flat(mA)); dA = -rho * (WA / (smax(WA).view(-1, 1, 1) + 1e-30)).view_as(A)
+        else:
+            dA = torch.zeros_like(A)
+        S = torch.linalg.matrix_norm(dB @ A + B @ dA)                                 # D x L
+        S_sum += S.median(0).values.double()
+        if t > h0 and (t - h0) % a.probe_every == 0:
+            f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
+            f1 = eval_loss(A + dA, B + dB, M, a) - f0
+            acc["a"] += 4 * fh - f1; acc["b"] += 2 * (f1 - 2 * fh); acc["n"] += 1
+        A, B = A + dA, B + dB
+        if t in a.evals:
+            evals[t] = {"loss": eval_loss(A, B, M, a).tolist(), "Sbar": (S_sum / t).tolist()}
+        bad = ~(torch.isfinite(A).flatten(2).all(-1).all(0) & torch.isfinite(B).flatten(2).all(-1).all(0))
+        if bad.any():
+            A[:, bad] = 0; B[:, bad] = 0; eta[:, bad] = 0
+    fin = eval_loss(A, B, M, a); fin[eta.view(-1) == 0] = float("nan")
+    m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in ("a", "b")}
+    return {"loss": fin.tolist(), "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(), "b": m["b"].tolist(),
+            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--depth", type=int, default=1); p.add_argument("--act", default="tanh", choices=list(ACT))
+    p.add_argument("--loss", default="ce", choices=["ce", "mse"]); p.add_argument("--d", type=int, default=512)
+    p.add_argument("--K", type=int, default=512); p.add_argument("--ranks", default="16,256")
+    p.add_argument("--lr_min", type=float, default=1e-3); p.add_argument("--lr_max", type=float, default=1.0)
+    p.add_argument("--n_lr", type=int, default=19); p.add_argument("--steps", type=int, default=2000)
+    p.add_argument("--batch", type=int, default=1024); p.add_argument("--w0", type=float, default=0.0)
+    p.add_argument("--vscale", type=float, default=8.0); p.add_argument("--dnorm", type=float, default=32.0)
+    p.add_argument("--alpha", type=float, default=1.2); p.add_argument("--xalpha", type=float, default=1.0)
+    p.add_argument("--noise_std", type=float, default=1.0); p.add_argument("--beta1", type=float, default=0.9)
+    p.add_argument("--n_eval", type=int, default=4096); p.add_argument("--probe_every", type=int, default=5)
+    p.add_argument("--evals", default="250,500,1000"); p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--out", default=None)
+    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]
+    torch.backends.cuda.matmul.allow_tf32 = False
+    lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
+    res = {}
+    for r in [int(x) for x in a.ranks.split(",")]:
+        v = run(r, lrs, a, "cuda"); res[r] = v
+        Lv, Sv = np.array(v["loss"]), np.array(v["Sbar"]); i = int(np.nanargmin(np.where(np.isfinite(Lv), Lv, np.inf)))
+        v["S_star"], e1 = vertex(Sv, Lv, i); v["eta_star"], e2 = vertex(np.array(lrs), Lv, i)
+        v["edge"], v["Lmin"], v["i_best"] = bool(e1 or e2), float(Lv[i]), i
+        print(f"r{r}: S*={v['S_star']:.4g} eta*={v['eta_star']:.3g} Lmin={v['Lmin']:.5g} L0={v['L0']:.5g} "
+              f"t*probe@best={v['tstar_probe'][i]:.3f}{' EDGE' if v['edge'] else ''}", flush=True)
+    if a.out:
+        json.dump({"args": vars(a), "lrs": lrs, "res": {str(r): v for r, v in res.items()}}, open(a.out, "w"))
+
+
+if __name__ == "__main__":
+    main()

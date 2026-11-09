@@ -1,0 +1,13 @@
+  [r256 D4] step 10/2000  1s elapsed  eta 153s
+  [r256 D4] step 50/2000  4s elapsed  eta 144s
+  [r256 D4] step 200/2000  15s elapsed  eta 131s
+  [r256 D4] step 400/2000  29s elapsed  eta 117s
+  [r256 D4] step 600/2000  44s elapsed  eta 103s
+  [r256 D4] step 800/2000  59s elapsed  eta 88s
+  [r256 D4] step 1000/2000  73s elapsed  eta 73s
+  [r256 D4] step 1200/2000  89s elapsed  eta 59s
+  [r256 D4] step 1400/2000  104s elapsed  eta 45s
+  [r256 D4] step 1600/2000  116s elapsed  eta 29s
+  [r256 D4] step 1800/2000  123s elapsed  eta 14s
+  [r256 D4] step 2000/2000  130s elapsed  eta 0s
+r256: S*=0.07087 eta*=0.0194 Lmin=0.43464 L0=4.0233 t*probe@best=0.570

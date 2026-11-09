@@ -1,0 +1,6 @@
+deep_D1 --depth 1
+deep_D2 --depth 2
+deep_D4 --depth 4
+deep_D8 --depth 8
+deep_D4_b64 --depth 4 --batch 64
+deep_D4_mse --depth 4 --loss mse --act id

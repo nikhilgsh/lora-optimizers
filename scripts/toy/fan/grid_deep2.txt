@@ -1,0 +1,6 @@
+deep_D6 --depth 6
+deep_D8_s2 --depth 8 --seed 2
+deep_D12 --depth 12
+deep_D8_b64 --depth 8 --batch 64
+deep_D6_s2 --depth 6 --seed 2
+deep_D4_s2 --depth 4 --seed 2
