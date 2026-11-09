@@ -51,7 +51,7 @@ def run(rank, lrs, args, seed):
     B = torch.zeros(L, d, rank, dtype=DT, device=DEV)
     mA, mB = torch.zeros_like(A), torch.zeros_like(B)
     vA, vB = torch.zeros_like(A), torch.zeros_like(B)
-    S_hist, loss_at = [], {}
+    S_hist, loss_at, gn = [], {}, []
     evals = set(args.evals)
 
     def pop_loss(A, B):
@@ -64,6 +64,9 @@ def run(rank, lrs, args, seed):
         R = (B @ A - Wst) @ X - E                                                        # residual, L x d x b
         G = R @ X.T / args.batch
         GA, GB = B.transpose(1, 2) @ G, G @ A.transpose(1, 2)
+        if t % 25 == 0:                                                                  # gradient noise/signal in the B-factor gradient
+            GBp = ((B @ A - Wst) @ Sx) @ A.transpose(1, 2)
+            gn.append((t, ((GB - GBp).flatten(1).norm(dim=1) / GBp.flatten(1).norm(dim=1).clamp_min(1e-30)).clone()))
         if args.opt == "sgd":
             mA = args.beta * mA + GA
             mB = args.beta * mB + GB
@@ -111,7 +114,8 @@ def run(rank, lrs, args, seed):
         if t in evals:
             loss_at[t] = pop_loss(A, B).clone()
     S = torch.stack(S_hist)                                                              # steps x L
-    return {T: {"loss": loss_at[T].tolist(), "Sbar": S[:T].mean(0).tolist()} for T in loss_at}
+    nsr = lambda T: torch.stack([v for t_, v in gn if T / 2 < t_ <= T]).mean(0).tolist()
+    return {T: {"loss": loss_at[T].tolist(), "Sbar": S[:T].mean(0).tolist(), "gnoise": nsr(T)} for T in loss_at}
 
 
 def sstar(lrs, rec):
