@@ -76,6 +76,30 @@ def eval_loss(A, B, M, a, chunk=1024):
     return tot / Xe.shape[1]
 
 
+def floor_geometry(BA_T, BA_D, M, a, hs=(0.25, 0.5)):
+    """Where the floor sits: D = BA_T - BA_drained (the displacement the drain removes). Returns per lr ||D||_F, the
+    eval-loss curvature along D-hat at the drained state (central second difference at step h*||D||), and the
+    quadratic floor estimate 0.5*kD*||D||^2, to compare with the measured floor F = L(T) - L(drained)."""
+    W0, V, Xe, Zt = M["W0"], M["V"], M["Xe"], M["Zt"]
+    def Lw(Dw, chunk=1024):
+        tot = 0
+        for i in range(0, Xe.shape[1], chunk):
+            X = Xe[:, i:i + chunk]; tot = tot + per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
+        return tot / Xe.shape[1]
+    D = BA_T - BA_D; n = torch.linalg.matrix_norm(D); Dh = D / n.view(-1, 1, 1).clamp_min(1e-30)
+    out = {"D_norm": n.tolist(), "e_in_D": (Dh @ M["Lx"]).square().sum((1, 2)).tolist(),   # input variance along D
+           "e_out_D": (M["V"] @ Dh).square().sum((1, 2)).tolist()}                    # readout gain along D
+    L0 = Lw(BA_D)
+    for h in hs:
+        st = (h * n).view(-1, 1, 1)
+        k = (Lw(BA_D + st * Dh) - 2 * L0 + Lw(BA_D - st * Dh)) / (h * n).clamp_min(1e-30) ** 2
+        out[f"kD_h{h:g}"] = k.tolist()
+    LT, Lm = Lw(BA_T), Lw(BA_D - D)                                         # F = first + quad exactly at h = 1
+    out["L_at_T_dense"] = LT.tolist(); out["L_drained_dense"] = L0.tolist()
+    out["F_first"] = ((LT - Lm) / 2).tolist(); out["F_quad"] = ((LT + Lm - 2 * L0) / 2).tolist()
+    return out
+
+
 def run(rank, lrs, a, dev):
     M = build(a, dev); g = M["g"]; d = a.d; L = len(lrs)
     W0f, Vf, Lx = M["W0"].float(), M["V"].float(), M["Lx"].float()
@@ -95,7 +119,9 @@ def run(rank, lrs, a, dev):
     fin_T = None
     for t in range(1, T + a.drain_steps + 1):
         if t == T + 1:                                                         # drain: continue at eta*drain_factor
-            fin_T = eval_loss(A, B, M, a); eta = eta * a.drain_factor
+            fin_T = eval_loss(A, B, M, a); eta = eta * a.drain_factor; BA_T = (B @ A).double()
+            Lxf = M["Lx"].float()                                               # input variance seen by A's rows
+            e_in_A = ((A @ Lxf).square().sum((1, 2)) / A.square().sum((1, 2)).clamp_min(1e-30)).tolist()
         if t in (10, 50) or t % max(T // 10, 1) == 0:                         # progress + ETA on stdout
             el = time.perf_counter() - t_start
             print(f"  [r{rank}] step {t}/{T}  {el:.0f}s elapsed  eta {el / t * (T - t):.0f}s", flush=True)
@@ -143,13 +169,14 @@ def run(rank, lrs, a, dev):
             A[bad] = 0; B[bad] = 0                                             # diverged rates: freeze at 0 (marked by loss=nan)
             eta[bad] = 0
     fin = eval_loss(A, B, M, a); fin[eta == 0] = float("nan")
-    drained = None
+    drained = None; fluct = None
     if fin_T is not None:
         drained = fin.tolist(); fin = fin_T; fin[eta == 0] = float("nan")
+        fluct = floor_geometry(BA_T, (B @ A).double(), M, a); fluct["e_in_A"] = e_in_A
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in acc if k != "n"}
     tt = np.array(tl, float); LL = torch.stack(Ls).cpu().numpy()                                      # n_probe x L
     slope = np.polyfit(tt, LL, 1)[0]
-    out = {"loss": fin.tolist(), "drained": drained, "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(),
+    out = {"loss": fin.tolist(), "drained": drained, "fluct": fluct, "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(),
            "b": m["b"].tolist(), "S_late": m["S"].tolist(), "S2_late": m["S2"].tolist(), "f1": m["f1"].tolist(),
            "slope": slope.tolist(), "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(),
            "tstar_slope": (-(slope - m["b"]) / (2 * m["b"])).tolist(), "kappa": (2 * m["b"] / m["S2"]).tolist(),
