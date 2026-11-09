@@ -48,7 +48,7 @@ def head(u, a, V):
         return u
     if a.arch == "norm":
         return V @ (u / u.square().mean(-2, keepdim=True).add(1e-12).sqrt())
-    act = {"gelu": torch.nn.functional.gelu, "tanh": torch.tanh, "relu": torch.relu}[a.act]
+    act = {"gelu": torch.nn.functional.gelu, "tanh": torch.tanh, "relu": torch.relu, "id": lambda x: x}[a.act]
     return V @ act(u)
 
 
