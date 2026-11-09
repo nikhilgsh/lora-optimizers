@@ -98,7 +98,9 @@ def run(rank, lrs, a, dev):
             WA = polar(flat(mA)); dA = -rho * (WA / (smax(WA).view(-1, 1, 1) + 1e-30)).view_as(A)
         else:
             dA = torch.zeros_like(A)
-        S = torch.linalg.matrix_norm(dB @ A + B @ dA)                                 # D x L
+        if a.n_lora < D:                                                       # only the first n_lora layers are trained
+            dA[a.n_lora:] = 0; dB[a.n_lora:] = 0
+        S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                      # trained layers x L
         S_sum += S.median(0).values.double()
         if t > h0 and (t - h0) % a.probe_every == 0:
             f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
@@ -129,8 +131,9 @@ def main():
     p.add_argument("--noise_std", type=float, default=1.0); p.add_argument("--beta1", type=float, default=0.9)
     p.add_argument("--n_eval", type=int, default=4096); p.add_argument("--probe_every", type=int, default=5)
     p.add_argument("--evals", default="250,500,1000"); p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--n_lora", type=int, default=None, help="train LoRA on the first n_lora layers only (default: all)")
     p.add_argument("--out", default=None)
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]
+    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth
     torch.backends.cuda.matmul.allow_tf32 = False
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
