@@ -1,0 +1,2 @@
+`torch_dtype` is deprecated! Use `dtype` instead!
+r256 0.003->0.006: L_a 0.37982 L_b 0.38281 (dL +0.00299) progress fraction k1 dL +0.00004 k4 dL +0.00013 k16 dL +0.00078 k64 dL +0.00247  [84s]
