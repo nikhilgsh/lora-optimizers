@@ -31,8 +31,12 @@ def main():
     ap.add_argument("--model", default="Qwen/Qwen2.5-0.5B")
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_qwen25")
     ap.add_argument("--n_batches", type=int, default=24); ap.add_argument("--fracs", default="0.25,0.5")
+    ap.add_argument("--spec", action="append", default=None,
+                    help="rank:adapter_dir:task_a:task_b (lower, upper rate); repeatable. Default: the e9 r16 and r256 pairs.")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(); dev = torch.device("cuda")
+    specs = ([(int(r), d + "/task_{}_{}.safetensors", int(ia), int(ib)) for r, d, ia, ib in (x.split(":") for x in a.spec)]
+             if a.spec else [(r, C, ia, ib) for r, (ia, ib) in PAIRS.items()])
     tok = AutoTokenizer.from_pretrained(a.model)
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev).eval()
     mods = dict(model.named_modules()); base = {}
@@ -55,8 +59,8 @@ def main():
         return tot / cnt
 
     res = {}
-    for r, (ia, ib) in PAIRS.items():
-        Wa, Wb, Wpre = merged(C.format(ia, "drained"), dev), merged(C.format(ib, "drained"), dev), merged(C.format(ia, "pre"), dev)
+    for r, Cr, ia, ib in specs:
+        Wa, Wb, Wpre = merged(Cr.format(ia, "drained"), dev), merged(Cr.format(ib, "drained"), dev), merged(Cr.format(ia, "pre"), dev)
         dirs = {"P": {n: Wb[n] - Wa[n] for n in Wa}, "D": {n: Wpre[n] - Wa[n] for n in Wa}}
         L0 = L(Wa); rec = {"L0": L0}
         for name, X in dirs.items():

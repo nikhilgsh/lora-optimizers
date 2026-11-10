@@ -1,5 +1,5 @@
 #!/bin/bash
-# Step-size swap test (docs/notes/shared_step_size.md, open question 4): does the loss offset a run
+# Step-size swap test (docs/notes/shared_step_size.md §2.2): does the loss offset a run
 # carries at the swap step come from a stationary floor (shed after swapping to η*) or from the early
 # trajectory (kept)? Phase 1 trains `swap_step` steps at lr1 and keeps its checkpoint; phase 2 resumes
 # that checkpoint at lr2 (--resume_override_lr) for AFTER_STEPS more steps, eval every 125 so the

@@ -218,6 +218,16 @@ def format_example(example):
     return "\n".join(f"{k}: {v}" for k, v in example.items() if isinstance(v, str))
 
 
+def parse_lora_layers(value):
+    """'8,9,10' -> [8, 9, 10] (sorted, unique); empty or None -> None (every block)."""
+    if value is None or str(value).strip() == "":
+        return None
+    out = sorted({int(x) for x in str(value).split(",") if x.strip() != ""})
+    if any(i < 0 for i in out):
+        raise ValueError(f"--lora_layers takes non-negative block indices, got {value!r}")
+    return out
+
+
 def parse_target_modules(value):
     if value == "all-linear":
         return value
@@ -762,6 +772,9 @@ def make_parser():
         ),
     )
     parser.add_argument("--target_modules", default="all-linear")
+    parser.add_argument("--lora_layers", type=parse_lora_layers, default=None,
+                        help="Comma list of transformer block indices to adapt (PEFT layers_to_transform), e.g. "
+                             "'8,9,10,11,12,13,14,15'. Default: every block. Only for --training_mode lora.")
     parser.add_argument("--lora_plus_multiplier", type=float, default=1.0)
     parser.add_argument("--scaled_metric", action="store_true")
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
@@ -1698,6 +1711,7 @@ def main():
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
         lora_dropout=args.lora_dropout,
+        lora_layers=args.lora_layers,
         dtype=dtype,
         attn_implementation=args.attn_implementation,
         use_liger=args.use_liger,

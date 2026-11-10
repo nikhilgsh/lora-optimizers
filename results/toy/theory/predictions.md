@@ -82,6 +82,6 @@ Discriminators, in order:
 
 $$\bar S^{*\,\nu}=\frac{\beta_{\rm p}}{\nu\,q},\qquad q=F/\bar S^\nu.$$
 
-- With $\nu=2$ this is the ansatz in `docs/notes/shared_step_size.md` §5.
+- With $\nu=2$ this is the ansatz in `docs/notes/shared_step_size.md` §2.1.
 - The value is shared across rank if and only if $\beta_{\rm p}/q$ does not depend on rank.
 - $\mathrm d\ln\bar S^*/\mathrm d\ln T=\nu^{-1}\,\mathrm d\ln\beta_{\rm p}/\mathrm d\ln T$. For a power-law progress term $A(\bar S^\omega t)^{-\alpha}$ this gives $\bar S^*\propto T^{-\alpha/(\nu+\omega\alpha)}$. The real exponent of about $-0.1$ means $\alpha\approx0.1$–0.25.

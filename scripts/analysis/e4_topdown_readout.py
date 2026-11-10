@@ -1,4 +1,4 @@
-"""Read-out of the e4 base-model reduction (docs/notes/shared_step_size.md §6): PoLoRA on Qwen2.5-0.5B / OpenMathInstruct-2,
+"""Read-out of the e4 base-model reduction (docs/notes/shared_step_size.md §1.3): PoLoRA on Qwen2.5-0.5B / OpenMathInstruct-2,
 2000 steps, pretrained and random-init base, r16 vs r256.
 Same rule as scripts/analysis/e5_modsplit_readout.py: S̄ = run mean of lr * median over pairs of merged_tangent_over_lr
 (event merged_step), g = S̄/lr, t* = -a/(2b) from event loss_delta over steps >= 1000, S̄* = vertex of a quadratic in

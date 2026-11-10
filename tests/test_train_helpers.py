@@ -367,3 +367,33 @@ def test_wall_speedup_and_steady_state_step_time(tmp_path):
                              for s, t in [(100, 50.0), (200, 150.0), (300, 250.0)]) + "\nnot json\n")
     assert steady_state_s_per_step(log, 100, 300) == 1.0
     assert abs(wall_speedup_from_frac(0.5, 1.1, 1.0) - 2.0 / 1.1) < 1e-12   # 2x in steps, 10% slower per step
+
+
+def test_parse_lora_layers():
+    from lora_playground.train import parse_lora_layers
+    assert parse_lora_layers(None) is None
+    assert parse_lora_layers("") is None
+    assert parse_lora_layers("3,1,2,3") == [1, 2, 3]
+    import pytest
+    with pytest.raises(ValueError):
+        parse_lora_layers("1,-2")
+
+
+def test_lora_layers_restricts_adapted_blocks():
+    """PEFT layers_to_transform with target_modules='all-linear' puts factors only in the listed blocks."""
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from transformers import LlamaConfig, LlamaForCausalLM
+    from lora_playground.training_kernel import block_linear_names
+    from lora_playground.utils import collect_lora_pairs_named
+    torch.manual_seed(0)
+    cfg = LlamaConfig(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=4,
+                      num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=32)
+    base = LlamaForCausalLM(cfg)
+    targets = block_linear_names(base)
+    assert targets == sorted(["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"])
+    model = get_peft_model(base, LoraConfig(r=2, lora_alpha=2, target_modules=targets,
+                                            layers_to_transform=[2, 3], task_type="CAUSAL_LM"))
+    names = [n for _, _, n in collect_lora_pairs_named(model)]
+    assert len(names) == 2 * 7                       # q, k, v, o, gate, up, down in each of two blocks
+    assert all(".layers.2." in n or ".layers.3." in n for n in names)

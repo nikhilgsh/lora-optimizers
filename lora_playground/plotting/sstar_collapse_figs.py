@@ -124,7 +124,7 @@ def fig_raw_fit(D, steps=SHOW):
         ax.set_title(f"step {t}: S* = {np.exp(ls):.4f}", fontsize=10)
         ax.set_xlabel("log S̄"); ax.set_ylabel("eval loss")
     axes[-1].legend(loc="center left", bbox_to_anchor=(1.02, 0.5), fontsize=8)
-    fig.suptitle("fit per rank r:  L = g_r + c_r · (log S̄ − log S*)²  with one S* for all ranks;   "
+    fig.suptitle("Llama-3.2-1B.  Fit per rank r:  L = g_r + c_r · (log S̄ − log S*)²  with one S* for all ranks;   "
                  "g_r = vertex height (dash),  c_r = curvature", fontsize=10)
     fig.tight_layout()
     return fig

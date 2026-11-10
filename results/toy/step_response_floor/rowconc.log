@@ -1,0 +1,6 @@
+global iso    ell*lam_max 0.05 flat 0    neg 0    T  4799 | ell_eff 0.050 F_true 1.2247e-02 trJC/4 1.2354e-02 (se 4.9e-05, 1-state sd 7.8e-04) ell*trC/4 1.2616e-02 | ratio 0.991 curved 0.991 | ema 0.06 0.31 0.45 0.55 (7s)
+block  iso    ell*lam_max 0.05 flat 0    neg 0    T  4799 | ell_eff 0.050 F_true 7.7330e-03 trJC/4 7.8758e-03 (se 2.0e-05, 1-state sd 3.1e-04) ell*trC/4 1.2597e-02 | ratio 0.982 curved 0.982 | ema 0.08 0.34 0.47 0.56 (7s)
+polar  iso    ell*lam_max 0.05 flat 0    neg 0    T  4799 | ell_eff 0.050 F_true 7.5480e-03 trJC/4 7.7113e-03 (se 1.9e-05, 1-state sd 3.1e-04) ell*trC/4 1.2586e-02 | ratio 0.979 curved 0.979 | ema 0.08 0.32 0.44 0.53 (28s)
+global iso    ell*lam_max 0.5  flat 0    neg 0    T  3000 | ell_eff 0.515 F_true 1.1898e-01 trJC/4 1.2782e-01 (se 5.3e-04, 1-state sd 8.4e-03) ell*trC/4 1.2871e-01 | ratio 0.931 curved 0.931 | ema 0.27 0.70 0.82 0.88 (4s)
+block  iso    ell*lam_max 0.5  flat 0    neg 0    T  3000 | ell_eff 0.511 F_true 7.2533e-02 trJC/4 8.1104e-02 (se 2.1e-04, 1-state sd 3.4e-03) ell*trC/4 1.2776e-01 | ratio 0.894 curved 0.894 | ema 0.32 0.70 0.81 0.87 (4s)
+polar  iso    ell*lam_max 0.5  flat 0    neg 0    T  3000 | ell_eff 0.510 F_true 7.1878e-02 trJC/4 8.0074e-02 (se 1.9e-04, 1-state sd 3.0e-03) ell*trC/4 1.2749e-01 | ratio 0.898 curved 0.898 | ema 0.31 0.67 0.78 0.85 (18s)

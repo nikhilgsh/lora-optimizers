@@ -29,7 +29,7 @@ The short version for the toy agents is in `predictions.md`.
 
 $$t^*=\tfrac12+\frac{D}{2b}.\tag{1}$$
 
-This is already written in `docs/notes/shared_step_size.md` §3(a).
+This is already written in `docs/notes/shared_step_size.md` §3.1.
 - On its own it says nothing about the optimum: it moves the question to $D$ and $b$.
 - The theory has to say why $D/(2b)$ takes the value 0.06–0.1 at $\eta^*$, and how $b$ scales with $S$.
 
@@ -60,7 +60,7 @@ $$\beta_{\rm p}=\nu F^*,\qquad\text{equivalently}\qquad \omega_{\rm eff}\,T\,D^*
 
 - If progress runs on the clock $S^{\omega}t$, that is, $L_{\rm mean}=\Phi(S^\omega t)$, then $\omega_{\rm eff}=\omega$ exactly.
 - **[checked]** In the per-mode model, with log-uniform loss mass per curvature decade, $\nu=1.00$ and $\omega_{\rm eff}=0.72$ (the finite spectral range keeps it below 1), and (3) holds to the precision of the grid derivative.
-- With $\nu=2$, (3) is exactly the ansatz $S^*=\sqrt{\beta/2q}$ of `shared_step_size.md` §5, which predicted Llama $\bar S^*$ to within 6% (r16) and 17% (r256).
+- With $\nu=2$, (3) is exactly the ansatz $S^*=\sqrt{\beta/2q}$ of `shared_step_size.md` §2.1, which predicted Llama $\bar S^*$ to within 6% (r16) and 17% (r256).
 - **Real-model reading.** On Llama, $\beta_{\rm p}=0.011$–0.013 against $TD\approx0.09$–0.23 (drift 1–2.5×10⁻⁵ per step × 9000), so $\omega_{\rm eff}\approx0.05$–0.15.
   - Most of the late descent is on the update-count clock, not the $S$-clock. This also explains why $D$ hardly depends on the rate (Qwen r16: $D$ = 6.6–6.9×10⁻⁶ over 16× in $\eta$).
   - $\nu=\beta_{\rm p}/F^*\approx1.9$ for both ranks, the floor law $F\propto S^2$ used there.
@@ -100,7 +100,7 @@ Equivalently, since $b\approx-a=g_\parallel S$ near stationarity, with $g_\paral
 **[checked]** `search_regime.py` covered 200 random power-law quadratics, 152 of them with an interior $\eta^*$. They varied the spectral range $10^{-8}$–$10^{-4}$ to 1, $c(\lambda)\propto\lambda^{-0.5\ldots2.5}$, $e^2(\lambda)\propto\lambda^{-1.5\ldots0.5}$, $\operatorname{tr}C$ over $10^{-6}$–$10$, and $\beta_1\in\{0,0.9\}$.
 - Minimum $p$ among cases with $t^*(\eta^*)<0.8$: **2.00**.
 - No case with $p<1.6$ had an interior optimum.
-- This agrees with the existing toys ($b\propto S^{\sim2}$) and with `shared_step_size.md` §5, where $\kappa$ rises with $S$ in every fixed-landscape toy.
+- This agrees with the existing toys ($b\propto S^{\sim2}$) and with `shared_step_size.md` §4.1, where $\kappa$ rises with $S$ in every fixed-landscape toy.
 
 **Conclusion (revised).** The real $p$ of 1.23 (Qwen r16), 1.35 (Qwen r256) and about 0.9 (Llama, $\kappa\propto S^{-1.1}$) requires the curvature along the step to fall with $S$ through **state dependence**.
 - That state can belong to the landscape (§4b) or to the optimizer: the LoRA factors (§4a).

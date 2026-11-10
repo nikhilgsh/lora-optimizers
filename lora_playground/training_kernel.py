@@ -100,6 +100,15 @@ class PeftModel:
     ucv_target_names: list[str] = field(default_factory=list)
 
 
+def block_linear_names(model) -> list[str]:
+    """Leaf names of the nn.Linear modules inside the transformer blocks (e.g. q_proj, ..., down_proj).
+
+    PEFT refuses layers_to_transform when target_modules is the string 'all-linear', so a block-restricted
+    adapter needs the explicit list; inside the blocks it selects the same modules as 'all-linear'."""
+    return sorted({n.rsplit(".", 1)[-1] for n, m in model.named_modules()
+                   if isinstance(m, nn.Linear) and ".layers." in n})
+
+
 def build_peft_model(
     *,
     model_name: str,
@@ -108,6 +117,7 @@ def build_peft_model(
     lora_r: int,
     lora_alpha: int,
     lora_dropout: float = 0.0,
+    lora_layers: list[int] | None = None,
     dtype: torch.dtype | None,
     attn_implementation: str | None = "sdpa",
     use_liger: bool = False,
@@ -193,11 +203,14 @@ def build_peft_model(
     dense_targets: list = []
     ucv_target_names: list[str] = []
     if training_mode == "lora":
+        if lora_layers is not None and target_modules == "all-linear":
+            target_modules = block_linear_names(model)
         peft_config = LoraConfig(
             r=lora_r,
             lora_alpha=lora_alpha,
             lora_dropout=lora_dropout,
             target_modules=target_modules,
+            layers_to_transform=lora_layers,      # None: every transformer block; else only these block indices
             bias="none",
             task_type="CAUSAL_LM",
         )
