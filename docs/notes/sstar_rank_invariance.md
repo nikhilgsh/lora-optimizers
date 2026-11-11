@@ -6,7 +6,7 @@ Figures are in `notebooks/sstar_collapse.ipynb`. Optimizer PoLoRA, data OpenMath
 
 - $r$ is the LoRA rank.
 - $S$ is the size of one training step, the Frobenius norm of the change $B\,dA + dB\,A$ of a merged weight matrix, median over the adapted matrices.
-- $L(S, r)$ is the eval loss after 2000 steps at step size $S$, and $S^*(r)$ the step size that minimises it.
+- $\mathcal L(S, r)$ is the eval loss after 2000 steps at step size $S$, and $S^*(r)$ the step size that minimises it.
 
 On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies between 0.027 and 0.031 at every rank with no trend (Figure 1a, c). With $S$ held constant for 2000 steps, $S^*$ falls from 0.038 at r16 to 0.033 at r256, which is $S^* \propto r^{-0.05}$ (Figure 1b, c). The same fixed-learning-rate runs read at step 2000 give $r^{-0.02}$ with $\bar S$ averaged over steps 0 to 2000 (Figure 1c), and $r^{-0.05}$ with $\bar S$ averaged over steps 1000 to 2000, which removes the early steps where a fixed learning rate gives larger steps at high rank. Holding $S$ constant therefore does not change the drift at 2000 steps. At 9000 steps the late-half average gives $r^{-0.01}$. The model below is fitted at 2000 steps. On Qwen2.5-0.5B, $S^*$ is 0.0101 at r16 and 0.0080 at r256. The question is why $S^*$ depends so weakly on rank.
 
@@ -21,15 +21,15 @@ On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies betw
 
 ## 2. Power-law model
 
-Noisy gradients make the weights fluctuate around a smoother trajectory, the mean path. $\bar L(S, r)$ is the eval loss on the mean path, and
+Noisy gradients make the weights fluctuate around a smoother trajectory, the mean path. $\bar{\mathcal L}(S, r)$ is the eval loss on the mean path, and
 
-$$F(S, r) = L(S, r) - \bar L(S, r)$$
+$$F(S, r) = \mathcal L(S, r) - \bar{\mathcal L}(S, r)$$
 
-is the **floor**, the loss that the fluctuation costs. A larger step travels further along the mean path, which lowers $\bar L$, and fluctuates more, which raises $F$. We model both as power laws,
+is the **floor**, the loss that the fluctuation costs. A larger step travels further along the mean path, which lowers $\bar{\mathcal L}$, and fluctuates more, which raises $F$. We model both as power laws,
 
-$$\bar L(S, r) = L_0(r) + c_L\, r^{\beta} S^{-\kappa}, \qquad F(S, r) = c_F\, r^{\alpha} S^{\nu}, \tag{1}$$
+$$\bar{\mathcal L}(S, r) = \mathcal L_0(r) + c_L\, r^{\beta} S^{-\kappa}, \qquad F(S, r) = c_F\, r^{\alpha} S^{\nu}, \tag{1}$$
 
-with $\kappa, \nu > 0$ and an offset $L_0(r)$ that does not depend on $S$. Setting $\partial L/\partial S = 0$ for $L = \bar L + F$ gives
+with $\kappa, \nu > 0$ and an offset $\mathcal L_0(r)$ that does not depend on $S$. Setting $\partial L/\partial S = 0$ for $\mathcal L = \bar{\mathcal L} + F$ gives
 
 $$\kappa\, c_L\, r^{\beta} S^{-\kappa} = \nu\, c_F\, r^{\alpha} S^{\nu}, \tag{2}$$
 
@@ -40,22 +40,22 @@ $$S^*(r) = \Bigl(\frac{\kappa\, c_L}{\nu\, c_F}\Bigr)^{1/(\kappa+\nu)} r^{(\beta
 Reading (3):
 - $S^*$ is independent of rank when the mean-path loss and the floor grow with rank at the same rate, $\beta = \alpha$.
 - A difference $\beta - \alpha$ moves $S^*$ by that difference divided by $\kappa + \nu$, which is large when the mean-path loss falls steeply with $S$ and the floor rises steeply.
-- $L_0(r)$ does not enter $S^*$.
+- $\mathcal L_0(r)$ does not enter $S^*$.
 
 Assumptions, each tested in §3:
 - (M1) The floor is a power law in $S$ and $r$, with one exponent $\nu$ at every rank.
-- (M2) The excess of the mean-path loss over $L_0(r)$ is a power law in $S$ and $r$, with one exponent $\kappa$ at every rank.
-- (M3) The procedure used for $\bar L$ approximates the mean path. This one has no ground truth to test against.
+- (M2) The excess of the mean-path loss over $\mathcal L_0(r)$ is a power law in $S$ and $r$, with one exponent $\kappa$ at every rank.
+- (M3) The procedure used for $\bar{\mathcal L}$ approximates the mean path. This one has no ground truth to test against.
 
 # Part II. Measurements
 
 ## 3. The model fitted to the two parts
 
-**Procedures for $\bar L$.**
-- Llama: running average of the weights with coefficient 0.99, at three step sizes per rank. $\bar L$ is the eval loss at the averaged weights.
-- Qwen: draining, at three learning rates per rank. The run continues for 500 steps at one tenth of its learning rate and $\bar L$ is the eval loss afterwards. r256 is left out because it ran at step sizes 1.6 to 1.7 times smaller than the other ranks.
+**Procedures for $\bar{\mathcal L}$.**
+- Llama: running average of the weights with coefficient 0.99, at three step sizes per rank. $\bar{\mathcal L}$ is the eval loss at the averaged weights.
+- Qwen: draining, at three learning rates per rank. The run continues for 500 steps at one tenth of its learning rate and $\bar{\mathcal L}$ is the eval loss afterwards. r256 is left out because it ran at step sizes 1.6 to 1.7 times smaller than the other ranks.
 
-**Fit.** Least squares on $\ln F$ and on $\bar L$, with the exponents shared across ranks and one $L_0$ per rank (Figure 2).
+**Fit.** Least squares on $\ln F$ and on $\bar{\mathcal L}$, with the exponents shared across ranks and one $\mathcal L_0$ per rank (Figure 2).
 
 | | Llama | Qwen |
 |---|---|---|
@@ -67,13 +67,13 @@ Assumptions, each tested in §3:
 What the figures show:
 1. **The two parts are close to power laws** (Figure 2). The Llama r16 floor sits below its line, the visible failure of (M1).
 2. **The exponents in $S$ are shared on Qwen but not on Llama**: in Figure 2 the Llama ranks cross the line at different slopes. Fitted at each rank separately (three points per rank, so without error estimates), $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
-3. **The fitted model reproduces $S^*$** within 7% at every Llama rank (Figure 3). This is a consistency check, not a test: the fits use $\bar L$ and $F$ at three step sizes around the minimum, and $L = \bar L + F$, so a good fit to the two parts places the minimum close to where the loss has it.
+3. **The fitted model reproduces $S^*$** within 7% at every Llama rank (Figure 3). This is a consistency check, not a test: the fits use $\bar{\mathcal L}$ and $F$ at three step sizes around the minimum, and $\mathcal L = \bar{\mathcal L} + F$, so a good fit to the two parts places the minimum close to where the loss has it.
 4. **The shared-exponent model gives a weaker drift** on Llama than observed, $r^{-0.016}$ against $r^{-0.05}$, because it leaves out the change of $\nu$ and $\kappa$ with rank in item 2.
 
 A test of the model would predict $S^*$ in a setting it was not fitted to: for example, measure $\alpha$ and $\beta$ at one horizon or batch size and predict how $S^*$ moves when that setting changes.
 
 Limits:
-- One seed. Differences of 0.001 in $\bar L$ move a per-rank $\kappa$ noticeably, and each per-rank $\kappa$ is fitted from three points with three parameters.
+- One seed. Differences of 0.001 in $\bar{\mathcal L}$ move a per-rank $\kappa$ noticeably, and each per-rank $\kappa$ is fitted from three points with three parameters.
 - The Llama split depends on the averaging coefficient. With 0.995 the floors are 3% to 19% larger, more so at high rank and large $S$.
 - The average trails the weights by about 100 steps, so $F$ contains the loss gained over those steps. Draining also lets the run progress a little, which enlarges $F$ on Qwen.
 
@@ -84,10 +84,10 @@ Sources: fit `scripts/analysis/sstar_powerlaw_fit.py` (library `lora_playground/
 **Goal.** Express $\alpha$ (rank exponent of the floor) and $\beta$ (rank exponent of the mean-path excess) through quantities measured without the loss-against-$S$ curves. The argument applies to any optimizer; only Step 5 uses PoLoRA data.
 
 **Definitions.**
-- $\ell = 1, \dots, n$ indexes the adapted weight matrices. $\Delta W_{\ell,t} = B_\ell\,dA_\ell + dB_\ell\,A_\ell$ is the first-order change of matrix $\ell$ at step $t$.
-- $S_t = \operatorname{median}_\ell \|\Delta W_{\ell,t}\|_F$, the step size of §1.
-- $w$: all $W_\ell$ stacked into one vector. $\mathcal T_r$: the subspace of changes of $w$ that rank-$r$ factors can make to first order, $\{B_\ell\,X_\ell + Y_\ell\,A_\ell\}_\ell$. All vectors and matrices below are restricted to $\mathcal T_r$.
-- $u_t = -\Delta w_t / S_t$: the **step direction**. By construction $\operatorname{median}_\ell \|u_{\ell,t}\|_F = 1$.
+- $i = 1, \dots, L$ indexes the adapted weight matrices. $\Delta W_{i,t} = B_i\,dA_i + dB_i\,A_i$ is the first-order change of matrix $i$ at step $t$.
+- $S_t = \operatorname{median}_i \|\Delta W_{i,t}\|_F$, the step size of §1.
+- $w$: all $W_i$ stacked into one vector. $\mathcal T_r$: the subspace of changes of $w$ that rank-$r$ factors can make to first order, $\{B_i\,X_i + Y_i\,A_i\}_i$. All vectors and matrices below are restricted to $\mathcal T_r$.
+- $u_t = -\Delta w_t / S_t$: the **step direction**. By construction $\operatorname{median}_i \|u_{i,t}\|_F = 1$.
 - $g_t$: the minibatch gradient of the loss with respect to $w$, projected onto $\mathcal T_r$. $\bar g(w)$: its expectation over minibatches. $\xi_t = g_t - \bar g(w_t)$: the gradient noise, with covariance $C$.
 - $H$: the Hessian of the expected loss on $\mathcal T_r$.
 - $J = \partial u_t / \partial g_t$: the Jacobian of the step direction with respect to the fresh gradient of step $t$, with the optimizer state (momentum, preconditioner) held fixed. For a step whose direction is $P g$ normalised to median-Frobenius size 1, $J = P/\|P g\|$ up to the normalisation's own derivative.
@@ -115,12 +115,12 @@ JH\Sigma + \Sigma HJ &= S\,JCJ && \text{expand, drop } S^2 JH\Sigma HJ \text{ (A
 \end{aligned}
 $$
 
-The floor (§2) is $F = L - \bar L$: the expected loss at the iterate $w = \bar w + \delta$ minus the loss on the mean path $\bar w$. Expanding the loss to second order around $\bar w$ (A3) and averaging over $\delta$:
+The floor (§2) is $F = \mathcal L - \bar{\mathcal L}$: the expected loss at the iterate $w = \bar w + \delta$ minus the loss on the mean path $\bar w$. Expanding the loss to second order around $\bar w$ (A3) and averaging over $\delta$:
 
 $$
 \begin{aligned}
-\ell(\bar w + \delta) &= \ell(\bar w) + \bar g(\bar w)^\top\delta + \tfrac12\,\delta^\top H\,\delta && \text{A3}\\
-F = \mathbb E\bigl[\ell(\bar w + \delta)\bigr] - \ell(\bar w) &= \tfrac12\,\mathbb E\bigl[\delta^\top H\,\delta\bigr] && \mathbb E[\delta] = 0, \text{ since the first line of the block above is linear in } \delta \text{ and driven by zero-mean noise}\\
+\mathcal L(\bar w + \delta) &= \mathcal L(\bar w) + \bar g(\bar w)^\top\delta + \tfrac12\,\delta^\top H\,\delta && \text{A3}\\
+F = \mathbb E\bigl[\mathcal L(\bar w + \delta)\bigr] - \mathcal L(\bar w) &= \tfrac12\,\mathbb E\bigl[\delta^\top H\,\delta\bigr] && \mathbb E[\delta] = 0, \text{ since the first line of the block above is linear in } \delta \text{ and driven by zero-mean noise}\\
 &= \tfrac12\operatorname{tr}(H\Sigma) && \mathbb E[\delta^\top H\delta] = \operatorname{tr}(H\,\mathbb E[\delta\delta^\top])
 \end{aligned}
 $$
@@ -135,7 +135,7 @@ $H$ cancels: $N$ is the gradient noise weighted by the step response. $J$ and $C
 
 $$N(S, r) = c_N\, r^{a_N} S^{b_N}, \qquad\text{so by (8)}\qquad F = \tfrac{c_N}{4}\, r^{a_N} S^{1 + b_N}, \quad \alpha = a_N,\quad \nu = 1 + b_N. \tag{8a}$$
 
-**Why this form.** Take a normalised preconditioned step, $u = c\,P g/\|P g\|$, with $P$ the preconditioner and $c$ the constant that makes the median per-matrix norm 1 ($c \approx \sqrt n$ when the matrices have similar norms).
+**Why this form.** Take a normalised preconditioned step, $u = c\,P g/\|P g\|$, with $P$ the preconditioner and $c$ the constant that makes the median per-matrix norm 1 ($c \approx \sqrt L$ when the matrices have similar norms).
 
 $$
 \begin{aligned}
@@ -146,10 +146,10 @@ N = \operatorname{tr}(JC) &\approx c\,\frac{\operatorname{tr}(PC)}{\sqrt{\operat
 \end{aligned}
 $$
 
-Here $D = \dim\mathcal T_r = \sum_\ell r\,(d_{{\rm in},\ell} + d_{{\rm out},\ell} - r)$ is the number of directions the adapter can move, and $\bar\sigma$ is the mean noise standard deviation per direction.
+Here $D = \dim\mathcal T_r = \sum_i r\,(d_{{\rm in},i} + d_{{\rm out},i} - r)$ is the number of directions the adapter can move, and $\bar\sigma$ is the mean noise standard deviation per direction.
 - Rank: $D \propto r$ for $r \ll d$, exactly, so $\sqrt D$ contributes $r^{1/2}$. $\bar\sigma$ contributes how noisy the added directions are. A power law in $r$ assumes that this changes smoothly over r16–r256.
 - Step size: $D$ and $c$ do not depend on $S$. $S$ enters only through $\bar\sigma$, the noise level at the point reached after $T$ steps. A larger $S$ reaches a lower loss, where the noise is typically somewhat smaller, so $b_N$ is expected small and negative.
-- PoLoRA's polar step is not of the form $P g/\|Pg\|$, so for PoLoRA this is a guide to the form, and $N$ itself is measured with the probe below.
+- PoLoRA's polar step is not of the form $P g/\|Pg\|$. The measurements below show the difference matters.
 
 **What the ansatz implies and what is measured.**
 
@@ -158,13 +158,19 @@ Here $D = \dim\mathcal T_r = \sum_\ell r\,(d_{{\rm in},\ell} + d_{{\rm out},\ell
 | $a_N$ (Qwen, probe) | $= \alpha$ | $a_N = +0.20$ (r16–r128), $\alpha = +0.18$ |
 | $b_N$ (Qwen) | $= \nu - 1$, small, negative | $\nu - 1 = -0.02$; $b_N$ not measured |
 | $b_N$ (Llama) | $= \nu - 1$, small, negative | $\nu - 1 = -0.14$, between $-0.24$ (r16) and $-0.05$ (r256); $b_N$ not measured |
-| $\bar\sigma$ rank exponent (Qwen) | $a_N - \tfrac12$ | $-0.30$, inferred, not measured directly |
+| rank exponent of $D$ (Qwen) | 1 | 1.00 |
+| rank exponent of $\sigma_{\rm rms} = \sqrt{\operatorname{tr}C/D}$ (Qwen) | $a_N - \tfrac12 = -0.30$ | $-0.002$ |
+
+**The noise per direction does not depend on rank.** $\sigma_{\rm rms}$ is the root-mean-square noise per direction of $\mathcal T_r$, an upper bound on $\bar\sigma$, measured by Lanczos on the tangent space at the step-2000 weights of the upper-learning-rate Qwen runs (`results/tangent_noise/table_hi.json`, fields `sigma2` $= \operatorname{tr}C$ and `tangent_dim` $= D$). Over r16–r128, $\operatorname{tr}C \propto r^{1.00}$ and $D \propto r^{1.00}$, so $\sigma_{\rm rms}$ is rank-free.
+- With rank-free noise per direction, the normalised-step model predicts $N \propto \sqrt{\operatorname{tr} C} \propto r^{1/2}$, both for $P = C^{-1/2}$ and for $P = I$. The probe measures $N \propto r^{0.20}$.
+- So the model of this paragraph fails for PoLoRA. The noise reaching the adapter grows as $r^{1/2}$ in norm, and the step response of PoLoRA absorbs $r^{0.30}$ of it. Explaining $a_N$ therefore requires the Jacobian of the polar step, not the noise.
+- Whether $\sigma_{\rm rms}$ is a good proxy for $\bar\sigma$ depends on how the noise spectrum spreads; the two agree when the noise is equal across directions.
 
 Measuring $a_N$ and $b_N$ directly requires the probe at several $S$ per rank. It needs checkpoints with optimizer state at step 2000; these exist only for the upper learning rate on Qwen (`/mnt/ceph/users/nghosh/lora_ckpt/e10_stepresp_qwen05/`).
 
 **Derivation of the mean-path excess.** Uses A2 and A7.
 - By A2, one step lowers the mean-path loss by $S\,m$ to first order, with $m = \bar g^\top J\,\bar g$.
-- By A7 and the power law (1), $\bar L - L_0 \propto (S\,m)^{-\kappa}$, so
+- By A7 and the power law (1), $\bar{\mathcal L} - \mathcal L_0 \propto (S\,m)^{-\kappa}$, so
 
 $$\beta = -\kappa\, a_m, \tag{9}$$
 
