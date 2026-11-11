@@ -88,41 +88,30 @@ LOSS_RESOLUTION = 0.0002   # |Lbar| difference between two repeats of one config
 
 
 def fig_parts(D, delta=LOSS_RESOLUTION, num=2):
-    """Test of the power-law model (1). Rows: floor collapse, mean-path collapse, measured / model.
-
-    Collapse: under (1), F / r^alpha = cF S^nu and (Lbar - L0(r)) / r^beta = cL S^-kappa for every rank, so all ranks
-    fall on one line. Ratio row: each measured part divided by its model value; error bars are +-delta in loss
-    (sqrt(2) delta for F, a difference of two losses).
-    """
+    """Test of the power-law model (1). Under (1), F / r^alpha = cF S^nu and (Lbar - L0(r)) / r^beta = cL S^-kappa at
+    every rank, so after dividing out the rank factor all ranks fall on one gray line. Error bars: +-delta in loss
+    (sqrt(2) delta for F, a difference of two losses), divided by the same rank factor."""
     with plt.rc_context(RC):
-        fig, ax = plt.subplots(3, 2, figsize=(12, 12), constrained_layout=True)
+        fig, ax = plt.subplots(2, 2, figsize=(12, 8.8), constrained_layout=True)
         ranks_all = set()
         for j, k in enumerate(MODELS):
             f = D.fit[k]; rows = np.array(f["rows"]); L0 = {int(r): v for r, v in f["L0"].items()}
             xs = np.exp(np.linspace(np.log(rows[:, 1].min()) - 0.1, np.log(rows[:, 1].max()) + 0.1, 50))
-            ax[0, j].plot(xs, np.exp(f["lncF"] + f["nu"] * np.log(xs)), "-", color="gray", lw=1.5, zorder=1)
-            ax[1, j].plot(xs, np.exp(f["lncL"] - f["kappa"] * np.log(xs)), "-", color="gray", lw=1.5, zorder=1)
+            ax[0, j].plot(xs, np.exp(f["lncF"] + f["nu"] * np.log(xs)), "-", color="gray", lw=2, zorder=1)
+            ax[1, j].plot(xs, np.exp(f["lncL"] - f["kappa"] * np.log(xs)), "-", color="gray", lw=2, zorder=1)
             for r in sorted({int(x) for x in rows[:, 0]}):
                 ranks_all.add(r); m = rows[:, 0] == r; S = rows[m, 1]; Lb = rows[m, 2]; F = rows[m, 3]
-                exc = Lb - L0[r]
-                mF = np.exp(f["lncF"] + f["alpha"] * np.log(r) + f["nu"] * np.log(S))
-                mL = np.exp(f["lncL"] + f["beta"] * np.log(r) - f["kappa"] * np.log(S))
-                ax[0, j].plot(S, F / r ** f["alpha"], "o-", color=RCOL[r], lw=0.8)
-                ax[1, j].plot(S, exc / r ** f["beta"], "o-", color=RCOL[r], lw=0.8)
-                ax[2, j].errorbar(S * 0.985, F / mF, yerr=np.sqrt(2) * delta / mF, fmt="o", color=RCOL[r], capsize=2)
-                ax[2, j].errorbar(S * 1.015, exc / mL, yerr=delta / mL, fmt="s", color=RCOL[r], mfc="white", capsize=2)
-            for i in range(3):
-                ax[i, j].set_xscale("log"); ax[i, j].set_xlabel("step size $S$")
+                ax[0, j].errorbar(S, F / r ** f["alpha"], yerr=np.sqrt(2) * delta / r ** f["alpha"], fmt="o-",
+                                  color=RCOL[r], lw=0.8, capsize=2)
+                ax[1, j].errorbar(S, (Lb - L0[r]) / r ** f["beta"], yerr=delta / r ** f["beta"], fmt="o-",
+                                  color=RCOL[r], lw=0.8, capsize=2)
             for i in range(2):
-                ax[i, j].set_yscale("log")
-            ax[2, j].axhline(1, ls="--", color="gray", lw=1); ax[2, j].set_ylim(0, 2)
+                ax[i, j].set_xscale("log"); ax[i, j].set_yscale("log"); ax[i, j].set_xlabel("step size $S$")
             ax[0, j].set_ylabel(r"$F\,/\,r^{\alpha}$"); ax[1, j].set_ylabel(r"$(\bar L - L_0(r))\,/\,r^{\beta}$")
-            ax[2, j].set_ylabel("measured / model")
             ax[0, j].set_title(f"{MODELS[k]}: floor, $\\alpha$ = {f['alpha']:+.2f}, $\\nu$ = {f['nu']:.2f}")
             ax[1, j].set_title(f"{MODELS[k]}: mean path, $\\beta$ = {f['beta']:+.2f}, $\\kappa$ = {f['kappa']:.2f}")
-            ax[2, j].set_title(f"{MODELS[k]}: circles floor, squares mean path")
         _rank_legend(fig, sorted(ranks_all))
-        fig.suptitle(f"Figure {num}. Does model (1) hold? yes => rows 1-2: all ranks on the gray line; row 3: on the dashed line")
+        fig.suptitle(f"Figure {num}. Does model (1) hold? yes => every rank on the gray line, within its error bars")
     return fig
 
 
