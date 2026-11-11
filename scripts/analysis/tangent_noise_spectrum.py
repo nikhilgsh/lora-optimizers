@@ -82,6 +82,8 @@ def main():
                     help="if > 0: Lanczos of this depth from a random and from a noise start, keeping the basis, and the noise "
                          "variance and signal energy of the step gradients along every Ritz vector (test of noise ~ curvature)")
     ap.add_argument("--smoke_iters", type=int, default=0, help="stop each Lanczos run after this many steps (0 = run all k)")
+    ap.add_argument("--noise_only", action="store_true",
+                    help="stop after sigma2 / signal2 (no Hessian-vector products, no Lanczos); for the noise-per-direction scan")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev = torch.device("cuda")
@@ -174,6 +176,13 @@ def main():
     signal2 = mean2 - sigma2 / a.n_steps
     print(f"sigma2 {sigma2:.4e}  ||gbar||^2 {mean2:.4e}  signal2 (bias-corrected) {signal2:.4e}  "
           f"snr2 {signal2 / sigma2:.4e}  train loss {sum(losses) / len(losses):.4f}", flush=True)
+
+    if a.noise_only:
+        res = dict(args=vars(a), rank=rank, n_layers=len(names), tangent_dim=dim, sigma2=sigma2, mean2=mean2,
+                   signal2=signal2, train_loss=sum(losses) / len(losses))
+        json.dump(res, open(a.out, "w"), indent=1)
+        print(f"NOISE_ONLY_OK {a.out}", flush=True)
+        return
 
     def hvp(v, eps=None):
         eps = a.eps if eps is None else eps
