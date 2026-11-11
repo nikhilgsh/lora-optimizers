@@ -1970,14 +1970,19 @@ class CurvatureWhitenLoRA(Optimizer):
         if cw_step_schedule:
             with open(cw_step_schedule) as fh:
                 sch = json.load(fh)
-            if sch.get("stat") not in ("median", "rss"):
-                raise ValueError("cw_step_schedule stat must be 'median' or 'rss'")
+            if sch.get("stat") not in ("median", "rss", "each"):
+                raise ValueError("cw_step_schedule stat must be 'median', 'rss' or 'each'")
+            if sch.get("factor_norm", "spectral") not in ("spectral", "fro"):
+                raise ValueError("cw_step_schedule factor_norm must be 'spectral' or 'fro'")
             st_ = [float(x) for x in sch["steps"]]; S_ = [float(x) for x in sch["S"]]
             if len(st_) != len(S_) or len(st_) < 1 or any(b <= a for a, b in zip(st_, st_[1:])) or min(S_) <= 0:
                 raise ValueError("cw_step_schedule needs increasing steps and positive S of equal length")
             if type(self) is not CurvatureWhitenLoRA or not self.diag_metric or self.soap_v:
                 raise ValueError("cw_step_schedule requires the kl-diag-polar-lora protagonist path")
             self._step_schedule = (sch["stat"], st_, S_)
+            # factor_norm 'fro': the factor directions W_A, W_B are normalized by their Frobenius norm
+            # instead of sigma_max before the merged step is rescaled (no spectral norm of W in the step).
+            self._sched_factor_fro = sch.get("factor_norm", "spectral") == "fro"
         self._sched_buf = []
         self._last_step_schedule = None
         # Per-factor shape scaling (sweep knob). c_A = (r/d_in)^a, c_B = (d_out/r)^b,
@@ -2227,6 +2232,22 @@ class CurvatureWhitenLoRA(Optimizer):
             w = (t - st_[k - 1]) / (st_[k] - st_[k - 1])
             target = (1.0 - w) * S_[k - 1] + w * S_[k]
         norms = torch.cat([n.reshape(-1) for _, _, _, n in self._sched_buf])
+        if stat == "each":
+            # every pair's merged step is rescaled to the target on its own; the logged
+            # multiplier and unscaled size are the medians over pairs
+            cur = float(norms.median())
+            m = target / max(cur, 1e-30)
+            for idxs, dA, dB, n in self._sched_buf:
+                mj = target / n.reshape(-1).clamp_min(1e-30)
+                for j, i in enumerate(idxs):
+                    A_, B_ = self.pairs[i]
+                    A_.add_((float(mj[j]) - 1.0) * dA[j].to(dtype=A_.dtype, device=A_.device))
+                    B_.add_((float(mj[j]) - 1.0) * dB[j].to(dtype=B_.dtype, device=B_.device))
+            self._sched_buf = []
+            self._last_step_schedule = {"step": int(t), "stat": stat, "target": target, "unscaled": cur,
+                                        "multiplier": m, "unscaled_min": float(norms.min()),
+                                        "unscaled_max": float(norms.max())}
+            return
         cur = float(norms.median()) if stat == "median" else float(norms.square().sum().sqrt())
         m = target / max(cur, 1e-30)
         for idxs, dA, dB, _ in self._sched_buf:
@@ -3388,6 +3409,9 @@ class CurvatureWhitenLoRA(Optimizer):
                 else:
                     sWA = self._smax_warm(WA, grp, 'v_sigma_WA')
                     sWB = self._smax_warm(WB, grp, 'v_sigma_WB')
+                if self._step_schedule is not None and self._sched_factor_fro:
+                    sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
+                    sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
                 if timer: timer.stop()
                 if self.cw_unpinned:
                     # −pin: apply dX = −η·W RAW (no σ_max(W) rescale) = the family-core native

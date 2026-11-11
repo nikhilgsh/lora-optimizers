@@ -123,9 +123,9 @@ def test_guards():
 import json as _json
 
 
-def _run_sched(tmp_path, stat, target, n_steps=4, **kw):
+def _run_sched(tmp_path, stat, target, n_steps=4, factor_norm="spectral", **kw):
     sch = tmp_path / "sched.json"
-    sch.write_text(_json.dumps({"stat": stat, "steps": [0, 100], "S": [target, target]}))
+    sch.write_text(_json.dumps({"stat": stat, "steps": [0, 100], "S": [target, target], "factor_norm": factor_norm}))
     torch.manual_seed(0)
     model = _Model()
     for mod in (model.l1, model.l2):
@@ -153,6 +153,23 @@ def test_step_schedule_hits_target(tmp_path, stat):
         got = n.median() if stat == "median" else n.square().sum().sqrt()
         assert torch.allclose(got, torch.tensor(target), rtol=1e-4), (stat, got)
     assert opt._last_step_schedule["target"] == pytest.approx(target)
+
+
+@pytest.mark.parametrize("factor_norm", ["spectral", "fro"])
+def test_step_schedule_each_sets_every_pair(tmp_path, factor_norm):
+    # stat 'each': every pair's linearized merged step has the target Frobenius norm
+    target = 0.0123
+    opt, realized = _run_sched(tmp_path, "each", target, factor_norm=factor_norm)
+    for n in realized:
+        assert torch.allclose(n, torch.full_like(n, target), rtol=1e-4), (factor_norm, n)
+    assert opt._last_step_schedule["stat"] == "each"
+
+
+def test_step_schedule_factor_norm_changes_the_split(tmp_path):
+    # same state and target: 'fro' and 'spectral' factor normalizations give different factor steps
+    o1, _ = _run_sched(tmp_path, "each", 0.01, n_steps=1, factor_norm="spectral")
+    o2, _ = _run_sched(tmp_path, "each", 0.01, n_steps=1, factor_norm="fro")
+    assert any(not torch.allclose(A1, A2, rtol=1e-3, atol=1e-7) for (A1, _), (A2, _) in zip(o1.pairs, o2.pairs))
 
 
 def test_step_schedule_preserves_direction(tmp_path):
