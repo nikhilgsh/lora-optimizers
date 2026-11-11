@@ -14,7 +14,7 @@ On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies betw
 - Model (§2): if the loss on the mean path and the floor are power laws in step size and rank, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$.
 - Fit (§3): the two parts are close to power laws, and they grow with rank at similar rates, $\alpha \approx \beta \approx 0.1$. By (3) that is what makes $S^*$ nearly rank-free. On Llama the exponents in $S$ also change with rank, which the shared-exponent model leaves out.
 - (3) relates the rank dependence of $S^*$ to that of the two parts. It does not predict $S^*$ from anything independent of the loss curves it is fitted to.
-- Central flow (§4): the floor is $\tfrac{S}{4}\operatorname{tr}(JC)$, the gradient noise seen through the step response, which gives $\alpha$ and is checked on Qwen up to a constant factor. A further assumption gives $\beta$ from the mean gradient seen through the step response; not yet measured.
+- Central flow (§4): the floor is $\tfrac{S}{4}\operatorname{tr}(JC)$, the gradient noise seen through the step response, which gives $\alpha$ and is checked on Qwen up to a constant factor. A further assumption gives $\beta$ from the mean gradient seen through the step response, which is not yet measured.
 - Open (§5).
 
 # Part I. Model
