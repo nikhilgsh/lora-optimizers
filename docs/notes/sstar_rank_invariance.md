@@ -116,7 +116,7 @@ Runs: $S$ held constant at 0.0255, 0.036 or 0.051 for 2000 steps (`results/frob_
 |---|---|---|---|---|
 | r16 | 0.4514, 0.4482, 0.4461 | 0.0069, 0.0088, 0.0116 | 0.0094 / 0.0061 | 0.0057 / 0.0080 |
 | r32 | 0.4399, 0.4359, 0.4340 | 0.0078, 0.0104, 0.0134 | 0.0118 / 0.0054 | 0.0076 / 0.0086 |
-| r64 | 0.4296, 0.4250, — | 0.0085, 0.0116, — | 0.0133 / — | 0.0089 / — |
+| r64 | 0.4296, 0.4250, 0.4227 | 0.0085, 0.0116, 0.0155 | 0.0133 / 0.0067 | 0.0089 / 0.0114 |
 | r128 | 0.4232, 0.4187, 0.4165 | 0.0087, 0.0122, 0.0168 | 0.0130 / 0.0064 | 0.0100 / 0.0133 |
 | r256 | 0.4163, 0.4117, 0.4099 | 0.0088, 0.0124, 0.0170 | 0.0132 / 0.0054 | 0.0104 / 0.0132 |
 | power of $r$ | | $+0.12 \pm 0.03$ at $S = 0.036$ | $+0.11 \pm 0.04$ / $-0.01 \pm 0.05$ | $+0.21 \pm 0.04$ / $+0.21 \pm 0.04$ |
@@ -125,7 +125,7 @@ $\nu$ is the power of $S$ of $F$ between adjacent step sizes; $\gamma$ is the po
 
 What the table shows:
 
-1. **The floor is close to proportional to $S$.** $\nu$ is 0.7–1.0 over the nine intervals.
+1. **The floor is close to proportional to $S$.** $\nu$ is 0.7–1.0 over the ten intervals.
 2. **The gain falls steeply with $S$.** Between the two intervals it drops by a factor 1.5 at r16 and 2.0–2.4 at the other ranks ($\gamma$ from $-1.3$ to $-2.6$).
 3. **The added floor grows with rank.** Its power of $r$ is $+0.22$ and $+0.21$ on the two intervals, and between $+0.14$ and $+0.27$ under the variants listed in the limits.
 4. **The gain grows with rank more slowly.** On the lower interval its power is $+0.11$ (between $+0.04$ and $+0.16$ under the variants); it rises from r16 to r64 and is flat from there. On the upper interval it is about zero ($-0.03$ to $+0.06$).
@@ -133,13 +133,12 @@ What the table shows:
 
 Limits:
 
-- One seed. A loss difference between two step sizes is about 0.002–0.005, so each gain carries an error of order 0.001–0.002 and $\gamma$ an error of about $\pm 0.5$. The gains on the upper interval (0.0061, 0.0054, 0.0064, 0.0054) differ by less than that error.
-- The $\pm$ of each power is the scatter about a straight line (five ranks on the lower interval, four on the upper) and does not include the error of each gain.
-- Variants: dropping r16 gives gain $+0.05$ / $+0.01$ and added floor $+0.15$ / $+0.22$; dropping r256 gives $+0.16$ / $+0.04$ and $+0.27$ / $+0.25$; reading step 1750 without r16 gives $+0.04$ / $-0.03$ and $+0.14$ / $+0.16$.
+- One seed. A loss difference between two step sizes is about 0.002–0.005, so each gain carries an error of order 0.001–0.002 and $\gamma$ an error of about $\pm 0.5$. The gains on the upper interval (0.0061, 0.0054, 0.0067, 0.0064, 0.0054) differ by less than that error.
+- The $\pm$ of each power is the scatter about a straight line (five ranks on each interval) and does not include the error of each gain.
+- Variants (computed before the r64 run at $S = 0.051$ finished, so their upper-interval values use four ranks): dropping r16 gives gain $+0.05$ / $+0.01$ and added floor $+0.15$ / $+0.22$; dropping r256 gives $+0.16$ / $+0.04$ and $+0.27$ / $+0.25$; reading step 1750 without r16 gives $+0.04$ / $-0.03$ and $+0.14$ / $+0.16$.
 - The split depends on the averaging coefficient. With 0.995 the floors are 3–19% larger, more so at high rank and large $S$; the powers of rank change by at most 0.07 and $\gamma$ is $-1.0$ to $-1.7$. With 0.998 the average trails by 500 steps of a 2000-step run and the split is not usable.
 - The average trails the weights by about 100 steps, so $F$ contains the loss gained over those steps, and it does not remove slow wandering, whose cost is counted in $\bar L$.
 - The r16 row is from L40S at all three step sizes, the other rows from Blackwell. The one configuration run on both (r16, $S = 0.036$) agrees to 0.0001 in $\bar L$, which would shift a gain by about 0.0004.
-- r64 at $S = 0.051$ is still running.
 
 ## 6. Open
 
