@@ -115,7 +115,17 @@ JH\Sigma + \Sigma HJ &= S\,JCJ && \text{expand, drop } S^2 JH\Sigma HJ \text{ (A
 \end{aligned}
 $$
 
-The floor is the mean excess loss of $\bar w + \delta$ over $\bar w$, which under A3 is $\tfrac12\operatorname{tr}(H\Sigma)$. Hence
+The floor (§2) is $F = L - \bar L$: the expected loss at the iterate $w = \bar w + \delta$ minus the loss on the mean path $\bar w$. Expanding the loss to second order around $\bar w$ (A3) and averaging over $\delta$:
+
+$$
+\begin{aligned}
+\ell(\bar w + \delta) &= \ell(\bar w) + \bar g(\bar w)^\top\delta + \tfrac12\,\delta^\top H\,\delta && \text{A3}\\
+F = \mathbb E\bigl[\ell(\bar w + \delta)\bigr] - \ell(\bar w) &= \tfrac12\,\mathbb E\bigl[\delta^\top H\,\delta\bigr] && \mathbb E[\delta] = 0, \text{ since the first line of the block above is linear in } \delta \text{ and driven by zero-mean noise}\\
+&= \tfrac12\operatorname{tr}(H\Sigma) && \mathbb E[\delta^\top H\delta] = \operatorname{tr}(H\,\mathbb E[\delta\delta^\top])
+\end{aligned}
+$$
+
+With $\operatorname{tr}(H\Sigma) = \tfrac S2\operatorname{tr}(JC)$ from the last line of the block above,
 
 $$F = \frac{S}{4}\,N, \qquad N(r) = \operatorname{tr}(J C). \tag{8}$$
 
