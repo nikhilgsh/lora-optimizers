@@ -82,7 +82,7 @@ What the table shows, for r16–r128 at $S \approx 0.0048$:
 
 Items 1 and 3 are measurements and explain nothing. Item 2 is compatible both with (1) holding at a rank-free $S^*$ and with the measured drift of $S^*$ on this model; it cannot tell them apart.
 
-**Dependence on $S$.** A third run per rank at twice the upper learning rate gives three step sizes $S_1 < S_2 < S_3$ (`results/qwen_drain3/`; r256 is still running). Here the gain is taken from the drained eval losses of the training logs, and $\gamma$ is the power of $S$ between the gain on $[S_1, S_2]$ and on $[S_2, S_3]$.
+**Dependence on $S$.** A third run per rank at twice the upper learning rate gives three step sizes $S_1 < S_2 < S_3$ (`results/qwen_drain3/`). Here the gain is taken from the drained eval losses of the training logs, and $\gamma$ is the power of $S$ between the gain on $[S_1, S_2]$ and on $[S_2, S_3]$.
 
 | rank | $S_1, S_2, S_3$ | $\nu$ on $[S_1,S_2]$, $[S_2,S_3]$ | gain on $[S_1,S_2]$, $[S_2,S_3]$ | $\gamma$ |
 |---|---|---|---|---|
@@ -90,9 +90,10 @@ Items 1 and 3 are measurements and explain nothing. Item 2 is compatible both wi
 | r32 | 0.0048, 0.0082, 0.0137 | 1.02, 1.16 | 0.0058, 0.0034 | $-1.0$ |
 | r64 | 0.0050, 0.0085, 0.0135 | 0.92, 1.02 | 0.0060, 0.0034 | $-1.1$ |
 | r128 | 0.0047, 0.0080, 0.0125 | 0.85, 0.94 | 0.0067, 0.0039 | $-1.1$ |
+| r256 | 0.0029, 0.0053, 0.0093 | 1.05, 1.02 | 0.0075, 0.0050 | $-0.7$ |
 
-- The floor is proportional to $S$ on both intervals at all four ranks.
-- The gain falls with $S$, roughly as $1/S$, with the same power at r32–r128 and a steeper one at r16.
+- The floor is proportional to $S$ on both intervals at all five ranks.
+- The gain falls with $S$, roughly as $1/S$, with the same power at r32–r128, a steeper one at r16 and a shallower one at r256, whose step sizes are $1.6\times$ smaller and which is left out of the powers of $r$ below.
 - Powers of $r$ over r16–r128. On $[S_1, S_2]$: gain $+0.10 \pm 0.02$, added floor $\partial F/\partial\ln S$ $+0.13 \pm 0.03$. On $[S_2, S_3]$: gain $+0.26 \pm 0.09$, added floor $+0.08 \pm 0.06$. The sign of the difference changes between the two intervals, so on this model the difference is not resolved.
 - The gain equals the added floor at $S$ = 0.0095, 0.0094, 0.0095, 0.0096 for r16…r128. By the identity of §3 this is the minimum of $L$ through the three step sizes. It shows no drift of $S^*$ over r16–r128; the $r^{-0.08}$ of §1 rests on r16 and r256 only.
 - The third step size is on different hardware (Blackwell) from the first two (H200, L40S), and $S_3$ varies by 20% across rank.
