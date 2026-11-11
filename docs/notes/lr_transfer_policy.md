@@ -21,7 +21,7 @@ The rule needs no model of how $\eta$ maps to $S$: the map is measured once, at 
 
 ## Why
 
-- The best step size $S^*$ does not depend on rank within one model, dataset, optimizer, schedule and horizon (`docs/notes/shared_step_size.md` §1; mechanism in `docs/notes/shared_step_size_central_flow.md` §9).
+- The best step size $S^*$ does not depend on rank within one model, dataset, optimizer, schedule and horizon (`docs/notes/shared_step_size.md` §1). This is a measured regularity; no mechanism is established (`docs/notes/sstar_rank_invariance.md`).
 - $\bar S(r,\eta)/\eta$ does depend on rank, so $\eta^*_r$ can move even though $S^*$ does not. Step 2 corrects exactly that.
 - The loss is flat near the optimum. On the Llama-3.2-1B grid the fitted loss rises by about $0.0105\,(\ln \bar S - \ln S^*)^2$ at r64, so a factor $1.25$ in $\bar S$ costs about $0.0005$, or $0.3\sigma$ with $\sigma = 0.0017$. That sets the tolerance in step 2.
 - $\bar S$ is not exactly linear in $\eta$ ($\mathrm d\ln\bar S/\mathrm d\ln\eta$ is 0.98 at r16 and 0.71 at r256 on the Llama grid), so $\eta_1$ undershoots the correction slightly. Within the tolerance this does not matter; a second application of step 2 removes it.

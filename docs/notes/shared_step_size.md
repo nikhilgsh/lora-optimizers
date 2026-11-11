@@ -2,7 +2,7 @@
 
 Data as of 2026-11-08. Unless a section says otherwise, the setting is Llama-3.2-1B on OpenMathInstruct-2 (`packed_v1.1`), seed 0, 9000 steps, and every number is single-seed.
 Commands that regenerate each table are listed under Reproduce.
-A derivation of the loss as a function of step size from the stochastic central flow, with the condition for a rank-free $\bar S^*$, is in `docs/notes/shared_step_size_central_flow.md`.
+What is and is not established about why $\bar S^*$ is shared across rank is in `docs/notes/sstar_rank_invariance.md`; its data record is `docs/notes/shared_step_size_central_flow.md`. The rank independence is measured, not derived.
 
 ## Definitions
 
