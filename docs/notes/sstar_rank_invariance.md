@@ -131,19 +131,20 @@ $$F = \frac{S}{4}\,N, \qquad N(r) = \operatorname{tr}(J C). \tag{8}$$
 
 - $H$ cancels. $N$ is the gradient noise weighted by the step response.
 - $F \propto S$, so $\nu = 1$. Measured: 0.86 (Llama), 0.98 (Qwen), §3.
-- $\alpha = n_N$, the rank exponent of $N$.
+- $\alpha$ is the rank exponent of $N$: if $N(r) \propto r^{a_N}$ then $\alpha = a_N$.
+- (8) treats $N$ as independent of $S$. $J$ and $C$ are evaluated at the weights and optimizer state the run has reached, which depend on $S$, so $N$ can depend on $S$ weakly. If $N \propto S^{\nu - 1}$, the measured $\nu$ gives the size of that dependence: $N \propto S^{-0.14}$ on Llama and $S^{-0.02}$ on Qwen. On Llama $\nu$ rises from 0.76 at r16 to 0.95 at r256, so the dependence of $N$ on $S$ is strongest at low rank. Not measured directly: $N$ at several $S$ with the probe below.
 
 **Derivation of the mean-path excess.** Uses A2 and A7.
 - By A2, one step lowers the mean-path loss by $S\,m$ to first order, with $m = \bar g^\top J\,\bar g$.
 - By A7 and the power law (1), $\bar L - L_0 \propto (S\,m)^{-\kappa}$, so
 
-$$\beta = -\kappa\, n_m, \tag{9}$$
+$$\beta = -\kappa\, a_m, \tag{9}$$
 
-with $n_m$ the rank exponent of $m$.
+where $m(r) \propto r^{a_m}$.
 
 **Result.** From (8) and (9):
 
-$$\alpha = n_N, \qquad \beta = -\kappa\,n_m, \qquad \beta = \alpha \iff n_N = -\kappa\,n_m.$$
+$$\alpha = a_N, \qquad \beta = -\kappa\,a_m, \qquad \beta = \alpha \iff a_N = -\kappa\,a_m.$$
 
 **Check of (8) on Qwen2.5-0.5B (PoLoRA).** The probe `lora_playground/update_noise.py` reloads a step-2000 checkpoint, takes one optimizer step on each of 32 independent minibatches $b$, and estimates $S\,N = -\operatorname{Cov}_b(\langle g_b, \Delta w_b\rangle)/k$, where $k = (1-\beta_1)(1+\beta_1)$ is the weight of the fresh gradient in the Nesterov momentum (CF §9.1; `results/step_response/resp_r*.json`). Compared with the drained floor of the same run:
 
@@ -151,14 +152,14 @@ $$\alpha = n_N, \qquad \beta = -\kappa\,n_m, \qquad \beta = \alpha \iff n_N = -\
 |---|---|---|---|---|---|
 | measured $F$ / $\tfrac{S}{4}N$ | 0.25 | 0.23 | 0.23 | 0.23 | 0.22 |
 
-- Rank dependence: agrees. $n_N = +0.20$ over r16–r128, against $\alpha = +0.18$ from §3.
+- Rank dependence: agrees. $a_N = +0.20$ over r16–r128, against $\alpha = +0.18$ from §3.
 - Level: the measured floor is $0.23\times$ the prediction. The 500-step drain releases an estimated 0.37–0.48 of the fluctuation (CF §9.1), about half of the gap. The rest is unexplained. On a toy model with momentum and polar steps the estimator reproduces the true floor to within 2% at small steps (CF §9.1, `scripts/toy/step_response_floor.py`), so the estimator is not the cause there.
 - A level factor that does not depend on rank leaves $\alpha$ unchanged.
 
-**Not yet measured.** $n_m$ on either model; $n_N$ on Llama; A7.
+**Not yet measured.** $a_m$ on either model, $a_N$ on Llama, the $S$-dependence of $N$, and A7.
 
 ## 5. Open
 
 1. The level of (8): what accounts for the factor of about 4 between the predicted and the measured floor on Qwen.
-2. Whether (9) holds: $n_m$ at matched $S$, on both models.
+2. Whether (9) holds: $a_m$ at matched $S$, on both models.
 3. Why, on Llama, $\nu$ and $\kappa$ rise with rank, which the shared-exponent model leaves out.
