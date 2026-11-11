@@ -107,7 +107,7 @@ def fig_parts(D, delta=LOSS_RESOLUTION, num=2):
                                   color=RCOL[r], lw=0.8, capsize=2)
             for i in range(2):
                 ax[i, j].set_xscale("log"); ax[i, j].set_yscale("log"); ax[i, j].set_xlabel("step size $S$")
-            ax[0, j].set_ylabel(r"$F\,/\,r^{\alpha}$"); ax[1, j].set_ylabel(r"$(\bar L - L_0(r))\,/\,r^{\beta}$")
+            ax[0, j].set_ylabel(r"$F\,/\,r^{\alpha}$"); ax[1, j].set_ylabel(r"$(\bar{\mathcal{L}} - \mathcal{L}_0(r))\,/\,r^{\beta}$")
             ax[0, j].set_title(f"{MODELS[k]}: floor, $\\alpha$ = {f['alpha']:+.2f}, $\\nu$ = {f['nu']:.2f}")
             ax[1, j].set_title(f"{MODELS[k]}: mean path, $\\beta$ = {f['beta']:+.2f}, $\\kappa$ = {f['kappa']:.2f}")
         _rank_legend(fig, sorted(ranks_all))
