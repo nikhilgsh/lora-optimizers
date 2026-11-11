@@ -14,7 +14,7 @@ On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies betw
 - Model (§2): if the loss on the mean path and the floor are power laws in step size and rank, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$.
 - Fit (§3): the two parts are close to power laws, and they grow with rank at similar rates, $\alpha \approx \beta \approx 0.1$. By (3) that is what makes $S^*$ nearly rank-free. On Llama the exponents in $S$ also change with rank, which the shared-exponent model leaves out.
 - (3) relates the rank dependence of $S^*$ to that of the two parts. It does not predict $S^*$ from anything independent of the loss curves it is fitted to.
-- Open (§4): why $\alpha$ and $\beta$ take these values.
+- Open (§5): why $\alpha$ and $\beta$ take these values.
 
 # Part I. Model
 
@@ -78,7 +78,22 @@ Limits:
 
 Sources: fit `scripts/analysis/sstar_powerlaw_fit.py` (library `lora_playground/sstar_powerlaw.py`, output `results/real_river/sstar_powerlaw_fit.json`); runs `results/frob_step/`, `results/frob_ema/`, `results/frob_ema_l40s/`, `results/real_river/central_flow_arms.json`.
 
-## 4. Open
+## 4. Toward a central-flow account of $\beta \approx \alpha$
+
+The argument is added one step at a time. Each step is marked **exact** (follows from definitions), **measured** (checked on a named run), or **assumed** (not yet checked).
+
+**Step 1. Each step splits into a systematic part and a fluctuating part.** *Status: exact.*
+
+Write the merged update of all adapted matrices at step $t$ as $\Delta W_t = -S\,D_t$, where $D_t$ is the step direction, normalised so that $\|D_t\|_F^2 = n$ for $n$ adapted matrices of unit size each. Over a window of steps on which the training state changes little, let $\bar D$ be the average of $D_t$ and $\varepsilon_t = D_t - \bar D$ its fluctuation, so that the average of $\varepsilon_t$ is zero. Averaging $\|D_t\|_F^2 = n$ over the window gives
+
+$$\frac{\|\bar D\|_F^2}{n} + \frac{\overline{\|\varepsilon_t\|_F^2}}{n} = 1. \tag{4}$$
+
+We call $q = \|\bar D\|_F^2/n$ the **systematic share** of the step: the fraction of the step's squared length that points the same way from step to step. The remaining $1 - q$ is the fluctuating share. Both depend on the rank and on $S$.
+
+- In the central-flow picture the mean path advances by $-S\bar D$ per step, a distance $S\sqrt{nq}$, and the fluctuation $-S\varepsilon_t$ moves the weights around it. Step 2 will state this as an assumption and test it.
+- Not yet measured: $q$ as a function of rank at fixed $S$. It requires the average of $D_t$ over a window, which the training logs do not record. A run can record it by accumulating $D_t$ over the last $K$ steps; equivalently, $\|W_T - W_{T-K}\|_F = S\,K\,\|\bar D\|_F$ up to the fluctuation's contribution, which shrinks as $1/\sqrt K$, so two weight snapshots $K$ steps apart give $q$ approximately.
+
+## 5. Open
 
 1. Why the floor grows with rank, as $r^{0.12}$ on Llama and $r^{0.18}$ on Qwen.
 2. Why the mean-path excess grows with rank at a similar rate, $r^{0.07}$ and $r^{0.12}$.
