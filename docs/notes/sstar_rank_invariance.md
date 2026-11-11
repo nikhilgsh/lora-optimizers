@@ -127,12 +127,40 @@ $$
 
 With $\operatorname{tr}(H\Sigma) = \tfrac S2\operatorname{tr}(JC)$ from the last line of the block above,
 
-$$F = \frac{S}{4}\,N, \qquad N(r) = \operatorname{tr}(J C). \tag{8}$$
+$$F = \frac{S}{4}\,N, \qquad N = \operatorname{tr}(J C). \tag{8}$$
 
-- $H$ cancels. $N$ is the gradient noise weighted by the step response.
-- $F \propto S$, so $\nu = 1$. Measured: 0.86 (Llama), 0.98 (Qwen), §3.
-- $\alpha$ is the rank exponent of $N$: if $N(r) \propto r^{a_N}$ then $\alpha = a_N$.
-- (8) treats $N$ as independent of $S$. $J$ and $C$ are evaluated at the weights and optimizer state the run has reached, which depend on $S$, so $N$ can depend on $S$ weakly. If $N \propto S^{\nu - 1}$, the measured $\nu$ gives the size of that dependence: $N \propto S^{-0.14}$ on Llama and $S^{-0.02}$ on Qwen. On Llama $\nu$ rises from 0.76 at r16 to 0.95 at r256, so the dependence of $N$ on $S$ is strongest at low rank. Not measured directly: $N$ at several $S$ with the probe below.
+$H$ cancels: $N$ is the gradient noise weighted by the step response. $J$ and $C$ are evaluated at the weights and optimizer state reached at step $T$, so $N$ depends on $S$ and $r$.
+
+**Ansatz for $N$.**
+
+$$N(S, r) = c_N\, r^{a_N} S^{b_N}, \qquad\text{so by (8)}\qquad F = \tfrac{c_N}{4}\, r^{a_N} S^{1 + b_N}, \quad \alpha = a_N,\quad \nu = 1 + b_N. \tag{8a}$$
+
+**Why this form.** Take a normalised preconditioned step, $u = c\,P g/\|P g\|$, with $P$ the preconditioner and $c$ the constant that makes the median per-matrix norm 1 ($c \approx \sqrt n$ when the matrices have similar norms).
+
+$$
+\begin{aligned}
+J &= \frac{c}{\|Pg\|}\Bigl(P - \frac{P g\, g^\top P^\top P}{\|Pg\|^2}\Bigr) \approx \frac{c\,P}{\|Pg\|} && \text{the second term removes one direction out of } D \text{; drop it for } D \gg 1\\
+\|Pg\|^2 &\approx \operatorname{tr}(P C P^\top) && \text{noise dominates (A2) and its norm concentrates for } D \gg 1\\
+N = \operatorname{tr}(JC) &\approx c\,\frac{\operatorname{tr}(PC)}{\sqrt{\operatorname{tr}(PCP^\top)}} && \text{substitute}\\
+&= c\,\sqrt{D}\;\bar\sigma, \qquad \bar\sigma = \tfrac1D\operatorname{tr}\bigl(C^{1/2}\bigr) && \text{for a whitening preconditioner } P = C^{-1/2}
+\end{aligned}
+$$
+
+Here $D = \dim\mathcal T_r = \sum_\ell r\,(d_{{\rm in},\ell} + d_{{\rm out},\ell} - r)$ is the number of directions the adapter can move, and $\bar\sigma$ is the mean noise standard deviation per direction.
+- Rank: $D \propto r$ for $r \ll d$, exactly, so $\sqrt D$ contributes $r^{1/2}$. $\bar\sigma$ contributes how noisy the added directions are. A power law in $r$ assumes that this changes smoothly over r16–r256.
+- Step size: $D$ and $c$ do not depend on $S$. $S$ enters only through $\bar\sigma$, the noise level at the point reached after $T$ steps. A larger $S$ reaches a lower loss, where the noise is typically somewhat smaller, so $b_N$ is expected small and negative.
+- PoLoRA's polar step is not of the form $P g/\|Pg\|$, so for PoLoRA this is a guide to the form, and $N$ itself is measured with the probe below.
+
+**What the ansatz implies and what is measured.**
+
+| | prediction from (8a) | measured |
+|---|---|---|
+| $a_N$ (Qwen, probe) | $= \alpha$ | $a_N = +0.20$ (r16–r128), $\alpha = +0.18$ |
+| $b_N$ (Qwen) | $= \nu - 1$, small, negative | $\nu - 1 = -0.02$; $b_N$ not measured |
+| $b_N$ (Llama) | $= \nu - 1$, small, negative | $\nu - 1 = -0.14$, between $-0.24$ (r16) and $-0.05$ (r256); $b_N$ not measured |
+| $\bar\sigma$ rank exponent (Qwen) | $a_N - \tfrac12$ | $-0.30$, inferred, not measured directly |
+
+Measuring $a_N$ and $b_N$ directly requires the probe at several $S$ per rank. It needs checkpoints with optimizer state at step 2000; these exist only for the upper learning rate on Qwen (`/mnt/ceph/users/nghosh/lora_ckpt/e10_stepresp_qwen05/`).
 
 **Derivation of the mean-path excess.** Uses A2 and A7.
 - By A2, one step lowers the mean-path loss by $S\,m$ to first order, with $m = \bar g^\top J\,\bar g$.
