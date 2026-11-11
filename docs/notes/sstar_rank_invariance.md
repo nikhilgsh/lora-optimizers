@@ -65,8 +65,8 @@ Assumptions, each tested in §3:
 
 What the figures show:
 1. **The two parts are close to power laws** (Figure 2). The Llama r16 floor sits below its line, the visible failure of (M1).
-2. **The exponents in $S$ are shared on Qwen but not on Llama** (Figure 3). On Llama, $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
-3. **The model gives $S^*$ within 7%** at every Llama rank, from fits that never see the location of the minimum (Figure 4).
+2. **The exponents in $S$ are shared on Qwen but not on Llama**: in Figure 2 the Llama ranks cross the line at different slopes. Fitted at each rank separately (three points per rank, so without error estimates), $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
+3. **The model gives $S^*$ within 7%** at every Llama rank, from fits that never see the location of the minimum (Figure 3).
 4. **The model under-predicts the drift on Llama**, $r^{-0.016}$ against $r^{-0.05}$. With shared exponents the rank dependence is carried by $\alpha$ and $\beta$ alone, and the change of $\nu$ and $\kappa$ with rank in item 2 is left out.
 
 Limits:
