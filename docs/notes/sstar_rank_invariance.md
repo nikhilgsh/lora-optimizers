@@ -1,6 +1,6 @@
 # Rank dependence of the best merged step size
 
-Figures are in `notebooks/sstar_collapse.ipynb`. Optimizer PoLoRA, data OpenMathInstruct-2, one seed, 2000 steps throughout.
+Figures are in `notebooks/sstar_collapse.ipynb`. Optimizer PoLoRA, data OpenMathInstruct-2, one seed.
 
 ## 1. Question
 
@@ -8,7 +8,7 @@ Figures are in `notebooks/sstar_collapse.ipynb`. Optimizer PoLoRA, data OpenMath
 - $S$ is the size of one training step, the Frobenius norm of the change $B\,dA + dB\,A$ of a merged weight matrix, median over the adapted matrices.
 - $L(S, r)$ is the eval loss after 2000 steps at step size $S$, and $S^*(r)$ the step size that minimises it.
 
-On Llama-3.2-1B, with $S$ held constant at five values per rank, $S^*$ falls from 0.038 at r16 to 0.033 at r256, which is $S^* \propto r^{-0.05}$ (Figure 1). On Qwen2.5-0.5B, $S^*$ is 0.0101 at r16 and 0.0080 at r256. The question is why $S^*$ depends so weakly on rank.
+On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies between 0.027 and 0.031 at every rank with no trend (Figure 1). With $S$ held constant for 2000 steps, $S^*$ falls from 0.038 at r16 to 0.033 at r256, which is $S^* \propto r^{-0.05}$ (Figure 2). The model below is fitted at 2000 steps. On Qwen2.5-0.5B, $S^*$ is 0.0101 at r16 and 0.0080 at r256. The question is why $S^*$ depends so weakly on rank.
 
 **Summary.**
 - Model (§2): if the loss on the mean path and the floor are power laws in step size and rank, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$.
@@ -54,7 +54,7 @@ Assumptions, each tested in §3:
 - Llama: running average of the weights with coefficient 0.99, at three step sizes per rank. $\bar L$ is the eval loss at the averaged weights.
 - Qwen: draining, at three learning rates per rank. The run continues for 500 steps at one tenth of its learning rate and $\bar L$ is the eval loss afterwards. r256 is left out because it ran at step sizes 1.6 to 1.7 times smaller than the other ranks.
 
-**Fit.** Least squares on $\ln F$ and on $\bar L$, with the exponents shared across ranks and one $L_0$ per rank (Figure 2).
+**Fit.** Least squares on $\ln F$ and on $\bar L$, with the exponents shared across ranks and one $L_0$ per rank (Figure 3).
 
 | | Llama | Qwen |
 |---|---|---|
@@ -64,9 +64,9 @@ Assumptions, each tested in §3:
 | $(\beta-\alpha)/(\kappa+\nu)$ | $-0.016$ | $-0.032$ |
 
 What the figures show:
-1. **The two parts are close to power laws** (Figure 2). The Llama r16 floor sits below its line, the visible failure of (M1).
-2. **The exponents in $S$ are shared on Qwen but not on Llama** (Figure 3). On Llama, $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
-3. **The model gives $S^*$ within 7%** at every Llama rank, from fits that never see the location of the minimum (Figure 4).
+1. **The two parts are close to power laws** (Figure 3). The Llama r16 floor sits below its line, the visible failure of (M1).
+2. **The exponents in $S$ are shared on Qwen but not on Llama** (Figure 4). On Llama, $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
+3. **The model gives $S^*$ within 7%** at every Llama rank, from fits that never see the location of the minimum (Figure 5).
 4. **The model under-predicts the drift on Llama**, $r^{-0.016}$ against $r^{-0.05}$. With shared exponents the rank dependence is carried by $\alpha$ and $\beta$ alone, and the change of $\nu$ and $\kappa$ with rank in item 2 is left out.
 
 Limits:
