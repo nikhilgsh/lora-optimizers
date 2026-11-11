@@ -1,5 +1,5 @@
 """Figures for the power-law account of the rank dependence of the best merged step size
-(docs/notes/sstar_rank_invariance.md; notebooks/sstar_collapse.ipynb, Figures 1-5).
+(docs/notes/sstar_rank_invariance.md; notebooks/sstar_collapse.ipynb, Figures 1-4).
 
 Reads results/real_river/sstar_powerlaw_fit.json (scripts/analysis/sstar_powerlaw_fit.py) and the constant-S grid
 logs through lora_playground.sstar_powerlaw. Each panel title states the test and what a pass looks like.
@@ -35,46 +35,54 @@ def _rank_legend(fig, ranks):
     fig.legend(handles=h, loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
 
 
-def _observation(points, title, xlabel):
-    """points: {rank: (S array, loss array)}. (a) loss against S with a parabola in ln S per rank, star at its
-    minimum; (b) that minimum against rank, dashed line at the r16 value."""
-    with plt.rc_context(RC):
-        fig, ax = plt.subplots(1, 2, figsize=(12, 4.6), constrained_layout=True)
-        sstar = {}
-        for r, (S, L) in points.items():
-            s0, (c2, c1, c0) = sp.parabola_sstar(S, L); sstar[r] = s0
-            xs = np.exp(np.linspace(np.log(S.min()), np.log(S.max()), 100))
-            q = lambda x: c0 + c1 * np.log(x) + c2 * np.log(x) ** 2
-            ax[0].plot(S, L, "o", color=RCOL[r]); ax[0].plot(xs, q(xs), "-", color=RCOL[r])
-            ax[0].plot([s0], [q(s0)], "*", ms=14, color=RCOL[r], mec="white", mew=0.5, zorder=5)
-        ax[0].set_xscale("log"); ax[0].set_xlabel(xlabel); ax[0].set_ylabel("final eval loss")
-        ax[0].set_title("(a) loss against step size; star = parabola minimum")
-        ranks = sorted(sstar); sv = [sstar[r] for r in ranks]
-        ax[1].plot(ranks, sv, "o-", color="k"); ax[1].axhline(sv[0], ls="--", color="gray", lw=1)
-        _rank_axis(ax[1], ranks); ax[1].set_ylim(0, 1.25 * max(sv)); ax[1].set_ylabel("$S^*$")
-        ax[1].set_title("(b) Is $S^*$ independent of rank? yes => on the dashed line")
-        _rank_legend(fig, ranks)
-        fig.suptitle(title)
-    return fig
+def _curves(ax, points):
+    """Loss against S per rank with a parabola in ln S, star at its minimum. Returns {rank: S*}."""
+    sstar = {}
+    for r, (S, L) in points.items():
+        s0, (c2, c1, c0) = sp.parabola_sstar(S, L); sstar[r] = s0
+        xs = np.exp(np.linspace(np.log(S.min()), np.log(S.max()), 100))
+        q = lambda x: c0 + c1 * np.log(x) + c2 * np.log(x) ** 2
+        ax.plot(S, L, "o", color=RCOL[r]); ax.plot(xs, q(xs), "-", color=RCOL[r])
+        ax.plot([s0], [q(s0)], "*", ms=14, color=RCOL[r], mec="white", mew=0.5, zorder=5)
+    ax.set_xscale("log"); ax.set_ylabel("eval loss")
+    return sstar
 
 
-def fig_observation_9000(num=1):
-    """Fixed learning-rate grid, 9000 steps: S-bar is the mean merged step over the run (sstar_collapse.load_grid)."""
+def fixed_lr_points(t):
+    """Fixed learning-rate grid (sstar_collapse.load_grid, 9000-step runs) read at step t: S-bar = mean merged step
+    over steps <= t, loss = eval loss at t."""
     from lora_playground import sstar_collapse as sc
-    X = sc.collapse_points(sc.load_grid(), 9000)
-    pts = {r: (np.exp(v[:, 0]), v[:, 1]) for r, v in X.items()}
-    return _observation(pts, f"Figure {num}. Llama-3.2-1B, fixed learning rate, 9000 steps", r"mean step size $\bar S$ over the run")
+    X = sc.collapse_points(sc.load_grid(), t)
+    return {r: (np.exp(v[:, 0]), v[:, 1]) for r, v in X.items()}
 
 
-def fig_observation(D, num=2):
-    """S held constant for 2000 steps (results/frob_step)."""
-    return _observation(D.grid, f"Figure {num}. Llama-3.2-1B, $S$ held constant for 2000 steps", "step size $S$")
+def fig_observation(D, num=1):
+    """(a) fixed learning rate, 9000 steps; (b) S held constant, 2000 steps; (c) S* against rank for both, and for
+    the fixed learning-rate runs read at step 2000, which separates the horizon from the way S is set."""
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(1, 3, figsize=(17, 4.8), constrained_layout=True)
+        s9 = _curves(ax[0], fixed_lr_points(9000))
+        ax[0].set_xlabel(r"mean step size $\bar S$"); ax[0].set_title("(a) fixed learning rate, step 9000")
+        s2c = _curves(ax[1], D.grid)
+        ax[1].set_xlabel("step size $S$"); ax[1].set_title("(b) $S$ held constant, step 2000")
+        s2f = {r: sp.parabola_sstar(S, L)[0] for r, (S, L) in fixed_lr_points(2000).items()}
+        ranks = sorted(s9)
+        for sv, lab, st in ((s9, "fixed learning rate, step 9000", "o-"), (s2f, "fixed learning rate, step 2000", "s--"),
+                            (s2c, "$S$ held constant, step 2000", "^:")):
+            v = [sv[r] for r in ranks]
+            ax[2].plot(ranks, v, st, color="k", label=lab)
+        _rank_axis(ax[2], ranks); ax[2].set_ylim(0, 0.05); ax[2].set_ylabel("$S^*$")
+        ax[2].legend(loc="lower right", frameon=False, fontsize=10)
+        ax[2].set_title("(c) Is $S^*$ independent of rank? yes => each line flat")
+        _rank_legend(fig, ranks)
+        fig.suptitle(f"Figure {num}. Llama-3.2-1B: eval loss against step size, and its minimum $S^*$ against rank")
+    return fig
 
 
 LOSS_RESOLUTION = 0.0002   # |Lbar| difference between two repeats of one configuration (Llama r16, S=0.036) on two GPU types
 
 
-def fig_parts(D, delta=LOSS_RESOLUTION, num=3):
+def fig_parts(D, delta=LOSS_RESOLUTION, num=2):
     """Test of the power-law model (1). Rows: floor collapse, mean-path collapse, measured / model.
 
     Collapse: under (1), F / r^alpha = cF S^nu and (Lbar - L0(r)) / r^beta = cL S^-kappa for every rank, so all ranks
@@ -113,7 +121,7 @@ def fig_parts(D, delta=LOSS_RESOLUTION, num=3):
     return fig
 
 
-def fig_exponents(D, num=4):
+def fig_exponents(D, num=3):
     """nu and kappa fitted per rank, against the shared values."""
     with plt.rc_context(RC):
         fig, ax = plt.subplots(1, 2, figsize=(12, 4.4), constrained_layout=True)
@@ -126,17 +134,17 @@ def fig_exponents(D, num=4):
             ax[j].set_ylabel(sym + " fitted at one rank")
             ax[j].set_title(f"Is {sym} the same at every rank? yes => on the dotted line")
         ax[1].legend(loc="lower right", frameon=False)
-        fig.suptitle(f"Figure {num}. Exponents in $S$ fitted per rank; dotted: the shared fit of Figure 3")
+        fig.suptitle(f"Figure {num}. Exponents in $S$ fitted per rank; dotted: the shared fit of Figure 2")
     return fig
 
 
-def fig_prediction(D, num=5):
+def fig_prediction(D, num=4):
     """S* from the model against the observed S*."""
     with plt.rc_context(RC):
         fig, ax = plt.subplots(1, 2, figsize=(12, 4.4), constrained_layout=True)
         ranks = sorted(D.observed); obs = np.array([D.observed[r] for r in ranks])
         mod = np.array([D.fit["llama"]["sstar"][str(r)] for r in ranks])
-        ax[0].plot(ranks, obs, "o-", color="k", label="observed (Figure 2)")
+        ax[0].plot(ranks, obs, "o-", color="k", label="observed (Figure 1b)")
         ax[0].plot(ranks, mod, "s--", color="gray", label="model (3)")
         ax[0].set_ylim(0, 1.25 * obs.max()); ax[0].set_ylabel("$S^*$"); ax[0].legend(loc="lower left", frameon=False)
         ax[0].set_title("(a) $S^*$ against rank")
