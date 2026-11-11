@@ -1,21 +1,29 @@
 # Rank dependence of the best merged step size
 
-**Status.**
-- Observed: the best step size $S^*$ moves little with LoRA rank, as $r^{-0.05}$ on Llama-3.2-1B (§3).
-- Model: if the loss on the mean path and the floor are power laws in step size and rank with shared exponents, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (§2, equation (3)).
-- Measured: fitted to the two parts separately, the model gives the level of $S^*$ within 7% and a drift of $r^{-0.016}$ on Llama, a third of the measured drift. The exponents are not shared across ranks, which accounts for the difference (§4).
-- Not established: why the floor and the mean-path loss scale with rank as they do (§6).
-
 Optimizer PoLoRA, data OpenMathInstruct-2, one seed throughout. "CF" is `docs/notes/shared_step_size_central_flow.md`, the data record.
 
-# Part I. Model
-
-## 1. Quantities
+## 1. Question
 
 - $r$ is the LoRA rank and $T$ the number of training steps.
 - $S$ is the size of one training step, the Frobenius norm of the change $B\,dA + dB\,A$ of a merged weight matrix, median over the adapted matrices.
 - $L(S, r)$ is the eval loss after $T$ steps at step size $S$, and $S^*(r)$ the step size that minimises it.
-- Noisy gradients make the weights fluctuate around a smoother trajectory, the mean path. $\bar L(S, r)$ is the eval loss on the mean path and
+
+On Llama-3.2-1B with $S$ held constant for $T = 2000$ steps, $S^*$ barely moves with rank. Each value is the minimum of a parabola in $\ln S$ through the losses at five step sizes (CF §12.1):
+
+| rank | r16 | r32 | r64 | r128 | r256 |
+|---|---|---|---|---|---|
+| $S^*$ | 0.038 | 0.036 | 0.035 | 0.033 | 0.033 |
+
+This is $S^* \propto r^{-0.05}$. On Qwen2.5-0.5B, $S^*$ is 0.0101 at r16 and 0.0080 at r256 (CF §6.1). The question is why $S^*$ depends so weakly on rank.
+
+**Summary.**
+- Model (§2): if the loss on the mean path and the floor are power laws in step size and rank, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$.
+- Fit (§3): fitted to the two parts separately, the model gives the level of $S^*$ within 7% and near-independence of rank, because $\alpha \approx \beta \approx 0.1$. It gives a drift of $r^{-0.016}$ on Llama, a third of the measured one, because the exponents $\nu$ and $\kappa$ change with rank there.
+- Open (§4): why $\alpha$ and $\beta$ take these values.
+
+# Part I. Model
+
+Noisy gradients make the weights fluctuate around a smoother trajectory, the mean path. $\bar L(S, r)$ is the eval loss on the mean path and
 
 $$F(S, r) = L(S, r) - \bar L(S, r)$$
 
@@ -40,32 +48,14 @@ Reading (3):
 - A difference $\beta - \alpha$ moves $S^*$ by that difference divided by $\kappa + \nu$, which is large when the mean-path loss falls steeply with $S$ and the floor rises steeply.
 - $L_0(r)$ does not enter $S^*$.
 
-Assumptions of the model, each tested in §4:
+Assumptions of the model, each tested in §3:
 - (M1) The floor is a power law in $S$ and $r$, with one exponent $\nu$ at every rank.
 - (M2) The excess of the mean-path loss over $L_0(r)$ is a power law in $S$ and $r$, with one exponent $\kappa$ at every rank.
-- (M3) The procedure used for $\bar L$ (weight averaging or draining, §4) approximates the mean path. This one is not testable against a ground truth.
+- (M3) The procedure used for $\bar L$ (weight averaging or draining, §3) approximates the mean path. This one is not testable against a ground truth.
 
 # Part II. Measurements
 
-## 3. The observation to be explained
-
-This section measures $S^*(r)$ directly from the loss, with no model. It is the target that the model's prediction (3) is compared against in §4.
-
-**Llama-3.2-1B**, $S$ held constant, $T = 2000$ (CF §12.1):
-
-| rank | $S = 0.018$ | $0.0255$ | $0.036$ | $0.051$ | $0.072$ |
-|---|---|---|---|---|---|
-| r16 | 0.4616 | 0.4583 | 0.4569 | 0.4576 | 0.4605 |
-| r32 | 0.4515 | 0.4478 | 0.4462 | 0.4476 | 0.4519 |
-| r64 | 0.4424 | 0.4381 | 0.4367 | 0.4380 | 0.4433 |
-| r128 | 0.4358 | 0.4320 | 0.4310 | 0.4333 | 0.4384 |
-| r256 | 0.4293 | 0.4253 | 0.4240 | 0.4268 | 0.4333 |
-
-A parabola in $\ln S$ through each row has its minimum at 0.038, 0.036, 0.035, 0.033 and 0.033 for r16 to r256, which is $S^* \propto r^{-0.05}$.
-
-**Qwen2.5-0.5B**, fixed learning rate, $T = 2000$: $S^*$ is 0.0101 at r16 and 0.0080 at r256 (CF §6.1). The intermediate ranks have only three step sizes each, too few to locate a minimum of $L$ on its own.
-
-## 4. The model fitted to the two parts
+## 3. The model fitted to the two parts
 
 **Procedures for $\bar L$.**
 - Llama: running average of the weights with coefficient 0.99. $\bar L$ is the eval loss at the averaged weights and $F = L - \bar L$, at step 2000. Runs hold $S$ at 0.0255, 0.036 or 0.051 (`results/frob_ema/`, `results/frob_ema_l40s/`).
@@ -84,7 +74,7 @@ A parabola in $\ln S$ through each row has its minimum at 0.038, 0.036, 0.035, 0
 | rms residual of $\bar L$ | 0.00019 | 0.00008 |
 | $(\beta-\alpha)/(\kappa+\nu)$ from (3) | $-0.016$ | $-0.032$ |
 
-$S^*$ from (3) with the fitted constants, against the minima of §3:
+$S^*$ from (3) with the fitted constants, against the minima of §1:
 
 | | r16 | r32 | r64 | r128 | r256 |
 |---|---|---|---|---|---|
@@ -115,13 +105,9 @@ Limits:
 - The Llama split depends on the averaging coefficient. With 0.995 the floors are 3% to 19% larger, more so at high rank and large $S$.
 - The average trails the weights by about 100 steps, so $F$ contains the loss gained over those steps. Draining also progresses the run a little, which enlarges $F$ on Qwen.
 - The Llama r16 runs are on L40S and the others on Blackwell. The one configuration run on both (r16, $S = 0.036$) agrees to 0.0002 in $\bar L$.
-- The Llama minima of §3 come from five step sizes and the loss at the iterate, the fits from three step sizes and the two parts.
+- The Llama minima of §1 come from five step sizes and the loss at the iterate, the fits from three step sizes and the two parts.
 
-## 5. Other measurements on Qwen
-
-Displacement norms and curvatures along the drained displacement and the extra progress of the larger step are in `results/real_river/central_flow_arms.json` (`scripts/analysis/central_flow_arms.py`). They describe how the floor and the gain grow with rank without explaining it.
-
-## 6. Open
+## 4. Open
 
 1. Why the floor grows with rank ($\alpha$ = 0.12 on Llama, 0.18 on Qwen).
 2. Why the mean-path excess grows with rank at nearly the same rate ($\beta$ = 0.07 and 0.12).
