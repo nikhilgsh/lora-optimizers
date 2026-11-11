@@ -12,8 +12,8 @@ On Llama-3.2-1B trained for 9000 steps at a fixed learning rate, $S^*$ lies betw
 
 **Summary.**
 - Model (§2): if the loss on the mean path and the floor are power laws in step size and rank, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$.
-- Fit (§3): fitted to the two parts separately, the model gives $S^*$ within 7% at every Llama rank. It gives near-independence of rank because the two parts grow with rank at similar rates, $\alpha \approx \beta \approx 0.1$.
-- The model gives a drift of $r^{-0.016}$ on Llama, a third of the observed one, because the exponents in $S$ change with rank there.
+- Fit (§3): the two parts are close to power laws, and they grow with rank at similar rates, $\alpha \approx \beta \approx 0.1$. By (3) that is what makes $S^*$ nearly rank-free. On Llama the exponents in $S$ also change with rank, which the shared-exponent model leaves out.
+- (3) relates the rank dependence of $S^*$ to that of the two parts. It does not predict $S^*$ from anything independent of the loss curves it is fitted to.
 - Open (§4): why $\alpha$ and $\beta$ take these values.
 
 # Part I. Model
@@ -66,8 +66,10 @@ Assumptions, each tested in §3:
 What the figures show:
 1. **The two parts are close to power laws** (Figure 2). The Llama r16 floor sits below its line, the visible failure of (M1).
 2. **The exponents in $S$ are shared on Qwen but not on Llama**: in Figure 2 the Llama ranks cross the line at different slopes. Fitted at each rank separately (three points per rank, so without error estimates), $\nu$ rises from 0.76 at r16 to 0.95 at r256 and $\kappa$ from 1.3 to 2.6.
-3. **The model gives $S^*$ within 7%** at every Llama rank, from fits that never see the location of the minimum (Figure 3).
-4. **The model under-predicts the drift on Llama**, $r^{-0.016}$ against $r^{-0.05}$. With shared exponents the rank dependence is carried by $\alpha$ and $\beta$ alone, and the change of $\nu$ and $\kappa$ with rank in item 2 is left out.
+3. **The fitted model reproduces $S^*$** within 7% at every Llama rank (Figure 3). This is a consistency check, not a test: the fits use $\bar L$ and $F$ at three step sizes around the minimum, and $L = \bar L + F$, so a good fit to the two parts places the minimum close to where the loss has it.
+4. **The shared-exponent model gives a weaker drift** on Llama than observed, $r^{-0.016}$ against $r^{-0.05}$, because it leaves out the change of $\nu$ and $\kappa$ with rank in item 2.
+
+A test of the model would predict $S^*$ in a setting it was not fitted to: for example, measure $\alpha$ and $\beta$ at one horizon or batch size and predict how $S^*$ moves when that setting changes.
 
 Limits:
 - One seed. Differences of 0.001 in $\bar L$ move a per-rank $\kappa$ noticeably, and each per-rank $\kappa$ is fitted from three points with three parameters.
