@@ -95,7 +95,7 @@ Sources: fit `scripts/analysis/sstar_powerlaw_fit.py` (library `lora_playground/
 - $\delta_t = w_t - \bar w_t$, and $\Sigma$ its covariance once stationary.
 
 **Assumptions.**
-- (A1) Linear response: near the mean path, $u_t = \bar u_t + J\,(g_t - \bar g(\bar w_t))$ with $J$ the same at every step of the window considered.
+- (A1) Linear response: near the mean path, $u_t = \bar u_t + J\,(g_t - \bar g(\bar w_t))$ with $J$ the same at every step of the window considered. This is the first-order Taylor expansion of the map from gradient to step direction. The deviation $g_t - \bar g$ is not small (A2), so the expansion rests on the normalisation being nearly constant across minibatches: for a step $P g/\|P g\|$, $\|P g\|$ concentrates around $\sqrt{\operatorname{tr}(P C P)}$ when the noise is spread over many directions, and the map is then close to linear over the whole noise range.
 - (A2) Noise dominates the gradient: $\|\bar g\|^2 \ll \operatorname{tr} C$, so the average of $u_t$ over minibatches is $J\,\bar g(w_t)$, and the mean path obeys $\bar w_{t+1} = \bar w_t - S\,J\,\bar g(\bar w_t)$. Measured support: the ratio $\|\bar g\|^2/\operatorname{tr} C$ through the trained factors at the averaged weights is 0.006 to 0.013 on Llama (CF §10.6).
 - (A3) Quadratic loss around the mean path: $\bar g(\bar w + \delta) = \bar g(\bar w) + H\delta$.
 - (A4) Small step: $S\,\|JH\| \ll 1$.
