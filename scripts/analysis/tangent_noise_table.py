@@ -23,7 +23,8 @@ import statistics as st
 def drain_runs():
     """{(rank, lr): dict(S, L_pre, L_drained)} merged over the phase-1 and drain logs of each task."""
     runs = {}
-    for f in sorted(glob.glob("logs/e9*_drained_adapters_qwen05*/run_info/logs/log_*.out*")):
+    # e9 / e9b: two rates per rank; results/qwen_drain3: a third rate per rank, twice the upper one (same task script)
+    for f in sorted(glob.glob("logs/e9*_drained_adapters_qwen05*/run_info/logs/log_*.out*") + glob.glob("results/qwen_drain3/r*.out")):
         S, ev, cfg = [], {}, None
         for line in open(f):
             if not line.startswith("{"):
@@ -68,7 +69,7 @@ def main():
     ranks = sorted({k[0] for k in runs})
     rows = []
     for rk in ranks:
-        lo, hi = sorted((v for k, v in runs.items() if k[0] == rk), key=lambda v: v["lr"])
+        lo, hi = sorted((v for k, v in runs.items() if k[0] == rk), key=lambda v: v["lr"])[:2]
         beta = (lo["L_drained"] - hi["L_drained"]) / math.log(hi["S"] / lo["S"])
         row = dict(rank=rk, S_lo=lo["S"], S_hi=hi["S"], F_lo=lo["L_pre"] - lo["L_drained"], F_hi=hi["L_pre"] - hi["L_drained"], beta=beta)
         row["nu"] = math.log(row["F_hi"] / row["F_lo"]) / math.log(hi["S"] / lo["S"])

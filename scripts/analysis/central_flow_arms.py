@@ -44,7 +44,7 @@ def main():
     river = json.load(open(a.river)); runs = drain_runs()
     rows = []
     for rk in sorted({k[0] for k in runs}):
-        lo, hi = sorted((v for k, v in runs.items() if k[0] == rk), key=lambda v: v["lr"])
+        lo, hi = sorted((v for k, v in runs.items() if k[0] == rk), key=lambda v: v["lr"])[:2]
         D, P = river[str(rk)]["D"], river[str(rk)]["P"]
         dl = math.log(hi["S"] / lo["S"]); F = lo["L_pre"] - lo["L_drained"]
         rows.append(dict(rank=rk, S=lo["S"], F=F, n=D["norm"] ** 2 / (a.n_mat * lo["S"] ** 2), lam=2 * F / D["norm"] ** 2,
@@ -64,7 +64,21 @@ def main():
     print(f"exponent in rank over r{fit[0]}..r{fit[-1]} (+- standard error of the straight-line fit):")
     print("     " + " ".join(f"{expo[k][0]:+10.2f}" for k in keys))
     print("     " + " ".join(f"{expo[k][1]:10.2f}" for k in keys))
-    json.dump(dict(args=vars(a), rows=rows, exponents={k: dict(value=v[0], se=v[1]) for k, v in expo.items()}), open(a.out, "w"), indent=1)
+    # Exponents in S, for ranks with three step sizes: nu = dlnF/dlnS on each interval (floor side), and the gain
+    # beta = -dL_drained/dlnS on each interval with gamma = dln(beta)/dlnS between the interval midpoints (gain side).
+    sdep = []
+    for rk in sorted({k[0] for k in runs}):
+        rs = sorted((v for k, v in runs.items() if k[0] == rk), key=lambda v: v["lr"])
+        if len(rs) < 3:
+            continue
+        S = [v["S"] for v in rs]; F = [v["L_pre"] - v["L_drained"] for v in rs]; Ld = [v["L_drained"] for v in rs]
+        nu = [math.log(F[i + 1] / F[i]) / math.log(S[i + 1] / S[i]) for i in range(2)]
+        be = [-(Ld[i + 1] - Ld[i]) / math.log(S[i + 1] / S[i]) for i in range(2)]
+        gam = math.log(be[1] / be[0]) / math.log(math.sqrt(S[1] * S[2]) / math.sqrt(S[0] * S[1])) if min(be) > 0 else float("nan")
+        sdep.append(dict(rank=rk, S=S, F=F, L_drained=Ld, nu=nu, beta=be, gamma=gam))
+        print(f"r{rk:<4d} S {S[0]:.4f} {S[1]:.4f} {S[2]:.4f}   F {F[0]:.5f} {F[1]:.5f} {F[2]:.5f}   nu {nu[0]:.2f} {nu[1]:.2f}   "
+              f"L_drained {Ld[0]:.4f} {Ld[1]:.4f} {Ld[2]:.4f}   beta {be[0]:.4f} {be[1]:.4f}   gamma {gam:+.2f}")
+    json.dump(dict(args=vars(a), s_dependence=sdep, rows=rows, exponents={k: dict(value=v[0], se=v[1]) for k, v in expo.items()}), open(a.out, "w"), indent=1)
     print(f"CENTRAL_FLOW_ARMS_OK {a.out}")
 
 
