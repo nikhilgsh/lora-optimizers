@@ -1,7 +1,7 @@
 # Rank dependence of the best merged step size
 
 **Status.**
-- Measured: the best step size $S^*$ moves little with LoRA rank, as $r^{-0.05}$ on Llama-3.2-1B (§3).
+- Observed: the best step size $S^*$ moves little with LoRA rank, as $r^{-0.05}$ on Llama-3.2-1B (§3).
 - Model: if the loss on the mean path and the floor are power laws in step size and rank with shared exponents, $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (§2, equation (3)).
 - Measured: fitted to the two parts separately, the model gives the level of $S^*$ within 7% and a drift of $r^{-0.016}$ on Llama, a third of the measured drift. The exponents are not shared across ranks, which accounts for the difference (§4).
 - Not established: why the floor and the mean-path loss scale with rank as they do (§6).
@@ -47,7 +47,9 @@ Assumptions of the model, each tested in §4:
 
 # Part II. Measurements
 
-## 3. The best step size
+## 3. The observation to be explained
+
+This section measures $S^*(r)$ directly from the loss, with no model. It is the target that the model's prediction (3) is compared against in §4.
 
 **Llama-3.2-1B**, $S$ held constant, $T = 2000$ (CF §12.1):
 
@@ -61,7 +63,7 @@ Assumptions of the model, each tested in §4:
 
 A parabola in $\ln S$ through each row has its minimum at 0.038, 0.036, 0.035, 0.033 and 0.033 for r16 to r256, which is $S^* \propto r^{-0.05}$.
 
-**Qwen2.5-0.5B**, fixed learning rate, $T = 2000$: $S^*$ is 0.0101 at r16 and 0.0080 at r256 (CF §6.1). Over r16 to r128 the crossing of the gain and the added floor, interpolated from three step sizes per rank, is at 0.0094 to 0.0096, so no drift is seen there.
+**Qwen2.5-0.5B**, fixed learning rate, $T = 2000$: $S^*$ is 0.0101 at r16 and 0.0080 at r256 (CF §6.1). The intermediate ranks have only three step sizes each, too few to locate a minimum of $L$ on its own.
 
 ## 4. The model fitted to the two parts
 
