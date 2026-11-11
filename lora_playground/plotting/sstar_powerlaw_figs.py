@@ -57,23 +57,28 @@ def fixed_lr_points(t):
 
 
 def fig_observation(D, num=1):
-    """(a) fixed learning rate, 9000 steps; (b) S held constant, 2000 steps; (c) S* against rank for both, and for
-    the fixed learning-rate runs read at step 2000, which separates the horizon from the way S is set."""
+    """(a) fixed learning rate, 9000 steps; (b) S held constant, 2000 steps; (c) S* relative to its r16 value against
+    rank for both, and for the fixed learning-rate runs read at step 2000, which separates the horizon from the way
+    S is set. Legend labels carry the fitted exponent of S* in rank."""
     with plt.rc_context(RC):
-        fig, ax = plt.subplots(1, 3, figsize=(17, 4.8), constrained_layout=True)
+        fig = plt.figure(figsize=(13, 9.5), constrained_layout=True)
+        gs = fig.add_gridspec(2, 2)
+        ax = [fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[1, :])]
         s9 = _curves(ax[0], fixed_lr_points(9000))
         ax[0].set_xlabel(r"mean step size $\bar S$"); ax[0].set_title("(a) fixed learning rate, step 9000")
         s2c = _curves(ax[1], D.grid)
         ax[1].set_xlabel("step size $S$"); ax[1].set_title("(b) $S$ held constant, step 2000")
         s2f = {r: sp.parabola_sstar(S, L)[0] for r, (S, L) in fixed_lr_points(2000).items()}
-        ranks = sorted(s9)
-        for sv, lab, st in ((s9, "fixed learning rate, step 9000", "o-"), (s2f, "fixed learning rate, step 2000", "s--"),
-                            (s2c, "$S$ held constant, step 2000", "^:")):
-            v = [sv[r] for r in ranks]
-            ax[2].plot(ranks, v, st, color="k", label=lab)
-        _rank_axis(ax[2], ranks); ax[2].set_ylim(0, 0.05); ax[2].set_ylabel("$S^*$")
-        ax[2].legend(loc="lower right", frameon=False, fontsize=10)
-        ax[2].set_title("(c) Is $S^*$ independent of rank? yes => each line flat")
+        ranks = sorted(s9); lr_ = np.log(ranks)
+        for sv, lab, st, c in ((s9, "fixed learning rate, step 9000 (a)", "o-", "tab:blue"),
+                               (s2f, "fixed learning rate, step 2000 (same runs as a)", "s-", "tab:orange"),
+                               (s2c, "$S$ held constant, step 2000 (b)", "^-", "tab:red")):
+            v = np.array([sv[r] for r in ranks]); e = np.polyfit(lr_, np.log(v), 1)[0]
+            ax[2].plot(ranks, v / v[0], st, color=c, lw=2, ms=8, label=f"{lab}:  $S^* \\propto r^{{{e:+.3f}}}$")
+        ax[2].axhline(1, ls="--", color="gray", lw=1)
+        _rank_axis(ax[2], ranks); ax[2].set_ylim(0, 1.4); ax[2].set_ylabel("$S^*$ / $S^*$ at r16")
+        ax[2].legend(loc="lower center", frameon=False, fontsize=12)
+        ax[2].set_title("(c) Is $S^*$ independent of rank? yes => on the dashed line")
         _rank_legend(fig, ranks)
         fig.suptitle(f"Figure {num}. Llama-3.2-1B: eval loss against step size, and its minimum $S^*$ against rank")
     return fig
