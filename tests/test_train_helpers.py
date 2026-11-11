@@ -397,3 +397,17 @@ def test_lora_layers_restricts_adapted_blocks():
     names = [n for _, _, n in collect_lora_pairs_named(model)]
     assert len(names) == 2 * 7                       # q, k, v, o, gate, up, down in each of two blocks
     assert all(".layers.2." in n or ".layers.3." in n for n in names)
+
+
+def test_weight_ema_averaged_matches_manual_average():
+    import torch
+    from lora_playground.weight_ema import WeightEMA
+    p = torch.nn.Parameter(torch.zeros(3))
+    ema = WeightEMA([p], [0.5])
+    vals = [torch.tensor([1.0, 2.0, 3.0]), torch.tensor([3.0, 2.0, 1.0])]
+    for v in vals:
+        with torch.no_grad():
+            p.copy_(v)
+        ema.update()
+    want = (0.5 * 0.5 * vals[0] + 0.5 * vals[1]) / (1 - 0.5 ** 2)
+    assert torch.allclose(ema.averaged(0.5)[id(p)], want)

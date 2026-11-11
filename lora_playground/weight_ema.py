@@ -28,6 +28,12 @@ class WeightEMA:
                 a.mul_(b).add_(p.detach().float(), alpha=1 - b)
 
     @torch.no_grad()
+    def averaged(self, beta):
+        """{id(param): bias-corrected average} for one beta (float32 tensors on the parameters' device)."""
+        corr = 1 - beta ** self.n
+        return {id(p): a / corr for a, p in zip(self.avg[beta], self.params)}
+
+    @torch.no_grad()
     def evaluate(self, eval_fn):
         """{beta: eval_fn() with each parameter set to its bias-corrected average}; parameters are restored."""
         saved = [p.detach().clone() for p in self.params]

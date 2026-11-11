@@ -63,6 +63,11 @@ def main():
                          "noise energy E||u_k^T xi||^2, summed over layers at equal k; plus the same for a random "
                          "direction (||Gbar||^2 / d and tr C / d) and the subspace overlap of every other adapter with "
                          "the leading directions")
+    ap.add_argument("--kappa", action="store_true",
+                    help="per adapter and layer, also record the energies of the merged update P[G] = B B^T G + G A^T A "
+                         "(mean part and noise part) and of G itself, from which kappa = tr(PC) / sqrt(tr C tr(P^2 C))")
+    ap.add_argument("--center_only", default="",
+                    help="comma list of adapter names used only as weight points (--centers), not projected through")
     ap.add_argument("--mean_grad_dirs", type=int, default=0,
                     help="if K > 0: take the top K left and right singular vectors of the mean weight gradient of the "
                          "first half of the steps, and measure on the second half the mean-gradient and noise energy "
@@ -88,6 +93,9 @@ def main():
     for spec in a.adapters.split(","):
         nm, path = spec.split(":", 1)
         fac[nm] = load_factors(path, dev)
+    centre_fac = dict(fac)                       # every adapter may serve as a weight point
+    for nm in [x for x in a.center_only.split(",") if x]:
+        del fac[nm]                              # ... but these are not projected through
     if a.random_twins:
         gen = torch.Generator(device=dev).manual_seed(a.seed + 7)
         for nm in list(fac):
@@ -159,8 +167,11 @@ def main():
 
     res = dict(args=vars(a), centers={})
     for cname in a.centers.split(","):
-        Wc = W0 if cname == "base" else {n: W0[n] + fac[cname][n][0] @ fac[cname][n][1] for n in names}
-        samples = {nm: [] for nm in fac}          # per adapter: n_steps factor-gradient vectors, kept on the host
+        Wc = W0 if cname == "base" else {n: W0[n] + centre_fac[cname][n][0] @ centre_fac[cname][n][1] for n in names}
+        samples = {nm: [] for nm in fac}
+        kap = {nm: [dict(sa=0, sb=0, sza=0, szb=0, d1=0.0, d2=0.0) for _ in names] for nm in fac}
+        kG = [dict(s=0, d=0.0) for _ in names]
+        split = {}                              # per adapter: length of the gradient-with-respect-to-A block          # per adapter: n_steps factor-gradient vectors, kept on the host
         losses = []
         mg = None
         if a.mean_grad_dirs:
@@ -196,12 +207,24 @@ def main():
                     c["sB"] = c["sB"] + xB; c["qB"] = c["qB"] + xB.square().sum(1)
                     c["sA"] = c["sA"] + xA; c["qA"] = c["qA"] + xA.square().sum(0)
                     c["sG"] = c["sG"] + g; c["qG"] += g.square().sum().item()
+            if a.kappa:
+                for li, g in enumerate(G):
+                    kG[li]["s"] = kG[li]["s"] + g; kG[li]["d"] += g.square().sum().item()
             for nm, f in fac.items():
-                parts = []
-                for n, g in zip(names, G):
+                pA, pB = [], []                    # gradient with respect to A (B^T G), then with respect to B (G A^T)
+                for li, (n, g) in enumerate(zip(names, G)):
                     B, A = f[n]
-                    parts += [(B.T @ g).flatten(), (g @ A.T).flatten()]
-                samples[nm].append(torch.cat(parts).cpu())
+                    ga = B.T @ g; gb = g @ A.T
+                    pA.append(ga.flatten()); pB.append(gb.flatten())
+                    if a.kappa:                    # <g_s, P g_t> = <x_s, x_t>;  <P g_s, P g_t> = <x_s, z_t>
+                        za = (B.T @ B) @ ga + (B.T @ gb) @ A
+                        zb = B @ (ga @ A.T) + gb @ (A @ A.T)
+                        k = kap[nm][li]
+                        k["sa"] = k["sa"] + ga; k["sb"] = k["sb"] + gb; k["sza"] = k["sza"] + za; k["szb"] = k["szb"] + zb
+                        k["d1"] += (ga.square().sum() + gb.square().sum()).item()
+                        k["d2"] += ((ga * za).sum() + (gb * zb).sum()).item()
+                split[nm] = sum(x.numel() for x in pA)
+                samples[nm].append(torch.cat(pA + pB).cpu())
             del G
             if s == 0:
                 print(f"{cname}: first step {time.time() - t0:.0f}s since start, loss {ls:.4f}", flush=True)
@@ -209,20 +232,46 @@ def main():
         for nm, v in samples.items():
             X = torch.stack(v)
             v.clear()                              # the list and the stack would otherwise both be held
-            K = (X @ X.T).to(torch.float64)        # fp32 products of fp32 samples; sums below in fp64
-            n = K.shape[0]
-            off = (K.sum() - K.diag().sum()).item() / (n * (n - 1))
-            diag = K.diag().mean().item()
-            jk = []                                # leave-one-out values of signal2, for its standard error
-            for o in range(n):
-                keep = [i for i in range(n) if i != o]
-                Ko = K[keep][:, keep]
-                jk.append((Ko.sum() - Ko.diag().sum()).item() / ((n - 1) * (n - 2)))
-            se = ((n - 1) / n * sum((x - st.mean(jk)) ** 2 for x in jk)) ** 0.5
-            out[nm] = dict(signal2=off, sigma2=diag - off, rho2=off / (diag - off), signal2_se=se, dim=X.shape[1])
+
+            def energies(Xp):
+                K = (Xp @ Xp.T).to(torch.float64)  # fp32 products of fp32 samples; sums below in fp64
+                n = K.shape[0]
+                off = (K.sum() - K.diag().sum()).item() / (n * (n - 1))
+                diag = K.diag().mean().item()
+                jk = []                            # leave-one-out values of signal2, for its standard error
+                for o in range(n):
+                    keep = [i for i in range(n) if i != o]
+                    Ko = K[keep][:, keep]
+                    jk.append((Ko.sum() - Ko.diag().sum()).item() / ((n - 1) * (n - 2)))
+                se = ((n - 1) / n * sum((x - st.mean(jk)) ** 2 for x in jk)) ** 0.5
+                return dict(signal2=off, sigma2=diag - off, rho2=off / (diag - off), signal2_se=se, dim=Xp.shape[1])
+
+            out[nm] = energies(X)
+            out[nm]["grad_A"] = energies(X[:, :split[nm]])      # B^T G: the gradient with respect to A
+            out[nm]["grad_B"] = energies(X[:, split[nm]:])      # G A^T: the gradient with respect to B
+            off, diag, se = out[nm]["signal2"], out[nm]["signal2"] + out[nm]["sigma2"], out[nm]["signal2_se"]
             print(f"{cname} / {nm}: signal2 {off:.4e} (se {se:.1e})  sigma2 {diag - off:.4e}  rho2 {off / (diag - off):.4e}",
                   flush=True)
             del X
+        if a.kappa:
+            n_ = a.n_steps
+
+            def un(tot, diag):                     # unbiased (mean part, noise part) from the sum form and the diagonal
+                sig = (tot - diag) / (n_ * (n_ - 1))
+                return sig, diag / n_ - sig
+
+            full = [un(k["s"].square().sum().item(), k["d"]) for k in kG]
+            for nm in fac:
+                rows = []
+                for li, k in enumerate(kap[nm]):
+                    g1, c1 = un((k["sa"].square().sum() + k["sb"].square().sum()).item(), k["d1"])
+                    g2, c2 = un(((k["sa"] * k["sza"]).sum() + (k["sb"] * k["szb"]).sum()).item(), k["d2"])
+                    rows.append(dict(name=names[li], G2=full[li][0], trC=full[li][1], GPG=g1, trPC=c1, PG2=g2, trP2C=c2))
+                out[nm]["kappa_layers"] = rows
+                tC = sum(x["trC"] for x in rows); tPC = sum(x["trPC"] for x in rows); tP2C = sum(x["trP2C"] for x in rows)
+                out[nm]["kappa"] = tPC / (tC * tP2C) ** 0.5
+                print(f"{cname} / {nm}: kappa {out[nm]['kappa']:.4f}", flush=True)
+            del kap, kG
         res["centers"][cname] = dict(train_loss=sum(losses) / len(losses), adapters=out)
         if mg is not None:
             n2 = a.n_steps - half

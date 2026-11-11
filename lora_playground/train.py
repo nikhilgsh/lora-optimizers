@@ -923,6 +923,11 @@ def make_parser():
     parser.add_argument("--random_init_overrides", type=str, default=None,
                         help="With --random_init_base: comma list of config overrides applied before re-initializing, "
                              "e.g. 'num_hidden_layers=2,hidden_size=256,intermediate_size=1024'.")
+    parser.add_argument("--save_ema_adapter", type=str, default=None,
+                        help="Path (.safetensors) for the averaged LoRA factors at the end of training, one file per "
+                             "beta of --weight_ema_betas with '_b<beta>' inserted before the extension; same layout as "
+                             "--save_final_adapter. The average is of A and B separately, so B_bar A_bar differs from "
+                             "the average of B A by the covariance of the factor fluctuations (second order).")
     parser.add_argument("--weight_ema_betas", type=str, default=None,
                         help="Comma list of betas (lora_playground/weight_ema.py): keep a bias-corrected EMA of the "
                              "trainable parameters per beta from the first step of this run segment, and at every eval "
@@ -2761,6 +2766,24 @@ def main():
         save_file(tensors, args.save_final_adapter, metadata={"step": str(step), "lora_r": str(args.lora_r)})
         log_event({"event": "final_adapter_saved", "path": args.save_final_adapter, "step": step,
                    "n_pairs": len(tensors) // 2})
+
+    if args.save_ema_adapter and is_main():
+        if weight_ema is None or weight_ema.n == 0:
+            raise ValueError("--save_ema_adapter needs --weight_ema_betas and at least one update")
+        from safetensors.torch import save_file
+        root, ext = os.path.splitext(args.save_ema_adapter)
+        os.makedirs(os.path.dirname(os.path.abspath(args.save_ema_adapter)), exist_ok=True)
+        for _b in weight_ema.betas:
+            avg = weight_ema.averaged(_b)
+            tensors = {}
+            for A, B, name in collect_lora_pairs_named(model):
+                tensors[f"{name}.A"] = avg[id(A)].float().cpu().contiguous()
+                tensors[f"{name}.B"] = avg[id(B)].float().cpu().contiguous()
+            path = f"{root}_b{_b:g}{ext}"
+            save_file(tensors, path, metadata={"step": str(step), "lora_r": str(args.lora_r), "beta": repr(_b),
+                                               "n_avg": str(weight_ema.n)})
+            log_event({"event": "ema_adapter_saved", "path": path, "step": step, "beta": _b, "n_avg": weight_ema.n,
+                       "n_pairs": len(tensors) // 2})
 
     # End-of-run checkpoint cleanup. Successful completion deletes the
     # checkpoint dir (it's no longer needed for resume) unless the user

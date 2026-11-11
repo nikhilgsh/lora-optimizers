@@ -79,7 +79,7 @@ The floor does not depend on the curvature. It is the step length times the grad
 
 **Optimum.** From (6) and (9),
 
-$$\boxed{\,S^* = \frac{4\sqrt{s_m}\,f\,\beta}{\sigma_g}\,} \tag{10}$$
+$$\boxed{\,S^* = \frac{4\sqrt{s_m}\,\beta}{f\,\sigma_g}\,} \tag{10}$$
 
 **Signal-to-noise form.** The mean iterate loses $\ell\|g\|^2$ of loss per step. If $\Phi$ is logarithmic, $\beta = T\,\ell\,\|g(T)\|^2$, and (6) with $F = \tfrac14\ell\sigma_g^2$ becomes
 
@@ -107,7 +107,7 @@ $c$ is the effective learning rate per unit nominal learning rate, times $s_m$.
 - The ratio of $S^*$ between $\beta_1 = 0.9$ and $\beta_1 = 0$ is 0.229, and $\sqrt{s_m} = 0.229$.
 - Quadrupling the noise energy moves $S^*$ by 0.62. Formula (10) at fixed $\beta$ gives 0.50, and the difference is that $\beta$ rises from 0.092 to 0.103.
 - $\beta/(\nu F^*)$ deviates from 1 by up to 30% because the derivatives are finite differences on a grid with $1.78\times$ spacing.
-- Results: `results/toy/normstep_cf/*.json`.
+- Results: `results/toy/normstep_cf/*.json`. In all five configurations $f^2 = 0.99$ at $S^*$, so this check does not test where $f$ enters (10).
 
 **What this model leaves out.** PoLoRA sets every singular value of the factor step to the same size, which is a per-direction normalization and not a global one. For a wide, noise-dominated factor the polar step is close to a normalization by the $r\times r$ Gram of the momentum (`results/toy/theory/derivation.md` §4a), which keeps the form $u = -\ell\,m$ with a noise-set $\ell$ per direction. The structure of (9) and (10) then survives with $\sigma_g$ replaced by a sum of per-direction noise norms, and the numerical constants change.
 
@@ -217,7 +217,7 @@ All runs are PoLoRA on Qwen2.5-0.5B / OpenMathInstruct-2, 2000 steps followed by
 
 By (10), $\bar S^*$ is shared across rank $r$ if and only if
 
-$$\frac{f_r\,\beta_r}{\sigma_{g,r}} \ \text{does not depend on } r, \tag{14}$$
+$$\frac{\beta_r}{f_r\,\sigma_{g,r}} \ \text{does not depend on } r, \tag{14}$$
 
 where $\sigma_{g,r}$ is the gradient-noise norm over the directions a rank-$r$ adapter moves in, and $\beta_r$ is the slope of the drained loss in log distance.
 
@@ -440,6 +440,161 @@ Not derived: that $m$ does not grow with rank, and the dependence between layers
 
 ### 10.4 The polar step [data, from logs]
 
-The polar step gives every singular value of the factor step the same size, so the units receive mutually orthogonal updates. On the Llama-3.2-1B grid at $\eta = 10^{-2}$ the stable rank of the merged step, median over layers and mean over steps $\ge 1000$, is 10.4, 18.0, 28.6, 42.8, 59.4 for r = 16…256 (`finite_step_stable_rank_median`). Qiu et al. (arXiv 2512.05620) report the same for Muon, Shampoo and SOAP against Adam, whose update keeps a stable rank of order one, and find that the optimal learning rate then drifts with width unless the update is normalised in spectral norm. The AdamW runs of this repository do not log the stable rank of the step, so the comparison with PoLoRA at fixed rank has not been made.
+The polar step gives every singular value of the factor step the same size, so the units receive mutually orthogonal updates. The stable rank of the merged step is not logged: `finite_step_stable_rank` is the stable rank of the second-order product $dB\,dA$ (10.4, 18.0, 28.6, 42.8, 59.4 for r = 16…256 on the Llama-3.2-1B grid at $\eta = 10^{-2}$), not of $B\,dA + dB\,A$. Qiu et al. (arXiv 2512.05620) report for Muon, Shampoo and SOAP an update whose stable rank grows with width, against Adam, whose update keeps a stable rank of order one, and find that the optimal learning rate then drifts with width unless the update is normalised in spectral norm. The AdamW runs of this repository do not log the stable rank of the step, so the comparison with PoLoRA at fixed rank has not been made.
 
 Related: Chen, Villar and Hayou (arXiv 2602.06204) derive rank scalings of the learning rate for LoRA from the requirement that the per-step change of the adapter's output stays of order one in the joint limit of large width and rank; Su (kexue.fm/archives/11285) derives $\mathbb E[\operatorname{msign}(\tilde G_B)] \approx \operatorname{msign}(G)\,(1 + \mathcal B/B)^{-1/2}$ with $\mathcal B = mn\sigma^2/\|G\|_F^2$ by a mean-field approximation, the same noise-normalised step as (8).
+
+### 10.5 The adapter as a sketch [derived under stated assumptions]
+
+Let the weight space have dimension $D$ and let $\Pi\in\mathbb R^{k\times D}$ have orthonormal rows spanning the directions the adapter can move in ($k$ proportional to rank). The adapter sees the curvature $\Pi H\Pi^\top$, the noise $\Pi C\Pi^\top$ and the mean gradient $\Pi\bar g$. Assume $\Pi$ is Haar-distributed.
+
+**(i) Ratios of traces.** For any fixed $X\succeq 0$, $\operatorname{tr}(\Pi X\Pi^\top) = (k/D)\operatorname{tr}X\,(1+\varepsilon_X)$ with $\varepsilon_X = O\bigl((k\,n_X)^{-1/2}\bigr)$, $n_X = (\operatorname{tr}X)^2/\|X\|_F^2$. The ratio of two such traces is therefore that of the full space, whatever $k$. With $X = \bar g\bar g^\top$ and $X = C$ this is §10.3(i).
+
+**(ii) Large eigenvalues and the noise on them.** Let $H = \sum_{i\le m}\lambda_i v_iv_i^\top + E$ with $m \ll k \ll D$ and $\|\Pi E\Pi^\top\|_2 \ll (k/D)\lambda_m$. The vectors $\Pi v_i$ have Gram matrix $(k/D)\bigl(I + O(\sqrt{m/k})\bigr)$, so $\Pi H\Pi^\top$ has $m$ eigenvalues $\mu_i = (k/D)\lambda_i\bigl(1+O(\sqrt{m/k})\bigr)$ with eigenvectors $w_i \approx \Pi v_i/\|\Pi v_i\|$, and the noise along them is $w_i^\top\Pi C\Pi^\top w_i = (k/D)\,v_i^\top Cv_i\,\bigl(1+O(\sqrt{m/k})\bigr)$ up to cross terms of the same order. Both the eigenvalue and the noise on it carry the factor $k/D$. The share of the noise at curvature above $u\,\mu_{\max}$ is then, for the levels $u$ that fall among these $m$ eigenvalues, the same function of $u$ as in the full space, and does not depend on $k$.
+
+This covers what the share needs (§9.6): the same spread of noise over the large curvatures at every rank, and the same in a random subspace as in the trained one (notebook Figure 10b). It does not cover the levels of $u$ that fall in the bulk $E$, which the measurements do not resolve either. It also does not make the curvature itself proportional to rank beyond $k \ll D$: in random subspaces $\lambda_{\max}/r$ relative to r16 is 0.98, 0.88, 0.78, 0.46 at r32…r256.
+
+**(iii) Correction.** A sketch that contains $m_s$ fixed directions in addition to generic ones changes (i) by the relative amount $c/r$ of (18). For the ratio of mean-gradient to noise energy the measured form is $1 + c/r$ (§10.2), and by (16) $\bar S^* \propto 1 + c/r$ at fixed share.
+
+### 10.6 Where the gradients must be taken [data]
+
+The quantity that sets $\bar S^*$ is the mean gradient on the averaged path during the part of training that $\bar S$ averages over (the last half). Measurements at the base model describe the start of training and do not predict the rank dependence of $\bar S^*$:
+
+- Llama-3.2-1B (PoLoRA, $\eta = 10^{-2}$, 2000 steps; `results/llama_units/units_polora_r*.json`): the selectivity of the step-2000 factors with base-model gradients is 1.55, 1.72, 2.17, 1.77, 1.32 for r16…r256, neither small nor monotone, on the model whose $\bar S^*$ is rank-free. AdamW at $\eta = 2\times10^{-4}$ gives 2.86, 2.43, 2.07, 1.38, 1.09.
+- Qwen2.5-0.5B: with gradients at the drained weights (500 steps at one tenth of the learning rate after step 2000; `results/projected_snr/drained_center_r*.json`) the ratio of mean-gradient to noise energy through the step-2000 factors is 0.0051, 0.0050, 0.0052 at r16, r64, r256, against 0.028, 0.023, 0.020 at the step-2000 weights, and the selectivity is 0.89, 0.91, 0.99 (relative error about 0.2).
+
+The base-model results of §9.3, §9.4, §10.1 and §10.2 are therefore statements about where training starts. The weight point for all later measurements is an average of the iterates: `train.py --weight_ema_betas ... --save_ema_adapter` saves the exponential average of $A$ and $B$ (coefficients 0.99 and 0.998, bias-corrected for the zero start), and `projected_snr.py --center_only` takes it as the weight point while projecting through the final factors. Two properties of this average: it lags the iterate along the path by about $1/(1-\beta)$ steps (Block and Zhang, arXiv 2508.00180, give a correction $\alpha_t(\theta_t - \theta_0)$ that removes the lag), and $\bar B\bar A$ differs from the average of $BA$ by the covariance of the factor fluctuations, which is second order in the jitter.
+
+**At the averaged weights, Llama-3.2-1B** (`results/llama_units/ema_center_{polora,adamw}_r*.json`; 2000 steps, PoLoRA at $\eta = 10^{-2}$ and AdamW at $\eta = 2\times10^{-4}$, 64 gradient steps per measurement, final factors, average coefficient 0.99). Ratio $=$ mean-gradient energy over noise energy through the factors; $s$ is the ratio through the trained factors over the ratio through Gaussian factors of the same shapes and norms.
+
+| rank | PoLoRA ratio, last iterate | PoLoRA ratio, averaged | PoLoRA $s$ | AdamW ratio, averaged | AdamW $s$ |
+|---|---|---|---|---|---|
+| r16 | 0.044 | 0.0076 | 1.05 | 0.0052 | 0.53 |
+| r32 | 0.032 | 0.0064 | 1.05 | 0.0043 | 0.53 |
+| r64 | 0.061 | 0.0065 | 0.82 | 0.0054 | 0.52 |
+| r128 | 0.037 | 0.0091 | 1.06 | 0.0066 | 0.54 |
+| r256 | 0.045 | 0.0126 | 0.99 | 0.0104 | 0.52 |
+
+- The selectivity at the averaged weights does not depend on rank for either optimizer. The relative standard error of each PoLoRA mean-gradient energy is 0.2–0.4, and of each AdamW one 0.07–0.21.
+- The ratio at the averaged weights is 4 to 9 times smaller than at the last iterate, as on Qwen2.5-0.5B.
+- The runs share a learning rate, not a step size: $\bar S$ over the last half is 0.017, 0.021, 0.024, 0.027, 0.030 for PoLoRA at r16…r256. The rise of the averaged ratio with rank is therefore not a measurement at matched $\bar S$.
+- With coefficient 0.998 the average lags by about 500 of the 2000 steps, and its loss is higher than with 0.99 at every rank; those values are not used.
+
+Qwen2.5-0.5B at the averaged weights (coefficient 0.99; `results/projected_snr/ema_center_r*.json`), each rank at its best learning rate: ratio 0.0024, 0.0030, 0.0023, 0.0032, 0.0028 for r16…r256, $s$ within 0.3 of 1.
+
+## 11. Current framing: three factors
+
+With units $k = 1,\dots,r$ of a layer (column $b_k$ of $B$, row $a_k$ of $A$), the energies through the factors are sums over units, so by (16) and §10.1
+
+$$\bar S^* \;\propto\; \underbrace{\frac{\|\bar G\|^2}{\operatorname{tr}C_W}}_{\text{full-space ratio}}\;\times\;\underbrace{s(r)}_{\text{selectivity}}\;\Big/\;\underbrace{h(r)}_{\text{share}},$$
+
+all evaluated on the averaged path at distance $x = \bar S\,T$. The number of units cancels; no value of the exponents $a$, $g$ of §9.2 is implied, only $g = a$ when the product is rank-free.
+
+| factor | what it is | measured | explained |
+|---|---|---|---|
+| full-space ratio | mean-to-noise ratio of the merged-weight gradient at the point the run has reached; no reference to the factors | at matched distance, rank-free within about 10% on Llama-3.2-1B; r256 at about half of r16 on Qwen2.5-0.5B (raw values corrected by the measured $1/x$ decay, and §9.2's collapse) | no; a property of the loss landscape along the path |
+| selectivity | how the units sit relative to that gradient | Llama, averaged weights (§10.6): PoLoRA 1.05, 1.05, 0.82, 1.06, 0.99; AdamW 0.53, 0.53, 0.52, 0.54, 0.52 for r16…r256; median unit quotient flat within 5% from r64 up for both | structure (§10.1, units add up); the rank-free distribution over units is derived only when the adapter is a generic frame (§10.3, §10.5) |
+| share | fraction of noise at curvatures that contribute to the floor | 0.37–0.48 on Qwen2.5-0.5B, same in random subspaces | §10.5(ii) for the large curvatures |
+
+A generic adapter ($s = 1$) is sufficient and not necessary: AdamW's selectivity is below 1 and flat in rank, and its $\bar S^*$ is rank-free within 16% on the existing grids (`docs/notes/shared_step_size.md` §1.1). The model-to-model difference (flat on Llama-3.2-1B, drifting on Qwen2.5-0.5B) sits in the first factor.
+
+## 12. Direct tests
+
+### 12.1 The merged step held constant [data]
+
+PoLoRA on Llama-3.2-1B / OpenMathInstruct-2, 2000 steps, with one global multiplier per step that sets the median over layers of $\|B\,dA + dB\,A\|_F$ to a target $S$ (`--cw_step_schedule`, `{"stat": "median"}`; `results/frob_step/r{rank}_S{S}.log`). Five ranks, $S \in \{0.018, 0.0255, 0.036, 0.051, 0.072\}$, one seed. $S^*$ is the vertex of a quadratic fit of the final eval loss in $\log S$.
+
+| rank | eval loss at the five $S$ | $S^*$ | loss at $S^*$ |
+|---|---|---|---|
+| r16 | 0.4616, 0.4583, 0.4569, 0.4576, 0.4605 | 0.0379 | 0.4569 |
+| r32 | 0.4515, 0.4478, 0.4462, 0.4476, 0.4519 | 0.0358 | 0.4463 |
+| r64 | 0.4424, 0.4381, 0.4367, 0.4380, 0.4433 | 0.0353 | 0.4366 |
+| r128 | 0.4358, 0.4320, 0.4310, 0.4333, 0.4384 | 0.0334 | 0.4310 |
+| r256 | 0.4293, 0.4253, 0.4240, 0.4268, 0.4333 | 0.0328 | 0.4240 |
+
+- The lowest measured loss is at $S = 0.036$ at every rank; the fitted $S^*$ falls by 14% from r16 to r256 (exponent $-0.05$).
+- Against the runs at a fixed learning rate $\eta = 10^{-2}$ with otherwise identical configuration (`results/llama_units/train_ema_polora_r*.log`), the loss at $S = 0.036$ minus the fixed-$\eta$ loss is $-0.0049, -0.0015, +0.0016, +0.0036, +0.0050$ at step 1000 and $-0.0044, -0.0020, +0.0010, +0.0036, +0.0050$ at step 2000 for r16…r256. The difference is made before step 1000 and does not change afterwards: from step 1000 to 2000 the two arms improve by the same amount (0.0269 and 0.0269 at r256).
+- The multiplier that the constant-$S$ runs apply at step 100 is 1.91, 1.46, 1.09, 0.84, 0.70 for r16…r256. Under a fixed $\eta$ the early steps are larger at high rank (§12.2); holding $S$ constant removes that.
+
+### 12.2 The step size along a fixed-$\eta$ run [data]
+
+In the 9000-step runs at $\eta = 10^{-2}$ with per-layer logs (`sstar_collapse.load_perlayer()`), $S$ at step 500 over $S$ at step 9000 is 1.05, 1.13, 1.26, 1.43, 1.59 for r16…r256 (median over layers; the root-mean-square over layers gives 1.07, 1.13, 1.24, 1.39, 1.61, and each of the seven module types shows the same excess). The factor step's spectral norm `cw_rho` halves over the same interval at every rank, and the product $\rho\,(\sigma_{\max}(A) + \sigma_{\max}(B))$, which the magnitude rule holds at $\eta$, is constant. With $q = S / \bigl(\rho\,(\sigma_{\max}(A)+\sigma_{\max}(B))\bigr)$ (median over layers, in the units of the log):
+
+| rank | $q$ at step 500 | $q$ at step 9000 | $\eta^*_r \times q(9000)$ |
+|---|---|---|---|
+| r16 | 177 | 168 | 2.99 |
+| r32 | 224 | 198 | 2.75 |
+| r64 | 271 | 216 | 2.72 |
+| r128 | 321 | 224 | 2.73 |
+| r256 | 362 | 228 | 2.85 |
+
+$\eta^*_r$ is the fitted best learning rate of `docs/notes/lr_transfer_policy.md`. The decline of $S$ along a run is a decline of $q$ (the merged step spreads over fewer directions), and $\eta^*_r$ differs between ranks by the late value of $q$. Whether the merged step's spectral norm sits at its bound is not logged.
+
+### 12.3 Toy landscape [simulation]
+
+`scripts/toy/rank_landscape_toy.py`: one $d\times d$ weight $W = BA$; loss $\tfrac12\operatorname{tr}\bigl((W-W^*)\Sigma_x(W-W^*)^\top\Sigma_o\bigr)$ with eigenvalues $i^{-1}$ on both sides; $W^*$ of rank 8; gradient noise with covariance proportional to the curvature; momentum on the factor gradients, a polar step on each factor, and one rescaling of the merged step to Frobenius norm $S$. 2000 steps, eight replicas, $S^*$ from a quadratic fit in $\log S$.
+
+| rank | $d = 128$, start ratio 1.5 | $d = 512$, start ratio 1.5 | $d = 128$, start ratio 0.05 |
+|---|---|---|---|
+| 4 | 0.0071 | 0.0080 | 0.0105 |
+| 8 | 0.0088 | 0.0109 | 0.0138 |
+| 16 | 0.0090 | 0.0116 | 0.0139 |
+| 32 | 0.0094 | 0.0129 | 0.0140 |
+| 64 | 0.0104 | 0.0143 | 0.0138 |
+| 128 | 0.0097 | 0.0161 | 0.0115 |
+
+("Start ratio" is $\|\bar G\|^2/\operatorname{tr}C$ at $W = 0$; files `results/toy/rank_landscape/d128_fine.json`, `d512_fine.json`, `d128_noisy.json`.)
+
+- With the step dominated by noise (start ratio 0.05, as on the real model late in training), $S^*$ agrees within 1.5% from rank 8 to rank 64, is 24% lower at rank 4 (below the rank of $W^*$) and 17% lower at rank $= d$. The loss as a function of $S$ is nearly the same curve at every rank from 8 up. The full-space ratio at the end of the run at $S^*$ is 0.0036–0.0055.
+- With the step dominated by the mean gradient (start ratio 1.5), $S^*$ rises with rank: by 1.1–1.2 at $d = 128$ and by 1.47 at $d = 512$ from rank 8 to 128.
+- The toy does not reproduce how the high-$S$ side of the real loss curve grows with rank: the loss at the largest $S$ rises by 15% from rank 8 to 128 in the toy, against a factor 2.6 between r16 and r256 in §12.1 (loss at $S = 0.072$ minus the minimum).
+
+**Other spectra and horizons** (noise-dominated, $d = 128$; curvature eigenvalues $i^{-\alpha}$; files `d128_noisy_alpha0.5.json`, `d128_noisy_alpha1.5.json`, `d128_noisy_T8000.json`). The floor coefficient $c$ is from a fit of the final loss to $cS + aS^{-p}$; at large $S$ the loss is $cS$.
+
+| $\alpha$, steps | $S^*$ at rank 8, 16, 32, 64 | $c$ at rank 8, 16, 32, 64 |
+|---|---|---|
+| 0.5, 2000 | 0.0094, 0.0096, 0.0100, 0.0104 | 0.173, 0.187, 0.210, 0.241 |
+| 1, 2000 | 0.0138, 0.0139, 0.0140, 0.0138 | 0.030, 0.032, 0.033, 0.035 |
+| 1, 8000 | 0.0057, — , 0.0062, 0.0062 | 0.034, — , 0.038, 0.040 |
+| 1.5, 2000 | 0.0061, 0.0063, 0.0065, 0.0059 | 0.0111, 0.0106, 0.0099, 0.0090 |
+
+- $S^*$ is rank-free within 10% for all three spectra, so the result does not rest on the $1/i$ tail. The floor coefficient changes with rank as $r^{0.16}$, $r^{0.07}$, $r^{-0.10}$ for $\alpha = 0.5, 1, 1.5$.
+- $S^*$ depends on the horizon (a factor 2.2 lower at four times the steps), so it is set where the floor $cS$ meets the loss still unconverged at small $S$, not by the floor alone. The small-$S$ side is not stationary at 2000 steps and is not a single power of $S$ (the fitted $a$ and $p$ trade off and drift with rank).
+- Exact budget of the quadratic loss per step, with $U$ the merged step: $\Delta L = -S\,\mathrm{gain} + \tfrac12 S^2\,\mathrm{curv}$, $\mathrm{gain} = -\langle\bar G, U\rangle/S$, $\mathrm{curv} = \langle U, HU\rangle/S^2$. On the floor side $\mathrm{gain}$ is proportional to the full-space ratio $R$ at every $S$, and $\mathrm{gain}/R$ and $\mathrm{curv}$ both fall with rank (at $\alpha = 1$, $S = 0.0146$, rank 8 to 64: $\mathrm{gain}/R$ 0.0199 to 0.0125, $\mathrm{curv}$ 0.0108 to 0.0053), which is why $c$ moves little.
+- Curvature along the first steps ($B = 0$): a polar step of pure noise has orthonormal columns spanning $r$ Gaussian vectors with covariance $\Sigma_o$. Treating the $r$ columns alike gives $\mathrm{curv} \approx \frac{\operatorname{tr}\Sigma_x}{d}\cdot\frac1r\sum_i \frac{\lambda_i^2}{\lambda_i+\kappa_r}$ with $\sum_i \lambda_i/(\lambda_i+\kappa_r) = r$. Measured over predicted is 1.05–1.07 at $\alpha = 0.5$, 1.18–1.74 at $\alpha = 1$ and 1.6–4.4 at $\alpha = 1.5$ (rank 8 to 64): the formula holds for a flat spectrum and undershoots for a steep one, where the columns are not alike. [formula checked at $\alpha = 0.5$ only]
+
+### 12.4 A scaling argument that failed [checked, rejected]
+
+With $P[G] = BB^\top G + G A^\top A$ and $\kappa = \operatorname{tr}(PC)/\sqrt{\operatorname{tr}C\,\operatorname{tr}(P^2C)}$, treating the merged step as $S\,P[M]/\|P[M]\|$ gives a floor proportional to $\kappa S$ and, if the loss along the path were one function of $\kappa S t$, $\bar S^* \propto 1/\kappa$. Measured (`projected_snr.py --kappa`, `results/llama_units/kappa_*.json`, averaged weights): $\kappa$ is 0.119, 0.154, 0.207, 0.278, 0.353 for PoLoRA and 0.108, 0.125, 0.150, 0.183, 0.224 for AdamW at r16…r256 (random factors: exponent 0.48). $\bar S^*$ does not fall by that factor (§12.1), and in the toy $\kappa$ grows from 0.33 to 0.70 between rank 8 and 128 while the high-$S$ loss grows by 1.2 (`d128_noisy_kappa.json`). The step model is wrong for a polar step on each factor; $\kappa$ is not used elsewhere in this note.
+
+### 12.5 Selectivity by factor [data]
+
+`results/llama_units/split_*.json`, averaged weights. Selectivity of the gradient with respect to $A$ (through $B$) and with respect to $B$ (through $A$), and the fraction of the noise energy in the second:
+
+| rank | PoLoRA w.r.t. $A$ | PoLoRA w.r.t. $B$ | noise fraction | AdamW w.r.t. $A$ | AdamW w.r.t. $B$ | noise fraction |
+|---|---|---|---|---|---|---|
+| r16 | 2.32 | 0.77 | 0.72 | 0.94 | 0.43 | 0.81 |
+| r32 | 1.85 | 0.54 | 0.54 | 1.57 | 0.34 | 0.76 |
+| r64 | 1.10 | 0.54 | 0.38 | 1.06 | 0.33 | 0.71 |
+| r128 | 1.16 | 0.55 | 0.26 | 1.33 | 0.32 | 0.69 |
+| r256 | 1.05 | 0.66 | 0.21 | 1.20 | 0.27 | 0.68 |
+
+For both optimizers the mean gradient with respect to $B$ is below the random-factor value, and the mean gradient with respect to $A$ is at or above it. AdamW's total of about 0.5 follows from the weight of the term with respect to $B$ in its noise energy. The relative standard error is 0.1–0.5 for the entries with respect to $A$ and 0.05–0.18 for those with respect to $B$.
+
+### 12.6 Subsets of layers [data]
+
+Llama-3.2-1B, 2000 steps, five learning rates per setting (`results/layer_subsets/`, `--lora_layers`). $L$ is the number of adapted weight matrices. The row for all 16 layers is from §12.1.
+
+| layers | $\bar S^*$ r16 | $\bar S^*$ r64 | $\bar S^*\sqrt L$ |
+|---|---|---|---|
+| all 16 | 0.038 | 0.035 | 0.37–0.40 |
+| top 8 | 0.048 | 0.051 | 0.36–0.38 |
+| alternate 8 | 0.046 | 0.050 | 0.35–0.37 |
+| bottom 8 | 0.043 | 0.046 | 0.32–0.34 |
+| top 4 | 0.099 | 0.093 | 0.49–0.52 |
+
+$\bar S^*$ at r16 and r64 agree within 8% in every subset. $\bar S^*\sqrt L$ is constant within about 15% between 16 and 8 layers and not between 8 and 4.
+
+### 12.7 Open
+
+No derivation of why the full-space ratio at the end of the run depends on $S$ in the same way at every rank. The toy of §12.3 has the property, so a derivation should exist there with the polar step treated exactly. The share (§9.6) is measured on Qwen2.5-0.5B only.

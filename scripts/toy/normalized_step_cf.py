@@ -93,7 +93,7 @@ def main():
         f_star = float(np.sqrt(rows[i]["f2"]))
         summ.update(S_star=S_star, beta_p=beta_p, nu=nu, F_star=float(F[i]),
                     beta_over_nuF=beta_p / (nu * float(F[i])),
-                    S_star_pred=4.0 * np.sqrt(s_m) * f_star * beta_p / np.sqrt(a.trC),
+                    S_star_pred=4.0 * np.sqrt(s_m) * beta_p / (f_star * np.sqrt(a.trC)),
                     bowl_curv=float(2 * p[0]))
         print({k: v for k, v in summ.items() if k not in ("rows", "args")})
     else:

@@ -63,9 +63,8 @@ The central-flow argument singles out one quantity: the distance travelled, $\su
 | Frobenius, max | whole run | 1.23 |
 | Frobenius, median | first 1000 steps | 1.38 |
 | Frobenius, min | whole run | 1.74 |
-| spectral norm, median or max | any | 3.3–4.0 |
 
-- The Frobenius length with a typical-layer statistic and a window covering the run is the rank-free one. The spectral norm of the step is not.
+- The Frobenius length with a typical-layer statistic and a window covering the run is the rank-free one. The spectral norm of the merged step is not logged in these runs (the logged `finite_step_spectral_norm` is that of the second-order product $dB\,dA$), so it has not been tested.
 - **Early windows are biased by rank.** The mean of $S$ over the first 450 steps divided by its mean over the run is 1.06–1.29 at r16 and 1.45–1.57 at r256. Step 2 therefore needs $\bar S$ over the whole zero-shot run, or at least its later part, and cannot be read off a short prefix without a rank-dependent correction.
 
 - **Time window.** Optimum per rank of the layer-median Frobenius step averaged over different windows (same fit):
@@ -83,6 +82,15 @@ The central-flow argument singles out one quantity: the distance travelled, $\su
   At a fixed learning rate $S$ starts high and settles, and starts higher at high rank (at $\eta = 10^{-2}$: 0.0187 near step 500 and 0.0169 near step 9000 at r16, against 0.0408 and 0.0228 at r256). A window that leaves out roughly the first quarter is rank-free within the resolution of five ranks and one seed; the late windows cannot be ranked against each other.
 
 Definition adopted: $S$ is the root-mean-square over layers of the merged step's Frobenius norm, and $\bar S$ its mean over the last half of the run. The root-mean-square is the quantity the theory uses and agrees with the median within 3%; the last half excludes the rank-dependent transient and is less noisy on a single run than a short late window. The trainer should log it directly.
+
+## Setting $S$ directly
+
+Evidence in `docs/notes/shared_step_size_central_flow.md` §12.1, §12.2, §12.6.
+
+- **One $S$ works at every rank.** With the median merged step held at a constant $S$ (`--cw_step_schedule`), the best $S$ on Llama-3.2-1B at 2000 steps is 0.038, 0.036, 0.035, 0.033, 0.033 for r16…r256, and the lowest measured loss is at the same grid value at every rank.
+- **A constant $S$ is not a drop-in replacement for $\eta$ at a short horizon.** At r128 and r256 the best constant-$S$ run ends 0.0036 and 0.0050 above the run at $\eta = 10^{-2}$. The whole difference is present at step 1000 and does not grow: a fixed $\eta$ takes larger early steps at high rank, which a constant $S$ removes. From step 1000 on the two improve equally. The effect at 9000 steps is untested.
+- **The map from $\eta$ to $S$.** $S = \eta\,q$, with $q$ the Frobenius norm of the merged step per unit of its spectral bound. Late in a run $q$ is 168, 198, 216, 224, 228 (log units) for r16…r256, and $\eta^*_r\,q$ is constant within 10%. A zero-shot rule for $\eta$ therefore needs only the late value of $q$, which changes little above r64.
+- **Fewer layers.** $\bar S^*\sqrt L$ ($L$ adapted weight matrices) is constant within about 15% between all 16 layers and any 8 of them, and not for 4. Rank invariance holds inside every subset.
 
 ## Not covered
 
