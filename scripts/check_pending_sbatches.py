@@ -28,9 +28,7 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 PENDING = Path("slurm_pending")
@@ -74,96 +72,6 @@ def _duplicate_param_file_msgs() -> list[str]:
     ]
 
 
-def _prep_body_dryrun_msgs() -> list[str]:
-    """Execute each pending sbatch's PREP BODY (the lines before the first
-    launcher) with a stubbed SLURM_JOB_ID, and REFUSE on any runtime error.
-
-    This is the forced equivalent of a dry run: bash -n only checks syntax and
-    the header checks only read `#SBATCH`/`# CELLS`, so a runtime bug in an
-    inlined heredoc — e.g. `os.environ["RUN_DIR"]` for a var that was never
-    exported (real failure 2026-05-31, job 6463166: KeyError 'RUN_DIR' killed
-    the job before disBatch started) — passes every static check and only dies
-    on the cluster. Running the prep prefix surfaces it here. The prefix stops
-    before `module load`/`disBatch`/`srun`, so it allocates nothing and starts
-    no training; its only side effect is creating the run_info dir + task file,
-    which the real submission recreates anyway."""
-    msgs: list[str] = []
-    for sbatch in sorted(PENDING.glob("*.sbatch")):
-        lines = sbatch.read_text().splitlines()
-        prefix: list[str] = []
-        found_launcher = False
-        for ln in lines:
-            if LAUNCHER_PATTERN.match(ln):
-                found_launcher = True
-                break
-            prefix.append(ln)
-        # A launcher-less sbatch (no module load / disBatch / srun / torchrun / ...)
-        # has no prep-prefix to validate: its BODY is the work (e.g. a
-        # `python ...bench.py` microbench, where the python line is the job, not
-        # setup). Dry-running it would execute the real job (model load + compile +
-        # steps), blow past the 300s cap, and FALSE-refuse. There's nothing to
-        # "stop before", so skip the dry-run — bash -n, the orchestration lint, and
-        # sbatch --test-only still gate it. The prep-dryrun is a sweep-only check.
-        if not found_launcher:
-            continue
-        body = "\n".join(prefix) + "\n"
-        if "python" not in body and "<<" not in body:
-            continue  # nothing executable worth dry-running
-        env = dict(os.environ, SLURM_JOB_ID="dryrun", DRYRUN="1")
-        tmp = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                "w", suffix=".dryrun.sh", delete=False
-            ) as f:
-                f.write(body)
-                tmp = f.name
-            r = subprocess.run(
-                ["bash", tmp], capture_output=True, text=True,
-                env=env, timeout=300,
-            )
-        except subprocess.TimeoutExpired:
-            msgs.append(f"  {sbatch.name}: prep body timed out (>300s)")
-            continue
-        finally:
-            if tmp:
-                os.unlink(tmp)
-        if r.returncode != 0:
-            err = (r.stderr or r.stdout or "").strip().splitlines()
-            tail = "\n".join("        " + ln for ln in err[-8:])
-            msgs.append(
-                f"  {sbatch.name}: prep body FAILED (exit {r.returncode}):\n{tail}"
-            )
-            continue
-        # Prep body exited 0 — but generate_task_file.py can exit 0 while emitting
-        # a SYNTACtically broken task line (real failure 2026-06-07, jobs
-        # 6485808/6485810: a wrapper positional `${5:-${ENV:-default}}` got mangled
-        # into an unclosed `${ENV:-default`, swallowing the `> log 2> err` redirect,
-        # so every disBatch task was a shell syntax error and the job died in
-        # seconds). bash -n each generated task line to catch this whole class
-        # (unclosed braces, swallowed redirects) at the gate, not as a dead alloc.
-        path_m = re.search(r"Commands written to (.+?), number of lines", r.stdout or "")
-        if not path_m:
-            continue
-        tasks_path = Path(path_m.group(1).strip())
-        if not tasks_path.is_file():
-            continue
-        for i, line in enumerate(tasks_path.read_text().splitlines()):
-            if not line.strip():
-                continue
-            chk = subprocess.run(["bash", "-n", "-c", line],
-                                 capture_output=True, text=True)
-            if chk.returncode != 0:
-                detail = (chk.stderr or "").strip().splitlines()
-                tail = "\n".join("        " + ln for ln in detail[-3:])
-                msgs.append(
-                    f"  {sbatch.name}: generated task line {i} is not valid shell "
-                    f"(swallowed redirect / unclosed brace?):\n"
-                    f"        {line[:200]}\n{tail}"
-                )
-                break  # one bad line is enough to refuse this sbatch
-    return msgs
-
-
 def main() -> int:
     if not PENDING.exists():
         return 0
@@ -173,7 +81,9 @@ def main() -> int:
     missing_header: list[str] = []
 
     dup_param_msgs = _duplicate_param_file_msgs()
-    dryrun_msgs = [] if os.environ.get("FORCE_DRYRUN_SKIP") == "1" else _prep_body_dryrun_msgs()
+    # The prep-body dry run is shared across projects: ~/bin/submit-pending runs
+    # ml_utils.sbatch_prepcheck (mu-prep-check) on every pending sbatch.
+    dryrun_msgs: list[str] = []
 
     for sbatch in sorted(PENDING.glob("*.sbatch")):
         text = sbatch.read_text()
