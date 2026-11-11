@@ -81,93 +81,71 @@ Sources: fit `scripts/analysis/sstar_powerlaw_fit.py` (library `lora_playground/
 
 ## 4. A central-flow account of $\alpha$ and $\beta$
 
-**Goal.** Express the two rank exponents of the model (1), $\alpha$ for the floor and $\beta$ for the mean-path loss, through quantities that can be measured without the loss-against-$S$ curves. Each step is marked **exact** (follows from the previous steps), **assumed**, or **measured** (checked on a named run).
+**Goal.** Express $\alpha$ (rank exponent of the floor) and $\beta$ (rank exponent of the mean-path excess) through quantities measured without the loss-against-$S$ curves. The argument applies to any optimizer; only Step 5 uses PoLoRA data.
 
-**Setting.**
-- $w$ is the vector of all adapted merged weights. One training step is $w_{t+1} = w_t - S\,u_t$, where $u_t$ is the step direction of PoLoRA scaled to unit size, so that $S$ alone sets the step size.
-- $g_t$ is the minibatch gradient of the loss with respect to $w$ at step $t$. It is the full-data gradient plus a noise term $\xi_t$ with mean zero and covariance $C$: $g_t = \nabla\ell(w_t) + \xi_t$.
-- $H$ is the Hessian of the loss, the curvature.
+**Definitions.**
+- $\ell = 1, \dots, n$ indexes the adapted weight matrices. $\Delta W_{\ell,t} = B_\ell\,dA_\ell + dB_\ell\,A_\ell$ is the first-order change of matrix $\ell$ at step $t$.
+- $S_t = \operatorname{median}_\ell \|\Delta W_{\ell,t}\|_F$, the step size of §1.
+- $w$: all $W_\ell$ stacked into one vector. $\mathcal T_r$: the subspace of changes of $w$ that rank-$r$ factors can make to first order, $\{B_\ell\,X_\ell + Y_\ell\,A_\ell\}_\ell$. All vectors and matrices below are restricted to $\mathcal T_r$.
+- $u_t = -\Delta w_t / S_t$: the **step direction**. By construction $\operatorname{median}_\ell \|u_{\ell,t}\|_F = 1$.
+- $g_t$: the minibatch gradient of the loss with respect to $w$, projected onto $\mathcal T_r$. $\bar g(w)$: its expectation over minibatches. $\xi_t = g_t - \bar g(w_t)$: the gradient noise, with covariance $C$.
+- $H$: the Hessian of the expected loss on $\mathcal T_r$.
+- $J = \partial u_t / \partial g_t$: the Jacobian of the step direction with respect to the fresh gradient of step $t$, with the optimizer state (momentum, preconditioner) held fixed. For a step whose direction is $P g$ normalised to median-Frobenius size 1, $J = P/\|P g\|$ up to the normalisation's own derivative.
+- $\bar w_t$: the **mean path**, defined by Assumption A2.
+- $\delta_t = w_t - \bar w_t$, and $\Sigma$ its covariance once stationary.
 
-**Step 1. The step direction responds linearly to the gradient.** *Assumed.*
+**Assumptions.**
+- (A1) Linear response: near the mean path, $u_t = \bar u_t + J\,(g_t - \bar g(\bar w_t))$ with $J$ the same at every step of the window considered.
+- (A2) Noise dominates the gradient: $\|\bar g\|^2 \ll \operatorname{tr} C$, so the average of $u_t$ over minibatches is $J\,\bar g(w_t)$, and the mean path obeys $\bar w_{t+1} = \bar w_t - S\,J\,\bar g(\bar w_t)$. Measured support: the ratio $\|\bar g\|^2/\operatorname{tr} C$ through the trained factors at the averaged weights is 0.006 to 0.013 on Llama (CF §10.6).
+- (A3) Quadratic loss around the mean path: $\bar g(\bar w + \delta) = \bar g(\bar w) + H\delta$.
+- (A4) Small step: $S\,\|JH\| \ll 1$.
+- (A5) $J$ is symmetric and invertible on $\mathcal T_r$. True for a diagonal preconditioner (Adam-type) and for a polar step (the polar factor is the gradient of the nuclear norm, so its Jacobian is a Hessian, hence symmetric).
+- (A6) The noise $\xi_t$ is independent of $\delta_t$ and of earlier noise.
+- (A7) Rank changes the mean path only through its speed: the mean-path loss after $T$ steps depends on $(S, r)$ only through $S\,m(r)$, with $m = \bar g^\top J\,\bar g$ compared between ranks at equal mean-path loss.
 
-Over the range of gradients met near the mean path, the direction changes in proportion to the change of the gradient:
+**Derivation of the floor.** Uses A1–A6.
 
-$$u_t = \bar u + J\,(g_t - \bar g), \tag{4}$$
+$$
+\begin{aligned}
+\delta_{t+1} &= \delta_t - S J\,(H\delta_t + \xi_t) && \text{subtract the mean path (A2) from the iterate (A1, A3)}\\
+\Sigma &= (I - SJH)\,\Sigma\,(I - SJH)^\top + S^2 J C J && \text{covariance of both sides, A6, stationarity}\\
+JH\Sigma + \Sigma HJ &= S\,JCJ && \text{expand, drop } S^2 JH\Sigma HJ \text{ (A4), } J^\top = J \text{ (A5)}\\
+\operatorname{tr}(H\Sigma) + \operatorname{tr}(J^{-1}\Sigma H J) &= S\operatorname{tr}(CJ) && \text{multiply on the left by } J^{-1} \text{ (A5), take the trace}\\
+2\operatorname{tr}(H\Sigma) &= S\operatorname{tr}(JC) && \operatorname{tr}(J^{-1}\Sigma H J) = \operatorname{tr}(\Sigma H)
+\end{aligned}
+$$
 
-where $\bar g$ is the mean gradient, $\bar u$ the direction it produces, and $J$ the Jacobian of the direction with respect to the gradient: how much the unit-size step turns when the gradient changes. We take $J$ symmetric and positive on the directions the adapter can move, which holds for a polar step (the polar factor is the gradient of the nuclear norm, so its Jacobian is a Hessian). $J$ depends on the rank, and it is the only place in the argument where the optimizer enters.
+The floor is the mean excess loss of $\bar w + \delta$ over $\bar w$, which under A3 is $\tfrac12\operatorname{tr}(H\Sigma)$. Hence
 
-**Step 2. The mean path is preconditioned gradient descent with preconditioner $SJ$.** *Assumed.*
+$$F = \frac{S}{4}\,N, \qquad N(r) = \operatorname{tr}(J C). \tag{8}$$
 
-When the gradient noise is much larger than the mean gradient, the normalisation inside $u$ is set by the noise, and the average of (4) over the noise is the linear response to the mean gradient:
+- $H$ cancels. $N$ is the gradient noise weighted by the step response.
+- $F \propto S$, so $\nu = 1$. Measured: 0.86 (Llama), 0.98 (Qwen), §3.
+- $\alpha = n_N$, the rank exponent of $N$.
 
-$$\text{average of } u_t = J\,\nabla\ell(w_t).$$
+**Derivation of the mean-path excess.** Uses A2 and A7.
+- By A2, one step lowers the mean-path loss by $S\,m$ to first order, with $m = \bar g^\top J\,\bar g$.
+- By A7 and the power law (1), $\bar L - L_0 \propto (S\,m)^{-\kappa}$, so
 
-The mean path, the trajectory of the averaged weights $\bar w_t$, therefore follows
+$$\beta = -\kappa\, n_m, \tag{9}$$
 
-$$\bar w_{t+1} = \bar w_t - S\,J\,\nabla\ell(\bar w_t). \tag{5}$$
+with $n_m$ the rank exponent of $m$.
 
-The assumption that noise dominates is supported by the ratio of mean-gradient energy to noise energy through the trained factors at the averaged weights, 0.006 to 0.013 on Llama (CF §10.6).
-
-**Step 3. The weights jitter around the mean path.** *Exact, given Steps 1–2, a quadratic loss near the mean path, and a small step.*
-
-Let $\delta_t = w_t - \bar w_t$ be the distance from the mean path. Near the mean path the gradient is
-
-$$g_t = \nabla\ell(\bar w_t) + H\,\delta_t + \xi_t,$$
-
-so (4) and (5) give
-
-$$\delta_{t+1} = \delta_t - S\,J\,(H\,\delta_t + \xi_t). \tag{6}$$
-
-The first term inside the bracket pulls the weights back towards the mean path, and the second, the noise, pushes them away. When the two balance, the covariance $\Sigma$ of $\delta_t$ stops changing. Taking the covariance of both sides of (6), with $\xi_t$ independent of $\delta_t$:
-
-$$\Sigma = (I - SJH)\,\Sigma\,(I - SJH)^\top + S^2\,J\,C\,J.$$
-
-Expanding and keeping the terms of lowest order in $S$ (the term $S^2 JH\Sigma HJ$ is smaller than the others by a factor $S\|JH\|$, which is small when the step is small):
-
-$$J H \Sigma + \Sigma H J = S\,J\,C\,J. \tag{7}$$
-
-**Step 4. The floor is $S/4$ times the noise seen through the step response.** *Exact, given Step 3 and $J$ invertible on the directions the adapter can move.*
-
-With a quadratic loss, the loss at $\bar w_t + \delta_t$ exceeds the loss at $\bar w_t$ by $\tfrac12\,\delta_t^\top H\,\delta_t$ on average (the linear term averages to zero), so the floor is
-
-$$F = \tfrac12\,\operatorname{tr}(H\Sigma).$$
-
-To evaluate it, multiply (7) on the left by $J^{-1}$ and take the trace. The first term gives $\operatorname{tr}(H\Sigma)$. The second gives $\operatorname{tr}(J^{-1}\Sigma H J) = \operatorname{tr}(\Sigma H) = \operatorname{tr}(H\Sigma)$, since a trace is unchanged by cyclic permutation. The right side gives $S\,\operatorname{tr}(C J)$. Hence $2\operatorname{tr}(H\Sigma) = S\operatorname{tr}(JC)$ and
-
-$$F = \frac{S}{4}\,\operatorname{tr}(J\,C). \tag{8}$$
-
-The curvature $H$ has cancelled: the floor depends only on how the gradient noise $C$ is seen through the step response $J$. Two consequences for the model (1):
-- $F$ is proportional to $S$, so $\nu = 1$. Measured: $\nu$ = 0.86 on Llama and 0.98 on Qwen (§3).
-- $\alpha$ is the rank exponent of $N(r) = \operatorname{tr}(JC)$, the gradient noise as seen through the step response.
-
-**Step 5. Check of (8) on Qwen2.5-0.5B.** *Measured.*
-
-The step-response probe (`lora_playground/update_noise.py`) reloads the step-2000 checkpoint of the upper-learning-rate run, takes one optimizer step on 32 independent minibatches, and measures the covariance between the step and the gradient that produced it. That covariance is $S\,\operatorname{tr}(JC)$, corrected for the weight of the fresh gradient in the momentum (`results/step_response/resp_r*.json`). Against the drained floor $F$ of the same run:
-
-| | r16 | r32 | r64 | r128 | r256 |
-|---|---|---|---|---|---|
-| measured $F$ / predicted $\tfrac{S}{4}\operatorname{tr}(JC)$ | 0.25 | 0.23 | 0.23 | 0.23 | 0.22 |
-
-- **The rank dependence agrees.** The ratio is flat across rank, so $\alpha$ is the rank exponent of $\operatorname{tr}(JC)$: $+0.20$ over r16–r128, against $+0.18$ from the fit of §3.
-- **The level does not.** The measured floor is about a quarter of the prediction. Draining for 500 steps releases only part of the fluctuation, an estimated 0.37 to 0.48 of it (CF §9.1), which accounts for about half of the gap. The rest is not accounted for. Momentum is not the cause on a toy model: with momentum and polar steps the estimator reproduces the true floor to within 2% at small steps, and to 0.71–0.82 of it at large ones (CF §9.1, `scripts/toy/step_response_floor.py`). The level does not affect $\alpha$ as long as the missing factor does not depend on rank, which the flat ratio supports.
-
-**Step 6. The mean-path loss depends on rank through the speed of the mean path.** *Assumed.*
-
-By (5), one step lowers the mean-path loss by $S\,m$ to first order, where
-
-$$m = \nabla\ell^\top J\,\nabla\ell$$
-
-is the mean-gradient energy as seen through the step response. We assume that changing the rank changes the mean path only by changing its speed: the mean-path loss after $T$ steps depends on $S$ and $r$ only through the product $S\,m(r)$, with $m$ compared between ranks at equal loss. With the power law $\bar L - L_0 \propto (S\,m)^{-\kappa}$ of (1), this gives
-
-$$\beta = -\kappa \times (\text{rank exponent of } m). \tag{9}$$
-
-**Step 7. The condition for a rank-free $S^*$.** *Exact, given Steps 4 and 6.*
-
-From (8) and (9), with $n_N$ and $n_m$ the rank exponents of $N = \operatorname{tr}(JC)$ and of $m$:
+**Result.** From (8) and (9):
 
 $$\alpha = n_N, \qquad \beta = -\kappa\,n_m, \qquad \beta = \alpha \iff n_N = -\kappa\,n_m.$$
 
-In words: $S^*$ is rank-free when the growth with rank of the noise seen through the step response is matched by the fall with rank of the mean gradient seen through it, weighted by how fast the mean-path loss falls with $S$. Both $n_N$ and $n_m$ can be measured with the step-response probe at matched $S$ (the probe already records the mean-gradient term $\langle\bar g, \bar u\rangle$ that $m$ needs), which tests the condition without using the loss-against-$S$ curves. Not yet measured: $n_m$ on either model, and $n_N$ on Llama.
+**Check of (8) on Qwen2.5-0.5B (PoLoRA).** The probe `lora_playground/update_noise.py` reloads a step-2000 checkpoint, takes one optimizer step on each of 32 independent minibatches $b$, and estimates $S\,N = -\operatorname{Cov}_b(\langle g_b, \Delta w_b\rangle)/k$, where $k = (1-\beta_1)(1+\beta_1)$ is the weight of the fresh gradient in the Nesterov momentum (CF §9.1; `results/step_response/resp_r*.json`). Compared with the drained floor of the same run:
+
+| | r16 | r32 | r64 | r128 | r256 |
+|---|---|---|---|---|---|
+| measured $F$ / $\tfrac{S}{4}N$ | 0.25 | 0.23 | 0.23 | 0.23 | 0.22 |
+
+- Rank dependence: agrees. $n_N = +0.20$ over r16–r128, against $\alpha = +0.18$ from §3.
+- Level: the measured floor is $0.23\times$ the prediction. The 500-step drain releases an estimated 0.37–0.48 of the fluctuation (CF §9.1), about half of the gap. The rest is unexplained. On a toy model with momentum and polar steps the estimator reproduces the true floor to within 2% at small steps (CF §9.1, `scripts/toy/step_response_floor.py`), so the estimator is not the cause there.
+- A level factor that does not depend on rank leaves $\alpha$ unchanged.
+
+**Not yet measured.** $n_m$ on either model; $n_N$ on Llama; A7.
 
 ## 5. Open
 
