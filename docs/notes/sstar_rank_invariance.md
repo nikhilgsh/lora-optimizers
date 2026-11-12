@@ -13,11 +13,11 @@ Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the
   - $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
 - **Measured (Part II).**
   - The floor follows the rank dependence of $N$ (§7).
-  - The test of the mechanism is (6a): the rank exponents of $\mathrm{SNR}_W$, of $R = \mathrm{SNR}_f/\mathrm{SNR}_W$ and of $\omega$, measured from gradients at fixed $S$, must add up to $\beta - \alpha$ measured from the loss (§10).
-  - On Qwen, on the mean path, the three exponents add to $-0.19$ after correcting for the drift of $S$ across ranks, against $-0.18$ from the measured exponent of $S^*$, a predicted $S^* \propto r^{-0.09}$ against the measured $r^{-0.085}$ (§10).
-  - On Llama at one shared $S$, $\mathrm{SNR}_W$ rises as $r^{+0.15}$ because the gradient noise falls with the loss, so the exponent of $\omega$ must be between $-0.26$ and $-0.36$ for (6a) to hold. That measurement is running (§10).
+  - The mechanism is tested by measuring the rank exponent of $m/N$ at fixed $S$ from gradients, as the sum of the exponents of its three factors in (6a), and comparing it with $\beta-\alpha$ measured from the loss (§10).
+  - On Qwen, on the mean path, the gradient side gives $-0.19$ after correcting for the drift of $S$ across ranks, against $-0.18$ from the measured exponent of $S^*$, so it predicts $S^* \propto r^{-0.09}$ against the measured $r^{-0.085}$ (§10).
+  - On Llama at one shared $S$, the gradient's signal-to-noise ratio in weight space rises as $r^{+0.15}$ because the gradient noise falls with the loss. The two sides then agree only if the exponent of $\omega$ is between $-0.26$ and $-0.36$, which a running measurement will decide (§10).
   - Stein's identity, near-Gaussian noise and concentration of the step's normaliser hold.
-- **Not yet established (Part III).** $\omega$ on Llama at a shared $S$; the derivative of $m/N$ in $S$ measured from gradients; the spread between training seeds.
+- **Not yet established (Part III).** The exponent of $\omega$ on Llama at a shared $S$, the derivative of $m/N$ in $S$ measured from gradients, and the spread of every statistic between training seeds.
 
 # Part I. Derivation
 
@@ -133,17 +133,27 @@ $$X(r) = X_\infty\,\bigl(1 + c\,r^{-a}\bigr) \tag{9c}$$
     with $|c|$ of order 1 and $a$ between $1/2$ and 1, so the correction is at most a few percent at $r = 16$.
   - *Not a proof:* whether PoLoRA's step fits a tensor program is not shown.
   - *Test:* §8. Holds on Qwen at the iterate (rank exponent of $\mathrm{SNR}_W$ $0.000$ over r16–r128; $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ within $\pm 0.05$ per module type) and at the averaged weights, where fits of (9c) give corrections of 3% to 9% at r16 and below 1% at r256.
-    Fails on Llama at one shared $S$: $\mathrm{SNR}_W \propto r^{+0.15}$, because the noise energy falls with the loss reached, with a correction of 33–61% at r16 (§10).
+  - *Test on Llama at one shared $S$* (§10). Fails. $\mathrm{SNR}_W \propto r^{+0.15}$, because the noise energy falls with the loss reached, and (9c) gives a correction of 33–61% at r16.
 - *Result.* Under (F1)–(F3), $\mathrm{SNR}_f \approx \mathrm{SNR}_W$, close to its large-rank limit, and the factor norms drop out.
 
 **What the conclusion needs.** Write $e_X = \partial\ln X/\partial\ln r$ at fixed $S$, and $R = \mathrm{SNR}_f/\mathrm{SNR}_W$, so $R = [\mathrm{SNR}_f/(9)]\,(1+\rho)$ by (9a). By (5) and (6), exactly,
 $$\beta - \alpha = e_{m/N} = e_{\mathrm{SNR}_W} + e_R + e_\omega. \tag{6a}$$
-- (6a) is an identity, so it explains the rank dependence of $S^*$ only when its right side is measured from gradients and its left side independently from the loss, by the fit of (1) or by $(\kappa+\nu)$ times the measured exponent of $S^*$. §10 compares the two.
+- (6a) is an identity, so it explains the rank dependence of $S^*$ only when its right side is measured from gradients and its left side independently from the loss, by the fit of (1) or by $(\kappa+\nu)$ times the measured exponent of $S^*$. We compare the two sides in §10.
 - (F1)–(F3) are sufficient conditions for $e_{\mathrm{SNR}_W} \approx e_R \approx 0$, which puts all of $\beta-\alpha$ into $e_\omega$. (6a) needs only the exponents, so the tests below are of trends in $r$, not of equalities at each rank.
 
 **Robust form of the tests.**
-- *Scatter of (F1).* For one realisation of the factors, $\mathrm{SNR}_f/(9)$ scatters around 1 by about $\delta = \sqrt{2/(r\,n_{\rm eff})}$, by the argument of (9b) with $d_{\rm eff}\approx 1$, where $n_{\rm eff} = (\sum_i w_i)^2/\sum_i w_i^2$ with $w_i = \lambda_i\|\bar g_i\|^2$ is the effective number of matrices carrying the mean. (F1) fails only if $\mathrm{SNR}_f/(9)$ trends in $r$ or departs from 1 by several $\delta$.
-- *Admissible exponents.* An exponent is quoted as a point only if it is admissible: the Theil–Sen slope (the median of the slopes between pairs of ranks) moves by at most 0.05 when one rank is left out, when the matrix with the largest influence is removed at every rank, or when least squares or the two end ranks are used instead. 0.05 divided by $\kappa+\nu$ is 0.02 in the exponent of $S^*$, below what the $S^*$ grid resolves. Otherwise the exponent is quoted as the interval these variants span.
+- *Scatter of (F1).* The effective number of matrices that carry the mean is
+$$n_{\rm eff} = \frac{\bigl(\sum_i \lambda_i\|\bar g_i\|^2\bigr)^2}{\sum_i \bigl(\lambda_i\|\bar g_i\|^2\bigr)^2}.$$
+  For one realisation of the factors, the argument of (9b) with $d_{\rm eff}\approx 1$ gives a relative scatter of $\mathrm{SNR}_f/(9)$ around 1 of about
+$$\epsilon_{\rm F1} = \sqrt{2/(r\,n_{\rm eff})}.$$
+  (F1) fails only if $\mathrm{SNR}_f/(9)$ trends in $r$ or departs from 1 by several $\epsilon_{\rm F1}$.
+- *Admissible exponents.* The quoted estimate of a rank exponent is the Theil–Sen slope, the median of the slopes between pairs of ranks. It is admissible when it moves by at most $\Delta_{\rm adm} = 0.05$ under each of four perturbations:
+  - one rank left out;
+  - the most influential matrix removed at every rank;
+  - least squares instead of Theil–Sen;
+  - the two end ranks only.
+
+  Divided by $\kappa+\nu$, $\Delta_{\rm adm}$ is 0.02 in the exponent of $S^*$, below what the $S^*$ grid resolves. An exponent that is not admissible is quoted only as the interval the perturbations span.
 - *Error bars.* The jackknife over minibatch draws measures draw noise only. The scatter between ranks also contains the difference between training runs, which the reduced $\chi^2$ of the rank fit measures.
 
 **A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
@@ -288,16 +298,18 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | $e_{\mathrm{SNR}_W}$ | $+0.02$ |
 | $e_R$ | $-0.03$ |
 | $e_\omega$ | $-0.11$ |
-| sum, and $e_{m/N}$ measured directly | $-0.11$, $-0.11$ |
+| sum of the three | $-0.11$ |
+| $e_{m/N}$, measured directly | $-0.11$ |
 | $e_S$, the drift of the median step across ranks | $-0.04$ |
 | sum at fixed $S$, $e_{m/N} + (\kappa+\nu)\,e_S$ | $-0.19$ |
-| $\beta-\alpha$: fit of (1); $(\kappa+\nu)\times$ measured exponent of $S^*$ | $-0.06$; $-0.18$ |
+| $\beta-\alpha$ from the fit of (1) | $-0.06$ |
+| $\beta-\alpha$ from $(\kappa+\nu)$ times the measured exponent of $S^*$ (r16–r256) | $-0.18$ |
 
 - The runs hold the learning rate fixed, so $S$ falls slightly with rank. The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (1) with $\kappa+\nu = 2.15$, an assumption not yet tested from gradients.
 - With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$. The fit of (1) gives a smaller $\beta-\alpha$, within its uncertainty (§7).
-- The exponents of $\mathrm{SNR}_W$ and $\mathrm{SNR}_f$ lie in admissible or narrow intervals within $[-0.06, +0.05]$.
+- $e_{\mathrm{SNR}_W}$ is admissible at $+0.03$. $e_{\mathrm{SNR}_f}$ is not admissible, but its interval $[-0.06, +0.04]$ stays near 0.
 
-**Llama, one $S = 0.036$ shared by all ranks** (averaged weights, coefficient 0.99, after 2000 steps; 1024 draws per rank in 8 groups):
+**Llama, one $S = 0.036$ shared by all ranks** (averaged weights with coefficient 0.99 after 2000 steps, 1024 draws per rank in 8 groups):
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
@@ -309,17 +321,23 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | $\mathrm{SNR}_f/(9)$ without layer-1 `down_proj` | 0.93 | 0.96 | 1.00 | 0.99 | 1.04 |
 
 - Jackknife standard errors are 3–6% of each entry. The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most of the scatter between ranks is the difference between training runs, not draw noise.
-- *One matrix carries the mean.* $n_{\rm eff}$ is 2.8–3.4 of 112 matrices (37–49 of 168 on Qwen). Layer 1's `down_proj` carries 54–59% of $\sum_i\lambda_i\|\bar g_i\|^2$ at every rank, and its uptake $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$ is 1.24, 0.62, 0.70, 1.04 and 1.00 from r16 to r256. That one matrix makes the dip of $\mathrm{SNR}_f$ at r32 and r64.
-- *(F1)* holds in the robust sense: $\delta \approx 0.20, 0.14, 0.10$ at r16, r32, r64 with $n_{\rm eff} = 3$, the deviations change sign between ranks and vanish at r128 and r256, and without layer-1 `down_proj` (F1) holds within 7% at every rank.
-- *(F2)* holds: $\rho$ between $-0.07$ and $-0.02$.
-- *(F3)* fails at this $S$: $e_{\mathrm{SNR}_W} = +0.15$, admissible, interval $[+0.12, +0.19]$; $+0.18$ without layer-1 `down_proj`.
+- *Concentration of the mean.* $n_{\rm eff}$ is 2.8–3.4 of 112 matrices, against 37–49 of 168 on Qwen. Layer 1's `down_proj` carries 54–59% of $\sum_i\lambda_i\|\bar g_i\|^2$ at every rank, and its uptake $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$ is 1.24, 0.62, 0.70, 1.04 and 1.00 from r16 to r256. The low uptake of this one matrix at r32 and r64 produces the dip of $\mathrm{SNR}_f$ there.
+- *(F1)* holds in the robust sense.
+  - With $n_{\rm eff} = 3$, $\epsilon_{\rm F1}$ is 0.20, 0.14 and 0.10 at r16, r32 and r64, so the deviations at r32 and r64 are about two $\epsilon_{\rm F1}$.
+  - The deviations change sign between ranks and vanish at r128 and r256, so they show no trend in $r$.
+  - Without layer-1 `down_proj`, $\mathrm{SNR}_f/(9)$ is within 7% of 1 at every rank.
+- *(F2)* holds, with $\rho$ between $-0.07$ and $-0.02$.
+- *(F3)* fails at this $S$. $e_{\mathrm{SNR}_W} = +0.15$ is admissible, with interval $[+0.12, +0.19]$, and is $+0.18$ without layer-1 `down_proj`.
   - The mean energy is flat, $\sum_i\|\bar g_i\|^2 \propto r^{+0.04\pm0.03}$.
-  - The noise energy $\sum_i\mathbb E\|\xi_i\|^2$ falls monotonically, 2.34, 2.13, 1.98, 1.86, 1.76, by $r^{-0.06}$ to $r^{-0.11}$ in every module type. It tracks the loss, $\propto \mathcal L_{\rm train}^{3.2}$ across ranks.
+  - The noise energy $\sum_i\mathbb E\|\xi_i\|^2$ falls monotonically, 2.34, 2.13, 1.98, 1.86, 1.76, by $r^{-0.06}$ to $r^{-0.11}$ in every module type. Across ranks it scales as $\mathcal L_{\rm train}^{3.2}$, where $\mathcal L_{\rm train}$ is the train loss in the table.
   - (9c) fits the noise energy with a correction at r16 of 33% ($a = 1$) to 61% (free $a = 0.38$), against 3–9% on Qwen. The statistics still approach a large-rank limit, but at these ranks they are not close to it.
-- $e_R$: $+0.06$ from the end ranks, $+0.04$ without layer-1 `down_proj`; Theil–Sen over all matrices gives $+0.13$, not admissible.
+- $e_R$ is $+0.06$ from the end ranks and $+0.04$ without layer-1 `down_proj`. Over all matrices the Theil–Sen estimate, $+0.13$, is not admissible.
 - *Consequence for (6a).* $e_{\mathrm{SNR}_W} + e_R \approx +0.21$, while $\beta-\alpha$ is $-0.05$ from the fit and $-0.051\times 2.92 = -0.15$ from $S^*$. (6a) then requires $e_\omega$ between $-0.26$ and $-0.36$ on Llama, against $-0.11$ on Qwen.
 
-**Running.** On Llama: $\omega$ and $m/N$ at $S = 0.036$ with the buffer resampled (this decides the Llama row); the same at $S = 0.051$, which gives $\partial\ln(m/N)/\partial\ln S$ from gradients, predicted $-(\kappa+\nu) = -2.9$, and a second estimate of every exponent; a second training seed at r32 and r128 at $S = 0.036$, which measures the spread between runs directly.
+**Running on Llama.**
+- $\omega$ and $m/N$ at $S = 0.036$ with the buffer resampled, which give $e_\omega$ and so decide (6a) for Llama.
+- The same at $S = 0.051$, which gives $\partial\ln(m/N)/\partial\ln S$ from gradients, predicted to be $-(\kappa+\nu) = -2.9$, and a second estimate of every exponent.
+- A second training seed at r32 and r128 at $S = 0.036$, which measures the spread between runs directly.
 
 # Part III. Open gaps
 
@@ -327,7 +345,7 @@ Gaps, in the order they would change the conclusion:
 
 1. **$\omega$ on Llama at a shared $S$** (running, §10). (6a) holds on Llama only if $e_\omega \approx -0.3$.
 2. **$S$-dependence of $m/N$ from gradients** (running on Llama). The Qwen correction to fixed $S$ and the comparison through $\kappa+\nu$ both assume $m/N \propto S^{-(\kappa+\nu)}$.
-3. **Seeds.** One training run per rank; the spread between runs is estimated from the scatter between ranks only. A second seed at two Llama ranks is running.
+3. **Seeds.** Each rank has one training run, so the spread between runs is estimated only from the scatter between ranks. A second seed at two Llama ranks is running.
 4. **Scope.** Qwen at a shared $S$ is measured only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
