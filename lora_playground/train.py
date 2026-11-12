@@ -956,6 +956,10 @@ def make_parser():
                              "groups in --assumption_ema_dir and runs the directional-derivative pass; 'analyse' "
                              "merges without T2; 'check' compares the probe's draw against run_one_train_step.")
     parser.add_argument("--assumption_ema_seed_base", type=int, default=1000, help="Group g reseeds data with base+g.")
+    parser.add_argument("--assumption_ema_split", type=int, default=None,
+                        help="accum: split each group into this many sub-groups (own seed and file). Default: 4 when "
+                             "no --assumption_probe_ema_adapter is given (the single-group iterate arm, for a jackknife "
+                             "SE), else 1.")
     parser.add_argument("--assumption_ema_dir", type=str, default=None, help="Directory of group<g>.pt sums.")
     parser.add_argument("--assumption_ema_groups", type=str, default="0", help="Comma list of group ids (accum).")
     parser.add_argument("--assumption_ema_group_size", type=int, default=256, help="Draws per group (accum).")
@@ -2353,7 +2357,10 @@ def main():
             assumption_ema.accumulate(_ctx, out_dir=args.assumption_ema_dir,
                                       groups=[int(g) for g in args.assumption_ema_groups.split(",")],
                                       group_size=args.assumption_ema_group_size,
-                                      seed_base=args.assumption_ema_seed_base, log=log_event)
+                                      seed_base=args.assumption_ema_seed_base,
+                                      split=(args.assumption_ema_split if args.assumption_ema_split is not None
+                                             else (1 if args.assumption_probe_ema_adapter else 4)),
+                                      log=log_event)
         elif args.assumption_ema_mode == "check":
             assumption_ema.kernel_check(_ctx, train_model=model, seed=args.assumption_ema_seed_base, log=log_event)
         else:

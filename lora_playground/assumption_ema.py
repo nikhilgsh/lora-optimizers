@@ -145,9 +145,15 @@ class _Ctx:
         return st
 
 
-def accumulate(ctx, *, out_dir, groups, group_size, seed_base=1000, log):
+def accumulate(ctx, *, out_dir, groups, group_size, seed_base=1000, split=1, log):
+    """split > 1: each listed group g is taken as `split` sub-groups of group_size/split draws, ids g*split+j, each
+    with its own seed and file (so a single-group arm still gets a delete-one-group jackknife)."""
     os.makedirs(out_dir, exist_ok=True)
     P = len(ctx.pairs)
+    if group_size % split:
+        raise ValueError(f"group_size {group_size} not divisible by split {split}")
+    groups = [g * split + j for g in groups for j in range(split)]
+    group_size //= split
     for g in groups:
         path = os.path.join(out_dir, f"group{g}.pt")
         if os.path.exists(path):

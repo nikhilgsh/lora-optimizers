@@ -22,10 +22,18 @@ KEYS = ["stable_rank_mean_A_summed", "stable_rank_mean_B_summed", "stable_rank_m
         "step_norm_cv_total", "step_norm_cv_median", "m", "m_over_N", "STm", "S", "n_draws",
         "omega_corrected_se_draws", "omega_corrected_se_groups", "snr_f_se", "m_over_N_se",
         "stable_rank_mean_A_summed_se", "stable_rank_mean_B_summed_se", "spike_over_noise_A_summed_se",
-        "spike_over_noise_B_summed_se"]
+        "spike_over_noise_B_summed_se",
+        # F1' (dense weight-gradient uptake) and Appendix C (normalised SGD), assumption_ema.py arms only
+        "snr_f_formula", "snr_f_over_formula", "snr_weight", "uptake_mean_wmedian", "uptake_mean_wq25",
+        "uptake_mean_wq75", "uptake_noise_wmedian", "uptake_noise_wq25", "uptake_noise_wq75",
+        "omega_C_global", "omega_C_per_matrix", "omega_C_global_se", "omega_C_per_matrix_se", "Z_cv_global",
+        "Z_cv_per_matrix_median", "check_x_vs_sBtG_rel_max", "check_identity_GJ_over_x2", "omega_se_draws",
+        "omega_se_groups", "omega_corrected_se_draws", "omega_corrected_se_groups"]
 EXP_KEYS = ["stable_rank_mean_A_summed", "stable_rank_mean_B_summed", "stable_rank_mean_A_median",
             "stable_rank_mean_B_median", "spike_over_noise_A_summed", "spike_over_noise_B_summed",
-            "spike_over_noise_A_median", "spike_over_noise_B_median", "omega", "omega_corrected", "snr_f", "m_over_N"]
+            "spike_over_noise_A_median", "spike_over_noise_B_median", "omega", "omega_corrected", "snr_f", "m_over_N",
+            "snr_f_formula", "snr_f_over_formula", "uptake_mean_wmedian", "uptake_noise_wmedian", "omega_C_global",
+            "omega_C_per_matrix", "Z_cv_global"]
 
 
 def slope(rs, ys):
@@ -71,6 +79,19 @@ def main():
                   f"{x['gamma_xbar']:.3e} {x['gamma_zeta']:.3e} {x['stein_N_over_N']:7.3f}  "
                   f"{x['shapiro_pass_frac_random']:.2f}  {x['shapiro_p_xbar_dir']:.3f}  {x['step_norm_cv_total']:.3f} "
                   f"{x['step_norm_cv_median']:.3f}  {x['STm_over_gain']:.3f}")
+        if any(by_r[r].get("snr_f_formula") is not None for r in by_r):
+            print("  F1' / Appendix C:  r  n  SNR_f  SNR_f(formula)  ratio  uptake_mean wmed [q25,q75]  "
+                  "uptake_noise wmed [q25,q75]  omega_C glob(se)  omega_C perm(se)  CV_Z glob/perm  x=sBtG  <G,J>/|x|^2")
+            for r in sorted(by_r):
+                x = {k: (float("nan") if v is None else v) for k, v in by_r[r].items()}
+                idc = x["check_identity_GJ_over_x2"]
+                idc = f"{min(idc):.5f}-{max(idc):.5f}" if isinstance(idc, list) else "nan"
+                print(f"  {r:<4} {x['n_draws']:>5} {x['snr_f']:.4f} {x['snr_f_formula']:.4f} {x['snr_f_over_formula']:.3f}  "
+                      f"{x['uptake_mean_wmedian']:.3f} [{x['uptake_mean_wq25']:.3f},{x['uptake_mean_wq75']:.3f}]  "
+                      f"{x['uptake_noise_wmedian']:.3f} [{x['uptake_noise_wq25']:.3f},{x['uptake_noise_wq75']:.3f}]  "
+                      f"{x['omega_C_global']:.3f}({x['omega_C_global_se']:.3f})  "
+                      f"{x['omega_C_per_matrix']:.3f}({x['omega_C_per_matrix_se']:.3f})  "
+                      f"{x['Z_cv_global']:.4f}/{x['Z_cv_per_matrix_median']:.4f}  {x['check_x_vs_sBtG_rel_max']:.1e}  {idc}")
         for rng, e in exps[arm].items():
             print(f"  exponents {rng}: " + ", ".join(f"{k}={v:+.3f}" for k, v in e.items()
                                                     if k != "ranks" and v is not None))
