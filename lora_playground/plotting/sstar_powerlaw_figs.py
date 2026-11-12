@@ -149,3 +149,69 @@ def fig_prediction(D, num=4):
             _rank_axis(a, ranks)
         fig.suptitle(f"Figure {num}. Llama-3.2-1B, 2000 steps: $S^*$ predicted from the fitted parts")
     return fig
+
+
+def noise_per_direction(root=".."):
+    """{(model, rank): [(S, sigma_rms, trC, D), ...]} from the noise-only tangent scans.
+
+    sigma_rms = sqrt(tr C / D): root-mean-square gradient noise per direction of the adapter's tangent space,
+    tr C from 16 step gradients (4x4 sequences each) at a saved step-2000 adapter, D = tangent dimension.
+    Qwen: results/tangent_noise/r{r}_{lo,hi,s3}.json at the three learning rates of each rank (S from the drain
+    logs); Llama: results/llama_noise/r{r}_S{S}.json with S held constant."""
+    import glob
+    import re
+    import sys
+    sys.path.insert(0, os.path.join(root, "scripts/analysis"))
+    from tangent_noise_table import drain_runs   # sibling analysis script, not an installed package
+    cwd = os.getcwd(); os.chdir(root)
+    try:
+        runs = drain_runs()
+    finally:
+        os.chdir(cwd)
+    out = {}
+    for r in (16, 32, 64, 128, 256):
+        S = sorted(v["S"] for k, v in runs.items() if k[0] == r)
+        for suf, s_ in zip(("lo", "hi", "s3"), S):
+            f = os.path.join(root, f"results/tangent_noise/r{r}_{suf}.json")
+            if os.path.exists(f):
+                d = json.load(open(f))
+                out.setdefault(("qwen", r), []).append((s_, np.sqrt(d["sigma2"] / d["tangent_dim"]), d["sigma2"], d["tangent_dim"]))
+    for f in glob.glob(os.path.join(root, "results/llama_noise/r*_S*.json")):
+        m = re.match(r"r(\d+)_S([0-9.]+)\.json", os.path.basename(f)); d = json.load(open(f))
+        out.setdefault(("llama", int(m.group(1))), []).append((float(m.group(2)), np.sqrt(d["sigma2"] / d["tangent_dim"]), d["sigma2"], d["tangent_dim"]))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def fig_noise(D, num=4):
+    """(a) total noise tr C against the tangent dimension D, one point per (model, rank, S): tr C proportional to D
+    means the noise per direction does not depend on rank; (b) noise per direction against S, relative to each
+    rank's value at its middle S (Qwen) or its only S (Llama)."""
+    X = noise_per_direction(D.root)
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
+        for (model, r), rows in sorted(X.items()):
+            mk = "o" if model == "qwen" else "s"
+            dims = [x[3] for x in rows]; trc = [x[2] for x in rows]
+            ax[0].plot(dims, trc, mk, color=RCOL[r], mfc="white" if model == "llama" else RCOL[r], ms=8)
+        for model, mk, ls in (("qwen", "o", "-"), ("llama", "s", "--")):
+            pts = [(x[3], x[2]) for (m, r), rows in X.items() if m == model for x in rows]
+            if len(pts) >= 2:
+                d_, t_ = np.array(pts).T; c = np.exp(np.mean(np.log(t_) - np.log(d_)))
+                xs = np.array([d_.min(), d_.max()])
+                e = np.polyfit(np.log(d_), np.log(t_), 1)[0]
+                ax[0].plot(xs, c * xs, ls, color="gray", lw=1.5, label=f"{MODELS[model]}: fitted tr $C \\propto D^{{{e:.2f}}}$; line: tr $C \\propto D$")
+        ax[0].set_xscale("log"); ax[0].set_yscale("log"); ax[0].set_xlabel("tangent dimension $D$")
+        ax[0].set_ylabel("gradient noise tr $C$"); ax[0].legend(loc="upper left", frameon=False)
+        ax[0].set_title("(a) Is tr $C \\propto D$? yes => points on the gray lines")
+        for (model, r), rows in sorted(X.items()):
+            if model != "qwen" or len(rows) < 2:
+                continue
+            S_ = np.array([x[0] for x in rows]); sg = np.array([x[1] for x in rows])
+            e = np.polyfit(np.log(S_), np.log(sg), 1)[0]
+            ax[1].plot(S_ / S_[1], sg / sg[1], "o-", color=RCOL[r], label=f"r{r}: $S^{{{e:+.2f}}}$")
+        ax[1].axhline(1, ls="--", color="gray", lw=1); ax[1].set_xscale("log"); ax[1].set_ylim(0, 1.4)
+        ax[1].set_xlabel("$S$ / middle $S$ of the rank"); ax[1].set_ylabel(r"$\sigma_{\rm rms}$ / value at middle $S$")
+        ax[1].legend(loc="lower left", frameon=False, title="Qwen2.5-0.5B")
+        ax[1].set_title("(b) Qwen: does the noise per direction depend on $S$?")
+        fig.suptitle(f"Figure {num}. Gradient noise in the adapter's tangent space at the step-2000 weights")
+    return fig
