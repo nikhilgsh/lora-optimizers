@@ -38,8 +38,10 @@ The argument holds for any optimizer.
 - $u_t = -\Delta w_t / S_t$: the step direction, normalised so that its median per-matrix Frobenius norm is 1.
 - $g_t = \bar g(w_t) + \xi_t$: the minibatch gradient, its expectation $\bar g$, and the gradient noise $\xi_t$ with covariance $C$.
 - $H$: the Hessian of the expected loss.
+- $C_{\rm full}$: the covariance of the gradient noise with respect to all adapted weights, of dimension $D_{\rm full} = \sum_i d_{{\rm in},i}\,d_{{\rm out},i}$. $C$ is its restriction to $\mathcal T_r$.
 - $J = \partial u_t/\partial g_t$: how the step direction responds to the fresh gradient, with the optimizer state held fixed.
 - $\bar w_t$: the mean path. $\delta_t = w_t - \bar w_t$, with stationary covariance $\Sigma$.
+- $N = \operatorname{tr}(JC)$ and $m = \bar g^\top J\bar g$: the gradient noise and the mean gradient as seen through the step response. Their rank exponents $a_N$ and $a_m$ are defined by $N \propto r^{a_N}$ and $m \propto r^{a_m}$ at fixed $S$.
 
 ### 3.2 Assumptions
 
@@ -90,19 +92,19 @@ N = \operatorname{tr}(JC) &\approx c\sqrt{\operatorname{tr}C} \;\propto\; r^{1/2
 \end{aligned}
 $$
 
-The same holds for a preconditioner that whitens the noise. The prediction for such optimizers is $\alpha = 1/2$.
+So a step of the form $c\,g/\|g\|$ would have $a_N = 1/2$, hence $\alpha = 1/2$ by (3). This is a consequence of Steps 1 and 2 for that step form only; no optimizer in our runs has this form, and the prediction has not been measured.
 
-Check: PoLoRA on Qwen gives $N \propto r^{0.20}$, not $r^{1/2}$. Its polar step passes on less of the added noise than a normalised gradient step.
+Check: PoLoRA, whose polar step is not of this form, gives $N \propto r^{0.20}$ on Qwen, where $\operatorname{tr}C \propto r^{1.00}$. The polar step passes on less of the added noise than $c\,g/\|g\|$ would.
 
 ### 3.5 The mean-path excess
 
-By A2 one step lowers the mean-path loss by $S\,m$ to first order, with $m = \bar g^\top J\bar g$. By A7 and (1), $\bar{\mathcal L} - \mathcal L_0 \propto (S\,m)^{-\kappa}$, so with $m \propto r^{a_m}$
+By A2 one step lowers the mean-path loss by $S\,m$ to first order. By A7 and (1), $\bar{\mathcal L} - \mathcal L_0 \propto (S\,m)^{-\kappa}$, so
 
 $$\beta = -\kappa\,a_m. \tag{4}$$
 
 ### 3.6 Result
 
-With $N \propto r^{a_N}$, (3) and (4) give
+(3) and (4) give
 
 $$\alpha = a_N, \qquad \beta = -\kappa\,a_m, \qquad S^* \text{ rank-free} \iff a_N = -\kappa\,a_m .$$
 
@@ -113,7 +115,7 @@ $S^*$ is rank-free when the noise seen through the step response grows with rank
 1. Why PoLoRA's step response passes on only $r^{0.20}$ of a noise that grows as $r^{1.00}$.
 2. $a_m$, which tests (4).
 3. The factor of about 4 between the predicted and the measured floor.
-4. AdamW: whether $N \propto r^{1/2}$, and whether $\beta \approx 1/2$ as its rank-free $S^*$ would then require.
+4. $a_N$ for AdamW, whose diagonal preconditioner is closer to the form $c\,g/\|g\|$ than the polar step is.
 
 ## Sources
 
