@@ -103,8 +103,8 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 
 **Step rules that normalise their input (Appendix D).**
 - *Consequence of (D1)–(D3).* $\omega$ is $1/c$ times the step's gain along $\bar x$ divided by its noise-weighted average gain.
-- *Consequence of (D4).* For a step that divides its input by a running size, unit by unit (coordinates for Adam, singular directions for a polar step), the gain ratio is below 1 when the mean is concentrated in fewer units than the noise.
-- *Consequence of (D4) and (D5).* $\omega$ is rank-free if the mean's energy spreads over a number of units proportional to $r$. (D5) fails at the iterate in the factor-space spectrum of $\bar x$, and is untested in each optimizer's own units (§9).
+- *Consequence of (D4) and (D5).* For a step that divides each unit of its input (coordinates for Adam, singular directions for a polar step) by that unit's root-mean-square size, the gain ratio $G$ is below 1 when the mean is concentrated in fewer units than the noise.
+- *Consequence of (D4)–(D6).* $\omega$ is rank-free if the number of units carrying the mean grows in proportion to $r$, and falls as $r^{-1/2}$ if it stays fixed. At the iterate the factor-space spectrum of $\bar x$ is close to the fixed case; in each optimizer's own units it is unmeasured (§9).
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
@@ -263,20 +263,36 @@ $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatornam
 $$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
   A probe at one checkpoint holds $h$ fixed and averages only over the current minibatch, which gives one random sample of this quantity. With $h$ as checkpointed, the rank exponents of the two sides agree at the averaged weights (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
 
-**D.2 A generic model: per-unit normalisation.** The steps of interest divide their input by a running size, unit by unit. The units are the coordinates for Adam, the singular directions of the (preconditioned) input for a polar step, and the whole matrix for normalised SGD. Write $\mu_j^2$ and $\sigma_j^2$ for the energy of the mean and of the noise of the step input $z$ in unit $j$, and $q_j = \mu_j^2/\sigma_j^2$ for that unit's signal-to-noise ratio.
+**D.2 Gains for a step that normalises unit by unit.**
 
-- *Assumption (D4).* The step divides unit $j$ of $z$ by its root-mean-square size $\sqrt{\mu_j^2 + \sigma_j^2}$ and is otherwise linear, so its gain on unit $j$ is $(\mu_j^2 + \sigma_j^2)^{-1/2}$. For Adam this is the update at fixed second moment, whose running average contains the mean; for a polar step it ignores the coupling between singular directions in the exact Jacobian. *Test:* untested; needs $\mu_j^2$ and $\sigma_j^2$ in each optimizer's units.
-- *Consequence of (D4).* The gains are averages of $(\mu_j^2 + \sigma_j^2)^{-1/2}$ weighted by where the mean and the noise put their energy,
-$$\gamma(\bar x) = \frac{\sum_j \mu_j^2\,(\mu_j^2 + \sigma_j^2)^{-1/2}}{\sum_j \mu_j^2}, \qquad \frac{\operatorname{tr}(CK)}{\operatorname{tr}C} = \frac{\sum_j \sigma_j^2\,(\mu_j^2 + \sigma_j^2)^{-1/2}}{\sum_j \sigma_j^2}.$$
-  Units where the mean dominates ($q_j \gtrsim 1$) have a small gain and carry much of $\|\bar x\|^2$ but little noise, so the gain ratio is below 1 whenever the mean is concentrated in fewer units than the noise.
+*Definitions.* Fix an orthonormal basis $\{e_j\}_{j=1}^{n}$ of the space of the step input $z$ (D.1), the **units** of the step: the coordinates for Adam, the singular directions of the input for a polar step. For a matrix of rank $r$, $n \propto r$ in both cases. In unit $j$:
+$$\mu_j = \langle e_j, \bar x\rangle, \qquad \sigma_j^2 = \mathbb E\langle e_j, \eta\rangle^2, \qquad q_j = \mu_j^2/\sigma_j^2,$$
+the mean of $z$, the variance of the noise of $z$, and their ratio. The noise of $z$ has covariance $s\,C$ (D.1), so $\mathbb E\langle e_j, \zeta\rangle^2 = \sigma_j^2/s$.
 
-**D.3 Rank dependence of the gain ratio.**
+- *Assumption (D4), diagonal normalisation.* $K$ is diagonal in the units, with entries
+$$K_{jj} = (\mu_j^2 + \sigma_j^2)^{-1/2},$$
+  one over the root-mean-square size of the input in unit $j$. For Adam at fixed second moment this is exact when the second moment equals $\mathbb E z_j^2$; for a polar step it drops the coupling between singular directions in the exact Jacobian. *Test:* untested.
+- *Exact under (D4).* Expanding in the units, with $\bar x = \sum_j \mu_j e_j$ and $C_{jj} = \langle e_j, C e_j\rangle = \mathbb E\langle e_j,\zeta\rangle^2 = \sigma_j^2/s$, and using that a diagonal $K$ picks out only the diagonal of $C$:
+$$
+\begin{aligned}
+\gamma(\bar x) &= \frac{\langle \bar x, K\bar x\rangle}{\|\bar x\|^2} = \frac{\sum_j K_{jj}\,\mu_j^2}{\sum_j \mu_j^2}, \\
+\frac{\operatorname{tr}(CK)}{\operatorname{tr}C} &= \frac{\sum_j C_{jj}K_{jj}}{\sum_j C_{jj}} = \frac{\sum_j \sigma_j^2\,K_{jj}}{\sum_j \sigma_j^2} && \text{the factor } 1/s \text{ cancels.}
+\end{aligned}
+$$
+- *Assumption (D5), equal noise per unit.* $\sigma_j = \sigma$ for all $j$. *Test:* untested.
+- *Consequence of (D4) and (D5).* With $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$, the gain ratio is
+$$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\sum_j \mu_j^2\,(1+q_j)^{-1/2} \big/ \sum_j \mu_j^2}{\frac1n\sum_j (1+q_j)^{-1/2}}, \qquad \omega = G/c.$$
 
-- *Consequence of (D4).* The gain ratio is rank-free if the distribution of the $q_j$, weighted by the mean's energy and by the noise's energy, does not change with $r$.
-- *Assumption (D5).* The mean's energy spreads over a number of units proportional to $r$, so that each unit's $q_j$ is rank-free.
-- *Consequence of (D4) and (D5).* The gain ratio, and with it $\omega$, is rank-free.
-- *Alternative.* If the mean stays in a fixed number $k$ of units while its total energy and the noise's both grow with $r$ (§8), the noise per unit is rank-free and $q_j \propto r/k$ in the mean's units. For $q_j \gg 1$ the gain ratio then falls as $r^{-1/2}$.
-- *Test:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, the polar step's units without the preconditioner. At the iterate (D5) fails: the stable rank of $\bar x$ stays between 1 and 2 and its top direction's signal-to-noise ratio grows $\propto r$. The measured gain ratio falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. The $q_j$ in each optimizer's own units are untested.
+**D.3 Rank dependence of $G$.**
+
+- *Assumption (D6), mean in $k$ units.* The mean occupies $k$ of the $n$ units with equal energy and is zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest.
+- *Exact.* The total signal-to-noise ratio of the input is $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$, and $\mathrm{SNR}_z = \mathrm{SNR}_f/s$.
+- *Consequence of (D4)–(D6).* With $q = n\,\mathrm{SNR}_z/k$,
+$$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}.$$
+- *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
+  - $k \propto n$, the mean spread over a number of units proportional to $r$: $q$ and $G$ are rank-free;
+  - $k$ fixed: $q \propto n \propto r$, and for $q \gg 1$ and $k \ll n$, $G \approx q^{-1/2} \propto r^{-1/2}$.
+- *Test of (D6) and of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
 
 ## Sources
 
