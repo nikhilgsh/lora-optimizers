@@ -257,7 +257,9 @@ $$\frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s} \ll 1,$$
 - *Consequence of (D1)–(D3).* By (6),
 $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
-- *Test of the consequence:* needs $m$ averaged over the noise in the buffer. At a single checkpoint the buffer's noise is frozen, and the two sides disagree (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
+- *Test of the consequence:* needs $m$ with the expectation taken over the past minibatches stored in the buffer as well as the current one,
+$$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
+  A probe at one checkpoint holds $h$ fixed and averages only over the current minibatch, which gives one random sample of this quantity, biased at the averaged weights because $h$ was built along the iterate. The two sides then disagree (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
 
 **D.2 Typical direction.**
 
