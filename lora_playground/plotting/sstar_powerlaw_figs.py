@@ -1,5 +1,5 @@
 """Figures for the power-law account of the rank dependence of the best merged step size
-(docs/notes/sstar_rank_invariance.md; notebooks/sstar_collapse.ipynb, Figures 1-4).
+(docs/notes/sstar_rank_invariance.md; notebooks/sstar_collapse.ipynb, Figures 1-5).
 
 Reads results/real_river/sstar_powerlaw_fit.json (scripts/analysis/sstar_powerlaw_fit.py) and the constant-S grid
 logs through lora_playground.sstar_powerlaw. Each panel title states the test and what a pass looks like.
@@ -232,35 +232,255 @@ def mean_gradient_rank(root="..", arm="iterate"):
     return out
 
 
-def fig_mean_gradient_rank(D, num=5, arm="iterate"):
+def fig_mean_gradient_rank(D, num=5, arms=("iterate256", "ema2048")):
     """(a) stable rank of the mean factor gradient against rank, with the two outcomes of note Appendix D drawn:
     proportional to r (omega rank-free) and constant (fixed-rank mean gradient, omega ~ r^-1/2). (b) its top
     eigenvalue over the noise energy per direction, divided by the r16 value: flat if omega is rank-free, ~ r if the
-    mean gradient has fixed rank."""
-    X = mean_gradient_rank(D.root, arm)
-    ranks = sorted(X); rr = np.array(ranks, float)
-    sides = (("A", "$B^\\top \\bar g$ (gradient of $A$)", "k", "o-"), ("B", "$\\bar g A^\\top$ (gradient of $B$)", "gray", "s-"))
+    mean gradient has fixed rank. Filled markers: iterate (256 draws); open: averaged weights (2048 draws)."""
+    sides = (("A", "$B^\\top \\bar g$", "k", "o"), ("B", "$\\bar g A^\\top$", "gray", "s"))
+    style = {"iterate256": ("-", None, "iterate"), "ema2048": ("--", "white", "averaged")}
     with plt.rc_context(RC):
-        fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
-        for k, lab, c, mk in sides:
-            y = np.array([X[r][f"sr_{k}"] for r in ranks])
-            e = np.polyfit(np.log(rr), np.log(y), 1)[0]
-            ax[0].plot(rr, y, mk, color=c, lw=2, ms=8, label=f"{lab}: $\\propto r^{{{e:+.2f}}}$")
-            z = np.array([X[r][f"spk_{k}"] for r in ranks]); z = z / z[0]
-            e = np.polyfit(np.log(rr), np.log(z), 1)[0]
-            ax[1].plot(rr, z, mk, color=c, lw=2, ms=8, label=f"{lab}: $\\propto r^{{{e:+.2f}}}$")
-        y0 = X[ranks[0]]["sr_B"]
-        ax[0].plot(rr, y0 * rr / rr[0], "--", color="tab:blue", lw=1.5, label="prediction: $\\propto r$")
-        ax[0].plot(rr, np.full_like(rr, y0), ":", color="tab:red", lw=1.5, label="fixed rank: constant")
-        ax[1].plot(rr, np.ones_like(rr), "--", color="tab:blue", lw=1.5, label="prediction: constant")
-        ax[1].plot(rr, rr / rr[0], ":", color="tab:red", lw=1.5, label="fixed rank: $\\propto r$")
+        fig, ax = plt.subplots(1, 2, figsize=(13, 5.5), constrained_layout=True)
+        for arm in arms:
+            X = mean_gradient_rank(D.root, arm)
+            ranks = sorted(X); rr = np.array(ranks, float)
+            ls, mfc, wl = style[arm]
+            for k, lab, c, mk in sides:
+                y = np.array([X[r][f"sr_{k}"] for r in ranks])
+                e = np.polyfit(np.log(rr), np.log(y), 1)[0]
+                ax[0].plot(rr, y, mk + ls, color=c, mfc=mfc or c, lw=2, ms=8, label=f"{lab}, {wl}: $\\propto r^{{{e:+.2f}}}$")
+                z = np.array([X[r][f"spk_{k}"] for r in ranks]); z = z / z[0]
+                e = np.polyfit(np.log(rr), np.log(z), 1)[0]
+                ax[1].plot(rr, z, mk + ls, color=c, mfc=mfc or c, lw=2, ms=8, label=f"{lab}, {wl}: $\\propto r^{{{e:+.2f}}}$")
+            if arm == arms[0]:
+                y0 = X[ranks[0]]["sr_B"]; R0 = rr
+        ax[0].plot(R0, y0 * R0 / R0[0], "--", color="tab:blue", lw=1.5, label="prediction: $\\propto r$")
+        ax[0].plot(R0, np.full_like(R0, y0), ":", color="tab:red", lw=1.5, label="fixed rank: constant")
+        ax[1].plot(R0, np.ones_like(R0), "--", color="tab:blue", lw=1.5, label="prediction: constant")
+        ax[1].plot(R0, R0 / R0[0], ":", color="tab:red", lw=1.5, label="fixed rank: $\\propto r$")
         for a in ax:
-            _rank_axis(a, ranks); a.set_yscale("log")
-        ax[0].set_ylim(0.5, 60); ax[1].set_ylim(0.5, 60)
+            _rank_axis(a, [int(v) for v in R0]); a.set_yscale("log"); a.set_ylim(0.5, 100)
         ax[0].set_ylabel("stable rank of $\\bar x$, summed over matrices")
         ax[1].set_ylabel("top-direction SNR ÷ its r16 value")
         ax[0].set_title("(a) Does the stable rank grow $\\propto r$? yes => dashed")
         ax[1].set_title("(b) Is the top direction's SNR rank-free? yes => dashed")
-        ax[0].legend(loc="upper left", frameon=False); ax[1].legend(loc="upper left", frameon=False)
-        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B: rank of the mean factor gradient $\\bar x$ at the iterate weights, step 2500")
+        ax[0].legend(loc="upper left", frameon=False, fontsize=9.5); ax[1].legend(loc="upper left", frameon=False, fontsize=9.5)
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B: rank of the mean factor gradient $\\bar x$, step 2500")
+    return fig
+
+
+# Measured rank exponent of S* on Qwen2.5-0.5B, r16-r256 (docs/notes/sstar_rank_invariance.md section 7 table,
+# drained runs logs/e9*_drained_adapters_qwen05*).
+QWEN_SSTAR_EXPONENT = -0.085
+
+
+# r256 continued at lr 0.0022 instead of its source run's 0.0015, so its S matches r16-r128 (~0.0075);
+# scripts/diag/assumption_worker.sh with LR=0.0022. Used in place of r256_<arm>.json when present.
+MATCHED_S_TAG = {256: "r256_lr0.0022"}
+
+
+def m_and_N(root="..", arm="ema"):
+    """Per rank, from results/assumption_tests/r<r>_<arm>.json (lora_playground/assumption_probe.py, test T5):
+    m = -cross_mean/S (mean gradient against mean step, bias-corrected) and N = -cross_cov/S (noise against the
+    step's response to it), note eq. (0), with S and the standard error of m/N when the probe has draw groups.
+    Returns {rank: dict}."""
+    out = {}
+    for r in (16, 32, 64, 128, 256):
+        p = os.path.join(root, f"results/assumption_tests/r{r}_{arm}.json")
+        pm = os.path.join(root, f"results/assumption_tests/{MATCHED_S_TAG.get(r, '')}_{arm}.json")
+        p = pm if r in MATCHED_S_TAG and os.path.exists(pm) else p
+        if os.path.exists(p):
+            s = json.load(open(p))["summary"]
+            out[r] = {"m": s["m"], "N": s["N"], "S": s["S"], "n": s["n_draws"],
+                      "mN_se": s.get("m_over_N_se")}
+    return out
+
+
+def fig_m_over_N(D, num=4, arm="ema", s_tol=0.10):
+    """m, N and m/N against rank at the averaged weights (the stand-in for the mean path on which note Part I
+    defines m), each divided by its r16 value. Exponents are fitted over the ranks whose S is within s_tol of r16's;
+    any other rank is drawn hollow, unconnected and not fitted (r256 uses MATCHED_S_TAG when present). Gray dashed: the m/N the measured S* exponent
+    requires, QWEN_SSTAR_EXPONENT * (kappa + nu) (note eq. 5, Qwen kappa, nu from the fit of Figure 2)."""
+    q = D.fit["qwen"]; need = QWEN_SSTAR_EXPONENT * (q["kappa"] + q["nu"])
+    X = m_and_N(D.root, arm); ranks = sorted(X); rr = np.array(ranks, float)
+    S = np.array([X[r]["S"] for r in ranks]); fit = np.abs(S / S[0] - 1) <= s_tol   # ranks at a shared S
+    vals = {"m": np.array([X[r]["m"] for r in ranks]), "N": np.array([X[r]["N"] for r in ranks])}
+    vals["mN"] = vals["m"] / vals["N"]
+    series = (("m", "$m$", "tab:blue", "o"), ("N", "$N$", "tab:red", "s"), ("mN", "$m/N$", "k", "D"))
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(figsize=(8.5, 5.5), constrained_layout=True)
+        ax.axhline(1, color="k", lw=0.8, ls=":")
+        for k, name, c, mk in series:
+            y = vals[k] / vals[k][0]
+            e = np.polyfit(np.log(rr[fit]), np.log(y[fit]), 1)[0]
+            ax.plot(rr[fit], y[fit], "-" + mk, color=c, lw=2, ms=8, label=f"{name}: $\\propto r^{{{e:+.2f}}}$")
+            ax.plot(rr[~fit], y[~fit], mk, color=c, ms=8, mfc="white", mew=1.5, ls="none")
+        ax.plot(rr, (rr / rr[0]) ** need, "--", color="gray", lw=1.5,
+                label=f"$m/N$ needed for $S^*\\propto r^{{{QWEN_SSTAR_EXPONENT}}}$: $r^{{{need:+.2f}}}$")
+        if (~fit).any():
+            ax.plot([], [], "o", color="gray", mfc="white", mew=1.5, ms=8,
+                    label="hollow: $S$ differs from r16 by more than 10%, not fitted")
+        _rank_axis(ax, ranks); ax.set_ylim(0, 2.6)
+        ax.set_ylabel("value ÷ its r16 value")
+        ax.set_title("Is $m/N$ rank-free? yes => black line flat at 1")
+        ax.legend(loc="upper left", frameon=False)
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B, averaged weights, step 2500")
+    return fig
+
+
+MODULE_COLORS = {"q_proj": "tab:blue", "k_proj": "tab:cyan", "v_proj": "tab:green", "o_proj": "tab:olive",
+                 "gate_proj": "tab:orange", "up_proj": "tab:red", "down_proj": "tab:purple"}
+
+
+def rho_terms(per_matrix):
+    """Per-matrix terms of note eq. (9a). p0_i = E|xi_i|^2 / sum_j E|xi_j|^2 (noise share), u_i = w_i/wbar - 1 with
+    wbar = sum p0_i w_i, v_i = SNR_i/SNR_W - 1. Then rho = sum p0_i u_i v_i (sum p0 u = sum p0 v = 0 by
+    construction), split exactly into a between-module-type part sum_t P_t ubar_t vbar_t (P_t, ubar_t, vbar_t: the
+    type's noise share and p0-weighted means) and the within-type remainder."""
+    w = np.array([p["w"] for p in per_matrix]); g = np.array([p["gbar2"] for p in per_matrix])
+    x = np.array([p["Exi2"] for p in per_matrix])
+    p0 = x / x.sum(); u = w / (p0 * w).sum() - 1; v = (g / x) / (g.sum() / x.sum()) - 1
+    mod = np.array([p["name"].split(".")[-1].split("[")[0] for p in per_matrix])
+    cent = {}
+    for t in np.unique(mod):
+        k = mod == t; P = p0[k].sum()
+        cent[t] = (P, (p0[k] * u[k]).sum() / P, (p0[k] * v[k]).sum() / P)
+    rho = (p0 * u * v).sum(); between = sum(P * a * b for P, a, b in cent.values())
+    return {"p0": p0, "u": u, "v": v, "module": mod, "centroids": cent, "rho": rho, "between": between,
+            "within": rho - between}
+
+
+def fig_rho_scatter(D, num=5, arm="ema2048"):
+    """Why rho of (9a) is small: per matrix, SNR_i/SNR_W against w_i/wbar, marker area proportional to the noise share
+    p0_i (each point's weight in rho), colour by module type, one panel per rank with a probe file. Large outlined
+    markers: each module type's p0-weighted centroid. rho = sum p0 (x-1)(y-1), so it is near 0 when the
+    noise-weighted cloud, and in particular the centroids that carry the between-type part, has no tilt."""
+    allr = (16, 32, 64, 128, 256)
+    ranks = [r for r in allr if os.path.exists(os.path.join(D.root, f"results/assumption_tests/r{r}_{arm}.json"))]
+    with plt.rc_context(RC):
+        ncol = min(3, len(ranks) + 1); nrow = -(-(len(ranks) + 1) // ncol)   # one spare slot for the legend
+        fig, axes = plt.subplots(nrow, ncol, figsize=(5.2 * ncol, 4.6 * nrow), constrained_layout=True)
+        axes = np.atleast_1d(axes).ravel()
+        for ax in axes[len(ranks):]:
+            ax.axis("off")
+        for ax, r in zip(axes, ranks):
+            T = rho_terms(json.load(open(os.path.join(D.root, f"results/assumption_tests/r{r}_{arm}.json")))["per_matrix"])
+            X, Y, p0 = 1 + T["u"], 1 + T["v"], T["p0"]
+            ax.axhline(1, color="gray", lw=0.8, ls=":"); ax.axvline(1, color="gray", lw=0.8, ls=":")
+            for m, c in MODULE_COLORS.items():
+                k = T["module"] == m
+                ax.scatter(X[k], Y[k], s=3000 * p0[k], color=c, alpha=0.35, lw=0)
+                P, a, b = T["centroids"][m]
+                ax.scatter([1 + a], [1 + b], s=220, color=c, edgecolor="k", lw=1.5, zorder=5)
+            ax.set_xlim(0, 3.1); ax.set_ylim(0, 3.6)
+            ax.set_xlabel("factor weight $w_i/\\bar w$")
+            ax.set_title(f"r{r}: $\\rho = {T['rho']:+.3f}$\n(between types {T['between']:+.3f}, within {T['within']:+.3f})",
+                         fontsize=12)
+            if ax in axes[::ncol]:
+                ax.set_ylabel("$\\mathrm{SNR}_i/\\mathrm{SNR}_W$")
+        h = [plt.Line2D([], [], marker="o", ls="none", color=c, mec="k", mew=1.5, ms=11, label=m.replace("_proj", ""))
+             for m, c in MODULE_COLORS.items()]
+        axes[-1].legend(handles=h, loc="center", frameon=False, fontsize=12,
+                   title="outlined: type centroid\nfaint: one matrix,\narea $\\propto$ noise share $p_i^0$")
+        missing = [r for r in allr if r not in ranks]
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B, averaged weights, step 2500\n"
+                     "Does SNR$_i$ tilt with $w_i$? no => centroids show no trend about (1, 1)" + (f"  (r{', r'.join(map(str, missing))} pending)" if missing else ""))
+    return fig
+
+
+def omega_mean_path(root=".."):
+    """Per weight set and rank, from results/assumption_tests/r<r>_{ema2048,iterate}_synbuf.json
+    (scripts/diag/assumption_probe_run.py with the momentum buffer resampled, note section 9): omega measured directly,
+    (m/N)/SNR_f (key syn_omega_split), and omega from note (12) (key omega_gain)."""
+    out = {}
+    for arm in ("ema2048", "iterate"):
+        out[arm] = {}
+        for r in (16, 32, 64, 128, 256):
+            p = os.path.join(root, f"results/assumption_tests/r{r}_{arm}_synbuf.json")
+            if os.path.exists(p):
+                s = json.load(open(p))["summary"]
+                out[arm][r] = (s["syn_omega_split"], s["syn_omega_split_se"], s["omega_gain"], s["omega_gain_se_draws"])
+    return out
+
+
+def fig_omega_mean_path(D, num=7):
+    """(a) omega against rank, measured and from (12), at both weight sets, log axes with fitted exponents.
+    (b) (12) divided by the measured omega, linear axis from 0: flat => (12) has the right rank exponent."""
+    X = omega_mean_path(D.root)
+    arms = (("ema2048", "averaged weights", "k"), ("iterate", "iterate", "gray"))
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
+        for arm, lab, c in arms:
+            ranks = sorted(X[arm]); rr = np.array(ranks, float)
+            om, se, g, gse = (np.array([X[arm][r][i] for r in ranks]) for i in range(4))
+            e1 = np.polyfit(np.log(rr), np.log(om), 1)[0]; e2 = np.polyfit(np.log(rr), np.log(g), 1)[0]
+            ax[0].errorbar(rr, om, se, fmt="o-", color=c, lw=2, ms=8, capsize=3, label=f"{lab}, measured: $\\propto r^{{{e1:+.2f}}}$")
+            ax[0].plot(rr, g, "s--", color=c, lw=1.5, ms=7, mfc="white", label=f"{lab}, from (12): $\\propto r^{{{e2:+.2f}}}$")
+            ratio = g / om; rse = ratio * np.hypot(se / om, gse / g)
+            ax[1].errorbar(rr, ratio, rse, fmt="o-", color=c, lw=2, ms=8, capsize=3, label=lab)
+        ax[1].axhline(1, ls="--", color="tab:blue", lw=1.5, label="(12) exact")
+        for a in ax:
+            _rank_axis(a, sorted(X["ema2048"]))
+        ax[0].set_yscale("log"); ax[0].set_ylim(0.6, 6)
+        ax[0].set_yticks([0.6, 1, 2, 3, 4, 6]); ax[0].set_yticklabels(["0.6", "1", "2", "3", "4", "6"]); ax[0].minorticks_off()
+        ax[1].set_ylim(0, 1.6)
+        ax[0].set_ylabel("selectivity $\\omega$")
+        ax[1].set_ylabel("$\\omega$ from (12) ÷ measured $\\omega$")
+        ax[0].set_title("(a) How does $\\omega$ fall with $r$?")
+        ax[1].set_title("(b) Does (12) track $\\omega$? yes => flat")
+        ax[0].legend(loc="upper right", frameon=False, fontsize=10); ax[1].legend(loc="lower left", frameon=False)
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B: selectivity $\\omega$ with the momentum buffer resampled, step 2500")
+    return fig
+
+
+def small_correction(root=".."):
+    """Per rank: from results/assumption_tests/r<r>_ema2048.json (averaged weights, 2048 draws) the sums over matrices
+    of ||gbar_i||^2 and E||xi_i||^2 and their ratio SNR_W (note (9c) test); from r<r>_iterate256.json the standard
+    deviation over matrices of the log uptake ratios (note (9b) test)."""
+    out = {}
+    for r in (16, 32, 64, 128, 256):
+        pe = os.path.join(root, f"results/assumption_tests/r{r}_ema2048.json")
+        pi = os.path.join(root, f"results/assumption_tests/r{r}_iterate256.json")
+        if not (os.path.exists(pe) and os.path.exists(pi)):
+            continue
+        E = json.load(open(pe))["per_matrix"]; I = json.load(open(pi))["per_matrix"]
+        g = sum(p["gbar2"] for p in E); x = sum(p["Exi2"] for p in E)
+        out[r] = {"gbar2": g, "Exi2": x, "snr_W": g / x,
+                  "sd_mean": np.log([p["uptake_mean"] for p in I]).std(),
+                  "sd_noise": np.log([p["uptake_noise"] for p in I]).std()}
+    return out
+
+
+def fig_small_correction(D, num=8):
+    """(a) note (9c): each statistic divided by its fitted large-rank limit X_inf, with the fit 1 + c/r drawn;
+    linear axis, dashed line at 1. (b) note (9b): spread of the log uptake ratios across matrices against rank, with
+    sqrt(2/r) drawn."""
+    X = small_correction(D.root)
+    ranks = sorted(X); rr = np.array(ranks, float)
+    stats = (("gbar2", "$\\Sigma_i\\|\\bar g_i\\|^2$", "k", "o-"), ("Exi2", "$\\Sigma_i E\\|\\xi_i\\|^2$", "gray", "s-"),
+             ("snr_W", "$\\mathrm{SNR}_W$", "tab:green", "^-"))
+    rf = np.geomspace(rr[0], rr[-1], 50)
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
+        for k, lab, c, mk in stats:
+            y = np.array([X[r][k] for r in ranks])
+            b, a0 = np.polyfit(1 / rr, y, 1)          # y = X_inf + X_inf c / r
+            cc = b / a0
+            ax[0].plot(rr, y / a0, mk, color=c, lw=0, ms=8, label=f"{lab}: $c={cc:+.2f}$")
+            ax[0].plot(rf, 1 + cc / rf, "-", color=c, lw=1.2)
+        ax[0].axhline(1, ls="--", color="tab:blue", lw=1.5, label="large-rank limit")
+        for k, lab, c, mk in (("sd_mean", "mean-gradient uptake", "k", "o-"), ("sd_noise", "noise uptake", "gray", "s-")):
+            y = np.array([X[r][k] for r in ranks]); e = np.polyfit(np.log(rr), np.log(y), 1)[0]
+            ax[1].plot(rr, y, mk, color=c, lw=2, ms=8, label=f"{lab}: $\\propto r^{{{e:+.2f}}}$")
+        ax[1].plot(rr, np.sqrt(2 / rr), "--", color="tab:blue", lw=1.5, label="$\\sqrt{2/r}$")
+        for a in ax:
+            _rank_axis(a, ranks)
+        ax[0].set_ylim(0.8, 1.2)
+        ax[1].set_yscale("log"); ax[1].set_ylim(0.05, 2)
+        ax[0].set_ylabel("statistic ÷ fitted limit $X_\\infty$")
+        ax[1].set_ylabel("std over matrices of log uptake ratio")
+        ax[0].set_title("(a) (9c): within a few % of the limit? yes => near 1")
+        ax[1].set_title("(b) (9b): spread $\\propto r^{-1/2}$? yes => parallel to dashed")
+        ax[0].legend(loc="upper right", frameon=False, fontsize=10); ax[1].legend(loc="upper right", frameon=False)
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B: closeness to the large-rank limit; (a) averaged weights, (b) iterate")
     return fig

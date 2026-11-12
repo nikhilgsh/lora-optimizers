@@ -239,8 +239,8 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 
 | test | what it checks | result |
 |---|---|---|
-| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | iterate: fails; the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$ (notebook Figure 5). Averaged weights: unresolved |
-| T2 $\omega$ from directional derivatives of the step | $\omega$ directly | iterate: 0.43 to 0.21, rank exponent −0.21; averaged weights: 0.72 to 0.38, −0.16 (r16–r128, standard error about 0.08) |
+| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | iterate: fails; the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$. Averaged weights (2048 draws): fails the same way, stable ranks 1.2 and 2.2 to 1.4, top-direction ratio $\propto r^{1.0}$ to $r^{1.3}$ (notebook Figure 6) |
+| T2 $\omega$ from directional derivatives of the step | $\omega$ directly | iterate: 0.43 to 0.21, rank exponent −0.21; averaged weights: 0.72 to 0.38, −0.16 (r16–r128, standard error about 0.08); with 2048 draws 0.56 to 0.41, −0.08 (r16–r128) and −0.10 (r16–r256), standard error 0.01 |
 | T2 also: $\mathbb E\langle\zeta, (\partial u/\partial x)\,\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank, at the iterate and the averaged weights |
 | T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$, both weight sets |
 | T4 spread of PoLoRA's $\lVert\Delta w\rVert$ over minibatch draws | concentration of PoLoRA's step norm | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
@@ -265,7 +265,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 
 - By (5), $\omega \propto r^{-0.12}$ on the mean path gives $S^* \propto r^{-0.12/2.15} = r^{-0.06}$ on Qwen, against the measured $r^{-0.085}$.
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
-- At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
+- At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so with 64 draws T1 and T2 there are dominated by estimation noise. The 2048-draw rows above resolve them.
 
 # Part III. Open gaps
 
@@ -438,7 +438,9 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(
 | Selectivity (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
 | Tests of (F1), (F2), (F3) (§8) | `results/assumption_tests/r{r}_iterate256.json`, field `per_matrix` (`w`, `gbar2`, `Exi2`, `xbar2`, `Ezeta2`) | probe `lora_playground/assumption_probe.py`, 256 draws in four groups |
-| T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
+| T1–T5 (§9), notebook Figure 6 | `results/assumption_tests/r{r}_{iterate,ema}.json`; 256- and 2048-draw reruns `r{r}_{iterate256,ema2048}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 6 |
+| $\omega$ with the buffer resampled (§9), notebook Figure 7 | `results/assumption_tests/r{r}_{ema2048,iterate}_synbuf.json`, keys `syn_omega_split`, `omega_gain` | figure `notebooks/sstar_collapse.ipynb` Figure 7 |
+| (9b), (9c) tests (§8), notebook Figure 8 | `r{r}_iterate256.json` and `r{r}_ema2048.json`, `per_matrix` keys `uptake_mean`, `uptake_noise`, `gbar2`, `Exi2` | figure `notebooks/sstar_collapse.ipynb` Figure 8 |
 
 Limits of the measurements:
 

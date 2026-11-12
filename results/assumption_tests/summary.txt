@@ -1,0 +1,72 @@
+== ema
+r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain
+16      0.17    1.18    0.36    1.27    0.117    0.036 0.957(0.009)  0.720(0.089)  3.955e+01 4.134e+01   1.001  0.94  0.418  0.001 0.011  19.771
+32      0.28    1.00    0.40    1.45    0.287    0.070 0.926(0.005)  0.551(0.081)  4.059e+01 4.384e+01   1.006  0.94  0.808  0.001 0.011  18.773
+64      0.30    0.92    0.39    1.53    0.587    0.151 0.925(0.005)  0.529(0.078)  3.580e+01 3.869e+01   1.015  0.81  0.817  0.001 0.012  20.123
+128     0.27    0.90    0.42    1.41    1.185    0.336 0.922(0.006)  0.511(0.082)  2.724e+01 2.955e+01   1.032  0.94  0.906  0.001 0.012  18.991
+256     0.32    0.94    0.44    1.36    2.614    0.831 0.890(0.005)  0.377(0.064)  1.685e+01 1.895e+01   1.058  0.94  0.732  0.001 0.015  14.537
+  exponents r16-r128: stable_rank_mean_A_summed=+0.210, stable_rank_mean_B_summed=-0.128, stable_rank_mean_A_median=+0.069, stable_rank_mean_B_median=+0.051, spike_over_noise_A_summed=+1.104, spike_over_noise_B_summed=+1.084, spike_over_noise_A_median=+1.059, spike_over_noise_B_median=+1.094, omega=-0.016, omega_corrected=-0.155, snr_f=+0.064, m_over_N=-0.103
+  exponents r16-r256: stable_rank_mean_A_summed=+0.176, stable_rank_mean_B_summed=-0.081, stable_rank_mean_A_median=+0.070, stable_rank_mean_B_median=+0.015, spike_over_noise_A_summed=+1.100, spike_over_noise_B_summed=+1.136, spike_over_noise_A_median=+1.059, spike_over_noise_B_median=+1.194, omega=-0.022, omega_corrected=-0.198, snr_f=+0.114, m_over_N=-0.101
+== ema2048
+r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain
+16      1.23    2.15    1.69    2.66    0.055    0.018 0.561(0.010)  0.491(0.010)  2.312e+01 4.119e+01   1.012  nan  nan  nan nan  22.280
+32      1.21    2.19    1.67    2.68    0.127    0.032 0.490(0.006)  0.416(0.006)  2.144e+01 4.376e+01   1.020  nan  nan  nan nan  21.074
+64      1.25    1.88    1.68    2.93    0.222    0.083 0.480(0.009)  0.402(0.008)  1.847e+01 3.847e+01   1.029  nan  nan  nan nan  22.351
+128     1.24    1.57    1.64    2.39    0.407    0.219 0.465(0.009)  0.381(0.007)  1.360e+01 2.925e+01   1.049  nan  nan  nan nan  19.926
+256     1.21    1.44    1.65    1.86    0.950    0.613 0.408(0.009)  0.326(0.008)  7.721e+00 1.893e+01   1.065  nan  nan  nan nan  16.687
+  F1' / Appendix C:  r  n  SNR_f  SNR_f(formula)  ratio  uptake_mean wmed [q25,q75]  uptake_noise wmed [q25,q75]  omega_C glob(se)  omega_C perm(se)  CV_Z glob/perm  x=sBtG  <G,J>/|x|^2
+  16    2048 0.0031 0.0032 0.965  0.797 [0.537,1.238]  0.716 [0.598,1.095]  0.995(0.001)  0.972(0.010)  0.0663/0.0793  3.3e-03  0.99992-1.00004
+  32    2048 0.0033 0.0034 0.985  0.663 [0.514,1.057]  0.687 [0.590,0.886]  0.994(0.001)  0.922(0.007)  0.0547/0.0716  3.7e-03  0.99989-1.00002
+  64    2048 0.0032 0.0035 0.920  0.594 [0.439,0.834]  0.652 [0.580,0.791]  0.997(0.001)  0.882(0.005)  0.0481/0.0666  4.0e-03  0.99991-1.00002
+  128   2048 0.0031 0.0034 0.903  0.589 [0.428,0.735]  0.656 [0.573,0.785]  1.000(0.001)  0.866(0.004)  0.0489/0.0631  4.1e-03  0.99995-1.00003
+  256   2048 0.0036 0.0036 0.991  0.881 [0.741,0.975]  0.902 [0.818,0.975]  0.999(0.001)  0.878(0.004)  0.0443/0.0590  3.5e-03  0.99996-1.00001
+  exponents r16-r128: stable_rank_mean_A_summed=+0.010, stable_rank_mean_B_summed=-0.158, stable_rank_mean_A_median=-0.012, stable_rank_mean_B_median=-0.034, spike_over_noise_A_summed=+0.945, spike_over_noise_B_summed=+1.230, spike_over_noise_A_median=+1.034, spike_over_noise_B_median=+1.104, omega=-0.084, omega_corrected=-0.115, snr_f=-0.001, m_over_N=-0.135, snr_f_formula=+0.038, snr_f_over_formula=-0.039, uptake_mean_wmedian=-0.147, uptake_noise_wmedian=-0.045, omega_C_global=+0.003, omega_C_per_matrix=-0.056, Z_cv_global=-0.150
+  exponents r16-r256: stable_rank_mean_A_summed=+0.000, stable_rank_mean_B_summed=-0.163, stable_rank_mean_A_median=-0.009, stable_rank_mean_B_median=-0.120, spike_over_noise_A_summed=+0.989, spike_over_noise_B_summed=+1.302, spike_over_noise_A_median=+1.029, spike_over_noise_B_median=+1.234, omega=-0.100, omega_corrected=-0.131, snr_f=+0.031, m_over_N=-0.107, snr_f_formula=+0.036, snr_f_over_formula=-0.005, uptake_mean_wmedian=+0.012, uptake_noise_wmedian=+0.060, omega_C_global=+0.002, omega_C_per_matrix=-0.039, Z_cv_global=-0.132
+== ema2048_synbuf  (synthetic momentum buffer; frozen = checkpointed buffer on the same draws)
+r    n    omega_split(se)  omega_own(se)    omega_gain(se)  m_split/N(se)       N      frozen omega_split(se)  STm_split/gain  buf noise/a2trC  ckpt-buf dev2/a2trC  z-inv  reset
+16   256  2.630(0.021)  2.616(0.083)  3.309(0.037)  0.00807(0.00006)  0.985  2.438(0.016)  24.14  1.020/1.006  1.020  2.0e-05  0.0e+00
+32   256  2.232(0.018)  2.240(0.060)  2.859(0.028)  0.00748(0.00006)  1.201  1.990(0.012)  23.82  1.022/1.006  0.998  2.1e-04  0.0e+00
+64   256  2.150(0.012)  2.156(0.047)  2.758(0.026)  0.00698(0.00004)  1.420  1.897(0.010)  25.56  1.040/1.006  1.010  1.7e-04  0.0e+00
+128  256  2.062(0.013)  2.084(0.048)  2.627(0.022)  0.00638(0.00004)  1.627  1.824(0.008)  22.84  1.031/1.006  0.981  2.1e-03  0.0e+00
+256  256  1.792(0.011)  1.784(0.034)  2.269(0.022)  0.00638(0.00004)  2.226  1.583(0.006)  19.31  1.023/1.006  0.992  6.3e-04  0.0e+00
+  exponents r16-r128: syn_omega_split=-0.111, syn_omega_own=-0.104, omega_gain=-0.105, syn_m_split_over_N=-0.112, frozen_omega_split=-0.132, snr_f=-0.001, syn_N=+0.241, syn_m_split=+0.129
+  exponents r16-r256: syn_omega_split=-0.122, syn_omega_own=-0.121, omega_gain=-0.121, syn_m_split_over_N=-0.091, frozen_omega_split=-0.137, snr_f=+0.031, syn_N=+0.279, syn_m_split=+0.188
+== iterate
+r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain
+16      1.05    1.94    1.13    1.99    0.580    0.182 0.629(0.006)  0.425(0.007)  2.548e+01 4.052e+01   1.004  0.94  0.053  0.001 0.011  19.458
+32      1.05    1.82    1.11    1.95    1.434    0.354 0.546(0.003)  0.331(0.006)  2.340e+01 4.287e+01   1.004  1.00  0.167  0.001 0.011  16.897
+64      1.04    1.56    1.12    2.09    2.598    0.796 0.532(0.003)  0.287(0.006)  2.012e+01 3.782e+01   1.013  0.88  0.224  0.001 0.012  15.380
+128     1.03    1.40    1.12    1.94    4.355    1.960 0.546(0.003)  0.275(0.008)  1.595e+01 2.921e+01   1.032  0.94  0.414  0.001 0.012  9.996
+256     1.00    1.33    1.08    1.54   10.577    5.424 0.484(0.003)  0.214(0.007)  9.107e+00 1.883e+01   1.059  0.94  0.173  0.001 0.015  7.800
+  exponents r16-r128: stable_rank_mean_A_summed=-0.012, stable_rank_mean_B_summed=-0.165, stable_rank_mean_A_median=-0.001, stable_rank_mean_B_median=-0.001, spike_over_noise_A_summed=+0.958, spike_over_noise_B_summed=+1.147, spike_over_noise_A_median=+1.000, spike_over_noise_B_median=+0.988, omega=-0.065, omega_corrected=-0.210, snr_f=-0.052, m_over_N=-0.391
+  exponents r16-r256: stable_rank_mean_A_summed=-0.017, stable_rank_mean_B_summed=-0.147, stable_rank_mean_A_median=-0.011, stable_rank_mean_B_median=-0.075, spike_over_noise_A_summed=+0.998, spike_over_noise_B_summed=+1.227, spike_over_noise_A_median=+0.994, spike_over_noise_B_median=+1.105, omega=-0.076, omega_corrected=-0.226, snr_f=-0.018, m_over_N=-0.350
+== iterate256
+r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain
+16      1.18    1.89    1.36    2.06    0.652    0.202 nan(nan)  nan(nan)  nan nan     nan  nan  nan  nan nan  22.705
+32      1.17    1.83    1.40    2.16    1.443    0.390 nan(nan)  nan(nan)  nan nan     nan  nan  nan  nan nan  19.160
+64      1.17    1.57    1.39    2.24    2.801    0.917 nan(nan)  nan(nan)  nan nan     nan  nan  nan  nan nan  19.057
+128     1.19    1.40    1.41    1.96    4.463    2.236 nan(nan)  nan(nan)  nan nan     nan  nan  nan  nan nan  11.064
+256     1.14    1.32    1.39    1.53   10.212    6.088 nan(nan)  nan(nan)  nan nan     nan  nan  nan  nan nan  10.621
+  F1' / Appendix C:  r  n  SNR_f  SNR_f(formula)  ratio  uptake_mean wmed [q25,q75]  uptake_noise wmed [q25,q75]  omega_C glob(se)  omega_C perm(se)  CV_Z glob/perm  x=sBtG  <G,J>/|x|^2
+  16     256 0.0330 0.0321 1.029  0.767 [0.517,1.221]  0.720 [0.597,1.074]  0.998(0.001)  0.920(0.010)  0.0679/0.0792  3.2e-03  0.99996-0.99999
+  32     256 0.0359 0.0376 0.955  0.649 [0.482,0.916]  0.698 [0.593,0.888]  0.996(0.000)  0.904(0.007)  0.0558/0.0723  3.6e-03  0.99999-1.00009
+  64     256 0.0351 0.0370 0.947  0.563 [0.401,0.803]  0.657 [0.583,0.800]  0.996(0.001)  0.817(0.004)  0.0479/0.0668  3.5e-03  0.99997-1.00005
+  128    256 0.0300 0.0338 0.886  0.565 [0.444,0.748]  0.654 [0.571,0.785]  0.997(0.001)  0.799(0.005)  0.0467/0.0655  3.8e-03  1.00000-1.00006
+  256    256 0.0329 0.0329 1.001  0.871 [0.750,0.970]  0.898 [0.812,0.975]  0.996(0.000)  0.816(0.004)  0.0479/0.0643  3.3e-03  0.99996-1.00001
+  exponents r16-r128: stable_rank_mean_A_summed=+0.005, stable_rank_mean_B_summed=-0.152, stable_rank_mean_A_median=+0.015, stable_rank_mean_B_median=-0.014, spike_over_noise_A_summed=+0.928, spike_over_noise_B_summed=+1.164, spike_over_noise_A_median=+1.000, spike_over_noise_B_median=+1.018, snr_f=-0.045, m_over_N=-0.400, snr_f_formula=+0.020, snr_f_over_formula=-0.066, uptake_mean_wmedian=-0.153, uptake_noise_wmedian=-0.050, omega_C_global=-0.001, omega_C_per_matrix=-0.076, Z_cv_global=-0.184
+  exponents r16-r256: stable_rank_mean_A_summed=-0.007, stable_rank_mean_B_summed=-0.142, stable_rank_mean_A_median=+0.008, stable_rank_mean_B_median=-0.098, spike_over_noise_A_summed=+0.957, spike_over_noise_B_summed=+1.235, spike_over_noise_A_median=+0.958, spike_over_noise_B_median=+1.154, snr_f=-0.027, m_over_N=-0.309, snr_f_formula=-0.008, snr_f_over_formula=-0.019, uptake_mean_wmedian=+0.017, uptake_noise_wmedian=+0.054, omega_C_global=-0.001, omega_C_per_matrix=-0.052, Z_cv_global=-0.126
+== iterate_synbuf  (synthetic momentum buffer; frozen = checkpointed buffer on the same draws)
+r    n    omega_split(se)  omega_own(se)    omega_gain(se)  m_split/N(se)       N      frozen omega_split(se)  STm_split/gain  buf noise/a2trC  ckpt-buf dev2/a2trC  z-inv  reset
+16   256  1.744(0.011)  1.755(0.026)  1.546(0.019)  0.05763(0.00038)  0.932  0.224(0.005)  162.25  1.065/1.048  1.759  2.2e-05  0.0e+00
+32   256  1.430(0.008)  1.431(0.019)  1.257(0.015)  0.05142(0.00030)  1.146  0.163(0.004)  154.60  1.063/1.048  1.823  2.2e-04  0.0e+00
+64   256  1.169(0.006)  1.176(0.011)  1.066(0.012)  0.04097(0.00020)  1.365  0.147(0.002)  143.03  1.082/1.048  1.786  1.6e-04  0.0e+00
+128  256  1.130(0.006)  1.135(0.014)  1.052(0.011)  0.03391(0.00019)  1.563  0.103(0.003)  115.78  1.077/1.048  1.741  1.9e-03  0.0e+00
+256  256  0.929(0.005)  0.938(0.010)  0.849(0.009)  0.03060(0.00015)  2.154  0.108(0.003)  88.98  1.069/1.048  1.725  6.2e-04  0.0e+00
+  exponents r16-r128: syn_omega_split=-0.217, syn_omega_own=-0.217, omega_gain=-0.190, syn_m_split_over_N=-0.262, frozen_omega_split=-0.353, snr_f=-0.045, syn_N=+0.249, syn_m_split=-0.013
+  exponents r16-r256: syn_omega_split=-0.216, syn_omega_own=-0.214, omega_gain=-0.198, syn_m_split_over_N=-0.243, frozen_omega_split=-0.278, snr_f=-0.027, syn_N=+0.287, syn_m_split=+0.044
+== lr0.0022_ema
+r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain
+256     0.38    1.00    0.49    1.39    2.811    0.998 0.859(0.004)  0.336(0.050)  1.643e+01 1.912e+01   1.057  0.69  0.494  0.001 0.016  23.532
+  exponents r16-r128: 
+  exponents r16-r256: 
+n_json = 31
