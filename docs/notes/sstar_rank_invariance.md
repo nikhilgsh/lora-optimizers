@@ -103,7 +103,7 @@ $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_
 **Step rules that normalise their input (Appendix D).**
 - *Consequence of (D1)–(D3).* $\omega$ is $1/c$ times the step's gain along $\bar x$ divided by its noise-weighted average gain.
 - *Consequence of (D4) and (D5).* For a step that divides each unit of its input (coordinates for Adam, singular directions for a polar step) by that unit's root-mean-square size, the gain ratio $G$ is below 1 when the mean is concentrated in fewer units than the noise.
-- *Consequence of (D4)–(D6).* $\omega$ depends on $r$ only through $d_\mu/d_\sigma$, the ratio of the numbers of units occupied by the mean and by the noise (14). At the iterate, in factor space, $d_\mu$ stays near 1 while $d_\sigma$ grows as $r^{0.42}$ on one side, which predicts the measured $\omega \propto r^{-0.21}$ (Appendix D.3).
+- *Consequence of (D4) and (D5).* $\omega$ depends on $r$ only through $d_\mu/d_\sigma$, the ratio of the numbers of units occupied by the mean and by the noise (14). At the iterate, in factor space, $d_\mu$ stays near 1 while $d_\sigma$ grows as $r^{0.42}$ on one side, which predicts the measured $\omega \propto r^{-0.21}$ (Appendix D.3).
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
@@ -189,6 +189,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank, at the iterate and the averaged weights |
 | T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$, both weight sets |
 | T4 spread of PoLoRA's $\lVert\Delta w\rVert$ over minibatch draws | concentration of PoLoRA's step norm | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
+| T7 share of the mean's and of the noise's energy in its top $d_\mu$, $d_\sigma$ units, from the T1 spectra | (D5) of Appendix D, shape invariance | mean 0.86 to 0.78, noise 0.89 to 0.76 from r16 to r256, iterate |
 | T6 $\omega$ for normalised SGD on the factors, computed from the same draws (iterate, 256 draws) | Appendix C | one normaliser over all matrices: 0.996 to 0.998 at every rank; one normaliser per matrix: 0.92 falling to 0.80–0.82, $\propto r^{-0.08}$ (r16–r128); spread of the normaliser 5–7% |
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
@@ -312,12 +313,12 @@ $$
 Write the effective numbers of units occupied by the mean and by the noise as the participation ratios of their energies,
 $$d_\mu = \frac{\bigl(\sum_j \mu_j^2\bigr)^2}{\sum_j \mu_j^4}, \qquad d_\sigma = \frac{\bigl(\sum_j \sigma_j^2\bigr)^2}{\sum_j \sigma_j^4}.$$
 
-- *Model (D5), noise in $d_\sigma$ units.* The noise has the same variance $\sigma^2$ in each of $d_\sigma$ units and none in the others.
-- *Model (D6), mean in $d_\mu$ units.* The mean has the same energy in each of $d_\mu$ units, all among the units carrying noise, and none in the others, so $q_j = q$ in those units and $q_j = 0$ in the other noisy units.
-- *Exact under (D5) and (D6).* $\mathrm{SNR}_z = d_\mu\, q / d_\sigma$, so
-$$q = \frac{d_\sigma}{d_\mu}\,\mathrm{SNR}_z.$$
-- *Consequence of (D4)–(D6).* With $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$ in (13),
+- *Assumption (D5), shape invariance.* Sorted by size and plotted against $j/d_\mu$ and $j/d_\sigma$, the profiles $\mu_j^2/\sum\mu^2$ and $\sigma_j^2/\sum\sigma^2$ are the same at every rank, and the mean's units lie among the noise's. *Test:* the share of each energy in its top $d$ units (§9). Holds to about 10% at the iterate.
+- *Consequence of (D4) and (D5).* With $\mathrm{SNR}_z = \sum_j\mu_j^2/\sum_j\sigma_j^2$, (13) depends on $r$ only through $\mathrm{SNR}_z$ and $d_\mu/d_\sigma$. For the two-level profile, in which each energy is spread evenly over its $d$ units, the per-unit signal-to-noise ratio of the mean's units is
+$$q = \frac{d_\sigma}{d_\mu}\,\mathrm{SNR}_z,$$
+  and
 $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(1+q)^{-1/2}}{\frac{d_\mu}{d_\sigma}(1+q)^{-1/2} + 1 - \frac{d_\mu}{d_\sigma}}, \qquad \omega = G/c. \tag{14}$$
+  Each factor block (the gradient with respect to $A$, and with respect to $B$, of each matrix) has its own units, so (14) is applied per block and the blocks are pooled with the weights of (13).
 
 **D.3 Rank dependence of $G$.**
 
@@ -325,14 +326,14 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(
   - $d_\mu/d_\sigma$ rank-free: $q$ and $G$ are rank-free;
   - $d_\mu \ll d_\sigma$ and $q \gg 1$: $G \approx q^{-1/2} \propto (d_\sigma/d_\mu)^{-1/2}$.
 - *What sets $d_\mu$, for a polar step.* The units are singular directions, and $\bar x = (B^\top\bar g, \bar g A^\top)$ has rank at most that of $\bar g$. So $d_\mu$ grows in proportion to $r$ if $\bar g$ has effective rank well above $r$, and stays fixed if $\bar g$ has a fixed low rank. What sets $d_\sigma$ is not derived.
-- *Measurement of $d_\mu$ and $d_\sigma$:* T1 (§9, notebook Figure 5) gives the stable ranks of the mean and of the noise in factor space, which estimate $d_\mu$ and $d_\sigma$ in the polar step's units without the preconditioner. At the iterate (r16–r128):
+- *Test of (14):* T1 and T2 (§9). With $d_\mu$, $d_\sigma$ and $\mathrm{SNR}_z$ per block from the factor-space spectra of T1 at the iterate (the polar step's units without the preconditioner), pooled (14) gives
 
-| side | $d_\mu$ | $d_\sigma$ | predicted exponent of $G$ |
-|---|---|---|---|
-| $B^\top g$ | 1.0 at every rank | 7 to 18, $\propto r^{0.42}$ | $-0.21$ |
-| $gA^\top$ | 1.9 to 1.4 | 5 to 7, $\propto r^{0.04}$ | about $0$ to $-0.1$ |
+| rank | 16 | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|---|
+| $G$ from (14) | 0.51 | 0.39 | 0.35 | 0.36 | 0.39 |
+| $G$ measured, T2 | 0.43 | 0.33 | 0.29 | 0.28 | 0.21 |
 
-  The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights. (D5) with $d_\sigma = n = r$ would instead give about $r^{-0.5}$. $d_\mu$ and $d_\sigma$ in each optimizer's own units, and at the averaged weights, are unmeasured.
+  The rank exponents are $-0.17$ from (14) and $-0.21$ measured over r16–r128, with levels within 20%. At r256, where the key and value projections are narrower than $r$, (14) fails. $d_\mu$ stays near 1 on the $B^\top g$ side at every rank while $d_\sigma$ grows; the units of each optimizer itself, and the averaged weights, are unmeasured.
 
 ## Sources
 
