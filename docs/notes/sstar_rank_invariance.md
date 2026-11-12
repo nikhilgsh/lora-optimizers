@@ -225,7 +225,15 @@ so $\omega = 1$.
 
 ## Appendix D. Optimizer selectivity $\omega$ for step rules that are odd at fixed state
 
-Symbols used only here: the step is $u = f(x)$, a function of the factor gradient $x$ at fixed optimizer state; $C$ is the covariance of the factor-gradient noise $\zeta$; $K = \mathbb E[\partial f/\partial x]$ is the Jacobian of the step averaged over the noise; $\gamma(v) = \langle v, Kv\rangle/\|v\|^2$ is the gain of the step along a direction $v$.
+Symbols used only here:
+
+- $f$: the step as a function of the factor gradient at fixed optimizer state, $u = f(x)$.
+- $C = \mathbb E[\zeta\zeta^\top]$: the covariance of the factor-gradient noise $\zeta$.
+- $K$: the Jacobian of the step, averaged over the noise,
+$$K = \mathbb E\Bigl[\frac{\partial f}{\partial x}\Bigr].$$
+- $\gamma(v)$: the gain of the step along a direction $v$, how much of a small change of the gradient along $v$ the step passes on along $v$,
+$$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
+  $\gamma(\bar x)$ is the gain along the mean factor gradient.
 
 **D.1 $\omega$ as a ratio of gains.**
 
