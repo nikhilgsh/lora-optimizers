@@ -214,3 +214,53 @@ def fig_noise(D, num=4):
         ax[1].set_title("(b) Does the noise per direction depend on $S$? flat => no")
         fig.suptitle(f"Figure {num}. Gradient noise in the adapter's tangent space at the step-2000 weights")
     return fig
+
+
+def mean_gradient_rank(root="..", arm="iterate"):
+    """Per rank, from results/assumption_tests/r<r>_<arm>.json (scripts/diag/assumption_probe_run.py, test T1): the
+    stable rank sum_i tr / sum_i lambda_max of the bias-corrected Gram of the mean factor gradient x-bar, summed over
+    the adapted matrices, and its top eigenvalue over the noise energy per direction, for the A side (B^T g) and the
+    B side (g A^T). Returns {rank: dict}."""
+    out = {}
+    for r in (16, 32, 64, 128, 256):
+        p = os.path.join(root, f"results/assumption_tests/r{r}_{arm}.json")
+        if os.path.exists(p):
+            s = json.load(open(p))["summary"]
+            out[r] = {
+                "sr_A": s["stable_rank_mean_A_summed"], "sr_B": s["stable_rank_mean_B_summed"],
+                "spk_A": s["spike_over_noise_A_summed"], "spk_B": s["spike_over_noise_B_summed"]}
+    return out
+
+
+def fig_mean_gradient_rank(D, num=5, arm="iterate"):
+    """(a) stable rank of the mean factor gradient against rank, with the two outcomes of note Appendix D drawn:
+    proportional to r (omega rank-free) and constant (fixed-rank mean gradient, omega ~ r^-1/2). (b) its top
+    eigenvalue over the noise energy per direction, divided by the r16 value: flat if omega is rank-free, ~ r if the
+    mean gradient has fixed rank."""
+    X = mean_gradient_rank(D.root, arm)
+    ranks = sorted(X); rr = np.array(ranks, float)
+    sides = (("A", "$B^\\top \\bar g$ (gradient of $A$)", "k", "o-"), ("B", "$\\bar g A^\\top$ (gradient of $B$)", "gray", "s-"))
+    with plt.rc_context(RC):
+        fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
+        for k, lab, c, mk in sides:
+            y = np.array([X[r][f"sr_{k}"] for r in ranks])
+            e = np.polyfit(np.log(rr), np.log(y), 1)[0]
+            ax[0].plot(rr, y, mk, color=c, lw=2, ms=8, label=f"{lab}: $\\propto r^{{{e:+.2f}}}$")
+            z = np.array([X[r][f"spk_{k}"] for r in ranks]); z = z / z[0]
+            e = np.polyfit(np.log(rr), np.log(z), 1)[0]
+            ax[1].plot(rr, z, mk, color=c, lw=2, ms=8, label=f"{lab}: $\\propto r^{{{e:+.2f}}}$")
+        y0 = X[ranks[0]]["sr_B"]
+        ax[0].plot(rr, y0 * rr / rr[0], "--", color="tab:blue", lw=1.5, label="prediction: $\\propto r$")
+        ax[0].plot(rr, np.full_like(rr, y0), ":", color="tab:red", lw=1.5, label="fixed rank: constant")
+        ax[1].plot(rr, np.ones_like(rr), "--", color="tab:blue", lw=1.5, label="prediction: constant")
+        ax[1].plot(rr, rr / rr[0], ":", color="tab:red", lw=1.5, label="fixed rank: $\\propto r$")
+        for a in ax:
+            _rank_axis(a, ranks); a.set_yscale("log")
+        ax[0].set_ylim(0.5, 60); ax[1].set_ylim(0.5, 60)
+        ax[0].set_ylabel("stable rank of $\\bar x$, summed over matrices")
+        ax[1].set_ylabel("top-direction SNR ÷ its r16 value")
+        ax[0].set_title("(a) Does the stable rank grow $\\propto r$? yes => dashed")
+        ax[1].set_title("(b) Is the top direction's SNR rank-free? yes => dashed")
+        ax[0].legend(loc="upper left", frameon=False); ax[1].legend(loc="upper left", frameon=False)
+        fig.suptitle(f"Figure {num}. Qwen2.5-0.5B: rank of the mean factor gradient $\\bar x$ at the iterate weights, step 2500")
+    return fig

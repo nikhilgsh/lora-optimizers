@@ -7,7 +7,7 @@ With the PoLoRA optimizer, the step size $S^*$ that minimises the eval loss afte
 Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the rank exponent of a ratio $m/N$ of two gradient–step cross terms, divided by a sum of loss exponents $\kappa + \nu \approx 2$ to $3$. Part II collects the measurements that test each link. Part III lists what is open.
 
 - **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
-- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. Direct tests of $\omega$ and of the assumptions behind it are running (§9).
+- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold. The mean-path identity (4) misses the level of the mean-path gain by 8 to 20 times (§9).
 
 # Part I. Derivation
 
@@ -123,23 +123,30 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 **First estimates, at the iterate.** The step-response probe at each rank's step-2000 checkpoint gives $\omega$ between 0.1 and 0.46, so $\omega < 1$, as Appendix D expects for a polar step. These estimates cannot give the rank exponent of $\omega$, for the two reasons of §5: each rank was probed at its own learning rate, near its own $S^*$, and $m$ was taken at the iterate. At r16 the probed $S\,T\,m$ is 0.10 against a measured mean-path gain of 0.0053.
 
-**Running.** Each rank is continued from step 2000 to step 2500 with an average of the weights (coefficient 0.99) and probed with the optimizer state of step 2500, at the averaged weights and at the iterate.
+**Tests at step 2500.** Each rank was continued from step 2000 to step 2500 at its own learning rate, keeping an average of the weights (coefficient 0.99). At step 2500 the probe used the optimizer state with either the iterate weights or the averaged weights, 64 minibatch draws, and 16 draws for the directional derivatives.
 
-| test | what it checks | prediction |
+| test | what it checks | result |
 |---|---|---|
-| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | stable rank of $\bar x$ $\propto r$, ratio of its top singular value squared to the noise energy per direction rank-free |
-| T2 $\omega$ from directional derivatives of the step at fixed optimizer state | $\omega$ directly, free of the pull back | rank exponent of $\omega$ equal to that of $S^*$ times $\kappa + \nu$ |
-| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ | Stein's lemma, Appendix D | equal if the noise is close to Gaussian |
-| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussianity | — |
-| T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | small relative spread |
-| T5 $S\,T\,m$ at the averaged weights | the level of (4) | equal to the measured mean-path gain |
+| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | fails at the iterate: the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$ (notebook Figure 5) |
+| T2 $\omega$ from directional derivatives of the step | $\omega$ directly | at the iterate $\omega$ falls from 0.43 to 0.21, rank exponent −0.21 (r16–r128) |
+| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's lemma, Appendix D | 1.00 to 1.06 at every rank and both weight sets |
+| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussianity | 81–100% of 16 random directions pass at $p > 0.05$ |
+| T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix |
+| T5 $S\,T\,m$ against the measured mean-path gain | the level of (4) | 8 to 20 times too large at either weight set |
+
+- $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
+- By (5), $\omega \propto r^{-0.21}$ gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, against the measured $r^{-0.085}$.
+- At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
+- At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
+- T5 says (4) does not give the level of the mean-path gain. Its rank dependence at the averaged weights is flat up to r128.
 
 # Part III. Open
 
-1. The results of T1 to T5 (§9).
+1. $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank (§9).
 2. A measurement of $\omega$ at one $S$ shared by all ranks, which the rank test of §5 requires and which T2 does not provide.
-3. Which of (3) and its momentum form gives the level of the floor (§7).
-4. The same measurements on Llama and for AdamW.
+3. Why $S\,T\,m$ exceeds the measured mean-path gain 8 to 20 times (T5).
+4. Which of (3) and its momentum form gives the level of the floor (§7).
+5. The same measurements on Llama and for AdamW.
 
 ## Appendix A. The floor, equation (3)
 
@@ -221,7 +228,7 @@ $$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{shar
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
-| T1–T5 (§9) | `results/assumption_tests/` | pending |
+| T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
 
 Limits of the measurements:
 
