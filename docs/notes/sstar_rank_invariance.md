@@ -285,14 +285,18 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\
 
 **D.3 Rank dependence of $G$.**
 
-- *Assumption (D6), mean in $k$ units.* The mean occupies $k$ of the $n$ units with equal energy and is zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest.
+- *Consequence of (14).* $G$ is rank-free if the distribution of the $q_j$ over the units, weighted by $\mu_j^2$, does not change with $r$.
+
+- *Model (D6), mean in $k$ units.* To make this concrete, let the mean occupy $k$ of the $n$ units with equal energy and be zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest. For an uneven mean, $k$ stands for the participation ratio
+$$k = \frac{\bigl(\sum_j \mu_j^2\bigr)^2}{\sum_j \mu_j^4},$$
+  the effective number of units the mean occupies. For a polar step the units are singular directions, and $\bar x = (B^\top\bar g, \bar g A^\top)$ has rank at most that of $\bar g$. So $k$ grows in proportion to $r$ when $\bar g$ has effective rank well above $r$, and stays fixed when $\bar g$ has a fixed low rank.
 - *Exact.* The total signal-to-noise ratio of the input is $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$, and $\mathrm{SNR}_z = \mathrm{SNR}_f/s$.
 - *Consequence of (D4)–(D6).* Substituting $q = n\,\mathrm{SNR}_z/k$ into (14),
 $$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}. \tag{15}$$
 - *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
   - $k \propto n$, the mean spread over a number of units proportional to $r$: $q$ and $G$ are rank-free;
   - $k$ fixed: $q \propto n \propto r$, and for $q \gg 1$ and $k \ll n$, $G \approx q^{-1/2} \propto r^{-1/2}$.
-- *Test of (D6) and of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
+- *Measurement of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
 
 ## Sources
 
