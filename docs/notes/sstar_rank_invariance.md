@@ -88,13 +88,13 @@ with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on th
 
 - *Exact.* For each matrix,
 $$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top C_{i,\rm out}\, b_{ik} + a_{ik}^\top C_{i,\rm in}\, a_{ik}\bigr). \tag{7}$$
-- *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$. *Test:* the uptake ratios $\|\bar x_i\|^2/(w_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(w_i\,\mathbb E\|\xi_i\|^2)$ (with $w_i$ below) both equal 1 per matrix. Untested; only the total noise uptake has been measured (§8).
+- *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$. *Test:* the uptake ratios $\|\bar x_i\|^2/(w_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(w_i\,\mathbb E\|\xi_i\|^2)$ (with $w_i$ below) both equal 1 per matrix. Fails at the iterate: the noise-weighted median uptake ratio is 0.56 to 0.90 for the mean and 0.65 to 0.90 for the noise (§8).
 - *Consequence of (F1).* With $\operatorname{tr}(\bar g_i\bar g_i^\top) = \operatorname{tr}(\bar g_i^\top \bar g_i) = \|\bar g_i\|^2$ and $\operatorname{tr}C_{i,\rm out} = \operatorname{tr}C_{i,\rm in} = \mathbb E\|\xi_i\|^2$,
 $$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr), \tag{8}$$
   so summed over matrices
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}. \tag{9}$$
 - *Assumption (F2), rank-free mix across matrices; sufficient, not necessary.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate. The necessary condition is that the share-weighted mean $\sum_i p_i s_i$ of the per-matrix ratios $s_i = \|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$, with noise shares $p_i$, is rank-free. Under (F1′) that is the same statement as a rank-free $\mathrm{SNR}_f$, so it does not explain it.
-- *Weaker assumption (F1′).* Equation (9) holds, which needs (F1) only on average over each matrix's factor directions. *Test:* (9) against the directly measured $\mathrm{SNR}_f$, per rank. Running.
+- *Weaker assumption (F1′).* Equation (9) holds, which needs (F1) only on average over each matrix's factor directions. *Test:* (9) against the directly measured $\mathrm{SNR}_f$, per rank (§8). Holds at the iterate within 0% to 11%, with no rank trend.
 - *Result.* Under (F1′) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
 The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$, not either assumption.
@@ -141,6 +141,17 @@ This tests the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$ (§6). 
 | $s(r)$ | 1.07 ± 0.08 | 1.01 ± 0.12 | 0.99 ± 0.08 | 0.97 ± 0.08 | 0.98 ± 0.08 |
 
 From the step-response probe's 64 minibatch draws at the step-2000 iterate, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
+
+**Test of (F1) and (F1′)** (iterate, step 2500, 256 minibatch draws, standard errors from four groups of draws). Per matrix, the uptake ratios $\|\bar x_i\|^2/(w_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(w_i\,\mathbb E\|\xi_i\|^2)$, noise-weighted medians, and the measured $\mathrm{SNR}_f$ against (9):
+
+| rank | 16 | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|---|
+| uptake, mean | 0.77 | 0.65 | 0.56 | 0.57 | 0.87 |
+| uptake, noise | 0.72 | 0.70 | 0.66 | 0.65 | 0.90 |
+| $\mathrm{SNR}_f$ / (9) | 1.03 ± 0.04 | 0.96 ± 0.02 | 0.95 ± 0.01 | 0.89 ± 0.003 | 1.00 ± 0.003 |
+
+- (F1) fails: the trained factors take up less of both the mean and the noise than random factors with the same norms.
+- (F1′) holds: the two shortfalls match, so (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
 
 **Test of (F2).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
 
