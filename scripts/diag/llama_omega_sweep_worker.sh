@@ -65,9 +65,9 @@ else
   [ -d "$K" ] || { echo "MISSING_CKPT $K"; exit 1; }
   [ -f "$EMA" ] || { echo "MISSING_EMA $EMA"; exit 1; }
   RUN="python -u scripts/diag/assumption_probe_run.py $CMDLOG $K $OUT 0 --accum 4 --horizon 2000 --ema $EMA"
-  if [ "$role" = post ]; then          # all NG groups on this GPU, then the synbuf pass (one allocation per rank)
-    bash $0 $r accum $(seq -s, 0 $((NG - 1)))
-    bash $0 $r synbuf
+  if [ "$role" = post ]; then   # all NG groups, then synbuf; children run with SLURM_JOB_ID cleared so their end-of-run cancel file does not cancel this allocation
+    SLURM_JOB_ID= bash $0 $r accum $(seq -s, 0 $((NG - 1)))
+    SLURM_JOB_ID= bash $0 $r synbuf
     exit 0
   elif [ "$role" = accum ]; then
     tag=r${r}_g${groups//,/-}
