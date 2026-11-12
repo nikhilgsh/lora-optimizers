@@ -104,18 +104,30 @@ By A2 one step lowers the mean-path loss by $S\,m$ to first order. By A7 and (1)
 
 $$\beta = -\kappa\,a_m. \tag{4}$$
 
-### 3.6 Result
+### 3.6 Linking $N$ and $m$ to the noise and the signal
 
-(3) and (4) give
+- *Assumed (A8).* The step response acts the same way on every direction of $\mathcal T_r$: $J = j(r)\,I$, with $j \propto r^{a_j}$.
+- *Definitions.* $G = \|\bar g\|^2$, the mean-gradient (signal) energy in $\mathcal T_r$, with $G \propto r^{a_G}$; $\operatorname{tr}C \propto r^{a_C}$.
+- *Exact, given A8.* $N = j\operatorname{tr}C$ and $m = j\,G$, so
 
-$$\alpha = a_N, \qquad \beta = -\kappa\,a_m, \qquad S^* \text{ rank-free} \iff a_N = -\kappa\,a_m .$$
+$$a_N = a_j + a_C, \qquad a_m = a_j + a_G .$$
 
-$S^*$ is rank-free when the noise seen through the step response grows with rank as fast as the mean gradient seen through it falls, weighted by $\kappa$.
+- *Exact (symmetry, as in Step 1).* For random factors, $\mathbb E[G] = \sum_i \frac{D_i}{d_{{\rm in},i}d_{{\rm out},i}}\|\bar g_{{\rm full},i}\|^2$, so $a_G = a_C = 1$ when $r \ll d$. For trained factors, $a_G = a_C$ holds when they take up signal and noise in the same proportion at every rank.
+
+### 3.7 Result
+
+(3), (4) and 3.6 give
+
+$$\alpha = a_j + a_C, \qquad \beta = -\kappa\,(a_j + a_G).$$
+
+If $a_G = a_C$, then $\beta = -\kappa\,\alpha$: the floor and the mean-path excess scale with rank in opposite directions, and $\alpha = \beta$ requires $\alpha = \beta = 0$, that is, $j \propto 1/\operatorname{tr}C$.
+
+Check: on Qwen the ratio $G/\operatorname{tr}C$ through the trained factors at the drained weights is 0.0051, 0.0050 and 0.0052 at r16, r64 and r256, so $a_G = a_C$. A7 and A8 then predict $\beta = -\kappa\alpha \approx -0.2$; the measured $\beta$ is $+0.12$, with the same sign as $\alpha = +0.18$. At least one of A7 (rank changes only the speed of the mean path) and A8 (isotropic step response) fails on Qwen.
 
 ## 4. Open
 
-1. Why PoLoRA's step response passes on only $r^{0.20}$ of a noise that grows as $r^{1.00}$.
-2. $a_m$, which tests (4).
+1. Which of A7 and A8 fails. Measuring $m$ directly with the step-response probe at the mean path tests (4), and so A7, without A8.
+2. Why PoLoRA's step response passes on only $r^{0.20}$ of a noise that grows as $r^{1.00}$.
 3. The factor of about 4 between the predicted and the measured floor.
 4. $a_N$ for AdamW, whose diagonal preconditioner is closer to the form $c\,g/\|g\|$ than the polar step is.
 
