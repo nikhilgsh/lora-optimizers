@@ -147,20 +147,20 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | link | derivation | measurement | status |
 |---|---|---|---|
 | power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fits the loss closely and predicts $S^*$ within 7% at every Llama rank; cannot resolve rank exponents of $S^*$ below about 0.03; per-rank $\kappa$, $\nu$ vary | strong for $S^*$, too coarse for its exponent |
-| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank; level 1.2 without the momentum factor, 0.23 with it | exponent supported, level open |
-| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | level 8 to 20 times off; ratio flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to the exponent of $N$ | exponent weakly supported, level fails |
+| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank (level 1.2, or 0.23 with the momentum factor $c$) | supported |
+| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | ratio of $S\,T\,m$ to the measured gain flat in rank to r128 at the averaged weights (level 8 to 20); fit-free estimate of $\beta$ close to the exponent of $N$ | exponent supported to r128 |
 | $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ with $m/N \propto r^{\beta-\alpha}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
 | $\mathrm{SNR}_f$ rank-free | definition (6) | flat at the iterate; unresolved at the averaged weights | gap 1 |
 | rank exponent of $\omega$ | Appendix D, with Stein's lemma confirmed | $-0.21$ at the iterate, each rank at its own $S$ | gaps 1 and 2 |
 | mechanism: stable rank of $\bar x \propto r$ | Appendix D, heuristic | fails at the iterate; untested at the averaged weights | gap 1 |
 
+Only rank exponents enter the question, so the levels of (3) and (4) are checks on the model, not gaps. Each is off by a rank-free factor: 1.2 or 0.23 for (3), depending on the momentum factor $c$, and 8 to 20 for (4), whose cause (the optimizer state lagging the weights, $S$ drifting under a fixed learning rate, or $m$ varying along the path) is not known.
+
 Gaps, in the order they would change the conclusion:
 
 1. **Mean-path gradient.** $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
 2. **Shared step size.** $m/N$, or $\omega$, at one $S$ shared by all ranks, which §5 requires. Every measurement so far takes each rank at its own learning rate.
-3. **Level of (4).** Why $S\,T\,m$ exceeds the measured mean-path gain 8 to 20 times. Candidates are the violations of B1 and B4 (the state lags the weights, and $S$ drifts under a fixed learning rate) and $m$ varying along the path.
-4. **Level of (3).** Whether the floor follows (3) or its momentum form.
-5. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
+3. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
