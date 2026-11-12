@@ -113,6 +113,9 @@ $$\mathrm{SNR}_f = \frac{\sum_i \lambda_i \|\bar g_i\|^2}{\sum_i \lambda_i\, \ma
   an average of the per-matrix ratios $\mathrm{SNR}_i$ in which matrix $i$ counts in proportion to its noise share $\pi_i$ times its factor weight $\lambda_i$.
   - *Sufficient:* the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix.
   - *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds within 11% at the iterate and within 3.5% at the averaged weights, with no rank trend.
+  - *Why small $r$ suffices (concentration).* Each term of (7) is a quadratic form of the gradient along one factor direction. For random directions its relative spread is about $\sqrt{2/d_{\rm eff}}$, with $d_{\rm eff}$ the effective dimension of the matrix it samples ($\bar g_i\bar g_i^\top$, or the noise covariance). Averaging the $r$ directions of a matrix and then the $L$ adapted matrices gives a relative error in (9) of order
+$$\sqrt{\frac{2}{r\, d_{\rm eff}\, L}}, \tag{9b}$$
+    so the number of samples is $r\,d_{\rm eff}\,L$, in the thousands already at $r = 16$ with $L = 168$. *Test:* the spread of the per-matrix uptake ratios falls as $r^{-1/2}$ (§8).
 - *Exact.* Let $\mathrm{SNR}_W = \sum_i \|\bar g_i\|^2 / \sum_i \mathbb E\|\xi_i\|^2$ be the gradient's signal-to-noise ratio pooled over the adapted matrices in weight space. Then
 $$\frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i} = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{\sum_i \pi_i\,\bigl(\tfrac{\lambda_i}{\bar\lambda} - 1\bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr)}{\mathrm{SNR}_W}, \qquad \bar\lambda = \sum_i \pi_i \lambda_i. \tag{9a}$$
   Since $\mathrm{SNR}_W = \sum_i \pi_i\,\mathrm{SNR}_i$, (9) re-weights the same average by the factor weights, and $\rho$ is the relative change this causes: the $\pi$-weighted covariance between $\lambda_i$ and $\mathrm{SNR}_i$.
@@ -124,8 +127,11 @@ $$\frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i} = \
   - *Heuristic (mean field):* take the matrix widths $d_{\rm in}, d_{\rm out} \to \infty$ first, so that the adapter never fills the rank of its matrix, and then $r \to \infty$.
   - Everything the base model receives from the adapter, $B A a = \sum_{k=1}^r b_k\,(a_k^\top a)$ for an activation $a$, is then a sum over $r$ components.
   - Under a step rule that changes it by a rank-free amount per step, the Master Theorem of Tensor Programs (Yang, arXiv 2009.10685, Theorem 2.10) suggests that such quantities, and the training trajectory they drive, approach deterministic limits as $r$ grows, with corrections that shrink with $r$.
-  - *Not a proof:* whether PoLoRA's step fits a tensor program, and how fast the corrections shrink, are not shown.
-  - *Test:* §8. Holds on Qwen at the iterate (rank exponent of $\mathrm{SNR}_W$ $0.000$ over r16–r128; $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ within $\pm 0.05$ per module type) and at the averaged weights (each within $\pm 6\%$ from r16 to r256).
+  - *Size of the correction.* If the corrections are set by a small effective dimension, as in (9b), each statistic $X$ follows
+$$X(r) = X_\infty\,\bigl(1 + c\,r^{-a}\bigr) \tag{9c}$$
+    with $|c|$ of order 1 and $a$ between $1/2$ and 1, so the correction is at most a few percent at $r = 16$.
+  - *Not a proof:* whether PoLoRA's step fits a tensor program is not shown.
+  - *Test:* §8. Holds on Qwen at the iterate (rank exponent of $\mathrm{SNR}_W$ $0.000$ over r16–r128; $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ within $\pm 0.05$ per module type) and at the averaged weights, where fits of (9c) give corrections of 3% to 9% at r16 and below 1% at r256.
 - *Result.* Under (F1)–(F3), $\mathrm{SNR}_f \approx \mathrm{SNR}_W$, close to its large-rank limit, and the factor norms drop out.
 
 **A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
@@ -188,6 +194,15 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | $\mathrm{SNR}_f$ / (9) | 1.03 ± 0.04 | 0.96 ± 0.02 | 0.95 ± 0.01 | 0.89 ± 0.003 | 1.00 ± 0.003 |
 
 - (F1) holds: (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
+- The per-matrix uptake ratios scatter around their mean, and the scatter shrinks as (9b) predicts. Standard deviation of the log uptake ratio across matrices:
+
+| rank | 16 | 32 | 64 | 128 | 256 | exponent |
+|---|---|---|---|---|---|---|
+| mean | 0.84 | 0.67 | 0.49 | 0.38 | 0.21 | −0.48 |
+| noise | 0.62 | 0.48 | 0.33 | 0.22 | 0.12 | −0.60 |
+| $\sqrt{2/r}$ | 0.35 | 0.25 | 0.18 | 0.13 | 0.09 | −0.50 |
+
+  Pooled over the 168 matrices, the mean row gives an error in (9) of about 6% at r16 and 1.6% at r256, matching the last row of the table above.
 - The uptake rows show why the random-direction picture is only sufficient: the trained factors take up less of both the mean and the noise than random directions with the same norms, by matching factors that cancel in (9).
 
 **Tests of (F2) and (F3)** (same probe, weight-space gradient of every matrix recorded):
@@ -199,6 +214,17 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 
 - (F2) holds, though the factor weights are not independent of the gradient statistics: across matrices $\lambda_i$ is anti-correlated with the noise energy $\mathbb E\|\xi_i\|^2$ (Spearman −0.52 at r16, −0.05 at r256) and with $\|\bar g_i\|^2$, in a way that largely cancels in the ratio $\mathrm{SNR}_i$.
 - (F3) holds, and so does its stronger per-matrix form: $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ each have rank exponents between −0.05 and +0.02 for every module type (r16–r128).
+
+**Test of (9c)** (averaged weights, 2048 minibatch draws per rank):
+
+| rank | 16 | 32 | 64 | 128 | 256 | correction at r16 from (9c) |
+|---|---|---|---|---|---|---|
+| $\sum_i\|\bar g_i\|^2$ | 6.07e-3 | 6.28e-3 | 6.27e-3 | 6.03e-3 | 6.40e-3 | −3% |
+| $\sum_i\mathbb E\|\xi_i\|^2$ | 1.838 | 1.819 | 1.775 | 1.741 | 1.735 | +6% |
+| $\mathrm{SNR}_W$ | 0.00331 | 0.00345 | 0.00353 | 0.00347 | 0.00369 | −9% |
+
+- Fits of (9c) with $a = 1$ give $|c|$ between 0.4 and 1.4. Five ranks do not separate $a = 1/2$ from $a = 1$.
+- The small effective dimension is not the rank of the learned update: the participation ratio of the singular values of $B_iA_i$ is 0.6 to 0.9 times $r$ at every rank, at the averaged weights. It matches instead the near rank-one mean factor gradient of T1 (§9).
 
 - The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total, so by (6) the rank dependence of $m/N$ is that of $\omega$.
 - At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is $0.00307 \pm 0.00007$, $0.00335 \pm 0.00005$ and $0.00356 \pm 0.00011$ at r16, r32 and r256, a rank exponent of about $+0.05$, and (9) holds within 3.5%.
