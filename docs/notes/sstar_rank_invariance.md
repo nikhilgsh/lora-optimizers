@@ -241,7 +241,7 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 - *Assumption (D2), Stein's identity.* For this step rule and this noise,
 $$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(CK).$$
   Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2, $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ (§9). Passes at every rank. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
-- *Exact under (D1).* $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$.
+- *Exact under (D1).* $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$. $\widetilde K$ is the secant slope of the mean step as the mean gradient is switched on from zero to full strength, while $K$ is the slope at full strength.
 - *Assumption (D3), weak mean.* $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f$ (§8). Holds.
 - *Consequence.* By (6),
 $$\omega = \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
