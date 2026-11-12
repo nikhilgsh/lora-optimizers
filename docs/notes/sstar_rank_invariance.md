@@ -7,7 +7,7 @@ With the PoLoRA optimizer, the step size $S^*$ that minimises the eval loss afte
 Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the rank exponent of a ratio $m/N$ of two gradient–step cross terms, divided by a sum of loss exponents $\kappa + \nu \approx 2$ to $3$. Part II collects the measurements that test each link. Part III lists what is open.
 
 - **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $m \propto r^{\beta}$ and $N \propto r^{\alpha}$, and $S^*$ is rank-free exactly when $m/N$ is (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
-- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold.
+- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free at the iterate (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate $\omega \propto r^{-0.21}$, and at the averaged weights about $r^{-0.16}$,, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold.
 - **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
 # Part I. Derivation
@@ -23,6 +23,9 @@ $$x = \Bigl(\frac{\partial \mathcal L_{\rm batch}}{\partial A},\ \frac{\partial 
   $\bar x$ is the mean factor gradient and $\zeta$ its noise. Norms of $x$, $\bar x$, $\zeta$ are summed over both factors and all adapted matrices, for example $\|\bar x\|^2 = \sum \bigl(\|B^\top\bar g\|^2 + \|\bar g A^\top\|^2\bigr)$.
 - $T$: the number of training steps. $\mathcal L(S, r)$: the eval loss after $T$ steps at constant step size $S$. $S^*(r) = \arg\min_S \mathcal L$.
 - Rank exponents are taken at fixed $S$: "$X \propto r^{e}$" means $e = \partial \ln X/\partial \ln r$ with $S$ held fixed.
+- **Where quantities are evaluated.** The weights $w_t$ (the **iterate**) fluctuate around the mean path $\bar w_t$, with $\delta_t = w_t - \bar w_t$. In Part I, $\bar g$, $\bar x$, $m$, $\mathrm{SNR}_f$ and $\omega$ are evaluated on the mean path, with the factors $A$, $B$ of the mean path. At the iterate the mean gradient is instead
+$$\bar g(w_t) = \bar g(\bar w_t) + H\delta_t,$$
+  to first order, where $H$ is the Hessian and $H\delta_t$ the **pull back** towards the mean path; it can be larger than $\bar g(\bar w_t)$. The noise covariance changes only at first order in $\delta_t$, so $N$ is the same at the iterate and on the mean path to leading order. Part II measures at three weight sets: the iterate; the **averaged weights**, an exponential average of the iterate with coefficient 0.99, used as a stand-in for the mean path; and the **drained weights**, the iterate after continuing at one tenth of the learning rate, another stand-in for the mean path.
 
 Two cross terms between gradient and step carry the argument:
 
@@ -58,7 +61,7 @@ If the step direction at given weights does not depend on $S$ and the step is sm
 
 $$-\frac{\partial\bar{\mathcal L}}{\partial \ln S} = S\,T\,m, \tag{4}$$
 
-with $m$ evaluated at the end of the mean path. The left side is proportional to $r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $m \propto r^{\beta}$.
+with $m$ evaluated at the end of the mean path, $\bar w_T$. The left side is proportional to $r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $m \propto r^{\beta}$.
 
 ## 5. Rank exponent of $S^*$
 
@@ -71,7 +74,7 @@ $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Since $\mathbb 
 Two consequences constrain how $m/N$ must be measured.
 
 - At $S = S^*$ the optimum condition $-\partial\bar{\mathcal L}/\partial\ln S = \nu F$, with (3) and (4), fixes $m/N$ to the same value at every rank, so a measurement at each rank's own $S^*$ cannot show a rank dependence. The rank test needs $m/N$ at one $S$ shared by all ranks.
-- $m$ in (4) is taken on the mean path. At the iterate, the gradient also contains the pull back towards the mean path, which enlarges $\langle \mathbb E g, \mathbb E u\rangle$.
+- $m$ in (4) is taken on the mean path. At the iterate the mean gradient contains the pull back $H\delta_t$ (§2), so $\langle \mathbb E g, \mathbb E u\rangle$ measured there is not the $m$ of (4).
 
 ## 6. What $m/N$ depends on
 
@@ -125,19 +128,19 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 - Fitted separately at each rank, $\kappa$ ranges from 1.3 to 2.6 on Llama and from 1.0 to 1.6 on Qwen, and $\nu$ from 0.76 to 0.95 and from 0.89 to 1.09. Exponents that change with rank add rank dependence to $S^*$ beyond (2).
 - $\beta$ trades off against the free offset $\mathcal L_0(r)$ in the fit, and its uncertainty is comparable to $\beta - \alpha$.
 
-**Floor, test of (3).** On Qwen the measured floor divided by $\tfrac S4 N$ is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256, close to constant in rank. So the floor grows with rank as $N$ does: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
+**Floor, test of (3)** (floor from the drained weights, $N$ at the iterate). On Qwen the measured floor divided by $\tfrac S4 N$ is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256, close to constant in rank. So the floor grows with rank as $N$ does: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 
-**Mean path, without the fit.** The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
+**Mean path, without the fit** (drained weights). The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
 
 ## 8. Signal-to-noise ratio through the factors
 
-This tests the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$ (§6). Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
+This tests the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$ (§6). Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's step-2000 iterate on Qwen:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
 | $s(r)$ | 1.07 ± 0.08 | 1.01 ± 0.12 | 0.99 ± 0.08 | 0.97 ± 0.08 | 0.98 ± 0.08 |
 
-From the step-response probe's 64 minibatch draws at the step-2000 checkpoints, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
+From the step-response probe's 64 minibatch draws at the step-2000 iterate, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
 
 **Test of (F2).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
 
@@ -162,16 +165,16 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 | test | what it checks | result |
 |---|---|---|
-| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | fails at the iterate: the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$ (notebook Figure 5) |
-| T2 $\omega$ from directional derivatives of the step | $\omega$ directly | at the iterate $\omega$ falls from 0.43 to 0.21, rank exponent −0.21 (r16–r128) |
-| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank and both weight sets |
-| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$ |
-| T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix |
+| T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | iterate: fails; the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$ (notebook Figure 5). Averaged weights: unresolved |
+| T2 $\omega$ from directional derivatives of the step | $\omega$ directly | iterate: 0.43 to 0.21, rank exponent −0.21; averaged weights: 0.72 to 0.38, −0.16 (r16–r128, standard error about 0.08) |
+| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank, at the iterate and the averaged weights |
+| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$, both weight sets |
+| T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
 - $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
 - T2 holds the momentum buffer fixed at its checkpointed value. The gain-ratio form of $\omega$ (Appendix D.1) then disagrees with $(m/N)/\mathrm{SNR}_f$ from the same draws: 0.43 against 0.23 at r16 at the iterate, 0.72 against 3.2 at the averaged weights. Both give $\omega \propto r^{-0.16}$ to $r^{-0.17}$ (r16–r128) at the averaged weights.
-- By (5), $\omega \propto r^{-0.21}$ gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, against the measured $r^{-0.085}$.
+- By (5), $\omega \propto r^{-0.21}$ (iterate) gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, and $r^{-0.16}$ (averaged weights) gives $r^{-0.07}$, against the measured $r^{-0.085}$.
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
 
