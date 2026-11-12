@@ -34,7 +34,7 @@ The argument holds for any optimizer.
 ### 3.1 Definitions
 
 - $i = 1, \dots, L$ indexes the adapted weight matrices. $w$: all of them stacked into one vector.
-- $\mathcal T_r$: the subspace of changes of $w$ that rank-$r$ factors can make, $\{B_i X_i + Y_i A_i\}_i$. Its dimension is $D = \sum_i r\,(d_{{\rm in},i} + d_{{\rm out},i} - r)$, proportional to $r$ for $r$ well below the layer widths. All vectors and matrices below live in $\mathcal T_r$.
+- $\mathcal T_r$: the subspace of changes of $w$ that rank-$r$ factors can make, $\{B_i X_i + Y_i A_i\}_i$. Its dimension is $D = \sum_i D_i$ with $D_i = r\,(d_{{\rm in},i} + d_{{\rm out},i} - r)$ for $r \le \min(d_{{\rm in},i}, d_{{\rm out},i})$ (exact count). All vectors and matrices below live in $\mathcal T_r$.
 - $u_t = -\Delta w_t / S_t$: the step direction, normalised so that its median per-matrix Frobenius norm is 1.
 - $g_t = \bar g(w_t) + \xi_t$: the minibatch gradient, its expectation $\bar g$, and the gradient noise $\xi_t$ with covariance $C$.
 - $H$: the Hessian of the expected loss.
@@ -76,23 +76,25 @@ Check: on Qwen the measured floor divided by $\tfrac S4 N$ is 0.22 to 0.25 at ev
 
 ### 3.4 How $N$ grows with rank
 
-**Step 1: the noise in $\mathcal T_r$ grows in proportion to its dimension.** If the adapter's directions are oriented like random directions with respect to the noise, projecting the full noise covariance $C_{\rm full}$, of dimension $D_{\rm full}$, onto $\mathcal T_r$ keeps the fraction $D/D_{\rm full}$:
+**Step 1: the noise in $\mathcal T_r$ grows in proportion to its dimension.**
 
-$$\mathbb E\bigl[\operatorname{tr} C\bigr] = \frac{D}{D_{\rm full}}\operatorname{tr} C_{\rm full} \quad\Longrightarrow\quad \operatorname{tr}C \propto D \propto r .$$
+- *Exact (counting).* $D_i = r\,(d_{{\rm in},i} + d_{{\rm out},i})\,\bigl(1 - \tfrac{r}{d_{{\rm in},i} + d_{{\rm out},i}}\bigr)$. So $D \propto r$ only when $r \ll d_{{\rm in},i} + d_{{\rm out},i}$ for every $i$. At r256 the last factor is 0.90 to 0.98 across Llama-3.2-1B's layers. On Qwen2.5-0.5B it is 0.86 for the attention projections, and the key and value projections are 128 wide, so $r = 256$ exceeds $\min(d_{\rm in}, d_{\rm out})$ there and the formula does not apply.
+- *Exact (symmetry).* If the column space of $B_i$ and the row space of $A_i$ are uniformly random, the expected projector onto layer $i$'s part of $\mathcal T_r$ commutes with every rotation of the rows and of the columns, so it is a multiple of the identity, $\tfrac{D_i}{d_{{\rm in},i} d_{{\rm out},i}} I$. Hence, with $C_{{\rm full},i}$ the block of $C_{\rm full}$ for layer $i$,
+$$\mathbb E_{\text{random factors}}\bigl[\operatorname{tr} C\bigr] = \sum_i \frac{D_i}{d_{{\rm in},i}\,d_{{\rm out},i}}\operatorname{tr} C_{{\rm full},i}.$$
+- *Assumed.* The trained factors take up noise like random factors: $\operatorname{tr}C$ equals the expectation above.
+- *Consequence.* Under the assumption and for $r \ll d$, every term is proportional to $r$, so $\operatorname{tr}C \propto r$.
 
-Check (Figure 4): $\operatorname{tr}C \propto D^{1.00}$ on Qwen, $D^{0.78}$ on Llama.
+Check (Figure 4): $\operatorname{tr}C \propto D^{1.00}$ on Qwen over r16–r128, so the assumption holds there. On Llama $\operatorname{tr}C \propto D^{0.78}$: the trained directions added at higher rank are quieter than random ones, so the assumption fails.
 
-**Step 2: a normalised gradient step passes on the square root of the noise.** For $u = c\,g/\|g\|$:
+**Step 2: a normalised gradient step passes on the square root of the noise.** Take the step form $u = c\,g/\|g\|$, with $c$ fixed by the normalisation.
 
-$$
-\begin{aligned}
-J &\approx c\,I/\|g\| && \text{the derivative of } \|g\| \text{ acts on one direction out of } D\\
-\|g\| &\approx \sqrt{\operatorname{tr}C} && \text{A2; the norm concentrates for large } D\\
-N = \operatorname{tr}(JC) &\approx c\sqrt{\operatorname{tr}C} \;\propto\; r^{1/2} && \text{Step 1}
-\end{aligned}
-$$
+- *Exact.* $J = \dfrac{c}{\|g\|}\bigl(I - \hat g\hat g^\top\bigr)$ with $\hat g = g/\|g\|$, so
+$$N = \operatorname{tr}(JC) = \frac{c}{\|g\|}\bigl(\operatorname{tr}C - \hat g^\top C\,\hat g\bigr).$$
+- *Approximation.* $\hat g^\top C\hat g \le \lambda_{\max}(C)$, which is negligible against $\operatorname{tr}C$ when the noise is spread over many directions.
+- *Assumed.* $\|g\| \approx \sqrt{\operatorname{tr}C}$: the noise dominates the gradient (A2) and its norm varies little between minibatches.
+- *Consequence.* $N \approx c\sqrt{\operatorname{tr}C}$, and with Step 1, $N \propto r^{1/2}$, so $a_N = 1/2$ and $\alpha = 1/2$ by (3).
 
-So a step of the form $c\,g/\|g\|$ would have $a_N = 1/2$, hence $\alpha = 1/2$ by (3). This is a consequence of Steps 1 and 2 for that step form only; no optimizer in our runs has this form, and the prediction has not been measured.
+This holds for the step form $c\,g/\|g\|$ only. No optimizer in our runs has this form, and the consequence has not been measured.
 
 Check: PoLoRA, whose polar step is not of this form, gives $N \propto r^{0.20}$ on Qwen, where $\operatorname{tr}C \propto r^{1.00}$. The polar step passes on less of the added noise than $c\,g/\|g\|$ would.
 
