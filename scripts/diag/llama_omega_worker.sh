@@ -61,7 +61,11 @@ else
   [ -d "$K" ] || { echo "MISSING_CKPT $K"; exit 1; }
   [ -f "$EMA" ] || { echo "MISSING_EMA $EMA"; exit 1; }
   RUN="python -u scripts/diag/assumption_probe_run.py $CMDLOG $K $OUT 0 --accum 4 --horizon 2000 --ema $EMA"
-  if [ "$role" = accum ]; then
+  if [ "$role" = post ]; then          # all NG groups on this GPU, then the synbuf pass (one allocation per rank)
+    bash $0 $r accum $(seq -s, 0 $((NG - 1)))
+    bash $0 $r synbuf
+    exit 0
+  elif [ "$role" = accum ]; then
     tag=r${r}_g${groups//,/-}
     /usr/bin/time -f "accum r$r groups $groups wall %e s" $RUN --assumption_ema_mode accum --assumption_ema_dir $D \
       --assumption_ema_groups $groups --assumption_ema_group_size $GROUP_SIZE > $O/accum_$tag.log 2> $O/accum_$tag.err
