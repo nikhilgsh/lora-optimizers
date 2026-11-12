@@ -249,9 +249,11 @@ $$\omega = \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
 
 **D.2 Typical direction.**
 
-- *Assumption (D4), typical direction.* The direction of $\bar x$ is distributed like $C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic.
-- *Consequence of (D4).* By Hanson–Wright, the concentration of measure behind Dvoretzky's theorem, $\gamma(\bar x)$ concentrates at $\operatorname{tr}(CK)/\operatorname{tr}C$, so $\omega \approx 1$ and $m/N \approx \mathrm{SNR}_f$ for any $K$.
-- *Test:* T2 (§9). Fails, with $\omega$ between 0.2 and 0.5 at every rank. D.3 explains why for a polar step.
+- *Assumption (D4), the mean gradient is a typical direction for $K$.*
+$$\gamma(\bar x) = \frac{\operatorname{tr}(CK)}{\operatorname{tr}C},$$
+  the gain along the fixed vector $\bar x$ equals the noise-weighted average gain. Equivalently $\omega = 1$ and $m/N = \mathrm{SNR}_f$, for any $K$.
+- *Motivation (heuristic).* For a random direction $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic, $\langle\theta, K\theta\rangle$ concentrates at $\operatorname{tr}(CK)/\operatorname{tr}C$ (Hanson–Wright, the concentration of measure behind Dvoretzky's theorem). Almost every direction therefore satisfies (D4), and (D4) fails only if $\bar x$ is a special direction for $K$.
+- *Test:* T2 (§9). Fails, with $\omega$ between 0.2 and 0.5 at every rank. For a polar step $\bar x$ is special because it is part of the step input, along which the Jacobian vanishes (D.3).
 
 **D.3 Polar step.**
 
