@@ -179,7 +179,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | T2 $\omega$ from directional derivatives of the step | $\omega$ directly | iterate: 0.43 to 0.21, rank exponent −0.21; averaged weights: 0.72 to 0.38, −0.16 (r16–r128, standard error about 0.08) |
 | T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank, at the iterate and the averaged weights |
 | T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$, both weight sets |
-| T4 spread of $\lVert\Delta w\rVert$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
+| T4 spread of PoLoRA's $\lVert\Delta w\rVert$ over minibatch draws | concentration of PoLoRA's step norm | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
 | T6 $\omega$ for normalised SGD on the factors, computed from the same draws (iterate, 256 draws) | Appendix C | one normaliser over all matrices: 0.996 to 0.998 at every rank; one normaliser per matrix: 0.92 falling to 0.80–0.82, $\propto r^{-0.08}$ (r16–r128); spread of the normaliser 5–7% |
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
