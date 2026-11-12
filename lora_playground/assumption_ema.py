@@ -125,8 +125,8 @@ class _Ctx:
             if tokens_total == 0:
                 raise RuntimeError("all microbatches had zero supervised tokens")
             G = None
-            if dense:
-                G = [W.grad.float() for W in self.bases]
+            if dense:   # on the host: 1.4 GB fp32 on Qwen2.5-0.5B, rank-independent; OOMed 48 GB cards at r64+
+                G = [W.grad.detach().to("cpu").float() for W in self.bases]
         finally:
             if dense:
                 for W in self.bases:
@@ -198,9 +198,11 @@ def accumulate(ctx, *, out_dir, groups, group_size, seed_base=1000, split=1, log
                     # x_A = s B^T G and <G, J(g)> = ||x||^2 (normalised-SGD identity, Appendix C)
                     num = den = idn = idd = 0.0
                     for (a, b), (A0, B0), s, Gi, j in zip(x, pre, ctx.scales, G, Ji):
-                        num += (a - s * (B0.float().T @ Gi)).square().sum().item() + (b - s * (Gi @ A0.float().T)).square().sum().item()
+                        Gd = Gi.to(a.device)
+                        num += (a - s * (B0.float().T @ Gd)).square().sum().item() + (b - s * (Gd @ A0.float().T)).square().sum().item()
                         den += a.square().sum().item() + b.square().sum().item()
-                        idn += (Gi.double() * j.double()).sum().item()
+                        idn += (Gd.double() * j.double()).sum().item()
+                        del Gd
                     idd = den
                     checks = {"x_vs_sBtG_rel": math.sqrt(num / den), "identity_GJ_over_x2": idn / idd}
                     log({"event": "ema_group_checks", "group": g, **checks})

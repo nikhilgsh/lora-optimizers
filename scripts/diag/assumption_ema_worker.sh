@@ -16,7 +16,7 @@
 #       SMOKE=1 (tiny counts, separate dirs, nothing deleted).
 cd /mnt/home/nghosh/lora
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
-export HF_HOME=/mnt/home/nghosh/ceph/hf_cache WANDB_MODE=offline PYTHONUNBUFFERED=1
+export HF_HOME=/mnt/home/nghosh/ceph/hf_cache WANDB_MODE=offline PYTHONUNBUFFERED=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 r=$1; groups=$2; role=${3:-}
 NG=${NG:-8}; GROUP_SIZE=${GROUP_SIZE:-256}; NT2=${NT2:-24}; ITER_DRAWS=${ITER_DRAWS:-256}
 K0=/mnt/ceph/users/nghosh/lora_ckpt/e10_stepresp_qwen05/r$r/ckpt_step2000
