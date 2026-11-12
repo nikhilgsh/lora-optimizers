@@ -78,6 +78,43 @@ def exponent_checks(ranks, vals, ses, label):
     return rows
 
 
+ADMISSIBLE_DELTA = 0.05   # exponent units; divided by kappa+nu (2-3) it is ~0.02 in the exponent of S*, below the
+                          # ~0.03 the S* grid resolves, so a perturbation smaller than this cannot change the conclusion
+
+
+def _theil_sen(x, y):
+    return statistics.median((y[j] - y[i]) / (x[j] - x[i]) for i in range(len(x)) for j in range(i + 1, len(x)))
+
+
+def admissible_exponent(per_rank, q, delta=ADMISSIBLE_DELTA):
+    """Rank exponent of the pooled statistic q ('snr_W' or 'snr_f'), with an admissibility bar against outliers.
+
+    Reported value: Theil-Sen (median pairwise slope; one bad rank cannot move it by much). Perturbations:
+      least squares; endpoints; Theil-Sen with each rank left out; Theil-Sen with the single most influential matrix
+      (largest drop-one change, at any rank) removed from every rank.
+    Admissible iff every perturbation lies within delta of the reported value. Otherwise the exponent is reported as
+    the interval spanned by the perturbations, never as a point."""
+    ranks = sorted(per_rank)
+    x = [math.log(r) for r in ranks]
+    y = [math.log(pooled(per_rank[r])[q]) for r in ranks]
+    ts = _theil_sen(x, y)
+    pert = {"lsq": _fit(x, y)[0], "endpoints": (y[-1] - y[0]) / (x[-1] - x[0])}
+    for k in range(len(x)):
+        pert[f"without r{ranks[k]}"] = _theil_sen(x[:k] + x[k + 1:], y[:k] + y[k + 1:])
+    infl = {}
+    for r in ranks:
+        p = pooled(per_rank[r])[q]
+        for row in per_rank[r]:
+            infl[row["name"]] = max(infl.get(row["name"], 0), abs(pooled(per_rank[r], skip=row["name"])[q] / p - 1))
+    top = max(infl, key=infl.get)
+    pert[f"without {top}"] = _theil_sen(x, [math.log(pooled(per_rank[r], skip=top)[q]) for r in ranks])
+    worst = max(pert, key=lambda k: abs(pert[k] - ts))
+    ok = abs(pert[worst] - ts) <= delta
+    vals = [ts, *pert.values()]
+    return {"stat": q, "theil_sen": ts, "admissible": ok, "interval": (min(vals), max(vals)), "worst": worst,
+            "perturbations": pert}
+
+
 def check_ranks(per_rank, ses=None):
     """per_rank: {rank: rows}; ses: {rank: {"snr_W_se":..., "snr_f_se":...}} (optional). Returns check rows."""
     out = []
