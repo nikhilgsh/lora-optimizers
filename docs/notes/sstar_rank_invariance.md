@@ -109,17 +109,17 @@ with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on th
 $$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \mathbb E[\xi_i\xi_i^\top]\, b_{ik} + a_{ik}^\top \mathbb E[\xi_i^\top\xi_i]\, a_{ik}\bigr). \tag{7}$$
 - *Definitions.* The factor weight of matrix $i$, its signal-to-noise ratio in weight space, and its share of the weight-space noise:
 $$\lambda_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr), \qquad \mathrm{SNR}_i = \frac{\|\bar g_i\|^2}{\mathbb E\|\xi_i\|^2}, \qquad \pi_i = \frac{\mathbb E\|\xi_i\|^2}{\sum_j \mathbb E\|\xi_j\|^2}. \tag{8}$$
-- *Assumption (F1).* The factors take up mean and noise as random directions with the same norms would, on average over each matrix:
-$$\mathrm{SNR}_f = \frac{\sum_i \lambda_i \|\bar g_i\|^2}{\sum_i \lambda_i\, \mathbb E\|\xi_i\|^2} = \frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i}, \tag{9}$$
+- *Assumption (F1).* The factors take up mean and noise as random directions with the same norms would, on average over each matrix, so that $\mathrm{SNR}_f = \widehat{\mathrm{SNR}}_f$ with
+$$\widehat{\mathrm{SNR}}_f = \frac{\sum_i \lambda_i \|\bar g_i\|^2}{\sum_i \lambda_i\, \mathbb E\|\xi_i\|^2} = \frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i}, \tag{9}$$
   an average of the per-matrix ratios $\mathrm{SNR}_i$ in which matrix $i$ counts in proportion to its noise share $\pi_i$ times its factor weight $\lambda_i$.
   - *Sufficient:* the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix.
-  - *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds within 11% at the iterate and within 3.5% at the averaged weights, with no rank trend.
+  - *Test:* $\widehat{\mathrm{SNR}}_f$ against the measured $\mathrm{SNR}_f$ (§8). Holds within 11% at the iterate and within 3.5% at the averaged weights, with no rank trend.
   - *Why small $r$ suffices (concentration).* Each term of (7) is a quadratic form of the gradient along one factor direction. For random directions its relative spread is about $\sqrt{2/d_{\rm eff}}$, with $d_{\rm eff}$ the effective dimension of the matrix it samples ($\bar g_i\bar g_i^\top$, or the noise covariance). Averaging the $r$ directions of a matrix and then the $L$ adapted matrices gives a relative error in (9) of order
 $$\sqrt{\frac{2}{r\, d_{\rm eff}\, L}}, \tag{9b}$$
     so the number of samples is $r\,d_{\rm eff}\,L$, in the thousands already at $r = 16$ with $L = 168$. *Test:* the spread of the per-matrix uptake ratios falls as $r^{-1/2}$ (§8).
 - *Exact.* Let $\mathrm{SNR}_W = \sum_i \|\bar g_i\|^2 / \sum_i \mathbb E\|\xi_i\|^2$ be the gradient's signal-to-noise ratio pooled over the adapted matrices in weight space. Then
-$$\frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i} = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{\sum_i \pi_i\,\bigl(\tfrac{\lambda_i}{\bar\lambda} - 1\bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr)}{\mathrm{SNR}_W}, \qquad \bar\lambda = \sum_i \pi_i \lambda_i. \tag{9a}$$
-  Since $\mathrm{SNR}_W = \sum_i \pi_i\,\mathrm{SNR}_i$, (9) re-weights the same average by the factor weights, and $\rho$ is the relative change this causes: the $\pi$-weighted covariance between $\lambda_i$ and $\mathrm{SNR}_i$.
+$$\widehat{\mathrm{SNR}}_f = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{\sum_i \pi_i\,\bigl(\tfrac{\lambda_i}{\bar\lambda} - 1\bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr)}{\mathrm{SNR}_W}, \qquad \bar\lambda = \sum_i \pi_i \lambda_i. \tag{9a}$$
+  Since $\mathrm{SNR}_W = \sum_i \pi_i\,\mathrm{SNR}_i$, $\widehat{\mathrm{SNR}}_f$ re-weights the same average by the factor weights, and $\rho$ is the relative change this causes: the $\pi$-weighted covariance between $\lambda_i$ and $\mathrm{SNR}_i$.
 - *Assumption (F2), factor weights unrelated to signal-to-noise ratio.* $\rho \approx 0$.
   - *Meaning:* the matrices whose factors are large are not systematically the ones whose gradient has more signal per unit noise, so weighting by $\lambda_i$ leaves the average unchanged.
   - *Motivation:* the factor sizes are set by initialisation, matrix shape and the shared step size, none of which refers to $\mathrm{SNR}_i$. If $\lambda_i$ and $\mathrm{SNR}_i$ are unrelated across the adapted matrices, $\rho$ is a sample covariance of order (spread of $\lambda_i$)·(spread of $\mathrm{SNR}_i$) divided by the square root of the number of matrices, about 0.01 here.
@@ -138,14 +138,14 @@ $$X(r) = X_\infty\,\bigl(1 + c\,r^{-a}\bigr) \tag{9c}$$
 
 **What the conclusion needs.** By (6), exactly,
 $$\frac mN = \mathrm{SNR}_W\cdot\frac{\mathrm{SNR}_f}{\mathrm{SNR}_W}\cdot\omega, \tag{6a}$$
-where $\mathrm{SNR}_f/\mathrm{SNR}_W = [\mathrm{SNR}_f/(9)]\,(1+\rho)$ by (9a). By (5) the rank exponent of $m/N$ at fixed $S$ is $\beta-\alpha$, so $\beta-\alpha$ is the sum of the rank exponents of the three factors of (6a).
+where $\mathrm{SNR}_f/\mathrm{SNR}_W = (\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f)\,(1+\rho)$ by (9a). By (5) the rank exponent of $m/N$ at fixed $S$ is $\beta-\alpha$, so $\beta-\alpha$ is the sum of the rank exponents of the three factors of (6a).
 - (6a) is an identity, so it explains the rank dependence of $S^*$ only when the three exponents are measured from gradients and $\beta-\alpha$ independently from the loss, by the fit of (1) or by $(\kappa+\nu)$ times the measured exponent of $S^*$. We compare the two in §10.
 - (F1)–(F3) are sufficient conditions for the first two factors to be rank-free, which puts all of $\beta-\alpha$ into the exponent of $\omega$. The comparison needs only exponents, so the tests below are of trends in $r$, not of equalities at each rank.
 
 **Robust form of the tests.**
 - *Scatter of (F1).* The effective number of matrices that carry the mean is
 $$n_{\rm eff} = \frac{\bigl(\sum_i \lambda_i\|\bar g_i\|^2\bigr)^2}{\sum_i \bigl(\lambda_i\|\bar g_i\|^2\bigr)^2}.$$
-  For one realisation of the factors, the argument of (9b) with $d_{\rm eff}\approx 1$ gives a relative scatter of $\mathrm{SNR}_f/(9)$ around 1 of about $\sqrt{2/(r\,n_{\rm eff})}$. (F1) fails only if $\mathrm{SNR}_f/(9)$ trends in $r$ or departs from 1 by several times this scatter.
+  For one realisation of the factors, the argument of (9b) with $d_{\rm eff}\approx 1$ gives a relative scatter of $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ around 1 of about $\sqrt{2/(r\,n_{\rm eff})}$. (F1) fails only if $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ trends in $r$ or departs from 1 by several times this scatter.
 - *Admissible exponents.* The quoted estimate of a rank exponent is the Theil–Sen slope, the median of the slopes between pairs of ranks. It is admissible when it moves by at most 0.05 under each of four perturbations:
   - one rank left out;
   - the most influential matrix removed at every rank;
@@ -206,15 +206,15 @@ This tests (9) at fixed factor norms, against random directions (§6). The selec
 
 From the step-response probe's 64 minibatch draws at the step-2000 iterate, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
 
-**Test of (F1)** (iterate, step 2500, 256 minibatch draws, standard errors from four groups of draws). Per matrix, the uptake ratios $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(\lambda_i\,\mathbb E\|\xi_i\|^2)$, noise-weighted medians, and the measured $\mathrm{SNR}_f$ against (9):
+**Test of (F1)** (iterate, step 2500, 256 minibatch draws, standard errors from four groups of draws). Per matrix, the uptake ratios $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(\lambda_i\,\mathbb E\|\xi_i\|^2)$, noise-weighted medians, and the measured $\mathrm{SNR}_f$ divided by its prediction $\widehat{\mathrm{SNR}}_f$ from (9):
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
 | uptake, mean | 0.77 | 0.65 | 0.56 | 0.57 | 0.87 |
 | uptake, noise | 0.72 | 0.70 | 0.66 | 0.65 | 0.90 |
-| $\mathrm{SNR}_f$ / (9) | 1.03 ± 0.04 | 0.96 ± 0.02 | 0.95 ± 0.01 | 0.89 ± 0.003 | 1.00 ± 0.003 |
+| $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ | 1.03 ± 0.04 | 0.96 ± 0.02 | 0.95 ± 0.01 | 0.89 ± 0.003 | 1.00 ± 0.003 |
 
-- (F1) holds: (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
+- (F1) holds, with $\widehat{\mathrm{SNR}}_f$ within 11% of $\mathrm{SNR}_f$ at every rank.
 - The per-matrix uptake ratios scatter around their mean, and the scatter shrinks as (9b) predicts. Standard deviation of the log uptake ratio across matrices:
 
 | rank | 16 | 32 | 64 | 128 | 256 | exponent |
@@ -223,7 +223,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | noise | 0.62 | 0.48 | 0.33 | 0.22 | 0.12 | −0.60 |
 | $\sqrt{2/r}$ | 0.35 | 0.25 | 0.18 | 0.13 | 0.09 | −0.50 |
 
-  Pooled over the 168 matrices, the mean row gives an error in (9) of about 6% at r16 and 1.6% at r256, matching the last row of the table above.
+  Pooled over the 168 matrices, the mean row gives an error in $\widehat{\mathrm{SNR}}_f$ of about 6% at r16 and 1.6% at r256, matching the last row of the table above.
 - The uptake rows show why the random-direction picture is only sufficient: the trained factors take up less of both the mean and the noise than random directions with the same norms, by matching factors that cancel in (9).
 
 **Tests of (F2) and (F3)** (same probe, weight-space gradient of every matrix recorded):
@@ -248,7 +248,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - The small effective dimension is not the rank of the learned update: the participation ratio of the singular values of $B_iA_i$ is 0.6 to 0.9 times $r$ at every rank, at the averaged weights. It matches instead the near rank-one mean factor gradient of T1 (§9).
 
 - The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total, so by (6) the rank dependence of $m/N$ is that of $\omega$.
-- At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is 0.00307, 0.00335, 0.00324, 0.00310 and 0.00356 (standard errors about 0.0001) at r16 to r256, a rank exponent of $+0.03$, and (9) holds within 10%.
+- At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is 0.00307, 0.00335, 0.00324, 0.00310 and 0.00356 (standard errors about 0.0001) at r16 to r256, a rank exponent of $+0.03$, and $\widehat{\mathrm{SNR}}_f$ is within 10% of it.
 
 ## 9. Tests of $\omega$ and of the assumptions
 
@@ -281,7 +281,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | $\omega$ from (12), iterate | 1.55 | 1.26 | 1.07 | 1.05 | 0.85 | −0.19 |
 
 - Standard errors are about 0.01 at every entry.
-- (12) and the direct $\omega = (m/N)/\mathrm{SNR}_f$ agree in rank exponent at both weight sets and differ in level by 10–25%.
+- $\omega$ from (12) and the direct $\omega = (m/N)/\mathrm{SNR}_f$ agree in rank exponent at both weight sets and differ in level by 10–25%.
 - At the averaged weights the checkpointed buffer already has the statistics of the synthetic one, and freezing it changes $m/N$ by about 10%. At the iterate it has almost no component along $\bar x$, because most of $\bar x$ there is the pull back, which enters the step only through the current gradient.
 
 - By (5), $\omega \propto r^{-0.12}$ on the mean path gives $S^* \propto r^{-0.12/2.15} = r^{-0.06}$ on Qwen, against the measured $r^{-0.085}$.
@@ -315,16 +315,16 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | train loss | 0.456 | 0.442 | 0.432 | 0.424 | 0.417 |
 | $\mathrm{SNR}_W$ ($\times 10^{-2}$) | 1.06 | 1.30 | 1.22 | 1.42 | 1.66 |
 | $\mathrm{SNR}_f$ ($\times 10^{-2}$) | 0.90 | 0.84 | 0.92 | 1.36 | 1.65 |
-| $\mathrm{SNR}_f/(9)$ | 0.91 | 0.70 | 0.79 | 0.99 | 1.01 |
+| $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ | 0.91 | 0.70 | 0.79 | 0.99 | 1.01 |
 | $1+\rho$ | 0.93 | 0.93 | 0.95 | 0.97 | 0.98 |
-| $\mathrm{SNR}_f/(9)$ without layer-1 `down_proj` | 0.93 | 0.96 | 1.00 | 0.99 | 1.04 |
+| $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ without layer-1 `down_proj` | 0.93 | 0.96 | 1.00 | 0.99 | 1.04 |
 
 - Jackknife standard errors are 3–6% of each entry. The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most of the scatter between ranks is the difference between training runs, not draw noise.
 - *Concentration of the mean.* $n_{\rm eff}$ is 2.8–3.4 of 112 matrices, against 37–49 of 168 on Qwen. Layer 1's `down_proj` carries 54–59% of $\sum_i\lambda_i\|\bar g_i\|^2$ at every rank, and its uptake $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$ is 1.24, 0.62, 0.70, 1.04 and 1.00 from r16 to r256. The low uptake of this one matrix at r32 and r64 produces the dip of $\mathrm{SNR}_f$ there.
 - *(F1)* holds in the robust sense.
   - With $n_{\rm eff} = 3$ the expected scatter $\sqrt{2/(r\,n_{\rm eff})}$ is 0.20, 0.14 and 0.10 at r16, r32 and r64, so the deviations at r32 and r64 are about twice the expected scatter.
   - The deviations change sign between ranks and vanish at r128 and r256, so they show no trend in $r$.
-  - Without layer-1 `down_proj`, $\mathrm{SNR}_f/(9)$ is within 7% of 1 at every rank.
+  - Without layer-1 `down_proj`, $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ is within 7% of 1 at every rank.
 - *(F2)* holds, with $\rho$ between $-0.07$ and $-0.02$.
 - *(F3)* fails at this $S$. The exponent of $\mathrm{SNR}_W$, $+0.15$, is admissible, with interval $[+0.12, +0.19]$, and is $+0.18$ without layer-1 `down_proj`.
   - The mean energy is flat, $\sum_i\|\bar g_i\|^2 \propto r^{+0.04\pm0.03}$.
