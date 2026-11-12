@@ -94,10 +94,11 @@ $$w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2} = \sum_i p_i\, \mathrm{SNR}_i. \tag{9}$$
   Sufficient: the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix. *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds at the iterate within 11%, with no rank trend.
 - *Consequence of (F1).* $\mathrm{SNR}_f$ is the noise-share-weighted mean of the per-matrix ratios $\mathrm{SNR}_i$, and depends on $r$ only through the shares $p_i$ and the $\mathrm{SNR}_i$.
-- *Assumption (F2), sufficient but not necessary.* The shares $p_i$ do not change with $r$, or all $\mathrm{SNR}_i$ are equal. *Test:* §8. Fails in both forms at the iterate.
-- *Result.* Under (F1) and (F2), $\mathrm{SNR}_f$ is rank-free. Without (F2), (9) still shows that $\mathrm{SNR}_f$ is rank-free exactly when $\sum_i p_i\,\mathrm{SNR}_i$ is, which restates the result rather than explaining it.
+- *Exact under (F1).* Differentiating (9) in $\ln r$ splits the rank exponent of $\mathrm{SNR}_f$ into a change within matrices and a change of mix across matrices,
+$$\frac{\partial \ln \mathrm{SNR}_f}{\partial \ln r} = \underbrace{\sum_i p_i\,\frac{\mathrm{SNR}_i}{\mathrm{SNR}_f}\,\frac{\partial \ln \mathrm{SNR}_i}{\partial \ln r}}_{\text{within}} + \underbrace{\sum_i \frac{\partial p_i}{\partial \ln r}\,\frac{\mathrm{SNR}_i}{\mathrm{SNR}_f}}_{\text{mix}}. \tag{9a}$$
+- *Result.* $\mathrm{SNR}_f$ is rank-free exactly when the within and mix terms of (9a) cancel. Each vanishes on its own if every $\mathrm{SNR}_i$ is rank-free and the shares $p_i$ do not change with $r$. *Measurement* (§8, iterate, by module type): the within term is $-0.056$ and the mix term $+0.038$, so the rank exponent is $-0.018$; neither vanishes on its own. Why they cancel is open (Part III).
 
-**A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
+**A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
 
 **Step rules that normalise their input (Appendix D).**
 - *Consequence of (D1)–(D3).* $\omega$ is $1/c$ times the step's gain along $\bar x$ divided by its noise-weighted average gain.
@@ -151,7 +152,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - (F1) holds: (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
 - The uptake rows show why the random-direction picture is only sufficient: the trained factors take up less of both the mean and the noise than random directions with the same norms, by matching factors that cancel in (9).
 
-**Test of (F2).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
+**Within and mix terms of (9a).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
 
 | module | noise share r16 | noise share r256 | SNR r16 | SNR r256 |
 |---|---|---|---|---|
@@ -161,7 +162,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 | up_proj | 0.18 | 0.23 | 0.024 | 0.025 |
 | q_proj, k_proj, o_proj | 0.13 | 0.24 | 0.012–0.023 | 0.015–0.022 |
 
-- Both forms of (F2) fail. The noise shares move with rank (gate_proj from 0.35 to 0.14, v_proj from 0.15 to 0.29), and the per-type ratios differ by up to a factor 4.
+- Neither term of (9a) vanishes. The noise shares move with rank (gate_proj from 0.35 to 0.14, v_proj from 0.15 to 0.29), and the per-type ratios differ by up to a factor 4.
 - The shift in shares raises $\mathrm{SNR}_f$ with rank and offsets a fall within types. With the shares held at their r16 values, $\mathrm{SNR}_f \propto r^{-0.056}$; with the actual shares, $r^{-0.018}$.
 
 The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
@@ -192,7 +193,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 Gaps, in the order they would change the conclusion:
 
-0. **Why $\mathrm{SNR}_f$ is flat.** The sufficient condition (F2) fails at the iterate, and the measured flatness comes from a shift in noise shares across module types that offsets a fall of the signal-to-noise ratio within types (§8). Nothing in Part I predicts that offset.
+0. **Why $\mathrm{SNR}_f$ is flat.** At the iterate the within and mix terms of (9a) are nonzero and cancel (§8). Nothing in Part I predicts the cancellation.
 1. **Mean-path gradient.** $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
 2. **Shared step size.** $m/N$, or $\omega$, at one $S$ shared by all ranks, which §5 requires. Every measurement so far takes each rank at its own learning rate.
 3. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
@@ -229,13 +230,21 @@ B1 holds for a normalised step once the optimizer state has adapted to the curre
 
 ## Appendix C. Normalised SGD on the factors
 
-For one matrix, SGD on the factors moves the merged weight by $-\eta\,\mathcal J(g)$ with $\mathcal J(g) = BB^\top g + g A^\top A$, and normalised SGD takes $u = \mathcal J(g)/\|\mathcal J(g)\|$. Write $q(X) = \langle X, \mathcal J(X)\rangle = \|B^\top X\|^2 + \|X A^\top\|^2$. If $\|\mathcal J(g)\|$ varies little between minibatches, at a value $Z$, then $u \approx \mathcal J(g)/Z$ is linear in $g$, and
+*Definitions.* For matrix $i$, plain SGD on the factors moves the merged weight along
+$$\mathcal J_i(g) = B_iB_i^\top g_i + g_i A_i^\top A_i, \qquad \langle g_i, \mathcal J_i(g)\rangle = \|B_i^\top g_i\|^2 + \|g_i A_i^\top\|^2 = \|x_i\|^2, \tag{C1}$$
+where the identity is exact. Normalised SGD divides by a norm $Z$ of the step, either one norm over all matrices, $Z = \bigl(\sum_i \|\mathcal J_i(g)\|^2\bigr)^{1/2}$, or one per matrix, $Z_i = \|\mathcal J_i(g)\|$.
 
-$$m \approx \frac{q(\bar g)}{Z}, \qquad N \approx \frac{\mathbb E\,q(\xi)}{Z}, \qquad \frac mN \approx \frac{\|\bar x\|^2}{\mathbb E\|\zeta\|^2} = \mathrm{SNR}_f,$$
+**One norm over all matrices.**
+- *Assumption (C2), concentrated norm.* $Z$ takes the same value $Z_0$ for every minibatch. *Motivation:* $Z^2$ is a sum over many noise directions, whose relative spread is $\sqrt{2/d}$ for $d$ independent directions of equal variance. *Test:* T6 (§9), spread of $Z$ over minibatches 5–7%. Holds.
+- *Consequence of (C1) and (C2).* $u = \mathcal J(g)/Z_0$ is linear in $g$, so with (0)
+$$m = \frac{\|\bar x\|^2}{Z_0}, \qquad N = \frac{\mathbb E\|\zeta\|^2}{Z_0}, \qquad \frac mN = \mathrm{SNR}_f, \qquad \omega = 1. \tag{C3}$$
+  *Test:* T6 (§9), $\omega = 0.996$ to $0.998$ at every rank. Holds.
 
-so $\omega = 1$.
-
-**When $\|\mathcal J(g)\|$ concentrates.** Write $\|\mathcal J(\xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches.
+**One norm per matrix.**
+- *Assumption (C2′).* Each $Z_i$ takes the same value for every minibatch. *Test:* T6, spread 6–8% per matrix. Holds.
+- *Consequence of (C1) and (C2′).* The step is linear with gain $1/Z_i$ on matrix $i$, so $\omega$ is a ratio of gains as in (13), with the matrices as units:
+$$\omega = \frac{\sum_i \|\bar x_i\|^2/Z_i \,\big/ \sum_i \|\bar x_i\|^2}{\sum_i \mathbb E\|\zeta_i\|^2/Z_i \,\big/ \sum_i \mathbb E\|\zeta_i\|^2}. \tag{C4}$$
+  Since $Z_i^2 = \|\mathcal J_i(\bar g)\|^2 + \mathbb E\|\mathcal J_i(\xi)\|^2$, matrices that carry more of the mean have larger $Z_i$, and $\omega < 1$ whenever the mean is concentrated in fewer matrices than the noise. *Test:* T6, $\omega$ from 0.92 at r16 to 0.80–0.82, $\propto r^{-0.08}$ (r16–r128).
 
 ## Appendix D. Optimizer selectivity $\omega$ for step rules that are odd at fixed state
 
@@ -327,7 +336,7 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
-| (F2) table (§8) | `results/assumption_tests/r{r}_iterate.json`, field `per_matrix` | sum `tr_mean` and `tr_noise` of both sides by module type |
+| Within and mix terms (§8) | `results/assumption_tests/r{r}_iterate.json`, field `per_matrix` | sum `tr_mean` and `tr_noise` of both sides by module type |
 | T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
 
 Limits of the measurements:
