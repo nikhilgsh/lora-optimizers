@@ -95,11 +95,14 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
                 log({"event": "update_noise_draw", "momentum": momentum, "grad_accum": k, "draw": d})
             per = []
             unb = n_draws / (n_draws - 1)
-            cross_cov = grad_noise2 = grad_mean2 = 0.0
+            cross_cov = grad_noise2 = grad_mean2 = mean_dot = cross_total = 0.0
             for i in range(len(pairs)):
                 gbA, gbB = gsum[i][0] / n_draws, gsum[i][1] / n_draws
                 dbA, dbB = dsum[i][0] / n_draws, dsum[i][1] / n_draws
-                cross_cov += unb * (cross[i] / n_draws - (gbA * dbA).sum().item() - (gbB * dbB).sum().item())
+                md = (gbA * dbA).sum().item() + (gbB * dbB).sum().item()
+                mean_dot += md
+                cross_total += cross[i] / n_draws
+                cross_cov += unb * (cross[i] / n_draws - md)
                 m2 = gbA.square().sum().item() + gbB.square().sum().item()
                 grad_noise2 += unb * (g2[i] / n_draws - m2)
                 grad_mean2 += m2
@@ -114,7 +117,12 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
             med = lambda key: statistics.median(p[key] for p in per)
             rec = {"event": "update_noise", "momentum": momentum, "grad_accum": k, "n_draws": n_draws,
                    "lr": scheduler.get_last_lr()[0],
-                   "cross_cov": cross_cov, "grad_noise2": grad_noise2, "grad_mean2": grad_mean2,
+                   "cross_cov": cross_cov,
+                   # <E g, E dw>: <mean g, mean dw> over n draws is biased up by tr Cov(g, dw) / n; this removes it.
+                   # Factor-space inner products equal merged-space ones (<B^T G, dA> + <G A^T, dB> = <G, B dA + dB A>).
+                   "cross_mean": mean_dot - cross_cov / n_draws, "cross_total": cross_total,
+                   "mean_fraction": (mean_dot - cross_cov / n_draws) / cross_total if cross_total else float("nan"),
+                   "grad_noise2": grad_noise2, "grad_mean2": grad_mean2,
                    "total_rms_step": sum(p["rms_step"] ** 2 for p in per) ** 0.5,
                    "total_noise": sum(p["noise"] ** 2 for p in per) ** 0.5,
                    "median_rms_step": med("rms_step"), "median_noise": med("noise"), "median_signal": med("signal"),
