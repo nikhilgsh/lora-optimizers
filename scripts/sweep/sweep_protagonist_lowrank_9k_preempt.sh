@@ -17,6 +17,9 @@
 #  16: lowrank_stagger (refresh pairs in this many phases per refresh period; 1 = all at once)
 #  17: lowrank_innovation (off | current | previous)
 #  18: lowrank_state (fp32 | compact)
+#  19: lr_scheduler (OPTIONAL — HF scheduler name; default constant; "cosine" decays to 0 at max_steps)
+#  20: max_steps (OPTIONAL — default $MAX_STEPS or 9000; the cosine horizon)
+#  21: keep_checkpoints (OPTIONAL — default 1 = retain after a clean finish; 0 = delete on finish)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -37,6 +40,10 @@ live_args=(--no-lowrank_live_spectrum)
 lowrank_stagger=${16:-1}                # refresh phases per period
 lowrank_innovation=${17:-off}           # off | current | previous (newest EMA sample in the step's metric)
 lowrank_state=${18:-compact}            # compact (int8 U, bf16 sketch, regenerated probe) | fp32
+lr_scheduler=${19:-constant}            # HF scheduler name (project default constant)
+max_steps=${20:-${MAX_STEPS:-9000}}     # training horizon (= cosine decay length)
+keep_checkpoints=${21:-1}               # 1 = --keep_checkpoints (legacy default), 0 = rolling, deleted on clean finish
+keep_args=(); [ "$keep_checkpoints" = "1" ] && keep_args=(--keep_checkpoints)
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -81,9 +88,10 @@ python train_lora.py \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
     --grad_accum_steps "${GRAD_ACCUM:-4}" \
-    --max_steps "${MAX_STEPS:-9000}" \
+    --max_steps "$max_steps" \
     --eval_every "${EVAL_EVERY:-250}" \
     --lr "$lr" \
+    --lr_scheduler_type "$lr_scheduler" \
     --optimizer "$optimizer" \
     --seed "$seed" \
     --lora_r "$lora_r" \
@@ -109,4 +117,4 @@ python train_lora.py \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
     "${ckpt_args[@]}" \
-    --keep_checkpoints
+    "${keep_args[@]}"
