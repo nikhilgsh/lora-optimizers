@@ -238,7 +238,8 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 
 PoLoRA applies its step map $F$ to the Nesterov input
 $$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
-where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Over the trajectory the weights on past gradients sum to 1, so $z = \bar x + \eta$, with $\eta$ the noise from the current and all earlier gradients, of covariance about $s\,C$ for a constant $s < 1$ set by $\beta_1$. Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
+where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Unrolling the buffer, $z$ is a weighted sum of the current gradient (weight $c$) and of the gradient $k \ge 1$ steps back (weight $\beta_1^2(1-\beta_1)\beta_1^{k-1}$). The weights sum to 1, so over the trajectory $z = \bar x + \eta$, where the noise $\eta$ has covariance $s\,C$ with $s$ the sum of the squared weights,
+$$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9).$$ Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
 
 - *Assumption (D1), odd step map.* $F(-z) = -F(z)$ at fixed preconditioner state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed. It concerns $F$ as a function of $z$; with the buffer $h$ held fixed, the step is not odd in $x$.
 - *Exact under (D1).* $\mathbb E F(\eta) = 0$, so
@@ -247,7 +248,9 @@ $$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0
 - *Assumption (D2), Stein's identity for the current gradient's noise.* Only the current noise $\zeta$ enters $z$ with weight $c$, so
 $$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK).$$
   Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2 (§9) measured $\mathbb E\langle\zeta, J_x\zeta\rangle$ against $N$, with $J_x = \partial u/\partial x = c\,K$ obtained by perturbing the current gradient, and passes at every rank. Since $c$ sits inside the measured $J_x$, the test holds whatever its value; $c$ itself enters only the conversion to $K$. (D2) concerns only the current noise, so a fixed buffer is a valid setting for this test. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
-- *Assumption (D3), weak mean in the step input.* $\|\bar x\|^2 \ll \mathbb E\|\eta\|^2 = s\operatorname{tr}C$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f/s$. With $\mathrm{SNR}_f \approx 0.03$ (§8) and $s \approx 0.07$ at $\beta_1 = 0.9$, the ratio is about 0.4, so (D3) holds only marginally: momentum makes the mean a large part of the step input.
+- *Assumption (D3), weak mean in the step input.* The mean is a small part of the step input,
+$$\frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s} \ll 1,$$
+  so the slope of $F$ barely changes as the mean is switched on and the secant $\widetilde K$ equals the slope $K$ at full mean, which T2 measures. *Test:* $\mathrm{SNR}_f/s$ from §8 and §9. About 0.04 at the averaged weights, where (D3) holds, and about 0.4 at the iterate, where it holds only marginally.
 - *Consequence of (D1)–(D3).* By (6),
 $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
