@@ -1,4 +1,4 @@
-"""Rank exponents of the step-response quantities in docs/notes/sstar_rank_invariance.md §3.4-3.6.
+"""Rank exponents of the step-response quantities in docs/notes/sstar_rank_invariance.md §4.
 
 Reads the step-response probe (lora_playground/update_noise.py; results/step_response/resp_r*.json) and the
 tangent-noise probe (scripts/analysis/tangent_noise_spectrum.py; results/tangent_noise/r*_hi.json), both on
