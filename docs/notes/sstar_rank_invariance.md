@@ -282,7 +282,7 @@ $$
 \frac{\operatorname{tr}(CK)}{\operatorname{tr}C} &= \frac{\sum_j C_{jj}K_{jj}}{\sum_j C_{jj}} = \frac{\sum_j \sigma_j^2\,K_{jj}}{\sum_j \sigma_j^2} && \text{the factor } 1/s \text{ cancels.}
 \end{aligned} \tag{13}
 $$
-- *Assumption (D5), equal noise per unit.* $\sigma_j = \sigma$ for all $j$. *Test:* untested.
+- *Assumption (D5), equal noise per unit.* $\sigma_j = \sigma$ for all $j$. *Test:* T1 (§9) gives the stable rank of the noise in factor space, an estimate of the number of units the noise occupies. It is 5 to 19, far below $n = r$, and grows as $r^{0.42}$ on the $B^\top g$ side and $r^{0.04}$ on the $gA^\top$ side (r16–r128, iterate). Fails.
 - *Consequence of (D4) and (D5).* Substituting $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$ into (13), the gain ratio is
 $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\sum_j \mu_j^2\,(1+q_j)^{-1/2} \big/ \sum_j \mu_j^2}{\frac1n\sum_j (1+q_j)^{-1/2}}, \qquad \omega = G/c. \tag{14}$$
 
@@ -299,7 +299,8 @@ $$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}. \tag{15}$$
 - *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
   - $k \propto n$, the mean spread over a number of units proportional to $r$: $q$ and $G$ are rank-free;
   - $k$ fixed: $q \propto n \propto r$, and for $q \gg 1$ and $k \ll n$, $G \approx q^{-1/2} \propto r^{-1/2}$.
-- *Measurement of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
+- *Repair of (D5).* Let the noise occupy $n_N$ units with equal energy, the participation ratio of the $\sigma_j^2$. Repeating the steps with $n_N$ in place of $n$, $q \approx (n_N/k)\,\mathrm{SNR}_z$, and with $k$ fixed and $q \gg 1$, $G \propto n_N^{-1/2}$. The rank dependence of $G$ is then half that of $n_N$, with the opposite sign.
+- *Measurement of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. With $n_N$ from the noise stable rank, the repaired model predicts $G \propto r^{-0.21}$ on the $B^\top g$ side and $r^{0}$ on the $gA^\top$ side, against the measured $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128). The fixed-$k$ model with (D5) predicts about $r^{-0.48}$ with the measured $\mathrm{SNR}_z$ and $k$, and is ruled out. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
 
 ## Sources
 
