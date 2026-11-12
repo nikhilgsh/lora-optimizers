@@ -13,10 +13,10 @@ Part I derives, under stated assumptions, that $S^*$ is rank-free exactly when t
 
 ## 2. Setup and notation
 
-- $r$: the LoRA rank. Each adapted weight matrix is $W = W_0 + BA$ with $B \in \mathbb R^{d_{\rm out}\times r}$, $A \in \mathbb R^{r\times d_{\rm in}}$.
+- $r$: the LoRA rank. Each adapted weight matrix is $W_0 + BA$ with $B \in \mathbb R^{d_{\rm out}\times r}$, $A \in \mathbb R^{r\times d_{\rm in}}$.
 - $\Delta w$: the change of all merged weights in one optimizer step, to first order $B\,dA + dB\,A$ per matrix.
 - $S$: the step size, the Frobenius norm of $\Delta w$ per matrix, median over matrices. $u = -\Delta w/S$ is the step per unit $S$.
-- $g$: the minibatch gradient. $\bar g = \mathbb E g$ is its mean and $\xi = g - \bar g$ its noise, with $\mathbb E$ over minibatches at fixed weights and fixed optimizer state.
+- $g$: the minibatch gradient with respect to the merged weights. $\bar g = \mathbb E g$ is its mean and $\xi = g - \bar g$ its noise, with $\mathbb E$ over minibatches at fixed weights and fixed optimizer state.
 - $T$: the number of training steps. $\mathcal L(S, r)$: the eval loss after $T$ steps at constant step size $S$. $S^*(r) = \arg\min_S \mathcal L$.
 - For a quantity $X$, $a_X$ denotes its rank exponent, $X \propto r^{a_X}$ at fixed $S$.
 
@@ -24,11 +24,13 @@ Two cross terms between gradient and step carry the argument:
 
 $$m = \langle \mathbb E g,\ \mathbb E u\rangle, \qquad N = \mathbb E\langle g, u\rangle - \langle \mathbb E g,\ \mathbb E u\rangle = \mathbb E\langle \xi,\ u - \mathbb E u\rangle. \tag{0}$$
 
-$m$ is the first-order loss decrease per unit $S$ that the mean step makes on the mean gradient. $N$ is the extra decrease the step appears to make on its own minibatch, because $u$ partly follows that minibatch's noise. The inner products can be taken in merged weights or in factor space, since $\langle G,\ B\,dA + dB\,A\rangle = \langle B^\top G, dA\rangle + \langle G A^\top, dB\rangle$ for every matrix.
+$m$ is the first-order loss decrease per unit $S$ that the mean step makes on the mean gradient. $N$ is the extra decrease the step appears to make on its own minibatch, because $u$ partly follows that minibatch's noise. The inner products can be taken in merged weights or in factor space, since $\langle g,\ B\,dA + dB\,A\rangle = \langle B^\top g, dA\rangle + \langle g A^\top, dB\rangle$ for every matrix.
 
 **Two parts of the loss.** Noisy gradients make the weights fluctuate around a smoother trajectory, the **mean path** $\bar w_t$. Let $\bar{\mathcal L}$ be the eval loss on the mean path and $F = \mathcal L - \bar{\mathcal L}$ the **floor**, the loss the fluctuation costs. We model both as power laws in $S$ and $r$:
 
-$$\bar{\mathcal L} = \mathcal L_0(r) + c_{\rm m}\, r^{\beta} S^{-\kappa}, \qquad F = c_F\, r^{\alpha} S^{\nu}. \tag{1}$$
+$$\bar{\mathcal L} - \mathcal L_0(r) \propto r^{\beta} S^{-\kappa}, \qquad F \propto r^{\alpha} S^{\nu}, \tag{1}$$
+
+with $\mathcal L_0(r)$ independent of $S$.
 
 - $\kappa > 0$: how fast the mean-path excess falls with $S$, since a larger step travels further along the mean path.
 - $\nu > 0$: how fast the floor grows with $S$, since a larger step fluctuates more.
@@ -50,11 +52,11 @@ The curvature of the loss cancels, so $\alpha = a_N$.
 
 ## 4. The mean path: $\beta = a_m$
 
-If the step direction at given weights does not depend on $S$ and the step is small (Appendix B), the mean path depends on $S$ and $T$ only through $\tau = S\,T$, and
+If the step direction at given weights does not depend on $S$ and the step is small (Appendix B), the mean path depends on $S$ and $T$ only through the product $S\,T$, and
 
 $$-\frac{\partial\bar{\mathcal L}}{\partial \ln S} = S\,T\,m, \tag{4}$$
 
-with $m$ evaluated at the end of the mean path. The left side equals $\kappa\,c_{\rm m}\,r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $\beta = a_m$.
+with $m$ evaluated at the end of the mean path. The left side is proportional to $r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $\beta = a_m$.
 
 ## 5. Condition for a rank-free $S^*$
 
@@ -66,13 +68,17 @@ $S^*$ is therefore rank-free exactly when $m/N$ is rank-free. Since $\mathbb E\l
 
 ## 6. What $m/N$ depends on
 
-**Factors and optimizer.** In factor space let $g_f = (B^\top G, G A^\top)$ be the factor gradient, with mean $\bar g_f$ and noise $\xi_f$. The ratio $\mathrm{SNR}_f = \|\bar g_f\|^2/\mathbb E\|\xi_f\|^2$ depends only on the gradient and the factors, not on how the optimizer turns the factor gradient into a step. Any rank dependence of $m/N$ that $\mathrm{SNR}_f$ does not carry therefore comes from the optimizer's step rule.
+**Factors and optimizer.** The signal-to-noise ratio of the gradient through the factors,
 
-**A generic case (Appendix C).** For normalised SGD on the factors, with factors whose columns and rows point in random directions, $m/N = \|\bar G\|^2/\mathbb E\|\Xi\|^2$, the signal-to-noise ratio of the full weight gradient, independent of $r$. The rank enters both $m$ and $N$ as a sum over the $r$ factor components, and each component carries signal and noise in the same proportion.
+$$\mathrm{SNR}_f = \frac{\sum\bigl(\|B^\top \bar g\|^2 + \|\bar g A^\top\|^2\bigr)}{\sum \mathbb E\bigl(\|B^\top \xi\|^2 + \|\xi A^\top\|^2\bigr)},$$
 
-**General step rules (Appendix D).** For any step rule that is odd at fixed optimizer state and Gaussian noise, $m/N \approx \langle \bar g_f, K\bar g_f\rangle/\operatorname{tr}(CK)$, where $K$ is the noise-averaged Jacobian of the step and $C$ the noise covariance. If the mean gradient is a typical direction for $K$, concentration of measure gives $m/N \approx \mathrm{SNR}_f$ whatever the step rule. This last step is a heuristic, not a derivation.
+with sums over the adapted matrices, depends only on the gradient and the factors, not on how the optimizer turns the factor gradient into a step. Any rank dependence of $m/N$ that $\mathrm{SNR}_f$ does not carry therefore comes from the optimizer's step rule.
 
-**Momentum.** With momentum the step is an odd function of the momentum buffer $h$, an exponential average of past gradients, and $h = \bar g + {}$noise with covariance about $\tfrac{1-\beta_1}{1+\beta_1}$ times that of $\xi$. Equations (0) to (5) hold with this step. Momentum changes the weight of the current gradient in the step and the noise level of $h$, both independent of rank.
+**A generic case (Appendix C).** For normalised SGD on the factors, with factors whose columns and rows point in random directions, $m/N = \|\bar g\|^2/\mathbb E\|\xi\|^2$, the signal-to-noise ratio of the full weight gradient, independent of $r$. The rank enters both $m$ and $N$ as a sum over the $r$ factor components, and each component carries signal and noise in the same proportion.
+
+**General step rules (Appendix D).** For any step rule that is odd at fixed optimizer state, and Gaussian noise, $m/N$ is the response of the step's noise-averaged Jacobian to the mean gradient divided by its noise-weighted trace. If the mean gradient is a typical direction for that Jacobian, concentration of measure gives $m/N \approx \mathrm{SNR}_f$ whatever the step rule. This last step is a heuristic, not a derivation.
+
+**Momentum.** With momentum the step is an odd function of the momentum buffer, an exponential average of past gradients whose mean is $\bar g$ and whose noise covariance is about $\tfrac{1-\beta_1}{1+\beta_1}$ times that of $\xi$. Equations (0) to (5) hold with this step. Momentum changes the weight of the current gradient in the step and the noise level of the buffer, both independent of rank.
 
 **Noise distribution.** Equations (0) to (5) assume nothing about the distribution of $\xi$ beyond the independence assumption of Appendix A. Only the Stein step of Appendix D uses Gaussian noise. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
 
@@ -97,7 +103,7 @@ The measured $S^*$ has rank exponent −0.051 on Llama (r16–r256). On Qwen it 
 
 ## 8. Signal-to-noise ratio through the factors
 
-Relative to factors with random directions and the same norms, $\mathrm{SNR}_f = \tfrac{\|\bar G\|^2}{\mathbb E\|\Xi\|^2}\, s(r)$, where $\bar G$ and $\Xi$ are the mean and noise of the weight gradient and $s(r)$ is the selectivity of the trained factors. Random factors give $s = 1$ at every rank. At each rank's own step-2000 weights on Qwen:
+Relative to factors with random directions and the same norms, $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$ is the selectivity of the trained factors. Random factors give $s = 1$ at every rank. At each rank's own step-2000 weights on Qwen:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
@@ -109,14 +115,18 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 Step-response probe at the step-2000 checkpoint of each rank, 64 minibatch draws. "Momentum on" uses the optimizer state as checkpointed; "momentum off" sets $\beta_1 = 0$ for the probed step.
 
-| rank | $m/N$, momentum on | $m/N$, momentum off |
-|---|---|---|
-| 16 | 0.0064 | 0.0104 |
-| 32 | 0.0026 | 0.0101 |
-| 64 | 0.0054 | 0.0075 |
-| 256 | 0.0036 | 0.0058 |
+| rank | $\mathrm{SNR}_f$ | $m/N$, momentum on | $m/N$, momentum off |
+|---|---|---|---|
+| 16 | 0.0224 | 0.0064 | 0.0104 |
+| 32 | 0.0289 | 0.0026 | 0.0101 |
+| 64 | 0.0227 | 0.0054 | 0.0075 |
+| 256 | 0.0235 | 0.0036 | 0.0058 |
 
-- Rank exponent of $m/N$ over r16–r256: −0.10 with momentum on, −0.23 with momentum off. By §5 these correspond to rank exponents of $S^*$ of −0.05 and −0.11, against the measured −0.085.
+$\mathrm{SNR}_f$ comes from the same minibatch draws, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy over $n$ draws. Its rank exponent is −0.01, in agreement with §8.
+
+- $m/N$ is below $\mathrm{SNR}_f$ at every rank, by a factor 0.25 to 0.46 with momentum off. The concentration heuristic of Appendix D, $m/N \approx \mathrm{SNR}_f$, fails in level.
+
+- Rank exponent of $m/N$ over r16–r256: −0.10 with momentum on, −0.23 with momentum off. With $\mathrm{SNR}_f$ flat, the ratio $(m/N)/\mathrm{SNR}_f$ carries the same exponents. By §5 these correspond to rank exponents of $S^*$ of −0.05 and −0.11, against the measured −0.085.
 - These values are provisional. At a single checkpoint the momentum buffer carries about $1/(1-\beta_1) = 10$ steps of frozen noise, so $m$ with momentum on is one sample of a random quantity (r32 is half its neighbours), and the probe gives no standard error on $m$. The r128 probe ran out of GPU memory.
 - A rerun averages $m$ over 8 checkpoints 20 steps apart at each rank and reports a standard error across them.
 
@@ -154,37 +164,37 @@ $$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = -S\,T\,\ell'(S\,T) = S\,T\,m
 
 ## Appendix C. Normalised SGD with factors of random direction
 
-For one matrix, SGD on the factors moves the merged weight by $-\eta\,\mathcal J(G)$ with $\mathcal J(G) = BB^\top G + G A^\top A$, and normalised SGD takes $u = \mathcal J(G)/\|\mathcal J(G)\|$. Write $q(X) = \langle X, \mathcal J(X)\rangle = \|B^\top X\|^2 + \|X A^\top\|^2$. If $\|\mathcal J(G)\|$ varies little between minibatches, at a value $Z$, then $u \approx \mathcal J(G)/Z$ is linear in $G$, and
+For one matrix, SGD on the factors moves the merged weight by $-\eta\,\mathcal J(g)$ with $\mathcal J(g) = BB^\top G + G A^\top A$, and normalised SGD takes $u = \mathcal J(g)/\|\mathcal J(g)\|$. Write $q(X) = \langle X, \mathcal J(X)\rangle = \|B^\top X\|^2 + \|X A^\top\|^2$. If $\|\mathcal J(g)\|$ varies little between minibatches, at a value $Z$, then $u \approx \mathcal J(g)/Z$ is linear in $G$, and
 
-$$m \approx \frac{q(\bar G)}{Z}, \qquad N \approx \frac{\mathbb E\,q(\Xi)}{Z}, \qquad \frac mN \approx \frac{\operatorname{tr}(B^\top \bar G\bar G^\top B) + \operatorname{tr}(A\bar G^\top\bar G A^\top)}{\operatorname{tr}(B^\top C_{\rm out} B) + \operatorname{tr}(A C_{\rm in} A^\top)},$$
+$$m \approx \frac{q(\bar g)}{Z}, \qquad N \approx \frac{\mathbb E\,q(\xi)}{Z}, \qquad \frac mN \approx \frac{\operatorname{tr}(B^\top \bar g\bar g^\top B) + \operatorname{tr}(A\bar g^\top\bar g A^\top)}{\operatorname{tr}(B^\top C_{\rm out} B) + \operatorname{tr}(A C_{\rm in} A^\top)},$$
 
-with $C_{\rm out} = \mathbb E[\Xi\Xi^\top]$ and $C_{\rm in} = \mathbb E[\Xi^\top\Xi]$. Both traces are sums over the $r$ columns $b_k$ of $B$ and rows $a_k$ of $A$. If each $b_k$ and $a_k$ has a uniformly random direction independent of $\bar G$ and $\Xi$, then $\mathbb E[b^\top M b] = \|b\|^2 \operatorname{tr}M/d_{\rm out}$ and similarly for $a$, and since $\operatorname{tr}C_{\rm out} = \operatorname{tr}C_{\rm in} = \mathbb E\|\Xi\|^2$,
+with $C_{\rm out} = \mathbb E[\xi\xi^\top]$ and $C_{\rm in} = \mathbb E[\xi^\top\xi]$. Both traces are sums over the $r$ columns $b_k$ of $B$ and rows $a_k$ of $A$. If each $b_k$ and $a_k$ has a uniformly random direction independent of $\bar g$ and $\xi$, then $\mathbb E[b^\top M b] = \|b\|^2 \operatorname{tr}M/d_{\rm out}$ and similarly for $a$, and since $\operatorname{tr}C_{\rm out} = \operatorname{tr}C_{\rm in} = \mathbb E\|\xi\|^2$,
 
-$$\frac mN = \frac{\|\bar G\|^2}{\mathbb E\|\Xi\|^2},$$
+$$\frac mN = \frac{\|\bar g\|^2}{\mathbb E\|\xi\|^2},$$
 
 the signal-to-noise ratio of the full weight gradient, independent of $r$ and of the factor norms.
 
-**When $\|\mathcal J(G)\|$ concentrates.** Write $\|\mathcal J(\Xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\Xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches. The spread of $\|\Delta w\|$ over the probe's minibatch draws measures this directly.
+**When $\|\mathcal J(g)\|$ concentrates.** Write $\|\mathcal J(\xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches. The spread of $\|\Delta w\|$ over the probe's minibatch draws measures this directly.
 
 ## Appendix D. General step rules
 
-This appendix extends Appendix C to any step rule that is odd at fixed optimizer state, $u = f(g_f)$ with $f(-x) = -f(x)$. Normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed are all odd. With momentum, $f$ is odd in the momentum buffer (§6). Let $C$ be the covariance of the factor-gradient noise $\xi$ and $K = \mathbb E[\partial f/\partial g_f]$ the Jacobian of the step averaged over the noise.
+This appendix extends Appendix C to any step rule that is odd at fixed optimizer state, $u = f(x)$ with $f(-x) = -f(x)$, where $x = (B^\top g, g A^\top)$ is the factor gradient with mean $\bar x$ and noise $\zeta$. Normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed are all odd. With momentum, $f$ is odd in the momentum buffer (§6). Let $C$ be the covariance of $\zeta$ and $K = \mathbb E[\partial f/\partial x]$ the Jacobian of the step averaged over the noise.
 
 **Derived, for Gaussian noise.** Stein's lemma gives, exactly,
 
-$$N = \mathbb E\langle \xi, f(\bar g_f + \xi)\rangle = \operatorname{tr}(C K).$$
+$$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(C K).$$
 
-Since $f$ is odd and $\xi$ symmetric, $\mathbb E f(\xi) = 0$, so $\mathbb E f(\bar g_f + \xi) = \widetilde K \bar g_f$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar g_f + \xi)]\,dt$, exactly. When $\|\bar g_f\|^2 \ll \mathbb E\|\xi\|^2$, $\widetilde K \approx K$ and
+Since $f$ is odd and $\zeta$ symmetric, $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$, exactly. When $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, $\widetilde K \approx K$ and
 
-$$\frac mN \approx \frac{\langle \bar g_f, K \bar g_f\rangle}{\operatorname{tr}(CK)}.$$
+$$\frac mN \approx \frac{\langle \bar x, K \bar x\rangle}{\operatorname{tr}(CK)}.$$
 
-For non-Gaussian noise, Stein's lemma holds up to terms in the higher cumulants of $\xi$.
+For non-Gaussian noise, Stein's lemma holds up to terms in the higher cumulants of $\zeta$.
 
-**Heuristic, by concentration of measure.** Write $\bar g_f = \|\bar g_f\|\,\theta$. Suppose $\theta$ were a direction drawn with the shape of the noise, $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic. Then both $\langle C^{1/2}z, K C^{1/2}z\rangle$ and $\|C^{1/2}z\|^2$ concentrate at their means (Hanson–Wright), with relative deviations of order $1/\sqrt{d_{\rm eff}}$, and
+**Heuristic, by concentration of measure.** Write $\bar x = \|\bar x\|\,\theta$. Suppose $\theta$ were a direction drawn with the shape of the noise, $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic. Then both $\langle C^{1/2}z, K C^{1/2}z\rangle$ and $\|C^{1/2}z\|^2$ concentrate at their means (Hanson–Wright), with relative deviations of order $1/\sqrt{d_{\rm eff}}$, and
 
-$$\langle\theta, K\theta\rangle \approx \frac{\operatorname{tr}(CK)}{\operatorname{tr}C}, \qquad \frac mN \approx \frac{\|\bar g_f\|^2}{\operatorname{tr}C} = \mathrm{SNR}_f.$$
+$$\langle\theta, K\theta\rangle \approx \frac{\operatorname{tr}(CK)}{\operatorname{tr}C}, \qquad \frac mN \approx \frac{\|\bar x\|^2}{\operatorname{tr}C} = \mathrm{SNR}_f.$$
 
-This is the concentration phenomenon behind Dvoretzky's theorem: in high dimension almost every direction looks typical to a fixed operator. The step rule $K$ then drops out of $m/N$, and the rank dependence of $m/N$ is that of $\mathrm{SNR}_f$. A rank dependence of $m/N$ beyond $\mathrm{SNR}_f$ requires the mean gradient to be a special direction for $K$, as it would be, for example, if the optimizer's state is built from statistics that single out $\bar g_f$.
+This is the concentration phenomenon behind Dvoretzky's theorem: in high dimension almost every direction looks typical to a fixed operator. The step rule $K$ then drops out of $m/N$, and the rank dependence of $m/N$ is that of $\mathrm{SNR}_f$. A rank dependence of $m/N$ beyond $\mathrm{SNR}_f$ requires the mean gradient to be a special direction for $K$, as it would be, for example, if the optimizer's state is built from statistics that single out $\bar x$.
 
 ## Sources
 
@@ -195,7 +205,7 @@ This is the concentration phenomenon behind Dvoretzky's theorem: in high dimensi
 | Floor test and $a_N$ (§7) | step-response probe at step-2000 checkpoints, `results/step_response/resp_r*.json`; tangent noise `results/tangent_noise/r*_hi.json` | `python scripts/analysis/step_response_exponents.py` |
 | $\beta$ without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
-| $m/N$ (§9) | `results/step_response/mean_r*.json` | `python scripts/diag/update_noise_run.py results/step_response/train_r<r>.log <ckpt_step2000> <out.json> 64 4`; $m/N$ = `cross_mean / cross_cov` |
+| $m/N$ (§9) | `results/step_response/mean_r*.json` | `python scripts/diag/update_noise_run.py results/step_response/train_r<r>.log <ckpt_step2000> <out.json> 64 4`; $m/N$ = `cross_mean / cross_cov`; $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2` |
 | probe code | `lora_playground/update_noise.py` | fields `cross_cov` $= -S\,N$, `cross_mean` $= -S\,m$ (bias-corrected), `mean_fraction` $= m/(m+N)$ |
 
 Limits of the measurements:
