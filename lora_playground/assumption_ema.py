@@ -56,6 +56,10 @@ class _Ctx:
             self.bases.append(mod.base_layer.weight)
             self.scales.append(float(mod.scaling[key]))
         self.lora_params = [p for A, B in pairs for p in (A, B)]
+        opairs = getattr(optimizer, "pairs", None)
+        if opairs is not None:   # pair_state is indexed in the optimizer's pair order; it must be ours
+            assert len(opairs) == len(pairs) and all(oa is A and ob is B for (oa, ob), (A, B) in zip(opairs, pairs)), \
+                "optimizer.pairs order differs from collect_lora_pairs_named order"
 
     def reseed(self, seed):
         torch.manual_seed(seed)
@@ -76,13 +80,26 @@ class _Ctx:
             out.append(s * s * (B.float().square().sum().item() / d_out + A.float().square().sum().item() / d_in))
         return out
 
-    def draw(self, dense=False):
+    def set_buffer(self, h):
+        """Replace every pair's momentum buffer (pair_state m_A, m_B) by h = [(hA, hB)]; other state untouched."""
+        for i, (hA, hB) in enumerate(h):
+            st = self.optimizer.pair_state[i]
+            st["m_A"].copy_(hA.to(st["m_A"].device, st["m_A"].dtype))
+            st["m_B"].copy_(hB.to(st["m_B"].device, st["m_B"].dtype))
+
+    def get_buffer(self):
+        return [(self.optimizer.pair_state[i]["m_A"].detach().float().clone(),
+                 self.optimizer.pair_state[i]["m_B"].detach().float().clone()) for i in range(len(self.pairs))]
+
+    def draw(self, dense=False, buffer=None):
         """Fresh gradient + ordinary step, mirroring training_kernel.run_one_train_step (zero_grad, grad_accum x
         (fwd, loss/k backward, zero-token microbatches skipped), clip over model.parameters(), optimizer.step()).
         With dense=True the base weights carry grads during the backward only; they are read and removed before the
         clip, so the clip and the step see exactly the production gradients.
         Returns (x unclipped fp32, steps, pre factors, grad_l2, dense G list or None)."""
         self.reload()
+        if buffer is not None:
+            self.set_buffer(buffer)
         pre = [(A.detach().clone(), B.detach().clone()) for A, B in self.pairs]
         self.optimizer.zero_grad(set_to_none=True)
         if dense:
@@ -128,9 +145,12 @@ class _Ctx:
         self.optimizer.zero_grad(set_to_none=True)
         return x, steps, pre, gn, G
 
-    def inject(self, xs):
-        """Optimizer step from the reloaded state with factor gradients xs (unclipped, device); factor steps."""
+    def inject(self, xs, buffer=None):
+        """Optimizer step from the reloaded state (momentum buffer replaced by `buffer` if given) with factor
+        gradients xs (unclipped, device); factor steps."""
         self.reload()
+        if buffer is not None:
+            self.set_buffer(buffer)
         pre = [(A.detach().clone(), B.detach().clone()) for A, B in self.pairs]
         self.optimizer.zero_grad(set_to_none=True)
         tot = math.sqrt(sum(a.double().square().sum().item() + b.double().square().sum().item() for a, b in xs))
@@ -492,3 +512,170 @@ def kernel_check(ctx, *, train_model, seed, log):
            "grad_l2_kernel": ns.get("grad_l2")}
     log(rec)
     print("KERNEL_CHECK", rec, flush=True)
+
+
+def synbuf(ctx, *, out_dir, n_draws, n_t2, beta1, seed=3000, horizon=2000, n_se_groups=8, rel_eps=1e-2, log):
+    """Step response with a synthetic momentum buffer (the mean-path m).
+
+    PoLoRA with --cw_nesterov steps on z = beta1^2 h + c x, c = (1 - beta1)(1 + beta1) (optim.py _cw_apply_grouped:
+    mA = b1 m_A + (1-b1) gA, then mhatA = b1 mA + (1-b1) gA). Along the trajectory h has mean xbar and noise covariance
+    a^2 C, a^2 = (1 - beta1)/(1 + beta1). For draw d: x_e from an independent fresh draw, half = d mod 2 of the saved
+    groups gives xbar_half, the buffer is h_d = xbar_half + a (x_e - xbar_half), every other state as checkpointed,
+    and the step is taken on a fresh gradient x_d. Estimators (u = -step/S, S from these steps):
+      N        = -n/(n-1) (mean <x_d, step_d> - <mean x, mean step>) / S
+      m_own    = -(<mean x, mean step> - (N-part)/n) / S        (update_noise.py cross_mean on the draws' own x)
+      m_split  = -mean_d <xbar_other(d), step_d> / S            (xbar of the other half: independent of h_d and x_d)
+      omega    = (m/N) / SNR_f   (SNR_f from the saved groups)
+      omega_gain = (1/c) gamma(xbar) / gamma(zeta') at the synthetic buffers, gamma(xbar) = <xbar_B, J xbar_A> /
+                   <xbar_B, xbar_A> (halves independent), zeta' = (x_e(d) - x_e(d-1))/sqrt 2.
+    The same draws are also stepped with the checkpointed (frozen) buffer: m_own, m_split, N, omega for that arm.
+    SEs: delete-one-group jackknife over n_se_groups groups of draws (d mod n_se_groups); omega_gain over T2 draws."""
+    s0, se0, _, gs = analyse(out_dir, horizon)
+    G = len(gs)
+    if G < 2 or G % 2:
+        raise ValueError(f"synbuf needs an even number >= 2 of saved groups, got {G}")
+    P = len(ctx.pairs)
+    dev = ctx.device
+    halves = [list(range(G // 2)), list(range(G // 2, G))]
+
+    def hmean(idx):
+        n = sum(gs[g]["n"] for g in idx)
+        return [(sum(gs[g]["Sx"][i][0] for g in idx) / n, sum(gs[g]["Sx"][i][1] for g in idx) / n) for i in range(P)]
+    xh = [hmean(h) for h in halves]                     # host
+    xall = hmean(list(range(G)))
+    del gs
+    snr, trC = s0["snr_f"], s0["trC"]
+    a2 = (1 - beta1) / (1 + beta1)
+    a, c = math.sqrt(a2), (1 - beta1) * (1 + beta1)
+
+    def ddot(u, v):
+        return sum((p.double() * q.double()).sum().item() + (r_.double() * t.double()).sum().item()
+                   for (p, r_), (q, t) in zip(u, v))
+
+    def todev(u):
+        return [(p.to(dev), q.to(dev)) for p, q in u]
+
+    def rel(u, v):
+        return math.sqrt(sum((p - q).square().sum().item() + (r_ - t).square().sum().item()
+                             for (p, r_), (q, t) in zip(u, v)) / ddot(v, v))
+    xh_d = [todev(xh[0]), todev(xh[1])]
+    xall_d = todev(xall)
+    ctx.reseed(seed)
+    ctx.reload()
+    h_ckpt = ctx.get_buffer()
+    hdev = [(p - q, r_ - t) for (p, r_), (q, t) in zip(h_ckpt, xall_d)]
+    ckpt_buffer = {"dev2_over_a2trC": ddot(hdev, hdev) / (a2 * trC),
+                   "mean_proj": ddot(h_ckpt, xall_d) / ddot(xall_d, xall_d)}
+    del hdev
+    # per SE-group sums on the host: x, synthetic step, frozen step
+    K = n_se_groups
+    sums = {k: [None] * K for k in ("x", "st", "fz")}
+    cnt = [0] * K
+    rec = []          # per draw scalars
+    checks = {}
+    xe_prev = None
+    t2rows = []
+    hsum = None
+    hdev2 = 0.0
+    for d in range(n_draws):
+        xe = ctx.draw()[0]
+        half = d % 2
+        hb = xh_d[half]
+        h = [(m0 + a * (e0 - m0), m1 + a * (e1 - m1)) for (m0, m1), (e0, e1) in zip(hb, xe)]
+        x, st, pre, gn, _ = ctx.draw(buffer=h)
+        fz = ctx.inject(x)
+        if d == 0:
+            # checkpointed buffer re-set reproduces the plain step; z-invariance verifies beta1^2 and c
+            checks["ckpt_buffer_reset_rel"] = rel(ctx.inject(x, buffer=h_ckpt), fz)
+            delta = [(0.3 * (e0 - m0), 0.3 * (e1 - m1)) for (m0, m1), (e0, e1) in zip(xall_d, xe)]
+            hz = [(p + q, r_ + t) for (p, r_), (q, t) in zip(h, delta)]
+            xz = [(p - beta1 ** 2 / c * q, r_ - beta1 ** 2 / c * t) for (p, r_), (q, t) in zip(x, delta)]
+            checks["z_invariance_rel"] = rel(ctx.inject(xz, buffer=hz), st)
+            checks["synthetic_vs_frozen_step_rel"] = rel(st, fz)
+            log({"event": "synbuf_checks", **checks})
+        with torch.no_grad():
+            hh = [(p - q, r_ - t) for (p, r_), (q, t) in zip(h, xall_d)]
+            hdev2 += ddot(hh, hh)
+            hsum = [(p.clone(), q.clone()) for p, q in h] if hsum is None else [(p + hp, q + hq) for (p, q), (hp, hq) in zip(hsum, h)]
+            del hh
+        g = d % K
+        u2s = [(B0.float() @ dA + dB @ A0.float()).square().sum().item() for (dA, dB), (A0, B0) in zip(st, pre)]
+        u2f = [(B0.float() @ dA + dB @ A0.float()).square().sum().item() for (dA, dB), (A0, B0) in zip(fz, pre)]
+        other = xh_d[1 - half]
+        rec.append({"g": g, "xs": ddot(x, st), "xf": ddot(x, fz), "os": ddot(other, st), "of": ddot(other, fz),
+                    "u2s": u2s, "u2f": u2f, "grad_l2": gn})
+        for k, v in (("x", x), ("st", st), ("fz", fz)):
+            vc = [(p.double().cpu(), q.double().cpu()) for p, q in v]
+            sums[k][g] = vc if sums[k][g] is None else [(p + p2, q + q2) for (p, q), (p2, q2) in zip(sums[k][g], vc)]
+        cnt[g] += 1
+        # T2 at the synthetic buffer: gamma(xbar) from the halves, gamma(zeta') from consecutive x_e
+        if xe_prev is not None and len(t2rows) < n_t2:
+            xn = math.sqrt(ddot(x, x))
+            row = {"draw": d}
+            z = [((p - q) / math.sqrt(2), (r_ - t) / math.sqrt(2)) for (p, r_), (q, t) in zip(xe, xe_prev)]
+            for tag, v, proj in (("xbar", xh_d[0], xh_d[1]), ("zeta", z, z)):
+                eps = rel_eps * xn / math.sqrt(ddot(v, v))
+                sp = ctx.inject([(p + eps * q, r_ + eps * t) for (p, r_), (q, t) in zip(x, v)], buffer=h)
+                sm = ctx.inject([(p - eps * q, r_ - eps * t) for (p, r_), (q, t) in zip(x, v)], buffer=h)
+                diff = [(p1 - m1, p2 - m2) for (p1, p2), (m1, m2) in zip(sp, sm)]
+                row[f"{tag}_num"] = ddot(proj, diff) / (-2 * eps)        # <proj, J v>, before /S
+                row[f"{tag}_den"] = ddot(proj, v)
+                del sp, sm, diff
+            t2rows.append(row)
+            del z
+        xe_prev = xe
+        del x, st, fz, pre, h
+        torch.cuda.empty_cache()
+        if d % 16 == 0:
+            log({"event": "synbuf_draw", "draw": d, "grad_l2": gn})
+
+    def est(groups):
+        idx = [r_ for r_ in rec if r_["g"] in groups]
+        n = len(idx)
+        out = {}
+        for arm, sk, xs_, os_, u2 in (("syn", "st", "xs", "os", "u2s"), ("frozen", "fz", "xf", "of", "u2f")):
+            Sx = [(sum(sums["x"][g][i][0] for g in groups), sum(sums["x"][g][i][1] for g in groups)) for i in range(P)]
+            Sd = [(sum(sums[sk][g][i][0] for g in groups), sum(sums[sk][g][i][1] for g in groups)) for i in range(P)]
+            md = sum((p * q).sum().item() + (r_ * t).sum().item() for (p, r_), (q, t) in zip(Sx, Sd)) / (n * n)
+            cov = n / (n - 1) * (sum(r_[xs_] for r_ in idx) / n - md)
+            S = statistics.median(math.sqrt(sum(r_[u2][i] for r_ in idx) / n) for i in range(P))
+            N = -cov / S
+            m_own = -(md - cov / n) / S
+            m_split = -sum(r_[os_] for r_ in idx) / n / S
+            out[arm] = {"S": S, "N": N, "m_own": m_own, "m_split": m_split, "m_own_over_N": m_own / N,
+                        "m_split_over_N": m_split / N, "omega_own": m_own / N / snr, "omega_split": m_split / N / snr,
+                        "STm_split": S * horizon * m_split, "STm_own": S * horizon * m_own}
+        return out
+    full = est(list(range(K)))
+    loos = [est([g for g in range(K) if g != k]) for k in range(K)]
+    res = {}
+    for arm in ("syn", "frozen"):
+        for k, v in full[arm].items():
+            res[f"{arm}_{k}"] = v
+            res[f"{arm}_{k}_se"] = _jk_se(v, [l[arm][k] for l in loos])
+    # omega_gain over T2 draws (S cancels in the ratio)
+    def og(rows):
+        gx = sum(r_["xbar_num"] for r_ in rows) / sum(r_["xbar_den"] for r_ in rows)
+        gz = sum(r_["zeta_num"] for r_ in rows) / sum(r_["zeta_den"] for r_ in rows)
+        return gx / gz / c
+    if len(t2rows) >= 2:
+        res["omega_gain"] = og(t2rows)
+        res["omega_gain_se_draws"] = _jk_se(res["omega_gain"], [og([r_ for j, r_ in enumerate(t2rows) if j != k])
+                                                                for k in range(len(t2rows))])
+    n = len(rec)
+    hmean_ = [(p / n, q / n) for p, q in hsum]
+    mh = [(p - q, r_ - t) for (p, r_), (q, t) in zip(hmean_, xall_d)]
+    res.update({
+        "n_draws": n, "n_t2": len(t2rows), "beta1": beta1, "c": c, "a2": a2, "snr_f": snr, "snr_f_se": se0.get("snr_f_se"),
+        "trC": trC, "groups_n_draws": s0["n_draws"],
+        # synthetic buffers: noise E||h - xbar||^2 / (a^2 trC) (expected 1 + 2/G-ish from xbar_half's own error),
+        # and the offset of their mean from xbar relative to ||xbar||^2 (expected ~ a^2 trC / (n ||xbar||^2))
+        "synbuf_noise_over_a2trC": hdev2 / n / (a2 * trC),
+        # exact expectation of the line above: h - xbar_all = (xbar_h - xbar_o)/2 + a (x_e - xbar_h), n_h per half
+        "synbuf_noise_expected": (lambda nh: 1 + 1 / nh + (1 / (2 * nh) - a / nh) / a2)(s0["n_draws"] / 2),
+        "synbuf_mean_offset2_over_xbar2": ddot(mh, mh) / ddot(xall_d, xall_d),
+        "checkpointed_buffer": ckpt_buffer, **checks,
+        "horizon_T": horizon, "lr": ctx.scheduler.get_last_lr()[0], "ema_adapter": ctx.ema_adapter})
+    log({"event": "synbuf_summary", **{k: v for k, v in res.items() if not isinstance(v, (list, dict))}})
+    return {"summary": res, "t2_draws": t2rows,
+            "per_draw": [{k: v for k, v in r_.items() if k not in ("u2s", "u2f")} for r_ in rec]}

@@ -9,8 +9,10 @@
 #           results/assumption_tests/r<r>_ema2048.json;
 #   iter  : (role iter) the iterate arm: one group of ITER_DRAWS draws at the step-2500 iterate weights (no EMA),
 #           merged and analysed without T2 -> results/assumption_tests/r<r>_iterate256.json.
-# The checkpoint dir (with all group sums) is deleted by whichever job finds both JSONs written.
-# Args: rank groups(comma) [role: cont, iter or cont,iter]. Env: NG (8), GROUP_SIZE (256), NT2 (24), ITER_DRAWS (256),
+#   synbuf_iter / synbuf_ema : synthetic-momentum-buffer pass (assumption_ema.synbuf) on the saved iterate / EMA
+#           groups -> r<r>_iterate_synbuf.json / r<r>_ema2048_synbuf.json.
+# The checkpoint dir (with all group sums) is deleted by whichever job finds all four JSONs written.
+# Args: rank groups(comma) [role: cont, iter, cont,iter, synbuf_iter, synbuf_ema]. Env also NSYN (256). Env: NG (8), GROUP_SIZE (256), NT2 (24), ITER_DRAWS (256),
 #       SMOKE=1 (tiny counts, separate dirs, nothing deleted).
 cd /mnt/home/nghosh/lora
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
@@ -61,6 +63,9 @@ fi
 [ -d "$K" ] || { echo "MISSING_CKPT $K"; exit 1; }
 [ -f "$EMA" ] || { echo "MISSING_EMA $EMA"; exit 1; }
 RUN0="python -u scripts/diag/assumption_probe_run.py results/step_response/train_r$r.log $K"
+OUTSI=$O/r${r}_iterate_synbuf.json
+OUTSE=$O/r${r}_ema2048_synbuf.json
+NSYN=${NSYN:-256}
 if [[ ",$role," == *,iter,* ]]; then
   if [ ! -f "$OUTI" ]; then
     /usr/bin/time -f "iter r$r wall %e s" $RUN0 $OUTI 0 --accum 4 --horizon 2000 --assumption_ema_mode accum \
@@ -72,6 +77,15 @@ if [[ ",$role," == *,iter,* ]]; then
     echo "iter analyse r$r exit $?"; tail -1 $O/iter256_analyse_r$r.err
   fi
   [ -f "$OUTI" ] && echo "ASSUMPTION_ITER256 r$r: written $OUTI"
+elif [[ "$role" == synbuf_iter || "$role" == synbuf_ema ]]; then
+  if [ $role = synbuf_iter ]; then SO=$OUTSI; SD=$C/groups_iter; SE=""; else SO=$OUTSE; SD=$D; SE="--ema $EMA"; fi
+  if [ ! -f "$SO" ]; then
+    /usr/bin/time -f "$role r$r wall %e s" $RUN0 $SO 0 --accum 4 --horizon 2000 $SE --assumption_ema_mode synbuf \
+      --assumption_ema_dir $SD --assumption_ema_synbuf_draws $NSYN --assumption_ema_t2 $NT2 --assumption_ema_out $SO \
+      > $O/${role}_r$r.log 2> $O/${role}_r$r.err
+    echo "$role r$r exit $?"; tail -1 $O/${role}_r$r.err
+  fi
+  [ -f "$SO" ] && echo "ASSUMPTION_SYNBUF r$r $role: written $SO"
 else
   RUN="$RUN0 $OUT 0 --accum 4 --horizon 2000 --ema $EMA"
   /usr/bin/time -f "accum r$r groups $groups wall %e s" $RUN --assumption_ema_mode accum --assumption_ema_dir $D \
@@ -86,6 +100,8 @@ else
     if [ -f "$OUT" ]; then echo "ASSUMPTION_EMA2048 r$r: written $OUT"; else echo "ASSUMPTION_EMA2048 r$r: T2 FAILED"; rmdir $C/t2.lock; fi
   fi
 fi
-if [ -f "$OUT" ] && [ -f "$OUTI" ] && [ "${SMOKE:-0}" != 1 ]; then rm -rf "$C" && echo "deleted $C"; fi
-[ -n "$SLURM_JOB_ID" ] && printf "# assumption ema2048/iter256 worker finished\njob: %s\n" "$SLURM_JOB_ID" > /mnt/home/nghosh/lora/slurm_cancel_pending/asm2_done_$SLURM_JOB_ID.txt
+if [ -f "$OUT" ] && [ -f "$OUTI" ] && [ -f "$OUTSI" ] && [ -f "$OUTSE" ] && [ "${SMOKE:-0}" != 1 ]; then
+  rm -rf "$C" && echo "deleted $C"
+fi
+[ -n "$SLURM_JOB_ID" ] && printf "# assumption ema2048/iter256/synbuf worker finished\njob: %s\n" "$SLURM_JOB_ID" > /mnt/home/nghosh/lora/slurm_cancel_pending/asm2_done_$SLURM_JOB_ID.txt
 exit 0

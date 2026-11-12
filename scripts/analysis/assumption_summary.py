@@ -36,6 +36,16 @@ EXP_KEYS = ["stable_rank_mean_A_summed", "stable_rank_mean_B_summed", "stable_ra
             "omega_C_per_matrix", "Z_cv_global"]
 
 
+SYN_KEYS = [f"{arm}_{k}{e}" for arm in ("syn", "frozen")
+            for k in ("S", "N", "m_own", "m_split", "m_own_over_N", "m_split_over_N", "omega_own", "omega_split",
+                      "STm_split", "STm_own") for e in ("", "_se")] + [
+    "omega_gain", "omega_gain_se_draws", "n_draws", "n_t2", "c", "snr_f", "snr_f_se", "synbuf_noise_over_a2trC", "synbuf_noise_expected",
+    "synbuf_mean_offset2_over_xbar2", "checkpointed_buffer", "ckpt_buffer_reset_rel", "z_invariance_rel",
+    "synthetic_vs_frozen_step_rel", "groups_n_draws"]
+SYN_EXP = ["syn_omega_split", "syn_omega_own", "omega_gain", "syn_m_split_over_N", "frozen_omega_split", "snr_f",
+           "syn_N", "syn_m_split"]
+
+
 def slope(rs, ys):
     pts = [(math.log(r), math.log(y)) for r, y in zip(rs, ys) if y is not None and y > 0]
     if len(pts) < 2:
@@ -51,6 +61,13 @@ def main():
         tag = os.path.basename(f)[:-5]
         r, arm = tag.split("_", 1)
         s = json.load(open(f))["summary"]
+        if arm.endswith("synbuf"):
+            row = {k: s.get(k) for k in SYN_KEYS}
+            row["mean_path_gain"] = MEAN_PATH_GAIN.get(int(r[1:]))
+            if s.get("syn_STm_split") is not None and row["mean_path_gain"]:
+                row["syn_STm_split_over_gain"] = s["syn_STm_split"] / row["mean_path_gain"]
+            rows.setdefault(arm, {})[int(r[1:])] = row
+            continue
         row = {k: s.get(k) for k in KEYS}
         row["mean_path_gain"] = MEAN_PATH_GAIN.get(int(r[1:]))
         row["STm_over_gain"] = s["STm"] / row["mean_path_gain"] if row["mean_path_gain"] else None
@@ -61,12 +78,30 @@ def main():
         for lo_hi in ((16, 128), (16, 256)):
             rs = sorted(r for r in by_r if lo_hi[0] <= r <= lo_hi[1])
             exps.setdefault(arm, {})[f"r{lo_hi[0]}-r{lo_hi[1]}"] = {
-                "ranks": rs, **{k: slope(rs, [by_r[r][k] for r in rs]) for k in EXP_KEYS}}
+                "ranks": rs, **{k: slope(rs, [by_r[r].get(k) for r in rs])
+                                for k in (SYN_EXP if arm.endswith("synbuf") else EXP_KEYS)}}
     n = sum(len(v) for v in rows.values())
     out = {"command": "python scripts/analysis/assumption_summary.py " + d, "n_json": n, "rows": rows,
            "rank_exponents": exps}
     json.dump(out, open(os.path.join(d, "summary.json"), "w"), indent=1)
     for arm, by_r in rows.items():
+        if arm.endswith("synbuf"):
+            print(f"== {arm}  (synthetic momentum buffer; frozen = checkpointed buffer on the same draws)")
+            print("r    n    omega_split(se)  omega_own(se)    omega_gain(se)  m_split/N(se)       N      "
+                  "frozen omega_split(se)  STm_split/gain  buf noise/a2trC  ckpt-buf dev2/a2trC  z-inv  reset")
+            for r in sorted(by_r):
+                x = {k: (float("nan") if v is None else v) for k, v in by_r[r].items()}
+                cb = by_r[r].get("checkpointed_buffer") or {}
+                print(f"{r:<4} {x['n_draws']:<4} {x['syn_omega_split']:.3f}({x['syn_omega_split_se']:.3f})  "
+                      f"{x['syn_omega_own']:.3f}({x['syn_omega_own_se']:.3f})  {x['omega_gain']:.3f}({x['omega_gain_se_draws']:.3f})  "
+                      f"{x['syn_m_split_over_N']:.5f}({x['syn_m_split_over_N_se']:.5f})  {x['syn_N']:.3f}  "
+                      f"{x['frozen_omega_split']:.3f}({x['frozen_omega_split_se']:.3f})  "
+                      f"{x.get('syn_STm_split_over_gain', float('nan')):.2f}  {x['synbuf_noise_over_a2trC']:.3f}/{x['synbuf_noise_expected']:.3f}  "
+                      f"{cb.get('dev2_over_a2trC', float('nan')):.3f}  {x['z_invariance_rel']:.1e}  {x['ckpt_buffer_reset_rel']:.1e}")
+            for rng, e in exps[arm].items():
+                print(f"  exponents {rng}: " + ", ".join(f"{k}={v:+.3f}" for k, v in e.items()
+                                                        if k != "ranks" and v is not None))
+            continue
         print(f"== {arm}")
         print("r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    "
               "g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain")

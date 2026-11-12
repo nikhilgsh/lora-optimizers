@@ -950,12 +950,14 @@ def make_parser():
     parser.add_argument("--assumption_probe_half", type=int, default=0,
                         help="Of the T2 draws, the first this many also repeat at eps/2 (linearity check).")
     parser.add_argument("--assumption_probe_horizon", type=int, default=2000, help="T in S*T*m (T5).")
-    parser.add_argument("--assumption_ema_mode", choices=["accum", "t2", "analyse", "check"], default=None,
+    parser.add_argument("--assumption_ema_mode", choices=["accum", "t2", "analyse", "check", "synbuf"], default=None,
                         help="Diagnostic exit mode (lora_playground/assumption_ema.py): 'accum' saves per-group sums of "
                              "--assumption_ema_group_size draws for each of --assumption_ema_groups; 't2' merges all "
                              "groups in --assumption_ema_dir and runs the directional-derivative pass; 'analyse' "
                              "merges without T2; 'check' compares the probe's draw against run_one_train_step.")
     parser.add_argument("--assumption_ema_seed_base", type=int, default=1000, help="Group g reseeds data with base+g.")
+    parser.add_argument("--assumption_ema_synbuf_draws", type=int, default=256,
+                        help="synbuf: draws with a synthetic momentum buffer (assumption_ema.synbuf).")
     parser.add_argument("--assumption_ema_split", type=int, default=None,
                         help="accum: split each group into this many sub-groups (own seed and file). Default: 4 when "
                              "no --assumption_probe_ema_adapter is given (the single-group iterate arm, for a jackknife "
@@ -2367,6 +2369,10 @@ def main():
             if args.assumption_ema_mode == "t2":
                 res = assumption_ema.t2(_ctx, out_dir=args.assumption_ema_dir, n_t2=args.assumption_ema_t2,
                                         horizon=args.assumption_probe_horizon, log=log_event)
+            elif args.assumption_ema_mode == "synbuf":
+                res = assumption_ema.synbuf(_ctx, out_dir=args.assumption_ema_dir,
+                                            n_draws=args.assumption_ema_synbuf_draws, n_t2=args.assumption_ema_t2,
+                                            beta1=args.beta1, horizon=args.assumption_probe_horizon, log=log_event)
             else:
                 res = assumption_ema.analyse_only(_ctx, out_dir=args.assumption_ema_dir,
                                                   horizon=args.assumption_probe_horizon, log=log_event)
