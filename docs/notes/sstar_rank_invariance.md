@@ -100,7 +100,8 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 | Llama-3.2-1B, r16–r256 | 0.12 | 0.07 | 2.06 | 0.86 | −0.016 | −0.051 |
 | Qwen2.5-0.5B, r16–r128 | 0.18 | 0.12 | 1.17 | 0.98 | −0.032 | −0.085 (r16–r256) |
 
-- The fit predicts the sign of the rank dependence of $S^*$ and underpredicts its size by about a factor 3 on both models.
+- The fit reproduces the loss closely (root-mean-square error 4.6% in $\ln F$ and $2\times10^{-4}$ in $\bar{\mathcal L}$ on Llama) and predicts $S^*$ within 7% at every Llama rank (ratio of predicted to observed 0.93 to 1.03), and within 3% at Qwen r16.
+- Its rank exponent of $S^*$ is smaller than the observed one (−0.016 against −0.051 on Llama). Over r16–r256 that difference is 13% of $S^*$, comparable to the per-rank error, so the fit cannot resolve rank exponents of $S^*$ below about 0.03 in magnitude.
 - Fitted separately at each rank, $\kappa$ ranges from 1.3 to 2.6 on Llama and from 1.0 to 1.6 on Qwen, and $\nu$ from 0.76 to 0.95 and from 0.89 to 1.09. Exponents that change with rank add rank dependence to $S^*$ beyond (2).
 - $\beta$ trades off against the free offset $\mathcal L_0(r)$ in the fit, and its uncertainty is comparable to $\beta - \alpha$.
 
@@ -145,7 +146,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 | link | derivation | measurement | status |
 |---|---|---|---|
-| power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fit with $\kappa$, $\nu$ shared across ranks; predicts the sign of the rank exponent of $S^*$, underpredicts its size about 3 times; per-rank $\kappa$, $\nu$ vary | weak |
+| power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fits the loss closely and predicts $S^*$ within 7% at every Llama rank; cannot resolve rank exponents of $S^*$ below about 0.03; per-rank $\kappa$, $\nu$ vary | strong for $S^*$, too coarse for its exponent |
 | floor $F = \tfrac S4 N$ (3), $\alpha = a_N$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank; level 1.2 without the momentum factor, 0.23 with it | exponent supported, level open |
 | mean path (4), $\beta = a_m$ | Appendix B, B4 violated by the runs | level 8 to 20 times off; ratio flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to $a_N$ | exponent weakly supported, level fails |
 | $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
