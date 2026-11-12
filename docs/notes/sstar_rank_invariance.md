@@ -81,15 +81,19 @@ $$\mathrm{SNR}_f = \frac{\|\bar x\|^2}{\mathbb E\|\zeta\|^2}, \qquad \frac mN = 
 
 with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on the gradient and the factors. $\omega$ is the step's response to the mean factor gradient per unit of its energy, divided by its response to the noise per unit of noise energy, so it depends on how the optimizer turns the factor gradient into a step.
 
-**Why $\mathrm{SNR}_f$ is rank-free.** Write $b_k$ for the $k$-th column of $B$ and $a_k$ for the $k$-th row of $A$, and $C_{\rm out} = \mathbb E[\xi\xi^\top]$, $C_{\rm in} = \mathbb E[\xi^\top\xi]$. For one matrix, exactly,
+**Why $\mathrm{SNR}_f$ is rank-free.** Notation for matrix $i$: $b_{ik}$, $a_{ik}$ the $k$-th column of $B_i$ and row of $A_i$, with unit directions $\hat b_{ik}$, $\hat a_{ik}$; $C_{i,\rm out} = \mathbb E[\xi_i\xi_i^\top]$, $C_{i,\rm in} = \mathbb E[\xi_i^\top\xi_i]$.
 
-$$\|\bar x\|^2 = \sum_{k=1}^{r} \bigl(b_k^\top \bar g\bar g^\top b_k + a_k^\top \bar g^\top\bar g\, a_k\bigr), \qquad \mathbb E\|\zeta\|^2 = \sum_{k=1}^{r} \bigl(b_k^\top C_{\rm out}\, b_k + a_k^\top C_{\rm in}\, a_k\bigr).$$
+- *Exact.* For each matrix,
+$$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top C_{i,\rm out}\, b_{ik} + a_{ik}^\top C_{i,\rm in}\, a_{ik}\bigr).$$
+- *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$.
+- *Consequence of (F1).* With $\operatorname{tr}(\bar g_i\bar g_i^\top) = \operatorname{tr}(\bar g_i^\top \bar g_i) = \|\bar g_i\|^2$ and $\operatorname{tr}C_{i,\rm out} = \operatorname{tr}C_{i,\rm in} = \mathbb E\|\xi_i\|^2$,
+$$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr),$$
+  so summed over matrices
+$$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}.$$
+- *Assumption (F2), rank-free mix across matrices.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$.
+- *Result.* Under (F1) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
-The rank enters both as the number of terms. Each term is the mean gradient's or the noise's energy along one factor direction. If $b_k$ and $a_k$ point in uniformly random directions, independent of $\bar g$ and $\xi$, then $\mathbb E[b^\top M b] = \|b\|^2\operatorname{tr}M/d_{\rm out}$ and $\mathbb E[a^\top M a] = \|a\|^2\operatorname{tr}M/d_{\rm in}$. Since $\operatorname{tr}(\bar g\bar g^\top) = \operatorname{tr}(\bar g^\top\bar g) = \|\bar g\|^2$ and $\operatorname{tr}C_{\rm out} = \operatorname{tr}C_{\rm in} = \mathbb E\|\xi\|^2$, every term of the top sum is then $\|\bar g\|^2/\mathbb E\|\xi\|^2$ times the matching term of the bottom sum, and
-
-$$\frac{\mathbb E\|\bar x\|^2}{\mathbb E\|\zeta\|^2} = \frac{\|\bar g\|^2}{\mathbb E\|\xi\|^2},$$
-
-the signal-to-noise ratio of the full weight gradient, which does not involve $r$ or the factor norms. Adding rank adds factor directions that each take up mean gradient and noise in the same proportion. Trained factors need not be random; §8 measures that they behave like random ones in this respect.
+(F1) and (F2) are statements about the trained factors; §8 tests them together through $s(r)$.
 
 **A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
 
@@ -123,7 +127,7 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 
 ## 8. Signal-to-noise ratio through the factors
 
-The argument of §6 needs the trained factors to take up mean gradient and noise like random factors. Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
+This tests assumptions (F1) and (F2) of §6 together. Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
