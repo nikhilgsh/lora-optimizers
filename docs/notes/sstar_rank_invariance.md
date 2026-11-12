@@ -94,9 +94,12 @@ $$w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2} = \sum_i p_i\, \mathrm{SNR}_i. \tag{9}$$
   Sufficient: the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix. *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds at the iterate within 11%, with no rank trend.
 - *Consequence of (F1).* $\mathrm{SNR}_f$ is the noise-share-weighted mean of the per-matrix ratios $\mathrm{SNR}_i$, and depends on $r$ only through the shares $p_i$ and the $\mathrm{SNR}_i$.
-- *Assumption (F2a), common rank factor in the factor norms.* $w_i(r) = w(r)\,v_i$, with the profile $v_i$ the same at every rank. *Test:* §8. Holds approximately: the profile shifts by 11% to 14% in total variation, and recomputing (9) with each rank's $w_i$ but r16's gradient statistics changes $\mathrm{SNR}_f$ by $r^{+0.014}$ (r16–r128).
-- *Assumption (F2b), rank-free gradient statistics in weight space.* $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ do not depend on $r$. *Test:* §8. Holds: rank exponents between $-0.05$ and $+0.02$ for every module type.
-- *Result.* Under (F1), (F2a) and (F2b), $w(r)$ cancels in (9) and $\mathrm{SNR}_f$ is rank-free.
+- *Exact.* Let $\mathrm{SNR}_W = \sum_i \|\bar g_i\|^2 / \sum_i \mathbb E\|\xi_i\|^2$ be the gradient's signal-to-noise ratio pooled over the adapted matrices in weight space. Then
+$$\frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2} = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{\sum_i p_i^{0}\,\bigl(\tfrac{w_i}{\bar w} - 1\bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr)}{\mathrm{SNR}_W}, \tag{9a}$$
+  where $p_i^{0} = \mathbb E\|\xi_i\|^2/\sum_j \mathbb E\|\xi_j\|^2$ is matrix $i$'s share of the weight-space noise and $\bar w = \sum_i p_i^0 w_i$. $\rho$ is the noise-weighted covariance between the factor weights and the per-matrix ratios.
+- *Assumption (F2), factor weights unrelated to signal-to-noise ratio.* $\rho \approx 0$. *Motivation:* if $w_i$ and $\mathrm{SNR}_i$ are unrelated across the many adapted matrices, $\rho$ is a sample covariance of order (spread of $w_i$)·(spread of $\mathrm{SNR}_i$)/$\sqrt{L}$ for $L$ matrices, about 0.01 here. *Test:* §8. Holds: $\rho$ between $-0.06$ and $0$ at every rank.
+- *Assumption (F3), rank-free pooled ratio.* $\mathrm{SNR}_W$ does not depend on $r$. *Test:* §8. Holds: rank exponent $0.000$ (r16–r128), $-0.019$ (r16–r256).
+- *Result.* Under (F1)–(F3), $\mathrm{SNR}_f = \mathrm{SNR}_W$ is rank-free, and the factor norms drop out.
 
 **A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
 
@@ -152,27 +155,15 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - (F1) holds: (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
 - The uptake rows show why the random-direction picture is only sufficient: the trained factors take up less of both the mean and the noise than random directions with the same norms, by matching factors that cancel in (9).
 
-**Tests of (F2a) and (F2b)** (same probe, weight-space gradient $g_i$ of every matrix recorded):
+**Tests of (F2) and (F3)** (same probe, weight-space gradient of every matrix recorded):
 
-| module | share of $\sum_i w_i$, r16 | r256 | exponent of $\|\bar g_i\|^2$ | exponent of $\mathbb E\|\xi_i\|^2$ |
-|---|---|---|---|---|
-| down_proj | 0.08 | 0.05 | −0.05 | −0.04 |
-| gate_proj | 0.15 | 0.16 | −0.02 | −0.02 |
-| k_proj | 0.24 | 0.17 | +0.02 | −0.01 |
-| o_proj | 0.12 | 0.15 | −0.01 | −0.02 |
-| q_proj | 0.13 | 0.15 | +0.01 | −0.01 |
-| up_proj | 0.11 | 0.15 | −0.01 | −0.02 |
-| v_proj | 0.17 | 0.18 | −0.02 | −0.03 |
+| rank | 16 | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|---|
+| $\mathrm{SNR}_W$ | 0.0340 | 0.0391 | 0.0371 | 0.0346 | 0.0338 |
+| $\rho$ | −0.056 | −0.038 | −0.001 | −0.023 | −0.028 |
 
-Exponents are over r16–r128. $\sum_i w_i \propto r^{0.60}$.
-
-| $\mathrm{SNR}_f$ from (9) | exponent r16–r128 | r16–r256 |
-|---|---|---|
-| each rank's $w_i$, r16's gradient statistics | +0.014 | +0.004 |
-| r16's $w_i$, each rank's gradient statistics | +0.004 | −0.014 |
-| each rank's $w_i$ and gradient statistics | +0.020 | −0.008 |
-
-- Each source of rank dependence in (9) is small on its own, so no cancellation between them is needed.
+- (F2) holds, though the factor weights are not independent of the gradient statistics: across matrices $w_i$ is anti-correlated with the noise energy $\mathbb E\|\xi_i\|^2$ (Spearman −0.52 at r16, −0.05 at r256) and with $\|\bar g_i\|^2$, in a way that largely cancels in the ratio $\mathrm{SNR}_i$.
+- (F3) holds, and so does its stronger per-matrix form: $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ each have rank exponents between −0.05 and +0.02 for every module type (r16–r128).
 
 The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
 
@@ -345,7 +336,7 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
-| Tests of (F1), (F2a), (F2b) (§8) | `results/assumption_tests/r{r}_iterate256.json`, field `per_matrix` (`w`, `gbar2`, `Exi2`, `xbar2`, `Ezeta2`) | probe `lora_playground/assumption_probe.py`, 256 draws in four groups |
+| Tests of (F1), (F2), (F3) (§8) | `results/assumption_tests/r{r}_iterate256.json`, field `per_matrix` (`w`, `gbar2`, `Exi2`, `xbar2`, `Ezeta2`) | probe `lora_playground/assumption_probe.py`, 256 draws in four groups |
 | T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
 
 Limits of the measurements:
