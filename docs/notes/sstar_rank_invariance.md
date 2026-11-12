@@ -87,14 +87,14 @@ with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on th
 **Why $\mathrm{SNR}_f$ is rank-free.** Notation for matrix $i$: $b_{ik}$, $a_{ik}$ the $k$-th column of $B_i$ and row of $A_i$, with unit directions $\hat b_{ik}$, $\hat a_{ik}$; $C_{i,\rm out} = \mathbb E[\xi_i\xi_i^\top]$, $C_{i,\rm in} = \mathbb E[\xi_i^\top\xi_i]$.
 
 - *Exact.* For each matrix,
-$$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top C_{i,\rm out}\, b_{ik} + a_{ik}^\top C_{i,\rm in}\, a_{ik}\bigr).$$
+$$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top C_{i,\rm out}\, b_{ik} + a_{ik}^\top C_{i,\rm in}\, a_{ik}\bigr). \tag{7}$$
 - *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$. *Test:* the uptake ratios $\|\bar x_i\|^2/(w_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(w_i\,\mathbb E\|\xi_i\|^2)$ (with $w_i$ below) both equal 1 per matrix. Untested; only the total noise uptake has been measured (§8).
 - *Consequence of (F1).* With $\operatorname{tr}(\bar g_i\bar g_i^\top) = \operatorname{tr}(\bar g_i^\top \bar g_i) = \|\bar g_i\|^2$ and $\operatorname{tr}C_{i,\rm out} = \operatorname{tr}C_{i,\rm in} = \mathbb E\|\xi_i\|^2$,
-$$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr),$$
+$$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr), \tag{8}$$
   so summed over matrices
-$$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}.$$
+$$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}. \tag{9}$$
 - *Assumption (F2), rank-free mix across matrices; sufficient, not necessary.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate. The necessary condition is that the share-weighted mean $\sum_i p_i s_i$ of the per-matrix ratios $s_i = \|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$, with noise shares $p_i$, is rank-free. Under (F1′) that is the same statement as a rank-free $\mathrm{SNR}_f$, so it does not explain it.
-- *Weaker assumption (F1′).* The displayed formula for $\mathrm{SNR}_f$ holds, which needs (F1) only on average over each matrix's factor directions. *Test:* the formula against the directly measured $\mathrm{SNR}_f$, per rank. Running.
+- *Weaker assumption (F1′).* Equation (9) holds, which needs (F1) only on average over each matrix's factor directions. *Test:* (9) against the directly measured $\mathrm{SNR}_f$, per rank. Running.
 - *Result.* Under (F1′) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
 The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$, not either assumption.
@@ -248,16 +248,16 @@ Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
 
 - *Assumption (D1), odd step map.* $F(-z) = -F(z)$ at fixed preconditioner state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed. It concerns $F$ as a function of $z$; with the buffer $h$ held fixed, the step is not odd in $x$.
 - *Exact under (D1).* $\mathbb E F(\eta) = 0$, so
-$$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0^1 \mathbb E\bigl[\partial F(t\bar x + \eta)\bigr]\,dt,$$
+$$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0^1 \mathbb E\bigl[\partial F(t\bar x + \eta)\bigr]\,dt, \tag{10}$$
   the secant slope of the mean step as the mean gradient is switched on from zero to full strength. The expectation includes the noise carried in the buffer.
 - *Assumption (D2), Stein's identity for the current gradient's noise.* Only the current noise $\zeta$ enters $z$ with weight $c$, so
-$$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK).$$
+$$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK). \tag{11}$$
   Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2 (§9) measured $\mathbb E\langle\zeta, J_x\zeta\rangle$ against $N$, with $J_x = \partial u/\partial x = c\,K$ obtained by perturbing the current gradient, and passes at every rank. Since $c$ sits inside the measured $J_x$, the test holds whatever its value; $c$ itself enters only the conversion to $K$. (D2) concerns only the current noise, so a fixed buffer is a valid setting for this test. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
 - *Assumption (D3), weak mean in the step input.* The mean is a small part of the step input,
 $$\frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s} \ll 1,$$
   so the slope of $F$ barely changes as the mean is switched on and the secant $\widetilde K$ equals the slope $K$ at full mean, which T2 measures. *Test:* $\mathrm{SNR}_f/s$ from §8 and §9. About 0.04 at the averaged weights, where (D3) holds, and about 0.4 at the iterate, where it holds only marginally.
-- *Consequence of (D1)–(D3).* By (6),
-$$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
+- *Consequence of (D1)–(D3).* From (6), (10) and (11), with $\widetilde K \approx K$,
+$$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C}, \tag{12}$$
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
 - *Test of the consequence:* needs $m$ with the expectation taken over the past minibatches stored in the buffer as well as the current one,
 $$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
@@ -277,18 +277,18 @@ $$
 \begin{aligned}
 \gamma(\bar x) &= \frac{\langle \bar x, K\bar x\rangle}{\|\bar x\|^2} = \frac{\sum_j K_{jj}\,\mu_j^2}{\sum_j \mu_j^2}, \\
 \frac{\operatorname{tr}(CK)}{\operatorname{tr}C} &= \frac{\sum_j C_{jj}K_{jj}}{\sum_j C_{jj}} = \frac{\sum_j \sigma_j^2\,K_{jj}}{\sum_j \sigma_j^2} && \text{the factor } 1/s \text{ cancels.}
-\end{aligned}
+\end{aligned} \tag{13}
 $$
 - *Assumption (D5), equal noise per unit.* $\sigma_j = \sigma$ for all $j$. *Test:* untested.
-- *Consequence of (D4) and (D5).* With $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$, the gain ratio is
-$$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\sum_j \mu_j^2\,(1+q_j)^{-1/2} \big/ \sum_j \mu_j^2}{\frac1n\sum_j (1+q_j)^{-1/2}}, \qquad \omega = G/c.$$
+- *Consequence of (D4) and (D5).* Substituting $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$ into (13), the gain ratio is
+$$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\sum_j \mu_j^2\,(1+q_j)^{-1/2} \big/ \sum_j \mu_j^2}{\frac1n\sum_j (1+q_j)^{-1/2}}, \qquad \omega = G/c. \tag{14}$$
 
 **D.3 Rank dependence of $G$.**
 
 - *Assumption (D6), mean in $k$ units.* The mean occupies $k$ of the $n$ units with equal energy and is zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest.
 - *Exact.* The total signal-to-noise ratio of the input is $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$, and $\mathrm{SNR}_z = \mathrm{SNR}_f/s$.
-- *Consequence of (D4)–(D6).* With $q = n\,\mathrm{SNR}_z/k$,
-$$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}.$$
+- *Consequence of (D4)–(D6).* Substituting $q = n\,\mathrm{SNR}_z/k$ into (14),
+$$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}. \tag{15}$$
 - *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
   - $k \propto n$, the mean spread over a number of units proportional to $r$: $q$ and $G$ are rank-free;
   - $k$ fixed: $q \propto n \propto r$, and for $q \gg 1$ and $k \ll n$, $G \approx q^{-1/2} \propto r^{-1/2}$.
