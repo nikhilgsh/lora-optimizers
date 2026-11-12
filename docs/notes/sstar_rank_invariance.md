@@ -251,7 +251,7 @@ $$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK).$$
 - *Consequence of (D1)–(D3).* By (6),
 $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
-- *Test of the consequence:* needs $m$ averaged over the noise in the buffer. At a single checkpoint the buffer's noise is frozen, and the two sides disagree (§9). Untested.
+- *Test of the consequence:* needs $m$ averaged over the noise in the buffer. At a single checkpoint the buffer's noise is frozen, and the two sides disagree (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
 
 **D.2 Typical direction.**
 
