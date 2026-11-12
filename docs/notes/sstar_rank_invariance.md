@@ -6,8 +6,16 @@ With the PoLoRA optimizer, the step size $S^*$ that minimises the eval loss afte
 
 Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the rank exponent of a ratio $m/N$ of two gradient–step cross terms, divided by a sum of loss exponents $\kappa + \nu \approx 2$ to $3$. Part II collects the measurements that test each link. Part III lists what is open.
 
-- **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $m \propto r^{\beta}$ and $N \propto r^{\alpha}$, and $S^*$ is rank-free exactly when $m/N$ is (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
-- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free at the iterate (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate $\omega \propto r^{-0.21}$, and at the averaged weights about $r^{-0.16}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold.
+- **Derived (Part I).**
+  - The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3).
+  - The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4).
+  - Hence $N \propto r^{\alpha}$, $m \propto r^{\beta}$, and $S^*$ is rank-free exactly when $m/N$ is (§5).
+  - $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
+- **Measured (Part II).**
+  - The floor follows the rank dependence of $N$ (§7).
+  - The signal-to-noise ratio through the factors is close to rank-free (§8), so the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$.
+  - $\omega \propto r^{-0.21}$ at the iterate and about $r^{-0.16}$ at the averaged weights, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$ (§9).
+  - Stein's identity, near-Gaussian noise and concentration of the step's normaliser hold.
 - **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
 # Part I. Derivation
@@ -23,15 +31,25 @@ $$x = \Bigl(\frac{\partial \mathcal L_{\rm batch}}{\partial A},\ \frac{\partial 
   $\bar x$ is the mean factor gradient and $\zeta$ its noise. Norms of $x$, $\bar x$, $\zeta$ are summed over both factors and all adapted matrices, for example $\|\bar x\|^2 = \sum \bigl(\|B^\top\bar g\|^2 + \|\bar g A^\top\|^2\bigr)$.
 - $T$: the number of training steps. $\mathcal L(S, r)$: the eval loss after $T$ steps at constant step size $S$. $S^*(r) = \arg\min_S \mathcal L$.
 - Rank exponents are taken at fixed $S$: "$X \propto r^{e}$" means $e = \partial \ln X/\partial \ln r$ with $S$ held fixed.
-- **Where quantities are evaluated.** The weights $w_t$ (the **iterate**) fluctuate around the mean path $\bar w_t$, with $\delta_t = w_t - \bar w_t$. In Part I, $\bar g$, $\bar x$, $m$, $\mathrm{SNR}_f$ and $\omega$ are evaluated on the mean path, with the factors $A$, $B$ of the mean path. At the iterate the mean gradient is instead
+- **Where quantities are evaluated.**
+  - The weights $w_t$ (the **iterate**) fluctuate around the mean path $\bar w_t$, with $\delta_t = w_t - \bar w_t$.
+  - In Part I, $\bar g$, $\bar x$, $m$, $\mathrm{SNR}_f$ and $\omega$ are evaluated on the mean path, with the factors $A$, $B$ of the mean path.
+  - At the iterate the mean gradient is instead
 $$\bar g(w_t) = \bar g(\bar w_t) + H\delta_t,$$
-  to first order, where $H$ is the Hessian and $H\delta_t$ the **pull back** towards the mean path; it can be larger than $\bar g(\bar w_t)$. The noise covariance changes only at first order in $\delta_t$, so $N$ is the same at the iterate and on the mean path to leading order. Part II measures at three weight sets: the iterate; the **averaged weights**, an exponential average of the iterate with coefficient 0.99, used as a stand-in for the mean path; and the **drained weights**, the iterate after continuing at one tenth of the learning rate, another stand-in for the mean path.
+  to first order, where $H$ is the Hessian and $H\delta_t$ the **pull back** towards the mean path. The pull back can be larger than $\bar g(\bar w_t)$.
+  - The noise covariance changes only at first order in $\delta_t$, so $N$ is the same at the iterate and on the mean path to leading order.
+  - Part II measures at three weight sets:
+    - the iterate;
+    - the **averaged weights**, an exponential average of the iterate with coefficient 0.99, a stand-in for the mean path;
+    - the **drained weights**, the iterate after continuing at one tenth of the learning rate, another stand-in for the mean path.
 
 Two cross terms between gradient and step carry the argument:
 
 $$m = \langle \bar g,\ \bar u\rangle, \qquad N = \mathbb E\langle \xi,\ u - \bar u\rangle, \qquad \mathbb E\langle g, u\rangle = m + N. \tag{0}$$
 
-$m$ is the first-order loss decrease per unit $S$ that the mean step makes on the mean gradient. $N$ is the extra decrease the step appears to make on its own minibatch, because $u$ partly follows that minibatch's noise. The inner products can be taken in merged weights or in factor space, since $\langle g,\ B\,dA + dB\,A\rangle = \langle B^\top g, dA\rangle + \langle g A^\top, dB\rangle$ for every matrix.
+- $m$ is the first-order loss decrease per unit $S$ that the mean step makes on the mean gradient.
+- $N$ is the extra decrease the step appears to make on its own minibatch, because $u$ partly follows that minibatch's noise.
+- The inner products can be taken in merged weights or in factor space, since $\langle g,\ B\,dA + dB\,A\rangle = \langle B^\top g, dA\rangle + \langle g A^\top, dB\rangle$ for every matrix.
 
 **Two parts of the loss.** Noisy gradients make the weights fluctuate around a smoother trajectory, the **mean path** $\bar w_t$. Let $\bar{\mathcal L}$ be the eval loss on the mean path and $F = \mathcal L - \bar{\mathcal L}$ the **floor**, the loss the fluctuation costs. We model both as power laws in $S$ and $r$:
 
@@ -93,12 +111,21 @@ $$\lambda_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{
 - *Assumption (F1).* The factors take up mean and noise as random directions with the same norms would, on average over each matrix:
 $$\mathrm{SNR}_f = \frac{\sum_i \lambda_i \|\bar g_i\|^2}{\sum_i \lambda_i\, \mathbb E\|\xi_i\|^2} = \frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i}, \tag{9}$$
   an average of the per-matrix ratios $\mathrm{SNR}_i$ in which matrix $i$ counts in proportion to its noise share $\pi_i$ times its factor weight $\lambda_i$.
-  Sufficient: the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix. *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds at the iterate within 11%, with no rank trend.
+  - *Sufficient:* the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix.
+  - *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds within 11% at the iterate and within 3.5% at the averaged weights, with no rank trend.
 - *Exact.* Let $\mathrm{SNR}_W = \sum_i \|\bar g_i\|^2 / \sum_i \mathbb E\|\xi_i\|^2$ be the gradient's signal-to-noise ratio pooled over the adapted matrices in weight space. Then
 $$\frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i} = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{\sum_i \pi_i\,\bigl(\tfrac{\lambda_i}{\bar\lambda} - 1\bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr)}{\mathrm{SNR}_W}, \qquad \bar\lambda = \sum_i \pi_i \lambda_i. \tag{9a}$$
   Since $\mathrm{SNR}_W = \sum_i \pi_i\,\mathrm{SNR}_i$, (9) re-weights the same average by the factor weights, and $\rho$ is the relative change this causes: the $\pi$-weighted covariance between $\lambda_i$ and $\mathrm{SNR}_i$.
-- *Assumption (F2), factor weights unrelated to signal-to-noise ratio.* $\rho \approx 0$: the matrices whose factors are large are not systematically the ones whose gradient has more signal per unit noise, so weighting by $\lambda_i$ leaves the average unchanged. *Motivation:* the factor sizes are set by initialisation, matrix shape and the shared step size, none of which refers to $\mathrm{SNR}_i$; and if $\lambda_i$ and $\mathrm{SNR}_i$ are unrelated across the many adapted matrices, $\rho$ is a sample covariance of order (spread of $\lambda_i$)·(spread of $\mathrm{SNR}_i$) divided by the square root of the number of adapted matrices, about 0.01 here. *Test:* §8. Holds: $\rho$ between $-0.06$ and $0$ at every rank.
-- *Assumption (F3), mean-field convergence of the gradient statistics.* At the ranks used, the weight-space statistics $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$, and with them $\mathrm{SNR}_W$, are close to their limit as $r \to \infty$: they depend on $r$ only through a correction small compared with the rank dependence of $\omega$. We treat this as an empirical property, with a heuristic mean-field motivation: take the matrix widths $d_{\rm in}, d_{\rm out} \to \infty$ first, so that the adapter never fills the rank of its matrix, and then $r \to \infty$. Everything the base model receives from the adapter, $B A a = \sum_{k=1}^r b_k\,(a_k^\top a)$ for an activation $a$, is then a sum over $r$ components, and under a step rule that changes it by a rank-free amount per step, the Master Theorem of Tensor Programs (Yang, arXiv 2009.10685, Theorem 2.10) suggests that such quantities, and the training trajectory they drive, approach deterministic limits as $r$ grows. Finite $r$ then adds corrections that shrink with $r$. This is not a proof: whether PoLoRA's step fits a tensor program, and how fast the corrections shrink, are not shown. *Test:* §8. Holds on Qwen, at the iterate (rank exponent of $\mathrm{SNR}_W$ $0.000$ over r16–r128, each of $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ within $\pm 0.05$ per module type) and at the averaged weights (within $\pm 6\%$ from r16 to r256).
+- *Assumption (F2), factor weights unrelated to signal-to-noise ratio.* $\rho \approx 0$.
+  - *Meaning:* the matrices whose factors are large are not systematically the ones whose gradient has more signal per unit noise, so weighting by $\lambda_i$ leaves the average unchanged.
+  - *Motivation:* the factor sizes are set by initialisation, matrix shape and the shared step size, none of which refers to $\mathrm{SNR}_i$. If $\lambda_i$ and $\mathrm{SNR}_i$ are unrelated across the adapted matrices, $\rho$ is a sample covariance of order (spread of $\lambda_i$)·(spread of $\mathrm{SNR}_i$) divided by the square root of the number of matrices, about 0.01 here.
+  - *Test:* §8. Holds: $\rho$ between $-0.06$ and $0$ at every rank.
+- *Assumption (F3), mean-field convergence of the gradient statistics.* At the ranks used, the weight-space statistics $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$, and with them $\mathrm{SNR}_W$, are close to their limit as $r \to \infty$. They depend on $r$ only through a correction small compared with the rank dependence of $\omega$. We treat this as an empirical property.
+  - *Heuristic (mean field):* take the matrix widths $d_{\rm in}, d_{\rm out} \to \infty$ first, so that the adapter never fills the rank of its matrix, and then $r \to \infty$.
+  - Everything the base model receives from the adapter, $B A a = \sum_{k=1}^r b_k\,(a_k^\top a)$ for an activation $a$, is then a sum over $r$ components.
+  - Under a step rule that changes it by a rank-free amount per step, the Master Theorem of Tensor Programs (Yang, arXiv 2009.10685, Theorem 2.10) suggests that such quantities, and the training trajectory they drive, approach deterministic limits as $r$ grows, with corrections that shrink with $r$.
+  - *Not a proof:* whether PoLoRA's step fits a tensor program, and how fast the corrections shrink, are not shown.
+  - *Test:* §8. Holds on Qwen at the iterate (rank exponent of $\mathrm{SNR}_W$ $0.000$ over r16–r128; $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ within $\pm 0.05$ per module type) and at the averaged weights (each within $\pm 6\%$ from r16 to r256).
 - *Result.* Under (F1)–(F3), $\mathrm{SNR}_f \approx \mathrm{SNR}_W$, close to its large-rank limit, and the factor norms drop out.
 
 **A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
@@ -110,11 +137,17 @@ $$\frac{\sum_i \pi_i\, \lambda_i\, \mathrm{SNR}_i}{\sum_i \pi_i\, \lambda_i} = \
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
-**Noise distribution.** Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A. Appendix D uses Stein's identity, which Gaussian noise implies but does not require. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
+**Noise distribution.**
+- Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A.
+- Appendix D uses Stein's identity, which Gaussian noise implies but does not require.
+- Minibatch gradient noise need not be Gaussian at a batch of 16 sequences: Panigrahi et al. (arXiv 1910.09626) find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32.
 
 # Part II. Measurements
 
-All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen runs use Qwen2.5-0.5B, a batch of 16 sequences of 2048 tokens, and 2000 steps at a constant learning rate per rank, followed by a 500-step drain at one tenth of it. The runs hold the learning rate fixed, not $S$, so $S$ drifts as the factor norms grow. Exponents on Qwen are fitted over r16–r128 unless stated, because the key and value projections of Qwen2.5-0.5B are 128 wide.
+- All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank.
+- The Qwen runs use Qwen2.5-0.5B, a batch of 16 sequences of 2048 tokens, and 2000 steps at a constant learning rate per rank, followed by a 500-step drain at one tenth of it.
+- The runs hold the learning rate fixed, not $S$, so $S$ drifts as the factor norms grow.
+- Exponents on Qwen are fitted over r16–r128 unless stated, because the key and value projections of Qwen2.5-0.5B are 128 wide.
 
 ## 7. The power law, the floor and the mean path
 
@@ -132,7 +165,9 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 
 **Floor, test of (3)** (floor from the drained weights, $N$ at the iterate). On Qwen the measured floor divided by $\tfrac S4 N$ is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256, close to constant in rank. So the floor grows with rank as $N$ does: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 
-**Mean path, without the fit** (drained weights). The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
+**Mean path, without the fit** (drained weights).
+- The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term.
+- This estimates $\beta$ without the fit of (1). It is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$, and larger than the fitted $\beta = 0.12$.
 
 ## 8. Signal-to-noise ratio through the factors
 
@@ -165,11 +200,14 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - (F2) holds, though the factor weights are not independent of the gradient statistics: across matrices $\lambda_i$ is anti-correlated with the noise energy $\mathbb E\|\xi_i\|^2$ (Spearman −0.52 at r16, −0.05 at r256) and with $\|\bar g_i\|^2$, in a way that largely cancels in the ratio $\mathrm{SNR}_i$.
 - (F3) holds, and so does its stronger per-matrix form: $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ each have rank exponents between −0.05 and +0.02 for every module type (r16–r128).
 
-The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
+- The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total, so by (6) the rank dependence of $m/N$ is that of $\omega$.
+- At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is $0.00307 \pm 0.00007$, $0.00335 \pm 0.00005$ and $0.00356 \pm 0.00011$ at r16, r32 and r256, a rank exponent of about $+0.05$, and (9) holds within 3.5%.
 
 ## 9. Tests of $\omega$ and of the assumptions
 
-**First estimates, at the iterate.** The step-response probe at each rank's step-2000 checkpoint gives $\omega$ between 0.1 and 0.46, so $\omega < 1$, as Appendix D expects for a polar step. These estimates cannot give the rank exponent of $\omega$, for the two reasons of §5: each rank was probed at its own learning rate, near its own $S^*$, and $m$ was taken at the iterate.
+**First estimates, at the iterate.**
+- The step-response probe at each rank's step-2000 checkpoint gives $\omega$ between 0.1 and 0.46, so $\omega < 1$, as Appendix D expects for a polar step.
+- These estimates cannot give the rank exponent of $\omega$, for the two reasons of §5: each rank was probed at its own learning rate, near its own $S^*$, and $m$ was taken at the iterate.
 
 **Tests at step 2500.** Each rank was continued from step 2000 to step 2500 at its own learning rate, keeping an average of the weights (coefficient 0.99). At step 2500 the probe used the optimizer state with either the iterate weights or the averaged weights, 64 minibatch draws, and 16 draws for the directional derivatives.
 
@@ -202,7 +240,13 @@ Gaps, in the order they would change the conclusion:
 
 Symbols used only here: $J = \partial u/\partial g$, the response of the step to the current minibatch gradient with optimizer state fixed; $H$, the Hessian of the expected loss; $\delta_t = w_t - \bar w_t$ with stationary covariance $\Sigma$. Then $u - \mathbb E u = J\xi$ and $N = \operatorname{tr}(JC)$.
 
-Assumptions: (A1) linear response, $u_t = \bar u(\bar w_t) + J\,(g_t - \bar g(\bar w_t))$ with $J$ fixed over the window; (A2) quadratic loss around the mean path, with the same Hessian for the eval and the training loss; (A3) small step, $S\|JH\| \ll 1$; (A4) $J$ symmetric; (A5) $\xi_t$ independent of $\delta_t$ and of earlier noise, which momentum violates (§3); (A6) every direction has reached its stationary fluctuation.
+Assumptions:
+- (A1) linear response, $u_t = \bar u(\bar w_t) + J\,(g_t - \bar g(\bar w_t))$ with $J$ fixed over the window;
+- (A2) quadratic loss around the mean path, with the same Hessian for the eval and the training loss;
+- (A3) small step, $S\|JH\| \ll 1$;
+- (A4) $J$ symmetric;
+- (A5) $\xi_t$ independent of $\delta_t$ and of earlier noise, which momentum violates (§3);
+- (A6) every direction has reached its stationary fluctuation.
 
 $$
 \begin{aligned}
@@ -216,11 +260,18 @@ $$
 
 The Jacobian of a polar step is singular, since a step that normalises its input does not change when the input is rescaled, so $J^{+}$ is its pseudo-inverse. The step is valid because $\Sigma$ lies in the range of $J$.
 
-How far the assumptions hold on Qwen: the step's noise is about as large as its mean, which strains A1 for a polar step; $S$ times the largest curvature seen by the step is between about 0.1 and 0.6, so A3 holds only marginally; and about half of the noise energy lies at curvatures below one hundredth of the largest, where A6 may fail within the run.
+How far the assumptions hold on Qwen:
+- A1: the step's noise is about as large as its mean, which strains linear response for a polar step.
+- A3: $S$ times the largest curvature seen by the step is between about 0.1 and 0.6, so it holds only marginally.
+- A6: about half of the noise energy lies at curvatures below one hundredth of the largest, where stationarity may not be reached within the run.
 
 ## Appendix B. The mean path, equation (4)
 
-Assumptions: (B1) the mean step $\bar u(w)$ at given weights does not depend on $S$; (B2) small steps, so the mean path $\bar w_{t+1} = \bar w_t - S\,\bar u(\bar w_t)$ follows the flow $d\bar w/d\tau = -\bar u(\bar w)$ in $\tau = S\,t$; (B3) the gradient of the eval loss on the mean path equals $\bar g$, the expected training gradient; (B4) $S$ is constant over the run.
+Assumptions:
+- (B1) the mean step $\bar u(w)$ at given weights does not depend on $S$;
+- (B2) small steps, so the mean path $\bar w_{t+1} = \bar w_t - S\,\bar u(\bar w_t)$ follows the flow $d\bar w/d\tau = -\bar u(\bar w)$ in $\tau = S\,t$;
+- (B3) the gradient of the eval loss on the mean path equals $\bar g$, the expected training gradient;
+- (B4) $S$ is constant over the run.
 
 By (B1), (B2) and (B4) the eval loss at the end of the mean path is a function of $\tau = S\,T$ alone, $\bar{\mathcal L}(S, T) = \ell(S\,T)$. Along the flow, $\ell'(\tau) = \langle \bar g, d\bar w/d\tau\rangle = -\langle \bar g, \bar u\rangle = -m$ by (B3), so
 
@@ -260,7 +311,9 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 
 PoLoRA does not normalise the current factor gradient $x$ itself. It applies its step map $F$ to the Nesterov input, a momentum-weighted average of the current and past factor gradients,
 $$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
-where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Unrolling the buffer, $z$ is a weighted sum of the current gradient (weight $c$) and of the gradient $k \ge 1$ steps back (weight $\beta_1^2(1-\beta_1)\beta_1^{k-1}$). The weights sum to 1, so over the trajectory $z = \bar x + \eta$, where the noise $\eta$ has covariance $s\,Q$ with $s$ the sum of the squared weights,
+where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$.
+- Unrolling the buffer, $z$ is a weighted sum of the current gradient (weight $c$) and of the gradient $k \ge 1$ steps back (weight $\beta_1^2(1-\beta_1)\beta_1^{k-1}$).
+- The weights sum to 1, so over the trajectory $z = \bar x + \eta$, where the noise $\eta$ has covariance $s\,Q$ with $s$ the sum of the squared weights,
 $$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9).$$
 
 So $z$ has the same mean $\bar x$ as one minibatch factor gradient but about 14 times less noise, and its signal-to-noise ratio is
@@ -274,7 +327,11 @@ $$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0
   the secant slope of the mean step as the mean gradient is switched on from zero to full strength. The expectation includes the noise carried in the buffer.
 - *Assumption (D2), Stein's identity for the current gradient's noise.* Only the current noise $\zeta$ enters $z$ with weight $c$, so
 $$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(QK). \tag{11}$$
-  Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2 (§9) measured $\mathbb E\langle\zeta, (\partial u/\partial x)\,\zeta\rangle$ against $N$, with the response $\partial u/\partial x = c\,K$ to the current gradient, obtained by perturbing the current gradient, and passes at every rank. Since $c$ sits inside the measured response, the test holds whatever its value; $c$ itself enters only the conversion to $K$. (D2) concerns only the current noise, so a fixed buffer is a valid setting for this test. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
+  - Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed.
+  - *Test:* T2 (§9) measured $\mathbb E\langle\zeta, (\partial u/\partial x)\,\zeta\rangle$ against $N$, with $\partial u/\partial x = c\,K$ obtained by perturbing the current gradient. Passes at every rank.
+  - $c$ sits inside the measured response, so the test holds whatever its value. $c$ enters only the conversion to $K$.
+  - (D2) concerns only the current noise, so a fixed buffer is a valid setting for this test.
+  - T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
 - *Assumption (D3), weak mean in the step input.* The mean is a small part of the step input,
 $$\mathrm{SNR}_z \ll 1,$$
   so the slope of $F$ barely changes as the mean is switched on and the secant $\widetilde K$ equals the slope $K$ at full mean, which T2 measures. *Test:* $\mathrm{SNR}_z$ from §8 and §9. About 0.04 at the averaged weights, where (D3) holds, and about 0.4 at the iterate, where it holds only marginally.
@@ -283,7 +340,9 @@ $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatornam
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
 - *Test of the consequence:* needs $m$ with the expectation taken over the past minibatches stored in the buffer as well as the current one,
 $$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
-  A probe at one checkpoint holds $h$ fixed and averages only over the current minibatch, which gives one random sample of this quantity. With $h$ as checkpointed, the rank exponents of the two sides agree at the averaged weights (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
+  - A probe at one checkpoint that holds $h$ fixed averages only over the current minibatch, and gives one random sample of this quantity.
+  - The fix replaces the buffer at each probe draw by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
+  - *Result* (iterate, 256 draws): $(m/N)/\mathrm{SNR}_f$ and the right side of (12) agree within 10–14% at every rank, with rank exponents $-0.21$ and $-0.19$ over r16–r128. With the buffer frozen, $(m/N)/\mathrm{SNR}_f$ is about 8 times lower.
 
 **D.2 Gains for a step that normalises unit by unit.**
 
@@ -324,7 +383,10 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(
 | $G$ from (14) | 0.51 | 0.39 | 0.35 | 0.36 | 0.39 |
 | $G$ measured, T2 | 0.43 | 0.33 | 0.29 | 0.28 | 0.21 |
 
-  The rank exponents are $-0.17$ from (14) and $-0.21$ measured over r16–r128, with levels within 20%. At r256, where the key and value projections are narrower than $r$, (14) fails. $d_\mu$ stays near 1 on the $B^\top g$ side at every rank while $d_\sigma$ grows; the units of each optimizer itself, and the averaged weights, are unmeasured.
+  - The rank exponents are $-0.17$ from (14) and $-0.21$ measured over r16–r128, with levels within 20%.
+  - At r256, where the key and value projections are narrower than $r$, (14) fails.
+  - $d_\mu$ stays near 1 on the $B^\top g$ side at every rank while $d_\sigma$ grows.
+  - The units of each optimizer itself, and the averaged weights, are unmeasured.
 
 ## Sources
 
