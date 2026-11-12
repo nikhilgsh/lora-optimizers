@@ -156,7 +156,7 @@ $$
 
 The same holds for a preconditioner that whitens the noise. The prediction for such optimizers is $\alpha = 1/2$.
 
-**Measured for PoLoRA:** $N \propto r^{0.20}$ on Qwen, not $r^{1/2}$, although $\operatorname{tr}C \propto r^{1.00}$ there. The polar step therefore passes on less of the added noise than a normalised gradient step does, and explaining $\alpha$ for PoLoRA requires the Jacobian of the polar step. The same probe on AdamW checkpoints (running, `results/step_response_adam/`) tests the prediction $\alpha = 1/2$ for a diagonal preconditioner.
+**Measured for PoLoRA:** $N \propto r^{0.20}$ on Qwen, not $r^{1/2}$, although $\operatorname{tr}C \propto r^{1.00}$ there. The polar step therefore passes on less of the added noise than a normalised gradient step does, and explaining $\alpha$ for PoLoRA requires the Jacobian of the polar step. For AdamW, a diagonal preconditioner, the prediction is $\alpha = 1/2$; it is not yet measured.
 
 ### 4.6 The mean-path excess
 
