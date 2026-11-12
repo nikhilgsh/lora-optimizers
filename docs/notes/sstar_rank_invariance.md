@@ -85,15 +85,15 @@ with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on th
 
 - *Exact.* For each matrix,
 $$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top C_{i,\rm out}\, b_{ik} + a_{ik}^\top C_{i,\rm in}\, a_{ik}\bigr).$$
-- *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$.
+- *Assumption (F1), random directions.* $\mathbb E[\hat b_{ik}\hat b_{ik}^\top] = I/d_{\rm out}$ and $\mathbb E[\hat a_{ik}\hat a_{ik}^\top] = I/d_{\rm in}$, with the directions independent of $\bar g_i$, $\xi_i$ and of the norms $\|b_{ik}\|$, $\|a_{ik}\|$. *Test:* the uptake ratios $\|\bar x_i\|^2/(w_i\|\bar g_i\|^2)$ and $\mathbb E\|\zeta_i\|^2/(w_i\,\mathbb E\|\xi_i\|^2)$ (with $w_i$ below) both equal 1 per matrix. Untested; only the total noise uptake has been measured (§8).
 - *Consequence of (F1).* With $\operatorname{tr}(\bar g_i\bar g_i^\top) = \operatorname{tr}(\bar g_i^\top \bar g_i) = \|\bar g_i\|^2$ and $\operatorname{tr}C_{i,\rm out} = \operatorname{tr}C_{i,\rm in} = \mathbb E\|\xi_i\|^2$,
 $$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr),$$
   so summed over matrices
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}.$$
-- *Assumption (F2), rank-free mix across matrices.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$.
+- *Assumption (F2), rank-free mix across matrices.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate.
 - *Result.* Under (F1) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
-(F1) and (F2) are statements about the trained factors; §8 tests them together through $s(r)$.
+The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$, not either assumption.
 
 **A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
 
@@ -127,7 +127,7 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 
 ## 8. Signal-to-noise ratio through the factors
 
-This tests assumptions (F1) and (F2) of §6 together. Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
+This tests the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$ (§6). Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
@@ -135,7 +135,20 @@ This tests assumptions (F1) and (F2) of §6 together. Write $\mathrm{SNR}_f = \t
 
 From the step-response probe's 64 minibatch draws at the step-2000 checkpoints, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
 
-The trained factors take up mean gradient and noise in the same proportion as random factors at every rank. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
+**Test of (F2).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
+
+| module | noise share r16 | noise share r256 | SNR r16 | SNR r256 |
+|---|---|---|---|---|
+| gate_proj | 0.35 | 0.14 | 0.025 | 0.017 |
+| v_proj | 0.15 | 0.29 | 0.041 | 0.045 |
+| down_proj | 0.20 | 0.11 | 0.034 | 0.038 |
+| up_proj | 0.18 | 0.23 | 0.024 | 0.025 |
+| q_proj, k_proj, o_proj | 0.13 | 0.24 | 0.012–0.023 | 0.015–0.022 |
+
+- Both forms of (F2) fail. The noise shares move with rank (gate_proj from 0.35 to 0.14, v_proj from 0.15 to 0.29), and the per-type ratios differ by up to a factor 4.
+- The shift in shares raises $\mathrm{SNR}_f$ with rank and offsets a fall within types. With the shares held at their r16 values, $\mathrm{SNR}_f \propto r^{-0.056}$; with the actual shares, $r^{-0.018}$.
+
+The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
 
 ## 9. Tests of $\omega$ and of the assumptions
 
@@ -241,6 +254,7 @@ $$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{shar
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
+| (F2) table (§8) | `results/assumption_tests/r{r}_iterate.json`, field `per_matrix` | sum `tr_mean` and `tr_noise` of both sides by module type |
 | T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
 
 Limits of the measurements:
