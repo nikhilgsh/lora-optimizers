@@ -242,7 +242,9 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 PoLoRA applies its step map $F$ to the Nesterov input
 $$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
 where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Unrolling the buffer, $z$ is a weighted sum of the current gradient (weight $c$) and of the gradient $k \ge 1$ steps back (weight $\beta_1^2(1-\beta_1)\beta_1^{k-1}$). The weights sum to 1, so over the trajectory $z = \bar x + \eta$, where the noise $\eta$ has covariance $s\,C$ with $s$ the sum of the squared weights,
-$$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9).$$ Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
+$$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9).$$
+
+Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
 
 - *Assumption (D1), odd step map.* $F(-z) = -F(z)$ at fixed preconditioner state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed. It concerns $F$ as a function of $z$; with the buffer $h$ held fixed, the step is not odd in $x$.
 - *Exact under (D1).* $\mathbb E F(\eta) = 0$, so
