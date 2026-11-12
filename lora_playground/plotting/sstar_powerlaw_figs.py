@@ -139,7 +139,7 @@ def fig_prediction(D, num=4):
         ranks = sorted(D.observed); obs = np.array([D.observed[r] for r in ranks])
         mod = np.array([D.fit["llama"]["sstar"][str(r)] for r in ranks])
         ax[0].plot(ranks, obs, "o-", color="k", label="observed (Figure 1b)")
-        ax[0].plot(ranks, mod, "s--", color="gray", label="model (3)")
+        ax[0].plot(ranks, mod, "s--", color="gray", label="model, eq. (2) of the note")
         ax[0].set_ylim(0, 1.25 * obs.max()); ax[0].set_ylabel("$S^*$"); ax[0].legend(loc="lower left", frameon=False)
         ax[0].set_title("(a) $S^*$ against rank")
         ax[1].plot(ranks, mod / obs, "o-", color="k"); ax[1].axhline(1, ls="--", color="gray", lw=1)
