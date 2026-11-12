@@ -105,7 +105,7 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov combination $\beta_1 h + (1-\beta_1) x$ of the momentum buffer $h$ and the current factor gradient. Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
-**Noise distribution.** Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A. Only the Stein step of Appendix D uses Gaussian noise. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
+**Noise distribution.** Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A. Appendix D uses Stein's identity, which Gaussian noise implies but does not require. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
 
 # Part II. Measurements
 
@@ -164,8 +164,8 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 |---|---|---|
 | T1 singular spectrum of $\bar x$ per matrix | the condition of Appendix D for a rank-free $\omega$ | fails at the iterate: the stable rank of $B^\top\bar g$ is 1.0 at every rank, that of $\bar g A^\top$ falls from 1.9 to 1.3, and the top direction's signal-to-noise ratio grows $\propto r^{1.0}$ to $r^{1.2}$ (notebook Figure 5) |
 | T2 $\omega$ from directional derivatives of the step | $\omega$ directly | at the iterate $\omega$ falls from 0.43 to 0.21, rank exponent −0.21 (r16–r128) |
-| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's lemma, Appendix D | 1.00 to 1.06 at every rank and both weight sets |
-| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussianity | 81–100% of 16 random directions pass at $p > 0.05$ |
+| T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank and both weight sets |
+| T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$ |
 | T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix |
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
@@ -230,10 +230,9 @@ Symbols used only here: the step is $u = f(x)$, a function of the factor gradien
 **D.1 $\omega$ as a ratio of gains.**
 
 - *Assumption (D1), odd step.* $f(-x) = -f(x)$ at fixed optimizer state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed; with momentum, $f$ is odd in the Nesterov combination of buffer and current gradient (§6). *Test:* none needed beyond the code.
-- *Assumption (D2), Gaussian noise.* $\zeta$ is Gaussian. *Test:* T3, Shapiro–Wilk on one-dimensional projections (§9). Passes.
-- *Exact under (D2), Stein's lemma.*
+- *Assumption (D2), Stein's identity.* For this step rule and this noise,
 $$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(CK).$$
-  *Test:* T2, $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ (§9). Passes at every rank.
+  Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2, $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ (§9). Passes at every rank. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
 - *Exact under (D1).* $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$.
 - *Assumption (D3), weak mean.* $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f$ (§8). Holds.
 - *Consequence.* By (6),
