@@ -8,6 +8,7 @@ Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the
 
 - **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
 - **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold. The mean-path identity (4) misses the level of the mean-path gain by 8 to 20 times (§9).
+- **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
 # Part I. Derivation
 
@@ -117,7 +118,7 @@ Relative to factors with random directions and the same norms, $\mathrm{SNR}_f =
 
 From the step-response probe's 64 minibatch draws at the step-2000 checkpoints, with the mean-gradient energy corrected for its bias of one $n$-th of the noise energy, $\mathrm{SNR}_f$ is 0.0224, 0.0289, 0.0227 and 0.0235 at r16, r32, r64 and r256, a rank exponent of −0.01.
 
-The trained factors take up mean gradient and noise in the same proportion as random factors at every rank. By (6) the rank dependence of $m/N$ is that of $\omega$.
+The trained factors take up mean gradient and noise in the same proportion as random factors at every rank. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
 
 ## 9. Tests of $\omega$ and of the assumptions
 
@@ -140,13 +141,25 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
 - T5 says (4) does not give the level of the mean-path gain. Its rank dependence at the averaged weights is flat up to r128.
 
-# Part III. Open
+# Part III. Status of each link and open gaps
 
-1. $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank (§9).
-2. A measurement of $\omega$ at one $S$ shared by all ranks, which the rank test of §5 requires and which T2 does not provide.
-3. Why $S\,T\,m$ exceeds the measured mean-path gain 8 to 20 times (T5).
-4. Which of (3) and its momentum form gives the level of the floor (§7).
-5. The same measurements on Llama and for AdamW.
+| link | derivation | measurement | status |
+|---|---|---|---|
+| power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fit with $\kappa$, $\nu$ shared across ranks; predicts the sign of the rank exponent of $S^*$, underpredicts its size about 3 times; per-rank $\kappa$, $\nu$ vary | weak |
+| floor $F = \tfrac S4 N$ (3), $\alpha = a_N$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank; level 1.2 without the momentum factor, 0.23 with it | exponent supported, level open |
+| mean path (4), $\beta = a_m$ | Appendix B, B4 violated by the runs | level 8 to 20 times off; ratio flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to $a_N$ | exponent weakly supported, level fails |
+| $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
+| $\mathrm{SNR}_f$ rank-free | definition (6) | flat at the iterate; unresolved at the averaged weights | gap 1 |
+| rank exponent of $\omega$ | Appendix D, with Stein's lemma confirmed | $-0.21$ at the iterate, each rank at its own $S$ | gaps 1 and 2 |
+| mechanism: stable rank of $\bar x \propto r$ | Appendix D, heuristic | fails at the iterate; untested at the averaged weights | gap 1 |
+
+Gaps, in the order they would change the conclusion:
+
+1. **Mean-path gradient.** $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
+2. **Shared step size.** $m/N$, or $\omega$, at one $S$ shared by all ranks, which §5 requires. Every measurement so far takes each rank at its own learning rate.
+3. **Level of (4).** Why $S\,T\,m$ exceeds the measured mean-path gain 8 to 20 times. Candidates are the violations of B1 and B4 (the state lags the weights, and $S$ drifts under a fixed learning rate) and $m$ varying along the path.
+4. **Level of (3).** Whether the floor follows (3) or its momentum form.
+5. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
