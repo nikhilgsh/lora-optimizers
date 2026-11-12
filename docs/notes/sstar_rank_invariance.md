@@ -18,7 +18,9 @@ Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the
 - $\Delta w$: the change of all merged weights in one optimizer step, to first order $B\,dA + dB\,A$ per matrix.
 - $S$: the step size, the Frobenius norm of $\Delta w$ per matrix, median over matrices. $u = -\Delta w/S$ is the step per unit $S$.
 - $g$: the minibatch gradient with respect to the merged weights. $\bar g = \mathbb E g$ is its mean and $\xi = g - \bar g$ its noise, with $\mathbb E$ over minibatches at fixed weights and fixed optimizer state.
-- $x = (B^\top g,\ g A^\top)$: the factor gradient of each matrix, the gradient with respect to $A$ and $B$. $\bar x = (B^\top \bar g,\ \bar g A^\top)$ is its mean and $\zeta = x - \bar x$ its noise.
+- $x$: the factor gradient, the minibatch gradient with respect to the factors $A$ and $B$. By the chain rule through $W_0 + BA$, for each matrix
+$$x = \Bigl(\frac{\partial \mathcal L_{\rm batch}}{\partial A},\ \frac{\partial \mathcal L_{\rm batch}}{\partial B}\Bigr) = \bigl(B^\top g,\ g A^\top\bigr), \qquad \bar x = \mathbb E x = \bigl(B^\top \bar g,\ \bar g A^\top\bigr), \qquad \zeta = x - \bar x = \bigl(B^\top \xi,\ \xi A^\top\bigr).$$
+  $\bar x$ is the mean factor gradient and $\zeta$ its noise. Norms of $x$, $\bar x$, $\zeta$ are summed over both factors and all adapted matrices, for example $\|\bar x\|^2 = \sum \bigl(\|B^\top\bar g\|^2 + \|\bar g A^\top\|^2\bigr)$.
 - $T$: the number of training steps. $\mathcal L(S, r)$: the eval loss after $T$ steps at constant step size $S$. $S^*(r) = \arg\min_S \mathcal L$.
 - Rank exponents are taken at fixed $S$: "$X \propto r^{e}$" means $e = \partial \ln X/\partial \ln r$ with $S$ held fixed.
 
@@ -64,7 +66,7 @@ By (2), (3) and (4),
 
 $$\frac mN \propto r^{\beta-\alpha}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
 
-$S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Since $\mathbb E\langle g, u\rangle = m + N$ by (0), this is the same as $\langle \mathbb E g, \mathbb E u\rangle$ and $\mathbb E\langle g, u\rangle$ having the same rank exponent. Because $\kappa + \nu \approx 2$ to $3$, a rank exponent of $m/N$ is reduced two- to threefold in $S^*$.
+$S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Since $\mathbb E\langle g, u\rangle = m + N$ by (0), this is the same as $\langle \mathbb E g, \mathbb E u\rangle$ and $\mathbb E\langle g, u\rangle$ having the same rank exponent. A rank exponent of $m/N$ is divided by $\kappa + \nu$ in $S^*$.
 
 Two consequences constrain how $m/N$ must be measured.
 
@@ -79,7 +81,17 @@ $$\mathrm{SNR}_f = \frac{\|\bar x\|^2}{\mathbb E\|\zeta\|^2}, \qquad \frac mN = 
 
 with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on the gradient and the factors. $\omega$ is the step's response to the mean factor gradient per unit of its energy, divided by its response to the noise per unit of noise energy, so it depends on how the optimizer turns the factor gradient into a step.
 
-**A generic case (Appendix C).** For normalised SGD on the factors, $\omega = 1$, and with factors of random direction $\mathrm{SNR}_f = \|\bar g\|^2/\mathbb E\|\xi\|^2$, independent of $r$.
+**Why $\mathrm{SNR}_f$ is rank-free.** Write $b_k$ for the $k$-th column of $B$ and $a_k$ for the $k$-th row of $A$, and $C_{\rm out} = \mathbb E[\xi\xi^\top]$, $C_{\rm in} = \mathbb E[\xi^\top\xi]$. For one matrix, exactly,
+
+$$\|\bar x\|^2 = \sum_{k=1}^{r} \bigl(b_k^\top \bar g\bar g^\top b_k + a_k^\top \bar g^\top\bar g\, a_k\bigr), \qquad \mathbb E\|\zeta\|^2 = \sum_{k=1}^{r} \bigl(b_k^\top C_{\rm out}\, b_k + a_k^\top C_{\rm in}\, a_k\bigr).$$
+
+The rank enters both as the number of terms. Each term is the mean gradient's or the noise's energy along one factor direction. If $b_k$ and $a_k$ point in uniformly random directions, independent of $\bar g$ and $\xi$, then $\mathbb E[b^\top M b] = \|b\|^2\operatorname{tr}M/d_{\rm out}$ and $\mathbb E[a^\top M a] = \|a\|^2\operatorname{tr}M/d_{\rm in}$. Since $\operatorname{tr}(\bar g\bar g^\top) = \operatorname{tr}(\bar g^\top\bar g) = \|\bar g\|^2$ and $\operatorname{tr}C_{\rm out} = \operatorname{tr}C_{\rm in} = \mathbb E\|\xi\|^2$, every term of the top sum is then $\|\bar g\|^2/\mathbb E\|\xi\|^2$ times the matching term of the bottom sum, and
+
+$$\frac{\mathbb E\|\bar x\|^2}{\mathbb E\|\zeta\|^2} = \frac{\|\bar g\|^2}{\mathbb E\|\xi\|^2},$$
+
+the signal-to-noise ratio of the full weight gradient, which does not involve $r$ or the factor norms. Adding rank adds factor directions that each take up mean gradient and noise in the same proportion. Trained factors need not be random; §8 measures that they behave like random ones in this respect.
+
+**A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
 
 **Polar steps (Appendix D).** For a step rule that is odd at fixed optimizer state, $\omega$ is a ratio of gains of the step's Jacobian. The Jacobian of a polar step is zero on part of the space spanned by the step itself, which the mean gradient occupies more than the noise does, so $\omega < 1$ for PoLoRA. Appendix D gives a condition under which $\omega$ is nevertheless rank-free: the number of directions carrying the mean factor gradient grows in proportion to $r$, equivalently the stable rank $\|\bar x\|_F^2/\|\bar x\|_2^2$ of each matrix's $\bar x$ grows in proportion to $r$.
 
@@ -111,7 +123,7 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 
 ## 8. Signal-to-noise ratio through the factors
 
-Relative to factors with random directions and the same norms, $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors. At each rank's own step-2000 weights on Qwen:
+The argument of §6 needs the trained factors to take up mean gradient and noise like random factors. Write $\mathrm{SNR}_f = \tfrac{\|\bar g\|^2}{\mathbb E\|\xi\|^2}\, s(r)$, where $s(r)$, the selectivity of the trained factors, is the ratio of $\mathrm{SNR}_f$ for the trained factors to its value for random factors with the same norms, so random factors give $s = 1$. At each rank's own step-2000 weights on Qwen:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
@@ -141,17 +153,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
 
-# Part III. Status of each link and open gaps
-
-| link | derivation | measurement | status |
-|---|---|---|---|
-| power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fits the loss closely and predicts $S^*$ within 7% at every Llama rank; cannot resolve rank exponents of $S^*$ below about 0.03; per-rank $\kappa$, $\nu$ vary | strong for $S^*$, too coarse for its exponent |
-| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank | supported |
-| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | ratio of $S\,T\,m$ to the measured gain flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to the exponent of $N$ | exponent supported to r128 |
-| $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ with $m/N \propto r^{\beta-\alpha}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
-| $\mathrm{SNR}_f$ rank-free | definition (6) | flat at the iterate; unresolved at the averaged weights | gap 1 |
-| rank exponent of $\omega$ | Appendix D, with Stein's lemma confirmed | $-0.21$ at the iterate, each rank at its own $S$ | gaps 1 and 2 |
-| mechanism: stable rank of $\bar x \propto r$ | Appendix D, heuristic | fails at the iterate; untested at the averaged weights | gap 1 |
+# Part III. Open gaps
 
 Gaps, in the order they would change the conclusion:
 
@@ -189,17 +191,13 @@ $$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = -S\,T\,\ell'(S\,T) = S\,T\,m
 
 B1 holds for a normalised step once the optimizer state has adapted to the current weights. The state lags the weights by a number of steps, about $1/(1-\beta_1)$ for momentum, which makes $\bar u$ depend on $S$ at first order in $S$. B4 fails in the Qwen runs, which hold the learning rate fixed (Part II).
 
-## Appendix C. Normalised SGD with factors of random direction
+## Appendix C. Normalised SGD on the factors
 
 For one matrix, SGD on the factors moves the merged weight by $-\eta\,\mathcal J(g)$ with $\mathcal J(g) = BB^\top g + g A^\top A$, and normalised SGD takes $u = \mathcal J(g)/\|\mathcal J(g)\|$. Write $q(X) = \langle X, \mathcal J(X)\rangle = \|B^\top X\|^2 + \|X A^\top\|^2$. If $\|\mathcal J(g)\|$ varies little between minibatches, at a value $Z$, then $u \approx \mathcal J(g)/Z$ is linear in $g$, and
 
 $$m \approx \frac{q(\bar g)}{Z}, \qquad N \approx \frac{\mathbb E\,q(\xi)}{Z}, \qquad \frac mN \approx \frac{\|\bar x\|^2}{\mathbb E\|\zeta\|^2} = \mathrm{SNR}_f,$$
 
-so $\omega = 1$. Both $\|\bar x\|^2 = \operatorname{tr}(B^\top \bar g\bar g^\top B) + \operatorname{tr}(A\bar g^\top\bar g A^\top)$ and $\mathbb E\|\zeta\|^2 = \operatorname{tr}(B^\top C_{\rm out} B) + \operatorname{tr}(A C_{\rm in} A^\top)$, with $C_{\rm out} = \mathbb E[\xi\xi^\top]$ and $C_{\rm in} = \mathbb E[\xi^\top\xi]$, are sums over the $r$ columns $b_k$ of $B$ and rows $a_k$ of $A$. If each $b_k$ and $a_k$ has a uniformly random direction independent of $\bar g$ and $\xi$, then $\mathbb E[b^\top M b] = \|b\|^2 \operatorname{tr}M/d_{\rm out}$ and similarly for $a$, and since $\operatorname{tr}C_{\rm out} = \operatorname{tr}C_{\rm in} = \mathbb E\|\xi\|^2$, the ratio of expectations is
-
-$$\frac{\mathbb E\|\bar x\|^2}{\mathbb E\|\zeta\|^2} = \frac{\|\bar g\|^2}{\mathbb E\|\xi\|^2},$$
-
-the signal-to-noise ratio of the full weight gradient, independent of $r$ and of the factor norms.
+so $\omega = 1$.
 
 **When $\|\mathcal J(g)\|$ concentrates.** Write $\|\mathcal J(\xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches.
 
