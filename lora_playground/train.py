@@ -950,6 +950,17 @@ def make_parser():
     parser.add_argument("--assumption_probe_half", type=int, default=0,
                         help="Of the T2 draws, the first this many also repeat at eps/2 (linearity check).")
     parser.add_argument("--assumption_probe_horizon", type=int, default=2000, help="T in S*T*m (T5).")
+    parser.add_argument("--assumption_ema_mode", choices=["accum", "t2", "analyse", "check"], default=None,
+                        help="Diagnostic exit mode (lora_playground/assumption_ema.py): 'accum' saves per-group sums of "
+                             "--assumption_ema_group_size draws for each of --assumption_ema_groups; 't2' merges all "
+                             "groups in --assumption_ema_dir and runs the directional-derivative pass; 'analyse' "
+                             "merges without T2; 'check' compares the probe's draw against run_one_train_step.")
+    parser.add_argument("--assumption_ema_seed_base", type=int, default=1000, help="Group g reseeds data with base+g.")
+    parser.add_argument("--assumption_ema_dir", type=str, default=None, help="Directory of group<g>.pt sums.")
+    parser.add_argument("--assumption_ema_groups", type=str, default="0", help="Comma list of group ids (accum).")
+    parser.add_argument("--assumption_ema_group_size", type=int, default=256, help="Draws per group (accum).")
+    parser.add_argument("--assumption_ema_t2", type=int, default=24, help="Fresh T2 draws (t2).")
+    parser.add_argument("--assumption_ema_out", type=str, default=None, help="JSON path (t2).")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -2327,6 +2338,35 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.assumption_ema_mode is not None:
+        from lora_playground import assumption_ema
+        if resume_state is None:
+            raise ValueError("--assumption_ema_mode requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        _ctx = assumption_ema._Ctx(args.resume_from, bare_model, model, optimizer, scheduler,
+                                   [(A, B) for A, B, _ in _named], [n for _, _, n in _named], train_loader,
+                                   args.assumption_probe_accum, args.max_grad_norm, device,
+                                   args.assumption_probe_ema_adapter)
+        log_event({"event": "assumption_ema_start", "mode": args.assumption_ema_mode, "step": resume_state["step"]})
+        if args.assumption_ema_mode == "accum":
+            assumption_ema.accumulate(_ctx, out_dir=args.assumption_ema_dir,
+                                      groups=[int(g) for g in args.assumption_ema_groups.split(",")],
+                                      group_size=args.assumption_ema_group_size,
+                                      seed_base=args.assumption_ema_seed_base, log=log_event)
+        elif args.assumption_ema_mode == "check":
+            assumption_ema.kernel_check(_ctx, train_model=model, seed=args.assumption_ema_seed_base, log=log_event)
+        else:
+            if args.assumption_ema_mode == "t2":
+                res = assumption_ema.t2(_ctx, out_dir=args.assumption_ema_dir, n_t2=args.assumption_ema_t2,
+                                        horizon=args.assumption_probe_horizon, log=log_event)
+            else:
+                res = assumption_ema.analyse_only(_ctx, out_dir=args.assumption_ema_dir,
+                                                  horizon=args.assumption_probe_horizon, log=log_event)
+            res["summary"]["step"] = resume_state["step"]
+            with open(args.assumption_ema_out, "w") as f:
+                json.dump(res, f)
+        log_event({"event": "assumption_ema_done"})
         return
     if args.assumption_probe_draws > 0:
         from lora_playground import assumption_probe

@@ -1,6 +1,8 @@
 """Summarise the assumption-probe JSONs (lora_playground/assumption_probe.py) into results/assumption_tests/summary.json.
 
 Usage: python scripts/analysis/assumption_summary.py [results/assumption_tests]
+Arms: iterate / ema (64 draws, lora_playground/assumption_probe.py) and ema2048 (2048 draws in 8 groups,
+lora_playground/assumption_ema.py; its omega SEs include the error of xbar via a delete-one-group jackknife).
 Per (rank, arm): T1 stable rank of the mean factor gradient and spike over noise, T2 omega, gammas, Stein N vs N,
 T3 Shapiro-Wilk pass fraction, T4 step-norm CV, T5 S T m against the measured mean-path gain per unit ln S
 (docs/notes/shared_step_size_central_flow.md section 6.1). Rank exponents: least-squares slope of log(value) on log r.
@@ -17,7 +19,10 @@ KEYS = ["stable_rank_mean_A_summed", "stable_rank_mean_B_summed", "stable_rank_m
         "spike_over_noise_A_median", "spike_over_noise_B_median", "snr_f", "omega", "omega_se", "omega_corrected",
         "omega_corrected_se", "gamma_xbar", "gamma_xbar_corrected", "gamma_zeta", "stein_N", "N", "stein_N_over_N",
         "eps0_rel_diff", "linearity_half_over_full", "shapiro_pass_frac_random", "shapiro_p_xbar_dir",
-        "step_norm_cv_total", "step_norm_cv_median", "m", "m_over_N", "STm", "S"]
+        "step_norm_cv_total", "step_norm_cv_median", "m", "m_over_N", "STm", "S", "n_draws",
+        "omega_corrected_se_draws", "omega_corrected_se_groups", "snr_f_se", "m_over_N_se",
+        "stable_rank_mean_A_summed_se", "stable_rank_mean_B_summed_se", "spike_over_noise_A_summed_se",
+        "spike_over_noise_B_summed_se"]
 EXP_KEYS = ["stable_rank_mean_A_summed", "stable_rank_mean_B_summed", "stable_rank_mean_A_median",
             "stable_rank_mean_B_median", "spike_over_noise_A_summed", "spike_over_noise_B_summed",
             "spike_over_noise_A_median", "spike_over_noise_B_median", "omega", "omega_corrected", "snr_f", "m_over_N"]
@@ -58,7 +63,7 @@ def main():
         print("r    srA_sum srB_sum srA_med srB_med spkA_sum spkB_sum  omega(se)        omega_c(se)      g_xbar    "
               "g_zeta    steinN/N  SWpass SWp_xbar cv_tot cv_med  STm/gain")
         for r in sorted(by_r):
-            x = by_r[r]
+            x = {k: (float("nan") if v is None else v) for k, v in by_r[r].items()}
             print(f"{r:<4} {x['stable_rank_mean_A_summed']:7.2f} {x['stable_rank_mean_B_summed']:7.2f} "
                   f"{x['stable_rank_mean_A_median']:7.2f} {x['stable_rank_mean_B_median']:7.2f} "
                   f"{x['spike_over_noise_A_summed']:8.3f} {x['spike_over_noise_B_summed']:8.3f} "
