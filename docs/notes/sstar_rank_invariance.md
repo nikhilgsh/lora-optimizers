@@ -239,10 +239,13 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 
 **D.1 $\omega$ as a ratio of gains.** This part explains $\omega$; the rank question uses only its definition (6), $\omega = (m/N)/\mathrm{SNR}_f$.
 
-PoLoRA applies its step map $F$ to the Nesterov input
+PoLoRA does not normalise the current factor gradient $x$ itself. It applies its step map $F$ to the Nesterov input, a momentum-weighted average of the current and past factor gradients,
 $$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
 where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Unrolling the buffer, $z$ is a weighted sum of the current gradient (weight $c$) and of the gradient $k \ge 1$ steps back (weight $\beta_1^2(1-\beta_1)\beta_1^{k-1}$). The weights sum to 1, so over the trajectory $z = \bar x + \eta$, where the noise $\eta$ has covariance $s\,C$ with $s$ the sum of the squared weights,
 $$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9).$$
+
+So $z$ has the same mean $\bar x$ as one minibatch factor gradient but about 14 times less noise, and its signal-to-noise ratio is
+$$\mathrm{SNR}_z = \frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s}.$$
 
 Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
 
@@ -254,8 +257,8 @@ $$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0
 $$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK). \tag{11}$$
   Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2 (§9) measured $\mathbb E\langle\zeta, J_x\zeta\rangle$ against $N$, with $J_x = \partial u/\partial x = c\,K$ obtained by perturbing the current gradient, and passes at every rank. Since $c$ sits inside the measured $J_x$, the test holds whatever its value; $c$ itself enters only the conversion to $K$. (D2) concerns only the current noise, so a fixed buffer is a valid setting for this test. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
 - *Assumption (D3), weak mean in the step input.* The mean is a small part of the step input,
-$$\frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s} \ll 1,$$
-  so the slope of $F$ barely changes as the mean is switched on and the secant $\widetilde K$ equals the slope $K$ at full mean, which T2 measures. *Test:* $\mathrm{SNR}_f/s$ from §8 and §9. About 0.04 at the averaged weights, where (D3) holds, and about 0.4 at the iterate, where it holds only marginally.
+$$\mathrm{SNR}_z \ll 1,$$
+  so the slope of $F$ barely changes as the mean is switched on and the secant $\widetilde K$ equals the slope $K$ at full mean, which T2 measures. *Test:* $\mathrm{SNR}_z$ from §8 and §9. About 0.04 at the averaged weights, where (D3) holds, and about 0.4 at the iterate, where it holds only marginally.
 - *Consequence of (D1)–(D3).* From (6), (10) and (11), with $\widetilde K \approx K$,
 $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C}, \tag{12}$$
   the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
@@ -290,7 +293,7 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\
 - *Model (D6), mean in $k$ units.* To make this concrete, let the mean occupy $k$ of the $n$ units with equal energy and be zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest. For an uneven mean, $k$ stands for the participation ratio
 $$k = \frac{\bigl(\sum_j \mu_j^2\bigr)^2}{\sum_j \mu_j^4},$$
   the effective number of units the mean occupies. For a polar step the units are singular directions, and $\bar x = (B^\top\bar g, \bar g A^\top)$ has rank at most that of $\bar g$. So $k$ grows in proportion to $r$ when $\bar g$ has effective rank well above $r$, and stays fixed when $\bar g$ has a fixed low rank.
-- *Exact.* The total signal-to-noise ratio of the input is $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$, and $\mathrm{SNR}_z = \mathrm{SNR}_f/s$.
+- *Exact.* Under (D5) and (D6), $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$.
 - *Consequence of (D4)–(D6).* Substituting $q = n\,\mathrm{SNR}_z/k$ into (14),
 $$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}. \tag{15}$$
 - *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
