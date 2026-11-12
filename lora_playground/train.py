@@ -377,6 +377,7 @@ def _smin_gram(G):
         return float("nan")
 
 
+@torch.no_grad()
 def evaluate(model, dataloader, device):
     """Held-out NLL. Under DDP, each rank evaluates its DistributedSampler
     shard; the per-rank (loss-sum, token-count) pair is then all-reduced so
@@ -936,6 +937,19 @@ def make_parser():
                         help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
                         help="JSON path for the per-pair --update_noise_draws results.")
+    parser.add_argument("--assumption_probe_draws", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/assumption_probe.py): direct tests T1-T5 of the "
+                             "assumptions of docs/notes/sstar_rank_invariance.md at --resume_from, this many draws. 0 = off.")
+    parser.add_argument("--assumption_probe_out", type=str, default=None, help="JSON path for --assumption_probe_draws.")
+    parser.add_argument("--assumption_probe_ema_adapter", type=str, default=None,
+                        help="Replace the checkpoint's adapter weights by this --save_ema_adapter file (optimizer state "
+                             "stays the checkpoint's).")
+    parser.add_argument("--assumption_probe_accum", type=int, default=4, help="grad accum per draw (minibatch size).")
+    parser.add_argument("--assumption_probe_t2", type=int, default=16,
+                        help="Draws with directional derivatives (T2); needs draws >= 3x this.")
+    parser.add_argument("--assumption_probe_half", type=int, default=0,
+                        help="Of the T2 draws, the first this many also repeat at eps/2 (linearity check).")
+    parser.add_argument("--assumption_probe_horizon", type=int, default=2000, help="T in S*T*m (T5).")
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
@@ -2313,6 +2327,24 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.assumption_probe_draws > 0:
+        from lora_playground import assumption_probe
+        if resume_state is None:
+            raise ValueError("--assumption_probe_draws requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        log_event({"event": "assumption_probe_start", "step": resume_state["step"],
+                   "ema_adapter": args.assumption_probe_ema_adapter})
+        res = assumption_probe.assumption_probe(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, n_draws=args.assumption_probe_draws,
+            grad_accum=args.assumption_probe_accum, max_grad_norm=args.max_grad_norm, device=device, log=log_event,
+            ema_adapter=args.assumption_probe_ema_adapter, n_t2=args.assumption_probe_t2,
+            n_half=args.assumption_probe_half, horizon=args.assumption_probe_horizon)
+        if args.assumption_probe_out:
+            assumption_probe.write(res, args.assumption_probe_out)
+        log_event({"event": "assumption_probe_done"})
         return
     if args.support_grad_microbatches > 0:
         from lora_playground import support_grad
