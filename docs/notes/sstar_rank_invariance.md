@@ -98,7 +98,10 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 
 **A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
 
-**Polar steps (Appendix D).** For a step rule that is odd at fixed optimizer state, $\omega$ is a ratio of gains of the step's Jacobian. The Jacobian of a polar step is zero on part of the space spanned by the step itself, which the mean gradient occupies more than the noise does, so $\omega < 1$ for PoLoRA. Appendix D gives a condition under which $\omega$ is nevertheless rank-free: the number of directions carrying the mean factor gradient grows in proportion to $r$, equivalently the stable rank $\|\bar x\|_F^2/\|\bar x\|_2^2$ of each matrix's $\bar x$ grows in proportion to $r$.
+**Polar steps (Appendix D).**
+- *Consequence of (D1)–(D3).* $\omega$ is the step's gain along $\bar x$ divided by its noise-weighted average gain.
+- *Consequence of (D5).* For a polar step $\omega < 1$, because the polar map's Jacobian is zero on directions the mean gradient occupies more than the noise does.
+- *Consequence of (D5) and (D6).* $\omega$ is rank-free if the stable rank of each matrix's $\bar x$ grows in proportion to $r$. (D6) fails at the iterate and is untested at the averaged weights (§9).
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov combination $\beta_1 h + (1-\beta_1) x$ of the momentum buffer $h$ and the current factor gradient. Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
@@ -220,31 +223,47 @@ so $\omega = 1$.
 
 **When $\|\mathcal J(g)\|$ concentrates.** Write $\|\mathcal J(\xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches.
 
-## Appendix D. Step rules that are odd at fixed state
+## Appendix D. Optimizer selectivity $\omega$ for step rules that are odd at fixed state
 
-Let the step be $u = f(x)$ with $f(-x) = -f(x)$ at fixed optimizer state. Normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed are odd. Let $C$ be the covariance of $\zeta$, $K = \mathbb E[\partial f/\partial x]$ the Jacobian of the step averaged over the noise, and $\gamma(v) = \langle v, K v\rangle/\|v\|^2$ the gain of the step along a direction $v$.
+Symbols used only here: the step is $u = f(x)$, a function of the factor gradient $x$ at fixed optimizer state; $C$ is the covariance of the factor-gradient noise $\zeta$; $K = \mathbb E[\partial f/\partial x]$ is the Jacobian of the step averaged over the noise; $\gamma(v) = \langle v, Kv\rangle/\|v\|^2$ is the gain of the step along a direction $v$.
 
-**Derived, for Gaussian noise.** Stein's lemma gives, exactly,
+**D.1 $\omega$ as a ratio of gains.**
 
-$$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(C K).$$
+- *Assumption (D1), odd step.* $f(-x) = -f(x)$ at fixed optimizer state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed; with momentum, $f$ is odd in the Nesterov combination of buffer and current gradient (§6). *Test:* none needed beyond the code.
+- *Assumption (D2), Gaussian noise.* $\zeta$ is Gaussian. *Test:* T3, Shapiro–Wilk on one-dimensional projections (§9). Passes.
+- *Exact under (D2), Stein's lemma.*
+$$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(CK).$$
+  *Test:* T2, $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ (§9). Passes at every rank.
+- *Exact under (D1).* $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$.
+- *Assumption (D3), weak mean.* $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f$ (§8). Holds.
+- *Consequence.* By (6),
+$$\omega = \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
+  the gain along the mean factor gradient divided by the noise-weighted average gain.
 
-Since $f$ is odd and $\zeta$ symmetric, $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$, exactly. When $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, $\widetilde K \approx K$, and by (6)
+**D.2 Typical direction.**
 
-$$\omega \approx \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
+- *Assumption (D4), typical direction.* The direction of $\bar x$ is distributed like $C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic.
+- *Consequence of (D4).* By Hanson–Wright, the concentration of measure behind Dvoretzky's theorem, $\gamma(\bar x)$ concentrates at $\operatorname{tr}(CK)/\operatorname{tr}C$, so $\omega \approx 1$ and $m/N \approx \mathrm{SNR}_f$ for any $K$.
+- *Test:* T2 (§9). Fails, with $\omega$ between 0.2 and 0.5 at every rank. D.3 explains why for a polar step.
 
-the gain along the mean factor gradient divided by the noise-weighted average gain. For non-Gaussian noise, Stein's lemma holds up to terms in the higher cumulants of $\zeta$.
+**D.3 Polar step.**
 
-**The concentration heuristic, and why it fails for polar steps.** If the direction of $\bar x$ were drawn with the shape of the noise, $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic, then $\langle \theta, K\theta\rangle$ would concentrate at $\operatorname{tr}(CK)/\operatorname{tr}C$ (Hanson–Wright, the concentration of measure behind Dvoretzky's theorem), and $\omega \approx 1$. For a polar step $\bar x$ is not such a direction. Take one factor's step input $M = U\Sigma V^\top$ ($r\times d$, singular values $\sigma_1, \dots, \sigma_r$) and split a perturbation $E$ into $\widetilde E = U^\top E V$ and the part $E_\perp$ outside the row space of $M$. The Jacobian of $M \mapsto UV^\top$ passes
+- *Exact, Jacobian of the polar map.* For one factor's step input $M = U\Sigma V^\top$ ($r\times d$, singular values $\sigma_1,\dots,\sigma_r$), split a perturbation $E$ into $\widetilde E = U^\top E V$ and the part $E_\perp$ outside the row space of $M$. The Jacobian of $M \mapsto UV^\top$ passes
+  - row $i$ of $E_\perp$ with gain $1/\sigma_i$,
+  - the skew part of $\widetilde E$ with gain $2/(\sigma_i + \sigma_j)$,
+  - the symmetric part of $\widetilde E$, which contains $M$ itself, with gain 0.
 
-- row $i$ of $E_\perp$ with gain $1/\sigma_i$,
-- the skew part of $\widetilde E$ with gain $2/(\sigma_i + \sigma_j)$,
-- the symmetric part of $\widetilde E$, which contains $M$ itself, with gain 0.
+  PoLoRA applies a diagonal preconditioner before the polar map, so this holds in the preconditioned coordinates.
+- *Assumption (D5), spike and bulk.* The noise spreads over the singular directions of $M$ and sees the bulk gain $1/\sigma_{\rm bulk}$; the mean gradient, being part of $M$, lies in the leading directions with gain $1/\sigma_{\rm spike}$, partly in the null space. *Test:* untested directly.
+- *Consequence of (D5).*
+$$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{share of } \bar x \text{ outside the null space}) < 1.$$
 
-The noise spreads over all directions and is passed at the gain of the bulk of the singular values, about $1/\sigma_{\rm bulk}$. The mean gradient is part of $M$, so it lies more in the leading singular directions, with gain about $1/\sigma_{\rm spike}$, and partly in the null space. Hence $\omega < 1$, and
+**D.4 Rank dependence.**
 
-$$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{share of } \bar x \text{ outside the null space}).$$
-
-**Condition for a rank-free $\omega$ (heuristic).** Both factors depend on the strength of each signal direction of $\bar x$ against the noise in that direction. The total signal and noise energies both grow with $r$ (§8). If the number of signal directions grows in proportion to $r$, each keeps its strength, and $\omega$ is rank-free. This holds when the stable rank of $\bar x$ grows in proportion to $r$, which the rows $b_k^\top \bar g$ of $B^\top\bar g$ achieve when $\bar g$ has effective rank well above $r$. If instead $\bar g$ has a fixed rank $k$, its singular values in $\bar x$ grow as $\sqrt{r/k}$ against a rank-free noise level, and $\omega \propto r^{-1/2}$. PoLoRA applies a diagonal preconditioner before the polar map, so the argument holds in the preconditioned coordinates.
+- *Assumption (D6), signal spread over a growing number of directions.* The stable rank $\|\bar x_i\|_F^2/\|\bar x_i\|_2^2$ of each matrix's mean factor gradient grows in proportion to $r$, so the signal per direction, and with it $\sigma_{\rm spike}/\sigma_{\rm bulk}$, is rank-free.
+- *Consequence of (D5) and (D6).* $\omega$ is rank-free.
+- *Alternative.* If $\bar g$ has a fixed rank $k$, the singular values of $\bar x$ grow as $\sqrt{r/k}$ against a rank-free noise level, and by (D5) $\omega \propto r^{-1/2}$.
+- *Test:* T1 and T2 (§9, notebook Figure 5). At the iterate (D6) fails: the stable rank of $\bar x$ stays between 1 and 2 at every rank, the top direction's signal-to-noise ratio grows $\propto r$, and $\omega \propto r^{-0.21}$, between the two predictions. At the averaged weights, untested (running).
 
 ## Sources
 
