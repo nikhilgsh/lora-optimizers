@@ -94,9 +94,9 @@ $$w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2} = \sum_i p_i\, \mathrm{SNR}_i. \tag{9}$$
   Sufficient: the directions of the $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$, $\xi_i$ and the norms, since then each term of (7) has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix. *Test:* (9) against the measured $\mathrm{SNR}_f$ (§8). Holds at the iterate within 11%, with no rank trend.
 - *Consequence of (F1).* $\mathrm{SNR}_f$ is the noise-share-weighted mean of the per-matrix ratios $\mathrm{SNR}_i$, and depends on $r$ only through the shares $p_i$ and the $\mathrm{SNR}_i$.
-- *Exact under (F1).* Differentiating (9) in $\ln r$ splits the rank exponent of $\mathrm{SNR}_f$ into a change within matrices and a change of mix across matrices,
-$$\frac{\partial \ln \mathrm{SNR}_f}{\partial \ln r} = \underbrace{\sum_i p_i\,\frac{\mathrm{SNR}_i}{\mathrm{SNR}_f}\,\frac{\partial \ln \mathrm{SNR}_i}{\partial \ln r}}_{\text{within}} + \underbrace{\sum_i \frac{\partial p_i}{\partial \ln r}\,\frac{\mathrm{SNR}_i}{\mathrm{SNR}_f}}_{\text{mix}}. \tag{9a}$$
-- *Result.* $\mathrm{SNR}_f$ is rank-free exactly when the within and mix terms of (9a) cancel. Each vanishes on its own if every $\mathrm{SNR}_i$ is rank-free and the shares $p_i$ do not change with $r$. *Measurement* (§8, iterate, by module type): the within term is $-0.056$ and the mix term $+0.038$, so the rank exponent is $-0.018$; neither vanishes on its own. Why they cancel is open (Part III).
+- *Assumption (F2a), common rank factor in the factor norms.* $w_i(r) = w(r)\,v_i$, with the profile $v_i$ the same at every rank. *Test:* §8. Holds approximately: the profile shifts by 11% to 14% in total variation, and recomputing (9) with each rank's $w_i$ but r16's gradient statistics changes $\mathrm{SNR}_f$ by $r^{+0.014}$ (r16–r128).
+- *Assumption (F2b), rank-free gradient statistics in weight space.* $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$ do not depend on $r$. *Test:* §8. Holds: rank exponents between $-0.05$ and $+0.02$ for every module type.
+- *Result.* Under (F1), (F2a) and (F2b), $w(r)$ cancels in (9) and $\mathrm{SNR}_f$ is rank-free.
 
 **A generic step (Appendix C).** For normalised SGD on the factors with one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean is concentrated in fewer matrices than the noise (C4).
 
@@ -152,18 +152,27 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - (F1) holds: (9) gives $\mathrm{SNR}_f$ within 11% at every rank.
 - The uptake rows show why the random-direction picture is only sufficient: the trained factors take up less of both the mean and the noise than random directions with the same norms, by matching factors that cancel in (9).
 
-**Within and mix terms of (9a).** From the step-2000-to-2500 probe at the iterate (§9), grouped by module type, with per-type signal-to-noise ratio $\|\bar x\|^2/\mathbb E\|\zeta\|^2$:
+**Tests of (F2a) and (F2b)** (same probe, weight-space gradient $g_i$ of every matrix recorded):
 
-| module | noise share r16 | noise share r256 | SNR r16 | SNR r256 |
+| module | share of $\sum_i w_i$, r16 | r256 | exponent of $\|\bar g_i\|^2$ | exponent of $\mathbb E\|\xi_i\|^2$ |
 |---|---|---|---|---|
-| gate_proj | 0.35 | 0.14 | 0.025 | 0.017 |
-| v_proj | 0.15 | 0.29 | 0.041 | 0.045 |
-| down_proj | 0.20 | 0.11 | 0.034 | 0.038 |
-| up_proj | 0.18 | 0.23 | 0.024 | 0.025 |
-| q_proj, k_proj, o_proj | 0.13 | 0.24 | 0.012–0.023 | 0.015–0.022 |
+| down_proj | 0.08 | 0.05 | −0.05 | −0.04 |
+| gate_proj | 0.15 | 0.16 | −0.02 | −0.02 |
+| k_proj | 0.24 | 0.17 | +0.02 | −0.01 |
+| o_proj | 0.12 | 0.15 | −0.01 | −0.02 |
+| q_proj | 0.13 | 0.15 | +0.01 | −0.01 |
+| up_proj | 0.11 | 0.15 | −0.01 | −0.02 |
+| v_proj | 0.17 | 0.18 | −0.02 | −0.03 |
 
-- Neither term of (9a) vanishes. The noise shares move with rank (gate_proj from 0.35 to 0.14, v_proj from 0.15 to 0.29), and the per-type ratios differ by up to a factor 4.
-- The shift in shares raises $\mathrm{SNR}_f$ with rank and offsets a fall within types. With the shares held at their r16 values, $\mathrm{SNR}_f \propto r^{-0.056}$; with the actual shares, $r^{-0.018}$.
+Exponents are over r16–r128. $\sum_i w_i \propto r^{0.60}$.
+
+| $\mathrm{SNR}_f$ from (9) | exponent r16–r128 | r16–r256 |
+|---|---|---|
+| each rank's $w_i$, r16's gradient statistics | +0.014 | +0.004 |
+| r16's $w_i$, each rank's gradient statistics | +0.004 | −0.014 |
+| each rank's $w_i$ and gradient statistics | +0.020 | −0.008 |
+
+- Each source of rank dependence in (9) is small on its own, so no cancellation between them is needed.
 
 The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total. By (6) the rank dependence of $m/N$ is that of $\omega$. Both measurements are at the iterate weights, where most of $\bar g$ is the pull back towards the mean path (§9). At the averaged weights $\mathrm{SNR}_f$ is 0.0021–0.0031 with rank exponent +0.06 (r16–r128), from too few draws to resolve.
 
@@ -193,8 +202,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 Gaps, in the order they would change the conclusion:
 
-0. **Why $\mathrm{SNR}_f$ is flat.** At the iterate the within and mix terms of (9a) are nonzero and cancel (§8). Nothing in Part I predicts the cancellation.
-1. **Mean-path gradient.** $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
+1. **Mean-path gradient.** (F2b), $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
 2. **Shared step size.** $m/N$, or $\omega$, at one $S$ shared by all ranks, which §5 requires. Every measurement so far takes each rank at its own learning rate.
 3. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
 
@@ -336,7 +344,7 @@ $$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
-| Within and mix terms (§8) | `results/assumption_tests/r{r}_iterate.json`, field `per_matrix` | sum `tr_mean` and `tr_noise` of both sides by module type |
+| Tests of (F1), (F2a), (F2b) (§8) | `results/assumption_tests/r{r}_iterate256.json`, field `per_matrix` (`w`, `gbar2`, `Exi2`, `xbar2`, `Ezeta2`) | probe `lora_playground/assumption_probe.py`, 256 draws in four groups |
 | T1–T5 (§9), Figure 5 | `results/assumption_tests/r{r}_{iterate,ema}.json` | probe `lora_playground/assumption_probe.py` via `scripts/diag/assumption_worker.sh <r>` (commit a28e290); table `python scripts/analysis/assumption_summary.py results/assumption_tests`; figure `notebooks/sstar_collapse.ipynb` Figure 5 |
 
 Limits of the measurements:
