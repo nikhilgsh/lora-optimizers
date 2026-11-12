@@ -169,7 +169,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | T2 $\omega$ from directional derivatives of the step | $\omega$ directly | iterate: 0.43 to 0.21, rank exponent −0.21; averaged weights: 0.72 to 0.38, −0.16 (r16–r128, standard error about 0.08) |
 | T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's identity, (D2) of Appendix D | 1.00 to 1.06 at every rank, at the iterate and the averaged weights |
 | T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussian projections along random directions and along $\bar x$ (weak evidence, Appendix D) | 81–100% of 16 random directions pass at $p > 0.05$, both weight sets |
-| T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
+| T4 spread of $\lVert\Delta w\rVert$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix, both weight sets |
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
 - $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
