@@ -62,6 +62,16 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
+0. **Cosine step gain of k = r over diagonal (running, L40S, eval partition).** Question: does the
+   constant-lr gain g = 2.08/1.70 ≈ 1.22 survive a cosine-to-zero schedule? Under cosine, diagonal
+   PoLoRA's speedup over AdamW falls to ≈1.13x (reaches AdamW's 9000-step cosine 0.3549 at ≈8000
+   steps: ladder 0.3651 / 0.3591 / 0.3544 at 6000 / 7000 / 8000, `rebuttal_cosine_ms*`), and
+   diagonal and DiMuon tie at 9000 (0.3496 / 0.3498). g = 9000 / N*, N* = cosine horizon at which
+   k = 256 reaches diagonal's 9000-step cosine loss. Cells: k = 256 compact refresh 200 at
+   horizon {7500, 9000} x peak lr {3e-2, 5.5e-2} (`lowrank_cosine_llama32_openmath_r256_k256`)
+   and a same-commit diagonal control at 9000, lr 5.5e-2
+   (`lowrank_cosine_control_kldiag_llama32_openmath_r256`). g >= 1.2 iff a 7500-step cell
+   reaches the control's loss. Prediction before running: g ≈ 1.05-1.12. Gates rank-k DiMuon.
 1. Express k as k / r (state ≈ Adam x (1/2 + k/(4r)) if only U in bf16 persists) and test a fixed
    k / r across LoRA ranks and model widths for a consistent wall-clock gain over diagonal.
 2. Slow U: refresh every 500 steps. Refresh 200 already matches 50. Offline, a 50-step Nyström
