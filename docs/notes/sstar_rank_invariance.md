@@ -101,10 +101,10 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 
 **A generic step (Appendix C).** For normalised SGD on the factors, $\omega = 1$.
 
-**Polar steps (Appendix D).**
-- *Consequence of (D1)–(D3).* $\omega$ is the step's gain along $\bar x$ divided by its noise-weighted average gain.
-- *Consequence of (D5).* For a polar step $\omega < 1$, because the polar map's Jacobian is zero on directions the mean gradient occupies more than the noise does.
-- *Consequence of (D5) and (D6).* $\omega$ is rank-free if the stable rank of each matrix's $\bar x$ grows in proportion to $r$. (D6) fails at the iterate and is untested at the averaged weights (§9).
+**Step rules that normalise their input (Appendix D).**
+- *Consequence of (D1)–(D3).* $\omega$ is $1/c$ times the step's gain along $\bar x$ divided by its noise-weighted average gain.
+- *Consequence of (D5).* For a step that divides its input by a running size, unit by unit (coordinates for Adam, singular directions for a polar step), the gain ratio is below 1 when the mean is concentrated in fewer units than the noise.
+- *Consequence of (D5) and (D6).* $\omega$ is rank-free if the mean's energy spreads over a number of units proportional to $r$. (D6) fails at the iterate in the factor-space spectrum of $\bar x$, and is untested in each optimizer's own units (§9).
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
@@ -203,7 +203,7 @@ F = \tfrac12\operatorname{tr}(H\Sigma) &= \tfrac S4\operatorname{tr}(JC) = \tfra
 \end{aligned}
 $$
 
-The Jacobian of a polar step is singular (Appendix D), so $J^{+}$ is its pseudo-inverse. The step is valid because $\Sigma$ lies in the range of $J$.
+The Jacobian of a polar step is singular, since a step that normalises its input does not change when the input is rescaled, so $J^{+}$ is its pseudo-inverse. The step is valid because $\Sigma$ lies in the range of $J$.
 
 How far the assumptions hold on Qwen: the step's noise is about as large as its mean, which strains A1 for a polar step; $S$ times the largest curvature seen by the step is between about 0.1 and 0.6, so A3 holds only marginally; and about half of the noise energy lies at curvatures below one hundredth of the largest, where A6 may fail within the run.
 
@@ -263,32 +263,28 @@ $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatornam
 $$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
   A probe at one checkpoint holds $h$ fixed and averages only over the current minibatch, which gives one random sample of this quantity, biased at the averaged weights because $h$ was built along the iterate. The two sides then disagree (§9). Running: each probe draw replaces the buffer by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
 
-**D.2 Typical direction.**
+**D.2 Null model: the mean is a typical direction.**
 
-- *Assumption (D4), the mean gradient is a typical direction for $K$.*
-$$\gamma(\bar x) = \frac{\operatorname{tr}(CK)}{\operatorname{tr}C},$$
-  the gain along the fixed vector $\bar x$ equals the noise-weighted average gain. Equivalently $\omega = 1$ and $m/N = \mathrm{SNR}_f$, for any $K$.
-- *Motivation (heuristic).* For a random direction $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic, $\langle\theta, K\theta\rangle$ concentrates at $\operatorname{tr}(CK)/\operatorname{tr}C$ (Hanson–Wright, the concentration of measure behind Dvoretzky's theorem). Almost every direction therefore satisfies (D4), and (D4) fails only if $\bar x$ is a special direction for $K$.
-- *Test:* T2 (§9). Fails, with $\omega$ between 0.2 and 0.5 at every rank. For a polar step $\bar x$ is special because it is part of the step input, along which the Jacobian vanishes (D.3).
+- *Assumption (D4).* The gain along the fixed vector $\bar x$ equals the noise-weighted average gain,
+$$\gamma(\bar x) = \frac{\operatorname{tr}(CK)}{\operatorname{tr}C}.$$
+  *Motivation (heuristic).* For a random direction $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic, $\langle\theta, K\theta\rangle$ concentrates at $\operatorname{tr}(CK)/\operatorname{tr}C$ (Hanson–Wright, the concentration of measure behind Dvoretzky's theorem), so (D4) fails only if $\bar x$ is a special direction for $K$.
+- *Consequence of (D4).* $\omega = 1/c$, independent of $r$.
+- *Test:* T2 (§9) measures the gain ratio $\gamma(\bar x)\big/\bigl(\operatorname{tr}(CK)/\operatorname{tr}C\bigr)$ at 0.2 to 0.7. Fails: the step damps the mean relative to the noise.
 
-**D.3 Polar step.**
+**D.3 A generic model: per-unit normalisation.** The steps of interest divide their input by a running size, unit by unit. The units are the coordinates for Adam, the singular directions of the (preconditioned) input for a polar step, and the whole matrix for normalised SGD. Write $\mu_j^2$ and $\sigma_j^2$ for the energy of the mean and of the noise of the step input $z$ in unit $j$, and $q_j = \mu_j^2/\sigma_j^2$ for that unit's signal-to-noise ratio.
 
-- *Exact, Jacobian of the polar map.* For one factor's step input $M = U\Sigma V^\top$ ($r\times d$, singular values $\sigma_1,\dots,\sigma_r$), split a perturbation $E$ into $\widetilde E = U^\top E V$ and the part $E_\perp$ outside the row space of $M$. The Jacobian of $M \mapsto UV^\top$ passes
-  - row $i$ of $E_\perp$ with gain $1/\sigma_i$,
-  - the skew part of $\widetilde E$ with gain $2/(\sigma_i + \sigma_j)$,
-  - the symmetric part of $\widetilde E$, which contains $M$ itself, with gain 0.
+- *Assumption (D5).* The step divides unit $j$ of $z$ by its root-mean-square size $\sqrt{\mu_j^2 + \sigma_j^2}$ and is otherwise linear, so its gain on unit $j$ is $(\mu_j^2 + \sigma_j^2)^{-1/2}$. For Adam this is the update at fixed second moment, whose running average contains the mean; for a polar step it ignores the coupling between singular directions in the exact Jacobian. *Test:* untested; needs $\mu_j^2$ and $\sigma_j^2$ in each optimizer's units.
+- *Consequence of (D5).* The gains are averages of $(\mu_j^2 + \sigma_j^2)^{-1/2}$ weighted by where the mean and the noise put their energy,
+$$\gamma(\bar x) = \frac{\sum_j \mu_j^2\,(\mu_j^2 + \sigma_j^2)^{-1/2}}{\sum_j \mu_j^2}, \qquad \frac{\operatorname{tr}(CK)}{\operatorname{tr}C} = \frac{\sum_j \sigma_j^2\,(\mu_j^2 + \sigma_j^2)^{-1/2}}{\sum_j \sigma_j^2}.$$
+  Units where the mean dominates ($q_j \gtrsim 1$) have a small gain and carry much of $\|\bar x\|^2$ but little noise, so the gain ratio is below 1 whenever the mean is concentrated in fewer units than the noise.
 
-  PoLoRA applies a diagonal preconditioner before the polar map, so this holds in the preconditioned coordinates.
-- *Assumption (D5), spike and bulk.* The noise spreads over the singular directions of $M$ and sees the bulk gain $1/\sigma_{\rm bulk}$; the mean gradient, being part of $M$, lies in the leading directions with gain $1/\sigma_{\rm spike}$, partly in the null space. *Test:* untested directly.
-- *Consequence of (D5).*
-$$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{share of } \bar x \text{ outside the null space}) < 1.$$
+**D.4 Rank dependence of the gain ratio.**
 
-**D.4 Rank dependence.**
-
-- *Assumption (D6), signal spread over a growing number of directions.* The stable rank $\|\bar x_i\|_F^2/\|\bar x_i\|_2^2$ of each matrix's mean factor gradient grows in proportion to $r$, so the signal per direction, and with it $\sigma_{\rm spike}/\sigma_{\rm bulk}$, is rank-free.
-- *Consequence of (D5) and (D6).* $\omega$ is rank-free.
-- *Alternative.* If $\bar g$ has a fixed rank $k$, the singular values of $\bar x$ grow as $\sqrt{r/k}$ against a rank-free noise level, and by (D5) $\omega \propto r^{-1/2}$.
-- *Test:* T1 and T2 (§9, notebook Figure 5). At the iterate (D6) fails: the stable rank of $\bar x$ stays between 1 and 2 at every rank, the top direction's signal-to-noise ratio grows $\propto r$, and $\omega \propto r^{-0.21}$, between the two predictions. At the averaged weights, untested (running).
+- *Consequence of (D5).* The gain ratio is rank-free if the distribution of the $q_j$, weighted by the mean's energy and by the noise's energy, does not change with $r$.
+- *Assumption (D6).* The mean's energy spreads over a number of units proportional to $r$, so that each unit's $q_j$ is rank-free.
+- *Consequence of (D5) and (D6).* The gain ratio, and with it $\omega$, is rank-free.
+- *Alternative.* If the mean stays in a fixed number $k$ of units while its total energy and the noise's both grow with $r$ (§8), the noise per unit is rank-free and $q_j \propto r/k$ in the mean's units. For $q_j \gg 1$ the gain ratio then falls as $r^{-1/2}$.
+- *Test:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, the polar step's units without the preconditioner. At the iterate (D6) fails: the stable rank of $\bar x$ stays between 1 and 2 and its top direction's signal-to-noise ratio grows $\propto r$. The measured gain ratio falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128), between the two cases. The $q_j$ in each optimizer's own units are untested.
 
 ## Sources
 
