@@ -183,26 +183,23 @@ def noise_per_direction(root=".."):
 
 
 def fig_noise(D, num=4):
-    """(a) total noise tr C against the tangent dimension D, one point per (model, rank, S): tr C proportional to D
-    means the noise per direction does not depend on rank; (b) noise per direction against S, relative to each
-    rank's value at its middle S (Qwen) or its only S (Llama)."""
+    """(a) noise per direction sigma_rms = sqrt(tr C / D) against rank, one run per (model, rank): Qwen at its middle
+    learning rate (the run of the step-response probe), Llama at S = 0.036. Flat means tr C grows in proportion to the
+    tangent dimension D, as it would for randomly oriented directions. (b) Qwen: sigma_rms against the step size S of
+    the three runs of each rank."""
     X = noise_per_direction(D.root)
     with plt.rc_context(RC):
         fig, ax = plt.subplots(1, 2, figsize=(13, 5), constrained_layout=True)
-        for (model, r), rows in sorted(X.items()):
-            mk = "o" if model == "qwen" else "s"
-            dims = [x[3] for x in rows]; trc = [x[2] for x in rows]
-            ax[0].plot(dims, trc, mk, color=RCOL[r], mfc="white" if model == "llama" else RCOL[r], ms=8)
-        for model, mk, ls in (("qwen", "o", "-"), ("llama", "s", "--")):
-            pts = [(x[3], x[2]) for (m, r), rows in X.items() if m == model for x in rows]
-            if len(pts) >= 2:
-                d_, t_ = np.array(pts).T; c = np.exp(np.mean(np.log(t_) - np.log(d_)))
-                xs = np.array([d_.min(), d_.max()])
-                e = np.polyfit(np.log(d_), np.log(t_), 1)[0]
-                ax[0].plot(xs, c * xs, ls, color="gray", lw=1.5, label=f"{MODELS[model]}: fitted tr $C \\propto D^{{{e:.2f}}}$; line: tr $C \\propto D$")
-        ax[0].set_xscale("log"); ax[0].set_yscale("log"); ax[0].set_xlabel("tangent dimension $D$")
-        ax[0].set_ylabel("gradient noise tr $C$"); ax[0].legend(loc="upper left", frameon=False)
-        ax[0].set_title("(a) Is tr $C \\propto D$? yes => points on the gray lines")
+        for model, mk, c, pick in (("qwen", "o-", "k", 1), ("llama", "s--", "gray", 0)):
+            ranks = sorted(r for (m, r) in X if m == model and len(X[(m, r)]) > pick)
+            if len(ranks) < 2:
+                continue
+            v = np.array([X[(model, r)][pick][1] for r in ranks])
+            e = np.polyfit(np.log(ranks), np.log(v), 1)[0]
+            ax[0].plot(ranks, v, mk, color=c, lw=2, ms=8, label=f"{MODELS[model]}: $\\propto r^{{{e:+.2f}}}$")
+        _rank_axis(ax[0], [16, 32, 64, 128, 256]); ax[0].set_ylim(0, 1.3e-4)
+        ax[0].set_ylabel(r"noise per direction $\sigma_{\rm rms}$"); ax[0].legend(loc="lower left", frameon=False)
+        ax[0].set_title("(a) Does the noise per direction depend on rank? flat => no")
         for (model, r), rows in sorted(X.items()):
             if model != "qwen" or len(rows) < 2:
                 continue
