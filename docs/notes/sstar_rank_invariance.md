@@ -103,7 +103,7 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 - *Consequence of (D5).* For a polar step $\omega < 1$, because the polar map's Jacobian is zero on directions the mean gradient occupies more than the noise does.
 - *Consequence of (D5) and (D6).* $\omega$ is rank-free if the stable rank of each matrix's $\bar x$ grows in proportion to $r$. (D6) fails at the iterate and is untested at the averaged weights (§9).
 
-**Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov combination $\beta_1 h + (1-\beta_1) x$ of the momentum buffer $h$ and the current factor gradient. Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
+**Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
 **Noise distribution.** Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A. Appendix D uses Stein's identity, which Gaussian noise implies but does not require. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
 
@@ -170,6 +170,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
 - $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
+- T2 holds the momentum buffer fixed at its checkpointed value. The gain-ratio form of $\omega$ (Appendix D.1) then disagrees with $(m/N)/\mathrm{SNR}_f$ from the same draws: 0.43 against 0.23 at r16 at the iterate, 0.72 against 3.2 at the averaged weights. Both give $\omega \propto r^{-0.16}$ to $r^{-0.17}$ (r16–r128) at the averaged weights.
 - By (5), $\omega \propto r^{-0.21}$ gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, against the measured $r^{-0.085}$.
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
@@ -227,25 +228,30 @@ so $\omega = 1$.
 
 Symbols used only here:
 
-- $f$: the step as a function of the factor gradient at fixed optimizer state, $u = f(x)$.
 - $C = \mathbb E[\zeta\zeta^\top]$: the covariance of the factor-gradient noise $\zeta$.
-- $K$: the Jacobian of the step, averaged over the noise,
-$$K = \mathbb E\Bigl[\frac{\partial f}{\partial x}\Bigr].$$
+- $K$: the Jacobian of the step map, averaged over the noise (defined in D.1).
 - $\gamma(v)$: the gain of the step along a direction $v$, how much of a small change of the gradient along $v$ the step passes on along $v$,
 $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
   $\gamma(\bar x)$ is the gain along the mean factor gradient.
 
-**D.1 $\omega$ as a ratio of gains.**
+**D.1 $\omega$ as a ratio of gains.** This part explains $\omega$; the rank question uses only its definition (6), $\omega = (m/N)/\mathrm{SNR}_f$.
 
-- *Assumption (D1), odd step.* $f(-x) = -f(x)$ at fixed optimizer state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed; with momentum, $f$ is odd in the Nesterov combination of buffer and current gradient (§6). *Test:* none needed beyond the code.
-- *Assumption (D2), Stein's identity.* For this step rule and this noise,
-$$N = \mathbb E\langle \zeta, f(\bar x + \zeta)\rangle = \operatorname{tr}(CK).$$
-  Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2, $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ (§9). Passes at every rank. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
-- *Exact under (D1).* $\mathbb E f(\zeta) = 0$, so $\mathbb E f(\bar x + \zeta) = \widetilde K \bar x$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar x + \zeta)]\,dt$. $\widetilde K$ is the secant slope of the mean step as the mean gradient is switched on from zero to full strength, while $K$ is the slope at full strength.
-- *Assumption (D3), weak mean.* $\|\bar x\|^2 \ll \mathbb E\|\zeta\|^2$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f$ (§8). Holds.
-- *Consequence.* By (6),
-$$\omega = \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
-  the gain along the mean factor gradient divided by the noise-weighted average gain.
+PoLoRA applies its step map $F$ to the Nesterov input
+$$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
+where $h$ is the momentum buffer before the current step and $x$ the current factor gradient, so $u = F(z)$. Over the trajectory the weights on past gradients sum to 1, so $z = \bar x + \eta$, with $\eta$ the noise from the current and all earlier gradients, of covariance about $s\,C$ for a constant $s < 1$ set by $\beta_1$. Let $K = \mathbb E[\partial F/\partial z]$, with $\mathbb E$ over $\eta$.
+
+- *Assumption (D1), odd step map.* $F(-z) = -F(z)$ at fixed preconditioner state. Holds by construction for normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed. It concerns $F$ as a function of $z$; with the buffer $h$ held fixed, the step is not odd in $x$.
+- *Exact under (D1).* $\mathbb E F(\eta) = 0$, so
+$$\mathbb E F(\bar x + \eta) = \widetilde K \bar x, \qquad \widetilde K = \int_0^1 \mathbb E\bigl[\partial F(t\bar x + \eta)\bigr]\,dt,$$
+  the secant slope of the mean step as the mean gradient is switched on from zero to full strength. The expectation includes the noise carried in the buffer.
+- *Assumption (D2), Stein's identity for the current gradient's noise.* Only the current noise $\zeta$ enters $z$ with weight $c$, so
+$$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(CK).$$
+  Gaussian $\zeta$ is sufficient (Stein's lemma) but not needed. *Test:* T2 (§9) measured $\mathbb E\langle\zeta, K\zeta\rangle$ against $N$ at a fixed buffer and passes. T3 (Shapiro–Wilk on one-dimensional projections) is weak evidence for Gaussianity: it tests random directions, and in high dimension most one-dimensional projections of a distribution whose norm concentrates are close to Gaussian whatever the distribution (Diaconis–Freedman). Its informative direction is $\bar x$, which also passes.
+- *Assumption (D3), weak mean in the step input.* $\|\bar x\|^2 \ll \mathbb E\|\eta\|^2 = s\operatorname{tr}C$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_f/s$. With $\mathrm{SNR}_f \approx 0.03$ (§8) and $s \approx 0.07$ at $\beta_1 = 0.9$, the ratio is about 0.4, so (D3) holds only marginally: momentum makes the mean a large part of the step input.
+- *Consequence of (D1)–(D3).* By (6),
+$$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C},$$
+  the gain along the mean factor gradient divided by the noise-weighted average gain, times the rank-free factor $1/c$.
+- *Test of the consequence:* needs $m$ averaged over the noise in the buffer. At a single checkpoint the buffer's noise is frozen, and the two sides disagree (§9). Untested.
 
 **D.2 Typical direction.**
 
