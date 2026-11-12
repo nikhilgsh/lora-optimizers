@@ -104,7 +104,7 @@ The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that e
 **Step rules that normalise their input (Appendix D).**
 - *Consequence of (D1)–(D3).* $\omega$ is $1/c$ times the step's gain along $\bar x$ divided by its noise-weighted average gain.
 - *Consequence of (D4) and (D5).* For a step that divides each unit of its input (coordinates for Adam, singular directions for a polar step) by that unit's root-mean-square size, the gain ratio $G$ is below 1 when the mean is concentrated in fewer units than the noise.
-- *Consequence of (D4)–(D6).* $\omega$ is rank-free if the number of units carrying the mean grows in proportion to $r$, and falls as $r^{-1/2}$ if it stays fixed. At the iterate the factor-space spectrum of $\bar x$ is close to the fixed case; in each optimizer's own units it is unmeasured (§9).
+- *Consequence of (D4)–(D6).* $\omega$ depends on $r$ only through $d_\mu/d_\sigma$, the ratio of the numbers of units occupied by the mean and by the noise (14). At the iterate, in factor space, $d_\mu$ stays near 1 while $d_\sigma$ grows as $r^{0.42}$ on one side, which predicts the measured $\omega \propto r^{-0.21}$ (Appendix D.3).
 
 **Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov input $z = \beta_1^2 h + (1-\beta_1)(1+\beta_1)\,x$, built from the momentum buffer $h$ and the current factor gradient (Appendix D.1). Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
@@ -282,25 +282,30 @@ $$
 \frac{\operatorname{tr}(CK)}{\operatorname{tr}C} &= \frac{\sum_j C_{jj}K_{jj}}{\sum_j C_{jj}} = \frac{\sum_j \sigma_j^2\,K_{jj}}{\sum_j \sigma_j^2} && \text{the factor } 1/s \text{ cancels.}
 \end{aligned} \tag{13}
 $$
-- *Assumption (D5), equal noise per unit.* $\sigma_j = \sigma$ for all $j$. *Test:* T1 (§9) gives the stable rank of the noise in factor space, an estimate of the number of units the noise occupies. It is 5 to 19, far below $n = r$, and grows as $r^{0.42}$ on the $B^\top g$ side and $r^{0.04}$ on the $gA^\top$ side (r16–r128, iterate). Fails.
-- *Consequence of (D4) and (D5).* Substituting $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$ into (13), the gain ratio is
-$$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{\sum_j \mu_j^2\,(1+q_j)^{-1/2} \big/ \sum_j \mu_j^2}{\frac1n\sum_j (1+q_j)^{-1/2}}, \qquad \omega = G/c. \tag{14}$$
+Write the effective numbers of units occupied by the mean and by the noise as the participation ratios of their energies,
+$$d_\mu = \frac{\bigl(\sum_j \mu_j^2\bigr)^2}{\sum_j \mu_j^4}, \qquad d_\sigma = \frac{\bigl(\sum_j \sigma_j^2\bigr)^2}{\sum_j \sigma_j^4}.$$
+
+- *Model (D5), noise in $d_\sigma$ units.* The noise has the same variance $\sigma^2$ in each of $d_\sigma$ units and none in the others.
+- *Model (D6), mean in $d_\mu$ units.* The mean has the same energy in each of $d_\mu$ units, all among the units carrying noise, and none in the others, so $q_j = q$ in those units and $q_j = 0$ in the other noisy units.
+- *Exact under (D5) and (D6).* $\mathrm{SNR}_z = d_\mu\, q / d_\sigma$, so
+$$q = \frac{d_\sigma}{d_\mu}\,\mathrm{SNR}_z.$$
+- *Consequence of (D4)–(D6).* With $K_{jj} = \sigma^{-1}(1+q_j)^{-1/2}$ in (13),
+$$G := \frac{\gamma(\bar x)}{\operatorname{tr}(CK)/\operatorname{tr}C} = \frac{(1+q)^{-1/2}}{\frac{d_\mu}{d_\sigma}(1+q)^{-1/2} + 1 - \frac{d_\mu}{d_\sigma}}, \qquad \omega = G/c. \tag{14}$$
 
 **D.3 Rank dependence of $G$.**
 
-- *Consequence of (14).* $G$ is rank-free if the distribution of the $q_j$ over the units, weighted by $\mu_j^2$, does not change with $r$.
+- *Consequence of (14).* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $d_\mu/d_\sigma$:
+  - $d_\mu/d_\sigma$ rank-free: $q$ and $G$ are rank-free;
+  - $d_\mu \ll d_\sigma$ and $q \gg 1$: $G \approx q^{-1/2} \propto (d_\sigma/d_\mu)^{-1/2}$.
+- *What sets $d_\mu$, for a polar step.* The units are singular directions, and $\bar x = (B^\top\bar g, \bar g A^\top)$ has rank at most that of $\bar g$. So $d_\mu$ grows in proportion to $r$ if $\bar g$ has effective rank well above $r$, and stays fixed if $\bar g$ has a fixed low rank. What sets $d_\sigma$ is not derived.
+- *Measurement of $d_\mu$ and $d_\sigma$:* T1 (§9, notebook Figure 5) gives the stable ranks of the mean and of the noise in factor space, which estimate $d_\mu$ and $d_\sigma$ in the polar step's units without the preconditioner. At the iterate (r16–r128):
 
-- *Model (D6), mean in $k$ units.* To make this concrete, let the mean occupy $k$ of the $n$ units with equal energy and be zero in the others: $q_j = q$ for $k$ units, $q_j = 0$ for the rest. For an uneven mean, $k$ stands for the participation ratio
-$$k = \frac{\bigl(\sum_j \mu_j^2\bigr)^2}{\sum_j \mu_j^4},$$
-  the effective number of units the mean occupies. For a polar step the units are singular directions, and $\bar x = (B^\top\bar g, \bar g A^\top)$ has rank at most that of $\bar g$. So $k$ grows in proportion to $r$ when $\bar g$ has effective rank well above $r$, and stays fixed when $\bar g$ has a fixed low rank.
-- *Exact.* Under (D5) and (D6), $\mathrm{SNR}_z = \sum_j \mu_j^2/(n\sigma^2) = kq/n$.
-- *Consequence of (D4)–(D6).* Substituting $q = n\,\mathrm{SNR}_z/k$ into (14),
-$$G = \frac{(1+q)^{-1/2}}{\frac kn (1+q)^{-1/2} + 1 - \frac kn}. \tag{15}$$
-- *Result.* $\mathrm{SNR}_z$ is rank-free (§8), so $G$ depends on $r$ only through $k/n$:
-  - $k \propto n$, the mean spread over a number of units proportional to $r$: $q$ and $G$ are rank-free;
-  - $k$ fixed: $q \propto n \propto r$, and for $q \gg 1$ and $k \ll n$, $G \approx q^{-1/2} \propto r^{-1/2}$.
-- *Repair of (D5).* Let the noise occupy $n_N$ units with equal energy, the participation ratio of the $\sigma_j^2$. Repeating the steps with $n_N$ in place of $n$, $q \approx (n_N/k)\,\mathrm{SNR}_z$, and with $k$ fixed and $q \gg 1$, $G \propto n_N^{-1/2}$. The rank dependence of $G$ is then half that of $n_N$, with the opposite sign.
-- *Measurement of $k$:* T1 (§9, notebook Figure 5) measures the spectrum of $\bar x$ in factor space, which approximates the polar step's units without the preconditioner. At the iterate the stable rank of $\bar x$, which estimates $k$, stays between 1 and 2 at every rank, the fixed-$k$ case. With $n_N$ from the noise stable rank, the repaired model predicts $G \propto r^{-0.21}$ on the $B^\top g$ side and $r^{0}$ on the $gA^\top$ side, against the measured $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights (r16–r128). The fixed-$k$ model with (D5) predicts about $r^{-0.48}$ with the measured $\mathrm{SNR}_z$ and $k$, and is ruled out. $\mu_j$, $\sigma_j$ in each optimizer's own units are unmeasured.
+| side | $d_\mu$ | $d_\sigma$ | predicted exponent of $G$ |
+|---|---|---|---|
+| $B^\top g$ | 1.0 at every rank | 7 to 18, $\propto r^{0.42}$ | $-0.21$ |
+| $gA^\top$ | 1.9 to 1.4 | 5 to 7, $\propto r^{0.04}$ | about $0$ to $-0.1$ |
+
+  The measured $G$ falls as $r^{-0.21}$ at the iterate and $r^{-0.16}$ at the averaged weights. (D5) with $d_\sigma = n = r$ would instead give about $r^{-0.5}$. $d_\mu$ and $d_\sigma$ in each optimizer's own units, and at the averaged weights, are unmeasured.
 
 ## Sources
 
