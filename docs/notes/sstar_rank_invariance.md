@@ -91,7 +91,8 @@ $$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 =
   so summed over matrices
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}.$$
 - *Assumption (F2), rank-free mix across matrices.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate.
-- *Result.* Under (F1) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
+- *Weaker assumption (F1′).* The displayed formula for $\mathrm{SNR}_f$ holds, which needs (F1) only on average over each matrix's factor directions. *Test:* the formula against the directly measured $\mathrm{SNR}_f$, per rank. Running.
+- *Result.* Under (F1′) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
 The selectivity $s(r)$ of §8 tests only the combination of (F1) and (F2) that enters $\mathrm{SNR}_f$, not either assumption.
 
