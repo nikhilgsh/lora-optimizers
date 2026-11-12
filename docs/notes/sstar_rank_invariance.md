@@ -90,7 +90,7 @@ $$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik}
 $$\mathbb E\|\bar x_i\|^2 = w_i\,\|\bar g_i\|^2, \qquad \mathbb E\|\zeta_i\|^2 = w_i\,\mathbb E\|\xi_i\|^2, \qquad w_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr),$$
   so summed over matrices
 $$\mathrm{SNR}_f = \frac{\sum_i w_i \|\bar g_i\|^2}{\sum_i w_i\, \mathbb E\|\xi_i\|^2}.$$
-- *Assumption (F2), rank-free mix across matrices.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate.
+- *Assumption (F2), rank-free mix across matrices; sufficient, not necessary.* The shares $w_i\,\mathbb E\|\xi_i\|^2 / \sum_j w_j\,\mathbb E\|\xi_j\|^2$ do not change with $r$, or every matrix has the same $\|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$. *Test:* noise shares and per-matrix signal-to-noise ratios across ranks (§8). Fails in both forms at the iterate. The necessary condition is that the share-weighted mean $\sum_i p_i s_i$ of the per-matrix ratios $s_i = \|\bar g_i\|^2/\mathbb E\|\xi_i\|^2$, with noise shares $p_i$, is rank-free. Under (F1′) that is the same statement as a rank-free $\mathrm{SNR}_f$, so it does not explain it.
 - *Weaker assumption (F1′).* The displayed formula for $\mathrm{SNR}_f$ holds, which needs (F1) only on average over each matrix's factor directions. *Test:* the formula against the directly measured $\mathrm{SNR}_f$, per rank. Running.
 - *Result.* Under (F1′) and (F2), $\mathrm{SNR}_f$ does not depend on $r$. The rank enters only through $w_i$, as a common factor of signal and noise in each matrix.
 
@@ -175,6 +175,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 Gaps, in the order they would change the conclusion:
 
+0. **Why $\mathrm{SNR}_f$ is flat.** The sufficient condition (F2) fails at the iterate, and the measured flatness comes from a shift in noise shares across module types that offsets a fall of the signal-to-noise ratio within types (§8). Nothing in Part I predicts that offset.
 1. **Mean-path gradient.** $\mathrm{SNR}_f$, $\omega$ and the spectrum of $\bar x$ at the averaged weights, with a few thousand minibatch draws per rank. This decides whether the fall of $\omega$ belongs to the mean-path gradient or to the pull back.
 2. **Shared step size.** $m/N$, or $\omega$, at one $S$ shared by all ranks, which §5 requires. Every measurement so far takes each rank at its own learning rate.
 3. **Scope.** The mechanism is measured on Qwen2.5-0.5B only, with one seed per rank. Llama-3.2-1B enters only through the fit of (1), and AdamW not at all.
