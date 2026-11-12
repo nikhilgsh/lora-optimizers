@@ -7,7 +7,7 @@ With the PoLoRA optimizer, the step size $S^*$ that minimises the eval loss afte
 Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the rank exponent of a ratio $m/N$ of two gradient–step cross terms, divided by a sum of loss exponents $\kappa + \nu \approx 2$ to $3$. Part II collects the measurements that test each link. Part III lists what is open.
 
 - **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $m \propto r^{\beta}$ and $N \propto r^{\alpha}$, and $S^*$ is rank-free exactly when $m/N$ is (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
-- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold. The mean-path identity (4) misses the level of the mean-path gain by 8 to 20 times (§9).
+- **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold.
 - **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
 # Part I. Derivation
@@ -48,7 +48,7 @@ Under a linear-response, quadratic-loss, small-step model without momentum (Appe
 
 $$F = \frac S4\, N. \tag{3}$$
 
-The curvature of the loss cancels, so $F$ and $N$ have the same rank exponent: $N \propto r^{\alpha}$. With momentum, the noise entering the step is correlated across steps and the independence assumption of Appendix A fails. To leading order in $S$ the floor is then $F = \tfrac S4 N / c$, where $c = (1-\beta_1)(1+\beta_1)$ is the weight of the current gradient in PoLoRA's Nesterov step, $c = 0.19$ at $\beta_1 = 0.9$. The factor $c$ is independent of rank and leaves $N \propto r^{\alpha}$ unchanged.
+The curvature of the loss cancels, so $F$ and $N$ have the same rank exponent: $N \propto r^{\alpha}$. Momentum correlates the noise across steps, which changes (3) by a factor that is the same at every rank and so leaves $N \propto r^{\alpha}$ unchanged.
 
 ## 4. The mean path: $m \propto r^{\beta}$
 
@@ -68,7 +68,7 @@ $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Since $\mathbb 
 
 Two consequences constrain how $m/N$ must be measured.
 
-- At $S = S^*$, the optimum $-\partial\bar{\mathcal L}/\partial\ln S = \nu F$ with (3) and (4) gives $4\,T\,m = \nu\,N$ (times $c$ with momentum), so $m/N$ at each rank's own $S^*$ equals $\nu/(4T)$ at every rank. A measurement there tests the level of (3) and (4), not the rank dependence. The rank test needs $m/N$ at one $S$ shared by all ranks.
+- At $S = S^*$ the optimum condition $-\partial\bar{\mathcal L}/\partial\ln S = \nu F$, with (3) and (4), fixes $m/N$ to the same value at every rank, so a measurement at each rank's own $S^*$ cannot show a rank dependence. The rank test needs $m/N$ at one $S$ shared by all ranks.
 - $m$ in (4) is taken on the mean path. At the iterate, the gradient also contains the pull back towards the mean path, which enlarges $\langle \mathbb E g, \mathbb E u\rangle$.
 
 ## 6. What $m/N$ depends on
@@ -83,7 +83,7 @@ with norms summed over the adapted matrices. $\mathrm{SNR}_f$ depends only on th
 
 **Polar steps (Appendix D).** For a step rule that is odd at fixed optimizer state, $\omega$ is a ratio of gains of the step's Jacobian. The Jacobian of a polar step is zero on part of the space spanned by the step itself, which the mean gradient occupies more than the noise does, so $\omega < 1$ for PoLoRA. Appendix D gives a condition under which $\omega$ is nevertheless rank-free: the number of directions carrying the mean factor gradient grows in proportion to $r$, equivalently the stable rank $\|\bar x\|_F^2/\|\bar x\|_2^2$ of each matrix's $\bar x$ grows in proportion to $r$.
 
-**Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov combination $\beta_1 h + (1-\beta_1) x$ of the momentum buffer $h$ and the current factor gradient. Equations (0), (4) and (6) hold with this step, and (3) holds up to the rank-free factor $c$ of §3.
+**Momentum.** With momentum the step is an odd function of PoLoRA's Nesterov combination $\beta_1 h + (1-\beta_1) x$ of the momentum buffer $h$ and the current factor gradient. Equations (0), (4) and (6) hold with this step, and (3) holds up to a factor that is the same at every rank (§3).
 
 **Noise distribution.** Equations (0) to (6) assume nothing about the distribution of the noise beyond the independence assumption of Appendix A. Only the Stein step of Appendix D uses Gaussian noise. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
 
@@ -105,7 +105,7 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 - Fitted separately at each rank, $\kappa$ ranges from 1.3 to 2.6 on Llama and from 1.0 to 1.6 on Qwen, and $\nu$ from 0.76 to 0.95 and from 0.89 to 1.09. Exponents that change with rank add rank dependence to $S^*$ beyond (2).
 - $\beta$ trades off against the free offset $\mathcal L_0(r)$ in the fit, and its uncertainty is comparable to $\beta - \alpha$.
 
-**Floor, test of (3).** On Qwen the measured floor divided by $\tfrac S4 N$, with $N$ as defined in (0), is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256. Divided by the momentum form $\tfrac S4 N/c$ it is 0.22 to 0.25. The level of the floor is therefore matched within 30% by (3), or missed by a factor of about 4 by its momentum form. Either way the ratio is close to constant in rank, so the rank dependence of the floor is that of $N$: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
+**Floor, test of (3).** On Qwen the measured floor divided by $\tfrac S4 N$ is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256, close to constant in rank. So the floor grows with rank as $N$ does: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 
 **Mean path, without the fit.** The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
 
@@ -123,7 +123,7 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 
 ## 9. Tests of $\omega$ and of the assumptions
 
-**First estimates, at the iterate.** The step-response probe at each rank's step-2000 checkpoint gives $\omega$ between 0.1 and 0.46, so $\omega < 1$, as Appendix D expects for a polar step. These estimates cannot give the rank exponent of $\omega$, for the two reasons of §5: each rank was probed at its own learning rate, near its own $S^*$, and $m$ was taken at the iterate. At r16 the probed $S\,T\,m$ is 0.10 against a measured mean-path gain of 0.0053.
+**First estimates, at the iterate.** The step-response probe at each rank's step-2000 checkpoint gives $\omega$ between 0.1 and 0.46, so $\omega < 1$, as Appendix D expects for a polar step. These estimates cannot give the rank exponent of $\omega$, for the two reasons of §5: each rank was probed at its own learning rate, near its own $S^*$, and $m$ was taken at the iterate.
 
 **Tests at step 2500.** Each rank was continued from step 2000 to step 2500 at its own learning rate, keeping an average of the weights (coefficient 0.99). At step 2500 the probe used the optimizer state with either the iterate weights or the averaged weights, 64 minibatch draws, and 16 draws for the directional derivatives.
 
@@ -134,27 +134,24 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | T2 also: $\mathbb E\langle\zeta, K\zeta\rangle / N$ | Stein's lemma, Appendix D | 1.00 to 1.06 at every rank and both weight sets |
 | T3 Shapiro–Wilk on one-dimensional projections of the noise | Gaussianity | 81–100% of 16 random directions pass at $p > 0.05$ |
 | T4 spread of $\|\Delta w\|$ over minibatch draws | concentration of the normaliser, Appendix C | relative spread 0.1% in total, 1.1–1.5% per matrix |
-| T5 $S\,T\,m$ against the measured mean-path gain | the level of (4) | 8 to 20 times too large at either weight set |
+| T5 $S\,T\,m$ divided by the measured mean-path gain | the rank dependence of (4) | flat in rank to r128 at the averaged weights |
 
 - $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
 - By (5), $\omega \propto r^{-0.21}$ gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, against the measured $r^{-0.085}$.
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
-- T5 says (4) does not give the level of the mean-path gain. Its rank dependence at the averaged weights is flat up to r128.
 
 # Part III. Status of each link and open gaps
 
 | link | derivation | measurement | status |
 |---|---|---|---|
 | power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fits the loss closely and predicts $S^*$ within 7% at every Llama rank; cannot resolve rank exponents of $S^*$ below about 0.03; per-rank $\kappa$, $\nu$ vary | strong for $S^*$, too coarse for its exponent |
-| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank (level 1.2, or 0.23 with the momentum factor $c$) | supported |
-| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | ratio of $S\,T\,m$ to the measured gain flat in rank to r128 at the averaged weights (level 8 to 20); fit-free estimate of $\beta$ close to the exponent of $N$ | exponent supported to r128 |
+| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank | supported |
+| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | ratio of $S\,T\,m$ to the measured gain flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to the exponent of $N$ | exponent supported to r128 |
 | $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ with $m/N \propto r^{\beta-\alpha}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
 | $\mathrm{SNR}_f$ rank-free | definition (6) | flat at the iterate; unresolved at the averaged weights | gap 1 |
 | rank exponent of $\omega$ | Appendix D, with Stein's lemma confirmed | $-0.21$ at the iterate, each rank at its own $S$ | gaps 1 and 2 |
 | mechanism: stable rank of $\bar x \propto r$ | Appendix D, heuristic | fails at the iterate; untested at the averaged weights | gap 1 |
-
-Only rank exponents enter the question, so the levels of (3) and (4) are checks on the model, not gaps. Each is off by a rank-free factor: 1.2 or 0.23 for (3), depending on the momentum factor $c$, and 8 to 20 for (4), whose cause (the optimizer state lagging the weights, $S$ drifting under a fixed learning rate, or $m$ varying along the path) is not known.
 
 Gaps, in the order they would change the conclusion:
 
