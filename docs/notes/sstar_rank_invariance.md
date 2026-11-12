@@ -70,9 +70,11 @@ $S^*$ is therefore rank-free exactly when $m/N$ is rank-free. Since $\mathbb E\l
 
 **A generic case (Appendix C).** For normalised SGD on the factors, with factors whose columns and rows point in random directions, $m/N = \|\bar G\|^2/\mathbb E\|\Xi\|^2$, the signal-to-noise ratio of the full weight gradient, independent of $r$. The rank enters both $m$ and $N$ as a sum over the $r$ factor components, and each component carries signal and noise in the same proportion.
 
+**General step rules (Appendix D).** For any step rule that is odd at fixed optimizer state and Gaussian noise, $m/N \approx \langle \bar g_f, K\bar g_f\rangle/\operatorname{tr}(CK)$, where $K$ is the noise-averaged Jacobian of the step and $C$ the noise covariance. If the mean gradient is a typical direction for $K$, concentration of measure gives $m/N \approx \mathrm{SNR}_f$ whatever the step rule. This last step is a heuristic, not a derivation.
+
 **Momentum.** With momentum the step is an odd function of the momentum buffer $h$, an exponential average of past gradients, and $h = \bar g + {}$noise with covariance about $\tfrac{1-\beta_1}{1+\beta_1}$ times that of $\xi$. Equations (0) to (5) hold with this step. Momentum changes the weight of the current gradient in the step and the noise level of $h$, both independent of rank.
 
-**Noise distribution.** Equations (0) to (5) assume nothing about the distribution of $\xi$ beyond Appendix A's independence assumption. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
+**Noise distribution.** Equations (0) to (5) assume nothing about the distribution of $\xi$ beyond the independence assumption of Appendix A. Only the Stein step of Appendix D uses Gaussian noise. Minibatch gradient noise need not be Gaussian at a batch of 16 sequences (Panigrahi et al., arXiv 1910.09626, find Gaussian one-dimensional projections at batch 256 and above early in training, not at batch 32).
 
 # Part II. Measurements
 
@@ -161,6 +163,28 @@ with $C_{\rm out} = \mathbb E[\Xi\Xi^\top]$ and $C_{\rm in} = \mathbb E[\Xi^\top
 $$\frac mN = \frac{\|\bar G\|^2}{\mathbb E\|\Xi\|^2},$$
 
 the signal-to-noise ratio of the full weight gradient, independent of $r$ and of the factor norms.
+
+**When $\|\mathcal J(G)\|$ concentrates.** Write $\|\mathcal J(\Xi)\|^2 = \sum_i \lambda_i z_i^2$, where $\lambda_i$ are the eigenvalues of the covariance of $\mathcal J(\Xi)$ and the $z_i$ have unit variance. For independent $z_i$ its relative standard deviation is $\sqrt{2/d_{\rm eff}}$ with $d_{\rm eff} = (\sum_i\lambda_i)^2/\sum_i\lambda_i^2$, the effective number of noise directions. With noise spread over many directions, $d_{\rm eff}$ is large and the normaliser $Z$ barely varies between minibatches. The spread of $\|\Delta w\|$ over the probe's minibatch draws measures this directly.
+
+## Appendix D. General step rules
+
+This appendix extends Appendix C to any step rule that is odd at fixed optimizer state, $u = f(g_f)$ with $f(-x) = -f(x)$. Normalised SGD, sign steps, polar steps, and Adam with its second moment held fixed are all odd. With momentum, $f$ is odd in the momentum buffer (§6). Let $C$ be the covariance of the factor-gradient noise $\xi$ and $K = \mathbb E[\partial f/\partial g_f]$ the Jacobian of the step averaged over the noise.
+
+**Derived, for Gaussian noise.** Stein's lemma gives, exactly,
+
+$$N = \mathbb E\langle \xi, f(\bar g_f + \xi)\rangle = \operatorname{tr}(C K).$$
+
+Since $f$ is odd and $\xi$ symmetric, $\mathbb E f(\xi) = 0$, so $\mathbb E f(\bar g_f + \xi) = \widetilde K \bar g_f$ with $\widetilde K = \int_0^1 \mathbb E[\partial f(t\bar g_f + \xi)]\,dt$, exactly. When $\|\bar g_f\|^2 \ll \mathbb E\|\xi\|^2$, $\widetilde K \approx K$ and
+
+$$\frac mN \approx \frac{\langle \bar g_f, K \bar g_f\rangle}{\operatorname{tr}(CK)}.$$
+
+For non-Gaussian noise, Stein's lemma holds up to terms in the higher cumulants of $\xi$.
+
+**Heuristic, by concentration of measure.** Write $\bar g_f = \|\bar g_f\|\,\theta$. Suppose $\theta$ were a direction drawn with the shape of the noise, $\theta = C^{1/2}z/\|C^{1/2}z\|$ with $z$ isotropic. Then both $\langle C^{1/2}z, K C^{1/2}z\rangle$ and $\|C^{1/2}z\|^2$ concentrate at their means (Hanson–Wright), with relative deviations of order $1/\sqrt{d_{\rm eff}}$, and
+
+$$\langle\theta, K\theta\rangle \approx \frac{\operatorname{tr}(CK)}{\operatorname{tr}C}, \qquad \frac mN \approx \frac{\|\bar g_f\|^2}{\operatorname{tr}C} = \mathrm{SNR}_f.$$
+
+This is the concentration phenomenon behind Dvoretzky's theorem: in high dimension almost every direction looks typical to a fixed operator. The step rule $K$ then drops out of $m/N$, and the rank dependence of $m/N$ is that of $\mathrm{SNR}_f$. A rank dependence of $m/N$ beyond $\mathrm{SNR}_f$ requires the mean gradient to be a special direction for $K$, as it would be, for example, if the optimizer's state is built from statistics that single out $\bar g_f$.
 
 ## Sources
 
