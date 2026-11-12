@@ -14,7 +14,7 @@ Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the
 - **Measured (Part II).**
   - The floor follows the rank dependence of $N$ (§7).
   - The signal-to-noise ratio through the factors is close to rank-free (§8), so the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$.
-  - $\omega \propto r^{-0.21}$ at the iterate and about $r^{-0.16}$ at the averaged weights, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$ (§9).
+  - On the mean path (averaged weights, with the momentum buffer resampled) $\omega \propto r^{-0.12}$, which predicts $S^* \propto r^{-0.06}$ against the measured $r^{-0.085}$ on Qwen and $r^{-0.051}$ on Llama (§9).
   - Stein's identity, near-Gaussian noise and concentration of the step's normaliser hold.
 - **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
@@ -227,7 +227,7 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 - The small effective dimension is not the rank of the learned update: the participation ratio of the singular values of $B_iA_i$ is 0.6 to 0.9 times $r$ at every rank, at the averaged weights. It matches instead the near rank-one mean factor gradient of T1 (§9).
 
 - The trained factors take up mean gradient and noise in the same proportion as random factors at every rank, as a total, so by (6) the rank dependence of $m/N$ is that of $\omega$.
-- At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is $0.00307 \pm 0.00007$, $0.00335 \pm 0.00005$ and $0.00356 \pm 0.00011$ at r16, r32 and r256, a rank exponent of about $+0.05$, and (9) holds within 3.5%.
+- At the averaged weights, with 2048 minibatch draws, $\mathrm{SNR}_f$ is 0.00307, 0.00335, 0.00324, 0.00310 and 0.00356 (standard errors about 0.0001) at r16 to r256, a rank exponent of $+0.03$, and (9) holds within 10%.
 
 ## 9. Tests of $\omega$ and of the assumptions
 
@@ -250,7 +250,20 @@ From the step-response probe's 64 minibatch draws at the step-2000 iterate, with
 
 - $\omega$ in T2 removes the estimation noise of $\bar x$ from its 63 other draws, which is half of $\bar x$'s energy at the iterate.
 - At the averaged weights the rank exponent of the gain ratio from T2 agrees with that of $(m/N)/\mathrm{SNR}_f$ from the same draws: $r^{-0.16}$ for both (r16–r128). Both use the momentum buffer as checkpointed.
-- By (5), $\omega \propto r^{-0.21}$ (iterate) gives $S^* \propto r^{-0.21/2.15} = r^{-0.10}$ on Qwen, and $r^{-0.16}$ (averaged weights) gives $r^{-0.07}$, against the measured $r^{-0.085}$.
+**$\omega$ with the momentum buffer resampled** (step 2500, 256 draws per rank; the buffer at each draw is replaced by a synthetic one with the buffer's mean and noise along the trajectory, Appendix D.1):
+
+| rank | 16 | 32 | 64 | 128 | 256 | exponent r16–r128 |
+|---|---|---|---|---|---|---|
+| $\omega$, averaged weights | 2.63 | 2.23 | 2.15 | 2.06 | 1.79 | −0.11 |
+| $\omega$ from (12), averaged weights | 3.31 | 2.86 | 2.76 | 2.63 | 2.27 | −0.11 |
+| $\omega$, iterate | 1.74 | 1.43 | 1.17 | 1.13 | 0.93 | −0.22 |
+| $\omega$ from (12), iterate | 1.55 | 1.26 | 1.07 | 1.05 | 0.85 | −0.19 |
+
+- Standard errors are about 0.01 at every entry.
+- (12) and the direct $\omega = (m/N)/\mathrm{SNR}_f$ agree in rank exponent at both weight sets and differ in level by 10–25%.
+- At the averaged weights the checkpointed buffer already has the statistics of the synthetic one, and freezing it changes $m/N$ by about 10%. At the iterate it has almost no component along $\bar x$, because most of $\bar x$ there is the pull back, which enters the step only through the current gradient.
+
+- By (5), $\omega \propto r^{-0.12}$ on the mean path gives $S^* \propto r^{-0.12/2.15} = r^{-0.06}$ on Qwen, against the measured $r^{-0.085}$.
 - At the iterate the mean gradient includes the pull back towards the mean path. $\mathrm{SNR}_f$ is 0.026–0.032 at the iterate and 0.0021–0.0031 at the averaged weights, so about 90% of $\bar x$ at the iterate is the pull back. T1 and T2 at the iterate therefore describe the pull back more than the mean-path gradient.
 - At the averaged weights $\mathrm{SNR}_f$ is below the bias correction $1/64$, so T1 and T2 there are dominated by estimation noise. Resolving them needs a few thousand minibatch draws per rank.
 
@@ -368,7 +381,7 @@ $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatornam
 $$m = \bigl\langle \bar g,\ \mathbb E_{\text{current, past}}\, F(\beta_1^2 h + c\,x)\bigr\rangle.$$
   - A probe at one checkpoint that holds $h$ fixed averages only over the current minibatch, and gives one random sample of this quantity.
   - The fix replaces the buffer at each probe draw by a synthetic one, $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent noise draw $\zeta_e$, which has the buffer's mean and noise covariance along the trajectory.
-  - *Result* (iterate, 256 draws): $(m/N)/\mathrm{SNR}_f$ and the right side of (12) agree within 10–14% at every rank, with rank exponents $-0.21$ and $-0.19$ over r16–r128. With the buffer frozen, $(m/N)/\mathrm{SNR}_f$ is about 8 times lower.
+  - *Result* (§9): $(m/N)/\mathrm{SNR}_f$ and the right side of (12) have the same rank exponent at both weight sets ($-0.11$ on the mean path) and differ in level by 10–25%, a difference not yet explained.
 
 **D.2 Gains for a step that normalises unit by unit.**
 
