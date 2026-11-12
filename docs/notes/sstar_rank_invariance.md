@@ -6,7 +6,7 @@ With the PoLoRA optimizer, the step size $S^*$ that minimises the eval loss afte
 
 Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the rank exponent of a ratio $m/N$ of two gradient–step cross terms, divided by a sum of loss exponents $\kappa + \nu \approx 2$ to $3$. Part II collects the measurements that test each link. Part III lists what is open.
 
-- **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
+- **Derived (Part I).** The floor equals $\tfrac S4 N$, where $N$ is the gradient noise passed into the step (§3). The mean-path gain per unit $\ln S$ equals $S\,T\,m$, where $m$ is the mean gradient passed into the mean step (§4). Hence $m \propto r^{\beta}$ and $N \propto r^{\alpha}$, and $S^*$ is rank-free exactly when $m/N$ is (§5). The ratio $m/N$ is the gradient's signal-to-noise ratio through the factors times an optimizer selectivity $\omega$ (§6).
 - **Measured (Part II).** The floor follows the rank dependence of $N$ (§7). The signal-to-noise ratio through the factors is rank-free (§8). So the rank dependence of $S^*$ is that of $\omega$, divided by $\kappa + \nu$. At the iterate weights $\omega \propto r^{-0.21}$, which predicts $S^* \propto r^{-0.10}$ against the measured $r^{-0.085}$. Stein's lemma, near-Gaussian noise and concentration of the step's normaliser hold. The mean-path identity (4) misses the level of the mean-path gain by 8 to 20 times (§9).
 - **Not yet established (Part III).** The measurements of $\mathrm{SNR}_f$ and $\omega$ are at the iterate, where the mean gradient is mostly the pull back towards the mean path rather than the mean-path gradient that (4) needs, and no measurement is at a step size shared by all ranks.
 
@@ -20,7 +20,7 @@ Part I derives, under stated assumptions, that the rank exponent of $S^*$ is the
 - $g$: the minibatch gradient with respect to the merged weights. $\bar g = \mathbb E g$ is its mean and $\xi = g - \bar g$ its noise, with $\mathbb E$ over minibatches at fixed weights and fixed optimizer state.
 - $x = (B^\top g,\ g A^\top)$: the factor gradient of each matrix, the gradient with respect to $A$ and $B$. $\bar x = (B^\top \bar g,\ \bar g A^\top)$ is its mean and $\zeta = x - \bar x$ its noise.
 - $T$: the number of training steps. $\mathcal L(S, r)$: the eval loss after $T$ steps at constant step size $S$. $S^*(r) = \arg\min_S \mathcal L$.
-- For a quantity $X$, $a_X$ denotes its rank exponent, $X \propto r^{a_X}$ at fixed $S$.
+- Rank exponents are taken at fixed $S$: "$X \propto r^{e}$" means $e = \partial \ln X/\partial \ln r$ with $S$ held fixed.
 
 Two cross terms between gradient and step carry the argument:
 
@@ -42,27 +42,27 @@ Setting $\partial\mathcal L/\partial S = 0$ gives
 
 $$S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{2}$$
 
-## 3. The floor: $\alpha = a_N$
+## 3. The floor: $N \propto r^{\alpha}$
 
 Under a linear-response, quadratic-loss, small-step model without momentum (Appendix A),
 
 $$F = \frac S4\, N. \tag{3}$$
 
-The curvature of the loss cancels, so $\alpha = a_N$. With momentum, the noise entering the step is correlated across steps and the independence assumption of Appendix A fails. To leading order in $S$ the floor is then $F = \tfrac S4 N / c$, where $c = (1-\beta_1)(1+\beta_1)$ is the weight of the current gradient in PoLoRA's Nesterov step, $c = 0.19$ at $\beta_1 = 0.9$. The factor $c$ is independent of rank and leaves $\alpha = a_N$ unchanged.
+The curvature of the loss cancels, so $F$ and $N$ have the same rank exponent: $N \propto r^{\alpha}$. With momentum, the noise entering the step is correlated across steps and the independence assumption of Appendix A fails. To leading order in $S$ the floor is then $F = \tfrac S4 N / c$, where $c = (1-\beta_1)(1+\beta_1)$ is the weight of the current gradient in PoLoRA's Nesterov step, $c = 0.19$ at $\beta_1 = 0.9$. The factor $c$ is independent of rank and leaves $N \propto r^{\alpha}$ unchanged.
 
-## 4. The mean path: $\beta = a_m$
+## 4. The mean path: $m \propto r^{\beta}$
 
 If the step direction at given weights does not depend on $S$ and the step is small (Appendix B), the mean path depends on $S$ and $T$ only through the product $S\,T$, and
 
 $$-\frac{\partial\bar{\mathcal L}}{\partial \ln S} = S\,T\,m, \tag{4}$$
 
-with $m$ evaluated at the end of the mean path. The left side is proportional to $r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $\beta = a_m$.
+with $m$ evaluated at the end of the mean path. The left side is proportional to $r^\beta S^{-\kappa}$ by (1), so at fixed $S$, $m \propto r^{\beta}$.
 
 ## 5. Rank exponent of $S^*$
 
 By (2), (3) and (4),
 
-$$S^* \propto r^{a_{m/N}/(\kappa+\nu)}. \tag{5}$$
+$$\frac mN \propto r^{\beta-\alpha}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
 
 $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Since $\mathbb E\langle g, u\rangle = m + N$ by (0), this is the same as $\langle \mathbb E g, \mathbb E u\rangle$ and $\mathbb E\langle g, u\rangle$ having the same rank exponent. Because $\kappa + \nu \approx 2$ to $3$, a rank exponent of $m/N$ is reduced two- to threefold in $S^*$.
 
@@ -105,9 +105,9 @@ All measurements use PoLoRA on OpenMathInstruct-2, one seed per rank. The Qwen r
 - Fitted separately at each rank, $\kappa$ ranges from 1.3 to 2.6 on Llama and from 1.0 to 1.6 on Qwen, and $\nu$ from 0.76 to 0.95 and from 0.89 to 1.09. Exponents that change with rank add rank dependence to $S^*$ beyond (2).
 - $\beta$ trades off against the free offset $\mathcal L_0(r)$ in the fit, and its uncertainty is comparable to $\beta - \alpha$.
 
-**Floor, test of (3).** On Qwen the measured floor divided by $\tfrac S4 N$, with $N$ as defined in (0), is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256. Divided by the momentum form $\tfrac S4 N/c$ it is 0.22 to 0.25. The level of the floor is therefore matched within 30% by (3), or missed by a factor of about 4 by its momentum form. Either way the ratio is close to constant in rank, so the rank dependence of the floor is that of $N$: $a_N = 0.23$ against the fitted $\alpha = 0.18$.
+**Floor, test of (3).** On Qwen the measured floor divided by $\tfrac S4 N$, with $N$ as defined in (0), is 1.32, 1.17, 1.23, 1.21 and 1.16 at r16 to r256. Divided by the momentum form $\tfrac S4 N/c$ it is 0.22 to 0.25. The level of the floor is therefore matched within 30% by (3), or missed by a factor of about 4 by its momentum form. Either way the ratio is close to constant in rank, so the rank dependence of the floor is that of $N$: $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 
-**Mean path, without the fit.** The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to $a_N = 0.23$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
+**Mean path, without the fit.** The change of the drained loss between two learning rates a factor 2 apart, divided by the distance moved, has rank exponent 0.19 at first order and 0.25 including the second-order term. This estimates $\beta$ without the fit of (1), and it is close to the exponent 0.23 of $N$, so $\beta \approx \alpha$. It is larger than the fitted $\beta = 0.12$.
 
 ## 8. Signal-to-noise ratio through the factors
 
@@ -147,9 +147,9 @@ The trained factors take up mean gradient and noise in the same proportion as ra
 | link | derivation | measurement | status |
 |---|---|---|---|
 | power law (1), $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ (2) | model | fits the loss closely and predicts $S^*$ within 7% at every Llama rank; cannot resolve rank exponents of $S^*$ below about 0.03; per-rank $\kappa$, $\nu$ vary | strong for $S^*$, too coarse for its exponent |
-| floor $F = \tfrac S4 N$ (3), $\alpha = a_N$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank; level 1.2 without the momentum factor, 0.23 with it | exponent supported, level open |
-| mean path (4), $\beta = a_m$ | Appendix B, B4 violated by the runs | level 8 to 20 times off; ratio flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to $a_N$ | exponent weakly supported, level fails |
-| $S^* \propto r^{a_{m/N}/(\kappa+\nu)}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
+| floor $F = \tfrac S4 N$ (3), $N \propto r^{\alpha}$ | Appendix A, assumptions strained on Qwen | ratio of floor to $\tfrac S4 N$ constant in rank; level 1.2 without the momentum factor, 0.23 with it | exponent supported, level open |
+| mean path (4), $m \propto r^{\beta}$ | Appendix B, B4 violated by the runs | level 8 to 20 times off; ratio flat in rank to r128 at the averaged weights; fit-free estimate of $\beta$ close to the exponent of $N$ | exponent weakly supported, level fails |
+| $S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}$ with $m/N \propto r^{\beta-\alpha}$ (5) | algebra from (2)–(4) | — | as strong as (1)–(4) |
 | $\mathrm{SNR}_f$ rank-free | definition (6) | flat at the iterate; unresolved at the averaged weights | gap 1 |
 | rank exponent of $\omega$ | Appendix D, with Stein's lemma confirmed | $-0.21$ at the iterate, each rank at its own $S$ | gaps 1 and 2 |
 | mechanism: stable rank of $\bar x \propto r$ | Appendix D, heuristic | fails at the iterate; untested at the averaged weights | gap 1 |
@@ -238,7 +238,7 @@ $$\omega \approx \frac{\sigma_{\rm bulk}}{\sigma_{\rm spike}} \times (\text{shar
 |---|---|---|
 | Fit table and $S^*$ exponents (§7) | Llama: averaged weights, coefficient 0.99 (`results/frob_ema/`, `results/frob_ema_l40s/`), $S^*$ grid `sstar_collapse.load_grid()`. Qwen: drained runs (`results/real_river/central_flow_arms.json`) | `python scripts/analysis/sstar_powerlaw_fit.py` → `results/real_river/sstar_powerlaw_fit.json` |
 | Qwen measured $S^*$ (§1, §7) | `logs/e9*_drained_adapters_qwen05*` | `docs/notes/shared_step_size_central_flow.md` §6.1 |
-| Floor test and $a_N$ (§7) | step-response probe at step-2000 checkpoints, `results/step_response/resp_r*.json`; tangent noise `results/tangent_noise/r*_hi.json`; drained floors `docs/notes/shared_step_size_central_flow.md` §6.1 | `python scripts/analysis/step_response_exponents.py` |
+| Floor test and the rank exponent of $N$ (§7) | step-response probe at step-2000 checkpoints, `results/step_response/resp_r*.json`; tangent noise `results/tangent_noise/r*_hi.json`; drained floors `docs/notes/shared_step_size_central_flow.md` §6.1 | `python scripts/analysis/step_response_exponents.py` |
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec`; table in `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | $s(r)$ (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins`; `docs/notes/shared_step_size_central_flow.md` §9.4 |
 | $\mathrm{SNR}_f$ and first $\omega$ estimates (§8, §9) | `results/step_response/mean_r*.json` | $\mathrm{SNR}_f$ = `(grad_mean2 - grad_noise2/n_draws) / grad_noise2`; $\omega$ = `(cross_mean / cross_cov) / SNR_f`; probe `lora_playground/update_noise.py` via `scripts/diag/update_noise_run.py <train_log> <ckpt> <out> 64 4` |
