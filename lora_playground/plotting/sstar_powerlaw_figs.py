@@ -208,10 +208,10 @@ def fig_noise(D, num=4):
                 continue
             S_ = np.array([x[0] for x in rows]); sg = np.array([x[1] for x in rows])
             e = np.polyfit(np.log(S_), np.log(sg), 1)[0]
-            ax[1].plot(S_ / S_[1], sg / sg[1], "o-", color=RCOL[r], label=f"r{r}: $S^{{{e:+.2f}}}$")
-        ax[1].axhline(1, ls="--", color="gray", lw=1); ax[1].set_xscale("log"); ax[1].set_ylim(0, 1.4)
-        ax[1].set_xlabel("$S$ / middle $S$ of the rank"); ax[1].set_ylabel(r"$\sigma_{\rm rms}$ / value at middle $S$")
-        ax[1].legend(loc="lower left", frameon=False, title="Qwen2.5-0.5B")
-        ax[1].set_title("(b) Qwen: does the noise per direction depend on $S$?")
+            ax[1].plot(S_, sg, "o-", color=RCOL[r], label=f"r{r}: $\\sigma_{{\\rm rms}} \\propto S^{{{e:+.2f}}}$")
+        ax[1].set_xscale("log"); ax[1].set_ylim(0, 1.3e-4)
+        ax[1].set_xlabel("step size $S$ of the run"); ax[1].set_ylabel(r"noise per direction $\sigma_{\rm rms}$")
+        ax[1].legend(loc="lower left", frameon=False, title="Qwen2.5-0.5B, three runs per rank")
+        ax[1].set_title("(b) Does the noise per direction depend on $S$? flat => no")
         fig.suptitle(f"Figure {num}. Gradient noise in the adapter's tangent space at the step-2000 weights")
     return fig
