@@ -362,8 +362,7 @@ measured with the same 64 sequences:
 
 - Fine-tuning lowers the curvature trace by a factor $e^{-0.15}$ to $e^{-0.64}$.
 - r16 reaches only 34–55% of the r256 change, so rank controls most of it.
-- Since $E(16)$ and $E(256)$ share a sign, the rank exponent of $\operatorname{tr}H_i$ over r16–r256 is at most $|E(256)|/\ln 16$ in magnitude.
-  - That bound is 0.14–0.23.
+- Since $E(16)$ and $E(256)$ share a sign, the rank exponent of $\operatorname{tr}H_i$ over r16–r256 is at most $|E(256)|/\ln 16 = 0.14$–$0.23$ in magnitude.
   - The measured magnitude is 0.07–0.11.
 - The adapters move the network by the same amount at every rank.
   - $\|\Delta_r\|_F$ summed over matrices is 59.2 at r16 and 56.5 at r256.
