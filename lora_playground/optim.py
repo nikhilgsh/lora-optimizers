@@ -1149,6 +1149,7 @@ OPTIMIZER_CHOICES = {
     "adamuon-lora",
     "muon-lora",
     "dimuon-lora",  # Dimuon VENDORED & run verbatim (third_party/dimuon.py; github.com/catid/dimuon, anpaure/dimuon)
+    "dimuon-white-lora",  # DiMuon + partner-Gram whitening, balanced merged terms; lr = merged Frobenius tau (dimuon_white.py)
     "imuon-lora",   # authors' iMuon reference VENDORED & run verbatim (third_party/imuon_muon.py) — not our reimpl
     "lora-rite",    # faithful PORT of authors' official LoRA-RITE impl, algorithm unchanged (lora_rite.py)
     "product-muon-lora",
