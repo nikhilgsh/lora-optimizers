@@ -181,6 +181,7 @@ OPTIM_FAMILIES = {
         "muon-lora",
         "imuon-lora",
         "dimuon-lora",
+        "dimuon-white-lora",
         "lora-rite",
         "polar-product-lora",
         "lin-lora",
