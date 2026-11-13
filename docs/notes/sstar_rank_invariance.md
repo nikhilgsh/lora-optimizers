@@ -253,9 +253,19 @@ The noise energy therefore falls with rank because the curvature trace at the en
 - The adapter's stable rank $\|\Delta_r\|_F^2/\|\Delta_r\|_2^2$ equals the number of units the noise fills, $d_\sigma$ of (14): their ratio has median 0.92 at r16 and 0.93 at r256 over the 112 matrices.
 - Spread alone does not set $E$. Rank-$k$ truncations of the r256 adapter rescaled to its Frobenius norm give $E = +0.12, -0.14, -0.42$ at $k$ = 16, 64, 256 on layer-1 `down_proj` (against $-0.15, -0.31, -0.45$ for the trained adapters), and their loss rises to 0.575 at $k = 16$ against 0.455 for the trained r16 adapter. The curvature change follows what the adapter learned, not only how its norm is spread.
 
-**The rank exponent of $m/N$ in terms of task quantities.** With the mean energy flat, $\mathrm{SNR}_W \propto 1/\operatorname{tr}H$, and with $q \gg 1$ in (15) and the per-unit signal-to-noise ratio of the mean's units rank-free (measured: $+0.00$ weighted by mean energy),
-$$\frac{\partial\ln(m/N)}{\partial\ln r} \approx -\frac{\partial\ln\operatorname{tr}H}{\partial\ln r} - \frac12\,\frac{\partial\ln(d_\sigma/d_\mu)}{\partial\ln r}, \qquad \frac{\partial\ln d_\sigma}{\partial\ln r} \approx \frac{D}{r+D} + \frac{r}{r+D}\,\frac{\partial\ln D}{\partial\ln r},$$
-with $D$ the participation ratio of the noise (§11). The first term is positive (the curvature flattens), the second negative (the noise spreads over more units). On layer-1 `down_proj` they are $+0.11$ and $-0.40$, with $-0.02$ of the second from the change of $D$ and $-0.05$ from $d_\mu$. A priori the curvature term lies between 0 and $|E(256)|/\ln 16$ and the spread term between $-\tfrac12\langle D/(r+D)\rangle$ and 0, so the exponent of $S^*$ is bounded by about $\tfrac12\langle D/(r+D)\rangle/(\kappa+\nu) \approx 0.12$ in magnitude, against 0.05 measured.
+**The rank exponent of $m/N$ in terms of task quantities.** With the mean energy flat, $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$. In (15) the per-unit signal-to-noise ratio of the mean's units is rank-free (exponent $+0.00$ weighted by mean energy), so $q \propto d_\sigma/d_\mu$ and
+$$\frac{\partial\ln(m/N)}{\partial\ln r} \approx \frac{\partial\ln\mathrm{SNR}_W}{\partial\ln r} - \frac12\Bigl\langle\frac{q}{1+q}\Bigr\rangle\frac{\partial\ln(d_\sigma/d_\mu)}{\partial\ln r}, \qquad \frac{\partial\ln d_\sigma}{\partial\ln r} \approx \frac{D}{r+D} + \frac{r}{r+D}\,\frac{\partial\ln D}{\partial\ln r},$$
+with $\langle\cdot\rangle$ the average over blocks weighted by mean energy and $D$ the participation ratio of the noise (§11). The first term is positive (the curvature flattens), the second negative (the noise spreads over more units). On Llama:
+
+| term | value |
+|---|---|
+| $\partial\ln\mathrm{SNR}_W/\partial\ln r$ | $+0.15$ |
+| $\langle q/(1+q)\rangle$, r16 → r256 | 0.63 → 0.89 (mean 0.78) |
+| $\partial\ln(d_\sigma/d_\mu)/\partial\ln r$ | $+0.81$ (of which $D$ changing: $+0.03$) |
+| spread term | $-0.32$ |
+| sum, against $m/N$ measured | $-0.17$ against $-0.152$ |
+
+The factor $\langle q/(1+q)\rangle$ cannot be set to 1: at r16 the mean's units have $q$ of order 2. A priori the curvature term lies between 0 and $|E(256)|/\ln 16$ and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is bounded in magnitude by $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ at $\kappa = 2$, against 0.05 measured.
 
 ## 10. Tests of $\omega$ and of Appendix D (Qwen)
 
