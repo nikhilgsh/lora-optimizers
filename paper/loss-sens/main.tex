@@ -315,7 +315,7 @@ Since the loss is nonlinear and nonconvex, for tractability we replace it with a
 \[
 \ell((\mat{W} +\Delta\mat{W})x) -\ell (\mat{W}x)  \approx \ip{\mat{G}(x), \Delta\mat{W}}.
 \] 
-\rev{During training, this linearization closely tracks the actual per-sample loss change (\Cref{app:approx}).}
+\rev{During training, this linearization matches the actual per-sample loss change (\Cref{app:approx}).}
 Replacing the spectral constraint in~\eqref{eq:lmo} with the linearized loss sensitivity constraint gives
 \begin{equation}
  \begin{array}{lll}
@@ -1683,13 +1683,15 @@ In \Cref{fig:ablation}, only the variant without magnitude control uses the init
 
 \subsection{Checking the Approximations}
 \label{app:approx}
-We monitored both approximations of the derivation throughout the math and code runs of \Cref{app:downstream}. On average, the dropped term $\norm{\Delta\mat{B}\Delta\mat{A}}_2$ was $0.2\%$ of $\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ in~\eqref{eq:DeltaW-lin} on math and $0.1\%$ on code. On held-out examples, the linearized loss change $\ip{\mat{G}(x),\Delta\mat{W}}$ of a step closely tracks the actual change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ (\Cref{fig:lin-scatter}).
+\paragraph{Dropped second-order term.} The derivation drops $\Delta\mat{B}\Delta\mat{A}$ from the product update~\eqref{eq:DeltaW-lin}. Throughout the math and code runs of \Cref{app:downstream}, we compare its spectral norm with that of the kept term $\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}$ for every LoRA layer, every $80$ steps. The ratio stays below $0.6\%$ in $99\%$ of cases (\Cref{fig:approx}, left).
+
+\paragraph{Linearized loss change.} At every check, we fit the actual per-example loss change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ on held-out examples to the linearized change $\ip{\mat{G}(x),\Delta\mat{W}}$ by least squares. The fit has slope and $R^2$ close to one throughout training (\Cref{fig:approx}, middle and right).
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.5\linewidth]{fig_linearization_scatter.pdf}
-  \caption{\rev{\textbf{The linearized loss change tracks the actual one.} Actual versus linearized loss change of one \methodname{} step on $256$ held-out examples, Llama-3.2-1B on math after $2250$ steps. The correlation is $0.999$, and the dashed line marks equality.}}
-  \label{fig:lin-scatter}
+  \includegraphics[width=\linewidth]{fig_approximations.pdf}
+  \caption{\rev{\textbf{Both approximations of the derivation hold during training.} \textbf{Left:} ratio $\norm{\Delta\mat{B}\Delta\mat{A}}_2/\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ over every LoRA layer and check. \textbf{Middle:} actual versus linearized loss change of one \methodname{} step on $256$ held-out examples, Llama-3.2-1B on math after $2250$ steps, with least-squares slope $0.995$ and $R^2=0.998$. The dashed line marks equality. \textbf{Right:} slope of the least-squares fit at every check, with median $0.99$ on math and $1.00$ on code. The median $R^2$ is $0.998$ on math and $0.9995$ on code.}}
+  \label{fig:approx}
 \end{figure}
 \end{revblock}
 

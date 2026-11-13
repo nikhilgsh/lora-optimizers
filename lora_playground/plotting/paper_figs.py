@@ -1014,6 +1014,59 @@ def fig_linearization_scatter(figsize=(ICLR_WIDTH / 2, ICLR_WIDTH / 2), step=225
     return fig
 
 
+def fig_approximations(figsize=(ICLR_WIDTH, 2.0), step=2250):
+    """Appendix figure checking both approximations of the derivation.
+    (left)  histogram, over every LoRA pair and every check (every 80 steps) of the item 1
+            math and code PoLoRA runs, of ||dB dA||_2 / ||B dA + dB A||_2 in percent;
+    (right) actual vs linearized per-example held-out loss change of one step."""
+    import json
+    import numpy as np
+    fig, (axL, axR, axS) = plt.subplots(1, 3, figsize=figsize, constrained_layout=True,
+                                        gridspec_kw={"width_ratios": [1.2, 1.0, 1.2]})
+    cols = {"math": STYLE["PoLoRA"]["color"], "code": "#D55E00"}
+    bins = np.linspace(0, 1.25, 51)
+    for data, c in cols.items():
+        log = REBUTTAL_ROOT / "item1" / "logs" / f"{data}_polora.out"
+        r = np.array([x for l in open(log) if '"event": "approx_diag"' in l
+                      for x in json.loads(l)["r2"]]) * 100
+        axL.hist(r, bins=bins, color=c, alpha=0.55, label=data, weights=np.full(r.size, 100 / r.size))
+        print(f"── fig_approximations {data}: n {r.size}, median {np.median(r):.3f}%, "
+              f"p99 {np.percentile(r, 99):.3f}%, max {r.max():.3f}%")
+    axL.set_xlabel(r"$\|\Delta B\Delta A\|_2\,/\,\|B\Delta A+\Delta B A\|_2$ (%)")
+    axL.set_ylabel("Share of layers and steps (%)")
+    axL.set_xlim(0, 1.25)
+    axL.legend(frameon=False, loc="upper right")
+    ev = [json.loads(l) for l in open(REBUTTAL_ROOT / "scatter" / "math_polora.out") if '"per_example"' in l]
+    ev = [e for e in ev if e["step"] == step]
+    assert len(ev) == 1
+    a = np.array(ev[0]["per_example"]["actual"]) * 1e3
+    lin = np.array(ev[0]["per_example"]["lin"]) * 1e3
+    lim = 1.08 * max(abs(a).max(), abs(lin).max())
+    axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0)
+    axR.scatter(lin, a, s=7, color=cols["math"], alpha=0.75, lw=0)
+    axR.set_xlim(-lim, lim); axR.set_ylim(-lim, lim); axR.set_aspect("equal")
+    axR.set_xlabel(r"Linearized loss change ($\times 10^{-3}$)")
+    axR.set_ylabel(r"Actual loss change ($\times 10^{-3}$)")
+    slope0 = np.polyfit(lin, a, 1)[0]
+    print(f"── fig_approximations scatter: n {a.size}, corr {np.corrcoef(a, lin)[0, 1]:.4f}, slope {slope0:.3f}")
+    # (third) least-squares slope of actual on linearized change at every check, from the
+    # logged per-check statistics: slope = corr * std(actual) / std(linearized)
+    for data, c in cols.items():
+        log = REBUTTAL_ROOT / "item1" / "logs" / f"{data}_polora.out"
+        ev = [json.loads(l) for l in open(log) if '"event": "approx_diag"' in l]
+        st = [e["step"] for e in ev]
+        sl = [e["lin_corr"] * e["actual_std"] / e["lin_std"] for e in ev]
+        axS.plot(st, sl, color=c, lw=1.2, label=data)
+        print(f"── fig_approximations slope {data}: median {np.median(sl):.3f}")
+    axS.axhline(1.0, color="#666666", ls=(0, (4, 3)), lw=1.0)
+    axS.set_ylim(0, 1.25); axS.set_xlim(0, 9300)
+    axS.set_xlabel("Training Step"); axS.set_ylabel("Least-squares slope")
+    axS.legend(frameon=False, loc="lower right")
+    out = REVISION_FIGS / "fig_approximations"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    return fig
+
+
 def fig_olmo_baselines(figsize=(ICLR_WIDTH, 2.7)):
     """The Figure 1 trajectory panel on OLMo-2-1B code at r256, with every baseline."""
     fig, ax = plt.subplots(figsize=figsize)
