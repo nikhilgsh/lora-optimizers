@@ -1024,29 +1024,31 @@ def fig_approximations(figsize=(ICLR_WIDTH, 2.4), step=2250):
     fig, (axL, axR) = plt.subplots(1, 2, figsize=figsize, constrained_layout=True,
                                    gridspec_kw={"width_ratios": [1.25, 1.0]})
     cols = {"math": STYLE["PoLoRA"]["color"], "code": "#D55E00"}
-    bins = np.linspace(0, 1.25, 51)
+    bins = np.linspace(0, 0.0125, 51)
     for data, c in cols.items():
         log = REBUTTAL_ROOT / "item1" / "logs" / f"{data}_polora.out"
         r = np.array([x for l in open(log) if '"event": "approx_diag"' in l
-                      for x in json.loads(l)["r2"]]) * 100
-        axL.hist(r, bins=bins, color=c, alpha=0.55, label=data, weights=np.full(r.size, 100 / r.size))
-        print(f"── fig_approximations {data}: n {r.size}, median {np.median(r):.3f}%, "
-              f"p99 {np.percentile(r, 99):.3f}%, max {r.max():.3f}%")
-    axL.set_xlabel(r"$\|\Delta B\Delta A\|_2\,/\,\|B\Delta A+\Delta B A\|_2$ (%)")
-    axL.set_ylabel("Share of layers and steps (%)")
-    axL.set_xlim(0, 1.25)
+                      for x in json.loads(l)["r2"]])
+        axL.hist(r, bins=bins, color=c, alpha=0.55, label=data, weights=np.full(r.size, 1 / r.size))
+        print(f"── fig_approximations {data}: n {r.size}, median {100*np.median(r):.3f}%, "
+              f"p99 {100*np.percentile(r, 99):.3f}%, max {100*r.max():.3f}%")
+    axL.set_xlabel(r"$\|\Delta B\Delta A\|_2\,/\,\|B\Delta A+\Delta B A\|_2$")
+    axL.set_ylabel("Fraction of layers and steps")
+    axL.set_xlim(0, 0.0125)
+    axL.ticklabel_format(axis="x", style="sci", scilimits=(0, 0), useMathText=True)
     axL.legend(frameon=False, loc="upper right")
     ev = [json.loads(l) for l in open(REBUTTAL_ROOT / "scatter" / "math_polora.out") if '"per_example"' in l]
     ev = [e for e in ev if e["step"] == step]
     assert len(ev) == 1
-    a = np.array(ev[0]["per_example"]["actual"]) * 1e3
-    lin = np.array(ev[0]["per_example"]["lin"]) * 1e3
+    a = np.array(ev[0]["per_example"]["actual"])
+    lin = np.array(ev[0]["per_example"]["lin"])
     lim = 1.08 * max(abs(a).max(), abs(lin).max())
     axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0)
     axR.scatter(lin, a, s=7, color=cols["math"], alpha=0.75, lw=0)
     axR.set_xlim(-lim, lim); axR.set_ylim(-lim, lim); axR.set_aspect("equal")
-    axR.set_xlabel(r"Linearized loss change ($\times 10^{-3}$)")
-    axR.set_ylabel(r"Actual loss change ($\times 10^{-3}$)")
+    axR.set_xlabel("Linearized change")
+    axR.set_ylabel("Actual change")
+    axR.ticklabel_format(axis="both", style="sci", scilimits=(0, 0), useMathText=True)
     slope0 = np.polyfit(lin, a, 1)[0]
     print(f"── fig_approximations scatter: n {a.size}, corr {np.corrcoef(a, lin)[0, 1]:.4f}, slope {slope0:.3f}")
     out = REVISION_FIGS / "fig_approximations"
