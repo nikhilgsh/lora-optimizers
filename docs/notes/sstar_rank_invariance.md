@@ -359,7 +359,7 @@ The $\approx$ holds $\langle q/(1+q)\rangle$ at its mean over the ranks and drop
 
 *Bound.* A priori the first term lies between 0 and $|E(256)|/\ln 16$ (§9), and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is at most $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ in magnitude at $\kappa = 2$, against 0.05 measured. Both factors are task quantities measured from gradients at one rank, $D$ from the noise covariance and $q$ from the units carrying the mean.
 
-## 12. Choice of norm for $S$, and the critical batch
+## 12. Choice of norm for $S$
 
 (1)–(5) hold for $S$ measured in any norm, so the exponent of $S^*$ in another norm differs from the Frobenius one by a change of units. For a Schatten-$p$ norm and a step with $r_{\rm eff}$ equal singular values, $\|\Delta w\|_p = r_{\rm eff}^{1/p-1/2}\,\|\Delta w\|_F$, so
 $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln r} + \Bigl(\frac1p-\frac12\Bigr)\frac{\partial\ln r_{\rm eff}}{\partial\ln r}. \tag{16}$$
@@ -369,25 +369,12 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
 |---|---|---|---|---|
 | PoLoRA, $S = 0.036$ | 17.3 | 46.4 | 130 | $0.73$ |
 | DiMuon, lr $3\times10^{-3}$ (500 steps) | 12.2 | 46.3 | 138 | $0.88$ |
-| DiMuon with whitening, same $S$ (500 steps) | 15.0 | 53.6 | 148 | $0.82$ |
 
   With PoLoRA's exponent, (16) gives $S^*$ exponents of $+0.31$ in the nuclear norm and $-0.42$ in the spectral norm, against $-0.05$ in the Frobenius norm, and zero near $p \approx 1.75$. Within the precision of the $S^*$ grid the data do not single out $p = 2$.
 - *Why $r_{\rm eff} < r$.* The merged step $B\,dA + dB\,A$ inherits the spectra of $B$ and $A$. The columns of $B$ are nearly orthogonal in pairs (root-mean-square cosine 0.04–0.07, against 0.022 for random directions), but many small same-signed cosines add up, so the largest eigenvalue of the column-cosine matrix grows as about $1 + 0.008\,r$ (1.5, 1.9, 3.1 at r16, r64, r256) and the stable rank of $B$ is $r$ divided by it. In addition, with $w$ the share of $\|\Delta w\|_F^2$ in the $dB\,A$ term and $s_1, s_2$ the stable ranks of the two terms, $r_{\rm eff} \approx 1/\max\bigl((1-w)/s_1,\ w/s_2\bigr)$ when the terms occupy different directions. PoLoRA's $w$ grows from 0.63 at r16 to 0.96 at r256, which removes about 0.15 from the exponent, while DiMuon's stays at 0.77–0.84.
 - If $r_{\rm eff} \propto r$, as for an optimizer that spreads the merged step evenly over the LoRA tangent space (Iso-LoRA, Zhu et al., arXiv 2609.12123), (16) makes the Frobenius norm the only Schatten norm in which a rank-free $S^*$ stays rank-free, and a rank-free Frobenius step means a per-direction step falling as $r^{-1/2}$.
 
-**Critical batch size** (DiMuon, branched training from step 1000 at batch $16k$ sequences for 6400 sequences, the learning rate tuned in every branch over base $\times\,k^{p}$, $p \in \{-0.5,\dots,1\}$, with $\Delta$ the best eval loss minus that at $k = 1$):
-
-| batch (sequences) | 16 | 32 | 64 | 128 | 256 |
-|---|---|---|---|---|---|
-| r16 $\Delta$ | 0 | +0.0043* | +0.0007* | +0.0021 | +0.0074 |
-| r256 $\Delta$ | 0 | $-0.0000$* | +0.0002 | +0.0016 | +0.0059 |
-| r256 $\Delta$, DiMuon with whitening | 0 | +0.0002 | +0.0006 | +0.0012 | +0.0034 |
-
-(* best learning rate at the edge of the grid.)
-
-DiMuon with whitening multiplies each factor's DiMuon direction by the inverse square root of the other factor's Gram matrix, computed by a two-step Newton–Schulz iteration, and scales the two terms of the merged step to equal norm. With the learning rate bracketed it reaches a best eval loss of 0.4317 at $k = 1$ against 0.4383 for DiMuon, and it loses less at large batches, so its critical batch is above 256 sequences, although its $r_{\rm eff}$ is only 7% above that of DiMuon at r256. These are short runs (1000 steps plus a 400-step branch) at a constant learning rate.
-
-The critical batch of plain DiMuon is about 128 sequences at both ranks, within 0.005 up to 128 and above it at 256, although the stable rank $r_{\rm eff}$ of the merged step differs tenfold (14 against 139). The best learning rate grows as about $k^{0.5}$ at r16 and $k^{0.25}$ at r256, one grid step apart at $k = 16$. An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of r256's learning rate sitting above its optimum.
+**Critical batch.** With $\mathrm{SNR}_W = n/B_{\rm simple}$ for a batch of $n$ sequences, a weakly rank-dependent $\mathrm{SNR}_W$ predicts a rank-free critical batch. Branched training with the learning rate tuned per branch gives about 128 sequences for DiMuon at both r16 and r256 (`critical_batch_dimuon.md`).
 
 # Part III. Open gaps
 
@@ -513,12 +500,10 @@ The rank exponents over r16–r128 are −0.17 from (14) and −0.21 measured. A
 | Merged-step $r_{\rm eff}$ (§12) | PoLoRA `results/assumption_tests/llama_S0.036/step_srank_r{16,64,256}.log`; DiMuon `results/assumption_tests/dimuon_srank/r{16,64,256}.log` (events `merged_spectrum`, `merged_step`) | `train_lora.py --merged_step_spectrum` |
 | Noise factors (8a) (§9) | `results/assumption_tests/llama_S0.036/noise_factors.json` | `scripts/analysis/noise_factors.py` |
 | (15) on the exact polar map (§11) | `results/assumption_tests/polar_gain.log` | `scripts/analysis/polar_gain.py` |
-| Critical batch size (§12) | `results/cbs2_dimuon/br_r{16,256}_lr*_k*_m*.log`, bases `base_r{16,256}_lr*.log` | `~/.tmp_scripts/cbs2_worker.sh` (branched training) |
 | Per-token logit error (§9) | `results/assumption_tests/llama_S0.036/token_error.json` | `scripts/analysis/token_error.py` |
 | Per-token gain split and loss churn (§9) | `results/assumption_tests/llama_S0.036/gain_split.json` (from `noise_tokens.npz`) | `scripts/analysis/noise_factors.py --per_token_out`, `scripts/analysis/gain_split.py` |
 | Swap of logit errors and networks (§9) | `results/assumption_tests/llama_S0.036/gain_swap.json`, `gain_swap_base.json` | `scripts/analysis/gain_swap.py [--with_base]` |
 | Noise as Fisher, curvature change $E(r)$, truncations (§9) | `results/assumption_tests/llama_S0.036/fisher_check{,_base,_trunc}.json` | `scripts/analysis/fisher_check.py`, `scripts/analysis/truncate_adapter.py` |
-| Whitened DiMuon $r_{\rm eff}$ and critical batch (§12) | `results/assumption_tests/dimuon_white_srank/r{16,64,256}.log`, `results/cbsw_dimuon_white/br_r256_*.log` | `lora_playground/dimuon_white.py`, `~/.tmp_scripts/cbsw_worker.sh` |
 | Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
