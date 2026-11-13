@@ -62,7 +62,7 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
-0. **Cosine step gain of k = r over diagonal — done: g ≈ 1.06** (all 5 runs reached their final step).
+0. **Cosine step gain of k = r over diagonal — lower bound only: g ≥ 1.06.** k = 256 peak lr is NOT tuned (best = top of its 3e-2 / 5.5e-2 grid); diagonal is bracketed (5.5e-2 inside 3e-2..1.7e-1). Bracketing: k = 256 cosine lr 1e-1 (running); linear-decay k = 256 at 3e-2 / 1e-1 (queued).
    Final eval loss, cosine: control 0.3505; k = 256 lr 5.5e-2: 0.3548 at 7500, 0.3483 at 9000
    (lr 3e-2: 0.3585, 0.3519). Interpolating the k = 256 lr 5.5e-2 pair, it reaches 0.3505 at
    ≈8500 steps, so g ≈ 1.06 (≈1.03 against the older 0.3496). lr 1e-1 not run (k = 256 lr
