@@ -197,6 +197,9 @@ $$N_i = \mathbb E\|\xi_i\|^2 \approx \frac{c_{\rm tok}}{n}\,\mathbb E_t\bigl[\|\
 | predicted $N_i$ | $-0.06$ to $-0.13$, against $-0.06$ to $-0.11$ measured per module type |
 
   The activations and the token correlation are rank-free. The noise falls because less of the logit error reaches each matrix at higher rank, which is not explained.
+- *The logit error is tied to the loss in aggregate, not token by token.* With $x_t$ the probability of the target token and $g_t = (1-x_t)^2$, the wrong-class mass gives $g_t \le \|p_t-y_t\|^2 \le 2g_t$, and $dg_t/d\ell_t = 2x_t(1-x_t) \le \tfrac12$ for the token loss $\ell_t = -\ln x_t$, so $|\Delta\,\mathbb E g| \le \tfrac12\,\mathbb E|\Delta\ell_t|$. Measured over r16–r256: $\mathbb E\|p-y\|^2/\mathbb E g$ moves from 1.49 to 1.50, $\mathbb E\|p-y\|^2 \propto r^{-0.025}$ against $L \propto r^{-0.031}$, and $\mathbb E|\Delta\ell_t| = 3.8\,|\Delta L|$. Per-token losses churn far more than their mean, so the token-wise bound is about four times looser than the measured exponent, while the aggregate $\mathbb E\|p-y\|^2$ tracks $L$ to $0.006$ in exponent.
+- *The gain cannot be split token by token.* Writing $\bar G = \mathbb E\|\delta_t\|^2/\mathbb E\|p_t-y_t\|^2$ as an error-weighted mean of per-token gains $\|\delta_t\|^2/\|p_t-y_t\|^2$ fails for the attention-mixed layers: 17–35% of $\|\delta_t\|^2$ in layers 1–12 sits at positions whose own error is below $10^{-3}$, because $\delta_t$ also carries the error of later positions. Only layer-14 `up_proj` is clean (1%), and there the gain falls at fixed positions ($-0.031$) rather than through the error moving between them ($-0.003$). A Cauchy–Schwarz bound on the reweighting part is 0.3–3.7, against $|r[\bar G]| \le 0.11$.
+- *The aggregate split of the gain.* Back-propagation is linear in the logit error at fixed weights, so the logit error $e^{(a)} = p - y$ of the adapter of rank $a$ can be propagated through the network of the adapter of rank $b$. With $G(a,b) = \sum\|\delta\|^2/\sum\|e^{(a)}\|^2$ over the same tokens, the rank exponent of $\bar G = G(r,r)$ is the sum of a network part (the slope of $G$ in $b$ at fixed $a$) and an error part (the slope in $a$ at fixed $b$), with attention mixing included exactly. The network part depends only on the weights and can be bounded by the size of the adapters; the error part depends only on the error distribution. Measurement pending.
 - The rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ is $+0.06$ from the end ranks and $+0.04$ without layer-1 `down_proj`. The Theil–Sen estimate over all matrices, $+0.13$, is not admissible.
 - The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most scatter between ranks comes from training runs, not draws.
 
@@ -310,7 +313,7 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **Why the back-propagation gain falls with rank.** The noise exponent ($r^{-0.10}$) sits in $\|\delta_t\|^2$, and most of it in the gain from the logits back to each matrix ((8a), §8). It sets $a$ in the bound of §10 and has no bound of its own.
+1. **Why the back-propagation gain falls with rank.** The noise exponent ($r^{-0.10}$) sits in $\|\delta_t\|^2$, and most of it in the gain from the logits back to each matrix ((8a), §8). It sets $a$ in the bound of §10 and has no bound of its own. Token-wise bounds fail (§8): per-token losses and gains vary far more than their means, so the bound has to be on aggregates. The swap of logit errors and networks across ranks (§8) separates a weight-only part from an error-only part.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§10). Why $D$ takes these values is not derived.
 3. **The level of (14)** is 1.5 times the measured $\omega$; (15), which needs only the exponent, holds for the exact polar map (§10).
 4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
@@ -433,6 +436,7 @@ The rank exponents over r16–r128 are −0.17 from (14) and −0.21 measured. A
 | (15) on the exact polar map (§10) | `results/assumption_tests/polar_gain.log` | `scripts/analysis/polar_gain.py` |
 | Critical batch size (§10) | `results/cbs2_dimuon/br_r{16,256}_lr*_k*_m*.log`, bases `base_r{16,256}_lr*.log` | `~/.tmp_scripts/cbs2_worker.sh` (branched training) |
 | Per-token logit error (§8) | `results/assumption_tests/llama_S0.036/token_error.json` | `scripts/analysis/token_error.py` |
+| Per-token gain split and loss churn (§8) | `results/assumption_tests/llama_S0.036/gain_split.json` (from `noise_tokens.npz`) | `scripts/analysis/noise_factors.py --per_token_out`, `scripts/analysis/gain_split.py` |
 | Unit counts and (14) (§10) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §10) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
