@@ -286,7 +286,11 @@ def arm(optimizer: str, **overrides) -> dict:
         )
     inert = _inert_fields(optimizer)
     pins = {k: v for k, v in _pinned().items() if k not in inert}
-    return {"optimizer": optimizer, **pins, **overrides}
+    # The paper's protocol is a constant schedule. Without this pin, cosine runs
+    # of the same configuration joined every arm and won the best-at-lr pick
+    # (lower final loss), mixing schedules inside one series. Override with
+    # lr_scheduler_type="cosine" for a schedule comparison.
+    return {"optimizer": optimizer, **pins, "lr_scheduler_type": "constant", **overrides}
 
 
 @lru_cache(maxsize=None)

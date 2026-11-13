@@ -387,8 +387,14 @@ def _canonical_variant_key(common, arms):
                     f"{previous!r} and {editorial_label!r}"
                 )
 
+    # The canonical label carries no schedule, so a cosine run of an arm's
+    # configuration would otherwise join that arm's (constant) series.
+    schedules = {p.get("lr_scheduler_type", "constant") for p in arms.values()}
+
     def variant_key(cfg):
         if not pred_matches(cfg, common):
+            return None
+        if cfg.get("lr_scheduler_type", "constant") not in schedules:
             return None
         return by_canonical.get(canonical_arm_label(cfg))
 
@@ -642,6 +648,35 @@ def _records_figure(arms, workload, ref_label, suptitle, *,
                 if _revision_ok(record, index)
             )
         variant_key = _canonical_variant_key({}, arms)
+        if semantic_view is None and any(
+            n > 1 for n in _arm_revision_spread(records, arms).values()
+        ):
+            # No slot view applies, yet an arm still straddles two revisions:
+            # later probe/rebuttal runs of the protagonist carry
+            # CurvatureWhitenLoRA.IMPLEMENTATION_REVISION 2 (a factorwise-slot
+            # change) beside the paper's revision-1 grid, and `comparison`
+            # refuses the mix. Keep each arm's OLDEST revision -- the cohort the
+            # other arms were run against -- and say what was dropped.
+            def _rev(record, index):
+                cfg = run_view(record, index).semantic_config
+                return (cfg.get("optimizer_impl_revision") or 1,
+                        cfg.get("measurement_semantics_revision") or 1)
+
+            oldest = {}
+            for index, record in enumerate(records):
+                label = variant_key(run_view(record, index).semantic_config)
+                if label is not None:
+                    oldest[label] = min(oldest.get(label, (9, 9)), _rev(record, index))
+            kept, dropped = [], {}
+            for index, record in enumerate(records):
+                label = variant_key(run_view(record, index).semantic_config)
+                if label is None or _rev(record, index) == oldest[label]:
+                    kept.append(record)
+                else:
+                    dropped[label] = dropped.get(label, 0) + 1
+            records = tuple(kept)
+            print("kept each arm's oldest revision; dropped:",
+                  ", ".join(f"{n} {label}" for label, n in dropped.items()))
         specs = tuple(
             VariantSpec(
                 id=label,
@@ -764,12 +799,14 @@ def rank_lr_panel(
 
 
 def ablation_panel(rank=256):
-    """E2 leave-one-out at one rank."""
-    workload = find_workload("meta-llama/Llama-3.2-1B", "openmath", rank)
-    return _records_figure(
-        _arms.ABLATION_ARMS,
-        workload,
-        _arms.POLORA_LABEL,
+    """E2 leave-one-out at one rank: the sealed runs behind the paper's Figure 2.
+
+    The live-records path pooled every later PoLoRA run of the same canonical
+    configuration (probe and rebuttal groups at optimizer_impl_revision 2) with
+    the paper's revision-1 runs, and `build_comparison` refused the mix."""
+    return _sealed_figure(
+        "paper.fig2_ablation.v1",
+        rank,
         f"Component ablation — Llama-3.2-1B openmath, r={rank}",
     )
 
@@ -1137,3 +1174,82 @@ def factorwise_freeze_panel(rank=256, model="Qwen/Qwen2.5-1.5B",
         r"Factorwise, slots live",
         rf"Freezing the $r\times r$ slots — {model_label} openmath, $r={rank}$",
     )
+
+
+SCHEDULE_DIMUON_GROUP = "e1_dimuon_llama32_openmath_r256_h100"
+
+
+def schedule_panel(rank=256):
+    """Adam, Dimuon and PoLoRA under the paper's constant schedule, under cosine, and under
+    warmup-stable-decay (no warmup, constant to H/2, linear to 0 at H), Llama-3.2-1B openmath. Constant Adam/PoLoRA come from the paper's pinned view
+    (`paper.adamw_polora.all_workloads.v1`); constant Dimuon from its e1 group. Cosine
+    runs are every `lr_scheduler_type == "cosine"` run of each arm in the workload; WSD runs
+    every `lr_scheduler_type == "warmup_stable_decay"` run with decay fraction 0.5, linear.
+    The speedup (horizon / PoLoRA steps to Adam's best-lr final loss) is annotated
+    per panel; the legend carries each arm's best lr and speedup."""
+    from lora_playground.leaderboard import labeled_completed_runs, leaderboard_rows, speedup_from_frac
+    from lora_playground.plotting import arms as _A
+    from lora_playground.plotting.paper_figs import (
+        STYLE, _adam_polora_comparison, _annotate_speedup, _hist_xy, _place_speedup_boxes,
+    )
+    from lora_playground.plotting.style import apply_notebook_style
+    from lora_playground.workloads import workload_runs
+
+    apply_notebook_style()  # paper_figs installs manuscript rcParams on import
+    wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", rank)
+    H = wl.horizon
+    runs = list(workload_runs(wl))
+    sched = lambda a, s: {**a, "lr_scheduler_type": s}
+
+    _, lab_const = _adam_polora_comparison(wl)
+    lab_const = dict(lab_const)
+    dim = [(c, h) for c, h in runs if c.get("log_group") == SCHEDULE_DIMUON_GROUP]
+    lab_const.update(labeled_completed_runs(
+        dim, _A.variant_key_fn({}, {"Dimuon": sched(_A.DIMUON, "constant")}), horizon=H))
+
+    cos = [(c, h) for c, h in runs if c.get("lr_scheduler_type") == "cosine"]
+    lab_cos = labeled_completed_runs(cos, _A.variant_key_fn({}, {
+        "Adam": sched(_A.ADAMW, "cosine"),
+        "PoLoRA": sched(_A.PROTO, "cosine"),
+        "Dimuon": sched(_A.DIMUON, "cosine"),
+    }), horizon=H)
+
+    wsd = dict(lr_scheduler_type="warmup_stable_decay", lr_decay_frac=0.5, lr_decay_type="linear")
+    runs_wsd = [(c, h) for c, h in runs if c.get("lr_scheduler_type") == "warmup_stable_decay"]
+    lab_wsd = labeled_completed_runs(runs_wsd, _A.variant_key_fn({}, {
+        "Adam": {**_A.ADAMW, **wsd}, "PoLoRA": {**_A.PROTO, **wsd}, "Dimuon": {**_A.DIMUON, **wsd},
+    }), horizon=H)
+
+    order = ("Adam", "Dimuon", "PoLoRA")
+    dimuon_style = {"color": "#2a9d8f", "ls": "-"}
+    panels = (("constant", lab_const), ("cosine", lab_cos), ("WSD, 50% linear decay", lab_wsd))
+    fig, axes = plt.subplots(1, 3, figsize=(18, 4.6), sharey=True)
+    summary = {}
+    for ax, (name, lab) in zip(axes, panels):
+        lab = {v: lab[v] for v in order if v in lab}
+        rows, target = leaderboard_rows(lab, horizon=H, baseline_label="Adam")
+        rows = {r["variant"]: r for r in rows}
+        for v in order:
+            if v not in rows:
+                print(f"{name}: no completed {v} run (omitted)")
+                continue
+            lr = rows[v]["best_lr"]
+            xs, ys = _hist_xy(lab[v][lr][1])
+            st = STYLE.get(v, dimuon_style)
+            sp = None if v == "Adam" else speedup_from_frac(rows[v]["frac_best_lr"])
+            ax.plot(xs, ys, color=st["color"], ls=st["ls"], lw=st.get("lw", 1.6),
+                    label=f"{v} (lr {lr:g})" + (f", {sp:.2f}×" if sp else ""))
+            summary[(name, v)] = dict(lr=lr, final=ys[-1], speedup=sp)
+        frac = rows["PoLoRA"]["frac_best_lr"]
+        _annotate_speedup(ax, frac * H, H, target, speedup_from_frac(frac),
+                          STYLE["PoLoRA"]["color"])
+        ax.set_title(f"{name} lr schedule")
+        ax.set_xlabel("Training Step")
+        ax.set_xlim(0, H * 1.035)
+        ax.legend(frameon=False, loc="upper right")
+    axes[0].set_ylabel("Eval Loss")
+    axes[0].set_ylim(0.33, 0.48)
+    fig.tight_layout()
+    _place_speedup_boxes(fig)
+    plt.show()
+    return summary
