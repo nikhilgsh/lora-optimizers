@@ -905,9 +905,9 @@ def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
     run, whose final loss is the one compared with Adam's 9000-step loss."""
     from lora_playground.loader import load_runs
     groups = {
-        "Adam, 9000 steps": "rebuttal_lin0_adamw_llama32_openmath_r256",
-        "PoLoRA, 9000 steps": "rebuttal_lin0_polora_llama32_openmath_r256",
-        "PoLoRA, 7500 steps": "rebuttal_lin0_ms7500_polora_llama32_openmath_r256",
+        "Adam, $T=9000$": "rebuttal_lin0_adamw_llama32_openmath_r256",
+        "PoLoRA, $T=9000$": "rebuttal_lin0_polora_llama32_openmath_r256",
+        "PoLoRA, $T=7500$": "rebuttal_lin0_ms7500_polora_llama32_openmath_r256",
     }
     best = {}
     for name, group in groups.items():
@@ -925,7 +925,7 @@ def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
                 ls=(0, (3, 2)) if "7500" in name else "-", label=name)
         if "7500" in name:
             ax.plot([xs[-1]], [ys[-1]], "o", ms=4.5, color=STYLE[base]["color"], zorder=5)
-    target = best["Adam, 9000 steps"][0]
+    target = best["Adam, $T=9000$"][0]
     ax.axhline(target, color="#666666", ls=(0, (4, 3)), lw=1.0)
     ax.set_xlabel("Training Step"); ax.set_ylabel("Eval Loss")
     ax.set_xlim(0, 9300)
@@ -935,6 +935,56 @@ def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
     out = REVISION_FIGS / "fig_schedule"
     fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
     print("── fig_schedule:", {k: (round(v[0], 4), v[2]) for k, v in best.items()})
+    return fig
+
+
+def fig_ablation_syminit(figsize=(ICLR_WIDTH, 2.3)):
+    """Figure 2's layout for the matched-initialization ablation: every variant starts from
+    the symmetric initialization (Li et al. 2025); Adam (B = 0) is the reference."""
+    wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)
+    sym = {"lora_init_b": "symmetric"}
+    variants = {   # bottom -> top in the bar panel
+        NAME_LM: _arms.DOUBLE, NAME_CURV: {**_arms.NOSHAMPOO, **sym},
+        NAME_MAGN: _arms.NOMAG, "PoLoRA": {**_arms.PROTO, **sym}, "Adam": _arms.ADAMW}
+    key = _arms.variant_key_fn({}, variants)
+    runs = [(c, h) for c, h in workload_runs(wl) if c.get("seed") == PAPER_SEED
+            and not c.get("loss_delta_probe_batches") and not c.get("merged_step_spectrum")
+            and (c.get("lora_init_b") == "symmetric" or c.get("optimizer") == "adamw")
+            and not (c.get("optimizer") == "adamw" and c.get("lowrank_rank"))]
+    labeled = labeled_completed_runs(runs, key, horizon=wl.horizon)
+    rows, target = leaderboard_rows(labeled, horizon=wl.horizon, baseline_label="Adam")
+    rows = {r["variant"]: r for r in rows}
+    labels = {NAME_LM: "w/o curvature\nor magnitude", NAME_CURV: "w/o curvature",
+              NAME_MAGN: "w/o magnitude", "PoLoRA": "PoLoRA"}
+    order = [NAME_LM, NAME_CURV, NAME_MAGN, "PoLoRA"]
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=figsize, gridspec_kw={"width_ratios": [1.45, 1.0]})
+    for v in order:
+        lr = rows[v]["best_lr"]
+        lrs = sorted(labeled[v])
+        assert lrs[0] < lr < lrs[-1], f"{v}: best lr {lr} not inside grid {lrs}"
+        xs, ys = _hist_xy(labeled[v][lr][1])
+        st = STYLE[v]
+        axL.plot(xs, ys, color=st["color"], ls=st["ls"], lw=st.get("lw", 1.6),
+                 label=labels[v].replace("\n", " "))
+    axL.axhline(target, color="#666666", ls=(0, (4, 3)), lw=1.0)
+    axL.text(250, target, "Adam", fontsize=8.0, va="bottom", ha="left", color="#666666")
+    axL.set_xlabel("Training Step"); axL.set_ylabel("Eval Loss"); axL.set_xlim(0, 9300)
+    axL.set_ylim(0.355, 0.47)   # no legend: the bar panel names each colour
+    speeds = {}
+    for y, v in enumerate(order):
+        s = speedup_from_frac(rows[v]["frac_best_lr"])
+        speeds[v] = s
+        axR.barh(y, s, height=0.62, color=STYLE[v]["color"], alpha=0.92, edgecolor=STYLE[v]["color"])
+        axR.text(s + 0.03, y, f"{s:.2f}$\\times$", va="center", ha="left", fontsize=8.0)
+    axR.axvline(1.0, color="#666666", ls=(0, (4, 3)), lw=1.0)
+    axR.set_yticks(range(len(order))); axR.set_yticklabels([labels[v] for v in order])
+    axR.set_xlabel("speedup over Adam"); axR.set_xlim(0, 1.75); axR.set_ylim(-0.6, len(order) - 0.4)
+    axR.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    out = REVISION_FIGS / "fig_ablation_syminit"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    print("── fig_ablation_syminit:", {v: (rows[v]["best_lr"], round(speeds[v], 2)) for v in order},
+          f"Adam target {target:.4f}")
     return fig
 
 

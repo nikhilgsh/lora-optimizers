@@ -778,7 +778,7 @@ These limitations point to several future directions. One is to design better ou
 
 \newpage
 \subsection*{Reproducibility Statement}
-\Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}\rev{ and the \methodname{} and Adam configurations for every setting. We will release the evaluation scripts and the configurations for the baselines and ablations}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
+\Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
 
 \subsection*{AI Use Statement}
 We used generative AI tools (Claude Code and Codex) to implement methods, including the optimizer, the baselines, and the training, evaluation, and data-formatting pipeline; to propose and refine hypotheses and mathematical claims; to assist in developing the theoretical framework; to give feedback on the design of experiments; and to interpret results. We also used them to create figures, draft and edit parts of the paper, search and summarize the literature, and format references. We did not use them to write proofs or to provide the ingredients of proofs, which the authors derived by hand. Synthetic data generation, translation, and qualitative data analysis do not apply to this work. The authors reviewed all AI-assisted work. Implementations were checked with unit tests and with equivalence tests against the official implementations of iMuon and LoRA-RITE, and descriptions of cited methods were checked against the original papers. We take responsibility for the final content of this work, including text, claims, and artifacts produced with the aid of generative AI.
@@ -1626,13 +1626,13 @@ Equality holds when the two rescaled norms are equal, so an imbalanced factoriza
 \section{\texorpdfstring{\rev{Additional Experiments}}{Additional Experiments}}
 \label{app:revision}
 \begin{revblock}
-This section collects the experiments added in the revision. Unless stated otherwise, each uses Llama-3.2-1B at rank $r=256$ with the configuration of \Cref{tab:config}.
+Unless stated otherwise, each experiment below uses Llama-3.2-1B at rank $r=256$ with the configuration of \Cref{tab:config}.
 
 \subsection{Baselines on OLMo-2-1B Code}
 \label{app:olmo-baselines}
 \Cref{fig:olmo-baselines} repeats the comparison of \Cref{fig:hero} on OLMo-2-1B finetuned on code, with every baseline at its best learning rate. Muon ends slightly below Adam, the other baselines end at or above it, and \methodname{} reaches the lowest loss.
 
-\begin{figure}[ht]
+\begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{fig_olmo_baselines.pdf}
   \caption{\rev{\textbf{\methodname{} outperforms baselines on OLMo-2-1B code.} Evaluation loss across training steps at rank $r=256$, each optimizer at its best learning rate.}}
@@ -1641,9 +1641,9 @@ This section collects the experiments added in the revision. Unless stated other
 
 \subsection{Downstream Accuracy}
 \label{app:downstream}
-We score the final Adam and \methodname{} adapters of \Cref{sec:exp-main} zero-shot with greedy decoding, using the prompt format of the training data (\Cref{fig:downstream}). Math is graded by exact match of the final answer and code by pass@1 on the provided tests, with the same prompt, generation budget, and grader for both optimizers. \methodname{} is more accurate on all four benchmarks, and it also reaches the lower loss on a separate test split, disjoint from the training data and from the held-out split used to select learning rates.
+We score the final Adam and \methodname{} adapters of \Cref{sec:exp-main} zero-shot with greedy decoding, using the prompt format of the training data (\Cref{fig:downstream}). Math is graded by exact match of the final answer and code by pass@1 on the provided tests, with the same prompt, generation budget, and grader for both optimizers.
 
-\begin{figure}[ht]
+\begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{fig_downstream.pdf}
   \caption{\rev{\textbf{Zero-shot accuracy of Llama-3.2-1B after $9000$ steps.} Math benchmarks GSM8K~\cite{gsm8k} and MATH-500~\cite{hendrycksmath,math500}, code benchmarks HumanEval~\cite{humaneval} and MBPP~\cite{mbpp}.}}
@@ -1652,60 +1652,49 @@ We score the final Adam and \methodname{} adapters of \Cref{sec:exp-main} zero-s
 
 \subsection{Learning-Rate Schedule}
 \label{app:schedule}
-With the learning rate decayed linearly to zero and re-tuned for each optimizer, \methodname{} reaches the final loss of Adam with a step speedup of about $1.2\times$ on math, against $1.63\times$ under the constant schedule (\Cref{fig:schedule}).
+We decay the learning rate linearly to zero over a horizon of $T$ steps and tune it for each optimizer and each $T$. Since the schedule depends on $T$, we measure the speedup by rerunning \methodname{} at shorter horizons. With $T=7500$, \methodname{} ends just above the final loss of Adam at $T=9000$, a step speedup of about $1.2\times$ (\Cref{fig:schedule}).
 
-Under a decaying schedule, the loss at step $t$ of a longer run is not the final loss of a $t$-step run, so we measure the speedup with \methodname{} runs whose decay ends earlier, each with its own tuned learning rate. The run that decays over $7500$ steps ends just above the final loss of Adam at $9000$ steps. Conversely, Adam trained with longer decays needs about $10{,}700$ steps to reach the final loss of \methodname{}.
-
-\begin{figure}[ht]
+\begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{fig_schedule.pdf}
-  \caption{\rev{\textbf{Held-out loss under a linear decay of the learning rate to zero.} Llama-3.2-1B on math at the best learning rate of each run. The dashed line marks the final loss of Adam, and the dot the end of the $7500$-step \methodname{} run.}}
+  \caption{\rev{\textbf{Held-out loss under a linear decay of the learning rate to zero.} Llama-3.2-1B on math at the best learning rate of each run. The dashed line marks the final loss of Adam, and the dot the end of the \methodname{} run with $T=7500$.}}
   \label{fig:schedule}
 \end{figure}
 
 \subsection{Component Ablation with Matched Initialization}
 \label{app:ablation-init}
-In \Cref{fig:ablation}, only the variant without magnitude control uses the initialization of~\cite{li2025beyond} (\Cref{app:init}). \Cref{tab:ablation-init} reruns every variant with that initialization, tuning the learning rate of each, and reports the speedup over Adam with $\mat{B}=0$.
+In \Cref{fig:ablation}, only the variant without magnitude control uses the initialization of~\cite{li2025beyond} (\Cref{app:init}). \Cref{fig:ablation-init} reruns every variant with that initialization, tuning the learning rate of each, and reports the speedup over Adam with $\mat{B}=0$.
 
-\begin{table}[ht]
-\centering\small\revcolor
-\begin{tabular}{@{}lcc@{}}
-\toprule
-variant & final loss & step speedup \\
-\midrule
-\methodname{} & $\mathbf{0.3700}$ & $1.43\times$ \\
-without magnitude control & $0.3718$ & $1.37\times$ \\
-without curvature ($\mat{P}=\mat{Q}=\mat{I}$) & $0.3760$ & $1.18\times$ \\
-Product Muon (both removed) & $0.3814$ & $1.02\times$ \\
-\bottomrule
-\end{tabular}
-\caption{\rev{\textbf{Component ablation with the same initialization for every variant.} Llama-3.2-1B on math at rank $r=256$, all variants initialized as in~\cite{li2025beyond}.}}
-\label{tab:ablation-init}
-\end{table}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig_ablation_syminit.pdf}
+  \caption{\rev{\textbf{Component ablation with the same initialization for every variant.} Llama-3.2-1B on math at rank $r=256$, all variants initialized as in~\cite{li2025beyond}. The left panel shows the loss curves and the right panel the speedup over Adam.}}
+  \label{fig:ablation-init}
+\end{figure}
 
 \subsection{Per-Step Overhead on an H100 GPU}
 \label{app:overhead}
-\Cref{tab:overhead} compares the per-step overhead of \methodname{}, its extra time per step relative to an Adam step, on the RTX PRO 6000 of our experiments and on an H100. Our batch of $16$ sequences of $2048$ tokens is within the range of common LoRA setups, such as those of QLoRA~\cite[Table~9]{qlora}. Since the optimizer cost of \methodname{} does not depend on the batch size (\Cref{app:flops}), its relative overhead grows at smaller batches.
+\Cref{tab:overhead} reports the per-step overhead of \methodname{} relative to Adam on two GPUs, the RTX PRO 6000 used in our experiments and an H100. Since the optimizer cost of \methodname{} does not depend on the batch size (\Cref{app:flops}), the relative overhead grows at smaller batches.
 
-\begin{table}[ht]
+\begin{table}[H]
 \centering\small\revcolor
 \begin{tabular}{@{}lcc@{}}
 \toprule
 base model & RTX PRO 6000 & H100 \\
 \midrule
-Llama-3.2-1B & $3.2\%$ & $3.6\%$ \\
-OLMo-2-1B & $3.0\%$ & $3.6\%$ \\
-Qwen2.5-1.5B & $3.3\%$ & $4.0\%$ \\
-Llama-3-8B & $2.5\%$ & $2.8\%$ \\
+Llama-3.2-1B & $3.2$ & $3.6$ \\
+OLMo-2-1B & $3.0$ & $3.6$ \\
+Qwen2.5-1.5B & $3.3$ & $4.0$ \\
+Llama-3-8B & $2.5$ & $2.8$ \\
 \bottomrule
 \end{tabular}
-\caption{\rev{\textbf{Per-step overhead of \methodname{} relative to Adam.} Batch of $16$ sequences of $2048$ tokens, rank $r=256$.}}
+\caption{\rev{\textbf{Per-step overhead of \methodname{} relative to Adam.} Extra time per step, as a percentage of the Adam step time. Batch of $16$ sequences of $2048$ tokens, rank $r=256$.}}
 \label{tab:overhead}
 \end{table}
 
 \subsection{Checking the Approximations}
 \label{app:approx}
-We monitored both approximations of the derivation throughout the math and code runs of \Cref{app:downstream}. The dropped term $\norm{\Delta\mat{B}\Delta\mat{A}}_2$ never exceeded $1.2\%$ of $\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ in~\eqref{eq:DeltaW-lin}. On fixed held-out examples, the linearized loss change $\ip{\mat{G}(x),\Delta\mat{W}}$ of each step correlates with the actual change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ across examples, with a median correlation of $0.999$.
+We monitored both approximations of the derivation throughout the math and code runs of \Cref{app:downstream}. On average, the dropped term $\norm{\Delta\mat{B}\Delta\mat{A}}_2$ was $0.2\%$ of $\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ in~\eqref{eq:DeltaW-lin} on math and $0.1\%$ on code. On fixed held-out examples, the linearized loss change $\ip{\mat{G}(x),\Delta\mat{W}}$ of each step correlates with the actual change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ across examples, with a median correlation of $0.999$.
 \end{revblock}
 
 \stopcontents[app]
