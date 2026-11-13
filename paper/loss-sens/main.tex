@@ -312,9 +312,9 @@ However, this viewpoint is not entirely satisfying, since it does not directly r
      |\ell((\mat{W} +\Delta\mat{W})x) - \ell (\mat{W}x)|\leq \tau, \qquad \mbox{for all } x \in \support(\cD).
 \end{equation}
 Since the loss is nonlinear and nonconvex, for tractability we replace it with a local linearization,
-\[
+\begin{equation}\label{eq:loss-lin}
 \ell((\mat{W} +\Delta\mat{W})x) -\ell (\mat{W}x)  \approx \ip{\mat{G}(x), \Delta\mat{W}}.
-\] 
+\end{equation}
 \rev{During training, this linearization matches the actual per-sample loss change (\Cref{app:approx}).}
 Replacing the spectral constraint in~\eqref{eq:lmo} with the linearized loss sensitivity constraint gives
 \begin{equation}
@@ -1685,7 +1685,7 @@ In \Cref{fig:ablation}, only the variant without magnitude control uses the init
 \label{app:approx}
 \paragraph{Dropped second-order term.} The derivation drops $\Delta\mat{B}\Delta\mat{A}$ from the product update~\eqref{eq:DeltaW-lin}. Throughout the math and code runs of \Cref{app:downstream}, the spectral norm of $\Delta\mat{B}\Delta\mat{A}$ stays small relative to that of the kept term $\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}$ (\Cref{fig:approx}, left).
 
-\paragraph{Linearized loss change.} At every check, we fit the actual per-example loss change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ on held-out examples to the linearized change $\ip{\mat{G}(x),\Delta\mat{W}}$ by least squares. The fit has slope and $R^2$ close to one at every check during training, so the linearization error is small. \Cref{fig:approx} (right) shows the fit for one step.
+\paragraph{Linearized loss change.} At every check, we fit the actual per-example loss change on held-out examples to its linearization~\eqref{eq:loss-lin} by least squares. The fit has slope and $R^2$ close to one at every check during training, so the linearization error is small. We show the fit for one step (\Cref{fig:approx}, right).
 
 \begin{figure}[H]
   \centering
