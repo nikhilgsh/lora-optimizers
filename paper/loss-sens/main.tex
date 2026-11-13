@@ -668,7 +668,7 @@ The essential ingredients in \methodname{} can be decomposed into three componen
   \item \textbf{Curvature}. The update accounts for how different directions change the loss by preconditioning the gradient with an adaptive curvature estimate~\eqref{eq:pq-factor}.
   \item \textbf{Magnitude}. The update controls the sizes of both the factor steps and the merged update~\eqref{eq:ours-rho}.
 \end{itemize}
-In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each \chg{accounts for about half of}{\rev{contributes to}} the speedup. \rev{With the same initialization for every variant, removing curvature costs more of the speedup than removing magnitude control (\Cref{app:ablation-init}).}
+In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each \chg{accounts for about half of}{\rev{contributes to}} the speedup. \rev{With the same initialization for every variant, each component improves the speedup on its own, but their gains overlap: magnitude control adds less once curvature preconditioning is present (\Cref{fig:ablation-init}).}
 
 \begin{figure}[t]
   \centering
