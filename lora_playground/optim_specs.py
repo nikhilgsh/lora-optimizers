@@ -396,6 +396,19 @@ def _build_dimuon(model, config):
 
 
 spec("dimuon-lora", build=_build_dimuon)
+
+
+def _build_dimuon_white(model, config):
+    """DiMuon plus partner-Gram whitening and balanced merged terms (lora_playground/dimuon_white.py).
+    config.lr is the merged-step Frobenius norm tau, not DiMuon's per-factor lr."""
+    pairs = _collect_lora_pairs(model)
+    if not pairs:
+        raise ValueError("No LoRA (A,B) tensors found on model for dimuon-white-lora.")
+    from .dimuon_white import DimuonWhiten
+    return DimuonWhiten(pairs, lr=config.lr)
+
+
+spec("dimuon-white-lora", build=_build_dimuon_white)
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the
