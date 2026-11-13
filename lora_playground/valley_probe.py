@@ -73,6 +73,9 @@ def valley_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names,
         log({"event": "valley_probe_draw", "draw": d, "step_norm": S[d].norm().item(), "sec": time.time() - t0})
     lr = scheduler.get_last_lr()[0]
     load_checkpoint(ckpt, bare_model=bare_model, optimizer=optimizer, scheduler=scheduler)   # weights at the checkpoint
+    basis = _basis_energy(optimizer, pairs, sel, params, sizes, Gd, device) if n_draws > 1 else None
+    if basis is not None:
+        log({"event": "valley_probe_basis", **basis["total"]})
 
     # ---- Gauss-Newton operator on this layer's factors ----
     ctx = []
@@ -163,9 +166,63 @@ def valley_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names,
                cos_step_grad=-torch.dot(gbar, sbar).item() / (nrm * gbar.norm().item()),
                gbar_norm=gbar.norm().item(),
                grad=dict(r_dom=rdom(gbar), curv=curv(gbar)),
-               random_r_dom=k / P, sec=time.time() - t0)
+               random_r_dom=k / P, basis=basis, sec=time.time() - t0)
     log({"event": "valley_probe", **{kk: v for kk, v in res.items() if kk not in ("draw_r_dom", "ritz_top")}})
     return res
+
+
+def _energies(X):
+    """X: (n, m) per-draw vectors. Unbiased (mean energy ||E x||^2, per-draw noise energy E||x - E x||^2)."""
+    n = X.shape[0]
+    xb = X.mean(0)
+    noise = (X - xb).square().sum(1).sum().item() / (n - 1)
+    return max(xb.square().sum().item() - noise / n, 0.0), noise
+
+
+@torch.no_grad()
+def _basis_energy(optimizer, pairs, sel, params, sizes, Gd, device):
+    """Is the low-rank metric's retained subspace mostly gradient noise or gradient signal?
+
+    For each selected pair and side with a stored basis U (d x k, kl-lowrank-polar-lora, coordinates whitened by
+    its diagonal Dw), the per-draw factor gradient is put in those coordinates with its d-side as the row space,
+    X_b = g_b Dw^-1/2 (A side: g = grad A, r x d_in; B side: g = grad B^T, r x d_out), and split into
+    mean energy ||E X U||^2 and noise energy E||(X - E X) U||^2 (unbiased over draws), against the same split
+    over the whole space and over a random k-dimensional subspace. The C_B^-1 whitening on the r side that the
+    optimizer's statistic also applies is omitted (it reweights rows, not the d-side subspace)."""
+    ps = getattr(optimizer, "pair_state", None)
+    if not ps or "lrUq_A" not in ps.get(sel[0], {}):
+        return None
+    from .optim import LowRankCurvatureWhitenLoRA as LR
+    offs = np.r_[0, np.cumsum(sizes)]
+    gen = torch.Generator(device=device).manual_seed(1)
+    rows, tot = [], {}
+    for j, i in enumerate(sel):
+        A, B = pairs[i]
+        gA = Gd[:, offs[2 * j]:offs[2 * j + 1]].view(-1, *A.shape)            # n x r x d_in
+        gB = Gd[:, offs[2 * j + 1]:offs[2 * j + 2]].view(-1, *B.shape)        # n x d_out x r
+        e = ps[i]
+        for side, g in (("A", gA), ("B", gB.transpose(1, 2))):
+            d = g.shape[2]
+            U = LR._dq8(e[f"lrUq_{side}"].unsqueeze(0).to(device), e[f"lrUs_{side}"].unsqueeze(0).to(device), d)[0].float()
+            U = torch.linalg.qr(U)[0]
+            X = g * e[f"lrDw_{side}"].to(device).float().rsqrt().view(1, 1, d)
+            k = U.shape[1]
+            Q = torch.linalg.qr(torch.randn(d, k, device=device, generator=gen))[0]
+            r = {"pair": i, "side": side, "d": d, "k": k}
+            for tag, M in (("U", U), ("rand", Q)):
+                m, nz = _energies((X @ M).flatten(1))
+                r[f"mean_{tag}"], r[f"noise_{tag}"] = m, nz
+            m, nz = _energies(X.flatten(1))
+            r["mean_all"], r["noise_all"] = m, nz
+            rows.append(r)
+            for key in ("mean_U", "noise_U", "mean_rand", "noise_rand", "mean_all", "noise_all"):
+                tot[key] = tot.get(key, 0.0) + r[key]
+    for tag in ("U", "rand", "all"):
+        m, nz = tot[f"mean_{tag}"], tot[f"noise_{tag}"]
+        tot[f"mean_frac_{tag}"] = m / (m + nz) if m + nz > 0 else float("nan")
+    tot["U_share_of_noise"] = tot["noise_U"] / tot["noise_all"]
+    tot["U_share_of_mean"] = tot["mean_U"] / tot["mean_all"] if tot["mean_all"] > 0 else float("nan")
+    return {"total": tot, "per_side": rows}
 
 
 def write(res, path):
