@@ -30,6 +30,7 @@ grad_accum=${17:-4}     # gradient-accumulation microbatches per step (tokens/st
 spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && spectrum_args=(--merged_step_spectrum)
 probe_fp32=${18:-0}     # 1: run the loss_delta probe forwards in float32, TF32 off (bf16 probe is rounding-noise dominated)
 probe_fp32_args=(--no-loss_delta_probe_fp32); [ "$probe_fp32" = "1" ] && probe_fp32_args=(--loss_delta_probe_fp32)
+warmup_steps=${19:-0}               # linear lr warmup steps before the schedule (project default 0)
 
 sched_args=()
 [ "$cw_step_schedule" != "none" ] && sched_args=(--cw_step_schedule "$cw_step_schedule")
@@ -107,6 +108,7 @@ python train_lora.py \
     "${solved_args[@]}" \
     --cw_rebalance_every "$cw_rebalance_every" \
     --lr_scheduler_type "$lr_scheduler" \
+    --warmup_steps "$warmup_steps" \
     --loss_delta_probe_batches "$loss_delta_probe_batches" \
     "${spectrum_args[@]}" \
     "${probe_fp32_args[@]}" \

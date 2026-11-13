@@ -44,6 +44,7 @@ lr_scheduler=${19:-constant}            # HF scheduler name (project default con
 max_steps=${20:-${MAX_STEPS:-9000}}     # training horizon (= cosine decay length)
 keep_checkpoints=${21:-1}               # 1 = --keep_checkpoints (legacy default), 0 = rolling, deleted on clean finish
 keep_args=(); [ "$keep_checkpoints" = "1" ] && keep_args=(--keep_checkpoints)
+warmup_steps=${22:-0}               # linear lr warmup steps before the schedule (project default 0)
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -92,6 +93,7 @@ python train_lora.py \
     --eval_every "${EVAL_EVERY:-250}" \
     --lr "$lr" \
     --lr_scheduler_type "$lr_scheduler" \
+    --warmup_steps "$warmup_steps" \
     --optimizer "$optimizer" \
     --seed "$seed" \
     --lora_r "$lora_r" \
