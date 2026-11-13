@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_llama32")
     ap.add_argument("--seq", type=int, default=2048)
     ap.add_argument("--n_seq", type=int, default=32)
+    ap.add_argument("--with_base", action="store_true",
+                    help="also use the base model (no adapter) as an error source and a network")
     a = ap.parse_args()
     dev = torch.device("cuda"); t0 = time.time()
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev)
@@ -56,8 +58,15 @@ def main():
     tags = [t for t, _ in specs]
     facs = {t: load_factors(p, dev) for t, p in specs}
     base = {n: mods[n].weight.data.clone() for n in next(iter(facs.values()))}
+    ranked = list(tags)
+    if a.with_base:   # the base model (no adapter) as both an error source and a network
+        tags = ["base"] + tags
 
     def set_adapter(t):
+        if t == "base":
+            for n in base:
+                mods[n].weight.data.copy_(base[n])
+            return
         for n, (B, A) in facs[t].items():
             mods[n].weight.data.copy_(base[n] + B @ A)
 
@@ -104,12 +113,17 @@ def main():
     for hd in handles:
         hd.remove()
     G = {f"{ta}|{tb}": {n: num[(ta, tb)][n] / den[ta] for n in MATRICES} for ta in tags for tb in tags}
-    lr_ = [math.log(int(t[1:])) for t in tags]
+    lr_ = [math.log(int(t[1:])) for t in ranked]
     summary = {}
     for n in MATRICES:
-        diag = slope(lr_, [math.log(G[f"{t}|{t}"][n]) for t in tags])
-        net = [slope(lr_, [math.log(G[f"{ta}|{tb}"][n]) for tb in tags]) for ta in tags]     # vary network
-        err = [slope(lr_, [math.log(G[f"{ta}|{tb}"][n]) for ta in tags]) for tb in tags]     # vary error source
+        diag = slope(lr_, [math.log(G[f"{t}|{t}"][n]) for t in ranked])
+        net = [slope(lr_, [math.log(G[f"{ta}|{tb}"][n]) for tb in ranked]) for ta in ranked]     # vary network
+        err = [slope(lr_, [math.log(G[f"{ta}|{tb}"][n]) for ta in ranked]) for tb in ranked]     # vary error source
+        if a.with_base:   # total effect of each adapter's network and error, relative to the base model
+            print("%-34s ln G(r,base)-ln G(r,r) [network effect]: %s | ln G(base,r)-ln G(r,r) [error effect]: %s" % (
+                n.replace("model.layers.", "L"),
+                " ".join(f"{math.log(G[f'{t}|base'][n] / G[f'{t}|{t}'][n]):+.3f}" for t in ranked),
+                " ".join(f"{math.log(G[f'base|{t}'][n] / G[f'{t}|{t}'][n]):+.3f}" for t in ranked)))
         summary[n] = {"r[Gbar]": diag, "network_part": net, "error_part": err}
         print("%-34s r[Gbar] %+.3f | network part %+.3f (range %+.3f..%+.3f) | error part %+.3f (range %+.3f..%+.3f)" % (
             n.replace("model.layers.", "L"), diag, sum(net) / len(net), min(net), max(net), sum(err) / len(err), min(err), max(err)))
