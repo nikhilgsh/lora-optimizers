@@ -49,7 +49,9 @@
   \newenvironment{cut}%
     {\par\color{revdel}\noindent\textbf{[marked for deletion]}\par}{\par}
   \newenvironment{revblock}{\par\color{revadd}}{\par}
+  \newcommand{\revcolor}{\color{revadd}}   % inside floats, which do not inherit color
 \else
+  \newcommand{\revcolor}{}
   \newcommand{\rev}[1]{#1}
   \newcommand{\del}[1]{}
   \newcommand{\chg}[2]{#2}
@@ -203,7 +205,7 @@ These factors are usually trained with Adam, which effectively treats them as a 
 Applying a matrix-aware optimizer such as Muon to each factor does not consistently improve over Adam, and neither do the recently proposed product-aware variants of Muon. 
 We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
 % We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
-We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam with a $1.2$--$1.7\times$ speedup in training steps and at most 3\% per-step overhead.
+We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam with a $1.2$--$1.7\times$ speedup in training steps and \chg{at most 3\%}{\rev{at most 3--4\%}} per-step overhead\rev{, and that its lower loss carries over to higher accuracy on math and code benchmarks}.
 % using 17--43\% fewer steps, with at most 3\% per-step overhead.
  Compared to Adam, PoLoRA is also less sensitive to the learning rate, and its optimal learning rate is stable across ranks.
 \end{abstract}
@@ -562,6 +564,7 @@ To make the update~\eqref{eq:polora-update} practical for minibatch training, we
   \item \emph{Averaging.} We replace each factor gradient with a look-ahead momentum estimate (line~\ref{ln:mom}), and average $p$ and $q$ with an EMA (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). 
   \item \emph{Normalization.} The Kronecker product in~\eqref{eq:pq-factor} is invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$. To make the EMA updates for $\mat{P}$ and $\mat{Q}$ invariant to this rescaling as well, we normalize each preconditioner so that its largest entry is one (line~\ref{ln:pqnorm}; \Cref{app:matnormal}).
   \item \emph{Fast numerical subroutines.} We estimate the spectral norms in lines~\ref{ln:rho} and~\ref{ln:spectralnormupdate} by power iteration (\Cref{app:smax}). We use Gram Newton--Schulz iterations~\cite{gram_ns} with PolarExpress coefficients~\cite{polarexpress} to compute the matrix sign and inverse square roots in lines~\ref{ln:Aspectral} and~\ref{ln:Bspectral} (\Cref{app:gramns}).
+  \rev{\item \emph{Initialization and damping.} We start from the standard LoRA initialization $\mat{B}=0$, under which $\mat{A}$ stays fixed until $\mat{B}$ becomes nonzero (\Cref{app:init}), and damp every inverse and inverse square root relative to the largest eigenvalue of its matrix (\Cref{app:damping}).}
 \end{itemize}
 
 \begin{algorithm}[t]
@@ -606,7 +609,7 @@ We now empirically evaluate \methodname{}, comparing it to several baselines in~
 \label{sec:exp-setup}
 
 \paragraph{Comparison.}
-For every model, dataset, and rank, we only vary the optimizer and learning rate. All methods use LoRA on every linear layer except the output layer, with the standard initialization $\mat{B}=0$ and random $\mat{A}$ \cite{lora}.\footnote{The ablation variant without magnitude control diverges at $\mat{B}=0$ and hence uses a nonzero initialization (\Cref{app:init}).} For each optimizer, we sweep the learning rate under a constant schedule~\cite{qlora,schulman2025lora} with no weight decay and select the run with the lowest held-out loss.
+For every model, dataset, and rank, we only vary the optimizer and learning rate. All methods use LoRA on every linear layer except the output layer, with the standard initialization $\mat{B}=0$ and random $\mat{A}$ \cite{lora}.\footnote{The ablation variant without magnitude control diverges at $\mat{B}=0$ and hence uses a nonzero initialization (\Cref{app:init}). \rev{\Cref{app:ablation-init} repeats the ablation with this initialization for every variant.}} For each optimizer, we sweep the learning rate under a constant schedule~\cite{qlora,schulman2025lora} with no weight decay and select the run with the lowest held-out loss. \rev{\Cref{app:schedule} repeats the main comparison under a linear decay schedule, and \Cref{app:downstream} reports loss on a separate test split that is never used for selection.}
 
 The main comparisons finetune OLMo-2-1B~\cite{olmo2}, Llama-3.2-1B~\cite{llama3}, Qwen2.5-1.5B~\cite{qwen25}, and Llama-3-8B~\cite{llama3} on code (OpenCoder \cite{opencoder}) and math (OpenMathInstruct-2 \cite{openmathinstruct2}) datasets, using rank $r=256$ unless stated otherwise. 
 % Our experiments in \Cref{sec:exp-taskdep} vary the rank as well as change the finetuning dataset to a low-resource language. 
@@ -618,12 +621,33 @@ The main comparisons finetune OLMo-2-1B~\cite{olmo2}, Llama-3.2-1B~\cite{llama3}
   \item \textbf{Muon} \cite{muon} --- the solution of the spectral \LMO{}~\eqref{eq:lmo}, applied independently to each factor.
   \item \textbf{iMuon} \cite{imuon} --- a product-aware spectral \LMO{}~\eqref{eq:imuon-lmo-ambient} applied to momentum in the product space.
   \item \textbf{LoRA-RITE} \cite{lorarite} --- an adaptive LoRA optimizer that preconditions factor gradients in a transformation-invariant basis.
+  \rev{\item \textbf{Riemannian Preconditioned LoRA} \cite{rpl} --- Adam applied to the factor gradients after preconditioning them by $(\mat{B}^\top\mat{B})^{-1}$ and $(\mat{A}\mat{A}^\top)^{-1}$.}
 \end{itemize}
-We use the authors' official implementations for iMuon and LoRA-RITE and provide additional background on these methods in \Cref{app:memoryless}. 
+We use the authors' official implementations for iMuon and LoRA-RITE and provide additional background on these methods in \Cref{app:memoryless}. \rev{We do not run LoRA-Pro~\cite{lorapro}, whose Adam variant keeps first and second moments of the full $d_{\mathrm{out}}\times d_{\mathrm{in}}$ size for every adapted layer, the optimizer memory of full finetuning. Its factor gradients are preconditioned by the same $(\mat{B}^\top\mat{B})^{-1}$ and $(\mat{A}\mat{A}^\top)^{-1}$ as in Riemannian Preconditioned LoRA.}
 
 \subsection{Computational Efficiency}
 \label{sec:exp-main}
-We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tuned run needs to match the final loss of tuned Adam. The \emph{step speedup} is then the ratio of Adam's total step count to the steps-to-Adam. Across our experiments, the step speedup of \methodname{} is $1.2$--$1.7\times$ (\Cref{tab:breadth}). In the setting of \Cref{fig:hero}, \methodname{} also outperforms Muon, iMuon, and LoRA-RITE, none of which improves over Adam. Additional learning curves can be found in \Cref{app:curves}.
+We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tuned run needs to match the final loss of tuned Adam. The \emph{step speedup} is then the ratio of Adam's total step count to the steps-to-Adam. Across our experiments, the step speedup of \methodname{} is $1.2$--$1.7\times$ (\Cref{tab:breadth}). In the setting of \Cref{fig:hero}, \methodname{} also outperforms Muon, iMuon, and LoRA-RITE, none of which improves over Adam. \rev{\Cref{tab:baselines} adds Riemannian Preconditioned LoRA and a second setting, OLMo-2-1B on code, where \methodname{} again reaches the lowest loss and no baseline improves on Adam by more than $0.003$.} Additional learning curves can be found in \Cref{app:curves}.
+
+\rev{\paragraph{Downstream accuracy.} Lower held-out loss carries over to downstream accuracy. On Llama-3.2-1B, \methodname{} improves over Adam on GSM8K, MATH-500, HumanEval, and MBPP, and its loss is also lower on a separate test split (\Cref{app:downstream}).}
+
+\begin{table}[t]
+\centering\small\revcolor
+\begin{tabular}{lcc}
+\toprule
+optimizer & Llama-3.2-1B, math & OLMo-2-1B, code \\
+\midrule
+Adam & $0.3823$ & $0.7524$ \\
+Muon & $0.3831$ & $0.7500$ \\
+iMuon & $0.4135$ & $0.7521$ \\
+LoRA-RITE & $0.3869$ & $0.7696$ \\
+Riemannian Preconditioned LoRA & $0.3866$ & $0.7605$ \\
+\methodname{} & $\mathbf{0.3650}$ & $\mathbf{0.7356}$ \\
+\bottomrule
+\end{tabular}
+\caption{\rev{\textbf{Final held-out loss of each optimizer in two settings.} Rank $r=256$, $9000$ steps, best learning rate of each optimizer, every best learning rate inside its grid.}}
+\label{tab:baselines}
+\end{table}
 
 
 
@@ -631,7 +655,7 @@ We score each optimizer by its \emph{steps-to-Adam}, the number of steps its tun
 and backward passes scale with batch size (\Cref{app:flops}). Thus the relative per-step time cost of \methodname{} shrinks
 as the batch grows. At our batch size (\Cref{app:exp}) it adds at most $3\%$ wall-clock overhead compared to Adam on
 all four base models (\Cref{tab:breadth}), and the step speedup carries to wall-clock almost
-unchanged.  
+unchanged. \rev{On H100 and L40S GPUs the overhead is at most $4.1\%$ (\Cref{app:overhead}).}
 
 \begin{table}[t]
 \centering\small
@@ -661,7 +685,7 @@ The essential ingredients in \methodname{} can be decomposed into three componen
   \item \textbf{Curvature}. The update accounts for how different directions change the loss by preconditioning the gradient with an adaptive curvature estimate~\eqref{eq:pq-factor}.
   \item \textbf{Magnitude}. The update controls the sizes of both the factor steps and the merged update~\eqref{eq:ours-rho}.
 \end{itemize}
-In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each accounts for about half of the speedup.
+In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each accounts for about half of the speedup. \rev{The variant without magnitude control requires a nonzero initialization of $\mat{B}$ (\Cref{app:init}). When every variant uses that initialization (\Cref{app:ablation-init}), removing magnitude control lowers the speedup only from $1.43\times$ to $1.37\times$, while removing curvature lowers it to $1.18\times$ and removing both to $1.02\times$. Under this initialization, magnitude control thus matters less, and curvature preconditioning remains important.}
 
 \begin{figure}[t]
   \centering
@@ -764,14 +788,14 @@ iMuon, LoRA-Muon, and Compositional Muon bound only $\norm{\mat{B}\Delta\mat{A}}
 
 We derived \methodname{} from a steepest descent step that controls the change in the per-sample loss. This derivation leads to a practical optimizer that combines a product-aware spectral direction, lightweight curvature preconditioning, and explicit control of factor-step magnitudes. In our experiments, \methodname{} is consistently faster than Adam, and its optimal learning rate transfers across ranks.
 
-The method is still built on approximations. For efficiency the preconditioners are diagonal, and the metric they induce is a Kronecker-factored approximation of the per-sample second moment. The derivation also relies on a linearized loss change and a linearized product update, so the optimizer does not control higher-order effects or the dropped $\Delta\mat{B}\Delta\mat{A}$ term. Finally, our evaluation focuses on LoRA finetuning for language models and on held-out loss as the main measure of progress; broader downstream evaluations, longer training horizons, other adapter families, and different hardware or batch-size regimes remain open.
+The method is still built on approximations. For efficiency the preconditioners are diagonal, and the metric they induce is a Kronecker-factored approximation of the per-sample second moment. The derivation also relies on a linearized loss change and a linearized product update, so the optimizer does not control higher-order effects or the dropped $\Delta\mat{B}\Delta\mat{A}$ term. Finally, our evaluation focuses on LoRA finetuning for language models and on held-out loss as the main measure of progress; \chg{broader downstream evaluations, longer training horizons, other adapter families, and different hardware or batch-size regimes remain open.}{\rev{we measure downstream accuracy on one model (\Cref{app:downstream}), and longer training horizons, other adapter families, and much smaller batch sizes remain open.}}
 
-These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or other compositions of maps.
+These limitations point to several future directions. One is to design better outergradient approximations that remain cheap enough for adapter training. Another is to incorporate second-order information~\cite{du2026newtonmuonoptimizer} while keeping the update tractable. More broadly, the per-sample loss-control perspective~\eqref{eq:sample-lmo} and~\eqref{eq:precond-muon-super} may be useful beyond LoRA, for pretraining or other compositions of maps\rev{, such as the product of the query and key projections in attention}.
 
 
 \newpage
 \subsection*{Reproducibility Statement}
-\Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
+\Cref{app:exp} lists the full configuration of every setting, including the learning-rate grids and the seed-to-seed standard deviation of the final loss, and \Cref{app:proofs} contains the proofs. \Cref{app:primitives} describes how \Cref{alg:ours} is implemented, and the supplementary material contains the code for \methodname{}\rev{ and the \methodname{} and Adam configurations for every setting. We will release the evaluation scripts and the configurations for the baselines and ablations}. All base models and datasets are publicly available (\Cref{sec:exp-setup}).
 
 \subsection*{AI Use Statement}
 We used generative AI tools (Claude Code and Codex) to implement methods, including the optimizer, the baselines, and the training, evaluation, and data-formatting pipeline; to propose and refine hypotheses and mathematical claims; to assist in developing the theoretical framework; to give feedback on the design of experiments; and to interpret results. We also used them to create figures, draft and edit parts of the paper, search and summarize the literature, and format references. We did not use them to write proofs or to provide the ingredients of proofs, which the authors derived by hand. Synthetic data generation, translation, and qualitative data analysis do not apply to this work. The authors reviewed all AI-assisted work. Implementations were checked with unit tests and with equivalence tests against the official implementations of iMuon and LoRA-RITE, and descriptions of cited methods were checked against the original papers. We take responsibility for the final content of this work, including text, claims, and artifacts produced with the aid of generative AI.
@@ -803,7 +827,7 @@ This section gives the full configuration behind \Cref{sec:exp-setup}. Within ea
 \paragraph{Data preparation.}
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
   \item Each dataset is tokenized once per base model, using that model's own tokenizer.
-  \item We hold out $1\%$ of each dataset for evaluation, and use this split for both learning-rate selection and all reported losses.
+  \item We hold out $1\%$ of each dataset for evaluation, and use this split for both learning-rate selection and all reported losses\rev{, except the test loss of \Cref{app:downstream}, which uses a separate split}.
   \item Training sequences are packed into fixed $2048$-token blocks, and evaluation sequences are padded to $2048$ tokens.
   \item Loss is computed on response tokens only; prompt and padding tokens are masked.
 \end{itemize}
@@ -842,23 +866,25 @@ LR schedule            & constant \\
 \end{itemize}
 \begin{table}[ht]
 \centering\small
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
- & Adam & Muon & iMuon & LoRA-RITE \\
+ & Adam & Muon & iMuon & LoRA-RITE & \rev{RPLoRA} \\
 \midrule
-$\beta_1$                 & $0.9$     & $0.9$ & $0.95$ & $0.9$     \\
-$\beta_2$                 & $0.999$   & ---   & ---    & $0.999$   \\
-$\varepsilon$             & $10^{-8}$ & ---   & ---    & $10^{-6}$ \\
-Newton--Schulz iterations & ---       & $8$   & $5$    & ---       \\
+$\beta_1$                 & $0.9$     & $0.9$ & $0.95$ & $0.9$     & \rev{$0.9$} \\
+$\beta_2$                 & $0.999$   & ---   & ---    & $0.999$   & \rev{$0.999$} \\
+$\varepsilon$             & $10^{-8}$ & ---   & ---    & $10^{-6}$ & \rev{$10^{-8}$} \\
+Newton--Schulz iterations & ---       & $8$   & $5$    & ---       & \rev{---} \\
 \bottomrule
 \end{tabular}
-\caption{Baseline hyperparameters. $\beta_1$ is the momentum decay, $\beta_2$ the second-moment decay, and $\varepsilon$ the numerical-stability constant.}
+\caption{Baseline hyperparameters. $\beta_1$ is the momentum decay, $\beta_2$ the second-moment decay, and $\varepsilon$ the numerical-stability constant. \rev{RPLoRA is Riemannian Preconditioned LoRA.}}
 \label{tab:optim-config}
 \end{table}
 
-\paragraph{Baseline implementations.} We run iMuon and LoRA-RITE through the authors' official implementations, with the hyperparameters in \Cref{tab:optim-config}. LoRA-RITE is invariant to reparameterizations of the LoRA factors \cite[Def.~1]{lorarite}. A global gradient-norm clip would break this invariance, so we run LoRA-RITE without it.
+\paragraph{Baseline implementations.} We run iMuon and LoRA-RITE through the authors' official implementations, with the hyperparameters in \Cref{tab:optim-config}. LoRA-RITE is invariant to reparameterizations of the LoRA factors \cite[Def.~1]{lorarite}. A global gradient-norm clip would break this invariance, so we run LoRA-RITE without it. \rev{We implement Riemannian Preconditioned LoRA following~\cite{rpl}: each factor gradient is preconditioned by $(\mat{B}^\top\mat{B}+\delta\mat{I})^{-1}$ or $(\mat{A}\mat{A}^\top+\delta\mat{I})^{-1}$ with $\delta=10^{-6}$, and Adam is applied to the result.}
 
-\paragraph{Hardware.} Each run uses a single GPU. Per-step overheads (\Cref{sec:exp-walltime}) are measured on an NVIDIA RTX PRO 6000 (Blackwell) with \texttt{torch.compile} enabled. Reproducing all our experiments takes about $850$ GPU-hours.
+\paragraph{Hardware.} Each run uses a single GPU. Per-step overheads (\Cref{sec:exp-walltime}) are measured on an NVIDIA RTX PRO 6000 (Blackwell) with \texttt{torch.compile} enabled\rev{, and on H100 and L40S GPUs in \Cref{app:overhead}}. Reproducing all our experiments takes about $850$ GPU-hours.
+
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -1613,5 +1639,108 @@ Equality holds when the two rescaled norms are equal, so an imbalanced factoriza
 \end{figure}
 
 
+% ---------------------------------------------------------------------------
+\section{\texorpdfstring{\rev{Additional Experiments}}{Additional Experiments}}
+\label{app:revision}
+\begin{revblock}
+This section collects the experiments added in the revision. Unless stated otherwise, each uses Llama-3.2-1B at rank $r=256$ with the configuration of \Cref{tab:config}.
+
+\subsection{Downstream Accuracy and a Separate Test Split}
+\label{app:downstream}
+We train Adam and \methodname{} on Llama-3.2-1B for $9000$ steps on math and on code, at the learning rates selected in \Cref{sec:exp-main}. We score the final adapters zero-shot with greedy decoding, using the prompt format of the training data. Math is scored on GSM8K~\cite{gsm8k} ($1319$ problems) and MATH-500~\cite{hendrycksmath,math500} ($500$ problems) by exact match of the final answer, with up to $1024$ new tokens. Code is scored on HumanEval~\cite{humaneval} ($164$ problems) and MBPP~\cite{mbpp} ($500$ problems) by pass@1 under execution of the provided tests, with up to $768$ new tokens. Both optimizers use the same prompt, generation budget, and grader.
+
+We also measure the loss on a test split of $2000$ documents from each dataset, disjoint from both the training data and the held-out split used to select learning rates. \Cref{tab:downstream} reports both losses with the accuracies. \methodname{} has the lower loss on both splits and the higher accuracy on all four benchmarks.
+
+\begin{table}[ht]
+\centering\small\revcolor
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+dataset & optimizer & held-out loss & test loss & \multicolumn{2}{c}{accuracy (\%)} \\
+\midrule
+ & & & & GSM8K & MATH-500 \\
+\cmidrule(l){5-6}
+math & Adam & $0.3822$ & $0.3947$ & $43.1$ & $18.6$ \\
+     & \methodname{} & $\mathbf{0.3644}$ & $\mathbf{0.3763}$ & $\mathbf{45.3}$ & $\mathbf{23.0}$ \\
+\midrule
+ & & & & HumanEval & MBPP \\
+\cmidrule(l){5-6}
+code & Adam & $0.6949$ & $0.7049$ & $28.7$ & $31.0$ \\
+     & \methodname{} & $\mathbf{0.6849}$ & $\mathbf{0.6950}$ & $\mathbf{32.9}$ & $\mathbf{34.6}$ \\
+\bottomrule
+\end{tabular}
+\caption{\rev{\textbf{Downstream accuracy of Llama-3.2-1B after $9000$ steps.} The held-out loss is on the split used to select learning rates and the test loss on a separate split. Accuracies are zero-shot with greedy decoding.}}
+\label{tab:downstream}
+\end{table}
+
+\subsection{Learning-Rate Schedule}
+\label{app:schedule}
+We repeat the comparison on Llama-3.2-1B math with a linear decay of the learning rate to zero over the run, re-tuning the learning rate of each optimizer. Under a decaying schedule the loss at step $t$ of a $9000$-step run differs from the final loss of a $t$-step run, so we measure the speedup with separate runs. We train \methodname{} with its own linear decay over $6000$, $7500$, and $9000$ steps, re-tuning its learning rate at each length, and interpolate the number of steps at which its final loss equals that of Adam at $9000$ steps. \methodname{} reaches the lower final loss, and its speedup of about $1.2\times$ is smaller than under the constant schedule (\Cref{tab:schedule}). Training Adam with linear decay over $13500$ and $18000$ steps gives the same estimate from the other side: Adam needs about $10{,}700$ steps to reach the $9000$-step loss of \methodname{}.
+
+\begin{table}[ht]
+\centering\small\revcolor
+\begin{tabular}{@{}lccc@{}}
+\toprule
+schedule & Adam & \methodname{} & step speedup \\
+\midrule
+constant & $0.3823$ & $\mathbf{0.3650}$ & $1.63\times$ \\
+linear decay to zero & $0.3531$ & $\mathbf{0.3477}$ & $\approx 1.2\times$ \\
+\bottomrule
+\end{tabular}
+\caption{\rev{\textbf{Final held-out loss after $9000$ steps under two learning-rate schedules.} Llama-3.2-1B on math at rank $r=256$, with the learning rate of each optimizer tuned under each schedule.}}
+\label{tab:schedule}
+\end{table}
+
+\subsection{Component Ablation with Matched Initialization}
+\label{app:ablation-init}
+In \Cref{fig:ablation}, the variant without magnitude control uses the initialization of~\cite{li2025beyond} (\Cref{app:init}), and the other variants use $\mat{B}=0$. We rerun every variant with the initialization of~\cite{li2025beyond}, tuning the learning rate of each. \Cref{tab:ablation-init} reports the final loss and the step speedup over Adam, which uses $\mat{B}=0$ as in the rest of the paper. Under this initialization, removing magnitude control costs little, while removing curvature preconditioning still costs most of the speedup.
+
+\begin{table}[ht]
+\centering\small\revcolor
+\begin{tabular}{@{}lcc@{}}
+\toprule
+variant & final loss & step speedup \\
+\midrule
+\methodname{} & $\mathbf{0.3700}$ & $1.43\times$ \\
+without magnitude control & $0.3718$ & $1.37\times$ \\
+without curvature ($\mat{P}=\mat{Q}=\mat{I}$) & $0.3760$ & $1.18\times$ \\
+Product Muon (both removed) & $0.3814$ & $1.02\times$ \\
+\bottomrule
+\end{tabular}
+\caption{\rev{\textbf{Component ablation with the same initialization for every variant.} Llama-3.2-1B on math at rank $r=256$, all variants initialized as in~\cite{li2025beyond}.}}
+\label{tab:ablation-init}
+\end{table}
+
+\subsection{Per-Step Overhead on Other GPUs}
+\label{app:overhead}
+We measure the per-step overhead of \methodname{}, its extra time per step divided by the time of an Adam step, on three GPU types at our batch of $16$ sequences of $2048$ tokens (\Cref{tab:overhead}). The overhead stays between $2.5\%$ and $4.1\%$. This batch of $32{,}768$ tokens lies within the range of common LoRA setups. For example, QLoRA uses up to about $49$k tokens per batch~\cite[Table~9]{qlora}. Since the optimizer cost of \methodname{} does not depend on the batch size (\Cref{app:flops}), its relative overhead is larger at smaller batches.
+
+\begin{table}[ht]
+\centering\small\revcolor
+\begin{tabular}{@{}lccc@{}}
+\toprule
+base model & Blackwell & H100 & L40S \\
+\midrule
+Llama-3.2-1B & $3.2\%$ & $3.6\%$ & $4.1\%$ \\
+OLMo-2-1B & $3.0\%$ & $3.6\%$ & $3.4\%$ \\
+Qwen2.5-1.5B & $3.3\%$ & $4.0\%$ & $3.8\%$ \\
+Llama-3-8B & $2.5\%$ & $2.8\%$ & out of memory \\
+\bottomrule
+\end{tabular}
+\caption{\rev{\textbf{Per-step overhead of \methodname{} relative to Adam.} Batch of $16$ sequences of $2048$ tokens, rank $r=256$. Llama-3-8B does not fit in the $48$\,GB of an L40S at this batch.}}
+\label{tab:overhead}
+\end{table}
+
+\subsection{Checking the Approximations}
+\label{app:approx}
+The derivation of \methodname{} drops the second-order term $\Delta\mat{B}\Delta\mat{A}$ of the product update and linearizes the loss. We check both during the math and code runs of \Cref{app:downstream}, every $80$ steps. For the second-order term, we compute for each LoRA pair the ratio
+\[
+  r_2 = \frac{\norm{\Delta\mat{B}\Delta\mat{A}}_2}{\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2},
+\]
+whose average is $0.2\%$ on math and $0.1\%$ on code, and whose maximum over all pairs and checks is $1.2\%$. For the linearization, we take $16$ fixed held-out examples $x_i$ with losses $\ell_i$ and compare the linearized loss change $\ip{\nabla_W \ell_i(\mat{W}), \DW}$ with the actual change $\ell_i(\mat{W}+\DW)-\ell_i(\mat{W})$ for the update $\DW$ of each step. Their correlation across the examples has a median over checks of $0.999$ on math and $1.000$ on code.
+\end{revblock}
+
 \stopcontents[app]
+
+
+
 \end{document}
