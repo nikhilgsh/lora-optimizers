@@ -384,6 +384,28 @@ measured with the same 64 sequences:
 
 The curvature change follows what the adapter learned, not only how its norm is spread.
 
+**Training length.** Runs at the same $S$ and ranks, stopped at the three lengths below, separate what grows with training from what saturates.
+
+| quantity | $T = 1000$ | $T = 2000$ | $T = 4000$ |
+|---|---|---|---|
+| $\|\Delta\|_F$ summed over matrices, r256 | 39.5 | 56.6 | 79.1 |
+| curvature along the adapter $\Delta^\top H\Delta$ per token, r256 | 0.314 | 0.336 | 0.355 |
+| rank exponent of $\operatorname{tr}H_i$, layers 1–9 | $-0.06$ to $-0.09$ | $-0.10$ to $-0.11$ | $-0.12$ to $-0.14$ |
+| rank exponent of the adapter stable rank (proxy for $d_\sigma$) | $+0.75$ | $+0.73$ | $+0.71$ |
+
+- The adapter grows as $\sqrt T$, but the curvature along it barely grows, so the added displacement lies in flat directions. Per unit of squared norm it is about a quarter as curved as a random direction of the same size.
+- Fine-tuning's change of the curvature is mostly the drop in predictive uncertainty, which falls linearly in $\ln T$ with the loss ($\ln L$ falls by 0.046 per doubling at r16 and 0.062 at r256).
+- The rank exponent of $\operatorname{tr}H_i$ still grows by about 0.03 per doubling, almost all of it in the gain $\bar G$.
+- With the spread term fixed, (17) would move the exponent of $S^*$ by about $+0.025$ from the 2000-step value to the 9000-step one.
+- The measured $\bar S^*$ does not move, so a term not yet measured offsets the growth (constant-learning-rate runs, `shared_step_size.md` §1.1):
+
+| horizon | $\bar S^*$, r16 | $\bar S^*$, r256 |
+|---|---|---|
+| 2000 steps | 0.0363 | 0.0371 |
+| 9000 steps | 0.0296 | 0.0300 |
+
+- The unit counts $d_\mu$ and $q$ at the shorter and longer lengths are being measured.
+
 ## 10. Tests of $\omega$ and of Appendix D (Qwen)
 
 **At step 2500**, each rank continued from step 2000 at its own learning rate, with the optimizer state and either the iterate or the averaged weights:
@@ -577,9 +599,7 @@ In the order they would change the conclusion:
 1. **Why the curvature trace falls with rank.**
    - The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training.
    - Fine-tuning lowers it by $e^{-0.15}$ to $e^{-0.64}$, rank controls most of that change, and spreading a fixed-size adapter over more directions does not reproduce it.
-   - How the curvature term changes with training length is tested by runs to 1000 and 4000 steps.
-   - $S^*$ is rank-invariant on Llama at 9000 steps.
-   - The balance in (17) therefore cannot drift much between 2000 and 9000 steps.
+   - The curvature term grows with training length while $\bar S^*$ stays rank-free at 9000 steps (§9), so another term of (17) must change with $T$.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ on the matrices that carry the mean (§11).
    - The agreement is within 20–25%.
    - The measured $D$ is 190–650.
