@@ -15,10 +15,12 @@ Measured, all on training-distribution batches with the training loss (packed se
   g_s         projected gradient of optimizer step s (mean over --accum microbatches of --batch sequences), s < --n_steps
   gbar        mean over steps; signal2 = ||gbar||^2 - sigma2 / n_steps (bias-corrected)
   sigma2      per-step noise energy, sum_s ||g_s - gbar||^2 / (n_steps - 1)
-  Lanczos     --k steps of Lanczos on the tangent-projected Hessian (finite-difference Hessian-vector products on
-              --h_batches fixed microbatches), started from gbar, from --n_noise noise vectors g_s - gbar, and from
-              --n_rand isotropic tangent vectors. Ritz values and weights give the spectral measure of the Hessian
-              as seen by each start vector.
+  Lanczos     --k steps of Lanczos on the tangent-projected curvature of the loss on --h_batches fixed microbatches,
+              started from gbar, from --n_noise noise vectors g_s - gbar, and from --n_rand isotropic tangent vectors.
+              Ritz values and weights give the spectral measure of the curvature as seen by each start vector.
+              --curvature hessian: the true Hessian, by finite-difference Hessian-vector products (radius --eps).
+              --curvature gn: the Gauss-Newton matrix J^T H_out J (H_out the softmax cross-entropy Hessian in the
+              logits; PSD, drops the residual term of the Hessian), exact JVP + VJP products (nlalib.curvature).
 Usage:
   python scripts/analysis/tangent_noise_spectrum.py --adapter <...>_pre.safetensors --out results/tangent_noise/<name>.json
 """
@@ -36,6 +38,7 @@ from torch.utils.data import DataLoader
 from transformers import AutoModelForCausalLM
 
 from lora_playground.data import PackingCollator
+from nlalib.curvature import NetworkGN
 from nlalib.lanczos import gauss_rule, lanczos_full
 
 
@@ -55,6 +58,34 @@ def orth_basis(M, rtol=1e-5):
     return U[:, S > rtol * S[0]].contiguous()
 
 
+def tangent_gn(model, body, weights, dim, h_batches, chunk, dev):
+    """Gauss-Newton operator of the loss on h_batches in the tangent coordinates theta (at theta = 0), the same
+    loss grad() differentiates: mean over microbatches of the per-microbatch token-mean cross entropy. Each
+    context is one chunk of `chunk` sequences; its supervised tokens carry weight n_ctx / (len(h_batches) n_tok),
+    n_tok the supervised-token count of its microbatch, so with nbar = 1 the operator's mean over contexts is
+    that loss."""
+    class Tangent(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.theta = torch.nn.Parameter(torch.zeros(dim, device=dev))
+
+        def forward(self, b):
+            b = {k: v.to(dev) for k, v in b.items()}
+            m = b.pop("labels")[:, 1:] != -100
+            h = functional_call(body, weights(self.theta), args=(), kwargs=b).last_hidden_state[:, :-1]
+            return model.lm_head(h[m])[None]           # (1, supervised tokens, V)
+
+    ctx, n_tok = [], []
+    for b in h_batches:
+        nt = int((b["labels"][:, 1:] != -100).sum())
+        for i in range(0, b["input_ids"].shape[0], chunk):
+            ctx.append({k: v[i:i + chunk] for k, v in b.items()})
+            n_tok.append(nt)
+    mask = [torch.full((1, int((c["labels"][:, 1:] != -100).sum())), len(ctx) / (len(h_batches) * nt))
+            for c, nt in zip(ctx, n_tok)]
+    return NetworkGN(Tangent(), ctx, None, chunk=1, forward=lambda call, xb: call(xb[0]), mask=mask, nbar=1.0)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--adapter", required=True)
@@ -71,7 +102,11 @@ def main():
     ap.add_argument("--chunk", type=int, default=1, help="sequences per forward pass (memory knob; the loss is token-weighted, so it does not change the result)")
     ap.add_argument("--amp_grad", action=argparse.BooleanOptionalAction, default=True,
                     help="bf16 autocast for the per-step gradient samples; Hessian-vector products are always fp32")
-    ap.add_argument("--eps", type=float, default=0.1, help="finite-difference radius of the HVP, W-space Frobenius")
+    ap.add_argument("--curvature", choices=["hessian", "gn"], default="hessian",
+                    help="operator of the Lanczos runs: 'hessian' = finite-difference Hessian-vector products, "
+                         "'gn' = Gauss-Newton products (exact, PSD)")
+    ap.add_argument("--eps", type=float, default=0.1, help="finite-difference radius of the HVP, W-space Frobenius "
+                                                             "(--curvature hessian only)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--random_subspace", action="store_true",
                     help="keep the weights W = W0 + B A but replace the adapter's column and row spaces (U, V) by random "
@@ -190,6 +225,12 @@ def main():
         gm, _ = grad(-eps * v, h_batches)
         return (gp - gm) / (2 * eps)
 
+    if a.curvature == "gn":
+        gn = tangent_gn(model, body, weights, dim, h_batches, a.chunk, dev)
+
+        def hvp(v, eps=None):
+            return gn.gn_into_grad(v).clone()
+
     def lanczos(v0, k):
         """Lanczos with full reorthogonalisation (nlalib); Ritz values and weights of the Gauss rule."""
         k = min(k, a.smoke_iters) if a.smoke_iters else k
@@ -228,10 +269,15 @@ def main():
         z = torch.randn(dim, device=dev, generator=torch.Generator(device=dev).manual_seed(a.seed + 1 + i))
         starts.append((f"rand{i}", z))
 
-    # finite-difference check: Rayleigh quotient of the first noise vector at eps and 2*eps
     v = xi[0].to(dev); v = v / v.norm()
-    r1 = torch.dot(hvp(v), v).item(); r2 = torch.dot(hvp(v, 2 * a.eps), v).item()
-    print(f"HVP check: v^T H v at eps {a.eps:g}: {r1:.5e}, at {2 * a.eps:g}: {r2:.5e}", flush=True)
+    if a.curvature == "hessian":
+        # finite-difference check: Rayleigh quotient of the first noise vector at eps and 2*eps
+        r1 = torch.dot(hvp(v), v).item(); r2 = torch.dot(hvp(v, 2 * a.eps), v).item()
+        print(f"HVP check: v^T H v at eps {a.eps:g}: {r1:.5e}, at {2 * a.eps:g}: {r2:.5e}", flush=True)
+    else:
+        # consistency check: v^T G v from the product (JVP + VJP) and from the JVP alone
+        r1 = torch.dot(hvp(v), v).item(); r2 = 2 * float(gn.quad_forms([v])[0])
+        print(f"GN check: v^T G v from the product {r1:.5e}, from the JVP alone {r2:.5e}", flush=True)
 
     res = dict(args=vars(a), rank=rank, n_layers=len(names), tangent_dim=dim, sigma2=sigma2, mean2=mean2,
                signal2=signal2, gram=gram, train_loss=sum(losses) / len(losses), hvp_check=[r1, r2], lanczos={})
@@ -249,7 +295,7 @@ def main():
         t1 = time.time()
         res["lanczos"][name] = lanczos(v0.to(dev), a.k)
         L = res["lanczos"][name]
-        print(f"{name}: v^T H v {L['alpha'][0]:.4e}  ritz max {max(L['ritz']):.4e} min {min(L['ritz']):.4e}  "
+        print(f"{name}: v^T {'H' if a.curvature == 'hessian' else 'G'} v {L['alpha'][0]:.4e}  ritz max {max(L['ritz']):.4e} min {min(L['ritz']):.4e}  "
               f"({time.time() - t1:.0f}s)", flush=True)
         json.dump(res, open(a.out, "w"), indent=1)
     res["wall_s"] = time.time() - t0
