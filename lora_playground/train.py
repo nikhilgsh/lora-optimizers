@@ -941,6 +941,16 @@ def make_parser():
                         help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
                         help="JSON path for the per-pair --update_noise_draws results.")
+    parser.add_argument("--valley_probe_draws", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/valley_probe.py): at --resume_from take this many "
+                             "one-step draws and decompose the optimizer's factor step of one layer into the top-k "
+                             "Gauss-Newton ('valley') directions and the rest ('river'). 0 = off.")
+    parser.add_argument("--valley_probe_layer", type=int, default=8)
+    parser.add_argument("--valley_probe_k", type=int, default=16)
+    parser.add_argument("--valley_probe_lanczos", type=int, default=48)
+    parser.add_argument("--valley_probe_ctx", type=int, default=16,
+                        help="training sequences in the Gauss-Newton operator")
+    parser.add_argument("--valley_probe_out", type=str, default=None)
     parser.add_argument("--assumption_probe_draws", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/assumption_probe.py): direct tests T1-T5 of the "
                              "assumptions of docs/notes/sstar_rank_invariance.md at --resume_from, this many draws. 0 = off.")
@@ -2348,6 +2358,22 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.valley_probe_draws > 0:
+        from lora_playground import valley_probe
+        if resume_state is None:
+            raise ValueError("--valley_probe_draws requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        res = valley_probe.valley_probe(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, layer=args.valley_probe_layer,
+            n_draws=args.valley_probe_draws, accum=args.grad_accum_steps, max_grad_norm=args.max_grad_norm,
+            device=device, n_ctx=args.valley_probe_ctx, k=args.valley_probe_k,
+            lanczos_steps=args.valley_probe_lanczos, log=log_event)
+        if args.valley_probe_out:
+            valley_probe.write(res, args.valley_probe_out)
+        log_event({"event": "valley_probe_done"})
         return
     if args.assumption_ema_mode is not None:
         from lora_playground import assumption_ema
