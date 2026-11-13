@@ -1043,12 +1043,13 @@ def fig_approximations(figsize=(ICLR_WIDTH, 2.4), step=2250):
     a = np.array(ev[0]["per_example"]["actual"])
     lin = np.array(ev[0]["per_example"]["lin"])
     lim = 1.08 * max(abs(a).max(), abs(lin).max())
-    axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0)
+    axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0, label="$y = x$")
     axR.scatter(lin, a, s=7, color=cols["math"], alpha=0.75, lw=0)
     axR.set_xlim(-lim, lim); axR.set_ylim(-lim, lim); axR.set_aspect("equal")
     axR.set_xlabel("Linearized change")
     axR.set_ylabel("Actual change")
     axR.ticklabel_format(axis="both", style="sci", scilimits=(0, 0), useMathText=True)
+    axR.legend(frameon=False, loc="upper left")
     slope0 = np.polyfit(lin, a, 1)[0]
     print(f"── fig_approximations scatter: n {a.size}, corr {np.corrcoef(a, lin)[0, 1]:.4f}, slope {slope0:.3f}")
     out = REVISION_FIGS / "fig_approximations"
