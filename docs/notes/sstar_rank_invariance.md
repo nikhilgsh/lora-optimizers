@@ -279,13 +279,12 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own.
+1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own. Its split into the logit error $\mathbb E_t\varepsilon_t^2$ (forward passes at all five ranks, running) and the rest is being measured.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§10). Why $D$ takes these values is not derived.
 3. **The step's own stable rank $r_{\rm eff}$** (running), which sets the exponent of $S^*$ in other norms through (16).
 4. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step. The level of (14) is 1.5 times the measured $\omega$.
 5. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
-6. **The direct rank dependence of the noise** is being split into the logit error $\mathbb E_t\varepsilon_t^2$ (forward passes at all five ranks) and the rest.
-7. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+6. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
