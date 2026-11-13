@@ -847,6 +847,78 @@ def fig_gauge(figsize=(3.9, 2.7), lr_want=0.01):
     return fig
 
 
+REVISION_FIGS = ROOT / "paper" / "loss-sens" / "figs"
+REBUTTAL_ROOT = Path("/mnt/ceph/users/nghosh/lora_rebuttal")
+ICLR_WIDTH = 5.5   # \linewidth of the ICLR template, in inches
+
+
+def fig_downstream(figsize=(ICLR_WIDTH, 2.1), step=9000):
+    """Zero-shot accuracy of the Llama-3.2-1B r256 Adam and PoLoRA adapters (rebuttal item 1),
+    read from the eval harness outputs."""
+    import json
+    bench = [("math", "gsm8k", "GSM8K"), ("math", "math500", "MATH-500"),
+             ("code", "humaneval", "HumanEval"), ("code", "mbpp", "MBPP")]
+    acc = {}
+    for opt in ("adamw", "polora"):
+        for data, task, _ in bench:
+            d = json.load(open(REBUTTAL_ROOT / "item1" / "eval_v2" / f"{data}_{opt}" / f"step_{step}.json"))
+            t = d["tasks"][task]
+            acc[opt, task] = (100 * t["accuracy"], [100 * x for x in t["ci95"]])
+    fig, ax = plt.subplots(figsize=figsize, constrained_layout=True)
+    w = 0.36
+    for k, (opt, name) in enumerate((("adamw", "Adam"), ("polora", "PoLoRA"))):
+        xs = [i + (k - 0.5) * w for i in range(len(bench))]
+        ys = [acc[opt, t][0] for _, t, _ in bench]
+        ax.bar(xs, ys, width=w, color=STYLE[name]["color"], label=name)
+    ax.set_xticks(range(len(bench)), [b[2] for b in bench])
+    ax.set_ylabel("Accuracy (%)")
+    ax.set_ylim(0, 55)
+    ax.legend(frameon=False, loc="upper right", ncol=2)
+    out = REVISION_FIGS / "fig_downstream"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    print("── fig_downstream:", {k: round(v[0], 1) for k, v in acc.items()})
+    return fig
+
+
+def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
+    """Linear-decay-to-zero comparison on Llama-3.2-1B math r256 (rebuttal schedule runs):
+    Adam and PoLoRA over 9000 steps at their best learning rates, plus PoLoRA's 7500-step
+    run, whose final loss is the one compared with Adam's 9000-step loss."""
+    from lora_playground.loader import load_runs
+    groups = {
+        "Adam, 9000 steps": "rebuttal_lin0_adamw_llama32_openmath_r256",
+        "PoLoRA, 9000 steps": "rebuttal_lin0_polora_llama32_openmath_r256",
+        "PoLoRA, 7500 steps": "rebuttal_lin0_ms7500_polora_llama32_openmath_r256",
+    }
+    best = {}
+    for name, group in groups.items():
+        runs = load_runs(where={"log_group": group})
+        finals = [(_hist_xy(h)[1][-1], _hist_xy(h), c["lr"]) for c, h in runs if _hist_xy(h)[0]
+                  and _hist_xy(h)[0][-1] == c["max_steps"]]
+        lrs = sorted(f[2] for f in finals)
+        b = min(finals, key=lambda f: f[0])
+        assert lrs[0] < b[2] < lrs[-1], f"{name}: best lr {b[2]} not inside grid {lrs}"
+        best[name] = b
+    fig, ax = plt.subplots(figsize=figsize, constrained_layout=True)
+    for name, (final, (xs, ys), lr) in best.items():
+        base = "PoLoRA" if name.startswith("PoLoRA") else "Adam"
+        ax.plot(xs, ys, color=STYLE[base]["color"], lw=STYLE[base]["lw"] * 0.75,
+                ls=(0, (3, 2)) if "7500" in name else "-", label=name)
+        if "7500" in name:
+            ax.plot([xs[-1]], [ys[-1]], "o", ms=4.5, color=STYLE[base]["color"], zorder=5)
+    target = best["Adam, 9000 steps"][0]
+    ax.axhline(target, color="#666666", ls=(0, (4, 3)), lw=1.0)
+    ax.set_xlabel("Training Step"); ax.set_ylabel("Eval Loss")
+    ax.set_xlim(0, 9300)
+    lo = min(f[0] for f in best.values())
+    ax.set_ylim(lo - 0.01, lo + 0.12)
+    ax.legend(frameon=False, loc="upper right")
+    out = REVISION_FIGS / "fig_schedule"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    print("── fig_schedule:", {k: (round(v[0], 4), v[2]) for k, v in best.items()})
+    return fig
+
+
 if __name__ == "__main__":
     fig1()
     table1()
