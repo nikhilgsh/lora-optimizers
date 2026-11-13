@@ -6,6 +6,7 @@
 #
 # Positional args (must match params JSON key order):
 #   1: lr  2: optimizer  3: seed  4: precond_delta  5: beta1  6: model  7: data_dir  8: lora_r
+#   9: precond_method (OPTIONAL, default gram_ns)  10: lr_scheduler (OPTIONAL — HF scheduler name, default constant)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -15,6 +16,7 @@ model=${6:-allenai/OLMo-2-0425-1B}
 data_dir=${7:-data/opc_sft_stage2_all_packed_seq2048}
 lora_r=${8:-256}
 precond_method=${9:-gram_ns}            # protagonist inverse-sqrt: Polar-Express Gram NS (was eigh)
+lr_scheduler=${10:-constant}            # HF scheduler name (project default constant)
 
 precond_args=()
 [ -n "$precond_method" ] && precond_args=(--precond_method "$precond_method" --higham_iters "${HIGHAM_ITERS:-8}")
@@ -67,6 +69,7 @@ python train_lora.py \
     --cw_picard_iters 1 \
     --cw_nesterov \
     --cw_no_diag_curv \
+    --lr_scheduler_type "$lr_scheduler" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
