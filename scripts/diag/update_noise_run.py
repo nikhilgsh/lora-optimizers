@@ -57,6 +57,8 @@ def main():
         del argv[k:k + 2]
         argv += ["--resume_override_lr", "--lr", lr, "--max_steps", str(step0 + int(sys.argv[6])),
                  "--eval_every", sys.argv[7], "--merged_step_every", "10", "--weight_ema_betas", accums]
+        if len(sys.argv) > 8:                  # optional: save the averaged factors (train.py --save_ema_adapter)
+            argv += ["--save_ema_adapter", sys.argv[8]]
     elif draws == "--supp":
         argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
     elif draws == "--act":

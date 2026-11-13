@@ -60,15 +60,17 @@ def main():
     ap.add_argument("--delta", type=float, default=1e-4)
     ap.add_argument("--pairs", default=None)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--max_files", type=int, default=None)
+    ap.add_argument("--sides", default="A,B")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev = torch.device(a.device)
-    files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))
+    files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))[: a.max_files]
     first = torch.load(files[0], map_location="cpu")
     beta, delta = first["curvature_beta"], a.delta
     pairs = [int(x) for x in a.pairs.split(",")] if a.pairs else sorted(first["pairs"])
     # One pass over the step files; every (pair, side) keeps its own state.
-    keys = [(i, side) for i in pairs for side in ("A", "B")]
+    keys = [(i, side) for i in pairs for side in a.sides.split(",")]
     spec = {"A": ("gA", "CBinv", "Cd_A_before"), "B": ("gB", "CAinv", "Cd_B_before")}
     state = {}
     for key in keys:
@@ -105,6 +107,8 @@ def main():
             Pinv = lambda Y, Lc=Lc: torch.cholesky_solve(Y, Lc)
             S = H / lam + delta * eye                                   # this step's sample, damped units
             S_["tr_ratio"].append((S.diagonal().sum() / Qt.diagonal().sum()).item())
+            W = torch.linalg.solve_triangular(Lc, torch.linalg.solve_triangular(Lc, S, upper=False).T, upper=False)
+            S_.setdefault("rho", []).append(torch.linalg.eigvalsh(0.5 * (W + W.T)).max().item())
             Sbar = S / sD.unsqueeze(1) / sD.unsqueeze(0)
             Sh = V.T @ (Sbar - torch.diag(Sbar.diagonal())) @ V
             def Pi(X, S=S, Sh=Sh, V=V, sD=sD):
@@ -157,7 +161,9 @@ def main():
         results[f"{i}_{side}"] = S_["curves"]
         tr = sorted(S_["tr_ratio"])
         summ = {n: round(sum(c for c, _ in half(v)) / len(half(v)), 3) for n, v in S_["curves"].items()}  # NaN = diverged
+        rho = sorted(S_["rho"])
         print(json.dumps({"pair": i, "side": side, "sample_trace_ratio_median": round(tr[len(tr) // 2], 3),
+                          "rho_PinvS_median": round(rho[len(rho) // 2], 2), "rho_PinvS_max": round(rho[-1], 2),
                           "mean_cos_second_half": summ}), flush=True)
     json.dump(dict(args=vars(a), files=len(files), results=results), open(a.out, "w"))
 
