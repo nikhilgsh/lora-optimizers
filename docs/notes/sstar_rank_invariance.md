@@ -396,7 +396,7 @@ The curvature change follows what the adapter learned, not only how its norm is 
 - The adapter grows as $\sqrt T$, but the curvature along it barely grows, so the added displacement lies in flat directions. Per unit of squared norm it is about a quarter as curved as a random direction of the same size.
 - Fine-tuning's change of the curvature is mostly the drop in predictive uncertainty, which falls linearly in $\ln T$ with the loss ($\ln L$ falls by 0.046 per doubling at r16 and 0.062 at r256).
 - The rank exponent of $\operatorname{tr}H_i$ still grows by about 0.03 per doubling, almost all of it in the gain $\bar G$.
-- With the spread term fixed, (17) would move the exponent of $S^*$ by about $+0.025$ from the 2000-step value to the 9000-step one.
+- With the spread term fixed, (17) would raise the exponent of $S^*$ by about $+0.025$ between the shortest and the longest horizon in the table below.
 - The measured $\bar S^*$ does not move, so a term not yet measured offsets the growth (constant-learning-rate runs, `shared_step_size.md` §1.1):
 
 | horizon | $\bar S^*$, r16 | $\bar S^*$, r256 |
