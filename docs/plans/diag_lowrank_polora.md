@@ -62,7 +62,11 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
-0. **Cosine step gain of k = r over diagonal (running, L40S, eval partition).** Question: does the
+0. **Cosine step gain of k = r over diagonal — done: g ≈ 1.06** (all 5 runs reached their final step).
+   Final eval loss, cosine: control 0.3505; k = 256 lr 5.5e-2: 0.3548 at 7500, 0.3483 at 9000
+   (lr 3e-2: 0.3585, 0.3519). Interpolating the k = 256 lr 5.5e-2 pair, it reaches 0.3505 at
+   ≈8500 steps, so g ≈ 1.06 (≈1.03 against the older 0.3496). lr 1e-1 not run (k = 256 lr
+   unbracketed above). Original plan: Question: does the
    constant-lr gain g = 2.08/1.70 ≈ 1.22 survive a cosine-to-zero schedule? Under cosine, diagonal
    PoLoRA's speedup over AdamW falls to ≈1.13x (reaches AdamW's 9000-step cosine 0.3549 at ≈8000
    steps: ladder 0.3651 / 0.3591 / 0.3544 at 6000 / 7000 / 8000, `rebuttal_cosine_ms*`), and
