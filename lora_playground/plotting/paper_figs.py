@@ -1036,22 +1036,28 @@ def fig_approximations(figsize=(ICLR_WIDTH, 2.4), step=2250):
     axL.set_ylabel("Fraction of layers and steps")
     axL.set_xlim(0, 0.0125)
     axL.ticklabel_format(axis="x", style="sci", scilimits=(0, 0), useMathText=True)
-    axL.legend(frameon=False, loc="upper right")
-    ev = [json.loads(l) for l in open(REBUTTAL_ROOT / "scatter" / "math_polora.out") if '"per_example"' in l]
-    ev = [e for e in ev if e["step"] == step]
-    assert len(ev) == 1
-    a = np.array(ev[0]["per_example"]["actual"])
-    lin = np.array(ev[0]["per_example"]["lin"])
-    lim = 1.08 * max(abs(a).max(), abs(lin).max())
-    axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0, label="$y = x$")
-    axR.scatter(lin, a, s=7, color=cols["math"], alpha=0.75, lw=0)
+    pts = {}
+    for data in cols:
+        ev = [json.loads(l) for l in open(REBUTTAL_ROOT / "scatter" / f"{data}_polora.out")
+              if '"per_example"' in l]
+        ev = [e for e in ev if e["step"] == step]
+        assert len(ev) == 1, f"{data}: expected one probe at step {step}, found {len(ev)}"
+        pts[data] = (np.array(ev[0]["per_example"]["lin"]), np.array(ev[0]["per_example"]["actual"]))
+    lim = 1.08 * max(max(abs(x).max(), abs(y).max()) for x, y in pts.values())
+    axR.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0, zorder=1)
+    for data, (lin, a) in pts.items():
+        axR.scatter(lin, a, s=7, color=cols[data], alpha=0.75, lw=0, zorder=2)
+        print(f"── fig_approximations scatter {data}: n {a.size}, "
+              f"corr {np.corrcoef(a, lin)[0, 1]:.4f}, slope {np.polyfit(lin, a, 1)[0]:.3f}")
     axR.set_xlim(-lim, lim); axR.set_ylim(-lim, lim); axR.set_aspect("equal")
     axR.set_xlabel("Linearized change")
     axR.set_ylabel("Actual change")
     axR.ticklabel_format(axis="both", style="sci", scilimits=(0, 0), useMathText=True)
-    axR.legend(frameon=False, loc="upper left")
-    slope0 = np.polyfit(lin, a, 1)[0]
-    print(f"── fig_approximations scatter: n {a.size}, corr {np.corrcoef(a, lin)[0, 1]:.4f}, slope {slope0:.3f}")
+    # one legend for both panels: dataset colours plus the y = x reference
+    from matplotlib.patches import Patch
+    handles = [Patch(color=c, alpha=0.7, label=d) for d, c in cols.items()]
+    handles.append(plt.Line2D([], [], color="#666666", ls=(0, (4, 3)), lw=1.0, label="$y = x$"))
+    fig.legend(handles=handles, frameon=False, loc="outside upper center", ncol=3)
     out = REVISION_FIGS / "fig_approximations"
     fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
     return fig
