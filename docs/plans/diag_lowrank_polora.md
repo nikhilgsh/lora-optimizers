@@ -62,20 +62,20 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
 
 ## Next (user-endorsed; adaptive per-side rank judged speculative and not pursued)
 
-0. **Cosine step gain of k = r over diagonal — lower bound only: g ≥ 1.06.** k = 256 peak lr is NOT tuned (best = top of its 3e-2 / 5.5e-2 grid); diagonal is bracketed (5.5e-2 inside 3e-2..1.7e-1). Bracketing: k = 256 cosine lr 1e-1 (running); linear-decay k = 256 at 3e-2 / 1e-1 (queued).
-   Final eval loss, cosine: control 0.3505; k = 256 lr 5.5e-2: 0.3548 at 7500, 0.3483 at 9000
-   (lr 3e-2: 0.3585, 0.3519). Interpolating the k = 256 lr 5.5e-2 pair, it reaches 0.3505 at
-   ≈8500 steps, so g ≈ 1.06 (≈1.03 against the older 0.3496). lr 1e-1 not run (k = 256 lr
-   unbracketed above). Original plan: Question: does the
-   constant-lr gain g = 2.08/1.70 ≈ 1.22 survive a cosine-to-zero schedule? Under cosine, diagonal
-   PoLoRA's speedup over AdamW falls to ≈1.13x (reaches AdamW's 9000-step cosine 0.3549 at ≈8000
-   steps: ladder 0.3651 / 0.3591 / 0.3544 at 6000 / 7000 / 8000, `rebuttal_cosine_ms*`), and
-   diagonal and DiMuon tie at 9000 (0.3496 / 0.3498). g = 9000 / N*, N* = cosine horizon at which
-   k = 256 reaches diagonal's 9000-step cosine loss. Cells: k = 256 compact refresh 200 at
-   horizon {7500, 9000} x peak lr {3e-2, 5.5e-2} (`lowrank_cosine_llama32_openmath_r256_k256`)
-   and a same-commit diagonal control at 9000, lr 5.5e-2
-   (`lowrank_cosine_control_kldiag_llama32_openmath_r256`). g >= 1.2 iff a 7500-step cell
-   reaches the control's loss. Prediction before running: g ≈ 1.05-1.12. Gates rank-k DiMuon.
+0. **Decayed-schedule step gain of k = r over diagonal, lr bracketed for every arm: g ≈ 1.06.**
+   Final 9000-step eval loss by peak lr (k = 256 compact refresh 200; diagonal = kl-diag-polar-lora):
+   | schedule | arm | 3e-2 | 5.5e-2 | 1e-1 |
+   |---|---|---|---|---|
+   | cosine | k = 256 | 0.3519 | 0.3483 | 0.3508 |
+   | cosine | diagonal (same-commit control at 5.5e-2: 0.3505) | 0.3529 | 0.3496 | 0.3539 |
+   | linear to 0 | k = 256 | 0.3496 | 0.3455 | 0.3471 |
+   | linear to 0 | diagonal (`rebuttal_lin0_*`) | 0.3505 | 0.3477 | 0.3500 |
+   k = 256 at 7500 steps, lr 5.5e-2: cosine 0.3548, linear 0.3518. Interpolating 7500 -> 9000, k = 256 reaches
+   diagonal's 9000-step loss at ≈8500 steps under both schedules: g ≈ 1.06 (linear 1.06-1.09 allowing the
+   +0.0009 commit offset seen in the cosine control). Constant lr gave 1.21. Raising k = 256's peak lr to 1e-1
+   does not help. P = Q = I (--cw_no_diag_curv), cosine: 0.3564 / 0.3542 / 0.3564 at 1e-2 / 1.7e-2 / 3e-2, so the
+   diagonal metric is worth ≈0.004 (≈1.1x steps) over no metric under cosine; DiMuon (0.3498) captures it.
+
 1. Express k as k / r (state ≈ Adam x (1/2 + k/(4r)) if only U in bf16 persists) and test a fixed
    k / r across LoRA ranks and model widths for a consistent wall-clock gain over diagonal.
 2. Slow U: refresh every 500 steps. Refresh 200 already matches 50. Offline, a 50-step Nyström
