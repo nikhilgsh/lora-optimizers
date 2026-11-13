@@ -988,6 +988,32 @@ def fig_ablation_syminit(figsize=(ICLR_WIDTH, 2.3)):
     return fig
 
 
+def fig_linearization_scatter(figsize=(ICLR_WIDTH / 2, ICLR_WIDTH / 2), step=2250):
+    """Actual vs linearized per-example held-out loss change of one PoLoRA step
+    (Llama-3.2-1B math r256, lr 1e-2), from the --approx_diag_per_example probe."""
+    import json
+    import numpy as np
+    log = REBUTTAL_ROOT / "scatter" / "math_polora.out"
+    ev = [json.loads(l) for l in open(log) if '"per_example"' in l]
+    ev = [e for e in ev if e["step"] == step]
+    assert len(ev) == 1, f"expected one probe at step {step}, found {len(ev)}"
+    a = np.array(ev[0]["per_example"]["actual"]); lin = np.array(ev[0]["per_example"]["lin"])
+    scale = 1e3   # plot in units of 1e-3
+    fig, ax = plt.subplots(figsize=figsize, constrained_layout=True)
+    lim = 1.08 * scale * max(abs(a).max(), abs(lin).max())
+    ax.plot([-lim, lim], [-lim, lim], color="#666666", ls=(0, (4, 3)), lw=1.0)
+    ax.scatter(scale * lin, scale * a, s=9, color=STYLE["PoLoRA"]["color"], alpha=0.75, lw=0)
+    ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_aspect("equal")
+    ax.set_xlabel(r"Linearized loss change ($\times 10^{-3}$)")
+    ax.set_ylabel(r"Actual loss change ($\times 10^{-3}$)")
+    out = REVISION_FIGS / "fig_linearization_scatter"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    corr = np.corrcoef(a, lin)[0, 1]
+    print(f"── fig_linearization_scatter: step {step}, n {a.size}, corr {corr:.4f}, "
+          f"rel err {np.linalg.norm(a - lin) / np.linalg.norm(a):.3f}")
+    return fig
+
+
 def fig_olmo_baselines(figsize=(ICLR_WIDTH, 2.7)):
     """The Figure 1 trajectory panel on OLMo-2-1B code at r256, with every baseline."""
     fig, ax = plt.subplots(figsize=figsize)

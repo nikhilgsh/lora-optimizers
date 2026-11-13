@@ -1683,7 +1683,14 @@ In \Cref{fig:ablation}, only the variant without magnitude control uses the init
 
 \subsection{Checking the Approximations}
 \label{app:approx}
-We monitored both approximations of the derivation throughout the math and code runs of \Cref{app:downstream}. On average, the dropped term $\norm{\Delta\mat{B}\Delta\mat{A}}_2$ was $0.2\%$ of $\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ in~\eqref{eq:DeltaW-lin} on math and $0.1\%$ on code. On fixed held-out examples, the linearized loss change $\ip{\mat{G}(x),\Delta\mat{W}}$ of each step correlates with the actual change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ across examples, with a median correlation of $0.999$.
+We monitored both approximations of the derivation throughout the math and code runs of \Cref{app:downstream}. On average, the dropped term $\norm{\Delta\mat{B}\Delta\mat{A}}_2$ was $0.2\%$ of $\norm{\mat{B}\Delta\mat{A}+\Delta\mat{B}\mat{A}}_2$ in~\eqref{eq:DeltaW-lin} on math and $0.1\%$ on code. On held-out examples, the linearized loss change $\ip{\mat{G}(x),\Delta\mat{W}}$ of a step closely tracks the actual change $\ell((\mat{W}+\Delta\mat{W})x)-\ell(\mat{W}x)$ (\Cref{fig:lin-scatter}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.5\linewidth]{fig_linearization_scatter.pdf}
+  \caption{\rev{\textbf{The linearized loss change tracks the actual one.} Actual versus linearized loss change of one \methodname{} step on $256$ held-out examples, Llama-3.2-1B on math after $2250$ steps. The correlation is $0.999$, and the dashed line marks equality.}}
+  \label{fig:lin-scatter}
+\end{figure}
 \end{revblock}
 
 \stopcontents[app]
