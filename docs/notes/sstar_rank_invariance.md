@@ -272,19 +272,25 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
 
 **Choice of norm for $S$.** (1)–(5) hold for $S$ measured in any norm, so the exponent of $S^*$ in another norm differs from the Frobenius one by a change of units. For a Schatten-$p$ norm and a step with $r_{\rm eff}$ equal singular values, $\|\Delta w\|_p = r_{\rm eff}^{1/p-1/2}\,\|\Delta w\|_F$, so
 $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln r} + \Bigl(\frac1p-\frac12\Bigr)\frac{\partial\ln r_{\rm eff}}{\partial\ln r}. \tag{16}$$
-- The stable rank $\|\cdot\|_F^2/\|\cdot\|_2^2$ of the factors grows as $r^{0.75}$ on Llama (median 10.8 at r16, 83 at r256). If the merged step follows the factors, (16) gives $S^*$ exponents of $+0.32$ in the nuclear norm and $-0.43$ in the spectral norm, against $-0.05$ in the Frobenius norm, and zero near $p \approx 1.76$. Within the precision of the $S^*$ grid the data do not single out $p = 2$.
-- The stable rank of the merged step itself, $r_{\rm eff}$, is being measured with the trainer's merged-step spectrum diagnostic.
+- *Measured $r_{\rm eff}$*, the median over matrices of the merged step's stable rank $\|\Delta w\|_F^2/\|\Delta w\|_2^2$ (trainer diagnostic `--merged_step_spectrum`, Llama, steps 300–1300):
+
+| optimizer | r16 | r64 | r256 | rank exponent |
+|---|---|---|---|---|
+| PoLoRA, $S = 0.036$ | 17.3 | 46.4 | 130 | $0.73$ |
+| DiMuon, lr $3\times10^{-3}$ (500 steps) | 12.2 | 46.3 | 138 | $0.88$ |
+
+  With PoLoRA's exponent, (16) gives $S^*$ exponents of $+0.31$ in the nuclear norm and $-0.42$ in the spectral norm, against $-0.05$ in the Frobenius norm, and zero near $p \approx 1.75$. Within the precision of the $S^*$ grid the data do not single out $p = 2$.
+- *Why $r_{\rm eff} < r$.* The merged step $B\,dA + dB\,A$ inherits the spectra of $B$ and $A$. The columns of $B$ are nearly orthogonal in pairs (root-mean-square cosine 0.04–0.07, against 0.022 for random directions), but many small same-signed cosines add up, so the largest eigenvalue of the column-cosine matrix grows as about $1 + 0.008\,r$ (1.5, 1.9, 3.1 at r16, r64, r256) and the stable rank of $B$ is $r$ divided by it. In addition, with $w$ the share of $\|\Delta w\|_F^2$ in the $dB\,A$ term and $s_1, s_2$ the stable ranks of the two terms, $r_{\rm eff} \approx 1/\max\bigl((1-w)/s_1,\ w/s_2\bigr)$ when the terms occupy different directions. PoLoRA's $w$ grows from 0.63 at r16 to 0.96 at r256, which removes about 0.15 from the exponent; DiMuon's stays at 0.77–0.84.
 - If $r_{\rm eff} \propto r$, as for an optimizer that spreads the merged step evenly over the LoRA tangent space (Iso-LoRA, Zhu et al., arXiv 2609.12123), (16) makes the Frobenius norm the only Schatten norm in which a rank-free $S^*$ stays rank-free, and a rank-free Frobenius step means a per-direction step falling as $r^{-1/2}$.
 
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own. Its split into the logit error $\mathbb E_t\varepsilon_t^2$ (forward passes at all five ranks, running) and the rest is being measured.
+1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own. The per-token logit error $\mathbb E_t\varepsilon_t^2$, with $\varepsilon_t = 1 - p(y_t)$, falls only as $r^{-0.03}$, like the loss (forward passes on 374,632 tokens at all five ranks), so about $r^{-0.07}$ of the noise exponent sits in the back-propagated error, the activations or the correlation between tokens. Their measurement is running.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§10). Why $D$ takes these values is not derived.
-3. **The step's own stable rank $r_{\rm eff}$** (running), which sets the exponent of $S^*$ in other norms through (16).
-4. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step. The level of (14) is 1.5 times the measured $\omega$.
-5. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
-6. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+3. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step; a test of (15) on the exact polar map is running. The level of (14) is 1.5 times the measured $\omega$.
+4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
+5. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
@@ -397,6 +403,9 @@ The rank exponents over r16–r128 are −0.17 from (14) and −0.21 measured. A
 | Llama $\omega$, $m/N$ (§10) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
 | Llama matched-loss pairs (§8) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
 | Spectrum of $\bar g_i$ (§8) | `results/assumption_tests/llama_S0.036/gbar_spectrum_r{r}.json` | `scripts/analysis/gbar_spectrum.py` |
+| Noise dimension $D$ (§10) | `results/assumption_tests/llama_S0.036/noise_dim_r{16,256}.json` | `scripts/analysis/noise_dim.py` |
+| Merged-step $r_{\rm eff}$ (§10) | PoLoRA `results/assumption_tests/llama_S0.036/step_srank_r{16,64,256}.log`; DiMuon `results/assumption_tests/dimuon_srank/r{16,64,256}.log` (events `merged_spectrum`, `merged_step`) | `train_lora.py --merged_step_spectrum` |
+| Per-token logit error (Part III) | `results/assumption_tests/llama_S0.036/token_error.json` | `scripts/analysis/token_error.py` |
 | Unit counts and (14) (§10) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §10) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
