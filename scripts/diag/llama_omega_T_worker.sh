@@ -47,12 +47,6 @@ elif [ "$role" = post ]; then
   [ -d "$K" ] || { echo "MISSING_CKPT $K"; exit 1; }
   [ -f "$EMA" ] || { echo "MISSING_EMA $EMA"; exit 1; }
   RUN="python -u scripts/diag/assumption_probe_run.py $CMDLOG $K $OUT 0 --accum 4 --horizon $T --ema $EMA"
-  if [ -n "$GROUPS" ]; then   # parallel split: only these groups, then stop (a later full post does synbuf)
-    $RUN --assumption_ema_mode accum --assumption_ema_dir $D --assumption_ema_groups $GROUPS \
-      --assumption_ema_group_size $GROUP_SIZE > $O/accum_r${r}_T${T}_g${GROUPS//,/-}.log 2> $O/accum_r${r}_T${T}_g${GROUPS//,/-}.err
-    echo "accum r$r T$T groups $GROUPS exit $?; $(ls $D/group*.pt 2>/dev/null | wc -l) of $NG groups"
-    exit 0
-  fi
   if [ "$(ls $D/group*.pt 2>/dev/null | wc -l)" -lt "$NG" ]; then
     $RUN --assumption_ema_mode accum --assumption_ema_dir $D --assumption_ema_groups $(seq -s, 0 $((NG - 1))) \
       --assumption_ema_group_size $GROUP_SIZE > $O/accum_r${r}_T$T.log 2> $O/accum_r${r}_T$T.err
