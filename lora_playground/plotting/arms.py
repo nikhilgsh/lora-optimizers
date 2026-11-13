@@ -434,6 +434,8 @@ DIMUON = arm("dimuon-lora", max_steps=9000)
 MUON = arm("muon-lora", max_steps=9000,
            muon_ns_steps=8, polar_method="polar_express")
 LORARITE = arm("lora-rite", max_steps=9000)
+# Riemannian Preconditioned LoRA (Zhang & Pilanci 2024): Adam on (B^T B)^-1 G_A, G_B (A A^T)^-1.
+RPLORA = arm("adam-scaled-lora", max_steps=9000)
 
 # Protagonist. global_batch_size is a train.py flag, not an OptimizerConfig
 # field, so it is pinned explicitly: e2_beta2_smallbatch runs this SAME

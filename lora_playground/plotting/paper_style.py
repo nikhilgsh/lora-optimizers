@@ -14,6 +14,7 @@ PAPER_SERIES_STYLES = {
     "iMuon": {"color": "#E0A33D", "marker": "^"},
     "Muon (naive)": {"color": "#CB5A4C", "marker": "v"},
     "LoRA-RITE": {"color": "#8E6BAE", "marker": ">"},
+    "RPLoRA": {"color": "#009E73", "marker": "D"},
     "No curvature or magnitude": _DOUBLE_ABLATION,
     # Two names per style: the current label (which carries the equation) and
     # the pre-rename one, still used by the sealed view in

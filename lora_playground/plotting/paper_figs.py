@@ -106,6 +106,7 @@ STYLE = {
     "LoRA-RITE": {
         **PAPER_SERIES_STYLES["LoRA-RITE"], "ls": "-", "lw": 1.7,
     },
+    "RPLoRA": {**PAPER_SERIES_STYLES["RPLoRA"], "ls": "-", "lw": 1.7},
     NAME_LM: {
         **PAPER_SERIES_STYLES["No curvature or magnitude"],
         "ls": "-", "lw": 1.6,
@@ -158,6 +159,7 @@ _ARM_KEY_ARMS = {
     "Adam": _arms.ADAMW,
     "iMuon": _arms.IMUON,
     "LoRA-RITE": _arms.LORARITE,
+    "RPLoRA": _arms.RPLORA,
     NAME_NAIVE: _arms.MUON,
     NAME_LM: _arms.DOUBLE,
     NAME_CURV: _arms.NOSHAMPOO,
@@ -180,8 +182,20 @@ PAPER_SEED = 0
 
 
 def _paper_seed_runs(wl):
+    # Excluded: the rebuttal's matched-initialization ablation reruns (same optimizer
+    # flags as PoLoRA / w/o curvature but a symmetric init) and the loss-delta probe
+    # diagnostics; both landed after submission and collide with the paper arms' labels.
     return [(cfg, hist) for cfg, hist in workload_runs(wl)
-            if cfg.get("seed") == PAPER_SEED]
+            if cfg.get("seed") == PAPER_SEED
+            and not str(cfg.get("log_group", "")).startswith("rebuttal_ablation_syminit")
+            and not cfg.get("loss_delta_probe_batches")
+            and not cfg.get("merged_step_spectrum")
+            # fields first logged after submission; the only such runs the revision
+            # figures want are the rebuttal's baseline runs (Riemannian Preconditioned LoRA,
+            # LoRA-RITE on OLMo code)
+            and (not (cfg.get("lowrank_rank") or cfg.get("optimizer_impl_revision"))
+                 or str(cfg.get("log_group", "")).startswith(
+                     ("rebuttal_adamscaled", "rebuttal_lorarite")))]
 
 
 def _adam_polora_comparison(wl):
@@ -284,10 +298,12 @@ def _place_speedup_boxes(fig, xfrac=0.035, yfrac=0.05):
 
 
 # ───────────────────────────── Figure 1: showcase ─────────────────────────────
-def _draw_hero(ax, show_speedup=True, legend=True):
+def _draw_hero(ax, show_speedup=True, legend=True,
+               workload=("meta-llama/Llama-3.2-1B", "openmath", 256),
+               variants=("Adam", "iMuon", "LoRA-RITE", NAME_NAIVE, "PoLoRA")):
     """Draw the hero trajectory panel (Llama openmath r256) onto `ax`. Returns the
     leaderboard summary so callers can print/compose; no figure creation or save."""
-    wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)   # primary hero (PLAN.md)
+    wl = find_workload(*workload)   # primary hero (PLAN.md): Llama-3.2-1B openmath r256
     labeled = labeled_completed_runs(
         _paper_seed_runs(wl), arm_key, horizon=wl.horizon)
     rows, target = leaderboard_rows(labeled, horizon=wl.horizon, baseline_label="Adam")
@@ -300,7 +316,7 @@ def _draw_hero(ax, show_speedup=True, legend=True):
     # hues so they stay legible where they converge near AdamW's final loss), and ours.
     # (The decoupled identity-metric/no-rescale arm -- which would overlap Muon -- stays
     # in the fig2 ablation, not here.)
-    for v in ("Adam", "iMuon", "LoRA-RITE", NAME_NAIVE, "PoLoRA"):
+    for v in variants:
         if v not in rows:
             continue
         lr = rows[v]["best_lr"]
@@ -737,12 +753,12 @@ def fig_lr_tuning(figsize=(5.8, 3.3)):
     return fig
 
 
-def _draw_lr_tuning(ax, legend=True):
+def _draw_lr_tuning(ax, legend=True, extra=()):
     """Draw the LR-tuning basin panel (Llama openmath r256) onto `ax`; no figure
     creation or save. `legend=False` for composed figures that carry one shared key."""
     wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)
     labeled = labeled_completed_runs(_paper_seed_runs(wl), arm_key, horizon=wl.horizon)
-    order = ["Adam", NAME_NAIVE, "iMuon", "LoRA-RITE", "PoLoRA"]
+    order = ["Adam", NAME_NAIVE, "iMuon", "LoRA-RITE", *extra, "PoLoRA"]
     name = {NAME_NAIVE: "Muon"}          # other keys are already the display label
     xpos = [1 / 3, 1.0, 3.0]             # optimum and its two neighbours, shared by all
 
@@ -777,18 +793,21 @@ def _draw_lr_tuning(ax, legend=True):
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def fig_hero_with_tuning(figsize=(6.5, 2.7)):
+def fig_hero_with_tuning(figsize=(6.5, 2.7), outdir=None, with_rplora=False):
     """The 2-panel Figure 1: loss-vs-step trajectory (left) + LR-tuning basin (right),
     one shared legend on the left panel (both panels share the 5 colours). Authored at
     the printed \\linewidth (6.5in) so its fonts render at true point size."""
     fig, (axL, axR) = plt.subplots(1, 2, figsize=figsize)
-    info = _draw_hero(axL, legend=True)
-    _draw_lr_tuning(axR, legend=False)
+    extra = ("RPLoRA",) if with_rplora else ()
+    info = _draw_hero(axL, legend=True,
+                      variants=("Adam", "iMuon", "LoRA-RITE", NAME_NAIVE, *extra, "PoLoRA"))
+    _draw_lr_tuning(axR, legend=False, extra=extra)
     print(f"── fig_hero_with_tuning: speedup x{info['speed']:.2f}")
     fig.tight_layout()
     _place_speedup_boxes(fig)
-    fig.savefig(FIGS / "fig_hero_with_tuning.pdf")
-    fig.savefig(FIGS / "fig_hero_with_tuning.png", dpi=150)
+    out = Path(outdir) if outdir else FIGS
+    fig.savefig(out / "fig_hero_with_tuning.pdf")
+    fig.savefig(out / "fig_hero_with_tuning.png", dpi=150)
     return fig
 
 
@@ -916,6 +935,24 @@ def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
     out = REVISION_FIGS / "fig_schedule"
     fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
     print("── fig_schedule:", {k: (round(v[0], 4), v[2]) for k, v in best.items()})
+    return fig
+
+
+def fig_olmo_baselines(figsize=(ICLR_WIDTH, 2.7)):
+    """The Figure 1 trajectory panel on OLMo-2-1B code at r256, with every baseline."""
+    fig, ax = plt.subplots(figsize=figsize)
+    info = _draw_hero(ax, legend=False, workload=("allenai/OLMo-2-0425-1B", "opc", 256),
+                      variants=("Adam", "iMuon", "LoRA-RITE", NAME_NAIVE, "RPLoRA", "PoLoRA"))
+    names = {NAME_NAIVE: "Muon"}
+    h, l = ax.get_legend_handles_labels()
+    ax.legend(h, [names.get(x, x) for x in l], frameon=False,
+              loc="center left", bbox_to_anchor=(1.02, 0.5))
+    fig.tight_layout()
+    _place_speedup_boxes(fig)
+    out = REVISION_FIGS / "fig_olmo_baselines"
+    fig.savefig(f"{out}.pdf"); fig.savefig(f"{out}.png", dpi=200)
+    print("── fig_olmo_baselines:", {k: round(v, 4) for k, v in info["finals"].items()},
+          f"speedup x{info['speed']:.2f}")
     return fig
 
 
