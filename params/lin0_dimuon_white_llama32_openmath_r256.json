@@ -20,6 +20,6 @@
   "256"
  ],
  "lr_scheduler": [
-  "wsd_linear_1.0"
+  "linear"
  ]
 }
