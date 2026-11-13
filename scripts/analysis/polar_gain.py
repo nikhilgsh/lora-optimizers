@@ -34,7 +34,7 @@ for r in (16, 64):
             g_sig = num / den
             q = (xbar.square().sum().item() / d_mu) / (den / draws / r)
             rows.append((q, g_mu / g_sig))
-        qs = torch.tensor([x[0] for x in rows]); Gs = torch.tensor([x[1] for x in rows])
+        qs = torch.tensor([x[0] for x in rows], dtype=torch.float64); Gs = torch.tensor([x[1] for x in rows], dtype=torch.float64)
         sel = qs > 1
         slope = torch.linalg.lstsq(torch.stack([torch.log1p(qs[sel]), torch.ones(int(sel.sum()), dtype=torch.float64)], 1),
                                    torch.log(Gs[sel])[:, None]).solution[0].item()
