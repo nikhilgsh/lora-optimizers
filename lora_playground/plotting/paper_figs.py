@@ -1014,7 +1014,7 @@ def fig_linearization_scatter(figsize=(ICLR_WIDTH / 2, ICLR_WIDTH / 2), step=225
     return fig
 
 
-def fig_approximations(figsize=(ICLR_WIDTH, 2.4), step=2250):
+def fig_approximations(figsize=(ICLR_WIDTH, 2.8), step=2250):
     """Appendix figure checking both approximations of the derivation.
     (left)  histogram, over every LoRA pair and every check (every 80 steps) of the item 1
             math and code PoLoRA runs, of ||dB dA||_2 / ||B dA + dB A||_2 in percent;
