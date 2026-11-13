@@ -20,6 +20,8 @@ where $\beta-\alpha$ is the rank exponent of a gradient–step ratio $m/N$ at fi
 
 On both models the gradient side gives the exponent of $S^*$ within 0.01: $-0.09$ against $-0.085$ on Qwen, $-0.052$ against $-0.051$ on Llama. On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
+**Why the exponents are small.** $\mathrm{SNR}_W$ rises because the gradient noise is the Gauss–Newton curvature trace (§9), which training at higher rank lowers. $\omega$ falls because the noise spreads over more of the $r$ units the factors provide. In (17) the two effects have opposite signs, and the spread term is capped by the participation ratio $D$ of the noise and by the signal-to-noise ratio $q$ of the mean's units. Together with $\nu = 1$, this bounds the exponent of $S^*$ by about $0.09$ at $\kappa = 2$ from quantities measured at one rank (§11). What sets the size of the curvature term is open.
+
 # Part I. Derivation
 
 ## 2. Setup
@@ -253,20 +255,6 @@ The noise energy therefore falls with rank because the curvature trace at the en
 - The adapter's stable rank $\|\Delta_r\|_F^2/\|\Delta_r\|_2^2$ equals the number of units the noise fills, $d_\sigma$ of (14): their ratio has median 0.92 at r16 and 0.93 at r256 over the 112 matrices.
 - Spread alone does not set $E$. Rank-$k$ truncations of the r256 adapter rescaled to its Frobenius norm give $E = +0.12, -0.14, -0.42$ at $k$ = 16, 64, 256 on layer-1 `down_proj` (against $-0.15, -0.31, -0.45$ for the trained adapters), and their loss rises to 0.575 at $k = 16$ against 0.455 for the trained r16 adapter. The curvature change follows what the adapter learned, not only how its norm is spread.
 
-**The rank exponent of $m/N$ in terms of task quantities.** With the mean energy flat, $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$. In (15) the per-unit signal-to-noise ratio of the mean's units is rank-free (exponent $+0.00$ weighted by mean energy), so $q \propto d_\sigma/d_\mu$ and
-$$\frac{\partial\ln(m/N)}{\partial\ln r} \approx \frac{\partial\ln\mathrm{SNR}_W}{\partial\ln r} - \frac12\Bigl\langle\frac{q}{1+q}\Bigr\rangle\frac{\partial\ln(d_\sigma/d_\mu)}{\partial\ln r}, \qquad \frac{\partial\ln d_\sigma}{\partial\ln r} \approx \frac{D}{r+D} + \frac{r}{r+D}\,\frac{\partial\ln D}{\partial\ln r},$$
-with $\langle\cdot\rangle$ the average over blocks weighted by mean energy and $D$ the participation ratio of the noise (§11). The first term is positive (the curvature flattens), the second negative (the noise spreads over more units). On Llama:
-
-| term | value |
-|---|---|
-| $\partial\ln\mathrm{SNR}_W/\partial\ln r$ | $+0.15$ |
-| $\langle q/(1+q)\rangle$, r16 → r256 | 0.63 → 0.89 (mean 0.78) |
-| $\partial\ln(d_\sigma/d_\mu)/\partial\ln r$ | $+0.81$ (of which $D$ changing: $+0.03$) |
-| spread term | $-0.32$ |
-| sum, against $m/N$ measured | $-0.17$ against $-0.152$ |
-
-The factor $\langle q/(1+q)\rangle$ cannot be set to 1: at r16 the mean's units have $q$ of order 2. A priori the curvature term lies between 0 and $|E(256)|/\ln 16$ and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is bounded in magnitude by $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ at $\kappa = 2$, against 0.05 measured.
-
 ## 10. Tests of $\omega$ and of Appendix D (Qwen)
 
 **At step 2500**, each rank continued from step 2000 at its own learning rate, with the optimizer state and either the iterate or the averaged weights:
@@ -324,7 +312,7 @@ The factor $\langle q/(1+q)\rangle$ cannot be set to 1: at r16 the mean's units 
 - $m/N \propto r^{-0.152}$ against $\beta-\alpha = -0.051\times 2.92 = -0.149$ from $S^*$, so the gradient side predicts $S^* \propto r^{-0.052}$ against the measured $r^{-0.051}$. The fit of (1) gives $\beta-\alpha = -0.05$, within its uncertainty.
 - The exponent of $\mathrm{SNR}_f$ agrees with the separate measurement of §8 ($+0.15$). Its level differs by 2–20%, from different draws and the retrained weights.
 
-**Why $\omega$ falls: the unit counts of (14).** Per factor block, from the eigenvalues of the mean's and the noise's Gram matrices, pooled with weights $\|\bar x_b\|^2$:
+**Why $\omega$ falls: the unit counts of (14).** Per factor block $b$, from the eigenvalues of the mean's and the noise's Gram matrices. Every average over blocks in this section, written $\langle\cdot\rangle$, weights block $b$ by its mean energy $\|\bar x_b\|^2$, since (14) is applied per block and pooled with these weights. The rank exponent of such an average is not the exponent of a ratio of averages: $q = (d_\sigma/d_\mu)\,\mathrm{SNR}_z$ holds exactly per block, but the exponent of $\langle q\rangle$ below ($+0.66$) is smaller than that of $\langle d_\sigma\rangle/\langle d_\mu\rangle$ ($+0.83$), and the exponent of $\langle\ln q\rangle$ ($+0.81$) is the one that enters (15).
 
 | | rank | $d_\mu$ | $d_\sigma$ | $q$ | $\omega$ from (14) | $\omega$ measured |
 |---|---|---|---|---|---|---|
@@ -338,7 +326,6 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
   whatever rank-free constant sets the level of $\omega$.
 - (15) holds for the exact polar map without (D4): on synthetic inputs $z = \bar x + \eta$ ($r \times 256$, Gaussian noise, a mean in $d_\mu = 1$ or 2 directions), the slope of $\ln G$ against $\ln(1+q)$ for $q > 1$ is $-0.487$ to $-0.497$ at $r$ = 16 and 64, and $G\,(1+q)^{1/2}$ stays within 0.94–1.15 except near the separation of the mean from the noise. The mechanism is that the polar step sets every singular value to 1, a mean strong enough to form its own singular direction gets gain $(\mu^2+\sigma^2)^{-1/2}$ there, and the noise directions keep gain $\sigma^{-1}$, which is unit-by-unit normalisation in the singular basis.
 - (15) matches the measured exponent in three settings: Llama at a shared $S$ ($-0.30$ against $-0.31$), Qwen averaged weights ($-0.08$ against $-0.09$), Qwen iterate ($-0.17$ against $-0.21$, Appendix D.3). The level of (14) is 1.5–1.6 times the measured $\omega$ at every rank, which cancels in the exponent.
-- *Bound.* With $a$ the rank exponent of $\mathrm{SNR}_W$ and $b$ the rank exponent of the spread of the noise over units, both non-negative and $b \le 1$ because $d_\sigma \le r$, (15) gives $|\partial\ln(m/N)/\partial\ln r| \le \tfrac12\max(a, b)$. On Llama $a = 0.16$ and $b \approx 0.5$, a bound of 0.25 on the exponent of $m/N$ and 0.09 on that of $S^*$, against 0.05 measured.
 - On the $B^\top g$ blocks, which carry 80–90% of the mean on Llama, $d_\mu$ stays at 1.2–1.3 at every rank while $d_\sigma$ grows from 14 to 101, so the noise fills 86% of the units at r16 and 40% at r256.
 - *Why $d_\sigma$ grows.* If the factor columns sample the output-side noise like random directions, $d_\sigma \approx rD/(r+D)$, where $D = (\operatorname{tr}C_i)^2/\operatorname{tr}(C_i^2)$ is the participation ratio of the output-side noise covariance $C_i = \mathbb E[\xi_i\xi_i^\top]$. Measured from 256 sketched draws per rank:
 
@@ -350,7 +337,26 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
 | layer-4 `gate_proj` | 121 / 100 | 15 / 193 | 14 / 72 |
 | layer-12 `q_proj` | 12 / 12 | 14 / 67 | 7 / 11 |
 
-  For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the spread exponent is $b \approx D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
+  For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the rank exponent of $d_\sigma$ is about $D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
+
+**The rank exponent of $m/N$ in terms of task quantities.** Three measured facts combine (15) with $m/N = \mathrm{SNR}_f\,\omega$:
+- $\mathrm{SNR}_f/\mathrm{SNR}_W$ is rank-free (§8), and with the mean energy flat $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$ (§9). The first term is the exponent of the pooled $\mathrm{SNR}_W$, not the curvature exponent of any one matrix.
+- The per-unit signal-to-noise ratio $\mathrm{SNR}_z$ of the blocks carrying the mean is rank-free ($\langle\ln\mathrm{SNR}_z\rangle$ has exponent $+0.00$), so in (15) $q \propto d_\sigma/d_\mu$.
+- The factor $q/(1+q)$ in (15) is not close to 1: $\langle q/(1+q)\rangle$ is 0.63 at r16 and 0.89 at r256, because the mean's units have $q$ of order 2 at r16.
+
+Then
+$$\frac{\partial\ln(m/N)}{\partial\ln r} \approx \frac{\partial\ln\mathrm{SNR}_W}{\partial\ln r} - \frac12\Bigl\langle\frac{q}{1+q}\Bigr\rangle\frac{\partial\langle\ln(d_\sigma/d_\mu)\rangle}{\partial\ln r}. \tag{17}$$
+The first term is positive (the curvature flattens), the second negative (the noise spreads over more units). On Llama:
+
+| term of (17) | value |
+|---|---|
+| $\partial\ln\mathrm{SNR}_W/\partial\ln r$ | $+0.15$ |
+| $\langle q/(1+q)\rangle$, mean over r16–r256 | 0.78 |
+| $\partial\langle\ln(d_\sigma/d_\mu)\rangle/\partial\ln r$ | $+0.81$ |
+| spread term | $-0.32$, against $-0.31$ for $\omega$ measured |
+| sum | $-0.17$, against $-0.152$ for $m/N$ measured |
+
+*Bound.* A priori the first term lies between 0 and $|E(256)|/\ln 16$ (§9), and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is at most $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ in magnitude at $\kappa = 2$, against 0.05 measured. Both factors are task quantities measured from gradients at one rank: $D$ from the noise covariance and $q$ from the mean's units.
 
 ## 12. Choice of norm for $S$, and the critical batch
 
