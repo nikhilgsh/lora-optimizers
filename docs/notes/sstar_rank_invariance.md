@@ -394,6 +394,18 @@ The curvature change follows what the adapter learned, not only how its norm is 
 | rank exponent of the adapter stable rank (proxy for $d_\sigma$) | $+0.75$ | $+0.73$ | $+0.71$ |
 
 - The adapter grows as $\sqrt T$, but the curvature along it barely grows, so the added displacement lies in flat directions. Per unit of squared norm it is about a quarter as curved as a random direction of the same size.
+- The adapter is a slow drift along a few learned directions plus a random walk in the rest. The learned directions are taken as the top singular directions of an independent run's adapter (the r256 run), since run-to-run noise is independent. The r16 adapter, saved every 500 steps, splits as:
+
+| part of the r16 adapter | norm at 2000 steps | cosine between successive 500-step increments |
+|---|---|---|
+| top-1 shared direction per matrix | 1.1 | $+0.93$ to $+0.96$ |
+| top-4 shared directions | 1.7 | $+0.69$ to $+0.77$ |
+| top-16 shared directions | 3.1 | $+0.37$ to $+0.51$ |
+| the rest | 61.2 | $+0.02$ to $+0.08$ |
+
+  - Along the shared directions the increments point the same way and shrink, so this part, the mean path in weight space, drifts and slows.
+  - The rest takes increments of constant size that are nearly independent, a random walk, and carries almost all of the norm.
+  - The top singular directions of the mean gradient $\bar g$ at 2000 steps are not these directions: the adapter has a chance-level component along them, since $\bar g$ at that point is the gradient not yet followed.
 - Fine-tuning's change of the curvature is mostly the drop in predictive uncertainty, which falls linearly in $\ln T$ with the loss ($\ln L$ falls by 0.046 per doubling at r16 and 0.062 at r256).
 - The rank exponent of $\operatorname{tr}H_i$ still grows by about 0.03 per doubling, almost all of it in the gain $\bar G$.
 - With the spread term fixed, (17) would raise the exponent of $S^*$ by about $+0.025$ between the shortest and the longest horizon in the table below.
@@ -734,6 +746,8 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Per-token gain split and loss churn (§9) | `results/assumption_tests/llama_S0.036/gain_split.json` (from `noise_tokens.npz`) | `scripts/analysis/noise_factors.py --per_token_out`, `scripts/analysis/gain_split.py` |
 | Swap of logit errors and networks (§9) | `results/assumption_tests/llama_S0.036/gain_swap.json`, `gain_swap_base.json` | `scripts/analysis/gain_swap.py [--with_base]` |
 | Noise as Fisher, curvature change $E(r)$, truncations (§9) | `results/assumption_tests/llama_S0.036/fisher_check{,_base,_trunc}.json` | `scripts/analysis/fisher_check.py`, `scripts/analysis/truncate_adapter.py` |
+| Training length: curvature, curvature along the adapter (§9) | `results/assumption_tests/llama_S0.036/tscan/{fisher_T1000,fisher_T4000,curvature_along}.json`, `fisher_T4000_r256only.log` | `~/.tmp_scripts/tscan_worker.sh`, `scripts/analysis/curvature_along.py` |
+| Drift and random walk of the adapter (§9) | adapters every 500 steps in `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/r{16,256}` | `scripts/analysis/increment_correlation.py --ref <independent adapter>` |
 | Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
