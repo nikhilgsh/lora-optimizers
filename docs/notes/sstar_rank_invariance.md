@@ -13,12 +13,12 @@ where $\beta-\alpha$ is the rank exponent of a gradient–step ratio $m/N$ at fi
 | | Qwen, each rank at its own learning rate | Llama, one $S$ shared by all ranks |
 |---|---|---|
 | rank exponent of $\mathrm{SNR}_W$ | $+0.02$ | $+0.15$ |
-| rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ | $-0.03$ | $+0.06$ |
-| rank exponent of $\omega$ | $-0.11$ | running |
-| sum, at fixed $S$ | $-0.19$ | $+0.21$ plus that of $\omega$ |
+| rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ | $-0.03$ | $\approx 0$ |
+| rank exponent of $\omega$ | $-0.11$ | $-0.31$ |
+| rank exponent of $m/N$ at fixed $S$ | $-0.19$ | $-0.15$ |
 | $\beta-\alpha$ from the measured $S^*$ | $-0.18$ | $-0.15$ |
 
-On Qwen the two sides agree. On Llama they agree only if $\omega \propto r^{-0.3}$ roughly, which a running measurement decides (§10).
+On both models the gradient side gives the exponent of $S^*$ within 0.01: $-0.09$ against $-0.085$ on Qwen, $-0.052$ against $-0.051$ on Llama. On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§10).
 
 # Part I. Derivation
 
@@ -181,7 +181,8 @@ Standard errors are about 0.0001 on $\mathrm{SNR}_f$. The exponent of $\mathrm{S
 - *One matrix carries the mean.* $n_{\rm eff}$ in (9b) is 2.8–3.4 of 112 matrices, against 37–49 of 168 on Qwen. Layer 1's `down_proj` carries 54–59% of $\sum_i\lambda_i\|\bar g_i\|^2$, and its uptake is 1.24, 0.62, 0.70, 1.04 and 1.00 from r16 to r256. Its low uptake at r32 and r64 produces the dip of $\mathrm{SNR}_f$ there.
 - *(F1) holds.* With $n_{\rm eff} = 3$ and $d_{\rm eff} = 1$, (9b) is 0.20, 0.14 and 0.10 at r16, r32 and r64, so the deviations are at most about twice the expected scatter. They change sign between ranks and vanish at r128 and r256.
 - *(F3) fails.* The mean energy is flat, $\sum_i\|\bar g_i\|^2 \propto r^{+0.04\pm0.03}$. The noise energy falls monotonically, by $r^{-0.06}$ to $r^{-0.11}$ in every module type, and scales as the train loss to the power 3.2 across ranks. (9c) gives a correction at r16 of 33% ($a = 1$) to 61% (free $a = 0.38$).
-- *Difference from Qwen.* Qwen's noise energy also scales with its train loss, to the power 2.7. At each rank's own learning rate the Qwen losses differ by 2% across ranks, against 9% for Llama at a shared $S$. The two models are therefore consistent with the hypothesis that the noise depends on rank only through the loss reached, which §10 tests.
+- *The mean energy is flat because the mean has small stable rank.* Split-half estimates of the singular spectrum of $\bar g_i$ put 87–90% of $\sum_i\|\bar g_i\|^2$ in the top singular direction of each matrix and 93–95% in the top four, at every rank. The energy in the top directions has rank exponent $-0.01$. Their input-side singular vectors are the same at r16 and r256 (overlap 0.99–1.00), the output-side ones only partly (0.57–0.68).
+- *The noise does not depend on rank only through the loss.* At matched loss the noise still differs: r128 at step 1000 against r16 at step 2000 (loss 0.452 against 0.456) has 14% less noise and 1.46 times the $\mathrm{SNR}_W$; r256 at step 1000 against r32 at step 2000 (0.445 against 0.442) has 11% less noise. Within one run the noise scales as the loss to the power 1.2–1.3, not the 3.2 of the fit across ranks. Of the noise exponent $-0.10$, about $-0.04$ follows from the lower loss at higher rank and about $-0.06$ is a direct effect of rank, not explained.
 - The rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ is $+0.06$ from the end ranks and $+0.04$ without layer-1 `down_proj`. The Theil–Sen estimate over all matrices, $+0.13$, is not admissible.
 - The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most scatter between ranks comes from training runs, not draws.
 
@@ -230,20 +231,41 @@ Standard errors are about 0.0001 on $\mathrm{SNR}_f$. The exponent of $\mathrm{S
 - The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5) with $\kappa+\nu = 2.15$, not yet measured from gradients.
 - With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
 
-**Llama** ($S = 0.036$). The exponents of $\mathrm{SNR}_W$ and $\mathrm{SNR}_f/\mathrm{SNR}_W$ add to about $+0.21$ (§8), while $\beta-\alpha$ is $-0.05$ from the fit and $-0.051\times 2.92 = -0.15$ from $S^*$. The two sides agree only if $\omega \propto r^{-0.26}$ to $r^{-0.36}$, against $r^{-0.11}$ on Qwen.
+**Llama** ($S = 0.036$, averaged weights, buffer resampled, 1024 + 256 draws per rank):
 
-**Running on Llama.**
-- $\omega$ and $m/N$ at $S = 0.036$ with the buffer resampled, which decide the Llama row.
-- The same at $S = 0.051$, which measures $\partial\ln(m/N)/\partial\ln S$, predicted $-(\kappa+\nu) = -2.9$. It also gives each rank a second loss, so it tests whether the noise energy at both step sizes lies on one curve against the loss reached.
-- A second training seed at r32 and r128, which measures the spread between runs directly.
+| rank | 16 | 32 | 64 | 128 | 256 | exponent |
+|---|---|---|---|---|---|---|
+| $\omega$ | 1.52 | 1.46 | 1.23 | 0.87 | 0.69 | $-0.31$ |
+| $\omega$ from (12) | 1.78 | 1.79 | 1.48 | 1.01 | 0.83 | $-0.28$ |
+| $m/N$ | 0.0164 | 0.0153 | 0.0131 | 0.0121 | 0.0108 | $-0.152$ |
+| $\mathrm{SNR}_f$, same draws | 0.0108 | 0.0105 | 0.0107 | 0.0138 | 0.0157 | $+0.16$ |
+
+- $m/N \propto r^{-0.152}$ against $\beta-\alpha = -0.051\times 2.92 = -0.149$ from $S^*$, so the gradient side predicts $S^* \propto r^{-0.052}$ against the measured $r^{-0.051}$. The fit of (1) gives $\beta-\alpha = -0.05$, within its uncertainty.
+- The exponent of $\mathrm{SNR}_f$ agrees with the separate measurement of §8 ($+0.15$). Its level differs by 2–20%, from different draws and the retrained weights.
+
+**Why $\omega$ falls: the unit counts of (14).** Per factor block, from the eigenvalues of the mean's and the noise's Gram matrices, pooled with weights $\|\bar x_b\|^2$:
+
+| | rank | $d_\mu$ | $d_\sigma$ | $q$ | $\omega$ from (14) | $\omega$ measured |
+|---|---|---|---|---|---|---|
+| Llama | 16 → 256 | 2.3 → 1.8 | 13 → 94 | 4.1 → 25 | 2.40 → 1.07 | 1.52 → 0.69 |
+| Llama | exponent | $-0.13$ | $+0.70$ | $+0.66$ | $-0.30$ | $-0.31$ |
+| Qwen | 16 → 128 | 3.1 → 4.0 | 10 → 32 | 0.4 → 1.0 | 4.14 → 3.42 | 2.63 → 2.06 |
+| Qwen | exponent | $+0.13$ | $+0.56$ | $+0.28$ | $-0.08$ | $-0.09$ |
+
+- *Exact under (D4).* A step that divides each unit of its input by its root-mean-square size has gain $(\mu_j^2+\sigma_j^2)^{-1/2}$ in a unit with mean $\mu_j$ and noise $\sigma_j$, and $\sigma_j^{-1}$ in a unit with noise only. The ratio is $(1+q)^{-1/2}$ with $q = \mu_j^2/\sigma_j^2$, so for $d_\mu \ll d_\sigma$
+$$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\partial\ln q}{\partial\ln r}, \tag{15}$$
+  whatever rank-free constant sets the level of $\omega$.
+- (15) matches the measured exponent in three settings: Llama at a shared $S$ ($-0.30$ against $-0.31$), Qwen averaged weights ($-0.08$ against $-0.09$), Qwen iterate ($-0.17$ against $-0.21$, Appendix D.3). The level of (14) is 1.5–1.6 times the measured $\omega$ at every rank, which cancels in the exponent.
+- *Bound.* With $a$ the rank exponent of $\mathrm{SNR}_W$ and $b$ the rank exponent of the spread of the noise over units, both non-negative and $b \le 1$ because $d_\sigma \le r$, (15) gives $|\partial\ln(m/N)/\partial\ln r| \le \tfrac12\max(a, b)$. On Llama $a = 0.16$ and $b \approx 0.5$, a bound of 0.25 on the exponent of $m/N$ and 0.09 on that of $S^*$, against 0.05 measured.
+- On the $B^\top g$ blocks, which carry 80–90% of the mean on Llama, $d_\mu$ stays at 1.2–1.3 at every rank while $d_\sigma$ grows from 14 to 101, so the noise fills 86% of the units at r16 and 40% at r256.
 
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **$\omega$ on Llama at a shared $S$** (running). The mechanism holds on Llama only if $\omega \propto r^{-0.3}$ roughly.
-2. **$S$-dependence of $m/N$ from gradients** (running on Llama). The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$.
-3. **Why the noise falls on Llama.** The noise energy tracks the train loss on both models, but whether the loss reached is the cause, and why the power is about 3, is open.
-4. **Seeds.** The spread between training runs is so far estimated only from the scatter between ranks.
+1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own.
+2. **The spread of the noise over units.** $d_\sigma$ is a local power law (slope 0.86 at r16 to 0.40 at r256 on the dominant blocks). If the factor columns sample the noise like random directions, $d_\sigma \approx rD/(r+D)$ with $D$ the effective dimension of the output-side noise covariance, inferred as 95–170. A direct measurement of $D$ at r16 and r256 is running.
+3. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step. The level of (14) is 1.5 times the measured $\omega$.
+4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
 5. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
@@ -354,6 +376,10 @@ The rank exponents over r16–r128 are −0.17 from (14) and −0.21 measured. A
 | Selectivity against random factors (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins` |
 | Qwen (F1)–(F3), T1–T7 (§8, §9), notebook Figures 6, 8 | `results/assumption_tests/r{r}_{iterate256,ema2048}.json`, `per_matrix` | `lora_playground/assumption_probe.py`, `lora_playground/assumption_ema.py`; `python scripts/analysis/assumption_summary.py results/assumption_tests` |
 | $\omega$ with the buffer resampled (§9, §10), notebook Figure 7 | `results/assumption_tests/r{r}_{ema2048,iterate}_synbuf.json` | `assumption_ema.py` mode `synbuf` |
+| Llama $\omega$, $m/N$ (§10) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
+| Llama matched-loss pairs (§8) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
+| Spectrum of $\bar g_i$ (§8) | `results/assumption_tests/llama_S0.036/gbar_spectrum_r{r}.json` | `scripts/analysis/gbar_spectrum.py` |
+| Unit counts and (14) (§10) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §10) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
 Limits: one seed per rank, three step sizes per rank in the fits of (1), and a Llama split into $F$ and $\bar{\mathcal L}$ that moves with the averaging coefficient (floors 3–19% larger at 0.995).
