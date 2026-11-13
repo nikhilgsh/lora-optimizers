@@ -120,6 +120,10 @@ def main():
         mx, my = sum(lr_) / len(lr_), sum(ys) / len(ys)
         return sum((x - mx) * (y - my) for x, y in zip(lr_, ys)) / sum((x - mx) ** 2 for x in lr_)
 
+    if len(tags) < 2:   # one rank (plus base): no rank exponent, but keep the per-adapter results
+        json.dump({"args": vars(a), "K_SAMPLES": K_SAMPLES, "results": out}, open(a.out, "w"), indent=1)
+        print("FISHER_CHECK_OK", a.out)
+        return
     for q in ("E_e2", "E_uncertainty", "loss"):
         print(f"rank exponent {q}: {slope([math.log(out[t]['tokens'][q]) for t in tags]):+.3f}")
     for n in MATRICES:
