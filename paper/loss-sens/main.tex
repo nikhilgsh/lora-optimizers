@@ -700,17 +700,14 @@ We next vary the LoRA rank and how well the pretraining data represents the fine
 
 \begin{table}[t]
 \centering\small
-\begin{tabular}{lr}
+\begin{tabular}{lcccc}
 \toprule
-rank $r$ & step speedup \\
+rank $r$ & $32$ & $64$ & $128$ & $256$ \\
 \midrule
-$32$  & $1.48\times$ \\
-$64$  & $1.54\times$ \\
-$128$ & $1.52\times$ \\
-$256$ & $1.63\times$ \\
+step speedup & $1.48\times$ & $1.54\times$ & $1.52\times$ & $1.63\times$ \\
 \bottomrule
 \end{tabular}
-\caption{\textbf{\methodname{} speedup over Adam across LoRA ranks.} Llama-3.2-1B finetuned on the math dataset, with only the rank varied across rows.}
+\caption{\textbf{\methodname{} speedup over Adam across LoRA ranks.} Llama-3.2-1B finetuned on the math dataset, with only the rank varied.}
 \label{tab:rank}
 \end{table}
 
