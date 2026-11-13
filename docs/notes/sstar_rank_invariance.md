@@ -206,33 +206,7 @@ where $c_{\rm tok}$ measures the correlation between the token gradients of one 
 
 The activations and the token correlation are rank-free, so the noise falls with $\mathbb E\|\delta_t\|^2$. Per matrix, $\mathbb E\|\delta_t\|^2 = \bar G\,\mathbb E\|p_t - y_t\|^2$ defines the back-propagation gain $\bar G$.
 
-**The logit error follows the loss in aggregate.** The wrong-class probabilities sum to $1-p_t(y_t)$, with $p_t(y_t)$ the probability of the target token, so
-$$\bigl(1-p_t(y_t)\bigr)^2 \le \|p_t - y_t\|^2 \le 2\bigl(1-p_t(y_t)\bigr)^2,$$
-and $(1-p_t(y_t))^2$ changes with the token loss $-\ln p_t(y_t)$ at rate at most $\tfrac12$. From forward passes on 374,632 tokens:
-
-| quantity | r16 | r256 | rank exponent |
-|---|---|---|---|
-| mean token loss | 0.445 | 0.405 | $-0.034$ |
-| $\mathbb E\|p_t - y_t\|^2$ | 0.193 | 0.179 | $-0.028$ |
-| $\mathbb E\|p_t - y_t\|^2 \,/\, \mathbb E(1-p_t(y_t))^2$ | 1.49 | 1.50 | $+0.003$ |
-
-The ratio in the last row is rank-free, so the logit error tracks the loss with exponent 0.8 of it. The bound holds only in aggregate. Token by token it is four times looser, because the mean absolute change of the token loss from r16 to r256 is 3.8 times the change of its mean.
-
-**The gain, split by swapping errors and networks.** A per-token split of $\bar G$ fails in the attention layers, since in layers 1–12, 17–35% of $\|\delta_t\|^2$ sits at positions whose own logit error is below $10^{-3}$, because $\delta_t$ also carries the error of later positions. Back-propagation is linear in the logit error at fixed weights, so the split is done in aggregate instead. Let $\bar G(r_1, r_2)$ be the gain when the logit error of the rank-$r_1$ adapter is propagated through the network of the rank-$r_2$ adapter, over the same tokens. The rank exponent of $\bar G(r, r)$ is then the sum of a **network part**, the rank exponent in $r_2$ at fixed $r_1$, and an **error part**, the rank exponent in $r_1$ at fixed $r_2$, each averaged over the other rank. On 16 sequences at the five adapters, the two parts add to the total within 0.004:
-
-| matrix | rank exponent of $\bar G$ | network part | error part |
-|---|---|---|---|
-| layer-1 `down_proj` | $-0.099$ | $-0.050$ | $-0.047$ |
-| layer-4 `gate_proj` | $-0.070$ | $-0.019$ | $-0.051$ |
-| layer-6 `o_proj` | $-0.084$ | $-0.045$ | $-0.037$ |
-| layer-7 `v_proj` | $-0.113$ | $-0.056$ | $-0.059$ |
-| layer-8 `down_proj` | $-0.081$ | $-0.049$ | $-0.030$ |
-| layer-9 `v_proj` | $-0.115$ | $-0.078$ | $-0.033$ |
-| layer-12 `q_proj` | $-0.042$ | $-0.030$ | $-0.012$ |
-| layer-14 `up_proj` | $-0.034$ | $-0.033$ | $-0.001$ |
-
-- *Network part.* A higher-rank adapter makes the network pass less of a fixed logit error back to each matrix, by $r^{-0.02}$ to $r^{-0.08}$. It depends only on the weights.
-- *Error part.* At higher rank the remaining logit error lies in directions and positions that back-propagate less, beyond its smaller size. It is comparable to the network part below layer 12 and vanishes at layer 14.
+**The logit error and the gain.** The logit error follows the loss in aggregate, with $\mathbb E\|p_t-y_t\|^2 \propto r^{-0.028}$ against $r^{-0.034}$ for the mean token loss, but per-token losses change 3.8 times more than their mean, so no token-by-token bound holds. Most of the noise exponent is therefore in $\bar G$, which cannot be split token by token because in layers 1–12, 17–35% of $\|\delta_t\|^2$ sits at positions whose own logit error is below $10^{-3}$. Propagating the logit error of one adapter through the network of another splits the rank exponent of $\bar G$ ($-0.03$ to $-0.12$) into a part from the changed network ($-0.02$ to $-0.08$) and a part from the changed error ($0$ to $-0.06$), which add to the total within 0.004.
 
 **The noise is the curvature.** If the targets follow the model's own prediction $p_t$, the per-sequence gradient second moment is the Fisher information, which for softmax cross-entropy equals the Gauss–Newton curvature $H$ of the loss in the merged weights, with block $H_i$ for matrix $i$. Then $N_i = \operatorname{tr}H_i/n$ for a batch of $n$ sequences, and the rank exponent of $N_i$ is that of $\operatorname{tr}H_i$ at the end of training. The test compares, on 64 sequences per adapter, the noise energy with the true targets against the same quantity with targets drawn from $p_t$:
 - the model is calibrated per token: $\mathbb E\|p_t-y_t\|^2$ is within 1.5% of $\mathbb E(1-\|p_t\|^2)$ at every rank;
