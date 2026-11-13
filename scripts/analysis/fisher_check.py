@@ -61,11 +61,16 @@ def main():
     base, out = None, {}
     for spec in a.adapters.split(","):
         tag, path = spec.split(":", 1)
-        fac = load_factors(path, dev)
-        if base is None:
-            base = {n: mods[n].weight.data.clone() for n in fac}
-        for n in fac:
-            mods[n].weight.data.copy_(base[n] + fac[n][0] @ fac[n][1])
+        if path == "none":   # the base model: restore the original weights (needs an adapter earlier in the list)
+            assert base is not None, "list an adapter before base:none"
+            for n in base:
+                mods[n].weight.data.copy_(base[n])
+        else:
+            fac = load_factors(path, dev)
+            if base is None:
+                base = {n: mods[n].weight.data.clone() for n in fac}
+            for n in fac:
+                mods[n].weight.data.copy_(base[n] + fac[n][0] @ fac[n][1])
         acc = {n: dict(emp=0.0, fish=0.0, d2_emp=0.0, d2_fish=0.0) for n in MATRICES}
         tok = dict(e2=0.0, unc=0.0, loss=0.0, n=0)
         for b in seqs:
@@ -103,7 +108,13 @@ def main():
               f"{time.time() - t0:.0f}s", flush=True)
     for hd in handles:
         hd.remove()
-    tags = list(out); lr_ = [math.log(int(t[1:])) for t in tags]
+    if "base" in out:
+        for t in out:
+            if t != "base":
+                print(f"{t}: ln trH(adapter) - ln trH(base) per matrix: " + " ".join(
+                    f"{n.split('layers.')[1][:10]}:{math.log(out[t]['matrices'][n]['N_fisher'] / out['base']['matrices'][n]['N_fisher']):+.3f}"
+                    for n in MATRICES))
+    tags = [t for t in out if t != "base"]; lr_ = [math.log(int(t[1:])) for t in tags]
 
     def slope(ys):
         mx, my = sum(lr_) / len(lr_), sum(ys) / len(ys)
