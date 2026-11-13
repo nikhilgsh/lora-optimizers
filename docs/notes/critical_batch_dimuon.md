@@ -1,10 +1,10 @@
 # Critical batch size of DiMuon across rank, and DiMuon with whitening
 
-Llama-3.2-1B on OpenMathInstruct-2, one seed. The question is whether the critical batch size depends on the LoRA rank, and whether it moves with $r_{\rm eff}$, the stable rank $\|\Delta w\|_F^2/\|\Delta w\|_2^2$ of the merged step (median over matrices). The link to the rank dependence of the best step size is through the gradient signal-to-noise ratio, $\mathrm{SNR}_W = n/B_{\rm simple}$ for a batch of $n$ sequences, with $B_{\rm simple}$ the simple noise scale of McCandlish et al. (arXiv 1812.06162), so a rank-free critical batch and a weakly rank-dependent $\mathrm{SNR}_W$ (`sstar_rank_invariance.md` §8) are the same statement.
+Llama-3.2-1B on OpenMathInstruct-2, one seed. The question is whether the critical batch size depends on the LoRA rank, and whether it moves with $r_{\rm eff}$, the stable rank $\|\Delta w\|_F^2/\|\Delta w\|_2^2$ of the merged step (median over matrices). The link to the rank dependence of the best step size is through the gradient signal-to-noise ratio, $\mathrm{SNR}_W = n/B_{\rm simple}$ for a batch of $n$ sequences, with $B_{\rm simple}$ the simple noise scale of McCandlish et al. (arXiv 1812.06162), so a weakly rank-dependent $\mathrm{SNR}_W$ (`sstar_rank_invariance.md` §8) predicts a critical batch that depends little on rank.
 
 ## Protocol
 
-Branched training (Merrill et al., arXiv 2505.23971): a base run of 1000 steps at 16 sequences per batch and a constant learning rate, then branches from its step-1000 checkpoint at batch $16k$ sequences, each for 6400 sequences. In every branch the learning rate is tuned over the base value times $k^{p}$, so a mis-set learning rate cannot pass for a batch effect. $\Delta$ is the best eval loss of a branch minus that at $k = 1$, and the critical batch is the largest batch with $\Delta$ below 0.005.
+We use branched training (Merrill et al., arXiv 2505.23971), with a base run of 1000 steps at 16 sequences per batch and a constant learning rate, then branches from its step-1000 checkpoint at batch $16k$ sequences, each for 6400 sequences. In every branch the learning rate is tuned over the base value times $k^{p}$, so a mis-set learning rate cannot pass for a batch effect. $\Delta$ is the best eval loss of a branch minus that at $k = 1$, and the critical batch is the largest batch with $\Delta$ below 0.005.
 
 ## Results
 
