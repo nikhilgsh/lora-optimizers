@@ -39,6 +39,10 @@ def main():
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_llama32")
     ap.add_argument("--seq", type=int, default=2048)
     ap.add_argument("--n_seq", type=int, default=64)
+    ap.add_argument("--per_token_out", default=None,
+                    help="npz path: per target position, ||delta_t||^2 per matrix, ||p_t - y_t||^2 and the token loss, "
+                         "same positions at every adapter (for splitting the gain change into same-position and "
+                         "reweighting parts)")
     a = ap.parse_args()
     dev = torch.device("cuda"); t0 = time.time()
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev)
@@ -59,7 +63,7 @@ def main():
         return h
 
     handles = [mods[n].register_forward_hook(fwd_hook(n)) for n in MATRICES]
-    base, out = None, {}
+    base, out, per_tok = None, {}, {}
     for spec in a.adapters.split(","):
         tag, path = spec.split(":", 1)
         fac = load_factors(path, dev)
@@ -68,6 +72,7 @@ def main():
         for n in fac:
             mods[n].weight.data.copy_(base[n] + fac[n][0] @ fac[n][1])
         acc = {n: dict(a2=0.0, d2=0.0, da=0.0, seq=0.0, tok=0) for n in MATRICES}
+        pt = {"e2": [], "loss": [], **{n: [] for n in MATRICES}}
         for b in seqs:
             c = {k: v.to(dev) for k, v in b.items()}
             labels = c.pop("labels")
@@ -76,19 +81,35 @@ def main():
                 h = model.model(inputs_embeds=emb, attention_mask=c.get("attention_mask"),
                                 **{k: v for k, v in c.items() if k not in ("input_ids", "attention_mask")}).last_hidden_state[:, :-1]
             lb = labels[:, 1:]; m = lb != -100
-            loss = torch.nn.functional.cross_entropy(model.lm_head(h[m].float()).float(), lb[m], reduction="sum")
+            logits = model.lm_head(h[m].float()).float()
+            loss = torch.nn.functional.cross_entropy(logits, lb[m], reduction="sum")
             loss.backward()
+            if a.per_token_out:
+                with torch.no_grad():
+                    pr = logits.softmax(-1); py = pr.gather(1, lb[m][:, None])[:, 0]
+                    pt["e2"].append((pr.square().sum(1) - 2 * py + 1).cpu())        # ||p_t - y_t||^2
+                    pt["loss"].append(-py.clamp_min(1e-30).log().cpu())
+                del pr
+            del logits
             for n in MATRICES:
                 A_, D_ = cache[n]["a"], cache[n]["d"]
                 an, dn = A_.square().sum(1), D_.square().sum(1)
                 acc[n]["a2"] += an.sum().item(); acc[n]["d2"] += dn.sum().item(); acc[n]["da"] += (an * dn).sum().item()
                 acc[n]["seq"] += ((D_ @ D_.T) * (A_ @ A_.T)).sum().item(); acc[n]["tok"] += A_.shape[0]
+                if a.per_token_out:   # delta at the positions whose next token is a target (same mask as the loss)
+                    pt[n].append(dn[:-1][m[0]].cpu())
         out[tag] = {n: {"E_a2": v["a2"] / v["tok"], "E_d2": v["d2"] / v["tok"], "E_d2a2": v["da"] / v["tok"],
                         "c_tok": v["seq"] / v["da"]} for n, v in acc.items()}
         print(tag, {n.replace("model.layers.", "L"): {k: round(x, 4) for k, x in v.items()} for n, v in out[tag].items()},
               f"{time.time() - t0:.0f}s", flush=True)
+        if a.per_token_out:
+            per_tok[tag] = {k: torch.cat(v).numpy() for k, v in pt.items()}
     for h in handles:
         h.remove()
+    if a.per_token_out:
+        import numpy as np
+        np.savez_compressed(a.per_token_out, **{f"{t}|{k}": v for t, d in per_tok.items() for k, v in d.items()})
+        print("PER_TOKEN_OK", a.per_token_out, {k: v.shape for k, v in next(iter(per_tok.values())).items()})
     json.dump({"args": vars(a), "results": out}, open(a.out, "w"), indent=1)
     print("NOISE_FACTORS_OK", a.out)
 
