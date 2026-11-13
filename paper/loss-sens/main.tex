@@ -642,19 +642,31 @@ unchanged.
 
 \begin{table}[t]
 \centering\small
-\begin{tabular}{lrrrr}
+\begin{tabular}{lcc}
 \toprule
- & \multicolumn{2}{c}{Code} & \multicolumn{2}{c}{Math} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-base model & step & wall-clock & step & wall-clock \\
+ & \multicolumn{2}{c}{step speedup} \\
+\cmidrule(lr){2-3}
+base model & code & math \\
 \midrule
-OLMo-2-1B & $1.61\times$ & $1.57\times$ & $1.74\times$ & $1.70\times$ \\
-Llama-3.2-1B & $1.55\times$ & $1.51\times$ & $1.63\times$ & $1.58\times$ \\
-Qwen2.5-1.5B & $1.30\times$ & $1.27\times$ & $1.64\times$ & $1.60\times$ \\
-Llama-3-8B & $1.20\times$ & $1.18\times$ & $1.59\times$ & $1.56\times$ \\
+OLMo-2-1B & $1.61\times$ & $1.74\times$ \\
+Llama-3.2-1B & $1.55\times$ & $1.63\times$ \\
+Qwen2.5-1.5B & $1.30\times$ & $1.64\times$ \\
+Llama-3-8B & $1.20\times$ & $1.59\times$ \\
 \bottomrule
-\end{tabular}
-\caption{\textbf{\methodname{} speedup over Adam across models and datasets.} Four base models at rank $r=256$, finetuned on code and math datasets. The wall-clock column discounts the step speedup (\Cref{sec:exp-main}) by the per-step overhead (\Cref{sec:exp-walltime}). \methodname{} improves over Adam in every setting, by a wider margin on math than on code.}
+\end{tabular}\hfill
+{\revcolor\begin{tabular}{lcc}
+\toprule
+ & \multicolumn{2}{c}{overhead (\%)} \\
+\cmidrule(lr){2-3}
+base model & RTX PRO 6000 & H100 \\
+\midrule
+OLMo-2-1B & $3.0$ & $3.6$ \\
+Llama-3.2-1B & $3.2$ & $3.6$ \\
+Qwen2.5-1.5B & $3.3$ & $4.0$ \\
+Llama-3-8B & $2.5$ & $2.8$ \\
+\bottomrule
+\end{tabular}}
+\caption{\textbf{\methodname{} speedup over Adam across models and datasets.} Four base models at rank $r=256$, finetuned on code and math datasets. \rev{\textbf{Left:} step speedup (\Cref{sec:exp-main}). \textbf{Right:} per-step overhead (\Cref{sec:exp-walltime}), the extra time per step as a percentage of the Adam step time, on two GPUs.} \methodname{} improves over Adam in every setting, by a wider margin on math than on code.}
 \label{tab:breadth}
 \end{table}
 
@@ -688,17 +700,17 @@ We next vary the LoRA rank and how well the pretraining data represents the fine
 
 \begin{table}[t]
 \centering\small
-\begin{tabular}{lrr}
+\begin{tabular}{lr}
 \toprule
-rank $r$ & step speedup & wall-clock speedup \\
+rank $r$ & step speedup \\
 \midrule
-$32$  & $1.48\times$ & $1.44\times$ \\
-$64$  & $1.54\times$ & $1.50\times$ \\
-$128$ & $1.52\times$ & $1.49\times$ \\
-$256$ & $1.63\times$ & $1.58\times$ \\
+$32$  & $1.48\times$ \\
+$64$  & $1.54\times$ \\
+$128$ & $1.52\times$ \\
+$256$ & $1.63\times$ \\
 \bottomrule
 \end{tabular}
-\caption{\textbf{\methodname{} speedup over Adam across LoRA ranks.} Llama-3.2-1B finetuned on the math dataset, with only the rank varied across rows. The wall-clock column discounts the step speedup (\Cref{sec:exp-main}) by the per-step overhead (\Cref{sec:exp-walltime}).}
+\caption{\textbf{\methodname{} speedup over Adam across LoRA ranks.} Llama-3.2-1B finetuned on the math dataset, with only the rank varied across rows.}
 \label{tab:rank}
 \end{table}
 
@@ -865,7 +877,7 @@ Newton--Schulz iterations & ---       & $8$   & $5$    & ---       & \rev{---} \
 
 \paragraph{Baseline implementations.} We run iMuon and LoRA-RITE through the authors' official implementations, with the hyperparameters in \Cref{tab:optim-config}. LoRA-RITE is invariant to reparameterizations of the LoRA factors \cite[Def.~1]{lorarite}. A global gradient-norm clip would break this invariance, so we run LoRA-RITE without it. \rev{We implement Riemannian Preconditioned LoRA following~\cite{rpl}: each factor gradient is preconditioned by $(\mat{B}^\top\mat{B}+\delta\mat{I})^{-1}$ or $(\mat{A}\mat{A}^\top+\delta\mat{I})^{-1}$ with $\delta=10^{-6}$, and Adam is applied to the result.}
 
-\paragraph{Hardware.} Each run uses a single GPU. Per-step overheads (\Cref{sec:exp-walltime}) are measured on an NVIDIA RTX PRO 6000 (Blackwell) with \texttt{torch.compile} enabled\rev{, and on an H100 GPU in \Cref{app:overhead}}. Reproducing all our experiments takes about $850$ GPU-hours.
+\paragraph{Hardware.} Each run uses a single GPU. Per-step overheads (\Cref{sec:exp-walltime}) are measured on an NVIDIA RTX PRO 6000 (Blackwell) with \texttt{torch.compile} enabled\rev{, and on an H100 GPU (\Cref{tab:breadth})}. Reproducing all our experiments takes about $850$ GPU-hours.
 
 
 
@@ -1594,7 +1606,7 @@ the wall-clock time.
 
 \section{Additional Learning Curves}
 \label{app:curves}
-\Cref{tab:breadth} shows the step and wall-clock speedups over Adam across model families on code and math.
+\Cref{tab:breadth} shows the step \del{and wall-clock }speedups over Adam across model families on code and math.
 \Cref{fig:curves} complements this with the evaluation loss over training steps: rows~(a)
 and~(b) span the model families on code and math, and row~(c) the rank sweep. Each panel
 shows Adam and \methodname{} at their optimal learning rates.
@@ -1671,26 +1683,6 @@ In \Cref{fig:ablation}, only the variant without magnitude control uses the init
   \caption{\rev{\textbf{Component ablation with the same initialization for every variant.} Llama-3.2-1B on math at rank $r=256$, all variants initialized as in~\cite{li2025beyond}. The left panel shows the loss curves and the right panel the speedup over Adam.}}
   \label{fig:ablation-init}
 \end{figure}
-
-\subsection{Per-Step Overhead on an H100 GPU}
-\label{app:overhead}
-\Cref{tab:overhead} reports the per-step overhead of \methodname{} relative to Adam on two GPUs, the RTX PRO 6000 used in our experiments and an H100. Since the optimizer cost of \methodname{} does not depend on the batch size (\Cref{app:flops}), the relative overhead grows at smaller batches.
-
-\begin{table}[H]
-\centering\small\revcolor
-\begin{tabular}{@{}lcc@{}}
-\toprule
-base model & RTX PRO 6000 & H100 \\
-\midrule
-Llama-3.2-1B & $3.2$ & $3.6$ \\
-OLMo-2-1B & $3.0$ & $3.6$ \\
-Qwen2.5-1.5B & $3.3$ & $4.0$ \\
-Llama-3-8B & $2.5$ & $2.8$ \\
-\bottomrule
-\end{tabular}
-\caption{\rev{\textbf{Per-step overhead of \methodname{} relative to Adam.} Extra time per step, as a percentage of the Adam step time. Batch of $16$ sequences of $2048$ tokens, rank $r=256$.}}
-\label{tab:overhead}
-\end{table}
 
 \subsection{Checking the Approximations}
 \label{app:approx}
