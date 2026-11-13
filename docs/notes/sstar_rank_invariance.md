@@ -18,7 +18,7 @@ where $\beta-\alpha$ is the rank exponent of a gradient–step ratio $m/N$ at fi
 | rank exponent of $m/N$ at fixed $S$ | $-0.19$ | $-0.15$ |
 | $\beta-\alpha$ from the measured $S^*$ | $-0.18$ | $-0.15$ |
 
-On both models the gradient side gives the exponent of $S^*$ within 0.01: $-0.09$ against $-0.085$ on Qwen, $-0.052$ against $-0.051$ on Llama. On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§10).
+On both models the gradient side gives the exponent of $S^*$ within 0.01: $-0.09$ against $-0.085$ on Qwen, $-0.052$ against $-0.051$ on Llama. On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
 # Part I. Derivation
 
@@ -95,7 +95,7 @@ $$X(r) = X_\infty\,\bigl(1 + c\,r^{-a}\bigr). \tag{9c}$$
 
 **The test of the mechanism.** By (6) and (9a), exactly,
 $$\frac mN = \mathrm{SNR}_W\cdot\frac{\mathrm{SNR}_f}{\mathrm{SNR}_W}\cdot\omega, \qquad \frac{\mathrm{SNR}_f}{\mathrm{SNR}_W} = \frac{\mathrm{SNR}_f}{\widehat{\mathrm{SNR}}_f}\,(1+\rho). \tag{6a}$$
-By (5), $\beta-\alpha$ is the sum of the rank exponents of the three factors. (6a) is an identity, so it explains the rank dependence of $S^*$ only when the three exponents come from gradients and $\beta-\alpha$ independently from the loss (§10). (F1)–(F3) make the first two factors rank-free, which puts all of $\beta-\alpha$ into $\omega$.
+By (5), $\beta-\alpha$ is the sum of the rank exponents of the three factors. (6a) is an identity, so it explains the rank dependence of $S^*$ only when the three exponents come from gradients and $\beta-\alpha$ independently from the loss (§11). (F1)–(F3) make the first two factors rank-free, which puts all of $\beta-\alpha$ into $\omega$.
 
 **What sets $\omega$.**
 - *Normalised SGD on the factors* (Appendix C). With one norm over all matrices, $\omega = 1$ (C3). With one norm per matrix, $\omega < 1$ when the mean occupies fewer matrices than the noise (C4).
@@ -182,26 +182,43 @@ Standard errors are about 0.0001 on $\mathrm{SNR}_f$. The exponent of $\mathrm{S
 - *(F1) holds.* With $n_{\rm eff} = 3$ and $d_{\rm eff} = 1$, (9b) is 0.20, 0.14 and 0.10 at r16, r32 and r64, so the deviations are at most about twice the expected scatter. They change sign between ranks and vanish at r128 and r256.
 - *(F3) fails.* The mean energy is flat, $\sum_i\|\bar g_i\|^2 \propto r^{+0.04\pm0.03}$. The noise energy falls monotonically, by $r^{-0.06}$ to $r^{-0.11}$ in every module type, and scales as the train loss to the power 3.2 across ranks. (9c) gives a correction at r16 of 33% ($a = 1$) to 61% (free $a = 0.38$).
 - *The mean energy is flat because the mean has small stable rank.* Split-half estimates of the singular spectrum of $\bar g_i$ put 87–90% of $\sum_i\|\bar g_i\|^2$ in the top singular direction of each matrix and 93–95% in the top four, at every rank. The energy in the top directions has rank exponent $-0.01$. Their input-side singular vectors are the same at r16 and r256 (overlap 0.99–1.00), the output-side ones only partly (0.57–0.68).
-- *The noise does not depend on rank only through the loss.* At matched loss the noise still differs: r128 at step 1000 against r16 at step 2000 (loss 0.452 against 0.456) has 14% less noise and 1.46 times the $\mathrm{SNR}_W$; r256 at step 1000 against r32 at step 2000 (0.445 against 0.442) has 11% less noise. Within one run the noise scales as the loss to the power 1.2–1.3, not the 3.2 of the fit across ranks. Of the noise exponent $-0.10$, about $-0.04$ follows from the lower loss at higher rank and about $-0.06$ is a direct effect of rank, not explained.
-- *Where the noise falls: the back-propagated error.* For matrix $i$ the batch gradient is $g_i = \frac1n\sum_t \delta_t a_t^\top$ over the $n$ target tokens, with $a_t$ the matrix input and $\delta_t = J_t^\top(p_t - y_t)$ the error at its output, $J_t$ carrying the logit error $p_t - y_t$ back to the matrix. Since the mean is negligible and sequences are independent,
+- The rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ is $+0.06$ from the end ranks and $+0.04$ without layer-1 `down_proj`. The Theil–Sen estimate over all matrices, $+0.13$, is not admissible.
+- The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most scatter between ranks comes from training runs, not draws.
+
+## 9. The rank dependence of the noise energy (Llama, $S = 0.036$)
+
+The noise energy falls as $r^{-0.06}$ to $r^{-0.11}$ in every module type (§8) while the mean energy stays flat, so the noise sets the rank exponent of $\mathrm{SNR}_W$. This section locates the fall.
+
+**Not through the loss alone.** At matched loss the noise still differs. r128 at step 1000 has 14% less noise and 1.46 times the $\mathrm{SNR}_W$ of r16 at step 2000 (loss 0.452 against 0.456), and r256 at step 1000 has 11% less noise than r32 at step 2000 (0.445 against 0.442). Within one run the noise scales as the loss to the power 1.2–1.3, against 3.2 across ranks, so of the noise exponent $-0.10$ about $-0.04$ follows from the lower loss at higher rank and about $-0.06$ is a direct effect of rank.
+
+**Factorisation.** For matrix $i$ the batch gradient is $g_i = \frac1n\sum_t \delta_t a_t^\top$ over the $n$ target tokens, where $a_t$ is the input of the matrix, $\delta_t = J_t^\top(p_t - y_t)$ is the error at its output, $p_t - y_t$ is the logit error and $J_t$ is the Jacobian from the output of the matrix to the logits. Since the mean is negligible and sequences are independent,
 $$N_i = \mathbb E\|\xi_i\|^2 \approx \frac{c_{\rm tok}}{n}\,\mathbb E_t\bigl[\|\delta_t\|^2\|a_t\|^2\bigr], \qquad c_{\rm tok} = \frac{\mathbb E\|\sum_t\delta_t a_t^\top\|_F^2}{\mathbb E\sum_t\|\delta_t\|^2\|a_t\|^2}, \tag{8a}$$
-  where $c_{\rm tok}$ measures the correlation between the token gradients of one sequence. Rank exponents over r16–r256, from forward and backward hooks on 64 sequences per rank for eight matrices including layer-1 `down_proj`, and from forward passes on 374,632 tokens for the logit error:
+where $c_{\rm tok}$ measures the correlation between the token gradients of one sequence. Rank exponents over r16–r256 from forward and backward hooks on 64 sequences per rank for eight matrices, including layer-1 `down_proj`:
 
 | factor of (8a) | rank exponent |
 |---|---|
 | $c_{\rm tok}$ | $-0.012$ to $+0.009$ |
 | $\|a_t\|^2$ | $-0.005$ to $+0.003$ |
 | $\|\delta_t\|^2$ | $-0.06$ to $-0.13$ |
-| of which the logit error $\|p_t - y_t\|^2$ | $-0.03$ |
-| of which the back-propagation gain through $J_t$ | $-0.03$ to $-0.10$ |
 | predicted $N_i$ | $-0.06$ to $-0.13$, against $-0.06$ to $-0.11$ measured per module type |
 
-  The activations and the token correlation are rank-free. The noise falls because less of the logit error reaches each matrix at higher rank, which is not explained.
-- *The logit error is tied to the loss in aggregate, not token by token.* With $x_t$ the probability of the target token and $g_t = (1-x_t)^2$, the wrong-class mass gives $g_t \le \|p_t-y_t\|^2 \le 2g_t$, and $dg_t/d\ell_t = 2x_t(1-x_t) \le \tfrac12$ for the token loss $\ell_t = -\ln x_t$, so $|\Delta\,\mathbb E g| \le \tfrac12\,\mathbb E|\Delta\ell_t|$. Measured over r16–r256: $\mathbb E\|p-y\|^2/\mathbb E g$ moves from 1.49 to 1.50, $\mathbb E\|p-y\|^2 \propto r^{-0.025}$ against $L \propto r^{-0.031}$, and $\mathbb E|\Delta\ell_t| = 3.8\,|\Delta L|$. Per-token losses churn far more than their mean, so the token-wise bound is about four times looser than the measured exponent, while the aggregate $\mathbb E\|p-y\|^2$ tracks $L$ to $0.006$ in exponent.
-- *The gain cannot be split token by token.* Writing $\bar G = \mathbb E\|\delta_t\|^2/\mathbb E\|p_t-y_t\|^2$ as an error-weighted mean of per-token gains $\|\delta_t\|^2/\|p_t-y_t\|^2$ fails for the attention-mixed layers: 17–35% of $\|\delta_t\|^2$ in layers 1–12 sits at positions whose own error is below $10^{-3}$, because $\delta_t$ also carries the error of later positions. Only layer-14 `up_proj` is clean (1%), and there the gain falls at fixed positions ($-0.031$) rather than through the error moving between them ($-0.003$). A Cauchy–Schwarz bound on the reweighting part is 0.3–3.7, against $|r[\bar G]| \le 0.11$.
-- *The aggregate split of the gain.* Back-propagation is linear in the logit error at fixed weights, so the logit error $e^{(a)} = p - y$ of the adapter of rank $a$ can be propagated through the network of the adapter of rank $b$. With $G(a,b) = \sum\|\delta\|^2/\sum\|e^{(a)}\|^2$ over the same tokens, the rank exponent of $\bar G = G(r,r)$ is the sum of a network part (the slope of $G$ in $b$ at fixed $a$) and an error part (the slope in $a$ at fixed $b$), with attention mixing included exactly. The network part depends only on the weights and can be bounded by the size of the adapters; the error part depends only on the error distribution. On 16 sequences at the five adapters (the two parts are averaged over the other rank; they add to $r[\bar G]$ within 0.004):
+The activations and the token correlation are rank-free, so the noise falls with $\mathbb E\|\delta_t\|^2$. Per matrix, $\mathbb E\|\delta_t\|^2 = \bar G\,\mathbb E\|p_t - y_t\|^2$ defines the back-propagation gain $\bar G$.
 
-| matrix | $r[\bar G]$ | network part | error part |
+**The logit error follows the loss in aggregate.** The wrong-class probabilities sum to $1-p_t(y_t)$, with $p_t(y_t)$ the probability of the target token, so
+$$\bigl(1-p_t(y_t)\bigr)^2 \le \|p_t - y_t\|^2 \le 2\bigl(1-p_t(y_t)\bigr)^2,$$
+and $(1-p_t(y_t))^2$ changes with the token loss $-\ln p_t(y_t)$ at rate at most $\tfrac12$. From forward passes on 374,632 tokens:
+
+| quantity | r16 | r256 | rank exponent |
+|---|---|---|---|
+| mean token loss | 0.445 | 0.405 | $-0.034$ |
+| $\mathbb E\|p_t - y_t\|^2$ | 0.193 | 0.179 | $-0.028$ |
+| $\mathbb E\|p_t - y_t\|^2 \,/\, \mathbb E(1-p_t(y_t))^2$ | 1.49 | 1.50 | $+0.003$ |
+
+The ratio in the last row is rank-free, so the logit error tracks the loss with exponent 0.8 of it. The bound holds only in aggregate. Token by token it is four times looser, because the mean absolute change of the token loss from r16 to r256 is 3.8 times the change of its mean.
+
+**The gain, split by swapping errors and networks.** A per-token split of $\bar G$ fails in the attention layers: in layers 1–12, 17–35% of $\|\delta_t\|^2$ sits at positions whose own logit error is below $10^{-3}$, since $\delta_t$ also carries the error of later positions. Back-propagation is linear in the logit error at fixed weights, so the split is done in aggregate instead. Let $\bar G(r_1, r_2)$ be the gain when the logit error of the rank-$r_1$ adapter is propagated through the network of the rank-$r_2$ adapter, over the same tokens. The rank exponent of $\bar G(r, r)$ is then the sum of a **network part**, the rank exponent in $r_2$ at fixed $r_1$, and an **error part**, the rank exponent in $r_1$ at fixed $r_2$, each averaged over the other rank. On 16 sequences at the five adapters, the two parts add to the total within 0.004:
+
+| matrix | rank exponent of $\bar G$ | network part | error part |
 |---|---|---|---|
 | layer-1 `down_proj` | $-0.099$ | $-0.050$ | $-0.047$ |
 | layer-4 `gate_proj` | $-0.070$ | $-0.019$ | $-0.051$ |
@@ -212,11 +229,10 @@ $$N_i = \mathbb E\|\xi_i\|^2 \approx \frac{c_{\rm tok}}{n}\,\mathbb E_t\bigl[\|\
 | layer-12 `q_proj` | $-0.042$ | $-0.030$ | $-0.012$ |
 | layer-14 `up_proj` | $-0.034$ | $-0.033$ | $-0.001$ |
 
-  Both parts contribute in comparable amounts below layer 12; above it the network part carries the gain. The error part is a second rank effect of the logit error beyond its size: at higher rank the remaining error sits in directions and positions that back-propagate less.
-- The rank exponent of $\mathrm{SNR}_f/\mathrm{SNR}_W$ is $+0.06$ from the end ranks and $+0.04$ without layer-1 `down_proj`. The Theil–Sen estimate over all matrices, $+0.13$, is not admissible.
-- The reduced $\chi^2$ of the rank fits is 7 for $\mathrm{SNR}_W$ and 13 for $\mathrm{SNR}_f$, so most scatter between ranks comes from training runs, not draws.
+- *Network part.* A higher-rank adapter makes the network pass less of a fixed logit error back to each matrix, by $r^{-0.02}$ to $r^{-0.08}$. It depends only on the weights.
+- *Error part.* At higher rank the remaining logit error lies in directions and positions that back-propagate less, beyond its smaller size. It is comparable to the network part below layer 12 and vanishes at layer 14.
 
-## 9. Tests of $\omega$ and of Appendix D (Qwen)
+## 10. Tests of $\omega$ and of Appendix D (Qwen)
 
 **At step 2500**, each rank continued from step 2000 at its own learning rate, with the optimizer state and either the iterate or the averaged weights:
 
@@ -243,7 +259,7 @@ $$N_i = \mathbb E\|\xi_i\|^2 \approx \frac{c_{\rm tok}}{n}\,\mathbb E_t\bigl[\|\
 - (12) reproduces the rank exponent of $\omega$ at both weight sets. The levels differ by 10–25%, which is not explained.
 - About 90% of $\bar x$ at the iterate is the pull back ($\mathrm{SNR}_f$ is 0.026–0.032 at the iterate against 0.0021–0.0031 at the averaged weights), so the iterate rows describe the pull back more than the mean path.
 
-## 10. The rank exponent of $m/N$ from gradients and from the loss
+## 11. The rank exponent of $m/N$ from gradients and from the loss
 
 **Qwen** (averaged weights, buffer resampled, r16–r128):
 
@@ -285,7 +301,7 @@ $$N_i = \mathbb E\|\xi_i\|^2 \approx \frac{c_{\rm tok}}{n}\,\mathbb E_t\bigl[\|\
 - *Exact under (D4).* A step that divides each unit of its input by its root-mean-square size has gain $(\mu_j^2+\sigma_j^2)^{-1/2}$ in a unit with mean $\mu_j$ and noise $\sigma_j$, and $\sigma_j^{-1}$ in a unit with noise only. The ratio is $(1+q)^{-1/2}$ with $q = \mu_j^2/\sigma_j^2$, so for $d_\mu \ll d_\sigma$
 $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\partial\ln q}{\partial\ln r}, \tag{15}$$
   whatever rank-free constant sets the level of $\omega$.
-- (15) holds for the exact polar map without (D4): on synthetic inputs $z = \bar x + \eta$ ($r \times 256$, Gaussian noise, a mean in $d_\mu = 1$ or 2 directions), the slope of $\ln G$ against $\ln(1+q)$ for $q > 1$ is $-0.487$ to $-0.497$ at $r$ = 16 and 64, and $G\,(1+q)^{1/2}$ stays within 0.94–1.15 except near the separation of the mean from the noise. The mechanism: the polar step sets every singular value to 1, a mean strong enough to form its own singular direction gets gain $(\mu^2+\sigma^2)^{-1/2}$ there, and the noise directions keep gain $\sigma^{-1}$, which is unit-by-unit normalisation in the singular basis.
+- (15) holds for the exact polar map without (D4): on synthetic inputs $z = \bar x + \eta$ ($r \times 256$, Gaussian noise, a mean in $d_\mu = 1$ or 2 directions), the slope of $\ln G$ against $\ln(1+q)$ for $q > 1$ is $-0.487$ to $-0.497$ at $r$ = 16 and 64, and $G\,(1+q)^{1/2}$ stays within 0.94–1.15 except near the separation of the mean from the noise. The mechanism is that the polar step sets every singular value to 1, a mean strong enough to form its own singular direction gets gain $(\mu^2+\sigma^2)^{-1/2}$ there, and the noise directions keep gain $\sigma^{-1}$, which is unit-by-unit normalisation in the singular basis.
 - (15) matches the measured exponent in three settings: Llama at a shared $S$ ($-0.30$ against $-0.31$), Qwen averaged weights ($-0.08$ against $-0.09$), Qwen iterate ($-0.17$ against $-0.21$, Appendix D.3). The level of (14) is 1.5–1.6 times the measured $\omega$ at every rank, which cancels in the exponent.
 - *Bound.* With $a$ the rank exponent of $\mathrm{SNR}_W$ and $b$ the rank exponent of the spread of the noise over units, both non-negative and $b \le 1$ because $d_\sigma \le r$, (15) gives $|\partial\ln(m/N)/\partial\ln r| \le \tfrac12\max(a, b)$. On Llama $a = 0.16$ and $b \approx 0.5$, a bound of 0.25 on the exponent of $m/N$ and 0.09 on that of $S^*$, against 0.05 measured.
 - On the $B^\top g$ blocks, which carry 80–90% of the mean on Llama, $d_\mu$ stays at 1.2–1.3 at every rank while $d_\sigma$ grows from 14 to 101, so the noise fills 86% of the units at r16 and 40% at r256.
@@ -299,18 +315,11 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
 | layer-4 `gate_proj` | 121 / 100 | 15 / 193 | 14 / 72 |
 | layer-12 `q_proj` | 12 / 12 | 14 / 67 | 7 / 11 |
 
-  For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the spread exponent is $b \approx D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$; those matrices carry little of the mean.
+  For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the spread exponent is $b \approx D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
 
-**Critical batch size** (DiMuon, branched training from step 1000 at batch $16k$ sequences for 6400 sequences, the learning rate tuned in every branch over base $\times\,k^{p}$, $p \in \{-0.5,\dots,1\}$; $\Delta$ = best eval loss minus that at $k = 1$):
+## 12. Choice of norm for $S$, and the critical batch
 
-| batch (sequences) | 16 | 32 | 64 | 128 | 256 |
-|---|---|---|---|---|---|
-| r16 $\Delta$ | 0 | +0.0043* | +0.0007* | +0.0021 | +0.0074 |
-| r256 $\Delta$ | 0 | $-0.0000$* | +0.0002 | +0.0016 | +0.0059 |
-
-(* best learning rate at the edge of the grid.) The critical batch is about 128 sequences at both ranks, within 0.005 up to 128 and above it at 256, although $r_{\rm eff}$ differs tenfold (14 against 139). The best learning rate grows as about $k^{0.5}$ at r16 and $k^{0.25}$ at r256, one grid step apart at $k = 16$. An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of r256's learning rate sitting above its optimum.
-
-**Choice of norm for $S$.** (1)–(5) hold for $S$ measured in any norm, so the exponent of $S^*$ in another norm differs from the Frobenius one by a change of units. For a Schatten-$p$ norm and a step with $r_{\rm eff}$ equal singular values, $\|\Delta w\|_p = r_{\rm eff}^{1/p-1/2}\,\|\Delta w\|_F$, so
+(1)–(5) hold for $S$ measured in any norm, so the exponent of $S^*$ in another norm differs from the Frobenius one by a change of units. For a Schatten-$p$ norm and a step with $r_{\rm eff}$ equal singular values, $\|\Delta w\|_p = r_{\rm eff}^{1/p-1/2}\,\|\Delta w\|_F$, so
 $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln r} + \Bigl(\frac1p-\frac12\Bigr)\frac{\partial\ln r_{\rm eff}}{\partial\ln r}. \tag{16}$$
 - *Measured $r_{\rm eff}$*, the median over matrices of the merged step's stable rank $\|\Delta w\|_F^2/\|\Delta w\|_2^2$ (trainer diagnostic `--merged_step_spectrum`, Llama, steps 300–1300):
 
@@ -320,16 +329,25 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
 | DiMuon, lr $3\times10^{-3}$ (500 steps) | 12.2 | 46.3 | 138 | $0.88$ |
 
   With PoLoRA's exponent, (16) gives $S^*$ exponents of $+0.31$ in the nuclear norm and $-0.42$ in the spectral norm, against $-0.05$ in the Frobenius norm, and zero near $p \approx 1.75$. Within the precision of the $S^*$ grid the data do not single out $p = 2$.
-- *Why $r_{\rm eff} < r$.* The merged step $B\,dA + dB\,A$ inherits the spectra of $B$ and $A$. The columns of $B$ are nearly orthogonal in pairs (root-mean-square cosine 0.04–0.07, against 0.022 for random directions), but many small same-signed cosines add up, so the largest eigenvalue of the column-cosine matrix grows as about $1 + 0.008\,r$ (1.5, 1.9, 3.1 at r16, r64, r256) and the stable rank of $B$ is $r$ divided by it. In addition, with $w$ the share of $\|\Delta w\|_F^2$ in the $dB\,A$ term and $s_1, s_2$ the stable ranks of the two terms, $r_{\rm eff} \approx 1/\max\bigl((1-w)/s_1,\ w/s_2\bigr)$ when the terms occupy different directions. PoLoRA's $w$ grows from 0.63 at r16 to 0.96 at r256, which removes about 0.15 from the exponent; DiMuon's stays at 0.77–0.84.
+- *Why $r_{\rm eff} < r$.* The merged step $B\,dA + dB\,A$ inherits the spectra of $B$ and $A$. The columns of $B$ are nearly orthogonal in pairs (root-mean-square cosine 0.04–0.07, against 0.022 for random directions), but many small same-signed cosines add up, so the largest eigenvalue of the column-cosine matrix grows as about $1 + 0.008\,r$ (1.5, 1.9, 3.1 at r16, r64, r256) and the stable rank of $B$ is $r$ divided by it. In addition, with $w$ the share of $\|\Delta w\|_F^2$ in the $dB\,A$ term and $s_1, s_2$ the stable ranks of the two terms, $r_{\rm eff} \approx 1/\max\bigl((1-w)/s_1,\ w/s_2\bigr)$ when the terms occupy different directions. PoLoRA's $w$ grows from 0.63 at r16 to 0.96 at r256, which removes about 0.15 from the exponent, while DiMuon's stays at 0.77–0.84.
 - If $r_{\rm eff} \propto r$, as for an optimizer that spreads the merged step evenly over the LoRA tangent space (Iso-LoRA, Zhu et al., arXiv 2609.12123), (16) makes the Frobenius norm the only Schatten norm in which a rank-free $S^*$ stays rank-free, and a rank-free Frobenius step means a per-direction step falling as $r^{-1/2}$.
+
+**Critical batch size** (DiMuon, branched training from step 1000 at batch $16k$ sequences for 6400 sequences, the learning rate tuned in every branch over base $\times\,k^{p}$, $p \in \{-0.5,\dots,1\}$, with $\Delta$ the best eval loss minus that at $k = 1$):
+
+| batch (sequences) | 16 | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|---|
+| r16 $\Delta$ | 0 | +0.0043* | +0.0007* | +0.0021 | +0.0074 |
+| r256 $\Delta$ | 0 | $-0.0000$* | +0.0002 | +0.0016 | +0.0059 |
+
+(* best learning rate at the edge of the grid.) The critical batch is about 128 sequences at both ranks, within 0.005 up to 128 and above it at 256, although the stable rank $r_{\rm eff}$ of the merged step differs tenfold (14 against 139). The best learning rate grows as about $k^{0.5}$ at r16 and $k^{0.25}$ at r256, one grid step apart at $k = 16$. An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of r256's learning rate sitting above its optimum.
 
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **Why the back-propagation gain falls with rank.** The noise exponent ($r^{-0.10}$) sits in $\|\delta_t\|^2$, and most of it in the gain from the logits back to each matrix ((8a), §8). It sets $a$ in the bound of §10 and has no bound of its own. Token-wise bounds fail (§8): per-token losses and gains vary far more than their means, so the bound has to be on aggregates. The swap of logit errors and networks across ranks (§8) gives a weight-only part of $-0.02$ to $-0.08$ and an error-only part of $0$ to $-0.06$; neither is yet bounded.
-2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§10). Why $D$ takes these values is not derived.
-3. **The level of (14)** is 1.5 times the measured $\omega$; (15), which needs only the exponent, holds for the exact polar map (§10).
-4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
+1. **Why the back-propagation gain falls with rank.** Most of the noise exponent ($r^{-0.10}$) sits in the gain $\bar G$ (§9), which sets $a$ in the bound of §11. The swap of logit errors and networks splits it into a network part ($r^{-0.02}$ to $r^{-0.08}$) and an error part ($r^{0}$ to $r^{-0.06}$), and neither has a bound. Per-token quantities vary far more than their means, so a bound has to be on aggregates: the network part from the size of the adapters, the error part from the loss.
+2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§11). Why $D$ takes these values is not derived.
+3. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
+4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
 5. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
@@ -406,7 +424,7 @@ $$N = \mathbb E\langle \zeta, F(z)\rangle = c\,\operatorname{tr}(QK). \tag{11}$$
 - *Assumption (D3), weak mean in the step input.* $\mathrm{SNR}_z \ll 1$, so $\widetilde K \approx K$. *Test:* $\mathrm{SNR}_z$ is about 0.04 at the averaged weights and 0.4 at the iterate.
 - *Consequence of (D1)–(D3).* From (6), (10) and (11),
 $$\omega = \frac{1}{c}\,\frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q}. \tag{12}$$
-- *Test of (12).* $m$ must average over the past minibatches in the buffer as well as the current one. A probe that holds $h$ fixed averages only the current one, so each probe draw replaces the buffer by $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent draw $\zeta_e$. Result in §9.
+- *Test of (12).* $m$ must average over the past minibatches in the buffer as well as the current one. A probe that holds $h$ fixed averages only the current one, so each probe draw replaces the buffer by $h_d = \bar x + \sqrt{(1-\beta_1)/(1+\beta_1)}\,\zeta_e$ with an independent draw $\zeta_e$. Result in §10.
 
 **D.2 Gains for a step that normalises unit by unit.** Fix an orthonormal basis $\{e_j\}_{j=1}^n$ of the input space, the **units** of the step (coordinates for Adam, singular directions for a polar step), with $n \propto r$. In unit $j$ let
 $$\mu_j = \langle e_j, \bar x\rangle, \qquad \sigma_j^2 = \mathbb E\langle e_j, \eta\rangle^2.$$
@@ -438,20 +456,20 @@ The rank exponents over r16–r128 are −0.17 from (14) and −0.21 measured. A
 | Floor and $N$ (§7) | `results/step_response/resp_r*.json`, `results/tangent_noise/r*_hi.json` | `python scripts/analysis/step_response_exponents.py` |
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec` |
 | Selectivity against random factors (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins` |
-| Qwen (F1)–(F3), T1–T7 (§8, §9), notebook Figures 6, 8 | `results/assumption_tests/r{r}_{iterate256,ema2048}.json`, `per_matrix` | `lora_playground/assumption_probe.py`, `lora_playground/assumption_ema.py`; `python scripts/analysis/assumption_summary.py results/assumption_tests` |
-| $\omega$ with the buffer resampled (§9, §10), notebook Figure 7 | `results/assumption_tests/r{r}_{ema2048,iterate}_synbuf.json` | `assumption_ema.py` mode `synbuf` |
-| Llama $\omega$, $m/N$ (§10) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
-| Llama matched-loss pairs (§8) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
+| Qwen (F1)–(F3), T1–T7 (§8, §10), notebook Figures 6, 8 | `results/assumption_tests/r{r}_{iterate256,ema2048}.json`, `per_matrix` | `lora_playground/assumption_probe.py`, `lora_playground/assumption_ema.py`; `python scripts/analysis/assumption_summary.py results/assumption_tests` |
+| $\omega$ with the buffer resampled (§10, §11), notebook Figure 7 | `results/assumption_tests/r{r}_{ema2048,iterate}_synbuf.json` | `assumption_ema.py` mode `synbuf` |
+| Llama $\omega$, $m/N$ (§11) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
+| Llama matched-loss pairs (§9) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
 | Spectrum of $\bar g_i$ (§8) | `results/assumption_tests/llama_S0.036/gbar_spectrum_r{r}.json` | `scripts/analysis/gbar_spectrum.py` |
-| Noise dimension $D$ (§10) | `results/assumption_tests/llama_S0.036/noise_dim_r{16,256}.json` | `scripts/analysis/noise_dim.py` |
-| Merged-step $r_{\rm eff}$ (§10) | PoLoRA `results/assumption_tests/llama_S0.036/step_srank_r{16,64,256}.log`; DiMuon `results/assumption_tests/dimuon_srank/r{16,64,256}.log` (events `merged_spectrum`, `merged_step`) | `train_lora.py --merged_step_spectrum` |
-| Noise factors (8a) (§8) | `results/assumption_tests/llama_S0.036/noise_factors.json` | `scripts/analysis/noise_factors.py` |
-| (15) on the exact polar map (§10) | `results/assumption_tests/polar_gain.log` | `scripts/analysis/polar_gain.py` |
-| Critical batch size (§10) | `results/cbs2_dimuon/br_r{16,256}_lr*_k*_m*.log`, bases `base_r{16,256}_lr*.log` | `~/.tmp_scripts/cbs2_worker.sh` (branched training) |
-| Per-token logit error (§8) | `results/assumption_tests/llama_S0.036/token_error.json` | `scripts/analysis/token_error.py` |
-| Per-token gain split and loss churn (§8) | `results/assumption_tests/llama_S0.036/gain_split.json` (from `noise_tokens.npz`) | `scripts/analysis/noise_factors.py --per_token_out`, `scripts/analysis/gain_split.py` |
-| Swap of logit errors and networks (§8) | `results/assumption_tests/llama_S0.036/gain_swap.json` | `scripts/analysis/gain_swap.py` |
-| Unit counts and (14) (§10) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
-| Llama at shared $S$ (§8, §10) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
+| Noise dimension $D$ (§11) | `results/assumption_tests/llama_S0.036/noise_dim_r{16,256}.json` | `scripts/analysis/noise_dim.py` |
+| Merged-step $r_{\rm eff}$ (§12) | PoLoRA `results/assumption_tests/llama_S0.036/step_srank_r{16,64,256}.log`; DiMuon `results/assumption_tests/dimuon_srank/r{16,64,256}.log` (events `merged_spectrum`, `merged_step`) | `train_lora.py --merged_step_spectrum` |
+| Noise factors (8a) (§9) | `results/assumption_tests/llama_S0.036/noise_factors.json` | `scripts/analysis/noise_factors.py` |
+| (15) on the exact polar map (§11) | `results/assumption_tests/polar_gain.log` | `scripts/analysis/polar_gain.py` |
+| Critical batch size (§12) | `results/cbs2_dimuon/br_r{16,256}_lr*_k*_m*.log`, bases `base_r{16,256}_lr*.log` | `~/.tmp_scripts/cbs2_worker.sh` (branched training) |
+| Per-token logit error (§9) | `results/assumption_tests/llama_S0.036/token_error.json` | `scripts/analysis/token_error.py` |
+| Per-token gain split and loss churn (§9) | `results/assumption_tests/llama_S0.036/gain_split.json` (from `noise_tokens.npz`) | `scripts/analysis/noise_factors.py --per_token_out`, `scripts/analysis/gain_split.py` |
+| Swap of logit errors and networks (§9) | `results/assumption_tests/llama_S0.036/gain_swap.json` | `scripts/analysis/gain_swap.py` |
+| Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
+| Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
 
 Limits: one seed per rank, three step sizes per rank in the fits of (1), and a Llama split into $F$ and $\bar{\mathcal L}$ that moves with the averaging coefficient (floors 3–19% larger at 0.995).
