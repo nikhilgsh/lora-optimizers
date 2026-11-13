@@ -27,6 +27,9 @@ from .checkpoint import (
     restore_rng_state,
     save_checkpoint,
 )
+from ml_utils.checkpoint import write_handoff as _mq_write_handoff, yield_requested as _mq_yield_requested
+from ml_utils.multiqueue import YIELD_EXIT as MQ_YIELD_EXIT
+
 from .data import PackingCollator, PadToMaxCollator, pack_documents
 from .distributed import (
     all_reduce_mean,
@@ -71,6 +74,7 @@ from .training_kernel import (
 
 TRAINING_MODES = ("lora", "svd_step_oracle", "svd_cumulative_oracle", "galore", "ucv")
 DATA_PIPELINE_VERSIONS = ("packed_v1.1", "packed_v1", "unpacked_v0")
+MQ_YIELD_CHECK_EVERY = 10   # steps between checks for a multiqueue migration request (one stat each)
 
 
 def _current_attempt_metadata(args) -> dict:
@@ -2800,6 +2804,20 @@ def main():
                         ps.pop(k, None)
                 optimizer.snapshot_pair_tensors = False
 
+        # ml_utils.multiqueue migration (`mu-multiqueue make --migrate`): a faster
+        # route asked this run to hand over (MQ_YIELD_FILE exists). Checked every
+        # MQ_YIELD_CHECK_EVERY steps, OR-reduced across ranks so all stop together;
+        # the step then saves a checkpoint, writes the handoff and exits MQ_YIELD_EXIT.
+        # Inert unless MQ_YIELD_FILE is set (only multiqueue migrate launchers set it).
+        yield_now = False
+        if (args.checkpoint_dir is not None and step < args.max_steps
+                and step % MQ_YIELD_CHECK_EVERY == 0):
+            want = 1.0 if _mq_yield_requested() else 0.0
+            if get_world_size() > 1:
+                want = all_reduce_mean(torch.tensor(want, device=device, dtype=torch.float64),
+                                       torch.tensor(1.0, device=device, dtype=torch.float64))
+            yield_now = want > 0
+
         # Checkpoint save. Cadence is `--checkpoint_every` if set, else
         # `--eval_every` so the default matches the eval+save coupling.
         # The final step always saves regardless. Save AFTER the eval block
@@ -2808,7 +2826,7 @@ def main():
         if (
             args.checkpoint_dir is not None
             and is_main()
-            and (step % ckpt_every == 0 or step == args.max_steps)
+            and (step % ckpt_every == 0 or step == args.max_steps or yield_now)
         ):
             try:
                 save_checkpoint(
@@ -2835,6 +2853,17 @@ def main():
                     "step": step,
                     "error": f"{type(e).__name__}: {e}",
                 })
+
+        if yield_now:
+            # Hand over: the checkpoint just saved is the resume point. Exit before
+            # the end-of-run cleanup, which would delete it.
+            if is_main():
+                _mq_write_handoff(ckpt_dir_for_step(args.checkpoint_dir, step), step)
+            log_event({"event": "multiqueue_yield", "step": step, "exit": MQ_YIELD_EXIT})
+            if wandb_run is not None:
+                wandb_run.finish()
+            dist_cleanup()
+            sys.exit(MQ_YIELD_EXIT)
 
     if profiler is not None:
         profiler.stop()
