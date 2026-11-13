@@ -20,7 +20,7 @@ where $\beta-\alpha$ is the rank exponent of a gradient–step ratio $m/N$ at fi
 
 On both models the gradient side gives the exponent of $S^*$ within 0.01: $-0.09$ against $-0.085$ on Qwen, $-0.052$ against $-0.051$ on Llama. On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
-**Why the exponents are small.** $\mathrm{SNR}_W$ rises because the gradient noise is the Gauss–Newton curvature trace (§9), which training at higher rank lowers. $\omega$ falls because the noise spreads over more of the $r$ units the factors provide. In (17) the two effects have opposite signs, and the spread term is capped by the participation ratio $D$ of the noise and by the signal-to-noise ratio $q$ of the mean's units. Together with $\nu = 1$, this bounds the exponent of $S^*$ by about $0.09$ at $\kappa = 2$ from quantities measured at one rank (§11). What sets the size of the curvature term is open.
+**Why the exponents are small.** $\mathrm{SNR}_W$ rises with rank because the gradient noise equals the Gauss–Newton curvature trace (§9), which training at higher rank lowers. $\omega$ falls because the noise spreads over more of the $r$ units the factors provide, and the two effects enter the exponent of $m/N$ with opposite signs (§11). How fast the noise can spread is limited by its participation ratio $D$ and by the signal-to-noise ratio $q$ of the units carrying the mean, both measurable at one rank. With the floor exponent $\nu = 1$, they bound the exponent of $S^*$ by about 0.09 when $\kappa = 2$. What sets the size of the curvature term is open.
 
 # Part I. Derivation
 
@@ -189,7 +189,7 @@ Standard errors are about 0.0001 on $\mathrm{SNR}_f$. The exponent of $\mathrm{S
 
 ## 9. The rank dependence of the noise energy (Llama, $S = 0.036$)
 
-The noise energy falls as $r^{-0.06}$ to $r^{-0.11}$ in every module type (§8) while the mean energy stays flat, so the noise sets the rank exponent of $\mathrm{SNR}_W$. This section locates the fall.
+The noise energy falls as $r^{-0.06}$ to $r^{-0.11}$ in every module type (§8) while the mean energy stays flat, so the noise sets the rank exponent of $\mathrm{SNR}_W$. Here we locate the fall.
 
 **Not through the loss alone.** At matched loss the noise still differs. r128 at step 1000 has 14% less noise and 1.46 times the $\mathrm{SNR}_W$ of r16 at step 2000 (loss 0.452 against 0.456), and r256 at step 1000 has 11% less noise than r32 at step 2000 (0.445 against 0.442). Within one run the noise scales as the loss to the power 1.2–1.3, against 3.2 across ranks, so of the noise exponent $-0.10$ about $-0.04$ follows from the lower loss at higher rank and about $-0.06$ is a direct effect of rank.
 
@@ -218,7 +218,7 @@ and $(1-p_t(y_t))^2$ changes with the token loss $-\ln p_t(y_t)$ at rate at most
 
 The ratio in the last row is rank-free, so the logit error tracks the loss with exponent 0.8 of it. The bound holds only in aggregate. Token by token it is four times looser, because the mean absolute change of the token loss from r16 to r256 is 3.8 times the change of its mean.
 
-**The gain, split by swapping errors and networks.** A per-token split of $\bar G$ fails in the attention layers: in layers 1–12, 17–35% of $\|\delta_t\|^2$ sits at positions whose own logit error is below $10^{-3}$, since $\delta_t$ also carries the error of later positions. Back-propagation is linear in the logit error at fixed weights, so the split is done in aggregate instead. Let $\bar G(r_1, r_2)$ be the gain when the logit error of the rank-$r_1$ adapter is propagated through the network of the rank-$r_2$ adapter, over the same tokens. The rank exponent of $\bar G(r, r)$ is then the sum of a **network part**, the rank exponent in $r_2$ at fixed $r_1$, and an **error part**, the rank exponent in $r_1$ at fixed $r_2$, each averaged over the other rank. On 16 sequences at the five adapters, the two parts add to the total within 0.004:
+**The gain, split by swapping errors and networks.** A per-token split of $\bar G$ fails in the attention layers, since in layers 1–12, 17–35% of $\|\delta_t\|^2$ sits at positions whose own logit error is below $10^{-3}$, because $\delta_t$ also carries the error of later positions. Back-propagation is linear in the logit error at fixed weights, so the split is done in aggregate instead. Let $\bar G(r_1, r_2)$ be the gain when the logit error of the rank-$r_1$ adapter is propagated through the network of the rank-$r_2$ adapter, over the same tokens. The rank exponent of $\bar G(r, r)$ is then the sum of a **network part**, the rank exponent in $r_2$ at fixed $r_1$, and an **error part**, the rank exponent in $r_1$ at fixed $r_2$, each averaged over the other rank. On 16 sequences at the five adapters, the two parts add to the total within 0.004:
 
 | matrix | rank exponent of $\bar G$ | network part | error part |
 |---|---|---|---|
@@ -234,13 +234,15 @@ The ratio in the last row is rank-free, so the logit error tracks the loss with 
 - *Network part.* A higher-rank adapter makes the network pass less of a fixed logit error back to each matrix, by $r^{-0.02}$ to $r^{-0.08}$. It depends only on the weights.
 - *Error part.* At higher rank the remaining logit error lies in directions and positions that back-propagate less, beyond its smaller size. It is comparable to the network part below layer 12 and vanishes at layer 14.
 
-**The noise is the curvature.** If the targets follow the model's own prediction $p_t$, the per-sequence gradient second moment is the Fisher information, which for softmax cross-entropy equals the Gauss–Newton curvature $H$ of the loss in the merged weights. Then $N = \operatorname{tr}H/n$ for a batch of $n$ sequences, and the rank exponent of $N$ is that of $\operatorname{tr}H$ at the end of training. The test compares, on 64 sequences per adapter, the noise energy with the true targets against the same quantity with targets drawn from $p_t$:
+**The noise is the curvature.** If the targets follow the model's own prediction $p_t$, the per-sequence gradient second moment is the Fisher information, which for softmax cross-entropy equals the Gauss–Newton curvature $H$ of the loss in the merged weights, with block $H_i$ for matrix $i$. Then $N_i = \operatorname{tr}H_i/n$ for a batch of $n$ sequences, and the rank exponent of $N_i$ is that of $\operatorname{tr}H_i$ at the end of training. The test compares, on 64 sequences per adapter, the noise energy with the true targets against the same quantity with targets drawn from $p_t$:
 - the model is calibrated per token: $\mathbb E\|p_t-y_t\|^2$ is within 1.5% of $\mathbb E(1-\|p_t\|^2)$ at every rank;
-- per matrix the ratio of the two energies is 1.04–1.40 and constant across ranks to 0.03 (except layer-4 `gate_proj`), so the rank exponents agree: $-0.098$ to $-0.131$ with the true targets against $-0.101$ to $-0.108$ with sampled ones on layers 1–9, and $-0.06$ to $-0.08$ on both at layers 12 and 14.
+- per matrix the ratio of the two energies is 1.04–1.40 and constant across ranks to 0.03 (except layer-4 `gate_proj`), so the rank exponents agree, $-0.098$ to $-0.131$ with the true targets against $-0.101$ to $-0.108$ with sampled ones on layers 1–9, and $-0.06$ to $-0.08$ on both at layers 12 and 14.
 
 The noise energy therefore falls with rank because the curvature trace at the end of training falls, by $r^{-0.07}$ to $r^{-0.11}$, against $r^{-0.024}$ for the model's predictive uncertainty $\mathbb E(1-\|p_t\|^2)$.
 
-**How far training moves the curvature.** With $\Delta_r$ the merged adapter of rank $r$ and $W_0$ the base weights, let $E(r) = \ln\operatorname{tr}H(W_0+\Delta_r) - \ln\operatorname{tr}H(W_0)$:
+**How far training moves the curvature.** With $\Delta_r$ the merged adapter of rank $r$ and $W_0$ the base weights, the change of the curvature trace from fine-tuning is
+$$E(r) = \ln\operatorname{tr}H_i(W_0+\Delta_r) - \ln\operatorname{tr}H_i(W_0),$$
+measured with the same 64 sequences:
 
 | matrix | $E$, r16 | $E$, r64 | $E$, r256 |
 |---|---|---|---|
@@ -250,9 +252,9 @@ The noise energy therefore falls with rank because the curvature trace at the en
 | layer-7 `v_proj` | $-0.17$ | $-0.35$ | $-0.47$ |
 | layer-14 `up_proj` | $-0.20$ | $-0.30$ | $-0.38$ |
 
-- Fine-tuning lowers the curvature trace by a factor $e^{-0.15}$ to $e^{-0.64}$, and r16 reaches only 34–55% of the r256 change, so rank controls most of it. Since $E(16)$ and $E(256)$ share a sign, $|\partial\ln\operatorname{tr}H/\partial\ln r| \le |E(256)|/\ln 16 = 0.14$–$0.23$, against 0.07–0.11 measured.
-- The adapters move the network by the same amount at every rank: $\|\Delta_r\|_F$ summed over matrices is 59.2 at r16 and 56.5 at r256, and grows as $t^{0.47}$–$t^{0.52}$ during training at every rank, as a random walk does. Their directions are nearly unrelated across ranks: the cosine between $\Delta_r$ and $\Delta_{16}$ is 0.04–0.10.
-- The adapter's stable rank $\|\Delta_r\|_F^2/\|\Delta_r\|_2^2$ equals the number of units the noise fills, $d_\sigma$ of (14): their ratio has median 0.92 at r16 and 0.93 at r256 over the 112 matrices.
+- Fine-tuning lowers the curvature trace by a factor $e^{-0.15}$ to $e^{-0.64}$, and r16 reaches only 34–55% of the r256 change, so rank controls most of it. Since $E(16)$ and $E(256)$ share a sign, the rank exponent of $\operatorname{tr}H_i$ over r16–r256 is at most $|E(256)|/\ln 16 = 0.14$–$0.23$ in magnitude, against 0.07–0.11 measured.
+- The adapters move the network by the same amount at every rank: $\|\Delta_r\|_F$ summed over matrices is 59.2 at r16 and 56.5 at r256, and grows as $t^{0.47}$–$t^{0.52}$ during training at every rank, as a random walk does. Their directions are nearly unrelated across ranks, with cosines of 0.04–0.10 between $\Delta_r$ and $\Delta_{16}$.
+- The adapter's stable rank $\|\Delta_r\|_F^2/\|\Delta_r\|_2^2$ equals the number of units the noise fills, $d_\sigma$ of (14), with a median ratio of 0.92 at r16 and 0.93 at r256 over the 112 matrices.
 - Spread alone does not set $E$. Rank-$k$ truncations of the r256 adapter rescaled to its Frobenius norm give $E = +0.12, -0.14, -0.42$ at $k$ = 16, 64, 256 on layer-1 `down_proj` (against $-0.15, -0.31, -0.45$ for the trained adapters), and their loss rises to 0.575 at $k = 16$ against 0.455 for the trained r16 adapter. The curvature change follows what the adapter learned, not only how its norm is spread.
 
 ## 10. Tests of $\omega$ and of Appendix D (Qwen)
@@ -339,14 +341,13 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
 
   For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the rank exponent of $d_\sigma$ is about $D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
 
-**The rank exponent of $m/N$ in terms of task quantities.** Three measured facts combine (15) with $m/N = \mathrm{SNR}_f\,\omega$:
-- $\mathrm{SNR}_f/\mathrm{SNR}_W$ is rank-free (§8), and with the mean energy flat $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$ (§9). The first term is the exponent of the pooled $\mathrm{SNR}_W$, not the curvature exponent of any one matrix.
-- The per-unit signal-to-noise ratio $\mathrm{SNR}_z$ of the blocks carrying the mean is rank-free ($\langle\ln\mathrm{SNR}_z\rangle$ has exponent $+0.00$), so in (15) $q \propto d_\sigma/d_\mu$.
-- The factor $q/(1+q)$ in (15) is not close to 1: $\langle q/(1+q)\rangle$ is 0.63 at r16 and 0.89 at r256, because the mean's units have $q$ of order 2 at r16.
+**The rank exponent of $m/N$ in terms of task quantities.** The exponent of $m/N = \mathrm{SNR}_f\,\omega$ follows from (15) and two measured facts:
+- *Measured.* $\mathrm{SNR}_f/\mathrm{SNR}_W$ is rank-free (§8), so the exponent of $\mathrm{SNR}_f$ is that of the pooled $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$ (§9), not the curvature exponent of any one matrix.
+- *Measured.* The per-unit signal-to-noise ratio $\mathrm{SNR}_z$ of the blocks carrying the mean is rank-free ($\langle\ln\mathrm{SNR}_z\rangle$ has exponent $+0.00$), so $q \propto d_\sigma/d_\mu$ in (15).
 
-Then
+With the factor $q/(1+q)$ of (15) kept, since $\langle q/(1+q)\rangle$ is 0.63 at r16 and 0.89 at r256,
 $$\frac{\partial\ln(m/N)}{\partial\ln r} \approx \frac{\partial\ln\mathrm{SNR}_W}{\partial\ln r} - \frac12\Bigl\langle\frac{q}{1+q}\Bigr\rangle\frac{\partial\langle\ln(d_\sigma/d_\mu)\rangle}{\partial\ln r}. \tag{17}$$
-The first term is positive (the curvature flattens), the second negative (the noise spreads over more units). On Llama:
+The $\approx$ holds $\langle q/(1+q)\rangle$ at its mean over the ranks and drops the condition $d_\mu \ll d_\sigma$ of (15). The first term is positive because the curvature flattens, and the second, the spread term, is negative because the noise spreads over more units. On Llama:
 
 | term of (17) | value |
 |---|---|
@@ -356,7 +357,7 @@ The first term is positive (the curvature flattens), the second negative (the no
 | spread term | $-0.32$, against $-0.31$ for $\omega$ measured |
 | sum | $-0.17$, against $-0.152$ for $m/N$ measured |
 
-*Bound.* A priori the first term lies between 0 and $|E(256)|/\ln 16$ (§9), and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is at most $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ in magnitude at $\kappa = 2$, against 0.05 measured. Both factors are task quantities measured from gradients at one rank: $D$ from the noise covariance and $q$ from the mean's units.
+*Bound.* A priori the first term lies between 0 and $|E(256)|/\ln 16$ (§9), and the spread term between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$. With $\nu = 1$ from (3) and $\kappa$ a property of the task, the exponent of $S^*$ is at most $\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle/(1+\kappa) \approx 0.09$ in magnitude at $\kappa = 2$, against 0.05 measured. Both factors are task quantities measured from gradients at one rank, $D$ from the noise covariance and $q$ from the units carrying the mean.
 
 ## 12. Choice of norm for $S$, and the critical batch
 
@@ -382,12 +383,16 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
 | r256 $\Delta$ | 0 | $-0.0000$* | +0.0002 | +0.0016 | +0.0059 |
 | r256 $\Delta$, DiMuon with whitening | 0 | +0.0002 | +0.0006 | +0.0012 | +0.0034 |
 
-(* best learning rate at the edge of the grid.) DiMuon with whitening (`dimuon-white-lora`: each factor's direction multiplied by the inverse square root of the other factor's Gram matrix, by a two-step Newton–Schulz iteration, and the two terms of the merged step balanced to equal norm) reaches a best eval loss of 0.4317 at $k = 1$ against DiMuon's 0.4383, both with the learning rate bracketed, and loses less at large batches, so its critical batch is above 256 sequences. Its $r_{\rm eff}$ is only 7% above DiMuon's at r256. The critical batch of plain DiMuon is about 128 sequences at both ranks, within 0.005 up to 128 and above it at 256, although the stable rank $r_{\rm eff}$ of the merged step differs tenfold (14 against 139). The best learning rate grows as about $k^{0.5}$ at r16 and $k^{0.25}$ at r256, one grid step apart at $k = 16$. An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of r256's learning rate sitting above its optimum.
+(* best learning rate at the edge of the grid.)
+
+DiMuon with whitening multiplies each factor's DiMuon direction by the inverse square root of the other factor's Gram matrix, computed by a two-step Newton–Schulz iteration, and scales the two terms of the merged step to equal norm. With the learning rate bracketed it reaches a best eval loss of 0.4317 at $k = 1$ against 0.4383 for DiMuon, and it loses less at large batches, so its critical batch is above 256 sequences, although its $r_{\rm eff}$ is only 7% above that of DiMuon at r256. These are short runs (1000 steps plus a 400-step branch) at a constant learning rate.
+
+The critical batch of plain DiMuon is about 128 sequences at both ranks, within 0.005 up to 128 and above it at 256, although the stable rank $r_{\rm eff}$ of the merged step differs tenfold (14 against 139). The best learning rate grows as about $k^{0.5}$ at r16 and $k^{0.25}$ at r256, one grid step apart at $k = 16$. An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of r256's learning rate sitting above its optimum.
 
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **Why the curvature trace falls with rank.** The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training. Fine-tuning lowers it by $e^{-0.15}$ to $e^{-0.64}$, rank controls most of that change, and spreading a fixed-size adapter over more directions does not reproduce it. Whether the ratio of the rank exponent to the total change stays fixed with training length, which with $\|\Delta_r\|_F \propto \sqrt T$ would make the exponent grow, is tested by runs to 1000 and 4000 steps. $S^*$ is rank-invariant on Llama at 9000 steps, so the exponent cannot grow much.
+1. **Why the curvature trace falls with rank.** The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training. Fine-tuning lowers it by $e^{-0.15}$ to $e^{-0.64}$, rank controls most of that change, and spreading a fixed-size adapter over more directions does not reproduce it. How the curvature term changes with training length is tested by runs to 1000 and 4000 steps. $S^*$ is rank-invariant on Llama at 9000 steps, so the balance in (17) cannot drift much between 2000 and 9000 steps.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§11). Why $D$ takes these values is not derived.
 3. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
 4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
