@@ -154,6 +154,14 @@ def valley_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names,
                          valley=-torch.dot(gbar, sproj).item() / nrm),
                draw_r_dom=[rdom(S[d]) for d in range(n_draws)],
                noise_r_dom=float(np.mean([rdom(noise[d]) for d in range(n_draws)])) if n_draws > 1 else None,
+               # floor drivers: per-draw noise part d_b = s_b - sbar. noise_curv_energy = mean_b d_b^T G d_b
+               # (= 2 x the expected first-order-free loss rise from the noise per step); noise_norm2 = mean ||d_b||^2
+               noise_curv_energy=(float(np.mean([torch.dot(noise[d].double(), gn(noise[d])).item()
+                                                 for d in range(n_draws)])) if n_draws > 1 else None),
+               noise_norm2=float(noise.square().sum(1).mean().item()) if n_draws > 1 else None,
+               step_curv_energy=torch.dot(sbar.double(), gn(sbar)).item(),
+               cos_step_grad=-torch.dot(gbar, sbar).item() / (nrm * gbar.norm().item()),
+               gbar_norm=gbar.norm().item(),
                grad=dict(r_dom=rdom(gbar), curv=curv(gbar)),
                random_r_dom=k / P, sec=time.time() - t0)
     log({"event": "valley_probe", **{kk: v for kk, v in res.items() if kk not in ("draw_r_dom", "ritz_top")}})
