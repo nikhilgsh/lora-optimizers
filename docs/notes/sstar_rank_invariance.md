@@ -258,15 +258,34 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
 - (15) matches the measured exponent in three settings: Llama at a shared $S$ ($-0.30$ against $-0.31$), Qwen averaged weights ($-0.08$ against $-0.09$), Qwen iterate ($-0.17$ against $-0.21$, Appendix D.3). The level of (14) is 1.5–1.6 times the measured $\omega$ at every rank, which cancels in the exponent.
 - *Bound.* With $a$ the rank exponent of $\mathrm{SNR}_W$ and $b$ the rank exponent of the spread of the noise over units, both non-negative and $b \le 1$ because $d_\sigma \le r$, (15) gives $|\partial\ln(m/N)/\partial\ln r| \le \tfrac12\max(a, b)$. On Llama $a = 0.16$ and $b \approx 0.5$, a bound of 0.25 on the exponent of $m/N$ and 0.09 on that of $S^*$, against 0.05 measured.
 - On the $B^\top g$ blocks, which carry 80–90% of the mean on Llama, $d_\mu$ stays at 1.2–1.3 at every rank while $d_\sigma$ grows from 14 to 101, so the noise fills 86% of the units at r16 and 40% at r256.
+- *Why $d_\sigma$ grows.* If the factor columns sample the output-side noise like random directions, $d_\sigma \approx rD/(r+D)$, where $D = (\operatorname{tr}C_i)^2/\operatorname{tr}(C_i^2)$ is the participation ratio of the output-side noise covariance $C_i = \mathbb E[\xi_i\xi_i^\top]$. Measured from 256 sketched draws per rank:
+
+| matrix | $D$, r16 / r256 | $d_\sigma$, r16 / r256 | $rD/(r+D)$, r16 / r256 |
+|---|---|---|---|
+| layer-1 `down_proj` (66% of the mean) | 187 / 257 | 14.1 / 103 | 14.7 / 128 |
+| `v_proj`, layers 3, 7, 9 | 180–275 | 12–13 / 94–107 | 15 / 121–133 |
+| layer-6 `o_proj`, layer-8 `down_proj` | 560–650 | 15 / 140–150 | 16 / 177–183 |
+| layer-4 `gate_proj` | 121 / 100 | 15 / 193 | 14 / 72 |
+| layer-12 `q_proj` | 12 / 12 | 14 / 67 | 7 / 11 |
+
+  For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks, and the prediction holds within 20–25%, so the spread exponent is $b \approx D/(r+D)$, set by the noise, not by the rank. For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$; those matrices carry little of the mean.
+
+**Choice of norm for $S$.** (1)–(5) hold for $S$ measured in any norm, so the exponent of $S^*$ in another norm differs from the Frobenius one by a change of units. For a Schatten-$p$ norm and a step with $r_{\rm eff}$ equal singular values, $\|\Delta w\|_p = r_{\rm eff}^{1/p-1/2}\,\|\Delta w\|_F$, so
+$$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln r} + \Bigl(\frac1p-\frac12\Bigr)\frac{\partial\ln r_{\rm eff}}{\partial\ln r}. \tag{16}$$
+- The stable rank $\|\cdot\|_F^2/\|\cdot\|_2^2$ of the factors grows as $r^{0.75}$ on Llama (median 10.8 at r16, 83 at r256). If the merged step follows the factors, (16) gives $S^*$ exponents of $+0.32$ in the nuclear norm and $-0.43$ in the spectral norm, against $-0.05$ in the Frobenius norm, and zero near $p \approx 1.76$. Within the precision of the $S^*$ grid the data do not single out $p = 2$.
+- The stable rank of the merged step itself, $r_{\rm eff}$, is being measured with the trainer's merged-step spectrum diagnostic.
+- If $r_{\rm eff} \propto r$, as for an optimizer that spreads the merged step evenly over the LoRA tangent space (Iso-LoRA, Zhu et al., arXiv 2609.12123), (16) makes the Frobenius norm the only Schatten norm in which a rank-free $S^*$ stays rank-free, and a rank-free Frobenius step means a per-direction step falling as $r^{-1/2}$.
 
 # Part III. Open gaps
 
 In the order they would change the conclusion:
 1. **The direct rank dependence of the noise.** About $r^{-0.06}$ of the noise exponent remains at matched loss. It sets $a$ in the bound of §10 and has no bound of its own.
-2. **The spread of the noise over units.** $d_\sigma$ is a local power law (slope 0.86 at r16 to 0.40 at r256 on the dominant blocks). If the factor columns sample the noise like random directions, $d_\sigma \approx rD/(r+D)$ with $D$ the effective dimension of the output-side noise covariance, inferred as 95–170. A direct measurement of $D$ at r16 and r256 is running.
-3. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step. The level of (14) is 1.5 times the measured $\omega$.
-4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
-5. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ within 20–25% on the matrices that carry the mean, with $D$ = 190–650 measured (§10). Why $D$ takes these values is not derived.
+3. **The step's own stable rank $r_{\rm eff}$** (running), which sets the exponent of $S^*$ in other norms through (16).
+4. **(D4)**, unit-by-unit normalisation, on which (15) rests, is untested for the polar step. The level of (14) is 1.5 times the measured $\omega$.
+5. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama arm at $S = 0.051$ is paused with its gradient groups saved.
+6. **The direct rank dependence of the noise** is being split into the logit error $\mathbb E_t\varepsilon_t^2$ (forward passes at all five ranks) and the rest.
+7. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
