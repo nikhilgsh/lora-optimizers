@@ -1,0 +1,25 @@
+[      7s] layer 8: 7 matrices, r 256, factor dim P = 11.27M
+[     21s] draw 1/96
+[     58s] draw 16/96
+[     98s] draw 32/96
+[    138s] draw 48/96
+[    178s] draw 64/96
+[    218s] draw 80/96
+[    258s] draw 96/96
+[    278s] self-check: symmetry rel err 2.43e-02; quad form JVP 3.7516e-05 vs product 3.7480e-05 (rel 9.52e-04)
+[    284s]   lanczos_full step 1/48: alpha 0.000036 beta 0.002332 (5.81 s/step)
+[    290s]   lanczos_full step 2/48: alpha 0.552748 beta 0.409538 (5.81 s/step)
+[    325s]   lanczos_full step 8/48: alpha 0.739466 beta 0.370673 (5.80 s/step)
+[    371s]   lanczos_full step 16/48: alpha 0.858805 beta 0.378886 (5.80 s/step)
+[    418s]   lanczos_full step 24/48: alpha 0.674609 beta 0.308164 (5.80 s/step)
+[    464s]   lanczos_full step 32/48: alpha 0.565548 beta 0.320169 (5.80 s/step)
+[    510s]   lanczos_full step 40/48: alpha 0.598737 beta 0.278352 (5.80 s/step)
+[    557s]   lanczos_full step 48/48: alpha 0.522552 beta 0.291082 (5.80 s/step)
+[    557s] lanczos 48 steps in 278s; top Ritz [1.88510418 1.64180713 1.56664665 1.42547749]; residual/theta [0. 0. 0. 0.]
+[    695s] measured 41 directions
+[    695s] top_G  median curvature enrichment 2.78e+04  noise enrichment 3.42e+04
+[    695s] top_C  median curvature enrichment 6.17e+03  noise enrichment 7.02e+03
+[    695s] mean   median curvature enrichment 1.42e+04  noise enrichment 3.17e+04
+[    695s] rand   median curvature enrichment 0.992  noise enrichment 1.03
+[    695s] subspace overlap 0.0866 (random 1.4e-06); log-log slope of noise on curvature 1.071
+NOISE_CURV_OK results/noise_curvature/k256_const_step9000_layer8.json wall 695s
