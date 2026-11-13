@@ -205,7 +205,7 @@ These factors are usually trained with Adam, which effectively treats them as a 
 Applying a matrix-aware optimizer such as Muon to each factor does not consistently improve over Adam, and neither do the recently proposed product-aware variants of Muon. 
 We introduce PoLoRA (Preconditioned Orthogonalized LoRA), a product-aware spectral optimizer that adds curvature preconditioning and controls the size of each factor update.
 % We introduce PoLoRA, a Preconditioned Orthogonalized LoRA optimizer that combines three ingredients: a product-aware spectral update direction, curvature preconditioning, and a magnitude rule that controls the sizes of  the factor updates and the resulting weight update.
-We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam with a $1.2$--$1.7\times$ speedup in training steps and \chg{at most 3\%}{\rev{at most 3--4\%}} per-step overhead\rev{, and that its lower loss carries over to higher accuracy on math and code benchmarks}.
+We evaluate PoLoRA on instruction-tuning datasets for code and math across models from 1B to 8B parameters, and find that it reaches the final held-out loss achieved by tuned Adam with a $1.2$--$1.7\times$ speedup in training steps and at most \chg{3\%}{\rev{4\%}} per-step overhead\rev{, and that its lower loss carries over to higher accuracy on math and code benchmarks}.
 % using 17--43\% fewer steps, with at most 3\% per-step overhead.
  Compared to Adam, PoLoRA is also less sensitive to the learning rate, and its optimal learning rate is stable across ranks.
 \end{abstract}
@@ -685,7 +685,7 @@ The essential ingredients in \methodname{} can be decomposed into three componen
   \item \textbf{Curvature}. The update accounts for how different directions change the loss by preconditioning the gradient with an adaptive curvature estimate~\eqref{eq:pq-factor}.
   \item \textbf{Magnitude}. The update controls the sizes of both the factor steps and the merged update~\eqref{eq:ours-rho}.
 \end{itemize}
-In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each accounts for about half of the speedup. \rev{The variant without magnitude control requires a nonzero initialization of $\mat{B}$ (\Cref{app:init}). When every variant uses that initialization (\Cref{app:ablation-init}), removing magnitude control lowers the speedup only from $1.43\times$ to $1.37\times$, while removing curvature lowers it to $1.18\times$ and removing both to $1.02\times$. Under this initialization, magnitude control thus matters less, and curvature preconditioning remains important.}
+In \Cref{fig:ablation}, removing both the curvature preconditioning ($\mat{P}$ and $\mat{Q}$ set to identity) and the magnitude control ($\tau = \eta/2$ in \eqref{eq:decoupled-direction-lmo}) eliminates the speedup over Adam. Removing them sequentially shows that each \chg{accounts for about half of}{\rev{contributes to}} the speedup. \rev{With the same initialization for every variant, removing curvature still costs most of the speedup, while removing magnitude control costs less (\Cref{app:ablation-init}).}
 
 \begin{figure}[t]
   \centering
