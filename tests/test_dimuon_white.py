@@ -29,7 +29,8 @@ def test_merged_step_norm_and_balance():
     opt.step()
     dA, dB = A.detach() - A0, B.detach() - B0
     tA, tB = (B0 @ dA).norm().item(), (dB @ A0).norm().item()
-    assert abs(tA - 0.05 / math.sqrt(2)) < 1e-4 and abs(tB - 0.05 / math.sqrt(2)) < 1e-4
+    assert abs(tA - tB) < 1e-4                                       # balanced terms
+    assert abs((B0 @ dA + dB @ A0).norm().item() - 0.05) < 1e-4      # first-order merged step has norm lr
 
 
 def test_whitening_flattens_B_term():

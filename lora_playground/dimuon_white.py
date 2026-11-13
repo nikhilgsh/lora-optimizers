@@ -74,7 +74,12 @@ class DimuonWhiten(torch.optim.Optimizer):
                 DB = DB @ _ns_isqrt(GA)
                 nB = torch.sqrt((GA * (DB.T @ DB)).sum().clamp_min(tiny))      # ||DB A||_F
             live = [x is not None for x in (nA, nB)]
-            share = lr / math.sqrt(2.0) if all(live) else lr
+            share = lr
+            if all(live):
+                # equal-norm terms whose SUM has Frobenius norm lr: ||B uA + uB A||^2 = 2 + 2c with uA = DA/nA,
+                # uB = DB/nB and c = <B uA, uB A> = sum((B^T uB) * (A uA^T)^T), from r x r products only
+                c = ((B32.T @ (DB / nB)) * (A32 @ (DA / nA).T).T).sum()
+                share = lr / torch.sqrt((2.0 + 2.0 * c).clamp_min(1e-6))
             if nA is not None:
                 A.add_((-share * DA / nA).to(A.dtype))
             if nB is not None:
