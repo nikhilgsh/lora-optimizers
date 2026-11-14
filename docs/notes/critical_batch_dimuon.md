@@ -28,7 +28,8 @@ In every branch the learning rate is tuned over the base value times $k^{p}$, so
 - An earlier run at one untuned learning rate for both ranks showed a smaller critical batch at r256, an artefact of a learning rate above the r256 optimum.
 - DiMuon with whitening multiplies each factor's DiMuon direction by the inverse square root of the other factor's Gram matrix, computed by a two-step Newton–Schulz iteration.
 - It scales the two terms of the merged step to equal norm, with the learning rate setting the Frobenius norm of the merged step.
-- With the learning rate bracketed it reaches a lower best eval loss than DiMuon at $k = 1$ (table below), and it loses less at large batches, so its critical batch is above 256 sequences.
+- With the learning rate bracketed it reaches a lower best eval loss than DiMuon at $k = 1$ (table below) and loses less at the largest batch (table above).
+- Its lead over DiMuon is flat at all smaller batches, so its larger critical batch rests on the largest batch alone, a gap of about $1.4\sigma$ with $\sigma = 0.0017$ the AdamW seed spread.
 - Its $r_{\rm eff}$ at the same merged step size is compared with that of DiMuon in the table below, so the larger critical batch does not follow from $r_{\rm eff}$.
 
 | | DiMuon with whitening | DiMuon |
@@ -42,7 +43,15 @@ In every branch the learning rate is tuned over the base value times $k^{p}$, so
 ## Limits
 
 - Short runs (1000 steps plus a 400-step branch) at a constant learning rate, which flatters some optimizers.
-- A comparison of DiMuon with whitening against DiMuon and PoLoRA at the 9000-step horizon under linear decay is not yet run.
+- Under linear decay to zero over 9000 steps, with the learning rate bracketed for each optimizer, DiMuon with whitening loses the lead it holds early in training:
+
+  | optimizer | best learning rate | final eval loss |
+  |---|---|---|
+  | DiMuon with whitening | 5.5e-2 | 0.3485 |
+  | DiMuon | 3e-3 | 0.3475 |
+  | PoLoRA | 5.5e-2 | 0.3477 |
+
+- In the branched runs most of its lead was already present at the base checkpoint, and the best branch learning rate is well below the base value for both optimizers, so each branch acts as a short learning-rate decay and cannot separate removing the loss added by gradient noise from faster progress.
 
 ## Sources
 
@@ -50,4 +59,5 @@ In every branch the learning rate is tuned over the base value times $k^{p}$, so
 |---|---|---|
 | DiMuon critical batch | `results/cbs2_dimuon/br_r{16,256}_lr*_k*_m*.log`, bases `base_r{16,256}_lr*.log` | `~/.tmp_scripts/cbs2_worker.sh` |
 | DiMuon with whitening, critical batch | `results/cbsw_dimuon_white/br_r256_*.log`, base `base_r256_lr1.5e-2.log` | `lora_playground/dimuon_white.py` (`--optimizer dimuon-white-lora`), `~/.tmp_scripts/cbsw_worker.sh` |
+| linear decay, 9000 steps | `logs/lin0_dimuon{,_white}_llama32_openmath_r256{,_br}` | `params/lin0_dimuon{,_white}_llama32_openmath_r256{,_br}.json`, `scripts/sweep/sweep_dimuon_generic.sh` |
 | $r_{\rm eff}$ | `results/assumption_tests/{dimuon_srank,dimuon_white_srank}/r{16,64,256}.log` (event `merged_spectrum`) | `train_lora.py --merged_step_spectrum` |

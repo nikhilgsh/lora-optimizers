@@ -76,6 +76,18 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
    does not help. P = Q = I (--cw_no_diag_curv), cosine: 0.3564 / 0.3542 / 0.3564 at 1e-2 / 1.7e-2 / 3e-2, so the
    diagonal metric is worth ≈0.004 (≈1.1x steps) over no metric under cosine; DiMuon (0.3498) captures it.
 
+   **Why the gain shrinks under decay.** Each arm restarts from the step-2000 checkpoint of its constant-lr run
+   and trains 8000 more sequences at three batch sizes, with the lr tuned per batch (`results/river_probe/cbs/`,
+   `scripts/diag/cbs_k256_diag_worker.sh`). Eval loss of diagonal minus that of k = 256:
+   | batch (sequences) | 16 | 64 | 256 |
+   |---|---|---|---|
+   | both at lr 3e-2 | 0.0139 | 0.0070 | 0.0056 |
+   | each at its best lr | ≤ 0.0049 | ≤ 0.0049 | 0.0056 |
+   At the two smaller batches both arms' best lr is the lowest tested, so those entries are upper bounds. Most of
+   the constant-lr gain therefore removes loss added by gradient noise, which a larger batch, a lower lr or lr decay
+   also removes, and about 0.002 survives linear decay. Richer metrics are not pursued further, since DiMuon with
+   whitening shows the same pattern (`docs/notes/critical_batch_dimuon.md`).
+
 1. Express k as k / r (state ≈ Adam x (1/2 + k/(4r)) if only U in bf16 persists) and test a fixed
    k / r across LoRA ranks and model widths for a consistent wall-clock gain over diagonal.
 2. Slow U: refresh every 500 steps. Refresh 200 already matches 50. Offline, a 50-step Nyström
