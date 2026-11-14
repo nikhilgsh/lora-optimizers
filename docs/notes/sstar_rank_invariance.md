@@ -44,12 +44,12 @@ On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) pred
 - *Rank enters through the units the factors provide* (§11). The mean fills a few of the $r$ units and the noise fills about $rD/(r+D)$, with $D$ the participation ratio of the noise. A step that normalizes each unit therefore gives the mean a smaller share of the step at higher rank, and $\omega$ falls.
 - *The normalization damps that effect.* A unit's gain is $(1+q)^{-1/2}$, so the step's progress along a strong mean grows as the square root of its energy, and only part of any change in signal-to-noise reaches $m/N$.
 
-These bounds confine the exponent of $S^*$ to a narrow range from quantities measured at one rank (§11):
+The spread term, bounded by quantities measured at one rank, and the signal-to-noise term at its measured value confine the exponent of $S^*$ to a narrow range (§11):
 
 | exponent of $S^*$ | value |
 |---|---|
 | lower bound, spread term at its measured maximum | $-0.09$ |
-| upper bound, signal-to-noise term at its maximum | $+0.03$ |
+| upper end, signal-to-noise term at its measured value | $+0.03$ |
 | measured | $-0.05$ |
 
 The exponent drifts toward zero with training length, because the mean grows faster at high rank and the normalized step passes only about a fifth of that growth to $m/N$ (§9).
@@ -588,7 +588,7 @@ The $\approx$ holds $\langle q/(1+q)\rangle$ at its mean over the ranks and drop
 | sum | $-0.17$, against $-0.152$ for $m/N$ measured |
 
 *Bound.* A priori:
-- the first term lies between 0 and $|E(256)|/\ln 16$ (§9),
+- the first term lies between 0 and $|E(256)|/\ln 16$ (§9). This cap is about twice the measured value, because r16 already makes a third to a half of the curvature change of r256, so the upper end of the range uses the measured value instead,
 - the spread term lies between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$.
 
 With $\nu = 1$ from (3) and $\kappa$ a property of the task, the magnitude of the exponent of $S^*$ is at most
@@ -629,6 +629,20 @@ $$\frac{\partial\ln S^*_p}{\partial\ln r} = \frac{\partial\ln S^*_F}{\partial\ln
   - That growth removes about 0.15 from the exponent.
   - DiMuon's $w$ stays at 0.77–0.84.
 - If $r_{\rm eff} \propto r$, as for an optimizer that spreads the merged step evenly over the LoRA tangent space (Iso-LoRA, Zhu et al., arXiv 2609.12123), (16) makes the Frobenius norm the only Schatten norm in which a rank-free $S^*$ stays rank-free, and a rank-free Frobenius step means a per-direction step falling as $r^{-1/2}$.
+
+- *Input-weighted norm.* The root-mean-square change of a layer's output, $S_x^2 = \operatorname{tr}(\Delta w\,\Sigma_x\,\Delta w^\top)$ with $\Sigma_x$ the covariance of the layer's inputs, is the feature change that µP holds fixed. Its ratio to an isotropic input of the same energy,
+$$\rho = \frac{S_x^2}{\|\Delta w\|_F^2\,\operatorname{tr}\Sigma_x/d_{\rm in}},$$
+  falls with rank (averaged adapters at $S = 0.036$ after 2000 steps, $\Sigma_x$ of the base model):
+
+| statistic of $\rho$ over 112 matrices | r16 | r64 | r256 | rank exponent |
+|---|---|---|---|---|
+| median | 1.28 | 1.02 | 0.67 | $-0.24$ |
+| pooled | 2.26 | 1.35 | 0.71 | $-0.42$ |
+| pooled, largest matrix dropped | 2.18 | 1.33 | 0.71 | $-0.41$ |
+
+  - The inputs are far from isotropic. The participation ratio of $\Sigma_x$ is below 1% of $d_{\rm in}$.
+  - The units added at high rank sit on low-variance input directions, and the increments over 500 steps show the same fall.
+  - A rank-free Frobenius $S^*$ therefore means an input-weighted $S^*$ falling as $r^{-0.1}$ to $r^{-0.2}$, so the feature change is not the rank-free quantity.
 
 **Critical batch.** With $\mathrm{SNR}_W = n/B_{\rm simple}$ for a batch of $n$ sequences, a weakly rank-dependent $\mathrm{SNR}_W$ predicts a rank-free critical batch. Branched training with the learning rate tuned per branch gives about 128 sequences for DiMuon at both r16 and r256 (`critical_batch_dimuon.md`).
 
@@ -766,6 +780,7 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | item | data | how to reproduce |
 |---|---|---|
 | Fit of (1), $S^*$ exponents (§7) | Llama: `results/frob_ema/`, `results/frob_ema_l40s/`, grid `sstar_collapse.load_grid()`. Qwen: `results/real_river/central_flow_arms.json` | `python scripts/analysis/sstar_powerlaw_fit.py` |
+| Input-weighted norm $\rho$ (§12) | `results/assumption_tests/llama_S0.036/input_weighted_norm.json` | `python scripts/analysis/input_weighted_norm.py --adapters r<r>:<averaged adapter>,... --runs r<r>:<dir of step*/>` |
 | Slope ratio for B1′ (Appendix B) | Llama grid `results/frob_ema{,_l40s}/` (`ema_eval` events) | `python scripts/analysis/b1prime_slopes.py` |
 | Qwen measured $S^*$ | `logs/e9*_drained_adapters_qwen05*` | `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | Floor and $N$ (§7) | `results/step_response/resp_r*.json`, `results/tangent_noise/r*_hi.json` | `python scripts/analysis/step_response_exponents.py` |

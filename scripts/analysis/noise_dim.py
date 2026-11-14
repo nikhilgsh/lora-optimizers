@@ -10,7 +10,9 @@ part in expectation over R. With Xi_d = Y_d - mean(Y), the unbiased pair estimat
 and also the factor-side prediction: the participation ratio of B^T C B (r x r), which is the d_sigma of the B^T g
 block, from the same sketches. Output JSON per matrix: D, d_sigma_factor, r, d_out.
 
-Usage: python scripts/analysis/noise_dim.py --adapter <safetensors> --out <json> [--n_draws 256 --k 256]
+With --sample_labels the targets are drawn from the model, so C is the Fisher of the same matrix (its D is compared
+with the noise D to test whether the noise covariance is proportional to the Fisher as a matrix, not only in trace).
+Usage: python scripts/analysis/noise_dim.py --adapter <safetensors> --out <json> [--n_draws 256 --k 256] [--sample_labels]
 """
 import argparse
 import json
@@ -60,6 +62,8 @@ def main():
     ap.add_argument("--k", type=int, default=128)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--matrices", default=",".join(DEFAULT_MATRICES))
+    ap.add_argument("--sample_labels", action="store_true",
+                    help="targets drawn from the model, y ~ p: the covariance is then the Fisher (Gauss-Newton), not the noise")
     a = ap.parse_args()
     dev = torch.device("cuda"); t0 = time.time()
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev).eval()
@@ -78,6 +82,7 @@ def main():
                     drop_last=True, collate_fn=PackingCollator(seq_length=a.seq, mask_dtype=torch.float32))
     it = iter(dl)
     Y = {n: [] for n in want}
+    gs_cuda = torch.Generator(device=dev).manual_seed(a.seed + 7)
     for d in range(a.n_draws):
         leaves = {n: W[n].clone().requires_grad_(True) for n in names}
         params = {n[len("model."):] + ".weight": leaves[n] for n in names}
@@ -91,7 +96,11 @@ def main():
                 with torch.autocast("cuda", dtype=torch.bfloat16):
                     h = functional_call(body, params, args=(), kwargs=c).last_hidden_state[:, :-1]
                     lb = labels[:, 1:]; m = lb != -100
-                    l = torch.nn.functional.cross_entropy(model.lm_head(h[m]).float(), lb[m], reduction="sum")
+                    logits = model.lm_head(h[m]).float()
+                    y = lb[m]
+                    if a.sample_labels:
+                        y = torch.multinomial(torch.softmax(logits.detach(), -1), 1, generator=gs_cuda).squeeze(1)
+                    l = torch.nn.functional.cross_entropy(logits, y, reduction="sum")
                 gs = torch.autograd.grad(l, [leaves[n] for n in want])
                 for n, gr in zip(want, gs):
                     gr = gr.float() / (n_tok * len(bs))
