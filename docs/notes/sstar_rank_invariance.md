@@ -568,6 +568,7 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
   - For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks.
   - The prediction holds within 20–25%, so the rank exponent of $d_\sigma$ is about $D/(r+D)$, set by the noise, not by the rank.
   - For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
+  - The noise covariance has the shape of the Fisher, not only its trace. With targets drawn from the model, the same estimator gives a $D$ larger than the noise $D$ by 6–17% in 15 of the 16 (matrix, rank) pairs, and the same $d_\sigma$ within 7%. So $D$ is the participation ratio of the output-side Gauss–Newton curvature, a property of the network and the data.
 
 **The rank exponent of $m/N$ in terms of task quantities.** The exponent of $m/N = \mathrm{SNR}_f\,\omega$ follows from (15) and two measured facts:
 - *Measured.* $\mathrm{SNR}_f/\mathrm{SNR}_W$ is rank-free (§8), so the exponent of $\mathrm{SNR}_f$ is that of the pooled $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$ (§9), not the curvature exponent of any one matrix.
@@ -791,7 +792,7 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Llama $\omega$, $m/N$ (§11) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
 | Llama matched-loss pairs (§9) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
 | Spectrum of $\bar g_i$ (§8) | `results/assumption_tests/llama_S0.036/gbar_spectrum_r{r}.json` | `scripts/analysis/gbar_spectrum.py` |
-| Noise dimension $D$ (§11) | `results/assumption_tests/llama_S0.036/noise_dim_r{16,256}.json` | `scripts/analysis/noise_dim.py` |
+| Noise dimension $D$, and its Fisher counterpart (§11) | `results/assumption_tests/llama_S0.036/{noise,fisher}_dim_r{16,256}.json` | `scripts/analysis/noise_dim.py [--sample_labels]` |
 | Merged-step $r_{\rm eff}$ (§12) | PoLoRA `results/assumption_tests/llama_S0.036/step_srank_r{16,64,256}.log`; DiMuon `results/assumption_tests/dimuon_srank/r{16,64,256}.log` (events `merged_spectrum`, `merged_step`) | `train_lora.py --merged_step_spectrum` |
 | Noise factors (8a) (§9) | `results/assumption_tests/llama_S0.036/noise_factors.json` | `scripts/analysis/noise_factors.py` |
 | (15) on the exact polar map (§11) | `results/assumption_tests/polar_gain.log` | `scripts/analysis/polar_gain.py` |

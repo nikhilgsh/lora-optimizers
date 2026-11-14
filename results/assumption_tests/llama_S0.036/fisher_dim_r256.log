@@ -1,0 +1,17 @@
+draw 0 14s
+draw 32 99s
+draw 64 192s
+draw 96 283s
+draw 128 376s
+draw 160 466s
+draw 192 559s
+draw 224 651s
+{'name': 'model.layers.1.mlp.down_proj', 'd_out': 2048, 'd_in': 8192, 'r': 256, 'trC': 0.3747496187040946, 'trC2': 0.0004777900086177865, 'D': 293.93096168992656, 'd_sigma_factor': 110.08745844763968, 'd_sigma_random_prediction': 136.828677478698}
+{'name': 'model.layers.7.self_attn.v_proj', 'd_out': 512, 'd_in': 2048, 'r': 256, 'trC': 0.017102336873151124, 'trC2': 1.1748821791592403e-06, 'D': 248.95256027464288, 'd_sigma_factor': 105.0823063332549, 'd_sigma_random_prediction': 126.21355042866783}
+{'name': 'model.layers.9.self_attn.v_proj', 'd_out': 512, 'd_in': 2048, 'r': 256, 'trC': 0.020252872013217058, 'trC2': 1.512452364019896e-06, 'D': 271.2011528703954, 'd_sigma_factor': 114.6123757596438, 'd_sigma_random_prediction': 131.6907118977582}
+{'name': 'model.layers.6.self_attn.o_proj', 'd_out': 2048, 'd_in': 2048, 'r': 256, 'trC': 0.02915686996624156, 'trC2': 1.2305228819307552e-06, 'D': 690.8632734195331, 'd_sigma_factor': 143.0951175520245, 'd_sigma_random_prediction': 186.78620552751914}
+{'name': 'model.layers.3.self_attn.v_proj', 'd_out': 512, 'd_in': 2048, 'r': 256, 'trC': 0.011118818180258467, 'trC2': 4.233230460321721e-07, 'D': 292.04202059022936, 'd_sigma_factor': 93.94083126657236, 'd_sigma_random_prediction': 136.4179286664567}
+{'name': 'model.layers.8.mlp.down_proj', 'd_out': 2048, 'd_in': 8192, 'r': 256, 'trC': 0.02078316495070966, 'trC2': 6.956236066819915e-07, 'D': 620.9391705791699, 'd_sigma_factor': 153.1957424261228, 'd_sigma_random_prediction': 181.26733643712473}
+{'name': 'model.layers.4.mlp.gate_proj', 'd_out': 8192, 'd_in': 2048, 'r': 256, 'trC': 0.005380272494455107, 'trC2': 2.5101930396914275e-07, 'D': 115.31914739971, 'd_sigma_factor': 194.37207540217926, 'd_sigma_random_prediction': 79.50492707166228}
+{'name': 'model.layers.12.self_attn.q_proj', 'd_out': 2048, 'd_in': 2048, 'r': 256, 'trC': 0.0025260477317297987, 'trC2': 4.910596537686908e-07, 'D': 12.994179208180142, 'd_sigma_factor': 66.70874798801137, 'd_sigma_random_prediction': 12.36647531588281}
+NOISE_DIM_OK results/assumption_tests/llama_S0.036/fisher_dim_r256.json wall 759s
