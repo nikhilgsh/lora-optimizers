@@ -284,6 +284,32 @@ def round1(ref_log16=None, ref_log256=None):
     print(f"wrote {fn}")
 
 
+def replay(ref16, ref256):
+    """B: Ref's own realized S(t) (lr x product_tangent_over_lr_median at its 100-step optim_step grid) as a
+    --cw_step_schedule; prediction H1: B - Ref within +-0.002. Appended to predictions.json under arms.r<k>.B."""
+    pred = json.load(open(os.path.join(OUT, "predictions.json")))
+    for r, path in ((16, ref16), (256, ref256)):
+        _, lr, med, _, _ = DS.read_events(os.path.join(ROOT, path))
+        st = sorted(s for s in med if s in lr and s <= T)
+        S = [lr[s] * med[s] for s in st]
+        fn = os.path.join(SCHED, f"B_replay_r{r}.json")
+        json.dump({"stat": "median", "steps": st, "S": S, "source": path,
+                   "definition": "S(t)=lr(t)*product_tangent_over_lr_median from Ref's optim_step events; steps before "
+                                 "the first knot are left unscaled; B runs with Ref's linear lr so those steps are Ref's exactly"},
+                  open(fn, "w"), indent=0)
+        S_full = np.interp(np.arange(1, T + 1), st, S)
+        Lref = {m: float(predict(ref_S(r, path), r, m)[0]) for m in MODELS}
+        LB = {m: float(predict(S_full, r, m)[0]) for m in MODELS}
+        pred["arms"][f"r{r}"]["Ref"]["realized"] = dict(log=path, tau=float(ref_S(r, path).sum()),
+                                                        **{f"L_{m}": v for m, v in Lref.items()})
+        pred["arms"][f"r{r}"]["B"] = dict(schedule=os.path.relpath(fn, ROOT), tau=float(S_full.sum()),
+                                          **{f"L_{m}": v for m, v in LB.items()},
+                                          H1="B - Ref within +-0.002 (S-sufficiency through the decay)")
+        print(f"r{r} B tau {S_full.sum():.2f}  L " + " ".join(f"{v:.4f}" for v in LB.values())
+              + "  Ref(realized S) L " + " ".join(f"{v:.4f}" for v in Lref.values()))
+    json.dump(pred, open(os.path.join(OUT, "predictions.json"), "w"), indent=1)
+
+
 def schedules_round1():
     R = json.load(open(os.path.join(OUT, "round1_predictions.json")))
     for rk in R["ranks"].values():
@@ -294,13 +320,15 @@ def schedules_round1():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["wave1", "round1", "round1_schedules"])
+    ap.add_argument("cmd", choices=["wave1", "round1", "round1_schedules", "replay"])
     ap.add_argument("--ref16"); ap.add_argument("--ref256")
     a = ap.parse_args()
     if a.cmd == "wave1":
         wave1()
     elif a.cmd == "round1":
         round1(a.ref16, a.ref256)
+    elif a.cmd == "replay":
+        replay(a.ref16, a.ref256)
     else:
         schedules_round1()
 
