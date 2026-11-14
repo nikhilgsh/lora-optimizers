@@ -401,7 +401,14 @@ The curvature change follows what the adapter learned, not only how its norm is 
 | rank exponent of $\operatorname{tr}H_i$, layers 1–9 | $-0.06$ to $-0.09$ | $-0.10$ to $-0.11$ | $-0.12$ to $-0.14$ |
 | rank exponent of the adapter stable rank (proxy for $d_\sigma$) | $+0.75$ | $+0.73$ | $+0.71$ |
 
-- The adapter grows as $\sqrt T$, but the curvature along it barely grows, so the added displacement lies in flat directions. Per unit of squared norm it is about a quarter as curved as a random direction of the same size.
+- The adapter grows as $\sqrt T$, but $\Delta^\top H\Delta$ grows by only 13% while $\|\Delta\|_F^2$ quadruples, so the curvature per unit of squared norm along the adapter falls with training.
+- The adapter as a whole is still more curved than a random direction with the same norm in every matrix, by the factor $\rho = \Delta^\top H\Delta / R^\top H R$ below.
+- These numbers do not show whether the displacement added later lies in flat directions. The change of $\Delta^\top H\Delta$ also contains the cross term with the earlier displacement and the change of $H$ itself.
+
+| $\rho$ | $T = 1000$ | $T = 2000$ | $T = 4000$ |
+|---|---|---|---|
+| r256 | 3.27 | 2.12 | 1.52 |
+| r16 | | 2.73 | |
 - The adapter is a slow drift along a few learned directions plus a random walk in the rest. The learned directions are taken as the top singular directions of an independent run's adapter (the r256 run), since run-to-run noise is independent. The r16 adapter, saved every 500 steps, splits as:
 
 | part of the r16 adapter | norm at 2000 steps | cosine between successive 500-step increments |
