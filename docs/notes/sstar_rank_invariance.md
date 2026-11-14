@@ -36,15 +36,23 @@ On both models the gradient side gives the exponent of $S^*$ within 0.01:
 
 On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
-**Why the exponents are small.** Two effects enter the exponent of $m/N$ with opposite signs (§11):
-- $\mathrm{SNR}_W$ rises with rank because the gradient noise equals the Gauss–Newton curvature trace (§9), which training at higher rank lowers.
-- $\omega$ falls because the noise spreads over more of the $r$ units the factors provide.
+**Why the exponents are small.** Measured in the merged weights, rank barely changes the gradient the optimizer sees, and the one place rank enters is damped twice.
+- *The exponent of $S^*$ is that of $m/N$ divided by $\kappa+\nu \approx 3$* (5). The loss rises steeply in $S$ on both sides of the optimum, so a change in $m/N$ moves $S^*$ by about a third of it.
+- *The gradient in the merged weights is nearly rank-free* (§8, §9), so $\mathrm{SNR}_W$ rises with rank only as $r^{+0.1}$ to $r^{+0.15}$.
+  - The mean gradient has its energy in a few directions that are the same at every rank.
+  - The noise equals the Gauss–Newton curvature trace, a property of the base model and the data that fine-tuning changes only modestly.
+- *Rank enters through the units the factors provide* (§11). The mean fills a few of the $r$ units and the noise fills about $rD/(r+D)$, with $D$ the participation ratio of the noise. A step that normalizes each unit therefore gives the mean a smaller share of the step at higher rank, and $\omega$ falls.
+- *The normalization damps that effect.* A unit's gain is $(1+q)^{-1/2}$, so the step's progress along a strong mean grows as the square root of its energy, and only part of any change in signal-to-noise reaches $m/N$.
 
-How fast the noise can spread is limited by its participation ratio $D$ and by the signal-to-noise ratio $q$ of the units carrying the mean, both measurable at one rank.
-- With the floor exponent $\nu = 1$, $D$ and $q$ bound the exponent of $S^*$.
-- The bound is about 0.09 when $\kappa = 2$.
+These bounds confine the exponent of $S^*$ to a narrow range from quantities measured at one rank (§11):
 
-What sets the size of the curvature term is open.
+| exponent of $S^*$ | value |
+|---|---|
+| lower bound, spread term at its measured maximum | $-0.09$ |
+| upper bound, signal-to-noise term at its maximum | $+0.03$ |
+| measured | $-0.05$ |
+
+The exponent drifts toward zero with training length, because the mean grows faster at high rank and the normalized step passes only about a fifth of that growth to $m/N$ (§9).
 
 # Part I. Derivation
 
@@ -408,15 +416,34 @@ The curvature change follows what the adapter learned, not only how its norm is 
   - The top singular directions of the mean gradient $\bar g$ at 2000 steps are not these directions: the adapter has a chance-level component along them, since $\bar g$ at that point is the gradient not yet followed.
 - Fine-tuning's change of the curvature is mostly the drop in predictive uncertainty, which falls linearly in $\ln T$ with the loss ($\ln L$ falls by 0.046 per doubling at r16 and 0.062 at r256).
 - The rank exponent of $\operatorname{tr}H_i$ still grows by about 0.03 per doubling, almost all of it in the gain $\bar G$.
-- With the spread term fixed, (17) would raise the exponent of $S^*$ by about $+0.025$ between the shortest and the longest horizon in the table below.
-- The measured $\bar S^*$ does not move, so a term not yet measured offsets the growth (constant-learning-rate runs, `shared_step_size.md` §1.1):
+
+The probes of §10 at the shorter and longer runs give the factors of $m/N = \mathrm{SNR}_f\,\omega$ at each length (rank exponents over r16–r256, averaged weights):
+
+| rank exponent of | $T = 1000$ | $T = 2000$ | $T = 4000$ |
+|---|---|---|---|
+| $\mathrm{SNR}_f$ | $+0.18$ | $+0.13$ | $+0.34$ |
+| $\omega$ | $-0.34$ | $-0.28$ | $-0.46$ |
+| $m/N$ | $-0.16$ | $-0.15$ | $-0.11$ |
+| $m/N$ from (14) block by block | $-0.165$ | $-0.159$ | $-0.103$ |
+| $S^*$ implied by (5) with $\kappa+\nu = 2.92$ | $-0.056$ | $-0.051$ | $-0.039$ |
+
+The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of its four inputs taken in turn from the longer run, and averaging over the orders of the swaps so that the parts add to the total, splits the drift from $T = 2000$ to $T = 4000$:
+
+| input of (14) changed to its $T = 4000$ value | contribution | without layer-1 `down_proj`, $A$ side |
+|---|---|---|
+| mean energy $\|\bar x_b\|^2$ | $+0.064$ | $+0.049$ |
+| noise energy $\mathbb E\|\zeta_b\|^2$ | $+0.002$ | $+0.003$ |
+| units of the mean $d_\mu$ | $-0.005$ | $-0.005$ |
+| units of the noise $d_\sigma$ | $-0.005$ | $-0.005$ |
+
+- The drift comes from the mean energy, whose rank exponent rises from $+0.42$ to $+0.67$ as the mean factor gradient grows faster at r256.
+- That rise reaches $\mathrm{SNR}_f$ in full and $\omega$ through $q$ with the opposite sign, so about a fifth of it survives in $m/N$.
+- The constant-learning-rate runs agree in direction. Their $\bar S^*$ is as nearly rank-free at 9000 steps as at 2000 (`shared_step_size.md` §1.1):
 
 | horizon | $\bar S^*$, r16 | $\bar S^*$, r256 |
 |---|---|---|
 | 2000 steps | 0.0363 | 0.0371 |
 | 9000 steps | 0.0296 | 0.0300 |
-
-- The unit counts $d_\mu$ and $q$ at the shorter and longer lengths are being measured.
 
 ## 10. Tests of $\omega$ and of Appendix D (Qwen)
 
@@ -611,14 +638,18 @@ In the order they would change the conclusion:
 1. **Why the curvature trace falls with rank.**
    - The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training.
    - Fine-tuning lowers it by $e^{-0.15}$ to $e^{-0.64}$, rank controls most of that change, and spreading a fixed-size adapter over more directions does not reproduce it.
-   - The curvature term grows with training length while $\bar S^*$ stays rank-free at 9000 steps (§9), so another term of (17) must change with $T$.
+   - With training length the mean energy grows faster at high rank (§9), which drives the drift of the exponent of $S^*$ toward zero. Why it grows faster is not known.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ on the matrices that carry the mean (§11).
    - The agreement is within 20–25%.
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
 3. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
 4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
-5. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+5. **The derivation of (4).** It assumes the mean-path loss depends on $S$ and $T$ only through $S\,T$ (B1).
+   - The loss slope per unit of $\ln T$ is about three times its slope per unit of $\ln S$ near $S^*$, so B1 does not hold over this range.
+   - (5) still predicts the exponent of $S^*$ from gradients to within 0.01 at 2000 steps, which makes $\kappa$ in effect a fitted constant.
+   - $S^*$ has not been measured at 4000 steps.
+6. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
