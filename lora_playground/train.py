@@ -402,6 +402,21 @@ def evaluate(model, dataloader, device):
     return all_reduce_mean(loss_t, toks_t)
 
 
+def evaluate_rng_neutral(model, dataloader, device):
+    """evaluate() with the torch CPU/CUDA RNG states restored afterwards. Each pass over a DataLoader draws its
+    base seed from the global generator, so an EXTRA eval (weight-EMA / BEMA averaged copies) would otherwise
+    shift the training stream's random draws and change the training trajectory."""
+    cpu_rng = torch.get_rng_state()
+    cuda_rng = (torch.cuda.get_rng_state_all()
+                if device.type == "cuda" and torch.cuda.is_available() else None)
+    try:
+        return evaluate(model, dataloader, device)
+    finally:
+        torch.set_rng_state(cpu_rng)
+        if cuda_rng is not None:
+            torch.cuda.set_rng_state_all(cuda_rng)
+
+
 class _Fp32Forward:
     """Run a block with every parameter and floating buffer of `model` in float32 and TF32 off,
     then restore each tensor's own dtype (bf16 -> fp32 -> bf16 is exact, fp32 adapters untouched).
@@ -937,6 +952,26 @@ def make_parser():
                         help="Comma list of betas (lora_playground/weight_ema.py): keep a bias-corrected EMA of the "
                              "trainable parameters per beta from the first step of this run segment, and at every eval "
                              "also log event ema_eval with the eval loss at each average. Off when unset.")
+    parser.add_argument("--bema", action=argparse.BooleanOptionalAction, default=False,
+                        help="Keep an eval-only bias-corrected EMA (lora_playground/bema.py; Block & Zhang arXiv "
+                             "2508.00180 Alg. 1) of the trainable parameters and at every eval log event ema_eval "
+                             "with averager='bema' (beta null). Does not change training updates.")
+    parser.add_argument("--bema_kappa", type=float, default=0.5, help="BEMA EMA power kappa (paper default 0.5).")
+    parser.add_argument("--bema_eta", type=float, default=0.2,
+                        help="BEMA bias-correction power eta (paper default 0.2); inf = plain EMA (alpha_t = 0).")
+    parser.add_argument("--bema_gamma", type=float, default=1.0, help="BEMA multiplier gamma (paper default 1).")
+    parser.add_argument("--bema_rho", type=float, default=10.0, help="BEMA lag rho (paper default 10).")
+    parser.add_argument("--bema_burnin", type=int, default=0, help="BEMA burn-in tau in steps (paper default 0).")
+    parser.add_argument("--bema_every", type=int, default=1,
+                        help="BEMA update frequency phi in steps. Paper default 400 is a cost choice for full-model "
+                             "copies; LoRA factors are cheap to average every step (paper App. B: smaller phi, "
+                             "lower loss).")
+    parser.add_argument("--save_adapter_steps", type=str, default=None,
+                        help="Comma list of steps at which to write the live LoRA factors (same layout as "
+                             "--save_final_adapter) to --save_adapter_dir/adapter_step<N>.safetensors.")
+    parser.add_argument("--save_adapter_dir", type=str, default=None,
+                        help="Directory for --save_adapter_steps (put it on ceph, outside --checkpoint_dir, which "
+                             "a clean finish deletes).")
     parser.add_argument("--activation_step_out", type=str, default=None,
                         help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
@@ -2465,6 +2500,19 @@ def main():
         weight_ema = WeightEMA(model.parameters(), [float(x) for x in args.weight_ema_betas.split(",")])
         log_event({"event": "weight_ema_start", "step": start_step, "betas": weight_ema.betas,
                    "n_params": sum(p.numel() for p in weight_ema.params)})
+    bema = None
+    if args.bema:
+        from lora_playground.bema import BEMA
+        bema = BEMA(model.parameters(), kappa=args.bema_kappa, eta=args.bema_eta, gamma=args.bema_gamma,
+                    rho=args.bema_rho, burnin=args.bema_burnin, every=args.bema_every)
+        log_event({"event": "bema_start", "step": start_step, "kappa": bema.kappa, "eta": bema.eta,
+                   "gamma": bema.gamma, "rho": bema.rho, "burnin": bema.burnin, "every": bema.every,
+                   "n_params": sum(p.numel() for p in bema.params)})
+    adapter_steps = set()
+    if args.save_adapter_steps:
+        if not args.save_adapter_dir:
+            raise ValueError("--save_adapter_steps needs --save_adapter_dir")
+        adapter_steps = {int(x) for x in args.save_adapter_steps.split(",") if x.strip()}
     merged_pairs = None
     loss_probe_batches = None
     loss_probe_factors = None
@@ -2653,7 +2701,9 @@ def main():
         scheduler.step()
         if weight_ema is not None:
             weight_ema.update()
-        _rb = getattr(optimizer, "_last_rebalance", None)
+        if bema is not None:
+            bema.update(step)
+        _rb =getattr(optimizer, "_last_rebalance", None)
         if _rb is not None and _rb.get("step") == step:
             log_event({"event": "rebalance", **_rb})
         _ss = getattr(optimizer, "_last_step_schedule", None)
@@ -2753,9 +2803,16 @@ def main():
             }
             log_event(eval_payload)
             if weight_ema is not None and weight_ema.n > 0:
-                for _b, _l in weight_ema.evaluate(lambda: evaluate(model, eval_loader, device)).items():
-                    log_event({"event": "ema_eval", "step": step, "beta": _b, "n_avg": weight_ema.n,
-                               "eval_loss_ema": _l, "eval_loss": eval_loss, "floor_ema": eval_loss - _l})
+                for _b, _l in weight_ema.evaluate(lambda: evaluate_rng_neutral(model, eval_loader, device)).items():
+                    log_event({"event": "ema_eval", "averager": "ema", "step": step, "beta": _b,
+                               "n_avg": weight_ema.n, "eval_loss_ema": _l, "eval_loss": eval_loss,
+                               "floor_ema": eval_loss - _l})
+            if bema is not None and bema.n > 0:
+                _l = bema.evaluate(lambda: evaluate_rng_neutral(model, eval_loader, device))
+                log_event({"event": "ema_eval", "averager": "bema", "step": step, "beta": None,
+                           "n_avg": bema.n, "bema_last_step": bema.last_t, "bema_alpha": bema.last_alpha,
+                           "bema_beta": bema.last_beta, "bema_kappa": bema.kappa, "bema_eta": bema.eta,
+                           "eval_loss_ema": _l, "eval_loss": eval_loss, "floor_ema": eval_loss - _l})
             if wandb_run is not None:
                 wandb_run.log(
                     {k: v for k, v in eval_payload.items() if k not in ("event",)},
@@ -2843,6 +2900,17 @@ def main():
                 want = all_reduce_mean(torch.tensor(want, device=device, dtype=torch.float64),
                                        torch.tensor(1.0, device=device, dtype=torch.float64))
             yield_now = want > 0
+
+        if step in adapter_steps and is_main():
+            from safetensors.torch import save_file
+            _t = {}
+            for A, B, name in collect_lora_pairs_named(model):
+                _t[f"{name}.A"] = A.detach().float().cpu().contiguous()
+                _t[f"{name}.B"] = B.detach().float().cpu().contiguous()
+            os.makedirs(args.save_adapter_dir, exist_ok=True)
+            _path = os.path.join(args.save_adapter_dir, f"adapter_step{step}.safetensors")
+            save_file(_t, _path, metadata={"step": str(step), "lora_r": str(args.lora_r)})
+            log_event({"event": "adapter_saved", "path": _path, "step": step, "n_pairs": len(_t) // 2})
 
         # Checkpoint save. Cadence is `--checkpoint_every` if set, else
         # `--eval_every` so the default matches the eval+save coupling.

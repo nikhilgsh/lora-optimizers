@@ -1,0 +1,80 @@
+{
+ "T": 4000,
+ "sigma": 0.0017,
+ "model": "M2+M3p joint (results/s_loss_model/fits.json)",
+ "S_definition": "median over 112 pairs of ||B dA + dB A||_F; tau = sum_{t=1..T} S_t",
+ "arms": {
+  "r16": {
+   "Ref": {
+    "tau": 165.07614447052686,
+    "S_at": [
+     0.08772152497236856,
+     0.06150674162174812,
+     0.04051663291801133,
+     0.02022058502682357,
+     2.002256551241675e-05
+    ],
+    "L_M2+M3p joint": 0.4264744885524701,
+    "L_M3p joint": 0.42613214582248293,
+    "L_M5b joint (step clock)": 0.42663544749783905,
+    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/e3_cosine_kldiag_llama32_openmath/run_info/logs/log_08.out (cosine lr 0.055, T=9000: no r16 lin0 run exists)"
+   },
+   "A": {
+    "tau": 200.05000000000004,
+    "S_at": [
+     0.1,
+     0.07502500000000001,
+     0.05002500000000001,
+     0.025025000000000002,
+     2.5e-05
+    ],
+    "L_M2+M3p joint": 0.42558345680792814,
+    "L_M3p joint": 0.425113577800631,
+    "L_M5b joint (step clock)": 0.4257372171418904
+   },
+   "H2_mechanism": {
+    "dL_dtau_at_Ref": -3.765278040678233e-05,
+    "delta_tau_A_minus_Ref": 34.973855529473184,
+    "linear_pred_A_minus_Ref": -0.001316862902229784,
+    "model_pred_A_minus_Ref": -0.0008910317445419702,
+    "statement": "A - Ref = (dL/dtau) * delta_tau (linearised) ; full-model difference given alongside"
+   }
+  },
+  "r256": {
+   "Ref": {
+    "tau": 221.520905774555,
+    "S_at": [
+     0.14907165352326673,
+     0.08140995146662701,
+     0.04995272492364936,
+     0.02450474404658979,
+     2.372811783616888e-05
+    ],
+    "L_M2+M3p joint": 0.38148486011966365,
+    "L_M3p joint": 0.38008824833290034,
+    "L_M5b joint (step clock)": 0.38162549280444,
+    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/rebuttal_lin0_polora_llama32_openmath_r256/run_info/logs/log_1.out"
+   },
+   "A": {
+    "tau": 200.05000000000004,
+    "S_at": [
+     0.1,
+     0.07502500000000001,
+     0.05002500000000001,
+     0.025025000000000002,
+     2.5e-05
+    ],
+    "L_M2+M3p joint": 0.38237574657033385,
+    "L_M3p joint": 0.3819701397754577,
+    "L_M5b joint (step clock)": 0.382546749572237
+   },
+   "H2_mechanism": {
+    "dL_dtau_at_Ref": -2.9984550011311292e-05,
+    "delta_tau_A_minus_Ref": -21.47090577455495,
+    "linear_pred_A_minus_Ref": 0.0006437954479852953,
+    "model_pred_A_minus_Ref": 0.000890886450670203,
+    "statement": "A - Ref = (dL/dtau) * delta_tau (linearised) ; full-model difference given alongside"
+   }
+  }
+ }
+}
