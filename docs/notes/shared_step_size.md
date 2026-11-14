@@ -404,7 +404,7 @@ Linear teacher $W^*$, $\Sigma_x \propto k^{-1}$, minibatch input sampling plus l
 - Gate: a configuration is read only if every rank is still log-linear in $t$ with a constant cross-rank slope ratio (real: 0.7–0.9 for r16/r256 over 500–9000). At $d \le 1024$ the low ranks hit the rank-$r$ approximation ceiling and the sharing decays with $T$. At $d = 4096$ the gate passes.
 - Reproduced:
   - $\bar S^*(T)$ rank-free in exponent at every $T$ for Adam ($-0.01$ to $-0.11$) and for the whitened polar step ($+0.12$ to $-0.12$), with $\eta^* \propto r^{-0.4}$ to $r^{-0.6}$;
-  - the ansatz (1) with two-sided $\beta$ predicts the toy optimum to 0.86–1.09 at every rank;
+  - the ansatz (1) predicts the toy optimum low, $S^*_{\rm pred}/S^*_{\rm grid} = 0.72$ / 0.73 / 0.80 at r4 / 16 / 64 with $\beta$ from the 0.5× and 2× runs (0.49–0.73 with $\beta$ from the swap arm, `scripts/toy/probe_readout.py`), consistent with the $\sqrt{\nu/2}$ bias for $\nu \approx 1$;
   - the quarter-batch shift 0.44 / 0.45 / 0.58 (mean 0.49, ansatz 0.50, real 0.59);
   - $N/\mathrm{signal} = 0.48$ at every rank and learning rate, equal to real AdamW's 0.48;
   - the floor's drain time grows with rank;
@@ -463,7 +463,7 @@ PoLoRA polar step with momentum, $r \in \{16, 256\}$, cross-entropy on labels sa
 - One layer: $(\|D\|/S)^2_{256}/(\cdot)_{16} = 0.47$–0.64 in every setting. The $k_D$ ratio tracks the input variance along $D$ (correlation 0.90) and the input variance of $A$'s rows (0.91), down to 0.25–0.36 at $x_\alpha = 2$.
 - Four layers: $k_D$ ratio 1.3–2.1 and $q$ ratio 1.1–2.2 (one layer 0.5–0.7), carried by cross-layer terms (cross-layer share of $k_D$ 0.65 at r256 against 0.30–0.47 at r16, 3 seeds).
 
-**Dimension of $P$.** Where $\bar S^*$ is shared, the rank-4 truncation of $P$ keeps all of the loss gain at both ranks. Under a flat teacher r256 keeps 0.28–0.33 at $k = 16$. The real progress is not low-dimensional (§2.4), so the toy's route to a rank-free $\beta$ is not the real one.
+**Dimension of $P$.** Where $\bar S^*$ is shared, the rank-4 truncation of $P$ keeps all of the loss gain at both ranks. Under a flat teacher ($\alpha = 0.5$) r256 keeps 0.28–0.33 at $k = 16$ on the rate pair just below $\eta^*$ (0.18–0.49 over the pairs below $\eta^*$). The real progress is not low-dimensional (§2.4), so the toy's route to a rank-free $\beta$ is not the real one.
 
 ## 5. Open
 
