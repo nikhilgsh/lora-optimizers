@@ -151,6 +151,9 @@ def run(rank, lrs, a, dev):
         return 0.5 * ((E @ Sig) * E).sum((1, 2))
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
     Sx_sum = torch.zeros(L, device=dev)
+    # mean population loss over the last tenth of the run: a normalized step never converges at constant S, so the
+    # final-iterate loss carries the oscillation phase; the tail mean removes it (key loss_tail in the last record)
+    tail_sum, tail_n, tail_from = torch.zeros(L, device=dev, dtype=torch.float64), 0, a.steps - max(a.steps // 10, 1)
     al_sum = torch.zeros(L, device=dev)
     sn_sum = torch.zeros(L, 4, device=dev)
     sr_sum, sr_n = torch.zeros(L, device=dev, dtype=torch.float64), 0
@@ -234,11 +237,14 @@ def run(rank, lrs, a, dev):
                                    UQ.square().sum(1), NQ.square().sum(1), lam * NQ.square().sum(1),
                                    sBQ.square().sum(1), sAQ.square().sum(1)], 1).matmul(md_oh).double(); md_n += 1
         A, B = A + dA, B + dB
+        if t > tail_from:
+            tail_sum += pop(A, B).double(); tail_n += 1
         if a.pq_probe and t % (a.steps // pq_nb) == 0:
             pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
         if t in evals:
             out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(), "Sxbar": (Sx_sum / t).tolist(),
                       "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}     # ||Delta W_t||_F, final adapter displacement
+    out[a.steps]["loss_tail"] = (tail_sum / max(tail_n, 1)).tolist()
     q1 = Qx[:, 0]
     out[a.steps].update({
         "align": (al_sum / 200).tolist(),
@@ -268,9 +274,13 @@ def run(rank, lrs, a, dev):
             R = (B2 @ A2 - Dst) @ X - a.noise_std * rn(d, a.batch)
             GB = (R @ (A2 @ X).transpose(1, 2)) / a.batch
             GA = (B2.transpose(1, 2) @ R @ X.T) / a.batch if a.train_A else None
+            if a.noise_free:
+                # population gradients, as in the main loop (draws above kept for the RNG stream)
+                ES2 = (B2 @ A2 - Dst) @ Sig
+                GB, GA = ES2 @ A2.transpose(1, 2), (B2.transpose(1, 2) @ ES2 if a.train_A else None)
             MB, MA = GB, GA
             if a.beta1:
-                mB2 = a.beta1 * mB2 + (1 - a.beta1) * GB; MB = mB2
+                mB2 =a.beta1 * mB2 + (1 - a.beta1) * GB; MB = mB2
                 if a.train_A:
                     mA2 = a.beta1 * mA2 + (1 - a.beta1) * GA; MA = mA2
             dB2, dA2 = fstep(MB, MA, A2, B2, True)
