@@ -40,7 +40,7 @@ On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) pred
 - *The exponent of $S^*$ is that of $m/N$ divided by $\kappa+\nu \approx 3$* (5). The loss rises steeply in $S$ on both sides of the optimum, so a change in $m/N$ moves $S^*$ by about a third of it.
 - *The gradient in the merged weights is nearly rank-free* (§8, §9), so $\mathrm{SNR}_W$ rises with rank only as $r^{+0.1}$ to $r^{+0.15}$.
   - The mean gradient has its energy in a few directions that are the same at every rank.
-  - The noise equals the Gauss–Newton curvature trace, a property of the base model and the data that fine-tuning changes only modestly.
+  - The noise equals the Gauss–Newton curvature trace, which falls with rank only as $r^{-0.07}$ to $r^{-0.11}$. The fall is nearly the same factor in every matrix, and its cause is identified only in part (§9).
 - *Rank enters through the units the factors provide* (§11). The mean fills a few of the $r$ units and the noise fills about $rD/(r+D)$, with $D$ the participation ratio of the noise. A step that normalizes each unit therefore gives the mean a smaller share of the step at higher rank, and $\omega$ falls.
 - *The normalization damps that effect.* A unit's gain is $(1+q)^{-1/2}$, so the step's progress along a strong mean grows as the square root of its energy, and only part of any change in signal-to-noise reaches $m/N$.
 
@@ -424,6 +424,51 @@ The curvature change follows what the adapter learned, not only how its norm is 
 - Fine-tuning's change of the curvature is mostly the drop in predictive uncertainty, which falls linearly in $\ln T$ with the loss ($\ln L$ falls by 0.046 per doubling at r16 and 0.062 at r256).
 - The rank exponent of $\operatorname{tr}H_i$ still grows by about 0.03 per doubling, almost all of it in the gain $\bar G$.
 
+**The curvature fall across matrices.** Let $c_i$ be the noise energy of matrix $i$ per entry, proportional to $\operatorname{tr}H_i/(d_{\rm out}d_{\rm in})$ by the Fisher match above, and $s_i = \|\Delta_i\|_F^2/\sum_j\|\Delta_j\|_F^2$ the share of the adapter's squared norm in matrix $i$. A random direction with the adapter's per-matrix norms then sees the mean curvature
+$$\bar c = \sum_i s_i c_i .$$
+From r16 to r256 (averaged adapters after 2000 steps) the change of $\bar c$ splits exactly into a change of the shares at fixed $c_i$ and a change of the $c_i$ at fixed shares:
+
+| factor of $\bar c$, r256 over r16 | value |
+|---|---|
+| allocation, $s_i$ changed | 1.92 |
+| curvature, $c_i$ changed | 0.75 |
+| total | 1.44 |
+
+- The curvature per entry falls by nearly one factor in every matrix, with $c_i$ at r256 over r16 between 0.71 at the first decile of matrices and 0.84 at the last. The fall is therefore shared by the whole network rather than a flattening confined to where each adapter sits.
+- r256 moves its norm toward the more curved matrices. Over matrices, $\ln c_i$ and $\ln\bigl(s_i(256)/s_i(16)\bigr)$ correlate at $+0.71$, and by module type the share ratio is:
+
+| module | `v_proj` | `down_proj` | `o_proj` | `up_proj` | `q_proj` | `gate_proj` | `k_proj` |
+|---|---|---|---|---|---|---|---|
+| $s_i(256)/s_i(16)$ | 2.74 | 1.70 | 1.51 | 0.96 | 0.72 | 0.69 | 0.53 |
+
+**Noise-driven flattening.** When the gradient noise covariance is proportional to $H$, as measured above, noisy steps also descend an implicit regularizer proportional to the curvature along the noise (Damian et al., arXiv 2106.06530):
+$$R = \tfrac12\operatorname{tr}(H\Sigma_\delta) = \tfrac12\,\operatorname{tr}\Sigma_\delta\;\bar h,$$
+with $\Sigma_\delta$ the covariance of the weight displacement from noise and $\bar h$ the curvature per unit squared norm along it. We take the noise part of the adapter to be $\Delta$ minus its own best rank-4 approximation in each matrix, and $\rho_{\rm noise}$ its curvature relative to a random direction with the same per-matrix norms:
+
+| | $T = 1000$ | $T = 2000$ | $T = 4000$ |
+|---|---|---|---|
+| $\bar h$ along the noise part, r256 over r16 | 1.47 | 1.28 | 1.12 |
+| $\rho_{\rm noise}$, r16 | 3.04 | 2.38 | 1.73 |
+| $\rho_{\rm noise}$, r256 | 3.11 | 2.08 | 1.53 |
+
+- At every length the noise part at r256 lies on more curved directions than at r16, so $R$ pushes harder toward flatness at r256, the sign the fall of $\operatorname{tr}H_i$ with rank requires.
+- Within each matrix the two ranks are about equally curved relative to random, so the excess of $\bar h$ at r256 comes from the allocation of norm across matrices.
+- The excess shrinks with training while the rank exponent of $\operatorname{tr}H_i$ grows, so $R$ matches neither the size nor the trend of the fall.
+
+**Normalization layers.** Each RMSNorm divides its input by the input's root-mean-square. A residual stream larger by a factor $g$ at every norm therefore scales each Jacobian $J_t$ by $1/g$ and every $\operatorname{tr}H_i$ by $g^{-2}$, one factor for all matrices. The root-mean-square of the residual stream entering the norms, on 8 sequences:
+
+| input of | base | r16 over base | r256 over r16 |
+|---|---|---|---|
+| layer-3 norm | 4.0 | 1.015 | 0.992 |
+| layer-9 norm | 6.0 | 1.043 | 1.023 |
+| layer-15 norm | 17.9 | 1.006 | 1.024 |
+| final norm | 24.4 | 0.914 | 1.054 |
+
+- From r16 to r256 the final norm lowers every $\operatorname{tr}H_i$ by $1.054^{-2} \approx 0.90$, about a third of the fall of $c_i$ in logarithm.
+- From the base model to r16 the final residual shrinks while the curvature also falls, the opposite of what the normalization alone predicts.
+
+The rank exponent of $\operatorname{tr}H_i$, and through it that of $\mathrm{SNR}_W$, therefore enters §11 as a measured input. It is a factor shared by all matrices, the final normalization supplies about a third of it, and the rest is not identified.
+
 The probes of §10 at the shorter and longer runs give the factors of $m/N = \mathrm{SNR}_f\,\omega$ at each length (rank exponents over r16–r256, averaged weights):
 
 | rank exponent of | $T = 1000$ | $T = 2000$ | $T = 4000$ |
@@ -597,7 +642,7 @@ The $\approx$ holds $\langle q/(1+q)\rangle$ at its mean over the ranks and drop
 | sum | $-0.17$, against $-0.152$ for $m/N$ measured |
 
 *Bound.* A priori:
-- the first term lies between 0 and $|E(256)|/\ln 16$ (§9). This cap is about twice the measured value, because r16 already makes a third to a half of the curvature change of r256, so the upper end of the range uses the measured value instead,
+- the first term lies between 0 and $|E(256)|/\ln 16$ (§9). This cap is about twice the measured value, because r16 already makes a third to a half of the curvature change of r256, so the upper end of the range uses the measured value instead, an input whose cause is open (§9),
 - the spread term lies between $-\tfrac12\langle q/(1+q)\rangle\langle D/(r+D)\rangle$ and 0, where the second factor bounds the exponent of $d_\sigma$.
 
 With $\nu = 1$ from (3) and $\kappa$ a property of the task, the magnitude of the exponent of $S^*$ is at most
@@ -659,8 +704,10 @@ $$\rho = \frac{S_x^2}{\|\Delta w\|_F^2\,\operatorname{tr}\Sigma_x/d_{\rm in}},$$
 
 In the order they would change the conclusion:
 1. **Why the curvature trace falls with rank.**
-   - The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training.
-   - Fine-tuning lowers it by $e^{-0.15}$ to $e^{-0.64}$, rank controls most of that change, and spreading a fixed-size adapter over more directions does not reproduce it.
+   - The noise energy is the Gauss–Newton curvature trace (§9), which falls as $r^{-0.07}$ to $r^{-0.11}$ at the end of training, by nearly one factor in every matrix.
+   - Spreading a fixed-size adapter over more directions does not reproduce the fall.
+   - The growth of the final residual norm supplies about a third of it.
+   - Noise-driven flattening has the right sign but neither the size nor the trend with training length.
    - With training length the mean energy grows faster at high rank (§9), which drives the drift of the exponent of $S^*$ toward zero. Why it grows faster is not known.
 2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ on the matrices that carry the mean (§11).
    - The agreement is within 20–25%.
@@ -809,6 +856,9 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Swap of logit errors and networks (§9) | `results/assumption_tests/llama_S0.036/gain_swap.json`, `gain_swap_base.json` | `scripts/analysis/gain_swap.py [--with_base]` |
 | Noise as Fisher, curvature change $E(r)$, truncations (§9) | `results/assumption_tests/llama_S0.036/fisher_check{,_base,_trunc}.json` | `scripts/analysis/fisher_check.py`, `scripts/analysis/truncate_adapter.py` |
 | Training length: curvature, curvature along the adapter (§9) | `results/assumption_tests/llama_S0.036/tscan/{fisher_T1000,fisher_T4000,curvature_along}.json`, `fisher_T4000_r256only.log` | `~/.tmp_scripts/tscan_worker.sh`, `scripts/analysis/curvature_along.py` |
+| Curvature along the noise part (§9) | `results/assumption_tests/llama_S0.036/tscan/curvature_noise_part.json` | `scripts/analysis/curvature_along.py --strip_top 4` |
+| Allocation of the norm across matrices (§9) | `results/assumption_tests/llama_S0.036/norm_allocation.json` | `python scripts/analysis/norm_allocation.py` |
+| Residual stream at each RMSNorm (§9) | `results/assumption_tests/llama_S0.036/residual_norms.json` | `scripts/analysis/residual_norms.py` |
 | Drift and random walk of the adapter (§9) | adapters every 500 steps in `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/r{16,256}` | `scripts/analysis/increment_correlation.py --ref <independent adapter>` |
 | Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
