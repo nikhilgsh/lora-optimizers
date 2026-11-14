@@ -93,16 +93,16 @@ The curvature cancels, so $N \propto r^{\alpha}$. Momentum changes (3) by a fact
 
 ## 4. The mean path: $m \propto r^{\beta}$
 
-If the mean step at given weights does not depend on $S$ and the steps are small (Appendix B), the mean path depends on $S$ and $T$ only through $S\,T$, and
-$$-\frac{\partial\bar{\mathcal L}}{\partial \ln S} = S\,T\,m, \tag{4}$$
-with $m$ at the end of the mean path. By (1) the left side is proportional to $r^\beta S^{-\kappa}$, so $m \propto r^{\beta}$.
+If every rank follows the same mean-path loss curve at a speed that depends on rank (B1′, Appendix B),
+$$-\frac{\partial\bar{\mathcal L}}{\partial \ln S} = \lambda(S, T)\; m, \tag{4}$$
+with $m$ at the end of the mean path and $\lambda$ the same at every rank. By (1) the left side is proportional to $r^\beta S^{-\kappa}$, so $m \propto r^{\beta}$.
 
 ## 5. Rank exponent of $S^*$
 
 By (2), (3) and (4),
-$$\frac mN \propto r^{\beta-\alpha}\,S^{-(\kappa+\nu)}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
+$$\frac mN \propto r^{\beta-\alpha}\,\frac{S^{1-\kappa-\nu}}{\lambda(S, T)}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
 $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Two consequences fix how $m/N$ must be measured.
-- At each rank's own $S^*$ the optimum condition, with (3) and (4), fixes $m/N$ to the same value at every rank. The rank exponent therefore needs $m/N$ at one $S$ shared by all ranks, or a correction by $S^{-(\kappa+\nu)}$ from (5) for measurements at different $S$.
+- At each rank's own $S^*$ the optimum condition, with (3) and (4), fixes $m/N$ to the same value at every rank. The rank exponent therefore needs $m/N$ at one $S$ shared by all ranks, or a correction by the $S$-dependence in (5) for measurements at different $S$. That correction is $S^{-(\kappa+\nu)}$ when $\lambda \propto S$.
 - $m$ is taken on the mean path. At the iterate the pull back enters $\bar g$, so $\langle \bar g, \bar u\rangle$ measured there is not the $m$ of (4).
 
 ## 6. What $m/N$ depends on
@@ -489,7 +489,7 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 | $\beta-\alpha$ from the fit of (1) | $-0.06$ |
 | $\beta-\alpha$ from $(\kappa+\nu)$ times the measured exponent of $S^*$ | $-0.18$ |
 
-- The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5) with $\kappa+\nu = 2.15$, not yet measured from gradients.
+- The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5), which assumes $\lambda \propto S$, with $\kappa+\nu = 2.15$; it is not yet measured from gradients.
 - With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
 
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
@@ -645,10 +645,7 @@ In the order they would change the conclusion:
    - Why $D$ takes these values is not derived.
 3. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
 4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
-5. **The derivation of (4).** It assumes the mean-path loss depends on $S$ and $T$ only through $S\,T$ (B1).
-   - The loss slope per unit of $\ln T$ is about three times its slope per unit of $\ln S$ near $S^*$, so B1 does not hold over this range.
-   - (5) still predicts the exponent of $S^*$ from gradients to within 0.01 at 2000 steps, which makes $\kappa$ in effect a fitted constant.
-   - $S^*$ has not been measured at 4000 steps.
+5. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
 6. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
@@ -680,15 +677,24 @@ On Qwen, A1 is strained because the step's noise is about as large as its mean, 
 ## Appendix B. The mean path, equation (4)
 
 Assumptions:
-- (B1) the mean step $\bar u(w)$ at given weights does not depend on $S$;
-- (B2) small steps, so the mean path follows the flow $d\bar w/d\tau = -\bar u(\bar w)$ in $\tau = S\,t$;
-- (B3) the gradient of the eval loss on the mean path equals $\bar g$;
+- (B1′) the mean-path loss is $\bar{\mathcal L}(S, T, r) = \ell\bigl(c(r)\,\phi(S, T)\bigr)$: every rank traverses the same loss curve $\ell$, rank sets only its speed $c(r)$, and $\phi$ is the same at every rank;
+- (B3) the gradient of the eval loss on the mean path equals $\bar g$, so the loss falls at $-d\bar{\mathcal L}/dt = S\,m$ per step;
 - (B4) $S$ is constant over the run.
 
-By (B1), (B2) and (B4), $\bar{\mathcal L}(S, T) = \ell(S\,T)$ for some function $\ell$. Along the flow $\ell'(\tau) = -\langle \bar g, \bar u\rangle = -m$ by (B3), so
-$$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = -S\,T\,\ell'(S\,T) = S\,T\,m.$$
+Differentiating (B1′) in $\ln S$ and in $t$ and dividing,
+$$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = \frac{\partial_{\ln S}\phi}{\partial_t\phi}\;S\,m = \lambda(S, T)\,m,$$
+with $\lambda$ free of rank because $c(r)$ cancels.
 
-B1 holds for a normalised step once the optimizer state has adapted to the weights. The state lags by about $1/(1-\beta_1)$ steps, which makes $\bar u$ depend on $S$ at first order. B4 fails in the Qwen runs, which hold the learning rate fixed.
+- The earlier assumption that the mean step does not depend on $S$ gives the special case $\phi = S\,T$ and $\lambda = S\,T$. It predicts equal slopes of $\bar{\mathcal L}$ in $\ln S$ and in $\ln T$.
+- B1′ predicts only that the ratio of the two slopes does not depend on rank. The table gives the ratio on the Llama step-size grid, with $\bar{\mathcal L}$ the loss at the averaged weights:
+
+| $T$ | r16 | r32 | r64 | r128 | r256 | rank exponent |
+|---|---|---|---|---|---|---|
+| 1000 | 3.32 | 2.96 | 3.04 | 2.93 | 3.08 | $-0.02$ |
+| 2000 | 3.89 | 3.88 | 3.66 | 3.73 | 3.96 | $-0.00$ |
+
+  The ratio is well above 1, so $\phi \neq S\,T$, and it has no rank trend, as B1′ requires. It also grows with $T$, so $\phi$ is not a product of powers of $S$ and $T$.
+- B4 fails in the Qwen runs, which hold the learning rate fixed.
 
 ## Appendix C. Normalised SGD on the factors
 
@@ -760,6 +766,7 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | item | data | how to reproduce |
 |---|---|---|
 | Fit of (1), $S^*$ exponents (§7) | Llama: `results/frob_ema/`, `results/frob_ema_l40s/`, grid `sstar_collapse.load_grid()`. Qwen: `results/real_river/central_flow_arms.json` | `python scripts/analysis/sstar_powerlaw_fit.py` |
+| Slope ratio for B1′ (Appendix B) | Llama grid `results/frob_ema{,_l40s}/` (`ema_eval` events) | `python scripts/analysis/b1prime_slopes.py` |
 | Qwen measured $S^*$ | `logs/e9*_drained_adapters_qwen05*` | `docs/notes/shared_step_size_central_flow.md` §6.1 |
 | Floor and $N$ (§7) | `results/step_response/resp_r*.json`, `results/tangent_noise/r*_hi.json` | `python scripts/analysis/step_response_exponents.py` |
 | Mean path without the fit (§7) | `results/real_river/river_valley_5rank.json` | `scripts/analysis/real_river_valley.py --spec` |
