@@ -1,6 +1,6 @@
 """Input-covariance spectrum of every LoRA-target layer and the alignment of the trained A factor with it.
 
-Real-model counterpart of the toy result (scripts/toy/shared_sstar_cenorm2.py, results/toy/c2s_sgd_none_spec*.json):
+Real-model counterpart of the toy result (scripts/toy/toy.py shared_cenorm, results/toy/c2s_sgd_none_spec*.json):
 there the loss-optimal rate obeys eta* x lambda_max(A Sigma_x A^T) = const across ranks, with lambda_max a spike
 lambda_1 ||A q_1||^2 on Sigma_x's top direction q_1. Here, per LoRA layer of a trained adapter:
     Sigma_x = E[x x^T] over non-pad tokens of held-out openmath docs (x = the layer's input),

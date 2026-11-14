@@ -147,7 +147,7 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - m4 (batch 1024, $\sigma_n=16$) matches m2 (batch 64, $\sigma_n=4$) to ≤3%, so only $\sigma_n/\sqrt{\text{batch}}$ matters.
 - The parameter-free theory (`scripts/toy/mse_signsgd_theory.py`, `m2_theory_corr.log`) gets $\eta^*$ within 4%, $S^*$ within 7% and the exponents (+0.134 against +0.158). It over-predicts r64 by 35% in m4.
 
-**F13. Linear with momentum on every map** (`scripts/toy/shared_sstar_toy.py`; $\beta_1=0.9$, $\sigma_n=0.1$, batch 32). Outcome:
+**F13. Linear with momentum on every map** (`scripts/toy/toy.py shared`; $\beta_1=0.9$, $\sigma_n=0.1$, batch 32). Outcome:
 - Wide Adam at $d=4096$ gives $e_r$ −0.05 / −0.02 / +0.05 over r4–64 (base / seed 1 / batch 8). Its $S^*$ falls 0.68× / 0.60× / 0.88× from r16 to r64. polora_w gives −0.12 with a 0.38× fall (`wide_*_d4096_a0.5*.json`).
 - A flat teacher gives +0.71 (Adam) and +0.40 (SGD) (`ladder_d1024_*_a0.0.json`). No label noise gives +0.38 to +0.50 with $\eta^*$ rank-free (`scan4_adam_*_n0.0.json`).
 - In `rd_polora_d1024_*`, batch 32 gives ratio 0.51–0.57 while batch 256 / 1024 give 2.74 / 1.94–2.13. The gradient noise/signal of $G_B$ is 7.6 / 9.3 at b32 against 3.5 / 4.1 at b1024 (`rd_gnoise_*`).
@@ -169,7 +169,7 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 
 **Nonlinear and cross-entropy toys.**
 
-**F15. Single-matrix CE, two-layer tanh and deep linear, with Adam / SGD / signSGD** (`scripts/toy/shared_sstar_ce.py`, `shared_sstar_cenorm*.py`, `shared_sstar_nl.py`, `shared_sstar_deep.py`; outputs at the top level of `results/toy/`). Readout: `scripts/toy/toy_exponents.py`.
+**F15. Single-matrix CE, two-layer tanh and deep linear, with Adam / SGD / signSGD** (`scripts/toy/toy.py shared_ce`, `shared_cenorm`, `shared_nl`, `shared_deep`; outputs at the top level of `results/toy/`). Readout: `scripts/toy/toy_exponents.py`.
 - CE Adam gives $e_r$ +0.03 at T3000 (RMSNorm, $d=2048$, `cenorm_adam_d2048.json`; −0.04 in `abl_A0`). No norm gives −0.06 (`abl_A1`). A flat teacher gives +0.14 (`abl_A4`). Isotropic $\Sigma_x$ gives −0.55, a failed calibration (`abl_A3`).
 - SGD gives −0.18 to −0.24 for $T\ge1000$ (`c2s*`, `c6*`), and SGD without momentum gives −0.19 (`c5_sgd_nomom`). signSGD with momentum gives −0.07, batch 1024 gives −0.04 (`c11`), and frozen-A signSGD gives +0.01 (`c13`).
 - $\eta^*\propto r^{-0.3\ldots-0.66}$ throughout.

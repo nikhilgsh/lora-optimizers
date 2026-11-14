@@ -1,4 +1,5 @@
 """Cross-entropy toy for the shared optimal step size S̄* across LoRA rank (softmax over K classes, as an LM's token loss).
+Ported from scripts/toy/shared_sstar_ce.py (same seed -> same instance, trajectory and output JSON).
 
     student logits z = (W0 + B A) x          teacher logits z* = (W0 + D*) x,   label y ~ softmax(z* / temp)
     W0 (K x d) random with logit scale `w0scale`, D* power-law spectrum (k^-alpha, ||D*||_F = dnorm),
@@ -8,19 +9,18 @@ move with the trajectory. Population loss: CE against the teacher's full distrib
 minus the teacher entropy (= KL(teacher || student), so 0 is perfect).
 Per lr (batched): S(t) = ||B dA + dB A||_F; at each eval T, along the factor path of the step just taken:
     a = 4 f(1/2) - f(1), b = 2 (f(1) - 2 f(1/2)), kappa = 2 b / S^2, t* = -a / (2 b)   (as train.py's loss_delta probe).
-Optimizers: adam, polora_w (PoLoRA whitening, as shared_sstar_nl.py). Output format as shared_sstar_toy.py.
+Optimizers: adam, polora_w (PoLoRA whitening, lora_playground.toy.shared.Whitener). Output format as the linear toy.
 """
 import argparse
-import json
 import math
 
 import torch
 
-from shared_sstar_toy import polar, sstar
+from lora_playground.toy.shared import Whitener, adam, device_dtype, dump, finite_or_inf, ladders, report
 
 
-def main():
-    p = argparse.ArgumentParser()
+def add_args(p):
+    """CLI flags (identical to the former scripts/toy/shared_sstar_ce.py)"""
     p.add_argument("--d", type=int, default=1024)
     p.add_argument("--K", type=int, default=1024, help="number of classes (vocab)")
     p.add_argument("--ranks", type=str, default="4,16,64")
@@ -41,26 +41,26 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
     p.add_argument("--out", type=str, default=None)
-    args = p.parse_args()
-    args.evals = [int(x) for x in args.evals.split(",")]
-    DEV = args.device
-    DT = torch.float32 if DEV != "cpu" else torch.float64
-    lrs = [args.lr_min * (args.lr_max / args.lr_min) ** (i / (args.n_lr - 1)) for i in range(args.n_lr)]
-    res = {}
-    for r in [int(x) for x in args.ranks.split(",")]:
-        res[r] = run(r, lrs, args, DEV, DT)
-        print(f"rank {r} done", flush=True)
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv)
+    a.evals = [int(x) for x in a.evals.split(",")]
+    return a
+
+
+def main(argv=None):
+    args = parse(argv)
+    lrs, res = ladders(args, run, done_msg=True)
     print(f"ce opt={args.opt} d={args.d} K={args.K} alpha={args.alpha} dnorm={args.dnorm} w0scale={args.w0scale} batch={args.batch}")
-    for T in args.evals:
-        row = {r: sstar(lrs, res[r][T]) + (min(res[r][T]["loss"]),) for r in res}
-        print(f"T={T}: " + "  ".join(f"r{r}: S*={v[0]:.4g} eta*={v[1]:.3g} Lmin={v[3]:.4g}" if v[0] else f"r{r}: edge lr={v[1]:.3g}" for r, v in row.items()))
-    if args.out:
-        json.dump({"args": vars(args), "lrs": lrs, "res": {str(r): {str(T): v for T, v in dd.items()} for r, dd in res.items()}},
-                  open(args.out, "w"))
+    report(lrs, res, args.evals)
+    dump(args, lrs, res)
 
 
-def run(rank, lrs, args, DEV, DT):
-    from shared_sstar_nl import inv_sqrt_rel, diag_inv_sqrt_rel
+def run(rank, lrs, args):
+    DEV = args.device
+    DT = device_dtype(DEV)
     g = torch.Generator(device=DEV).manual_seed(args.seed)
     d, K, L = args.d, args.K, len(lrs)
     rn = lambda *s: torch.randn(*s, generator=g, dtype=DT, device=DEV)
@@ -82,8 +82,7 @@ def run(rank, lrs, args, DEV, DT):
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
     B = torch.zeros(L, K, rank, dtype=DT, device=DEV)
     mA, mB, vA, vB = torch.zeros_like(A), torch.zeros_like(B), torch.zeros_like(A), torch.zeros_like(B)
-    CB = torch.zeros(L, rank, rank, dtype=DT, device=DEV); CA = torch.zeros_like(CB)
-    Qd = torch.zeros(L, d, dtype=DT, device=DEV); Pd = torch.zeros(L, K, dtype=DT, device=DEV)
+    W = Whitener(L, rank, d, K, DT, DEV)
 
     def pop_loss(A, B):
         out = []
@@ -114,25 +113,11 @@ def run(rank, lrs, args, DEV, DT):
         GA = (B.transpose(1, 2) @ R) @ X.T
         GB = R @ (A @ X).transpose(1, 2)
         if args.opt == "adam":
-            b1, b2 = 0.9, 0.999
-            mA = b1 * mA + (1 - b1) * GA; mB = b1 * mB + (1 - b1) * GB
-            vA = b2 * vA + (1 - b2) * GA ** 2; vB = b2 * vB + (1 - b2) * GB ** 2
-            c1, c2 = 1 - b1 ** t, 1 - b2 ** t
-            dA = -lr * (mA / c1) / ((vA / c2).sqrt() + 1e-8)
-            dB = -lr * (mB / c1) / ((vB / c2).sqrt() + 1e-8)
+            mA, vA, dA = adam(mA, vA, GA, lr, t)
+            mB, vB, dB = adam(mB, vB, GB, lr, t)
         else:
             mA = args.beta * mA + GA; mB = args.beta * mB + GB
-            CB = 0.99 * CB + 0.01 * GA @ GA.transpose(1, 2)
-            CA = 0.99 * CA + 0.01 * GB.transpose(1, 2) @ GB
-            Qd = 0.99 * Qd + 0.01 * GA.square().sum(1)
-            Pd = 0.99 * Pd + 0.01 * GB.square().sum(2)
-            CBi, CAi = inv_sqrt_rel(CB), inv_sqrt_rel(CA)
-            qi, pi = diag_inv_sqrt_rel(Qd).unsqueeze(1), diag_inv_sqrt_rel(Pd).unsqueeze(2)
-            rA = CBi @ polar(CBi @ mA * qi) * qi
-            rB = pi * polar(pi * mB @ CAi) @ CAi
-            rho = lr / (torch.linalg.matrix_norm(A, ord=2) + torch.linalg.matrix_norm(B, ord=2)).view(L, 1, 1)
-            dA = -rho * rA / torch.linalg.matrix_norm(rA, ord=2).clamp_min(1e-30).view(L, 1, 1)
-            dB = -rho * rB / torch.linalg.matrix_norm(rB, ord=2).clamp_min(1e-30).view(L, 1, 1)
+            dA, dB = W.step(mA, mB, GA, GB, A, B, lr)
         U = B @ dA + dB @ A
         Snow = torch.linalg.matrix_norm(U)
         S_hist.append(Snow.clone())
@@ -162,9 +147,4 @@ def run(rank, lrs, args, DEV, DT):
             diag_at[t]["student_entropy"] = torch.cat(ent).tolist()
             diag_at[t]["teacher_entropy"] = He.item()
     S = torch.stack(S_hist)
-    return {T: {"loss": [x if math.isfinite(x) else float("inf") for x in loss_at[T].tolist()],
-                "Sbar": S[:T].mean(0).tolist(), **diag_at[T]} for T in loss_at}
-
-
-if __name__ == "__main__":
-    main()
+    return {T: {"loss": finite_or_inf(loss_at[T].tolist()), "Sbar": S[:T].mean(0).tolist(), **diag_at[T]} for T in loss_at}

@@ -1,6 +1,6 @@
-"""One-step probes on the toy trajectory (scripts/toy/shared_sstar_toy.py) at a fixed lr per rank.
+"""One-step probes on the toy trajectory (scripts/toy/toy.py shared) at a fixed lr per rank.
 
-Same teacher, data and optimizers as shared_sstar_toy.py (same seed -> same trajectory as the lr-grid run at that lr).
+Same teacher, data and optimizers as lora_playground.toy.shared (same seed -> same trajectory as the lr-grid run at that lr).
 At each probe step T, from the current state (factors + optimizer moments), K fresh minibatches each give one candidate
 merged step U_k = B dA_k + dB_k A (not applied); then
     noise fraction  nf    = N^2 / mean||U_k||_F^2,   N^2 = mean_k ||U_k - U_mean||_F^2 * K/(K-1)
@@ -15,7 +15,7 @@ import math
 
 import torch
 
-from shared_sstar_toy import polar
+from lora_playground.toy.linalg import polar_svd as polar
 
 
 def main():

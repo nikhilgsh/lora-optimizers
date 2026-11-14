@@ -1,4 +1,5 @@
-"""Rank exponents of eta*, S̄*/eta* and S̄* from shared_sstar_toy.py outputs.
+"""Rank exponents of eta*, S̄*/eta* and S̄* from the shared_sstar toy outputs
+(scripts/toy/toy.py shared / shared_nl / shared_ce / shared_cenorm / shared_deep).
 
 For each json and horizon T: per-rank (S̄*, eta*) from the 3-point quadratic (in log S̄ and in log lr) around the
 grid-best lr, then least-squares slopes in log r, and the spread max/min of S̄* across ranks.
@@ -10,8 +11,7 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from shared_sstar_toy import sstar  # noqa: E402
+from lora_playground.toy.shared import sstar
 
 
 def main():

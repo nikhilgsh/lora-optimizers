@@ -1,23 +1,28 @@
 """Cross-entropy toy with an RMSNorm after the adapted layer (bottom-up toy for the shared optimal step size S̄*).
+Ported from scripts/toy/shared_sstar_cenorm2.py, which extended scripts/toy/shared_sstar_cenorm.py; this module serves
+both (same seed -> same trajectory and the same values for every key either script wrote; the cenorm records gain the
+cenorm2 diagnostics).
 
     u = (W0 + B A) x,   h = u / rms(u)  (RMSNorm, no gain),   logits z = V h,   label y ~ softmax(V h*), h* from W0 + D*
 W0 (d x d) random (rows ~ N(0, 1/d)), V (K x d) fixed readout with logit std `vscale`, D* power-law (k^-alpha,
 ||D*||_F = dnorm), x ~ N(0, Sigma_x). The normalization makes the loss invariant to the scale of u, so the curvature
 w.r.t. the adapted weight falls as ||W x|| grows: a candidate for the real runs' kappa_u ~ 1/S on-trajectory.
-Same optimizers (adam, polora_w), same S, same float64 window-averaged factor-path probe (a, b, kappa, t*) as
-shared_sstar_ce.py; population loss = KL(teacher || student) on a fixed held-out input set.
+Optimizers sgd (momentum), signsgd (momentum), adam, polora_w; same S and the same float64 window-averaged factor-path
+probe (a, b, kappa, t*) as shared_ce; population loss = KL(teacher || student) on a fixed held-out input set.
+Diagnostics: telescoping check, merged-step energy split on Sigma_x's top eigendirections, Frobenius decomposition of
+the merged step, gradient sizes, signal/noise of the factor gradients (--norm none), curvature scales, and for --opt sgd
+a second fresh draw (noise fraction, drift and noise curvature).
 """
 import argparse
-import json
 import math
 
 import torch
 
-from shared_sstar_toy import polar, sstar
+from lora_playground.toy.shared import Whitener, adam, device_dtype, dump, finite_or_inf, ladders, report
 
 
-def main():
-    p = argparse.ArgumentParser()
+def add_args(p):
+    """CLI flags (identical to the former scripts/toy/shared_sstar_cenorm2.py, a superset of shared_sstar_cenorm.py's)"""
     p.add_argument("--d", type=int, default=1024)
     p.add_argument("--K", type=int, default=1024)
     p.add_argument("--ranks", type=str, default="4,16,64")
@@ -40,31 +45,30 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", type=str, default="cuda")
     p.add_argument("--out", type=str, default=None)
-    args = p.parse_args()
-    args.evals = [int(x) for x in args.evals.split(",")]
-    DEV = args.device
-    DT = torch.float32 if DEV != "cpu" else torch.float64
-    lrs = [args.lr_min * (args.lr_max / args.lr_min) ** (i / (args.n_lr - 1)) for i in range(args.n_lr)]
-    res = {}
-    for r in [int(x) for x in args.ranks.split(",")]:
-        res[r] = run(r, lrs, args, DEV, DT)
-        print(f"rank {r} done", flush=True)
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv)
+    a.evals = [int(x) for x in a.evals.split(",")]
+    return a
+
+
+def main(argv=None):
+    args = parse(argv)
+    lrs, res = ladders(args, run, done_msg=True)
     print(f"cenorm opt={args.opt} d={args.d} K={args.K} alpha={args.alpha} dnorm={args.dnorm} vscale={args.vscale}")
-    for T in args.evals:
-        row = {r: sstar(lrs, res[r][T]) + (min(res[r][T]["loss"]),) for r in res}
-        print(f"T={T}: " + "  ".join(f"r{r}: S*={v[0]:.4g} eta*={v[1]:.3g} Lmin={v[3]:.4g}" if v[0] else f"r{r}: edge lr={v[1]:.3g}" for r, v in row.items()))
-    if args.out:
-        json.dump({"args": vars(args), "lrs": lrs, "res": {str(r): {str(T): v for T, v in dd.items()} for r, dd in res.items()}},
-                  open(args.out, "w"))
+    report(lrs, res, args.evals)
+    dump(args, lrs, res)
 
 
 def rmsnorm(u):
     return u / u.square().mean(-2, keepdim=True).add(1e-12).sqrt()
 
 
-def run(rank, lrs, args, DEV, DT):
-    from shared_sstar_nl import inv_sqrt_rel, diag_inv_sqrt_rel
-    global NORM
+def run(rank, lrs, args):
+    DEV = args.device
+    DT = device_dtype(DEV)
     NORM = rmsnorm if args.norm == "rms" else (lambda u: u)
     g = torch.Generator(device=DEV).manual_seed(args.seed)
     d, K, L = args.d, args.K, len(lrs)
@@ -90,8 +94,7 @@ def run(rank, lrs, args, DEV, DT):
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
     B = torch.zeros(L, d, rank, dtype=DT, device=DEV)
     mA, mB, vA, vB = torch.zeros_like(A), torch.zeros_like(B), torch.zeros_like(A), torch.zeros_like(B)
-    CB = torch.zeros(L, rank, rank, dtype=DT, device=DEV); CA = torch.zeros_like(CB)
-    Qd = torch.zeros(L, d, dtype=DT, device=DEV); Pd = torch.zeros(L, d, dtype=DT, device=DEV)
+    W = Whitener(L, rank, d, d, DT, DEV)
 
     def pop_loss(A, B):
         out = []
@@ -157,25 +160,11 @@ def run(rank, lrs, args, DEV, DT):
             mA = args.beta * mA + (1 - args.beta) * GA; mB = args.beta * mB + (1 - args.beta) * GB
             dA, dB = -lr * torch.sign(mA), -lr * torch.sign(mB)
         elif args.opt == "adam":
-            b1, b2 = 0.9, 0.999
-            mA = b1 * mA + (1 - b1) * GA; mB = b1 * mB + (1 - b1) * GB
-            vA = b2 * vA + (1 - b2) * GA ** 2; vB = b2 * vB + (1 - b2) * GB ** 2
-            c1, c2 = 1 - b1 ** t, 1 - b2 ** t
-            dA = -lr * (mA / c1) / ((vA / c2).sqrt() + 1e-8)
-            dB = -lr * (mB / c1) / ((vB / c2).sqrt() + 1e-8)
+            mA, vA, dA = adam(mA, vA, GA, lr, t)
+            mB, vB, dB = adam(mB, vB, GB, lr, t)
         else:
             mA = args.beta * mA + GA; mB = args.beta * mB + GB
-            CB = 0.99 * CB + 0.01 * GA @ GA.transpose(1, 2)
-            CA = 0.99 * CA + 0.01 * GB.transpose(1, 2) @ GB
-            Qd = 0.99 * Qd + 0.01 * GA.square().sum(1)
-            Pd = 0.99 * Pd + 0.01 * GB.square().sum(2)
-            CBi, CAi = inv_sqrt_rel(CB), inv_sqrt_rel(CA)
-            qi, pi = diag_inv_sqrt_rel(Qd).unsqueeze(1), diag_inv_sqrt_rel(Pd).unsqueeze(2)
-            rA = CBi @ polar(CBi @ mA * qi) * qi
-            rB = pi * polar(pi * mB @ CAi) @ CAi
-            rho = lr / (torch.linalg.matrix_norm(A, ord=2) + torch.linalg.matrix_norm(B, ord=2)).view(L, 1, 1)
-            dA = -rho * rA / torch.linalg.matrix_norm(rA, ord=2).clamp_min(1e-30).view(L, 1, 1)
-            dB = -rho * rB / torch.linalg.matrix_norm(rB, ord=2).clamp_min(1e-30).view(L, 1, 1)
+            dA, dB = W.step(mA, mB, GA, GB, A, B, lr)
         if args.freeze_A:
             dA = torch.zeros_like(dA)
         Snow = torch.linalg.matrix_norm(B @ dA + dB @ A)
@@ -315,9 +304,4 @@ def run(rank, lrs, args, DEV, DT):
                 diag_at[t].update({"noise_frac2": (acc[t][6] / k_).tolist(), "kappa_drift": (acc[t][7] / k_).tolist(),
                                    "kappa_noise": (acc[t][8] / k_).tolist()})
     S = torch.stack(S_hist)
-    return {T: {"loss": [x if math.isfinite(x) else float("inf") for x in loss_at[T].tolist()],
-                "Sbar": S[:T].mean(0).tolist(), **diag_at[T]} for T in loss_at}
-
-
-if __name__ == "__main__":
-    main()
+    return {T: {"loss": finite_or_inf(loss_at[T].tolist()), "Sbar": S[:T].mean(0).tolist(), **diag_at[T]} for T in loss_at}

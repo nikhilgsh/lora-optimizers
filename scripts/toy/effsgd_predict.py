@@ -1,4 +1,4 @@
-"""Effective-SGD prediction of eta*(r), S*(r) for the frozen-A signSGD toy (shared_sstar_cenorm2.py --opt signsgd
+"""Effective-SGD prediction of eta*(r), S*(r) for the frozen-A signSGD toy (scripts/toy/toy.py shared_cenorm --opt signsgd
 --beta 0 --freeze_A --norm none), with nothing fitted to the lr sweep.
 
 Model (low per-entry SNR sign descent on B, A fixed):
@@ -18,7 +18,7 @@ sys.path.insert(0, "scripts/toy")      # bootstrap: the toy modules live in scri
 
 
 def setup(args, rank):
-    """Rebuild the toy's population and A with the same RNG sequence as shared_sstar_cenorm2.run (CPU, float64)."""
+    """Rebuild the toy's population and A with the same RNG sequence as lora_playground.toy.shared_cenorm.run (CPU, float64)."""
     DEV, DT = "cpu", torch.float64
     g = torch.Generator(device=DEV).manual_seed(args["seed"])
     d, K = args["d"], args["K"]
