@@ -6,6 +6,9 @@ At each adapter, on the same sequences, per adapted matrix i:
                                                                           = tr of the Gauss-Newton curvature of W_i)
 and per token E||p_t - y_t||^2 (true targets) against E(1 - ||p_t||^2) (= its expectation under y ~ p).
 The empirical Fisher equals the Fisher when the model is calibrated; then N is curvature and r[N] = r[tr GN].
+With an adapter (B, A) loaded, also the factor-space Fisher traces under y ~ p (Damian et al. 2106.06530 Prop. 5:
+noise with covariance ~ H drifts the factors down tr H_theta):  fA = E_seq ||B^T G||_F^2,  fB = E_seq ||G A^T||_F^2,
+G = sum_t delta_t a_t^T.  Tags may carry a suffix (r16_s500); the rank exponent is fitted only over tags of the form r<int>.
 K_SAMPLES label draws per sequence. Usage: python scripts/analysis/fisher_check.py --adapters r16:<path>,... --out <json>
 """
 import argparse
@@ -71,7 +74,8 @@ def main():
                 base = {n: mods[n].weight.data.clone() for n in fac}
             for n in fac:
                 mods[n].weight.data.copy_(base[n] + fac[n][0] @ fac[n][1])
-        acc = {n: dict(emp=0.0, fish=0.0, d2_emp=0.0, d2_fish=0.0) for n in MATRICES}
+        acc = {n: dict(emp=0.0, fish=0.0, d2_emp=0.0, d2_fish=0.0, fA=0.0, fB=0.0) for n in MATRICES}
+        cur = None if path == "none" else fac
         tok = dict(e2=0.0, unc=0.0, loss=0.0, n=0)
         for b in seqs:
             c = {k: v.to(dev) for k, v in b.items()}
@@ -96,12 +100,17 @@ def main():
                     A_, D_ = cache[n]["a"], cache[n]["d"]
                     acc[n][kind] += w * ((D_ @ D_.T) * (A_ @ A_.T)).sum().item()
                     acc[n]["d2_" + kind] += w * D_.square().sum().item()
+                    if kind == "fish" and cur is not None:   # B^T G = (D B)^T A_,  G A^T = D^T (A_ A^T)
+                        Bf, Af = cur[n]
+                        acc[n]["fA"] += w * ((D_ @ Bf).T @ A_).square().sum().item()
+                        acc[n]["fB"] += w * (D_.T @ (A_ @ Af.T)).square().sum().item()
                 del g
             del logits, pr, h
         ns = len(seqs)
         out[tag] = {"tokens": {"E_e2": tok["e2"] / tok["n"], "E_uncertainty": tok["unc"] / tok["n"], "loss": tok["loss"] / tok["n"]},
                     "matrices": {n: {"N_emp": v["emp"] / ns, "N_fisher": v["fish"] / ns,
-                                     "d2_emp": v["d2_emp"] / ns, "d2_fisher": v["d2_fish"] / ns} for n, v in acc.items()}}
+                                     "d2_emp": v["d2_emp"] / ns, "d2_fisher": v["d2_fish"] / ns,
+                                     "fA_fisher": v["fA"] / ns, "fB_fisher": v["fB"] / ns} for n, v in acc.items()}}
         t = out[tag]["tokens"]
         print(tag, f"E||p-y||^2 {t['E_e2']:.4f}  E(1-||p||^2) {t['E_uncertainty']:.4f}  loss {t['loss']:.4f} |",
               " ".join(f"{n.split('layers.')[1][:12]}:{v['N_emp'] / v['N_fisher']:.3f}" for n, v in out[tag]["matrices"].items()),
@@ -114,7 +123,7 @@ def main():
                 print(f"{t}: ln trH(adapter) - ln trH(base) per matrix: " + " ".join(
                     f"{n.split('layers.')[1][:10]}:{math.log(out[t]['matrices'][n]['N_fisher'] / out['base']['matrices'][n]['N_fisher']):+.3f}"
                     for n in MATRICES))
-    tags = [t for t in out if t != "base"]; lr_ = [math.log(int(t[1:])) for t in tags]
+    tags = [t for t in out if t[0] == "r" and t[1:].isdigit()]; lr_ = [math.log(int(t[1:])) for t in tags]
 
     def slope(ys):
         mx, my = sum(lr_) / len(lr_), sum(ys) / len(ys)
