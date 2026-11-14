@@ -76,7 +76,12 @@ def run(rank, lrs, a, dev):
             return Lx @ z, a.noise_std * (Leps @ e)
         X = Lx @ rn(d, n); e = a.noise_std * (Leps @ rn(d, n))
         if a.noise == "heavy":
-            chi = torch.distributions.Chi2(torch.tensor(float(a.heavy_nu), device=dev)).sample((n,))
+            # Chi2 sampling takes no generator: seed a forked global RNG from the run's generator g so heavy-noise runs
+            # are reproducible (the pre-port script drew from the unseeded global RNG)
+            sub = int(torch.randint(0, 2 ** 62, (1,), generator=g, device=dev))
+            with torch.random.fork_rng(devices=[torch.device(dev)] if torch.device(dev).type == "cuda" else []):
+                torch.manual_seed(sub)
+                chi = torch.distributions.Chi2(torch.tensor(float(a.heavy_nu), device=dev)).sample((n,))
             zeta = ((a.heavy_nu - 2) / chi).sqrt()
             X, e = X * zeta, e * zeta
         return X, e
