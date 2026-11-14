@@ -44,7 +44,13 @@ ROOT = setup_root(__file__)
 OUT = os.path.join(ROOT, "results/s_loss_model")
 RANKS = (16, 32, 64, 128, 256)
 DATA = "data/openmath_instruct_2_2m_packed_seq2048_llama32"
-OFFLOADER_GLOBS = ("results/frob_step/r*_S*.log", "results/s_replay/*.out")
+# (glob, source flag, minimum horizon). assumption_tests: constant-S horizon scan (T = 1000/4000; train_* and
+# cont_* are separate runs of the same config) and the 20k-step constant-S long runs (read up to their current
+# eval); added as held-out horizon tests. Names containing smoke/timeout are aborted attempts and skipped.
+OFFLOADER_GLOBS = (("results/frob_step/r*_S*.log", "results_dir", 2000), ("results/s_replay/*.out", "results_dir", 2000),
+                   ("results/assumption_tests/llama_S0.036/tscan/train_r*_T*.log", "assumption_tests", 1000),
+                   ("results/assumption_tests/llama_S0.036/tscan/cont_r*_T*.log", "assumption_tests", 1000),
+                   ("results/assumption_tests/long_run/train_r*_S*.log", "assumption_tests", 1000))
 
 
 def _segments(path):
@@ -190,10 +196,10 @@ def s_per_step(row, key="S"):
     return np.interp(k, row[f"{key}_steps"], row[key])
 
 
-def admit(cfg, proto):
+def admit(cfg, proto, min_steps=2000):
     return (cfg and cfg.get("optimizer") == "kl-diag-polar-lora" and cfg.get("seed") == 0
             and cfg.get("model_name") == "meta-llama/Llama-3.2-1B" and cfg.get("data_dir") == DATA
-            and cfg.get("lora_r") in RANKS and (cfg.get("max_steps") or 0) >= 2000
+            and cfg.get("lora_r") in RANKS and (cfg.get("max_steps") or 0) >= min_steps
             and cfg.get("target_modules") == "all-linear" and cfg.get("lora_init_b", "zero") == "zero"
             and cfg.get("execution_source_dirty") is not True and A.pred_matches(cfg, proto))
 
@@ -214,15 +220,17 @@ def main():
         _, lr, med, tgt, ev_seg = read_events(path)
         ev = {e["step"]: e["eval_loss"] for e in hist if e.get("event") == "eval" and "eval_loss" in e}
         rows.append(build_row(path, cfg, ev or ev_seg, lr, med, tgt, "loader"))
-    for pat in OFFLOADER_GLOBS:
+    for pat, source, min_steps in OFFLOADER_GLOBS:
         for path in sorted(glob.glob(os.path.join(ROOT, pat))):
+            if "smoke" in path or "timeout" in path:
+                continue
             raw, lr, med, tgt, ev = read_events(path)
             # the raw config line keeps the CLI flags under _cli_args (the loader flattens them)
             cfg = {**(raw or {}).get("_cli_args", {}), **{k: v for k, v in (raw or {}).items() if v is not None}}
-            if not admit(cfg, proto):
+            if not admit(cfg, proto, min_steps):
                 drop["config_offloader"] += 1
                 continue
-            rows.append(build_row(path, cfg, ev, lr, med, tgt, "results_dir"))
+            rows.append(build_row(path, cfg, ev, lr, med, tgt, source))
     keep = []
     for r in rows:
         if not r["S"]:
