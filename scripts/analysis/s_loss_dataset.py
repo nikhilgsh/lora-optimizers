@@ -19,7 +19,9 @@ all-linear (module-split probes); lora_init_b != zero (symmetric-init ablation);
 true; non-finite or > 0.6 last eval (diverged); no S log.
 
 Output: results/s_loss_model/dataset.json and dataset.parquet, one row per run, with S on its logged grid
-(`S_steps`, `S`) -- expand to every step with `s_per_step(row)` -- and eval steps/losses.
+(`S_steps`, `S`) -- expand to every step with `s_per_step(row)` -- and eval steps/losses. Runs that log the
+per-pair merged step (event merged_step) also carry the ELR-normalized rate (`S_elr_steps`, `S_elr`),
+lr * median_i ||Delta W_i||_F / ||W0_i||_F (Liu et al. 2608.24814 eq. 1); `s_per_step(row, "S_elr")`.
 
     python scripts/analysis/s_loss_dataset.py
 """
@@ -121,6 +123,7 @@ def build_row(path, cfg, ev, lr, med, tgt, source):
             assert np.allclose(logged[ok], S[ok], rtol=1e-6), path
     ks = sorted(ev)
     peak = float(np.max(S)) if len(S) else float("nan")
+    est, eS = elr_series(path)
     return dict(
         run_id=f"{cfg.get('log_group') or os.path.basename(os.path.dirname(path))}/{os.path.basename(path)}",
         log_path=os.path.relpath(path, ROOT), source=source, rank=int(cfg["lora_r"]), family=fam,
@@ -129,14 +132,62 @@ def build_row(path, cfg, ev, lr, med, tgt, source):
         peak_S=peak, S_steps=st.tolist(), S=S.tolist(), S_product=prod.tolist(),
         eval_steps=ks, eval_loss=[ev[k] for k in ks], final_step=ks[-1] if ks else None,
         final_loss=ev[ks[-1]] if ks else None, complete=bool(ks) and ks[-1] == T,
+        S_elr_steps=[s for s in est if s <= T], S_elr=[v for s, v in zip(est, eS) if s <= T],
         git_commit=cfg.get("git_commit"), execution_source_dirty=cfg.get("execution_source_dirty"),
     )
 
 
-def s_per_step(row):
+BASE_MODEL = "meta-llama/Llama-3.2-1B"
+PROJ = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+_W0 = None
+
+
+def w0_fro():
+    """||W0_i||_F of the 112 adapted base weights in the optimizer-pair order of the merged_step event
+    (train.py: collect_lora_pairs_named = model.named_modules order: layer-major, q,k,v,o,gate,up,down).
+    Cached to results/s_loss_model/w0_fro.json."""
+    global _W0
+    if _W0 is not None:
+        return _W0
+    cache = os.path.join(OUT, "w0_fro.json")
+    if os.path.exists(cache):
+        _W0 = np.array(json.load(open(cache))["fro"])
+        return _W0
+    import torch
+    from huggingface_hub import snapshot_download
+    from safetensors import safe_open
+    d = snapshot_download(BASE_MODEL, allow_patterns=["model.safetensors"], local_files_only=True)
+    names = [f"model.layers.{l}.{'self_attn' if m in PROJ[:4] else 'mlp'}.{m}.weight" for l in range(16) for m in PROJ]
+    with safe_open(os.path.join(d, "model.safetensors"), "pt") as fh:
+        _W0 = np.array([float(fh.get_tensor(n).float().norm()) for n in names])
+    os.makedirs(OUT, exist_ok=True)
+    json.dump({"model": BASE_MODEL, "names": names, "fro": _W0.tolist()}, open(cache, "w"))
+    return _W0
+
+
+def elr_series(path):
+    """S_ELR(t) = lr * median_i(merged_tangent_over_lr_i / ||W0_i||_F) from merged_step events (realized
+    ||Delta W_i||_F, after any schedule multiplier); ([], []) when the run logs no per-pair merged step."""
+    w0 = None
+    out = {}
+    for seg in _segments(path):
+        for line in open(seg):
+            if '"event": "merged_step"' in line:
+                e = json.loads(line)
+                v = np.asarray(e["merged_tangent_over_lr"], float)
+                if w0 is None:
+                    w0 = w0_fro()
+                if len(v) != len(w0):
+                    return [], []
+                out[e["step"]] = float(e["lr"] * np.median(v / w0))
+    st = sorted(out)
+    return st, [out[k] for k in st]
+
+
+def s_per_step(row, key="S"):
     """S at every step 1..horizon: linear interpolation of the logged grid, constant beyond its ends."""
     k = np.arange(1, row["horizon"] + 1)
-    return np.interp(k, row["S_steps"], row["S"])
+    return np.interp(k, row[f"{key}_steps"], row[key])
 
 
 def admit(cfg, proto):

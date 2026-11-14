@@ -54,6 +54,20 @@ def as_run(r):
     return {"S": r["S_full"], "eval": r["ev"]}
 
 
+EXTRA_NAMES = {"log_sm": "S_m", "p": "p", "f": "f", "log_s0": "s0"}
+
+
+def extras_report(th, law, bl, bh):
+    """{name: value, bounds, interior} for the law's shared extra parameters (log-parametrized ones exponentiated)."""
+    nx, extra = len(M.EXTRAS[law]), {}
+    for i, x in enumerate(M.EXTRAS[law]):
+        j = len(th) - nx + i
+        tr = np.exp if x.startswith("log_") else (lambda v: v)
+        extra[EXTRA_NAMES[x]] = dict(value=float(tr(th[j])), bounds=[float(tr(bl[j])), float(tr(bh[j]))],
+                                     interior=bool(bl[j] + 1e-3 < th[j] < bh[j] - 1e-3))
+    return extra
+
+
 def fit_all(rows, n_starts, n_jobs):
     """{variant: predictor(row, steps) -> array} and {variant: params}."""
     ranks = sorted({r["rank"] for r in rows if r["train"]})
@@ -98,19 +112,14 @@ def fit_all(rows, n_starts, n_jobs):
     specs = [("FSL joint", "fsl", {}), ("MPL joint", "mpl", {}),
              ("MPL joint (S-unit starts)", "mpl", dict(mpl_starts="s_units", n_starts=4 * n_starts, max_nfev=1500)),
              ("M2 joint", "fsl_drag", dict(log_sm_floor=floor)), ("M3p joint", "fsl_pow", {}),
-             ("M2+M3p joint", "fsl_drag_pow", dict(log_sm_floor=floor))]
+             ("M2+M3p joint", "fsl_drag_pow", dict(log_sm_floor=floor)),
+             ("M5a joint (persistent)", "m5a", dict(log_sm_floor=floor)),
+             ("M5b joint (step clock)", "m5b", dict(log_sm_floor=floor))]
     for name, law, kw in specs:
         t0 = time.time()
         kw = {"n_starts": n_starts, **kw}
         th, cost, _, (bl, bh) = M.fit_joint(G, law=law, min_step=MIN_STEP, n_jobs=n_jobs, **kw)
-        nx = len(M.EXTRAS[law])
-        extra = {}
-        for i, x in enumerate(M.EXTRAS[law]):
-            j = len(th) - nx + i
-            val = float(np.exp(th[j]) if x == "log_sm" else th[j])
-            lo_, hi_ = (np.exp([bl[j], bh[j]]) if x == "log_sm" else (bl[j], bh[j]))
-            interior = bool(bl[j] + 1e-3 < th[j] < bh[j] - 1e-3)
-            extra["S_m" if x == "log_sm" else "p"] = dict(value=val, bounds=[float(lo_), float(hi_)], interior=interior)
+        extra = extras_report(th, law, bl, bh)
         print(f"  {name}: {time.time() - t0:.1f}s cost {cost:.5f}; log kappa_r (r{ranks[0]}=0): "
               + ", ".join(f"r{k} {v:+.2f}" for k, v in zip(ranks, M.split_theta(th, len(ranks))[2]))
               + "".join(f"; {k} = {v['value']:.4f} ({'interior' if v['interior'] else 'AT BOUND'} of "
@@ -120,6 +129,51 @@ def fit_all(rows, n_starts, n_jobs):
         params[name] = dict(law=law, theta=th.tolist(), ranks=ranks, cost=cost, extras=extra,
                             fit_kwargs={k: (float(v) if isinstance(v, (float, np.floating)) else v) for k, v in kw.items()})
     return preds, params
+
+
+def elr_compare(rows, n_starts, n_jobs, out):
+    """M2+M3p refit on the runs that log per-pair merged steps, with rate S and with the ELR-normalized rate
+    S_elr = lr * median_i ||Delta W_i||_F / ||W0_i||_F, on the same runs (train and held-out split unchanged)."""
+    sub = [r for r in rows if r.get("S_elr")]
+    for r in sub:
+        r["S_elr_full"] = DS.s_per_step(r, "S_elr")
+    ranks = sorted({r["rank"] for r in sub if r["train"]})
+    gidx = {k: i for i, k in enumerate(ranks)}
+    res = {}
+    print(f"\n5. ELR rate: M2+M3p on the {len(sub)} runs with per-pair merged-step logs "
+          f"({sum(r['train'] for r in sub)} train; train ranks {ranks})")
+    for key in ("S", "S_elr"):
+        col = "S_full" if key == "S" else "S_elr_full"
+        G = [[{"S": r[col], "eval": r["ev"]} for r in sub if r["train"] and r["rank"] == k] for k in ranks]
+        floor = np.log(max(np.max(r["S"]) for g in G for r in g) / 40)
+        th, cost, _, (bl, bh) = M.fit_joint(G, law="fsl_drag_pow", min_step=MIN_STEP, n_starts=n_starts,
+                                            n_jobs=n_jobs, log_sm_floor=floor)
+        ex = extras_report(th, "fsl_drag_pow", bl, bh)
+        tr, ho, rec = [], [], {}
+        for r in sub:
+            if r["rank"] not in gidx:
+                continue
+            ks = [k for k in r["eval_steps"] if k >= MIN_STEP]
+            e = M.predict_group(th, len(ranks), gidx[r["rank"]], "fsl_drag_pow", r[col], ks) - np.array([r["ev"][k] for k in ks])
+            if r["train"]:
+                tr.append(e)
+            elif r["complete"]:
+                ho.append(e[-1])
+            rec[r["run_id"]] = float(e[-1])
+        tr = np.concatenate(tr); ho = np.array(ho)
+        res[key] = dict(theta=th.tolist(), ranks=ranks, extras=ex, final_err=rec,
+                        train_rmse=float(np.sqrt(np.mean(tr ** 2))), ho_rms=float(np.sqrt(np.mean(ho ** 2))),
+                        ho_mean=float(ho.mean()), n_ho=len(ho))
+        print(f"  rate {key:<6} train RMSE {res[key]['train_rmse']:.4f}  held-out n={len(ho)} mean {ho.mean():+.4f} "
+              f"RMS {res[key]['ho_rms']:.4f}; " + "; ".join(
+                  f"{k} = {v['value']:.4g} ({'interior' if v['interior'] else 'AT BOUND'})" for k, v in ex.items()))
+    keyrows = [r for r in sub if r["rank"] == 256 and r["complete"] and (
+        (r["family"] == "constant" and r["lr"] in (0.03, 0.1) and r["horizon"] == 9000)
+        or (r["family"] == "cosine" and r["lr"] in (0.055, 0.1, 0.17)))]
+    for r in sorted(keyrows, key=lambda r: (r["family"], r["lr"], r["horizon"])):
+        print(f"   r256 {r['family']} lr {r['lr']:g} N={r['horizon']}: S {res['S']['final_err'][r['run_id']]:+.4f}  "
+              f"S_elr {res['S_elr']['final_err'][r['run_id']]:+.4f}")
+    out["params"]["ELR M2+M3p"] = res
 
 
 def main():
@@ -186,6 +240,15 @@ def main():
     print(f"{'variant':<{W}}" + "".join(f"{x['family'][:3] + ' ' + format(x['lr'], 'g'):>11}" for x in key))
     for v in V:
         print(f"{v:<{W}}" + "".join(f"{x[v]['final_err']:>+11.4f}" for x in key))
+
+    print("\n3b. horizon trend at fixed peak, r256 cosine lr 0.1, final pred - actual at N = 6000/7000/9000")
+    hz = sorted([x for x in C if x["rank"] == 256 and x["family"] == "cosine" and x["lr"] == 0.1], key=lambda x: x["horizon"])
+    for v in V:
+        print(f"  {v:<{W}}" + "  ".join(f"N={x['horizon']} {x[v]['final_err']:+.4f}" for x in hz))
+
+    elr_compare(rows, args.n_starts, args.n_jobs, out)
+    with open(os.path.join(OUT, "fits.json"), "w") as fh:
+        json.dump(out, fh)
 
     print(f"\n4. per-run final residual, {best} (vs {ref}); complete runs sorted by rank, peak S; T=train H=held-out")
     for x in sorted(C, key=lambda x: (x["rank"], x["family"], x["peak_S"])):

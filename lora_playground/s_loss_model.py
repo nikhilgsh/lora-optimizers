@@ -18,6 +18,10 @@ M2 = FSL with a drag clock on the progress term only (law="fsl_drag"): the progr
 C1 term is replaced by phi_k = sum_{j<=k} v(r_j), v(S) = S (1 - S/(2 S_m)); the noise clock is unchanged.
 S_m is one extra parameter shared by all groups (theta gets log S_m appended last).
 
+M5 = M2+M3p with incomplete forgetting: a fraction f (shared) of the injected noise S_j^(1+p) is persistent,
+noise_k = C2 sum_j [(1 - f)(B2 + tau_k - tau_j)^(-a2) + f K_slow] S_j^(1+p); "m5a": K_slow = B2^(-a2) (never
+forgotten); "m5b": K_slow = (B2 + s0 (k - j))^(-a2), forgotten on the step clock with shared scale s0.
+
 M3p = FSL with noise injection S_j^(1+p) in place of S_j^2 (law="fsl_pow"; stationary floor ~ S^p), p one
 shared parameter in P_BOUNDS; "fsl_drag_pow" combines M2 and M3p. theta appends log S_m then p.
 
@@ -95,7 +99,9 @@ class _FSLGroup:
 
 
 # Extra (shared) parameters each FSL extension appends to theta, in this order.
-EXTRAS = {"fsl": (), "mpl": (), "fsl_drag": ("log_sm",), "fsl_pow": ("p",), "fsl_drag_pow": ("log_sm", "p")}
+EXTRAS = {"fsl": (), "mpl": (), "fsl_drag": ("log_sm",), "fsl_pow": ("p",), "fsl_drag_pow": ("log_sm", "p"),
+          "m5a": ("log_sm", "p", "f"), "m5b": ("log_sm", "p", "f", "log_s0")}
+_EXT_ALL = ("log_sm", "p", "f", "log_s0")
 
 
 class _FSLExtGroup:
@@ -109,7 +115,7 @@ class _FSLExtGroup:
 
     def __init__(self, runs, rate, min_step, extras=("log_sm", "p")):
         self.extras = extras
-        geoms, ys, P1, P2, Sb, bid = [], [], [], [], [], []
+        geoms, ys, P1, P2, Sb, bid, slag = [], [], [], [], [], [], []
         off = 0
         for run in runs:
             r = np.asarray(run[rate], float)
@@ -122,21 +128,26 @@ class _FSLExtGroup:
             Sb.append(r[: nb * F.BLOCK].reshape(nb, F.BLOCK))
             mask = g[2]
             bid.append(np.broadcast_to(np.arange(nb)[None, :], mask.shape)[mask] + off)
+            mid = (np.arange(nb) + 1) * F.BLOCK - F.BLOCK // 2
+            slag.append(np.where(mask, ks[:, None] - mid[None, :], 0.0)[mask])
             off += nb
         self.stacked = list(F._stack_geoms(geoms))
         self.y, self.P1, self.P2 = np.concatenate(ys), np.concatenate(P1), np.concatenate(P2)
         Sb = np.concatenate(Sb)
         self.lSb = np.log(np.clip(Sb, 1e-30, None))
         self.bid = np.concatenate(bid)
+        self.slag = np.concatenate(slag)
 
-    def forward(self, p7, log_sm=None, pw=None):
+    def forward(self, p7, log_sm=None, pw=None, f=None, log_s0=None):
         st = list(self.stacked)
         if log_sm is not None:
             sm = np.exp(log_sm)
             st[0] = self.P1 - self.P2 / (2 * sm)
+        Wb = np.exp((1 + (1.0 if pw is None else pw)) * self.lSb)
         if pw is not None:
-            Wb = np.exp((1 + pw) * self.lSb)
             st[1] = Wb.sum(1)[self.bid]
+        if f is not None:
+            return self._forward_m5(p7, st, Wb, log_sm, pw, f, log_s0)
         pred, J = F._pred_and_jac(p7, tuple(st))
         cols = []
         if log_sm is not None:
@@ -149,18 +160,51 @@ class _FSLExtGroup:
             cols.append(np.exp(p7[4]) * col)
         return pred, J, (np.stack(cols, 1) if cols else np.zeros((len(pred), 0)))
 
+    def _forward_m5(self, p7, st, Wb, log_sm, pw, f, log_s0):
+        """M5 noise: C2 sum_b w_b [(1 - f) X_b^(-a2) + f Y_b], X = B2 + intrinsic lag; Y = B2^(-a2)
+        (m5a: the persistent part is never forgotten) or Y = (B2 + s0 * step lag)^(-a2) (m5b: forgotten on
+        the step clock). Progress term and its Jacobian come from fsl_fit with the noise switched off."""
+        q = np.array(p7, float); q[4] = -700.0
+        pred1, J = F._pred_and_jac(q, tuple(st))
+        tk, w, lag, rows, starts = st
+        C2, B2, a2 = np.exp(p7[4]), np.exp(p7[5]), p7[6]
+        n = len(pred1)
+
+        def seg(x):
+            out = np.zeros(n); out[rows] = np.add.reduceat(x, starts); return out
+        lX = np.log(B2 + lag); A = np.exp(-a2 * lX)
+        if log_s0 is None:
+            lY = np.full_like(lag, np.log(B2))
+        else:
+            s0 = np.exp(log_s0); lY = np.log(B2 + s0 * self.slag)
+        Y = np.exp(-a2 * lY)
+        K = (1 - f) * A + f * Y
+        N = C2 * seg(w * K)
+        J[:, 4] = N
+        J[:, 5] = C2 * B2 * seg(w * (-a2) * ((1 - f) * A / np.exp(lX) + f * Y / np.exp(lY)))
+        J[:, 6] = C2 * seg(w * (-(1 - f) * lX * A - f * lY * Y))
+        cols = []
+        if log_sm is not None:
+            cols.append(J[:, 2] / np.exp(p7[2]) * self.P2 / (2 * np.exp(log_sm)))
+        if pw is not None:
+            cols.append(C2 * seg((Wb * self.lSb).sum(1)[self.bid] * K))
+        cols.append(C2 * seg(w * (Y - A)))
+        if log_s0 is not None:
+            cols.append(C2 * seg(w * f * (-a2) * Y / np.exp(lY) * s0 * self.slag))
+        return pred1 + N, J, np.stack(cols, 1)
+
     def value_jac(self, p7, ext):
-        kw = dict(zip(("log_sm", "p"), (None, None)))
+        kw = dict.fromkeys(_EXT_ALL)
         kw.update(zip(self.extras, ext))
-        pred, J, Je = self.forward(p7, kw["log_sm"], kw["p"])
+        pred, J, Je = self.forward(p7, kw["log_sm"], kw["p"], kw["f"], kw["log_s0"])
         pc = np.clip(pred, 1e-6, None)
         sc = np.where(pred < 1e-6, 0.0, 1.0 / pc)
         return np.log(pc) - self.y, J * sc[:, None], Je * sc[:, None]
 
 
-def predict_ext(p7, rate_arr, steps, log_sm=None, pw=None):
+def predict_ext(p7, rate_arr, steps, log_sm=None, pw=None, f=None, log_s0=None):
     g = _FSLExtGroup([{"S": rate_arr, "eval": {int(k): 1.0 for k in steps}}], "S", 0)
-    return g.forward(p7, log_sm, pw)[0]
+    return g.forward(p7, log_sm, pw, f, log_s0)[0]
 
 
 def predict_drag(p, log_sm, rate_arr, steps):
@@ -265,9 +309,15 @@ def _boxes(law, groups, rate, G, log_sm_floor=None):
             floor = smin if log_sm_floor is None else log_sm_floor
             lo, hi = np.r_[lo, smin], np.r_[hi, smin + np.log(40.0)]
             bl, bh = np.r_[bl, floor], np.r_[bh, smin + 12.0]
-        else:
+        elif x == "p":
             lo, hi = np.r_[lo, 0.5], np.r_[hi, 2.0]
             bl, bh = np.r_[bl, P_BOUNDS[0]], np.r_[bh, P_BOUNDS[1]]
+        elif x == "f":  # persistent fraction of the injected noise
+            lo, hi = np.r_[lo, 0.0], np.r_[hi, 0.8]
+            bl, bh = np.r_[bl, 0.0], np.r_[bh, 1.0]
+        else:  # log s0: intrinsic time per step of the step clock, around the median rate
+            lo, hi = np.r_[lo, ls - 2], np.r_[hi, ls + 2]
+            bl, bh = np.r_[bl, ls - 15], np.r_[bh, ls + 15]
     return lo, hi, bl, bh
 
 
@@ -310,8 +360,9 @@ def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_
         x0s = [lo + rng.random(len(lo)) * (hi - lo) for _ in range(n_starts)]
         if "p" in EXTRAS[law]:
             ls = np.log(np.median([np.median(r[rate]) for g in groups for r in g]))
+            ip = len(lo) - len(EXTRAS[law]) + EXTRAS[law].index("p")
             for x in x0s:
-                x[3] -= (x[-1] - 1) * ls
+                x[3] -= (x[ip] - 1) * ls
     x0s = [np.clip(x, bl + 1e-9, bh - 1e-9) for x in x0s]
     _STATE = (prob, bl, bh, max_nfev)
     try:
@@ -335,7 +386,8 @@ def predict_group(theta, G, g, law, rate_arr, steps):
     if nx:
         p, _ = group_params(theta[:-nx], G, "fsl")[g]
         kw = dict(zip(EXTRAS[law], theta[-nx:]))
-        return predict_ext(p, rate_arr, steps, log_sm=kw.get("log_sm"), pw=kw.get("p"))
+        return predict_ext(p, rate_arr, steps, log_sm=kw.get("log_sm"), pw=kw.get("p"), f=kw.get("f"),
+                           log_s0=kw.get("log_s0"))
     p, _ = group_params(theta, G, law)[g]
     if law == "fsl":
         return F.predict(p, rate_arr, steps)

@@ -25,9 +25,11 @@ THETA = {"fsl": np.r_[np.log(0.1), np.log(1.0), 0.5, np.log(10.0), np.log(1.0), 
 THETA["fsl_drag"] = np.r_[THETA["fsl"], np.log(0.05)]
 THETA["fsl_pow"] = np.r_[THETA["fsl"], 0.7]
 THETA["fsl_drag_pow"] = np.r_[THETA["fsl"], np.log(0.05), 1.4]
+THETA["m5a"] = np.r_[THETA["fsl_drag_pow"], 0.3]
+THETA["m5b"] = np.r_[THETA["fsl_drag_pow"], 0.3, np.log(0.01)]
 
 
-@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_drag", "fsl_pow", "fsl_drag_pow"])
+@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_drag", "fsl_pow", "fsl_drag_pow", "m5a", "m5b"])
 def test_jacobian_matches_finite_differences(law):
     prob = M.JointProblem([_runs(0), _runs(1)], law=law, min_step=200)
     th = THETA[law]
@@ -92,3 +94,23 @@ def test_mpl_s_unit_starts_inside_bounds():
     lo, hi, bl, bh = M._boxes("mpl", G, "S", 2)
     x0s = M._mpl_starts_s_units(G, "S", 2, np.random.default_rng(0), 20)
     assert all(len(x) == len(bl) and np.all(np.isfinite(x)) for x in x0s)
+
+
+@pytest.mark.parametrize("law", ["m5a", "m5b"])
+def test_m5_at_f0_equals_m2m3p(law):
+    th = THETA[law].copy(); th[THETA["fsl_drag_pow"].size] = 0.0
+    S = _runs(0)[1]["S"]; ks = [300, 800, 1200]
+    np.testing.assert_allclose(M.predict_group(th, 2, 1, law, S, ks),
+                               M.predict_group(THETA["fsl_drag_pow"], 2, 1, "fsl_drag_pow", S, ks), rtol=1e-9)
+
+
+def test_m5a_persistent_part_never_decays():
+    """f = 1 in m5a: the noise term after S drops to ~0 stays at its level (no forgetting)."""
+    th = THETA["m5a"].copy(); th[-1] = 1.0
+    S = np.r_[np.full(600, 0.02), np.full(600, 1e-12)]
+    a, b = M.predict_group(th, 2, 0, "m5a", S, [600, 1200])
+    p, _ = M.group_params(th[:-3], 2, "fsl")[0]
+    prog = lambda t: np.exp(p[1]) * (np.exp(p[2]) + t) ** (-p[3])
+    tau = np.cumsum(S)
+    # progress term frozen too, so the whole prediction is constant across the zero-rate stretch
+    np.testing.assert_allclose(b - prog(tau[-1]), a - prog(tau[599]), rtol=1e-9)
