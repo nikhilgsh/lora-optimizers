@@ -1,4 +1,4 @@
-"""Gate readout for h2_nonlinear_toy.py runs against the Qwen2.5-0.5B PoLoRA targets.
+"""Gate readout for `toy.py nonlinear_h2` runs against the Qwen2.5-0.5B PoLoRA targets.
 Per rank: eta*, S* (vertex of final loss in log Sbar), Lmin, learned fraction 1 - Lmin/L0;
 t*(eta) = t*_slope = -(slope - b)/(2b) (as e4d_probe_variance.txt), interpolated in log eta at eta*/4, eta*, 4 eta*, 16 eta*;
 mono = t* non-increasing (tol 0.03) over grid rates in [eta*/2, 8 eta*]; |f1|/b at eta* (f1 = a + b, mean per-step loss change);

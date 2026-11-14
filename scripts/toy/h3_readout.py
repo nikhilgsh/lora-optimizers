@@ -1,4 +1,4 @@
-"""Readout for h3_noise_toy.py runs. Gate columns as scripts/toy/valid_gate.py (imported): eta*, S* (loss vertex in
+"""Readout for `toy.py noise_h3` runs. Gate columns as scripts/toy/valid_gate.py (imported): eta*, S* (loss vertex in
 log Sbar), t*(eta) = P/(2Q) from 2nd-half means, t* at eta*/4, eta*, 8 eta*, monotone flag, p = slope of log Q vs log
 Sbar over [eta*/2, 8 eta*], kappa at eta*, learned fraction. Also prints the t*(eta) ladder and, with --modes, the
 second-half curvature-bin decomposition (fraction of b, of step energy, of gradient-noise energy, of population-gradient

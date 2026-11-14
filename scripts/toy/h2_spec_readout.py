@@ -1,4 +1,4 @@
-"""Print h2_nonlinear_toy.py --spec curvatures around eta* per rank: kU (own step dir, own state), kU_base (own dir at
+"""Print `toy.py nonlinear_h2 --spec` curvatures around eta* per rank: kU (own step dir, own state), kU_base (own dir at
 BA=0: direction varies, state fixed), kRr/kRf (fixed rank-r / full-rank random dir at own state: state varies), lmax
 fields if present. Usage: h2_spec_readout.py <json> [...]"""
 import json, sys

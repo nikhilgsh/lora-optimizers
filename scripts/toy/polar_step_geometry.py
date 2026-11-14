@@ -1,4 +1,4 @@
-"""One-step geometry of the polar step in the toy of rank_landscape_toy.py, at the initial state (B = 0, A Gaussian).
+"""One-step geometry of the polar step in the toy of lora_playground/toy/landscape.py, at the initial state (B = 0, A Gaussian).
 
 With B = 0 the merged step is U = -rho polar(M A^T) A, M = Gbar + sqrt(s_m) sigma So^{1/2} Z Sx^{1/2} (momentum-filtered
 gradient).  For each rank this script samples (A, Z) and reports

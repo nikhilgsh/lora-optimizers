@@ -1,4 +1,4 @@
-"""Mechanism split of the b exponent for h2_nonlinear_toy.py --spec runs.
+"""Mechanism split of the b exponent for `toy.py nonlinear_h2 --spec` runs.
 p = 2 + dln(kappa)/dln(Sbar), kappa = b/Sbar^2 (probe curvature along the step, readout-consistent). Two splits.
 Split 1, kappa = kRf * (kappa/kRf):
   kRf  = curvature of the eval loss along a FIXED full-rank random unit direction at the run's end state

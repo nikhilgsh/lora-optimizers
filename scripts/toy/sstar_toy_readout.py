@@ -1,4 +1,4 @@
-"""Readout for sstar_toy.py: per rank and checkpoint T, best eta, S̄* (vertex in log S̄ of the raw loss) and the same
+"""Readout for scripts/toy/toy.py frozenA_cpu (formerly sstar_toy.py): per rank and checkpoint T, best eta, S̄* (vertex in log S̄ of the raw loss) and the same
 for the EMA loss L(w̄) (noise removed), and the noise term L - L(w̄) at the raw optimum.
 Usage: python scripts/toy/sstar_toy_readout.py results/toy/sstar_toy_r16.json results/toy/sstar_toy_r128.json"""
 import json, sys

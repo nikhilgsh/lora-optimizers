@@ -1,8 +1,10 @@
-"""H3 toy: linear teacher-student LoRA with a choice of GRADIENT-NOISE MODEL (core copied from mse_lora_toy.py, polora
-and sgd paths, --pq_probe semantics unchanged; that file is not imported so it can change independently).
+"""H3 toy: linear teacher-student LoRA with a choice of GRADIENT-NOISE MODEL (ported from scripts/toy/h3_noise_toy.py;
+same flags, seed -> same instance, trajectory and JSON). Instance from lora_playground.toy.population.linear_instance
+(same RNG order as `toy.py linear`; its teacher_k / spike options are not exposed here), polora and sgd paths and
+--pq_probe semantics as in lora_playground.toy.linear.
 
 Loss L(W) = 1/2 E[(W x - y)^T Omega (W x - y)], y = W* x + eps, W* = W0 + D*, student W0 + B A (PEFT shapes, A: r x d,
-B: d x r, B = 0 at init). Hessian H = Omega (x) Sigma (Omega = I by default, as in mse_lora_toy.py). Population excess
+B: d x r, B = 0 at init). Hessian H = Omega (x) Sigma (Omega = I by default, as in the linear toy). Population excess
 loss 1/2 tr(Omega E Sigma E^T), E = B A - D*. Minibatch gradient G_W = Omega R X^T / n, R = E X - eps.
 
 Noise models (all keep E[G_W] = Omega E Sigma):
@@ -20,65 +22,36 @@ Noise models (all keep E[G_W] = Omega E Sigma):
   --n_train > 0: draw minibatches from a FIXED pool of n_train examples (finite training set); loss is still population.
 Optimizers: polora (polar directions, rho = eta / (smax A + smax B), each factor step at spectral norm rho; beta1 EMA
 momentum on factor gradients) and sgdm (dB = -eta m_B, dA = -eta m_A, same EMA momentum).
-Probes (as mse_lora_toy.py --pq_probe): f(s) along the factor path, P = -(4 f(1/2) - f(1)), Q = 2 (f(1) - 2 f(1/2)),
+Probes (as `toy.py linear --pq_probe`): f(s) along the factor path, P = -(4 f(1/2) - f(1)), Q = 2 (f(1) - 2 f(1/2)),
 t* = P / (2 Q), 10 time bins. --diag_modes: second-half per-curvature-bin means in the eigenbasis of H (eigenvalue
 h = omega_k lam_j, octave bins of h): step energy |U'|^2, b-share 1/2 h |U'|^2, gradient-noise energy |N'|^2,
 population-gradient energy |G'|^2, loss 1/2 h |E'|^2, first-order term a1 = h E' U' (c1 per bin; a1 + b2 summed
-over bins = c1 + c2u)."""
-import argparse, json, math
+over bins = c1 + c2u).
+Usage: python scripts/toy/toy.py noise_h3 [flags]"""
+import argparse
+import json
+import math
+
 import numpy as np
 import torch
 
-NS = (3.4445, -4.7750, 2.0315)
+from lora_playground.toy.analysis import vertex
+from lora_playground.toy.linalg import polar, smax
+from lora_playground.toy.population import linear_instance
+
 PQ_KEYS = ["P", "Q", "S", "lin", "c2u", "c2v", "c3", "c4", "gnorm", "cos", "kappa", "Svert", "Vnorm", "S2", "f1", "n"]
 MD_KEYS = ["sE", "b2", "nE", "gE", "ell", "sB", "sA", "a1"]
-
-
-def polar_tall(X):
-    X = X / (torch.linalg.matrix_norm(X, keepdim=True) + 1e-30)
-    a, b, c = NS
-    for _ in range(5):
-        G = X.transpose(1, 2) @ X
-        X = a * X + X @ (b * G + c * G @ G)
-    return X
-
-
-def polar(X):
-    return polar_tall(X) if X.shape[-2] >= X.shape[-1] else polar_tall(X.transpose(1, 2)).transpose(1, 2)
-
-
-def smax(M):
-    G = M.transpose(1, 2) @ M if M.shape[-2] >= M.shape[-1] else M @ M.transpose(1, 2)
-    v = torch.ones(G.shape[0], G.shape[-1], 1, device=G.device, dtype=G.dtype)
-    for _ in range(30):
-        v = G @ v; v = v / (v.norm(dim=1, keepdim=True) + 1e-30)
-    lam = (v * (G @ v)).sum((1, 2))
-    return torch.maximum(lam.clamp_min(0).sqrt(), torch.diagonal(G, dim1=1, dim2=2).max(-1).values.clamp_min(0).sqrt())
-
-
-def vertex(x, y, i):
-    if not 0 < i < len(x) - 1 or not np.all(np.isfinite(y[i - 1:i + 2])):
-        return float(x[i]), True                                         # grid edge or a diverged neighbour
-    c = np.polyfit(np.log(x[i - 1:i + 2]), y[i - 1:i + 2], 2)
-    return (float(np.exp(-c[1] / (2 * c[0]))) if c[0] > 0 else float(x[i])), False
 
 
 def run(rank, lrs, a, dev):
     g = torch.Generator(device=dev).manual_seed(a.seed)
     d, L = a.d, len(lrs)
     rn = lambda *s: torch.randn(*s, generator=g, device=dev)
-    # --- instance: same RNG order as mse_lora_toy.py (teacher_k / spike options dropped) ---
-    s = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.alpha); s = a.dnorm * s / s.norm()
-    Q1, _ = torch.linalg.qr(rn(d, d)); Q2, _ = torch.linalg.qr(rn(d, d))
-    Dst = (Q1 * s) @ Q2.T
-    lam = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.xalpha); lam = lam / lam.mean()
-    Qx, _ = torch.linalg.qr(rn(d, d))
-    Lx = Qx * lam.sqrt()
-    Sig = (Qx * lam) @ Qx.T
-    if a.uninformative_top:
-        P = Qx[:, :a.uninformative_top]; Dst = Dst - (Dst @ P) @ P.T
+    # instance: lora_playground.toy.population (RNG order Q1, Q2, Qx; teacher_k / spike off), uninformative_top applied
+    inst = linear_instance(a, rn, dev)
+    Dst, lam, Qx, Lx, Sig = inst.Dst, inst.lam, inst.Qx, inst.Lx, inst.Sig
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
-    # output curvature Omega (drawn from a separate generator so omega_alpha = 0 reproduces mse_lora_toy.py's stream)
+    # output curvature Omega (drawn from a separate generator so omega_alpha = 0 reproduces the linear toy's stream)
     g2 = torch.Generator(device=dev).manual_seed(a.seed + 7919)
     om = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.omega_alpha); om = om / om.mean()
     Qo = torch.linalg.qr(torch.randn(d, d, generator=g2, device=dev))[0] if a.omega_alpha else torch.eye(d, device=dev)
@@ -209,8 +182,8 @@ def run(rank, lrs, a, dev):
     return out
 
 
-def main():
-    p = argparse.ArgumentParser()
+def add_args(p):
+    """CLI flags (identical to the former scripts/toy/h3_noise_toy.py)."""
     p.add_argument("--opt", choices=["polora", "sgdm"], default="polora"); p.add_argument("--beta1", type=float, default=0.9)
     p.add_argument("--d", type=int, default=1024); p.add_argument("--ranks", default="16,256")
     p.add_argument("--lr_min", type=float, default=1e-5); p.add_argument("--lr_max", type=float, default=1e-1)
@@ -228,8 +201,17 @@ def main():
     p.add_argument("--syn_out_pow", type=float, default=1.0, help="synth: output-side noise covariance Omega^a")
     p.add_argument("--diag_modes", action="store_true"); p.add_argument("--diag_every", type=int, default=20)
     p.add_argument("--seed", type=int, default=1); p.add_argument("--device", default="cuda"); p.add_argument("--out", default=None)
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv); a.evals = [int(x) for x in a.evals.split(",")]
     assert a.steps in a.evals and a.steps % 10 == 0
+    return a
+
+
+def main(argv=None):
+    a = parse(argv)
     torch.backends.cuda.matmul.allow_tf32 = False
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
@@ -245,6 +227,3 @@ def main():
         if a.out:
             json.dump({"args": vars(a), "lrs": lrs, "res": {str(r): {str(T): v for T, v in dd.items()} for r, dd in res.items()}}, open(a.out, "w"))
 
-
-if __name__ == "__main__":
-    main()

@@ -1,4 +1,5 @@
-"""Toy landscape for the rank-invariance of the best merged step size.
+"""Toy landscape for the rank-invariance of the best merged step size (ported from scripts/toy/rank_landscape_toy.py;
+same flags -> same instance and trajectory as that script).
 
 One d x d weight W = B A (B: d x r, A: r x d; B starts at 0, A Gaussian), trained on a quadratic loss with
 Kronecker curvature and matched noise:
@@ -20,7 +21,7 @@ For every rank and a grid of S the script runs an ensemble and records, along th
     q_rand   the same through Gaussian factors of the same per-factor Frobenius norms  (selectivity s = q / q_rand)
 and the best S per rank from a quadratic fit of the final loss in log S.
 
-Usage: python scripts/toy/rank_landscape_toy.py --d 512 --ranks 4,8,16,32,64,128 --out results/toy/rank_landscape/d512.json
+Usage: python scripts/toy/toy.py landscape --d 512 --ranks 4,8,16,32,64,128 --out results/toy/rank_landscape/d512.json
 """
 import argparse
 import json
@@ -32,7 +33,9 @@ import torch
 
 
 def polar(M):
-    """U V^T of the thin SVD, batched."""
+    """U V^T of the thin SVD, batched, over every singular direction. Unlike linalg.polar_svd it does not zero the
+    null directions, so polar(0) is a nonzero orthogonal matrix: at t = 1 (B = 0, m_A = 0) dA is nonzero and moves A.
+    Kept as is to preserve the trajectory of the original script."""
     U, _, Vh = torch.linalg.svd(M, full_matrices=False)
     return U @ Vh
 
@@ -158,8 +161,7 @@ def run_rank(r, a, dev):
                 edge=bool(i in (0, len(ls) - 1)), trace=rec)
 
 
-def main():
-    ap = argparse.ArgumentParser()
+def add_args(ap):
     ap.add_argument("--d", type=int, default=512)
     ap.add_argument("--ranks", default="4,8,16,32,64,128")
     ap.add_argument("--m", type=int, default=8, help="rank of W* (number of strong directions of the mean gradient)")
@@ -184,8 +186,17 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out", required=True)
-    a = ap.parse_args()
+    return ap
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv)
     a.S_grid = np.exp(np.linspace(math.log(a.S_min), math.log(a.S_max), a.n_S)).tolist()
+    return a
+
+
+def main(argv=None):
+    a = parse(argv)
     dev = torch.device(a.device)
     res = dict(args={k: v for k, v in vars(a).items()}, ranks=[])
     for r in [int(x) for x in a.ranks.split(",")]:

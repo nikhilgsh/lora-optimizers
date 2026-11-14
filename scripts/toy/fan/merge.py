@@ -1,4 +1,4 @@
-"""Merge per-rank fan-out JSONs results/toy/fan/<name>_r{16,256}.json into <name>.json (same layout as h2_nonlinear_toy output)."""
+"""Merge per-rank fan-out JSONs results/toy/fan/<name>_r{16,256}.json into <name>.json (same layout as `toy.py nonlinear_h2` output)."""
 import json, sys
 for name in sys.argv[1:]:
     p = [json.load(open(f"results/toy/fan/{name}_r{r}.json")) for r in (16, 256)]

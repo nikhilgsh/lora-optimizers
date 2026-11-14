@@ -1,5 +1,6 @@
-"""H2 toy: does STATE-DEPENDENT curvature (a nonlinear loss in the adapted weight) put a LoRA toy in the real model's
-regime (t* ~ 0.5-0.6 at eta*, b ~ Sbar^p with p ~ 1.2-1.4)?
+"""H2 toy (ported from scripts/toy/h2_nonlinear_toy.py; same flags, seed -> same instance, trajectory and JSON): does
+STATE-DEPENDENT curvature (a nonlinear loss in the adapted weight) put a LoRA toy in the real model's regime
+(t* ~ 0.5-0.6 at eta*, b ~ Sbar^p with p ~ 1.2-1.4)?
 
     u = (W0 + B A) x                                   adapted layer (LoRA on a frozen pretrained-like W0, d x d)
     arch lin : z = u                                   (K = d logits)
@@ -9,7 +10,7 @@ regime (t* ~ 0.5-0.6 at eta*, b ~ Sbar^p with p ~ 1.2-1.4)?
     loss mse : train on z* + noise_std eps; eval = 1/2 ||z - z*||^2 (excess over the noise floor)
 x ~ N(0, Sigma_x), Sigma_x spectrum i^-xalpha (mean 1); D* power-law singular values i^-alpha, ||D*||_F = dnorm.
 W0 rows ~ N(0, w0^2 / d) so per-unit preactivations are O(w0); V entries N(0, vscale^2 / d).
-Optimizer: PoLoRA magnitude rule (as mse_lora_toy.py --opt polora, beta1 EMA momentum on factor gradients), or
+Optimizer: PoLoRA magnitude rule (as `toy.py linear --opt polora`, beta1 EMA momentum on factor gradients), or
 SGD with EMA momentum (--opt sgdm, dB = -eta m_B). Batched over the lr ladder (each lr its own copy, same data stream).
 
 Probe (as train.py loss_delta, float64, on a fixed held-out set of n_eval inputs): along the factor path
@@ -19,12 +20,16 @@ t*_probe = -mean(a) / (2 mean(b)); slope = least-squares d L_eval / dt over the 
 t*_slope = -(slope - b) / (2 b) (as e4d_probe_variance.txt's t*_slope); kappa = 2 b / mean(S^2).
 --spec: at the end, curvature of the eval loss along the late steps split by component: the merged-update
 direction's Hessian quadratic form (Gauss-Newton + residual) via exact second differences in W along U and along V.
-"""
-import argparse, json, math, time
+Usage: python scripts/toy/toy.py nonlinear_h2 [flags]"""
+import argparse
+import json
+import math
+import time
+
 import numpy as np
 import torch
 
-from lora_playground.toy.analysis import vertex
+from lora_playground.toy._nonlinear import factor_path_probe, lr_ladder, sample_loss, set_mean, summarize_rank
 from lora_playground.toy.linalg import polar, smax
 
 
@@ -57,36 +62,27 @@ def head(u, a, V):
 
 def per_loss(z, tgt, a, labels=None):
     """Mean over samples (last dim). ce: tgt = teacher logits; labels given -> sampled-label CE, else KL(teacher||student)."""
-    if a.loss == "ce":
-        ls = torch.log_softmax(z / a.temp, -2)
-        if labels is not None:
-            return -ls.gather(-2, labels.expand(z.shape[:-2] + (1, labels.shape[-1]))).squeeze(-2).mean(-1)
-        lt = torch.log_softmax(tgt / a.temp, -2)
-        return (lt.exp() * (lt - ls)).sum(-2).mean(-1)
-    return 0.5 * (z - tgt).square().sum(-2).mean(-1) if labels is None else 0.5 * (z - labels).square().sum(-2).mean(-1)
+    return sample_loss(z, tgt, a.loss, a.temp, labels)
 
 
 def eval_loss(A, B, M, a, chunk=1024):
     """float64 eval loss per lr on the held-out set."""
-    W0, V, Xe, Zt = M["W0"].double(), M["V"].double(), M["Xe"], M["Zt"]
-    A, B = A.double(), B.double(); tot = 0
-    for i in range(0, Xe.shape[1], chunk):
-        X = Xe[:, i:i + chunk]
-        u = W0 @ X + B @ (A @ X)
-        tot = tot + per_loss(head(u, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
-    return tot / Xe.shape[1]
+    W0, V, Zt = M["W0"].double(), M["V"].double(), M["Zt"]
+    A, B = A.double(), B.double()
+    return set_mean(lambda X, sl: per_loss(head(W0 @ X + B @ (A @ X), a, V), Zt[:, sl], a), M["Xe"], chunk)
+
+
+def loss_at(Dw, M, a, chunk=1024):
+    """eval loss per lr at merged displacement Dw (L x d x d, float64): W = W0 + Dw."""
+    W0, V, Zt = M["W0"], M["V"], M["Zt"]
+    return set_mean(lambda X, sl: per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, sl], a), M["Xe"], chunk)
 
 
 def floor_geometry(BA_T, BA_D, M, a, hs=(0.25, 0.5)):
     """Where the floor sits: D = BA_T - BA_drained (the displacement the drain removes). Returns per lr ||D||_F, the
     eval-loss curvature along D-hat at the drained state (central second difference at step h*||D||), and the
     quadratic floor estimate 0.5*kD*||D||^2, to compare with the measured floor F = L(T) - L(drained)."""
-    W0, V, Xe, Zt = M["W0"], M["V"], M["Xe"], M["Zt"]
-    def Lw(Dw, chunk=1024):
-        tot = 0
-        for i in range(0, Xe.shape[1], chunk):
-            X = Xe[:, i:i + chunk]; tot = tot + per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
-        return tot / Xe.shape[1]
+    Lw = lambda Dw: loss_at(Dw, M, a)
     D = BA_T - BA_D; n = torch.linalg.matrix_norm(D); Dh = D / n.view(-1, 1, 1).clamp_min(1e-30)
     out = {"D_norm": n.tolist(), "e_in_D": (Dh @ M["Lx"]).square().sum((1, 2)).tolist(),   # input variance along D
            "e_out_D": (M["V"] @ Dh).square().sum((1, 2)).tolist()}                    # readout gain along D
@@ -106,12 +102,7 @@ def river_geometry(BA_D, M, a, ks=(1, 4, 16, 64)):
     rate buys after the floor is drained. Per adjacent pair j: Frobenius energy fraction in P_j's top-k singular
     directions, and loss fraction = [L(BA_j + P_j^(k)) - L(BA_j)] / [L(BA_j + P_j) - L(BA_j)] with P_j^(k) the rank-k
     truncation. Also the singular vectors' overlap with the teacher's top-16 input/output directions."""
-    W0, V, Xe, Zt = M["W0"], M["V"], M["Xe"], M["Zt"]
-    def Lw(Dw, chunk=1024):
-        tot = 0
-        for i in range(0, Xe.shape[1], chunk):
-            X = Xe[:, i:i + chunk]; tot = tot + per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
-        return tot / Xe.shape[1]
+    Lw = lambda Dw: loss_at(Dw, M, a)
     P = BA_D[1:] - BA_D[:-1]; base = BA_D[:-1]
     U, sv, Vh = torch.linalg.svd(P)
     e2 = sv.square(); tot = e2.sum(-1).clamp_min(1e-30)
@@ -127,6 +118,17 @@ def river_geometry(BA_D, M, a, ks=(1, 4, 16, 64)):
     return out
 
 
+def polora_steps(mB, mA, A, B, eta, a_on):
+    """PoLoRA factor steps from the momentum buffers: rho = eta / (smax A + smax B), polar directions at spectral norm rho."""
+    rho = (eta / (smax(A) + smax(B) + 1e-30)).view(-1, 1, 1)
+    WB = polar(mB); dB = -rho * WB / (smax(WB).view(-1, 1, 1) + 1e-30)
+    if a_on:
+        WA = polar(mA); dA = -rho * WA / (smax(WA).view(-1, 1, 1) + 1e-30)
+    else:
+        dA = torch.zeros_like(A)
+    return dB, dA
+
+
 def run(rank, lrs, a, dev):
     M = build(a, dev); g = M["g"]; d = a.d; L = len(lrs)
     W0f, Vf, Lx = M["W0"].float(), M["V"].float(), M["Lx"].float()
@@ -140,13 +142,14 @@ def run(rank, lrs, a, dev):
     S_sum = torch.zeros(L, device=dev, dtype=torch.float64)
     acc = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("a", "b", "S", "S2", "f1", "n")}
     tl, Ls, evals = [], [], {}
-    L0 = eval_loss(A, B, M, a)
+    ev = lambda A_, B_: eval_loss(A_, B_, M, a)
+    L0 = ev(A, B)
     mB = mA = None
     t_start = time.perf_counter()
     fin_T = None
     for t in range(1, T + a.drain_steps + 1):
         if t == T + 1:                                                         # drain: continue at eta*drain_factor
-            fin_T = eval_loss(A, B, M, a); eta = eta * a.drain_factor; BA_T = (B @ A).double()
+            fin_T = ev(A, B); eta = eta * a.drain_factor; BA_T = (B @ A).double()
             Lxf = M["Lx"].float()                                               # input variance seen by A's rows
             e_in_A = ((A @ Lxf).square().sum((1, 2)) / A.square().sum((1, 2)).clamp_min(1e-30)).tolist()
         if t in (10, 50) or t % max(T // 10, 1) == 0:                         # progress + ETA on stdout
@@ -170,32 +173,25 @@ def run(rank, lrs, a, dev):
         else:
             mB, mA = GB, GA
         if a.opt == "polora":
-            rho = (eta / (smax(A) + smax(B) + 1e-30)).view(-1, 1, 1)
-            WB = polar(mB); dB = -rho * WB / (smax(WB).view(-1, 1, 1) + 1e-30)
-            if t > 1:
-                WA = polar(mA); dA = -rho * WA / (smax(WA).view(-1, 1, 1) + 1e-30)
-            else:
-                dA = torch.zeros_like(A)
+            dB, dA = polora_steps(mB, mA, A, B, eta, t > 1)
         else:
             dB = -eta.view(-1, 1, 1) * mB
             dA = -eta.view(-1, 1, 1) * mA if t > 1 else torch.zeros_like(A)
         U = dB @ A + B @ dA
         Sn = torch.linalg.matrix_norm(U).double(); S_sum += Sn * (t <= T)
         if h0 < t <= T and (t - h0) % a.probe_every == 0:
-            f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
-            f1 = eval_loss(A + dA, B + dB, M, a) - f0
-            for k, v in (("a", 4 * fh - f1), ("b", 2 * (f1 - 2 * fh)), ("S", Sn), ("S2", Sn ** 2), ("f1", f1),
-                         ("n", torch.ones_like(Sn))):
+            f0, pa, pb, f1 = factor_path_probe(ev, A, B, dA, dB)
+            for k, v in (("a", pa), ("b", pb), ("S", Sn), ("S2", Sn ** 2), ("f1", f1), ("n", torch.ones_like(Sn))):
                 acc[k] += v
             tl.append(t); Ls.append(f0)
         A, B = A + dA, B + dB
         if t in a.evals:
-            evals[t] = {"loss": eval_loss(A, B, M, a).tolist(), "Sbar": (S_sum / t).tolist()}
+            evals[t] = {"loss": ev(A, B).tolist(), "Sbar": (S_sum / t).tolist()}
         if not torch.isfinite(A).all() or not torch.isfinite(B).all():
             bad = ~(torch.isfinite(A).flatten(1).all(1) & torch.isfinite(B).flatten(1).all(1))
             A[bad] = 0; B[bad] = 0                                             # diverged rates: freeze at 0 (marked by loss=nan)
             eta[bad] = 0
-    fin = eval_loss(A, B, M, a); fin[eta == 0] = float("nan")
+    fin = ev(A, B); fin[eta == 0] = float("nan")
     drained = None; fluct = None
     if fin_T is not None:
         drained = fin.tolist(); fin = fin_T; fin[eta == 0] = float("nan")
@@ -220,16 +216,10 @@ def spec(A, B, M, a, mB, mA, eta):
     without applying it) and (ii) random rank-r directions in W of the same Frobenius norm, plus the top Hessian
     eigenvalue restricted to the r-dim factor-row space via Lanczos-free power iteration on Hv products in W.
     kU = d^2 L / ds^2 along W + s U_hat (unit-norm U_hat), by a central second difference in float64."""
-    rho = (eta / (smax(A) + smax(B) + 1e-30)).view(-1, 1, 1)
-    WB = polar(mB); dB = -rho * WB / (smax(WB).view(-1, 1, 1) + 1e-30)
-    WA = polar(mA); dA = -rho * WA / (smax(WA).view(-1, 1, 1) + 1e-30)
+    dB, dA = polora_steps(mB, mA, A, B, eta, True)
     U = (dB @ A + B @ dA).double(); Uh = U / torch.linalg.matrix_norm(U).view(-1, 1, 1).clamp_min(1e-30)
     W0, V, Xe, Zt = M["W0"], M["V"], M["Xe"], M["Zt"]; BA = (B @ A).double()
-    def Lw(Dw, chunk=1024):
-        tot = 0
-        for i in range(0, Xe.shape[1], chunk):
-            X = Xe[:, i:i + chunk]; tot = tot + per_loss(head(W0 @ X + Dw @ X, a, V), Zt[:, i:i + chunk], a) * X.shape[1]
-        return tot / Xe.shape[1]
+    Lw = lambda Dw: loss_at(Dw, M, a)
     out = {}
     # fixed reference directions shared by every lr: rank-r Gaussian product and full-rank Gaussian (unit Frobenius)
     gg = torch.Generator(device=BA.device).manual_seed(12345); d, r = BA.shape[-1], A.shape[1]
@@ -261,8 +251,8 @@ def spec(A, B, M, a, mB, mA, eta):
     return out
 
 
-def main():
-    p = argparse.ArgumentParser()
+def add_args(p):
+    """CLI flags (identical to the former scripts/toy/h2_nonlinear_toy.py)."""
     p.add_argument("--arch", choices=["lin", "norm", "mlp"], default="lin"); p.add_argument("--act", default="gelu")
     p.add_argument("--loss", choices=["ce", "mse"], default="ce"); p.add_argument("--opt", choices=["polora", "sgdm"], default="polora")
     p.add_argument("--d", type=int, default=1024); p.add_argument("--K", type=int, default=1024)
@@ -280,15 +270,22 @@ def main():
     p.add_argument("--drain_factor", type=float, default=0.1)
     p.add_argument("--sig_offset", type=int, default=-1, help="-1: random teacher input directions; k>=0: aligned to input eigvecs k, k+1, ...")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default=None)
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv); a.evals = [int(x) for x in a.evals.split(",") if x]
+    return a
+
+
+def main(argv=None):
+    a = parse(argv)
     torch.backends.cuda.matmul.allow_tf32 = False
-    lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
+    lrs = lr_ladder(a)
     res = {}
     for r in [int(x) for x in a.ranks.split(",")]:
         v = run(r, lrs, a, "cuda"); res[r] = v
-        Lv, Sv = np.array(v["loss"]), np.array(v["Sbar"]); i = int(np.nanargmin(np.where(np.isfinite(Lv), Lv, np.inf)))
-        v["S_star"], e1 = vertex(Sv, Lv, i); v["eta_star"], e2 = vertex(np.array(lrs), Lv, i)
-        v["edge"], v["Lmin"], v["i_best"] = bool(e1 or e2), float(Lv[i]), i
+        i = summarize_rank(v, lrs); Lv, Sv = v["loss"], v["Sbar"]
         print(f"r{r}: S*={v['S_star']:.4g} eta*={v['eta_star']:.3g} Lmin={v['Lmin']:.5g} L0={v['L0']:.5g} "
               f"t*slope@best={v['tstar_slope'][i]:.3f} t*probe@best={v['tstar_probe'][i]:.3f}{' EDGE' if v['edge'] else ''}", flush=True)
         for j, lr in enumerate(lrs):
@@ -296,7 +293,3 @@ def main():
                   f"t*s={v['tstar_slope'][j]:.3f} t*p={v['tstar_probe'][j]:.3f} kappa={v['kappa'][j]:.3g}", flush=True)
     if a.out:
         json.dump({"args": vars(a), "lrs": lrs, "res": {str(r): v for r, v in res.items()}}, open(a.out, "w"))
-
-
-if __name__ == "__main__":
-    main()

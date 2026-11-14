@@ -1,4 +1,4 @@
-"""Depth-D residual toy for S̄* sharing across LoRA rank, with a LoRA pair on every layer (the real model has 112 pairs).
+"""Depth-D residual toy (ported from scripts/toy/deep_sstar_toy.py; same flags, seed -> same instance, trajectory and JSON) for S̄* sharing across LoRA rank, with a LoRA pair on every layer (the real model has 112 pairs).
 
 Student/teacher: h_0 = x ~ N(0, Σx) (spectrum i^-xalpha, mean 1); h_{l+1} = h_l + act(W_l h_l)/sqrt(D); logits z = V h_D.
 Teacher W_l = W0_l + D*_l (D*_l power-law singular values i^-alpha, ||D*_l||_F = dnorm); student W_l = W0_l + B_l A_l.
@@ -6,11 +6,15 @@ Loss: CE on labels sampled from the teacher softmax (or MSE with --loss mse). Op
 heavy-ball momentum, rho = eta/(smax A + smax B), every learning rate of the ladder trained in one batched pass.
 Logged per lr: final eval loss, S̄ = run mean of the median over layers of ||B dA + dB A||_F, and the one-step probe
 a = 4f(1/2) - f(1), b = 2(f(1) - 2f(1/2)) of the whole step (all layers) on the eval set, averaged over the second half.
-Usage: python scripts/toy/deep_sstar_toy.py --depth 4 --ranks 16 --out results/toy/deep/x_r16.json"""
-import argparse, json, math, time
-import numpy as np
+Usage: python scripts/toy/toy.py deep --depth 4 --ranks 16 --out results/toy/deep/x_r16.json"""
+import argparse
+import json
+import math
+import time
+
 import torch
-from lora_playground.toy.analysis import vertex
+
+from lora_playground.toy._nonlinear import factor_path_probe, lr_ladder, sample_loss, set_mean, summarize_rank
 from lora_playground.toy.linalg import polar, smax
 
 ACT = {"tanh": torch.tanh, "gelu": torch.nn.functional.gelu, "id": lambda x: x}
@@ -49,22 +53,13 @@ def teacher(X, M, a):
 
 
 def loss(z, zt, a, lab=None):
-    if a.loss == "mse":
-        return 0.5 * (z - (zt if lab is None else lab)).square().sum(-2).mean(-1)
-    ls = torch.log_softmax(z, -2)
-    if lab is not None:
-        return -ls.gather(-2, lab.expand(z.shape[0], 1, lab.shape[-1])).squeeze(-2).mean(-1)
-    lt = torch.log_softmax(zt, -2)
-    return (lt.exp() * (lt - ls)).sum(-2).mean(-1)
+    """CE (sampled labels lab, or KL(teacher || student) against teacher logits zt) or MSE, mean over samples."""
+    return sample_loss(z, zt, a.loss, 1.0, lab)
 
 
 @torch.no_grad()
 def eval_loss(A, B, M, a, chunk=1024):
-    tot = 0
-    for i in range(0, M["Xe"].shape[1], chunk):
-        X = M["Xe"][:, i:i + chunk]
-        tot = tot + loss(forward(X, M["W0"], A, B, M, a), M["Zt"][:, i:i + chunk], a) * X.shape[1]
-    return tot / M["Xe"].shape[1]
+    return set_mean(lambda X, sl: loss(forward(X, M["W0"], A, B, M, a), M["Zt"][:, sl], a), M["Xe"], chunk)
 
 
 def xprobe(A, B, dA, dB, M, a, n=2048):
@@ -99,12 +94,7 @@ def floor_geometry(BA_T, BA_D, M, a, chunk=1024):
     """Drain displacement D = BA_T - BA_drained over all layers; F = L(T) - L(drained) = F_first + F_quad exactly along D;
     curvature along D-hat at the drained state; |D|^2 per layer; input variance along D (per layer, mean)."""
     W0 = M["W0"].double().unsqueeze(1)
-    def Lm(Wd):
-        tot = 0
-        for i in range(0, M["Xe"].shape[1], chunk):
-            X = M["Xe"][:, i:i + chunk]
-            tot = tot + loss(forward_merged(X, W0 + Wd, M, a), M["Zt"][:, i:i + chunk].double(), a) * X.shape[1]
-        return tot / M["Xe"].shape[1]
+    Lm = lambda Wd: set_mean(lambda X, sl: loss(forward_merged(X, W0 + Wd, M, a), M["Zt"][:, sl].double(), a), M["Xe"], chunk)
     D = BA_T - BA_D; n = D.square().sum((0, 2, 3)).sqrt(); Dh = D / n.view(1, -1, 1, 1).clamp_min(1e-30)
     L0, LT, Lmn = Lm(BA_D), Lm(BA_T), Lm(BA_D - D)
     h = 0.5; st = (h * n).view(1, -1, 1, 1)
@@ -166,9 +156,8 @@ def run(rank, lrs, a, dev):
         if t in a.xprobe_steps and a.n_lora > 1:
             xp[t] = dict(zip(("cross", "self"), xprobe(A, B, dA, dB, M, a)), S=S.median(0).values.tolist() if not a.round_robin else None)
         if h0 < t <= T and (t - h0) % a.probe_every == 0:
-            f0 = eval_loss(A, B, M, a); fh = eval_loss(A + dA / 2, B + dB / 2, M, a) - f0
-            f1 = eval_loss(A + dA, B + dB, M, a) - f0
-            acc["a"] += 4 * fh - f1; acc["b"] += 2 * (f1 - 2 * fh); acc["n"] += 1
+            _, pa, pb, _ = factor_path_probe(lambda A_, B_: eval_loss(A_, B_, M, a), A, B, dA, dB)
+            acc["a"] += pa; acc["b"] += pb; acc["n"] += 1
         A, B = A + dA, B + dB
         if t in a.evals:
             evals[t] = {"loss": eval_loss(A, B, M, a).tolist(), "Sbar": (S_sum / t).tolist()}
@@ -183,8 +172,8 @@ def run(rank, lrs, a, dev):
             "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp, "drained": drained, "fluct": fl}
 
 
-def main():
-    p = argparse.ArgumentParser()
+def add_args(p):
+    """CLI flags (identical to the former scripts/toy/deep_sstar_toy.py)."""
     p.add_argument("--depth", type=int, default=1); p.add_argument("--act", default="tanh", choices=list(ACT))
     p.add_argument("--loss", default="ce", choices=["ce", "mse"]); p.add_argument("--d", type=int, default=512)
     p.add_argument("--K", type=int, default=512); p.add_argument("--ranks", default="16,256")
@@ -201,20 +190,24 @@ def main():
     p.add_argument("--xprobe_steps", default="", help="steps at which to measure cross-layer gradient coupling")
     p.add_argument("--drain_steps", type=int, default=0); p.add_argument("--drain_factor", type=float, default=0.1)
     p.add_argument("--out", default=None)
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth; a.xprobe_steps = [int(x) for x in a.xprobe_steps.split(",") if x]
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv)
+    a.evals = [int(x) for x in a.evals.split(",") if x]; a.n_lora = a.n_lora or a.depth; a.xprobe_steps = [int(x) for x in a.xprobe_steps.split(",") if x]
+    return a
+
+
+def main(argv=None):
+    a = parse(argv)
     torch.backends.cuda.matmul.allow_tf32 = False
-    lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
+    lrs = lr_ladder(a)
     res = {}
     for r in [int(x) for x in a.ranks.split(",")]:
         v = run(r, lrs, a, "cuda"); res[r] = v
-        Lv, Sv = np.array(v["loss"]), np.array(v["Sbar"]); i = int(np.nanargmin(np.where(np.isfinite(Lv), Lv, np.inf)))
-        v["S_star"], e1 = vertex(Sv, Lv, i); v["eta_star"], e2 = vertex(np.array(lrs), Lv, i)
-        v["edge"], v["Lmin"], v["i_best"] = bool(e1 or e2), float(Lv[i]), i
+        i = summarize_rank(v, lrs)
         print(f"r{r}: S*={v['S_star']:.4g} eta*={v['eta_star']:.3g} Lmin={v['Lmin']:.5g} L0={v['L0']:.5g} "
               f"t*probe@best={v['tstar_probe'][i]:.3f}{' EDGE' if v['edge'] else ''}", flush=True)
     if a.out:
         json.dump({"args": vars(a), "lrs": lrs, "res": {str(r): v for r, v in res.items()}}, open(a.out, "w"))
-
-
-if __name__ == "__main__":
-    main()

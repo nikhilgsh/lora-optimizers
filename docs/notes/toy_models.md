@@ -140,9 +140,9 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - $F_{\rm true}/(\operatorname{tr}JC/4)$ is 0.979–1.000 at $\ell\lambda_{\max}=0.05$, 0.70–0.82 at 1.5, and 0.08–0.28 with negative-curvature modes.
 - When 90% of tr C is on one row, the estimator holds (0.89–0.98) while $\ell\operatorname{tr}C/4$ over-predicts 1.6×.
 
-**F10. Rank-$r$ ceiling, frozen $A$** (`sstar_toy_m256_r{16,128}`, `scripts/toy/sstar_toy.py`, $d=256$, full-rank teacher). The ratio $S^*_{128}/S^*_{16}$ is 3.00 → 4.65 over $T$ = 250 → 4000, with r16 on its rank-16 optimum. Verdict: this is the gate failure of `shared_step_size.md` §4.1.
+**F10. Rank-$r$ ceiling, frozen $A$** (`sstar_toy_m256_r{16,128}`, `scripts/toy/toy.py frozenA_cpu`, $d=256$, full-rank teacher). The ratio $S^*_{128}/S^*_{16}$ is 3.00 → 4.65 over $T$ = 250 → 4000, with r16 on its rank-16 optimum. Verdict: this is the gate failure of `shared_step_size.md` §4.1.
 
-**F12. Frozen-A signSGD with exact quadratic** (`results/toy/m1–m4`, `scripts/toy/mse_frozenA_signsgd.py`). Outcome:
+**F12. Frozen-A signSGD with exact quadratic** (`results/toy/m1–m4`, `scripts/toy/toy.py linear --opt signsgd`, $A$ frozen without `--train_A`). Outcome:
 - $e_r$ over all ranks is +0.16 to +0.33. Over r16–256 it is ≈−0.04 to 0, and r4 carries the slope.
 - m4 (batch 1024, $\sigma_n=16$) matches m2 (batch 64, $\sigma_n=4$) to ≤3%, so only $\sigma_n/\sqrt{\text{batch}}$ matters.
 - The parameter-free theory (`scripts/toy/mse_signsgd_theory.py`, `m2_theory_corr.log`) gets $\eta^*$ within 4%, $S^*$ within 7% and the exponents (+0.134 against +0.158). It over-predicts r64 by 35% in m4.
@@ -177,9 +177,9 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - Deep linear Adam gives −0.03 (`deep_adam_d4096_a0.5.json`). Deep tanh gives +0.03 → −0.20 over T100–3000 (`deep_tanh_d4096_a0.5.json`).
 - Mechanism readouts are in `shared_step_size.md` §4.2 and were not re-derived.
 
-**F11. Frozen-$A$ ReLU CE** (`scripts/toy/sstar_toy_nn.py`, `results/toy/nn2_r{16,128}_{a,b}.json`). $\bar S^*$ is 0.056 (r16) and 0.108 (r128), a ratio of 1.92 ($e_r=+0.31$).
+**F11. Frozen-$A$ ReLU CE** (`scripts/toy/toy.py nn_relu`, `results/toy/nn2_r{16,128}_{a,b}.json`). $\bar S^*$ is 0.056 (r16) and 0.108 (r128), a ratio of 1.92 ($e_r=+0.31$).
 
-**F16. Nonlinear-head regime search: H2 and single-layer fan-out** (`h2_nonlinear_toy.py`, `results/toy/valid_h2/{gate_table,mech_table,PREDICTIONS}.txt`; `results/toy/fan/{V7,Q}_*.json`, grids in `scripts/toy/fan/grid_*.txt`, readout `scripts/toy/fan/readout.py`). V7 is the `mlp` tanh head with CE, $w_0=0$, dnorm 32, $\alpha=1.5$, $x_\alpha=1$, PoLoRA $\beta_1=0.9$, batch 1024, $T=2000$. Q is the same with `--act id --loss mse`.
+**F16. Nonlinear-head regime search: H2 and single-layer fan-out** (`scripts/toy/toy.py nonlinear_h2`, `results/toy/valid_h2/{gate_table,mech_table,PREDICTIONS}.txt`; `results/toy/fan/{V7,Q}_*.json`, grids in `scripts/toy/fan/grid_*.txt`, readout `scripts/toy/fan/readout.py`). V7 is the `mlp` tanh head with CE, $w_0=0$, dnorm 32, $\alpha=1.5$, $x_\alpha=1$, PoLoRA $\beta_1=0.9$, batch 1024, $T=2000$. Q is the same with `--act id --loss mse`.
 - V1–V4 (small adapter on a large base): the curvature equals its value at $BA=0$ to within 3%, and the runs fail R1 and R2.
 - V7 (seeds 0–2) passes R1 and R2: $t^*$ 0.51–0.57, $p$ 1.13–1.54. It fails R3 with ratio 1.14–1.29 (real 0.78), and its $g$ ratio is 1.89–2.33.
 - $p$ rises with $w_0$ (r16: 1.43 / 1.58 / 1.78 at $w_0$ = 0.1 / 0.25 / 0.5).
@@ -200,12 +200,12 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - The absolute $\bar S^*$ is predicted low (e.g. 0.036 against 0.052 at r16) because $\nu$ is 0.9–1.3, not 2 [inferred: bias $\sqrt{\nu/2}$ = 0.69–0.80, against the measured 0.69 / 0.78].
 - Progress dimension (`rv_*`): $k=4$ directions keep 0.69–1.03 of the progress where sharing holds. Under a flat teacher, r256 keeps 0.06–0.10 at $k=4$. At $k=16$ it keeps 0.21 / 0.22 (median of the 3 rate pairs below $\eta^*$), or 0.28 / 0.33 on the pair just below $\eta^*$ (the value in `shared_step_size.md` §4.3). Over all pairs below $\eta^*$ the range is 0.18–0.49 (`rv_V7_al0.5_xa0.0_s{1,2}_r256.json`, `fluct.river.loss_frac["16"]`).
 
-**F18. Rank landscape with merged step held at $S$** (`scripts/toy/rank_landscape_toy.py`, `results/toy/rank_landscape/`; $H=\Sigma_x\otimes\Sigma_o$, noise $\sigma^2H$, rank-8 teacher). Outcome:
+**F18. Rank landscape with merged step held at $S$** (`scripts/toy/toy.py landscape`, `results/toy/rank_landscape/`; $H=\Sigma_x\otimes\Sigma_o$, noise $\sigma^2H$, rank-8 teacher). Outcome:
 - $e_r$ over $r\ge8$ is −0.054 to +0.050 (d128 variants), +0.10 / +0.14 for `d512`, and +0.15 to +0.21 for a full-rank teacher with `wstar_alpha` 0.2, or at T8000.
 - $q_{\rm rand}=R$ exactly, which is (F1) of the invariance note.
 - The selectivity $s$ falls ≈$r^{-0.3}$ (`d128_noisy`: 3.16 → 1.07 over r4–128) while $R$ goes 0.048 → 0.038.
 
-**F19. Gradient-noise-model toy H3** (`h3_noise_toy.py`, `results/toy/valid_h3/{gate_table,predictions}.txt`; linear, $H=\Omega\otimes\Sigma$, PoLoRA, batch 1024). Outcome:
+**F19. Gradient-noise-model toy H3** (`scripts/toy/toy.py noise_h3`, `results/toy/valid_h3/{gate_table,predictions}.txt`; linear, $H=\Omega\otimes\Sigma$, PoLoRA, batch 1024). Outcome:
 - Label noise with $\Omega=I$ (N0) gives $t^*$ 8.1 / 9.9 and ratio 1.37.
 - $C\propto\Omega\otimes\Sigma$ with steep $\Omega$ (N4, N4n1, N4w2, Sw2c0*) brings r16 $t^*$ to 0.51–0.79, with ratio 0.29–0.90. Output-isotropic noise (N4i) leaves $t^*$ at 3.9.
 - R2 never passes at both ranks (0 of 33 rows): r256 $p$ reaches 1.05–1.62 while r16 stays at 1.54–2.09.
@@ -213,7 +213,7 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - The $g$ ratio is 2.7–4.0. The SGD-m arms are at the grid edge, and N2 (heavy-tailed) has no result (`N2_heavy_nu3_s1.log`).
 - Low-rank-teacher variants (`results/toy/p1/`, uninformative top 16 or 64, $T=4000$) give ratio 1.4–2.2 and $e_r$ +0.13 to +0.28. `U16x15`, `U64x1` and `U64x15` cannot be read (optimum at the lowest lr).
 
-**F20. Deep residual toy** (`deep_sstar_toy.py`; `results/toy/fan/{fine,fineT4k,deep,deepT4k,xp,dfl}_*`, `results/toy/kdsplit/`; $d=512$, V7-like layers, PoLoRA per pair, 5 seeds in `fine_*`).
+**F20. Deep residual toy** (`scripts/toy/toy.py deep`; `results/toy/fan/{fine,fineT4k,deep,deepT4k,xp,dfl}_*`, `results/toy/kdsplit/`; $d=512$, V7-like layers, PoLoRA per pair, 5 seeds in `fine_*`).
 
 | setting | ratio at $T$ = 500 / 1000 / 2000 (/ 3000 / 4000) | $p$ r16 / r256 | $t^*$ r16 / r256 |
 |---|---|---|---|

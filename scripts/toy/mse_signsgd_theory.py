@@ -1,4 +1,5 @@
-"""Parameter-free prediction of the final population excess loss L(eta) of mse_frozenA_signsgd.py, and hence eta*, S*.
+"""Parameter-free prediction of the final population excess loss L(eta) of the frozen-A signSGD linear toy
+(scripts/toy/toy.py linear --opt signsgd, no --train_A), and hence eta*, S*.
 
 Linearised sign descent (per-entry SNR << 1): E[sign(g + xi)] = sqrt(2/pi) g / sigma_k, Var = 1, entries independent.
   G = (B A - D*) Sigma A^T                                   (population gradient on B, d_out x r)
@@ -8,14 +9,14 @@ Linearised sign descent (per-entry SNR << 1): E[sign(g + xi)] = sqrt(2/pi) g / s
   L = 1/2 tr(E Sigma E^T) + 1/2 d_out tr(C A Sigma A^T),  E = mean(B) A - D*
   S = eta * ||sign-matrix A||_F ~ eta sqrt(d_out) ||A||_F   (rank-one terms orthogonal; checked in the CE toy)
 sigma_k uses the running L_t. Everything comes from (A, Sigma, D*, noise_std, batch, T): nothing is fitted to a sweep.
-Usage: python scripts/toy/mse_signsgd_theory.py <m*.json from mse_frozenA_signsgd.py>"""
+Usage: python scripts/toy/mse_signsgd_theory.py <m*.json from toy.py linear --opt signsgd>"""
 import json, math, sys
 import numpy as np
 import torch
 
 
 def build(a, rank, dev):
-    """Same RNG sequence as mse_frozenA_signsgd.run up to A."""
+    """Same RNG sequence as lora_playground.toy.linear.run (population.linear_instance, then A) up to A."""
     g = torch.Generator(device=dev).manual_seed(a["seed"])
     d = a["d"]
     rn = lambda *s: torch.randn(*s, generator=g, device=dev)
