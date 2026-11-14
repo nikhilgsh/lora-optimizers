@@ -22,6 +22,9 @@ M5 = M2+M3p with incomplete forgetting: a fraction f (shared) of the injected no
 noise_k = C2 sum_j [(1 - f)(B2 + tau_k - tau_j)^(-a2) + f K_slow] S_j^(1+p); "m5a": K_slow = B2^(-a2) (never
 forgotten); "m5b": K_slow = (B2 + s0 (k - j))^(-a2), forgotten on the step clock with shared scale s0.
 
+M6 = M2+M3p with a progress clock of reduced efficiency at SMALL S: "m6a" v(S) = S (S/(S+S_lo))^a (1 - S/(2S_m));
+"m6b" v(S) = M2's S(1 - S/(2S_m)) above a crossover S_c and v(S_c)(S/S_c)^a1 below it (see _FSLExtGroup.clock).
+
 M3p = FSL with noise injection S_j^(1+p) in place of S_j^2 (law="fsl_pow"; stationary floor ~ S^p), p one
 shared parameter in P_BOUNDS; "fsl_drag_pow" combines M2 and M3p. theta appends log S_m then p.
 
@@ -100,8 +103,10 @@ class _FSLGroup:
 
 # Extra (shared) parameters each FSL extension appends to theta, in this order.
 EXTRAS = {"fsl": (), "mpl": (), "fsl_drag": ("log_sm",), "fsl_pow": ("p",), "fsl_drag_pow": ("log_sm", "p"),
-          "m5a": ("log_sm", "p", "f"), "m5b": ("log_sm", "p", "f", "log_s0")}
+          "m5a": ("log_sm", "p", "f"), "m5b": ("log_sm", "p", "f", "log_s0"),
+          "m6a": ("log_sm", "p", "log_slo", "a"), "m6b": ("log_sm", "p", "log_sc", "a1")}
 _EXT_ALL = ("log_sm", "p", "f", "log_s0")
+_CLOCK = ("log_slo", "a", "log_sc", "a1")  # extras that reshape the progress-clock speed v(S)
 
 
 class _FSLExtGroup:
@@ -116,7 +121,8 @@ class _FSLExtGroup:
     def __init__(self, runs, rate, min_step, extras=("log_sm", "p")):
         self.extras = extras
         geoms, ys, P1, P2, Sb, bid, slag = [], [], [], [], [], [], []
-        off = 0
+        Sfull, e_end, e_start = [], [], []
+        off, soff = 0, 0
         for run in runs:
             r = np.asarray(run[rate], float)
             ks = np.array(sorted(s for s in run["eval"] if s >= min_step))
@@ -130,13 +136,68 @@ class _FSLExtGroup:
             bid.append(np.broadcast_to(np.arange(nb)[None, :], mask.shape)[mask] + off)
             mid = (np.arange(nb) + 1) * F.BLOCK - F.BLOCK // 2
             slag.append(np.where(mask, ks[:, None] - mid[None, :], 0.0)[mask])
-            off += nb
+            Sfull.append(r); e_end.append(soff + ks); e_start.append(np.full(len(ks), soff))
+            off += nb; soff += len(r)
         self.stacked = list(F._stack_geoms(geoms))
         self.y, self.P1, self.P2 = np.concatenate(ys), np.concatenate(P1), np.concatenate(P2)
         Sb = np.concatenate(Sb)
         self.lSb = np.log(np.clip(Sb, 1e-30, None))
         self.bid = np.concatenate(bid)
         self.slag = np.concatenate(slag)
+        self.S = np.concatenate(Sfull)
+        self.lS = np.log(np.clip(self.S, 1e-30, None))
+        self.e_end, self.e_start = np.concatenate(e_end), np.concatenate(e_start)
+
+    def _phi(self, v):
+        """sum of per-step v over steps 1..k of each eval's own run."""
+        c = np.r_[0.0, np.cumsum(v)]
+        return c[self.e_end] - c[self.e_start]
+
+    def clock(self, kw):
+        """phi_k = sum_{j<=k} v(S_j) and {extra: d phi / d extra} for the clock laws.
+        m6a: v = S (S/(S+S_lo))^a (1 - S/(2 S_m))  (a = 0 recovers M2: reduced efficiency at small S for a > 0).
+        m6b: v = S (1 - S/(2 S_m)) for S >= S_c, and v(S_c) (S/S_c)^a1 below (continuous at S_c; a1 = 1 is
+             M2 with the drag factor frozen at its S_c value below S_c)."""
+        S, lS = self.S, self.lS
+        sm = np.exp(kw["log_sm"])
+        d = 1 - S / (2 * sm)
+        out = {}
+        if kw.get("log_slo") is not None:
+            L, a = np.exp(kw["log_slo"]), kw["a"]
+            lh = lS - np.log(S + L)
+            v = S * np.exp(a * lh) * d
+            out["log_sm"] = self._phi(S * np.exp(a * lh) * S / (2 * sm))
+            out["log_slo"] = self._phi(v * (-a * L / (S + L)))
+            out["a"] = self._phi(v * lh)
+        else:
+            sc, a1 = np.exp(kw["log_sc"]), kw["a1"]
+            dc = 1 - sc / (2 * sm)
+            lo = S < sc
+            vlo = sc * dc * np.exp(a1 * (lS - np.log(sc)))
+            v = np.where(lo, vlo, S * d)
+            out["log_sm"] = self._phi(np.where(lo, vlo * (sc / (2 * sm)) / dc, S * S / (2 * sm)))
+            out["log_sc"] = self._phi(np.where(lo, vlo * ((1 - sc / sm) / dc - a1), 0.0))
+            out["a1"] = self._phi(np.where(lo, vlo * (lS - np.log(sc)), 0.0))
+        return self._phi(v), out
+
+    def _forward_clock(self, p7, kw):
+        st = list(self.stacked)
+        st[0], dphi = self.clock(kw)
+        pw = kw["p"]
+        Wb = np.exp((1 + pw) * self.lSb)
+        st[1] = Wb.sum(1)[self.bid]
+        pred, J = F._pred_and_jac(p7, tuple(st))
+        dpred_dphi = J[:, 2] / np.exp(p7[2])
+        cols = []
+        for x in self.extras:
+            if x == "p":
+                _, _, lag, rows, starts = st
+                dW = (Wb * self.lSb).sum(1)[self.bid] * np.exp(-p7[6] * np.log(np.exp(p7[5]) + lag))
+                col = np.zeros(len(pred)); col[rows] = np.add.reduceat(dW, starts)
+                cols.append(np.exp(p7[4]) * col)
+            else:
+                cols.append(dpred_dphi * dphi[x])
+        return pred, J, np.stack(cols, 1)
 
     def forward(self, p7, log_sm=None, pw=None, f=None, log_s0=None):
         st = list(self.stacked)
@@ -194,9 +255,12 @@ class _FSLExtGroup:
         return pred1 + N, J, np.stack(cols, 1)
 
     def value_jac(self, p7, ext):
-        kw = dict.fromkeys(_EXT_ALL)
+        kw = dict.fromkeys(_EXT_ALL + _CLOCK)
         kw.update(zip(self.extras, ext))
-        pred, J, Je = self.forward(p7, kw["log_sm"], kw["p"], kw["f"], kw["log_s0"])
+        if any(kw[c] is not None for c in _CLOCK):
+            pred, J, Je = self._forward_clock(p7, kw)
+        else:
+            pred, J, Je = self.forward(p7, kw["log_sm"], kw["p"], kw["f"], kw["log_s0"])
         pc = np.clip(pred, 1e-6, None)
         sc = np.where(pred < 1e-6, 0.0, 1.0 / pc)
         return np.log(pc) - self.y, J * sc[:, None], Je * sc[:, None]
@@ -315,6 +379,18 @@ def _boxes(law, groups, rate, G, log_sm_floor=None):
         elif x == "f":  # persistent fraction of the injected noise
             lo, hi = np.r_[lo, 0.0], np.r_[hi, 0.8]
             bl, bh = np.r_[bl, 0.0], np.r_[bh, 1.0]
+        elif x == "log_slo":
+            lo, hi = np.r_[lo, np.log(1e-3)], np.r_[hi, np.log(0.1)]
+            bl, bh = np.r_[bl, np.log(1e-6)], np.r_[bh, np.log(10.0)]
+        elif x == "a":
+            lo, hi = np.r_[lo, 0.0], np.r_[hi, 1.5]
+            bl, bh = np.r_[bl, 0.0], np.r_[bh, 4.0]
+        elif x == "log_sc":
+            lo, hi = np.r_[lo, np.log(3e-3)], np.r_[hi, np.log(0.1)]
+            bl, bh = np.r_[bl, np.log(1e-4)], np.r_[bh, np.log(0.3)]
+        elif x == "a1":
+            lo, hi = np.r_[lo, 0.5], np.r_[hi, 2.5]
+            bl, bh = np.r_[bl, 0.1], np.r_[bh, 5.0]
         else:  # log s0: intrinsic time per step of the step clock, around the median rate
             lo, hi = np.r_[lo, ls - 2], np.r_[hi, ls + 2]
             bl, bh = np.r_[bl, ls - 15], np.r_[bh, ls + 15]
@@ -343,11 +419,12 @@ def _mpl_starts_s_units(groups, rate, G, rng, n):
 
 
 def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_jobs=1, max_nfev=400,
-              log_sm_floor=None, mpl_starts="box"):
+              log_sm_floor=None, mpl_starts="box", starts=None):
     """Multistart joint fit. Returns (theta_best, cost_best, problem, bounds). G = 1 is the plain per-group
     fit (theta = 6 shared + L_inf). log_sm_floor (drag laws) overrides the default lower bound on log S_m,
     log(max rate / 2), below which v(S) < 0 on the largest observed rates. mpl_starts="s_units" draws MPL
-    starts with _mpl_starts_s_units instead of the uniform box. For "fsl_pow"/"fsl_drag_pow" each start's
+    starts with _mpl_starts_s_units instead of the uniform box. `starts`: explicit start vectors (e.g. a warm
+    start from a nested law at its identity values), tried in addition to the n_starts random ones. For "fsl_pow"/"fsl_drag_pow" each start's
     log C2 is shifted by -(p - 1) log(median rate) so the noise term starts at a comparable size."""
     global _STATE
     G = len(groups)
@@ -363,7 +440,7 @@ def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_
             ip = len(lo) - len(EXTRAS[law]) + EXTRAS[law].index("p")
             for x in x0s:
                 x[3] -= (x[ip] - 1) * ls
-    x0s = [np.clip(x, bl + 1e-9, bh - 1e-9) for x in x0s]
+    x0s = [np.clip(x, bl + 1e-9, bh - 1e-9) for x in list(starts or []) + list(x0s)]
     _STATE = (prob, bl, bh, max_nfev)
     try:
         if n_jobs == 1:
@@ -371,7 +448,7 @@ def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_
         else:
             ctx = multiprocessing.get_context("fork")
             with ProcessPoolExecutor(n_jobs, mp_context=ctx, initializer=_init) as ex:
-                outs = list(ex.map(_one, x0s, chunksize=max(1, n_starts // (4 * n_jobs))))
+                outs = list(ex.map(_one, x0s, chunksize=1))
     finally:
         _STATE = None
     outs = [o for o in outs if o is not None]
@@ -383,6 +460,10 @@ def predict_group(theta, G, g, law, rate_arr, steps):
     """Loss at `steps` for one run (per-step rate array `rate_arr`) under group g's parameters."""
     steps = np.asarray(steps)
     nx = len(EXTRAS[law])
+    if nx and any(x in _CLOCK for x in EXTRAS[law]):
+        p, _ = group_params(theta[:-nx], G, "fsl")[g]
+        grp = _FSLExtGroup([{"S": rate_arr, "eval": {int(k): 1.0 for k in steps}}], "S", 0, EXTRAS[law])
+        return grp._forward_clock(p, {**dict.fromkeys(_EXT_ALL + _CLOCK), **dict(zip(EXTRAS[law], theta[-nx:]))})[0]
     if nx:
         p, _ = group_params(theta[:-nx], G, "fsl")[g]
         kw = dict(zip(EXTRAS[law], theta[-nx:]))
@@ -394,3 +475,70 @@ def predict_group(theta, G, g, law, rate_arr, steps):
     from autolr import fsl as AF
     c = AF.Curve(name="x", eta=rate_arr, step=steps, loss=np.ones(len(steps)), bin_width=1)
     return AF.predict(AF.unpack(p, "mpl"), c)
+
+
+# ---------------------------------------------------------------- residual correction: shared delta + shape g
+S_STAR = 0.036  # shared optimum step size (docs/notes/sstar_rank_invariance.md)
+SHAPE_FEATURES = ("drop", "drop_x_N", "decay20", "decay50", "frac_decay", "tau_decay", "tau_lost")
+
+
+def shape_covariates(S, S_m, s_star=S_STAR):
+    """Run-level covariates of a per-step rate S (steps 1..N). peak = max S; t90 = last step with
+    S >= 0.9 peak; drop = peak - S(N); drop_x_N = drop * N; decay{20,50} = (S(t0) - S(N)) / (N - t0) with t0
+    the start of the last 20/50% of the run; frac_decay = (N - t90)/N; tau_decay = sum_{t > t90} S(t);
+    tau_lost = sum_t (peak - S(t)) (intrinsic time given up relative to holding the peak);
+    excess2_Sm = sum max(S - S_m, 0)^2; n_above_X / tau_above_X = fraction of steps / sum of S with S > X."""
+    S = np.asarray(S, float)
+    N = len(S)
+    pk = float(S.max())
+    t90 = int(np.flatnonzero(S >= 0.9 * pk)[-1]) + 1
+    c = dict(peak=pk, drop=pk - float(S[-1]), frac_decay=(N - t90) / N, tau_decay=float(S[t90:].sum()),
+             excess2_Sm=float(np.sum(np.clip(S - S_m, 0, None) ** 2)),
+             N=float(N), tau_total=float(S.sum()), drop_x_N=(pk - float(S[-1])) * N,
+             tau_lost=float(np.sum(pk - S)))
+    for name, thr in (("Sm", S_m), ("Sstar", s_star)):
+        m = S > thr
+        c[f"n_above_{name}"] = float(m.mean())
+        c[f"tau_above_{name}"] = float(S[m].sum())
+    for f in (20, 50):
+        t0 = int(N * (1 - f / 100))
+        c[f"decay{f}"] = float((S[t0 - 1] - S[-1]) / (N - t0))
+    return c
+
+
+def delta_design(log_T, log_peak, log_r, order=1):
+    """Shared-part design for delta(log T, log peak S, log rank): intercept and the monomials of total
+    degree <= order (order 1: [1, lT, lp, lr]; order 2 adds lT^2, lp^2, lr^2, lT lp, lT lr, lp lr)."""
+    z = np.column_stack([log_T, log_peak, log_r])
+    cols = [np.ones(len(z))] + [z[:, i] for i in range(3)]
+    if order >= 2:
+        cols += [z[:, i] * z[:, j] for i in range(3) for j in range(i, 3)]
+    return np.column_stack(cols)
+
+
+class LinearCorrection:
+    """e ~ D beta + G gamma by least squares (all columns jointly). Columns of D or G that are constant on
+    the training rows (other than D's intercept) are dropped, since their coefficient is unidentified; G is
+    standardized with training mean/std. `dropped` names the removed D columns by index."""
+
+    def fit(self, D, G, y):
+        D, G = np.asarray(D, float), np.asarray(G, float).reshape(len(y), -1)
+        var = D.std(0) > 1e-12
+        var[0] = True
+        self.keep_d = var
+        self.dropped = [i for i, k in enumerate(var) if not k]
+        self.mu, self.sd = G.mean(0), G.std(0)
+        self.keep_g = self.sd > 1e-12
+        X = np.hstack([D[:, var], ((G - self.mu) / np.where(self.keep_g, self.sd, 1))[:, self.keep_g]])
+        self.coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+        self.nd = int(var.sum())
+        return self
+
+    def parts(self, D, G):
+        D, G = np.asarray(D, float), np.asarray(G, float).reshape(len(D), -1)
+        Gs = ((G - self.mu) / np.where(self.keep_g, self.sd, 1))[:, self.keep_g]
+        return D[:, self.keep_d] @ self.coef[:self.nd], Gs @ self.coef[self.nd:]
+
+    def predict(self, D, G):
+        d, g = self.parts(D, G)
+        return d + g

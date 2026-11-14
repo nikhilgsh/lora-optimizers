@@ -27,9 +27,11 @@ THETA["fsl_pow"] = np.r_[THETA["fsl"], 0.7]
 THETA["fsl_drag_pow"] = np.r_[THETA["fsl"], np.log(0.05), 1.4]
 THETA["m5a"] = np.r_[THETA["fsl_drag_pow"], 0.3]
 THETA["m5b"] = np.r_[THETA["fsl_drag_pow"], 0.3, np.log(0.01)]
+THETA["m6a"] = np.r_[THETA["fsl_drag_pow"], np.log(0.01), 0.6]
+THETA["m6b"] = np.r_[THETA["fsl_drag_pow"], np.log(0.012), 1.7]
 
 
-@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_drag", "fsl_pow", "fsl_drag_pow", "m5a", "m5b"])
+@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_drag", "fsl_pow", "fsl_drag_pow", "m5a", "m5b", "m6a", "m6b"])
 def test_jacobian_matches_finite_differences(law):
     prob = M.JointProblem([_runs(0), _runs(1)], law=law, min_step=200)
     th = THETA[law]
@@ -114,3 +116,41 @@ def test_m5a_persistent_part_never_decays():
     tau = np.cumsum(S)
     # progress term frozen too, so the whole prediction is constant across the zero-rate stretch
     np.testing.assert_allclose(b - prog(tau[-1]), a - prog(tau[599]), rtol=1e-9)
+
+
+def test_shape_covariates_constant_and_linear_decay():
+    c = M.shape_covariates(np.full(1000, 0.05), S_m=0.2)
+    assert c["drop"] == 0 and c["frac_decay"] == 0 and c["tau_decay"] == 0 and c["decay50"] == 0
+    S = np.linspace(0.1, 0.0, 1000)  # linear decay from 0.1 to 0
+    c = M.shape_covariates(S, S_m=0.2)
+    np.testing.assert_allclose(c["drop"], 0.1)
+    np.testing.assert_allclose(c["decay50"], 0.1 / 999, rtol=2e-2)
+    np.testing.assert_allclose(c["frac_decay"], 0.9, atol=2e-3)
+    np.testing.assert_allclose(c["tau_lost"], 0.1 * 1000 / 2, rtol=1e-2)
+
+
+def test_linear_correction_recovers_coefficients_and_drops_constant_column():
+    rng = np.random.default_rng(0)
+    n = 60
+    lT = np.full(n, np.log(9000.0)); lp = rng.normal(-3, 0.5, n); lr = np.log(rng.choice([16, 256], n))
+    D = M.delta_design(lT, lp, lr, order=1)
+    G = rng.normal(size=(n, 2))
+    y = 0.01 + 0.002 * lp - 0.001 * lr + G @ np.array([0.003, -0.004])
+    mdl = M.LinearCorrection().fit(D, G, y)
+    assert mdl.dropped == [1]  # log T constant on the training rows
+    np.testing.assert_allclose(mdl.predict(D, G), y, atol=1e-12)
+
+
+def test_m6a_at_a0_equals_m2m3p():
+    th = THETA["m6a"].copy(); th[-1] = 0.0
+    S = _runs(0)[1]["S"]; ks = [300, 800, 1200]
+    np.testing.assert_allclose(M.predict_group(th, 2, 1, "m6a", S, ks),
+                               M.predict_group(THETA["fsl_drag_pow"], 2, 1, "fsl_drag_pow", S, ks), rtol=1e-9)
+
+
+def test_m6b_below_all_rates_equals_m2m3p():
+    """S_c below every observed rate: no step is in the low branch, so m6b equals M2+M3p."""
+    th = THETA["m6b"].copy(); th[-2] = np.log(1e-6)
+    S = _runs(0)[0]["S"]; ks = [300, 800, 1200]
+    np.testing.assert_allclose(M.predict_group(th, 2, 1, "m6b", S, ks),
+                               M.predict_group(THETA["fsl_drag_pow"], 2, 1, "fsl_drag_pow", S, ks), rtol=1e-9)

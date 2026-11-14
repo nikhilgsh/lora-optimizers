@@ -54,7 +54,8 @@ def as_run(r):
     return {"S": r["S_full"], "eval": r["ev"]}
 
 
-EXTRA_NAMES = {"log_sm": "S_m", "p": "p", "f": "f", "log_s0": "s0"}
+EXTRA_NAMES = {"log_sm": "S_m", "p": "p", "f": "f", "log_s0": "s0", "log_slo": "S_lo", "a": "a", "log_sc": "S_c",
+               "a1": "a1"}
 
 
 def extras_report(th, law, bl, bh):
@@ -114,7 +115,9 @@ def fit_all(rows, n_starts, n_jobs):
              ("M2 joint", "fsl_drag", dict(log_sm_floor=floor)), ("M3p joint", "fsl_pow", {}),
              ("M2+M3p joint", "fsl_drag_pow", dict(log_sm_floor=floor)),
              ("M5a joint (persistent)", "m5a", dict(log_sm_floor=floor)),
-             ("M5b joint (step clock)", "m5b", dict(log_sm_floor=floor))]
+             ("M5b joint (step clock)", "m5b", dict(log_sm_floor=floor)),
+             ("M6a joint (small-S clock)", "m6a", dict(log_sm_floor=floor)),
+             ("M6b joint (crossover clock)", "m6b", dict(log_sm_floor=floor))]
     for name, law, kw in specs:
         t0 = time.time()
         kw = {"n_starts": n_starts, **kw}
@@ -216,6 +219,23 @@ def main():
         ho_rms[v] = float(np.sqrt(np.mean(e ** 2)))
         print(f"{v:<{W}}" + "".join(f"{c:>8.4f}" for c in cells) + f"{e.mean():>+9.4f}{ho_rms[v]:>8.4f}")
     best = min(V, key=ho_rms.get)
+    print("\n1b. held-out final-error RMS by group, and r256 T=6000 lin0-vs-cosine pair difference errors (e_lin0 - e_cos)")
+    def grp(x):
+        if x["family"] == "constS":
+            return "constS2000"
+        if x["horizon"] in (6000, 7000, 7500, 8000):
+            return "T<9000decay"
+        return f"{x['family']}{x['horizon']}"
+    H = [x for x in R if not x["train"] and x["complete"]]
+    gnames = sorted({grp(x) for x in H})
+    prs = [(a, b) for a in H for b in H if a["family"] == "lin0" and b["family"] == "cosine" and a["rank"] == b["rank"]
+           and a["horizon"] == b["horizon"] and a["lr"] == b["lr"]]
+    prs.sort(key=lambda ab: ab[0]["lr"])
+    print(f"{'variant':<{W}}" + "".join(f"{g:>20}" for g in gnames) + "".join(f"{'pair lr ' + format(a['lr'], 'g'):>13}" for a, _ in prs))
+    for v in V:
+        cells = [np.sqrt(np.mean([x[v]["final_err"] ** 2 for x in H if grp(x) == g])) for g in gnames]
+        print(f"{v:<{W}}" + "".join(f"{c:>20.4f}" for c in cells)
+              + "".join(f"{a[v]['final_err'] - b[v]['final_err']:>+13.4f}" for a, b in prs))
     ref = "FSL joint"
     print(f"best by held-out RMS: {best}")
 

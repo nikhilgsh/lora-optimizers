@@ -39,20 +39,9 @@ DS = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(DS)
 
 
 def covariates(S, S_m):
-    N = len(S)
-    pk = float(S.max())
-    t90 = int(np.flatnonzero(S >= 0.9 * pk)[-1]) + 1
-    c = dict(peak=pk, drop=pk - float(S[-1]), frac_decay=(N - t90) / N,
-             excess2_Sm=float(np.sum(np.clip(S - S_m, 0, None) ** 2)),
-             N=float(N), tau_total=float(S.sum()), drop_x_N=(pk - float(S[-1])) * N)
-    for name, thr in (("Sm", S_m), ("Sstar", S_STAR)):
-        m = S > thr
-        c[f"n_above_{name}"] = float(m.mean())
-        c[f"tau_above_{name}"] = float(S[m].sum())
-    for f in (20, 50):
-        t0 = int(N * (1 - f / 100))
-        c[f"decay{f}"] = float((S[t0 - 1] - S[-1]) / (N - t0))
-    return c
+    """Covariates from lora_playground.s_loss_model.shape_covariates (tau_decay included there)."""
+    from lora_playground.s_loss_model import shape_covariates
+    return shape_covariates(S, S_m, S_STAR)
 
 
 def r2(X, y):
