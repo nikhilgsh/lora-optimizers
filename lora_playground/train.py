@@ -962,10 +962,11 @@ def make_parser():
     parser.add_argument("--bema_gamma", type=float, default=1.0, help="BEMA multiplier gamma (paper default 1).")
     parser.add_argument("--bema_rho", type=float, default=10.0, help="BEMA lag rho (paper default 10).")
     parser.add_argument("--bema_burnin", type=int, default=0, help="BEMA burn-in tau in steps (paper default 0).")
-    parser.add_argument("--bema_every", type=int, default=1,
-                        help="BEMA update frequency phi in steps. Paper default 400 is a cost choice for full-model "
-                             "copies; LoRA factors are cheap to average every step (paper App. B: smaller phi, "
-                             "lower loss).")
+    parser.add_argument("--bema_every", type=int, default=400,
+                        help="BEMA update frequency phi in steps (paper default 400). Alg. 1 indexes alpha_t, beta_t "
+                             "by the STEP t, so phi sets how far the EMA lags: with phi=1 the EMA tracks theta_t "
+                             "closely and the alpha_t (theta_t - theta_0) term overshoots (measured: Llama-3.2-1B r256, "
+                             "step 40, BEMA eval 1.12 vs live 0.58).")
     parser.add_argument("--save_adapter_steps", type=str, default=None,
                         help="Comma list of steps at which to write the live LoRA factors (same layout as "
                              "--save_final_adapter) to --save_adapter_dir/adapter_step<N>.safetensors.")

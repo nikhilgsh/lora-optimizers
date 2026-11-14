@@ -9,8 +9,9 @@ end of burn-in, at every update step t (t > tau, (t - tau) % phi == 0):
 
 For t <= tau, theta_0 <- theta_t and mu_EMA <- theta_t (no correction before burn-in ends). eta = inf gives
 alpha_t = 0, i.e. the plain EMA with the same beta_t schedule. Paper defaults (Table 2): kappa 0.5, eta 0.2,
-gamma 1, rho 10, tau 0, phi 400; phi was chosen there to save the cost of copying full-model weights, and the
-paper reports smaller phi lowers loss (App. B). The averages are of A and B separately, as in weight_ema.py.
+gamma 1, rho 10, tau 0, phi 400. alpha_t and beta_t are indexed by the step t, not the update count, so phi also
+sets the EMA's lag relative to the alpha_t (theta_t - theta_0) correction; phi = 1 overshoots theta_t. The averages
+are of A and B separately, as in weight_ema.py.
 
 Never touches the training update: update() reads the parameters, evaluate() swaps the average in and restores
 the live values bit-exactly.

@@ -96,7 +96,7 @@ def _run_tiny(tmp, extra):
 
 def test_bema_flag_leaves_training_bit_identical(tmp_path):
     ev0, ad0 = _run_tiny(tmp_path, [])
-    ev1, ad1 = _run_tiny(tmp_path, ["--bema", "--weight_ema_betas", "0.9",
+    ev1, ad1 = _run_tiny(tmp_path, ["--bema", "--bema_every", "1", "--weight_ema_betas", "0.9",
                                     "--save_adapter_steps", "2,4", "--save_adapter_dir", str(tmp_path / "ad")])
     assert ad0.keys() == ad1.keys()
     for k in ad0:
