@@ -37,3 +37,11 @@ def eigh_safe(M):
     except torch._C._LinAlgError:
         g, V = torch.linalg.eigh(M.double())
         return g.float(), V.float()
+
+
+def polar_svd(M):
+    """Exact polar factor U V^T from the thin SVD, on the nonzero singular directions (singular values below 1e-6 of
+    the largest map to zero, as Newton-Schulz does for a zero matrix). Used by the shared_sstar toy family."""
+    U, sv, Vh = torch.linalg.svd(M, full_matrices=False)
+    keep = (sv > 1e-6 * sv.amax(-1, keepdim=True).clamp_min(1e-30)).to(M.dtype)
+    return (U * keep.unsqueeze(-2)) @ Vh
