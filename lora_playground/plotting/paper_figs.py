@@ -871,7 +871,7 @@ REBUTTAL_ROOT = Path("/mnt/ceph/users/nghosh/lora_rebuttal")
 ICLR_WIDTH = 5.5   # \linewidth of the ICLR template, in inches
 
 
-def fig_downstream(figsize=(ICLR_WIDTH, 2.1), step=9000):
+def fig_downstream(figsize=(ICLR_WIDTH / 2, 2.3), step=9000):
     """Zero-shot accuracy of the Llama-3.2-1B r256 Adam and PoLoRA adapters (rebuttal item 1),
     read from the eval harness outputs."""
     import json
@@ -889,7 +889,7 @@ def fig_downstream(figsize=(ICLR_WIDTH, 2.1), step=9000):
         xs = [i + (k - 0.5) * w for i in range(len(bench))]
         ys = [acc[opt, t][0] for _, t, _ in bench]
         ax.bar(xs, ys, width=w, color=STYLE[name]["color"], label=name)
-    ax.set_xticks(range(len(bench)), [b[2] for b in bench])
+    ax.set_xticks(range(len(bench)), [b[2] for b in bench], fontsize=7.5)
     ax.set_ylabel("Accuracy (%)")
     ax.set_ylim(0, 55)
     ax.legend(frameon=False, loc="upper right", ncol=2)
@@ -899,7 +899,7 @@ def fig_downstream(figsize=(ICLR_WIDTH, 2.1), step=9000):
     return fig
 
 
-def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
+def fig_schedule(figsize=(ICLR_WIDTH / 2, 2.3)):
     """Linear-decay-to-zero comparison on Llama-3.2-1B math r256 (rebuttal schedule runs):
     Adam and PoLoRA over 9000 steps at their best learning rates, plus PoLoRA's 7500-step
     run, whose final loss is the one compared with Adam's 9000-step loss."""
@@ -1062,15 +1062,17 @@ def fig_approximations(figsize=(ICLR_WIDTH, 2.8), step=2250):
     return fig
 
 
-def fig_olmo_baselines(figsize=(ICLR_WIDTH, 2.7)):
+def fig_olmo_baselines(figsize=(ICLR_WIDTH / 2, 2.3)):
     """The Figure 1 trajectory panel on OLMo-2-1B code at r256, with every baseline."""
     fig, ax = plt.subplots(figsize=figsize)
     info = _draw_hero(ax, legend=False, workload=("allenai/OLMo-2-0425-1B", "opc", 256),
                       variants=("Adam", "iMuon", "LoRA-RITE", NAME_NAIVE, "RPLoRA", "PoLoRA"))
     names = {NAME_NAIVE: "Muon"}
     h, l = ax.get_legend_handles_labels()
-    ax.legend(h, [names.get(x, x) for x in l], frameon=False,
-              loc="center left", bbox_to_anchor=(1.02, 0.5))
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi + 0.35 * (hi - lo))   # headroom so the legend clears the curves
+    ax.legend(h, [names.get(x, x) for x in l], frameon=False, loc="upper right", ncol=2,
+              fontsize=7, handlelength=1.4, labelspacing=0.25, columnspacing=0.8)
     fig.tight_layout()
     _place_speedup_boxes(fig)
     out = REVISION_FIGS / "fig_olmo_baselines"

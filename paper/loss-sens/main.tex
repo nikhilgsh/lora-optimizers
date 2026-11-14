@@ -1632,6 +1632,7 @@ Equality holds when the two rescaled norms are equal, so an imbalanced factoriza
 
 
 % ---------------------------------------------------------------------------
+\clearpage
 \section{\texorpdfstring{\rev{Additional Experiments}}{Additional Experiments}}
 \label{app:revision}
 \begin{revblock}
@@ -1643,7 +1644,7 @@ Unless stated otherwise, each experiment below uses Llama-3.2-1B at rank $r=256$
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\linewidth]{fig_olmo_baselines.pdf}
+  \includegraphics[width=0.5\linewidth]{fig_olmo_baselines.pdf}
   \caption{\rev{\textbf{\methodname{} outperforms baselines on OLMo-2-1B code.} Evaluation loss across training steps at rank $r=256$, each optimizer at its best learning rate.}}
   \label{fig:olmo-baselines}
 \end{figure}
@@ -1654,7 +1655,7 @@ We score the final Adam and \methodname{} adapters of \Cref{sec:exp-main} zero-s
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\linewidth]{fig_downstream.pdf}
+  \includegraphics[width=0.5\linewidth]{fig_downstream.pdf}
   \caption{\rev{\textbf{Zero-shot accuracy of Llama-3.2-1B after $9000$ steps.} Math benchmarks GSM8K~\cite{gsm8k} and MATH-500~\cite{hendrycksmath,math500}, code benchmarks HumanEval~\cite{humaneval} and MBPP~\cite{mbpp}.}}
   \label{fig:downstream}
 \end{figure}
@@ -1665,14 +1666,14 @@ We decay the learning rate linearly to zero over a horizon of $T$ steps and tune
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\linewidth]{fig_schedule.pdf}
+  \includegraphics[width=0.5\linewidth]{fig_schedule.pdf}
   \caption{\rev{\textbf{Held-out loss under a linear decay of the learning rate to zero.} Llama-3.2-1B on math at the best learning rate of each run. The dashed line marks the final loss of Adam, and the dot the end of the \methodname{} run with $T=7500$.}}
   \label{fig:schedule}
 \end{figure}
 
 \subsection{Component Ablation with Matched Initialization}
 \label{app:ablation-init}
-In \Cref{fig:ablation}, only the variant without magnitude control uses the initialization of~\cite{li2025beyond} (\Cref{app:init}). \Cref{fig:ablation-init} reruns every variant with that initialization, tuning the learning rate of each, and reports the speedup over Adam with the same initialization.
+In \Cref{fig:ablation}, only the variant without magnitude control uses the initialization of~\cite{li2025beyond} (\Cref{app:init}). \Cref{fig:ablation-init} reruns every variant with that initialization, tuning the learning rate of each, and reports the speedup over Adam with the same initialization. This initialization raises the final loss of both \methodname{} and Adam compared with $\mat{B}=0$, so the rest of the paper keeps the standard $\mat{B}=0$.
 
 \begin{figure}[H]
   \centering
