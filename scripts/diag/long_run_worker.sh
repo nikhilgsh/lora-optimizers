@@ -12,15 +12,6 @@ export HF_HOME=/mnt/home/nghosh/ceph/hf_cache WANDB_MODE=offline PYTHONUNBUFFERE
 r=$1; S=$2; T=${3:-20000}; CE=${CKPT_EVERY:-500}; MS=${MILESTONES:-4000 9000 15000 20000}; NEED=$((T / CE))
 O=results/assumption_tests/long_run; C=/mnt/ceph/users/nghosh/lora_ckpt/e17_long/r${r}_S$S$TAG; mkdir -p $O $C/adapters $C/milestones
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-# claim guard for duplicate routes (same run queued on two GPU classes): the first copy to start owns the run;
-# a later copy exits 75 while the owner's job is still alive (stale claims from dead jobs are taken over).
-if ! mkdir $C/claim 2>/dev/null; then
-  OWN=$(cat $C/claim/job 2>/dev/null)
-  if [ -n "$OWN" ] && [ "$OWN" != "$SLURM_JOB_ID" ] && squeue -h -j "$OWN" -t R 2>/dev/null | grep -q .; then
-    echo "run r$r S$S owned by running job $OWN; exiting"; exit 75
-  fi
-fi
-echo "${SLURM_JOB_ID:-local}" > $C/claim/job
 BASE=$(python -c "import json;print(json.loads(open('results/assumption_tests/llama_S0.036/train_r$r.cmdlog').readline())['command'])")
 BASE=$(echo "$BASE" | sed "s/--max_steps 2000/--max_steps $T/; s|sched_S0.036.json|sched_S$S.json|")
 echo "$BASE" | grep -q "max_steps $T" && echo "$BASE" | grep -q "sched_S$S.json" || { echo "COMMAND_REWRITE_FAILED: $BASE"; exit 1; }
