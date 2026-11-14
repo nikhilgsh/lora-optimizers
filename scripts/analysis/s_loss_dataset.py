@@ -1,0 +1,201 @@
+"""Dataset for a loss model L[S(.)]: PoLoRA eval loss against the merged step-size schedule S(t).
+
+Setting: optimizer `kl-diag-polar-lora` (the paper's PoLoRA arm, `plotting.arms.PROTO` minus its schedule
+pins), Llama-3.2-1B, OpenMathInstruct-2 packed, seed 0, ranks 16/32/64/128/256.
+
+    S(t) = lr(t) * product_tangent_over_lr_median(t)      (optim_step every 100 steps; lr from train_step)
+
+For runs driven by --cw_step_schedule the logged product is the step BEFORE the schedule's global
+multiplier (optim.py _apply_step_schedule; the step_schedule event logs it as `unscaled`), so S(t) is the
+schedule's target, linearly interpolated between knots and clamped at the ends (as the optimizer does).
+Before the first knot the step is PoLoRA's own, and lr*product is used there.
+
+Sources: every run the loader returns (`load_runs(where=...)`), plus the constant-S runs
+(results/frob_step/*.log) and the S replays (results/s_replay/*.out), which were launched outside the
+sweep framework and so are not under logs/ (the loader cannot see them); those are read directly.
+
+Exclusions: rank outside {16,32,64,128,256}; horizon < 2000 (1000-step pilots); target_modules other than
+all-linear (module-split probes); lora_init_b != zero (symmetric-init ablation); execution_source_dirty
+true; non-finite or > 0.6 last eval (diverged); no S log.
+
+Output: results/s_loss_model/dataset.json and dataset.parquet, one row per run, with S on its logged grid
+(`S_steps`, `S`) -- expand to every step with `s_per_step(row)` -- and eval steps/losses.
+
+    python scripts/analysis/s_loss_dataset.py
+"""
+from __future__ import annotations
+
+import glob
+import json
+import math
+import os
+import re
+from collections import Counter
+
+import numpy as np
+
+from lora_playground.loader import load_runs
+from lora_playground.plotting import arms as A
+from ml_utils.rootdir import setup_root
+
+ROOT = setup_root(__file__)
+OUT = os.path.join(ROOT, "results/s_loss_model")
+RANKS = (16, 32, 64, 128, 256)
+DATA = "data/openmath_instruct_2_2m_packed_seq2048_llama32"
+OFFLOADER_GLOBS = ("results/frob_step/r*_S*.log", "results/s_replay/*.out")
+
+
+def _segments(path):
+    """A run's log segments in time order: log_N.out.resume_0, _1, ..., then log_N.out (the latest)."""
+    segs = sorted(glob.glob(path + ".resume_*"), key=lambda p: int(p.rsplit("_", 1)[1]))
+    return segs + [path]
+
+
+def read_events(path):
+    """cfg, {step: lr}, {step: product median}, {step: schedule target}, {step: eval loss}; later
+    segments override earlier ones at the same step (a resume recomputes from its checkpoint)."""
+    cfg, lr, med, tgt, ev = None, {}, {}, {}, {}
+    for seg in _segments(path):
+        for line in open(seg):
+            if not line.startswith("{"):
+                continue
+            if '"event": "config"' in line:
+                cfg = cfg or json.loads(line)
+            elif '"event": "train_step"' in line:
+                e = json.loads(line); lr[e["step"]] = e["lr"]
+            elif '"event": "optim_step"' in line:
+                e = json.loads(line)
+                if "product_tangent_over_lr_median" in e:
+                    med[e["step"]] = e["product_tangent_over_lr_median"]
+            elif '"event": "step_schedule"' in line:
+                e = json.loads(line)
+                if e.get("target") is not None:
+                    tgt[e["step"]] = e["target"]
+            elif '"event": "eval"' in line:
+                e = json.loads(line)
+                if "eval_loss" in e:
+                    ev[e["step"]] = e["eval_loss"]
+    return cfg, lr, med, tgt, ev
+
+
+def schedule_target(sched_path, steps):
+    """Target S at `steps` exactly as optim.py _apply_step_schedule computes it (NaN before the first knot)."""
+    sch = json.load(open(os.path.join(ROOT, sched_path)))
+    st, S = np.asarray(sch["steps"], float), np.asarray(sch["S"], float)
+    out = np.interp(steps, st, S)
+    return np.where(np.asarray(steps) < st[0], np.nan, out), sch["stat"]
+
+
+def family(cfg):
+    sched = cfg.get("cw_step_schedule")
+    if sched:
+        if "frob_step/sched_S" in sched:
+            return "constS"
+        if "shared_step_size/schedules/cosine" in sched:
+            return "prescribedS_cosine"
+        return "S_replay"
+    t = cfg.get("lr_scheduler_type")
+    if t == "constant":
+        return "constant"
+    if t == "cosine":
+        return "cosine"
+    if t == "warmup_stable_decay":
+        return {1.0: "lin0", 0.5: "wsd50"}.get(cfg.get("lr_decay_frac"), f"wsd{cfg.get('lr_decay_frac')}")
+    if t == "linear":
+        return "warmup_linear" if cfg.get("warmup_steps") else "linear"
+    return str(t)
+
+
+def build_row(path, cfg, ev, lr, med, tgt, source):
+    T = int(cfg["max_steps"])
+    st = np.array(sorted(s for s in med if s in lr and s <= T))
+    prod = np.array([lr[s] * med[s] for s in st])
+    fam = family(cfg)
+    S, stat = prod.copy(), None
+    if cfg.get("cw_step_schedule"):
+        target, stat = schedule_target(cfg["cw_step_schedule"], st)
+        S = np.where(np.isnan(target), prod, target)
+        logged = np.array([tgt.get(s, np.nan) for s in st])
+        ok = np.isfinite(logged)
+        if ok.any():  # the optimizer's own logged target must equal our reconstruction
+            assert np.allclose(logged[ok], S[ok], rtol=1e-6), path
+    ks = sorted(ev)
+    peak = float(np.max(S)) if len(S) else float("nan")
+    return dict(
+        run_id=f"{cfg.get('log_group') or os.path.basename(os.path.dirname(path))}/{os.path.basename(path)}",
+        log_path=os.path.relpath(path, ROOT), source=source, rank=int(cfg["lora_r"]), family=fam,
+        lr=float(cfg["lr"]), lr_scheduler_type=cfg.get("lr_scheduler_type"),
+        cw_step_schedule=cfg.get("cw_step_schedule"), schedule_stat=stat, horizon=T,
+        peak_S=peak, S_steps=st.tolist(), S=S.tolist(), S_product=prod.tolist(),
+        eval_steps=ks, eval_loss=[ev[k] for k in ks], final_step=ks[-1] if ks else None,
+        final_loss=ev[ks[-1]] if ks else None, complete=bool(ks) and ks[-1] == T,
+        git_commit=cfg.get("git_commit"), execution_source_dirty=cfg.get("execution_source_dirty"),
+    )
+
+
+def s_per_step(row):
+    """S at every step 1..horizon: linear interpolation of the logged grid, constant beyond its ends."""
+    k = np.arange(1, row["horizon"] + 1)
+    return np.interp(k, row["S_steps"], row["S"])
+
+
+def admit(cfg, proto):
+    return (cfg and cfg.get("optimizer") == "kl-diag-polar-lora" and cfg.get("seed") == 0
+            and cfg.get("model_name") == "meta-llama/Llama-3.2-1B" and cfg.get("data_dir") == DATA
+            and cfg.get("lora_r") in RANKS and (cfg.get("max_steps") or 0) >= 2000
+            and cfg.get("target_modules") == "all-linear" and cfg.get("lora_init_b", "zero") == "zero"
+            and cfg.get("execution_source_dirty") is not True and A.pred_matches(cfg, proto))
+
+
+def main():
+    # PoLoRA arm with the schedule axes unpinned (this dataset spans schedules).
+    proto = {k: v for k, v in A.PROTO.items()
+             if k not in ("cw_step_schedule", "lr_scheduler_type", "max_steps", "warmup_steps")}
+    rows, drop = [], Counter()
+    runs = load_runs(where={"optimizer": "kl-diag-polar-lora", "model_name": "meta-llama/Llama-3.2-1B",
+                            "data_dir": DATA, "seed": 0})
+    for cfg, hist in runs:
+        if not admit(cfg, proto):
+            drop["config"] += 1
+            continue
+        path = os.path.join(ROOT, "logs", cfg["log_group"], "run_info/logs", cfg["_log_filename"])
+        path = re.sub(r"\.resume_\d+$", "", path)
+        _, lr, med, tgt, ev_seg = read_events(path)
+        ev = {e["step"]: e["eval_loss"] for e in hist if e.get("event") == "eval" and "eval_loss" in e}
+        rows.append(build_row(path, cfg, ev or ev_seg, lr, med, tgt, "loader"))
+    for pat in OFFLOADER_GLOBS:
+        for path in sorted(glob.glob(os.path.join(ROOT, pat))):
+            raw, lr, med, tgt, ev = read_events(path)
+            # the raw config line keeps the CLI flags under _cli_args (the loader flattens them)
+            cfg = {**(raw or {}).get("_cli_args", {}), **{k: v for k, v in (raw or {}).items() if v is not None}}
+            if not admit(cfg, proto):
+                drop["config_offloader"] += 1
+                continue
+            rows.append(build_row(path, cfg, ev, lr, med, tgt, "results_dir"))
+    keep = []
+    for r in rows:
+        if not r["S"]:
+            drop["no_S_log"] += 1
+        elif not r["eval_loss"] or not all(math.isfinite(x) for x in r["eval_loss"]) or r["final_loss"] > 0.6:
+            drop["diverged"] += 1
+        else:
+            keep.append(r)
+    keep.sort(key=lambda r: (r["rank"], r["family"], r["horizon"], r["peak_S"]))
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, "dataset.json"), "w") as fh:
+        json.dump(keep, fh)
+    import pandas as pd
+    pd.DataFrame(keep).to_parquet(os.path.join(OUT, "dataset.parquet"))
+    print(f"{len(keep)} runs kept; dropped {dict(drop)}")
+    tab = Counter((r["rank"], r["family"] + ("" if r["complete"] else "*")) for r in keep)
+    fams = sorted({f for _, f in tab})
+    print(f"{'rank':>5} " + " ".join(f"{f:>19}" for f in fams))
+    for rk in RANKS:
+        print(f"{rk:>5} " + " ".join(f"{tab.get((rk, f), 0):>19}" for f in fams))
+    print("(* = incomplete: last eval before max_steps)")
+    hz = Counter((r["family"], r["horizon"]) for r in keep)
+    print("family x horizon:", dict(sorted(hz.items())))
+
+
+if __name__ == "__main__":
+    main()
