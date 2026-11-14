@@ -568,7 +568,8 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
   - For the matrices that carry the mean, $D$ is 190–650 and nearly the same at both ranks.
   - The prediction holds within 20–25%, so the rank exponent of $d_\sigma$ is about $D/(r+D)$, set by the noise, not by the rank.
   - For small $D$ the factors amplify the weak noise directions and $d_\sigma$ exceeds $D$, but those matrices carry little of the mean.
-  - The noise covariance has the shape of the Fisher, not only its trace. With targets drawn from the model, the same estimator gives a $D$ at most 17% above the noise $D$ in all but one (matrix, rank) pair, and nearly the same $d_\sigma$. So $D$ is the participation ratio of the output-side Gauss–Newton curvature, a property of the network and the data.
+  - The noise covariance has the shape of the Fisher, not only its trace. With targets drawn from the model, the same estimator gives a $D$ at most 17% above the noise $D$ in all but one (matrix, rank) pair, and nearly the same $d_\sigma$.
+  - So $D$ is the participation ratio of the output-side Gauss–Newton curvature, a property of the network and the data.
 
 **The rank exponent of $m/N$ in terms of task quantities.** The exponent of $m/N = \mathrm{SNR}_f\,\omega$ follows from (15) and two measured facts:
 - *Measured.* $\mathrm{SNR}_f/\mathrm{SNR}_W$ is rank-free (§8), so the exponent of $\mathrm{SNR}_f$ is that of the pooled $\mathrm{SNR}_W \propto 1/\sum_i\operatorname{tr}H_i$ (§9), not the curvature exponent of any one matrix.
