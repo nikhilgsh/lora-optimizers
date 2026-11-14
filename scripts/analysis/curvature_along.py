@@ -8,7 +8,10 @@ with J v the change of the logits along v, from the central difference (z(W + ep
 R: a Gaussian direction rescaled to ||Delta_i||_F in every matrix i, so the denominator is the curvature of a random
 direction with the same per-matrix size. rho << 1: the adapter lies in directions the loss barely feels (a random walk
 in flat directions); rho >~ 1: it lies along curved directions.
-Usage: python scripts/analysis/curvature_along.py --adapters T1000_r256:<path>,... --out <json> [--n_seq 16]
+With --strip_top k, also the "noise part" v = Delta minus its best rank-k approximation per matrix (the mean sits in
+the top 1-4 directions), with h_noise = v^T H v / ||v||_F^2 per token, the curvature per unit squared norm along it,
+and rho_noise against random directions with the noise part's per-matrix norm.
+Usage: python scripts/analysis/curvature_along.py --adapters T1000_r256:<path>,... --out <json> [--n_seq 16] [--strip_top 4]
 """
 import argparse
 import json
@@ -38,6 +41,7 @@ def main():
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_llama32")
     ap.add_argument("--seq", type=int, default=2048)
     ap.add_argument("--n_seq", type=int, default=16)
+    ap.add_argument("--strip_top", type=int, default=0)
     a = ap.parse_args()
     dev = torch.device("cuda"); t0 = time.time()
     model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.float32, attn_implementation="sdpa").to(dev)
@@ -83,7 +87,7 @@ def main():
         # Same singular values as the adapter in every matrix, random singular vectors: separates the direction of the
         # adapter from the shape of its spectrum (a low-rank direction can sit on curved directions by being low-rank).
         spec = []
-        for i in range(N_RANDOM):
+        for i in range(0 if a.strip_top else N_RANDOM):   # skipped with --strip_top to fit the extra directions in memory
             r = {}
             for n, (B, A) in fac.items():
                 Rb = torch.linalg.qr(B.double())[1]; Ra = torch.linalg.qr(A.T.double())[1]
@@ -94,6 +98,22 @@ def main():
             spec.append(r)
         dirs = ([("adapter", delta)] + [(f"random{i}", r) for i, r in enumerate(rand)]
                 + [(f"spectrum{i}", r) for i, r in enumerate(spec)])
+        noise = None
+        if a.strip_top:
+            noise = {}
+            for n, (B, A) in fac.items():
+                Qb, Rb = torch.linalg.qr(B.double()); Qa, Ra = torch.linalg.qr(A.T.double())
+                U, S, Vh = torch.linalg.svd(Rb @ Ra.T)
+                k = a.strip_top
+                top = ((Qb @ U[:, :k]) * S[:k]) @ (Qa @ Vh[:k].T).T
+                noise[n] = (delta[n].double() - top).float()
+            dirs.append(("noise", noise))
+            for i in range(N_RANDOM):
+                r = {}
+                for n, d in noise.items():
+                    x = torch.randn(d.shape, generator=g, device=dev)
+                    r[n] = x * (d.norm() / x.norm())
+                dirs.append((f"randnoise{i}", r))
         acc = {k: 0.0 for k, _ in dirs}; ntok = 0
         for b in seqs:
             c = {k: v.to(dev) for k, v in b.items()}
@@ -114,10 +134,20 @@ def main():
         out[tag] = {"adapter_vHv_per_token": acc["adapter"] / ntok, "random_vHv_per_token": rnd / ntok,
                     "random_spread": [acc[f"random{i}"] / ntok for i in range(N_RANDOM)],
                     "rho": acc["adapter"] / rnd, "delta_fro": norm2 ** 0.5, "tokens": ntok,
-                    "rho_same_spectrum": acc["adapter"] / (sum(acc[f"spectrum{i}"] for i in range(N_RANDOM)) / N_RANDOM)}
+                    "rho_same_spectrum": (acc["adapter"] / (sum(acc[f"spectrum{i}"] for i in range(N_RANDOM)) / N_RANDOM)
+                                          if spec else None)}
+        if noise is not None:
+            nn2 = sum(d.square().sum().item() for d in noise.values())
+            rn = sum(acc[f"randnoise{i}"] for i in range(N_RANDOM)) / N_RANDOM
+            out[tag].update(noise_fro=nn2 ** 0.5, h_noise=acc["noise"] / ntok / nn2, h_adapter=acc["adapter"] / ntok / norm2,
+                            h_random_noise_norm=rn / ntok / nn2, rho_noise=acc["noise"] / rn, strip_top=a.strip_top)
+            print(f"{tag}: noise part ||v||_F {nn2 ** 0.5:.1f}  h_noise {out[tag]['h_noise']:.4g}  "
+                  f"h_adapter {out[tag]['h_adapter']:.4g}  rho_noise {out[tag]['rho_noise']:.3f}", flush=True)
         print(f"{tag}: ||Delta||_F {norm2 ** 0.5:.1f}  rho = {out[tag]['rho']:.4f}  "
-              f"rho vs same-spectrum random {out[tag]['rho_same_spectrum']:.4f}  (adapter {out[tag]['adapter_vHv_per_token']:.4g}, random {out[tag]['random_vHv_per_token']:.4g} per token)  "
+              f"rho vs same-spectrum random {out[tag]['rho_same_spectrum']}  (adapter {out[tag]['adapter_vHv_per_token']:.4g}, random {out[tag]['random_vHv_per_token']:.4g} per token)  "
               f"{time.time() - t0:.0f}s", flush=True)
+        del dirs, rand, spec, noise, delta
+        torch.cuda.empty_cache()
     json.dump({"args": vars(a), "EPS": EPS, "N_RANDOM": N_RANDOM, "results": out}, open(a.out, "w"), indent=1)
     print("CURV_ALONG_OK", a.out)
 

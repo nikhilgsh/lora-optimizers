@@ -1,0 +1,13 @@
+T1000_r16: noise part ||v||_F 33.9  h_noise 0.0001296  h_adapter 0.0001608  rho_noise 3.041
+T1000_r16: ||Delta||_F 41.2  rho = 3.7669  rho vs same-spectrum random None  (adapter 0.2728, random 0.07242 per token)  25s
+T1000_r256: noise part ||v||_F 38.6  h_noise 0.00019  h_adapter 0.0002016  rho_noise 3.107
+T1000_r256: ||Delta||_F 39.5  rho = 3.2735  rho vs same-spectrum random None  (adapter 0.314, random 0.09591 per token)  62s
+T2000_r16: noise part ||v||_F 48.9  h_noise 7.828e-05  h_adapter 9.382e-05  rho_noise 2.376
+T2000_r16: ||Delta||_F 59.3  rho = 2.7303  rho vs same-spectrum random None  (adapter 0.3296, random 0.1207 per token)  85s
+T2000_r256: noise part ||v||_F 55.3  h_noise 0.0001001  h_adapter 0.0001051  rho_noise 2.081
+T2000_r256: ||Delta||_F 56.6  rho = 2.1193  rho vs same-spectrum random None  (adapter 0.3363, random 0.1587 per token)  121s
+T4000_r16: noise part ||v||_F 67.7  h_noise 4.882e-05  h_adapter 5.537e-05  rho_noise 1.731
+T4000_r16: ||Delta||_F 81.7  rho = 1.8572  rho vs same-spectrum random None  (adapter 0.3697, random 0.199 per token)  145s
+T4000_r256: noise part ||v||_F 77.4  h_noise 5.493e-05  h_adapter 5.678e-05  rho_noise 1.530
+T4000_r256: ||Delta||_F 79.1  rho = 1.5223  rho vs same-spectrum random None  (adapter 0.3553, random 0.2334 per token)  191s
+CURV_ALONG_OK results/assumption_tests/llama_S0.036/tscan/curvature_noise_part.json
