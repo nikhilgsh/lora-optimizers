@@ -40,7 +40,7 @@ def sbatch(name, rank, arm, part="gpu", constraint="a100-80gb", hours=8, eta=4.1
 # S-schedule test (results/s_sched, predictions in results/s_sched/predictions.json): {name}
 # ETA: {eta}
 # TIMING: 2.7 s/step r256 A100 (results/s_replay/replay_r256_lr0.055 train_elapsed 5335 s / 2000 steps) x 4000
-#   + 16 evals x 4 (live, EMA 0.99, EMA 0.998, BEMA) x 63 s = 4.1 h; --time {hours}h >= 1.5 x ETA
+#   + 16 evals x 4 (live, EMA 0.99, EMA 0.998, BEMA) x 63 s = 4.1 h on A100 (l40s: x1.3 assumed); --time {hours}h >= 1.5 x ETA
 # MAX_STEPS: 4000
 #SBATCH -p {part}
 #SBATCH --constraint={constraint}
@@ -74,7 +74,8 @@ def main():
         return
     _, _, name, rank, part, constraint, hours, *arm = sys.argv
     path = f"{ROOT}/slurm_pending/{time.strftime('%Y%m%d_%H%M%S')}_{name}.sbatch"
-    open(path, "w").write(sbatch(name, int(rank), " ".join(shlex.quote(a) for a in arm), part, constraint, int(hours)))
+    eta = 4.1 if constraint.startswith("a100") else 5.5  # l40s: assumed ~1.3x A100 step time (unmeasured for PoLoRA)
+    open(path, "w").write(sbatch(name, int(rank), " ".join(shlex.quote(a) for a in arm), part, constraint, int(hours), eta))
     print(path)
 
 

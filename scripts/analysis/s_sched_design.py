@@ -2,7 +2,8 @@
 
 S(t) = median over the 112 LoRA pairs of ||B dA + dB A||_F (s_loss_dataset: lr(t) * product_tangent_over_lr_median
 for lr-scheduled runs; the --cw_step_schedule target for S-scheduled runs). Loss models: s_loss_model.fit_joint
-fits in results/s_loss_model/fits.json (default "M2+M3p joint"; alternatives "M3p joint", "M5b joint (step clock)").
+fits in results/s_loss_model/fits.json: primary "M6b joint (crossover clock)"; also "M2+M3p joint", "M3p joint",
+"M5b joint (step clock)" (all four pre-registered; disagreement = spread over all four).
 
 Subcommands (all write under results/s_sched/):
   wave1   Arm A schedule json (linear S from S0=0.10 at step 1, S(t) = S0 (T+1-t)/T, the shape of the HF `linear`
@@ -11,7 +12,7 @@ Subcommands (all write under results/s_sched/):
           (r256: lin0 lr 0.055; r16: cosine lr 0.055 -- no r16 lin0 run exists), steps 1..4000.
   replay  B schedules: Ref's own logged S(t) (after Ref finishes).
   round1  model-guided shape search, family S(t) = S0 (1 + b e^(-t/tau_b)) phi(t/T), phi = 1 for u < 1-c else
-          ((1-u)/c)^p; grid predictions under three models, a free-form optimum under M2+M3p, design picks.
+          ((1-u)/c)^p; grid predictions under four models, a free-form optimum under M6b, design picks.
 
     python scripts/analysis/s_sched_design.py wave1|replay|round1
 """
@@ -33,7 +34,8 @@ SCHED = os.path.join(OUT, "schedules")
 T = 4000
 SIGMA = 0.0017  # packed_v1 AdamW multiseed sigma, conservative rounding (paper/paper_plots.ipynb SIGMA)
 PEAK_LR = 0.055
-MODELS = ("M2+M3p joint", "M3p joint", "M5b joint (step clock)")
+PRIMARY = "M6b joint (crossover clock)"
+MODELS = (PRIMARY, "M2+M3p joint", "M3p joint", "M5b joint (step clock)")
 SOURCES = {256: "logs/rebuttal_lin0_polora_llama32_openmath_r256/run_info/logs/log_1.out",
            16: "logs/e3_cosine_kldiag_llama32_openmath/run_info/logs/log_08.out"}
 _spec = importlib.util.spec_from_file_location("s_loss_dataset", os.path.join(os.path.dirname(__file__), "s_loss_dataset.py"))
@@ -48,7 +50,7 @@ def fits():
     return _FITS
 
 
-def predict(S_full, rank, model="M2+M3p joint", steps=(T,)):
+def predict(S_full, rank, model=PRIMARY, steps=(T,)):
     """Predicted eval loss at `steps` for per-step S (S_full[k-1] = S at step k) under a fitted joint model."""
     P = fits()[model]
     th = np.asarray(P["theta"])
@@ -78,7 +80,7 @@ def knots_json(S_full, path, note, every=100):
     return np.interp(np.arange(1, T + 1), st, S)  # what the optimizer will impose
 
 
-def dL_dtau(S_full, rank, model="M2+M3p joint", eps=1e-3):
+def dL_dtau(S_full, rank, model=PRIMARY, eps=1e-3):
     """d L_T / d tau along a uniform rescaling S -> (1+eps) S (tau = sum S), central difference."""
     tau = S_full.sum()
     lp, lm = predict(S_full * (1 + eps), rank, model)[0], predict(S_full * (1 - eps), rank, model)[0]
@@ -86,7 +88,8 @@ def dL_dtau(S_full, rank, model="M2+M3p joint", eps=1e-3):
 
 
 def wave1():
-    pred = {"T": T, "sigma": SIGMA, "model": "M2+M3p joint (results/s_loss_model/fits.json)",
+    pred = {"T": T, "sigma": SIGMA, "model": f"{PRIMARY} primary; all of {MODELS} (results/s_loss_model/fits.json)",
+            "model_params": {m: fits()[m] for m in MODELS},
             "S_definition": "median over 112 pairs of ||B dA + dB A||_F; tau = sum_{t=1..T} S_t", "arms": {}}
     A_full = knots_json(0.10 * (T + 1 - np.arange(1, T + 1)) / T, os.path.join(SCHED, "A_linS0.10_T4000.json"),
                         "Arm A: S(t) = 0.10 (4001 - t)/4000, the HF linear lr shape in S units")
@@ -101,7 +104,7 @@ def wave1():
         dtau = rows["A"]["tau"] - rows["Ref"]["tau"]
         rows["H2_mechanism"] = dict(
             dL_dtau_at_Ref=float(dl), delta_tau_A_minus_Ref=float(dtau), linear_pred_A_minus_Ref=float(dl * dtau),
-            model_pred_A_minus_Ref=rows["A"]["L_M2+M3p joint"] - rows["Ref"]["L_M2+M3p joint"],
+            model_pred_A_minus_Ref={m: rows["A"]["L_" + m] - rows["Ref"]["L_" + m] for m in MODELS},
             statement="A - Ref = (dL/dtau) * delta_tau (linearised) ; full-model difference given alongside")
         rows["Ref"]["S_prediction_source"] = (f"lr_linear(peak 0.055, T=4000) x g(t) from {SOURCES[r]}"
                                               + ("" if r == 256 else " (cosine lr 0.055, T=9000: no r16 lin0 run exists)"))
@@ -115,7 +118,7 @@ def wave1():
                   + "  L " + "  ".join(f"{m.split()[0]} {x['L_' + m]:.4f}" for m in MODELS))
         h = rows["H2_mechanism"]
         print(f"{r} dL/dtau {h['dL_dtau_at_Ref']:+.3e}  dtau {h['delta_tau_A_minus_Ref']:+.2f}  "
-              f"linear A-Ref {h['linear_pred_A_minus_Ref']:+.4f}  model A-Ref {h['model_pred_A_minus_Ref']:+.4f}")
+              f"linear A-Ref {h['linear_pred_A_minus_Ref']:+.4f}  model A-Ref " + " ".join(f"{v:+.4f}" for v in h['model_pred_A_minus_Ref'].values()))
 
 
 TAU_B = 700.0
@@ -176,7 +179,7 @@ def round1(ref_log16=None, ref_log256=None):
     real = {16: ref_log16, 256: ref_log256}
     out = {"T": T, "tau_b": TAU_B, "S0_max": S0_MAX, "S0_max_applies_to": "peak S0(1+b e^(-1/tau_b))",
            "relevance_filter": f"disagreement shapes only where every model predicts L - L_ref <= {RELEVANT} at the "
-                               "M2+M3p-optimal S0", "sigma": SIGMA, "models": MODELS,
+                               "primary-model-optimal S0", "sigma": SIGMA, "models": MODELS,
            "model_params": {m: fits()[m] for m in MODELS},
            "family": "S(t)=S0(1+b exp(-t/tau_b)) phi((t-1)/T), phi=1 for u<1-c else ((1-u)/c)^p",
            "gate": "RMS(pred diff - actual diff) <= sigma over shape-vs-Ref differences; sign correct whenever "
@@ -195,7 +198,7 @@ def round1(ref_log16=None, ref_log256=None):
                 S = family(s0, c, p, b)
                 G[i, j] = [predict(S, r, m)[0] for m in MODELS]
         m0 = G[:, :, 0]
-        jbest = m0.argmin(1)                             # model-optimal S0 per shape (M2+M3p), on the grid
+        jbest = m0.argmin(1)                             # model-optimal S0 per shape (primary), on the grid
         ibest = int(np.argmin(m0[np.arange(len(shapes)), jbest]))
         # refine S0 for the family optimum on a fine 1-D grid
         c, p, b = shapes[ibest]
@@ -203,14 +206,14 @@ def round1(ref_log16=None, ref_log256=None):
         lf = [predict(family(s, c, p, b), r, MODELS[0])[0] for s in fine]
         s_opt = float(fine[int(np.argmin(lf))])
         S_fam = family(s_opt, c, p, b)
-        # free-form optimum under M2+M3p
+        # free-form optimum under the primary model
         from scipy.optimize import minimize
         st, S_of, f = _freeform(r, MODELS[0])
         x0 = np.log(np.clip(S_fam[st - 1], 1e-5, S0_MAX))
         res = minimize(f, x0, method="L-BFGS-B", bounds=[(np.log(1e-5), np.log(S0_MAX))] * len(st),
                        options=dict(maxiter=300, eps=1e-4))
         S_free = S_of(res.x)
-        # disagreement: for each shape at its M2+M3p-optimal grid S0 and at x sqrt2 / x 1/sqrt2, the spread of the three
+        # disagreement: for each shape at its primary-optimal grid S0 and at x sqrt2 / x 1/sqrt2, the spread of the three
         # models' predicted (L - L_ref)
         def diffs(S):
             return np.array([predict(S, r, m)[0] - Lref[m] for m in MODELS])
@@ -249,7 +252,7 @@ def round1(ref_log16=None, ref_log256=None):
         # family optimum at s_opt and x sqrt2 on the side where the models disagree more (within S0_MAX)
         sides = [s for s in (s_opt * np.sqrt(2), s_opt / np.sqrt(2)) if s_peak(s, b) <= S0_MAX + 1e-12]
         s_side = max(sides, key=lambda s: np.ptp(diffs(family(s, c, p, b))))
-        add("opt_a", s_opt, c, p, b, "family optimum (M2+M3p)")
+        add("opt_a", s_opt, c, p, b, "family optimum (primary model M6b)")
         add("opt_b", s_side, c, p, b, "family optimum shape, S0 x sqrt2^(+-1)")
         for k_, x in enumerate(picked[1:], 1):
             add(f"d{k_}a", x["S0_star"], x["c"], x["p"], x["b"], "disagreement shape, model-optimal S0")
