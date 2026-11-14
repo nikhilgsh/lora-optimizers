@@ -24,7 +24,8 @@ import argparse, json, math, time
 import numpy as np
 import torch
 
-from mse_lora_toy import polar, smax, vertex
+from lora_playground.toy.analysis import vertex
+from lora_playground.toy.linalg import polar, smax
 
 
 def build(a, dev):

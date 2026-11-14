@@ -1,67 +1,35 @@
-"""Linear-regression LoRA toy with a choice of factor step and of training A.
+"""Linear-regression LoRA toy, batched over a ladder of rates at one rank (ported from scripts/toy/mse_lora_toy.py;
+same seed -> same instance and trajectory as that script).
 
-Same population as mse_frozenA_signsgd.py (same RNG sequence up to A): x ~ N(0, Sigma_x), lam_i ~ i^-xalpha;
-y = W* x + noise_std eps; W* = W0 + D*, D* power-law (alpha) with ||D*||_F = dnorm; student W0 + B A.
-  --opt signsgd : B <- B - eta sign(G_B)            (A <- A - eta sign(G_A) with --train_A)
-  --opt sgd     : B <- B - eta G_B                  (plain SGD, no momentum; negative control)
-  --opt polora  : polar directions with the PoLoRA magnitude rule, rho = eta/(smax(A)+smax(B)), each factor step at
-                  spectral norm rho (so ||U||_2 <= eta), as kl-diag-polar-lora without its diagonal whitening
-  --opt polar   : B <- B - eta polar(G_B)           (A <- A - eta polar(G_A) with --train_A); polar = U V^T of the
-                  thin SVD, via 5 quintic Newton-Schulz iterations (Muon coefficients); Product-Muon form of the step
+Population: lora_playground.toy.population (x ~ N(0, Sigma_x), y = W* x + noise_std eps, student W0 + B A, B0 = 0).
+Factor steps (--opt):
+  signsgd : B <- B - eta sign(G_B)            (A <- A - eta sign(G_A) with --train_A)
+  sgd     : B <- B - eta G_B                  (plain SGD, no momentum; negative control)
+  polora  : polar directions with the PoLoRA magnitude rule, rho = eta/(smax(A)+smax(B)), each factor step at
+            spectral norm rho (so ||U||_2 <= eta), as kl-diag-polar-lora without its diagonal whitening
+  polar   : B <- B - eta polar(G_B)           (A <- A - eta polar(G_A) with --train_A); Product-Muon form
+  frob    : polar directions on both factors, then the merged step U = dB A + B dA rescaled to ||U||_F = eta, so the
+            ladder variable IS the merged Frobenius step S (as the shared-S PoLoRA runs, results/frob_ema/)
 Population excess loss 1/2 tr(E Sigma E^T), E = B A - D*. S = run mean of ||dB A + B dA||_F (first-order merged step,
-same definition as train.py merged_step). S*, eta* = vertex of a quadratic in log S / log eta through the 3 grid
-points around the lowest final loss."""
-import argparse, json, math
+same definition as train.py merged_step); Sx = run mean of ||U Sigma^1/2||_F (the feature change per step, the
+quantity muP / muA hold fixed). S*, eta* = vertex of a quadratic in log S / log eta through the 3 grid points around
+the lowest final loss."""
+import argparse
+import json
+import math
+
 import numpy as np
 import torch
 
-NS = (3.4445, -4.7750, 2.0315)
+from lora_playground.toy.analysis import vertex
+from lora_playground.toy.linalg import eigh_safe, polar, smax
+from lora_playground.toy.population import linear_instance
+
 # --pq_probe columns. P, Q: probe-convention first/second-order coefficients on the factor path (P = -(4f(1/2)-f(1)),
 # Q = 2(f(1)-2f(1/2))); S = ||U||_F; lin = -c1 = -<grad_W L, U>; c2u = 1/2 <U Sigma, U>; c2v = <grad_W L, V> (V = dB dA);
 # c3, c4: cubic/quartic coefficients; gnorm = ||grad_W L||_F; cos = lin / (gnorm S); kappa = <U Sigma, U> / S^2;
 # Svert = P S / (2Q) (per-step loss-vertex scale in S units); Vnorm = ||V||_F; S2 = S^2; f1 = L(after) - L(before); n = 1
 PQ_KEYS = ["P", "Q", "S", "lin", "c2u", "c2v", "c3", "c4", "gnorm", "cos", "kappa", "Svert", "Vnorm", "S2", "f1", "n"]
-
-
-def polar_tall(X):
-    """X: L x m x n with m >= n; orthogonal polar factor by quintic Newton-Schulz on the n x n Gram."""
-    X = X / (torch.linalg.matrix_norm(X, keepdim=True) + 1e-30)
-    a, b, c = NS
-    for _ in range(5):
-        G = X.transpose(1, 2) @ X
-        X = a * X + X @ (b * G + c * G @ G)
-    return X
-
-
-def polar(X):
-    return polar_tall(X) if X.shape[-2] >= X.shape[-1] else polar_tall(X.transpose(1, 2)).transpose(1, 2)
-
-
-def smax(M):
-    """Batched largest singular value: 30 power iterations on the small-side Gram from a ones start, floored at the
-    largest row/column norm of M (a lower bound on smax), fp32."""
-    G = M.transpose(1, 2) @ M if M.shape[-2] >= M.shape[-1] else M @ M.transpose(1, 2)
-    v = torch.ones(G.shape[0], G.shape[-1], 1, device=G.device, dtype=G.dtype)
-    for _ in range(30):
-        v = G @ v; v = v / (v.norm(dim=1, keepdim=True) + 1e-30)
-    lam = (v * (G @ v)).sum((1, 2))
-    return torch.maximum(lam.clamp_min(0).sqrt(), torch.diagonal(G, dim1=1, dim2=2).max(-1).values.clamp_min(0).sqrt())
-
-
-def vertex(x, y, i):
-    if not 0 < i < len(x) - 1 or not np.all(np.isfinite(y[i - 1:i + 2])):
-        return float(x[i]), True
-    c = np.polyfit(np.log(x[i - 1:i + 2]), y[i - 1:i + 2], 2)
-    return (float(np.exp(-c[1] / (2 * c[0]))) if c[0] > 0 else float(x[i])), False
-
-
-def eigh_safe(M):
-    """batched eigh, retried in float64 when the float32 solver fails to converge"""
-    try:
-        return torch.linalg.eigh(M)
-    except torch._C._LinAlgError:
-        g, V = torch.linalg.eigh(M.double())
-        return g.float(), V.float()
 
 
 def meanflow(A, Dst, Sig, lam, Qx, eta, a, dev):
@@ -150,36 +118,24 @@ def run(rank, lrs, a, dev):
     g = torch.Generator(device=dev).manual_seed(a.seed)
     d, L = a.d, len(lrs)
     rn = lambda *s: torch.randn(*s, generator=g, device=dev)
-    s = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.alpha); s = a.dnorm * s / s.norm()
-    if a.teacher_k:
-        # low-rank signal plus a power-law tail: the top teacher_k singular values are equal and carry
-        # (1 - teacher_tail) of ||D*||_F^2; the remaining d - k follow i^-alpha and carry teacher_tail of it.
-        k = a.teacher_k
-        tail = torch.arange(k + 1, d + 1, device=dev, dtype=torch.float32) ** (-a.alpha)
-        tail = tail * math.sqrt(a.teacher_tail) / tail.norm() if a.teacher_tail > 0 else tail * 0
-        s = a.dnorm * torch.cat([torch.full((k,), math.sqrt((1 - a.teacher_tail) / k), device=dev), tail])
-    Q1, _ = torch.linalg.qr(rn(d, d)); Q2, _ = torch.linalg.qr(rn(d, d))
-    Dst = (Q1 * s) @ Q2.T
-    lam = torch.arange(1, d + 1, device=dev, dtype=torch.float32) ** (-a.xalpha); lam = lam / lam.mean()
-    if a.spike:
-        # set lam_1 / mean(lam) = spike exactly: lam_1 = spike * sum_{i>1} lam_i / (d - spike), then renormalise to mean 1
-        lam[0] = a.spike * lam[1:].sum() / (d - a.spike); lam = lam / lam.mean()
-    Qx, _ = torch.linalg.qr(rn(d, d))
-    Lx = Qx * lam.sqrt()
-    Sig = (Qx * lam) @ Qx.T
-    if a.uninformative_top:
-        # teacher carries no signal on Sigma_x's top-k directions: D* <- D* (I - P P^T), P = top-k eigenvectors.
-        # Applied after the RNG draws, so the rest of the instance is unchanged.
-        P = Qx[:, :a.uninformative_top]
-        Dst = Dst - (Dst @ P) @ P.T
+    inst = linear_instance(a, rn, dev)
+    Dst, lam, Qx, Lx, Sig = inst.Dst, inst.lam, inst.Qx, inst.Lx, inst.Sig
     A = (rn(rank, d) / math.sqrt(d)).expand(L, rank, d).clone()
     eta = torch.tensor(lrs, device=dev, dtype=torch.float32).view(L, 1, 1)
     B = torch.zeros(L, d, rank, device=dev)
     if a.meanflow:
         return meanflow(A, Dst, Sig, lam, Qx, eta, a, dev)
-    step ={"signsgd": torch.sign, "polar": polar, "polora": polar, "sgd": lambda G: G}[a.opt]   # sgd: plain gradient step, no momentum
+    step = {"signsgd": torch.sign, "polar": polar, "polora": polar, "frob": polar,
+            "sgd": lambda G: G}[a.opt]   # sgd: plain gradient step, no momentum
+    assert not (a.opt == "frob" and a.drain), "--drain steps with the raw map; use --drop for --opt frob"
     def fstep(MB, MA, A, B, a_on):
         """Factor steps from the step inputs MB, MA; a_on = A is trained this step."""
+        if a.opt == "frob":
+            # polar directions on both factors, merged first-order step rescaled to ||dB A + B dA||_F = eta
+            dB = -polar(MB)
+            dA = -polar(MA) if a.train_A and a_on else torch.zeros_like(A)
+            c = eta.view(-1) / (torch.linalg.matrix_norm(dB @ A + B @ dA) + 1e-30)
+            return c.view(-1, 1, 1) * dB, c.view(-1, 1, 1) * dA
         if a.opt == "polora":
             # PoLoRA magnitude rule (optim.py, c_A = c_B = 1): rho = eta / (smax(A) + smax(B)); each factor step is the
             # polar direction rescaled to spectral norm rho, so ||dB A + B dA||_2 <= eta. No diagonal whitening here.
@@ -194,6 +150,7 @@ def run(rank, lrs, a, dev):
         E = B @ A - Dst
         return 0.5 * ((E @ Sig) * E).sum((1, 2))
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
+    Sx_sum = torch.zeros(L, device=dev)
     al_sum = torch.zeros(L, device=dev)
     sn_sum = torch.zeros(L, 4, device=dev)
     sr_sum, sr_n = torch.zeros(L, device=dev, dtype=torch.float64), 0
@@ -236,6 +193,7 @@ def run(rank, lrs, a, dev):
         dB, dA = fstep(MB, MA, A, B, t > 1)
         U = dB @ A + B @ dA
         S_sum += torch.linalg.matrix_norm(U)
+        Sx_sum += ((U @ Sig) * U).sum((1, 2)).clamp_min(0).sqrt()       # ||U Sigma^1/2||_F, feature change per step
         ESw = (B @ A - Dst) @ Sig                                      # grad_W L before this step's update
         fo_sum += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
         if t > a.steps - a.steps // 4:
@@ -279,7 +237,7 @@ def run(rank, lrs, a, dev):
         if a.pq_probe and t % (a.steps // pq_nb) == 0:
             pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
         if t in evals:
-            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(),
+            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(), "Sxbar": (Sx_sum / t).tolist(),
                       "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}     # ||Delta W_t||_F, final adapter displacement
     q1 = Qx[:, 0]
     out[a.steps].update({
@@ -351,12 +309,24 @@ def run(rank, lrs, a, dev):
             N2 = (Us - Ub).square().sum((2, 3)).sum(0) / (K - 1)
             sig2 = (Ub.square().sum((1, 2)) - N2 / K).clamp_min(0)
             out[a.steps][key] = (N2.sqrt() / sig2.sqrt()).tolist()        # N / signal per rate
+    if getattr(a, "snr_probe", 0):
+        # weight-space gradient SNR at the final state: gbar = E Sigma (population gradient), per-sample noise
+        # tr C_1 = E||r x^T - gbar||_F^2 = E[||r||^2 ||x||^2] - ||gbar||^2 from snr_probe fresh samples.
+        # B_simple = tr C_1 / ||gbar||^2 (the batch at which SNR_W = 1, McCandlish et al.'s simple noise scale)
+        E = B @ A - Dst; gbar = E @ Sig
+        X = Lx @ rn(d, a.snr_probe)
+        R = E @ X - a.noise_std * rn(d, a.snr_probe)
+        trC1 = (R.square().sum(1) * X.square().sum(0)).mean(1) - gbar.square().sum((1, 2))
+        out[a.steps]["B_simple"] = (trC1 / gbar.square().sum((1, 2))).tolist()
     return out
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--opt", choices=["signsgd", "polar", "polora", "sgd"], default="polar"); p.add_argument("--train_A", action="store_true")
+
+
+def add_args(p):
+    """CLI flags of the linear toy (identical to the former scripts/toy/mse_lora_toy.py, plus --opt frob, --snr_probe)."""
+    p.add_argument("--opt", choices=["signsgd", "polar", "polora", "sgd", "frob"], default="polar")
+    p.add_argument("--train_A", action="store_true")
     p.add_argument("--d", type=int, default=1024); p.add_argument("--ranks", default="4,16,64,256")
     p.add_argument("--lr_min", type=float, default=1e-4); p.add_argument("--lr_max", type=float, default=1.0)
     p.add_argument("--n_lr", type=int, default=25); p.add_argument("--steps", type=int, default=3000)
@@ -373,6 +343,7 @@ def main():
     p.add_argument("--no_srank", dest="srank", action="store_false",
                    help="skip the step_srank probe (fp64 SVDs, ~2 min per rank on an A6000)")
     p.add_argument("--noise_probe", type=int, default=0, help="K>0: final-state update-noise probe with K fresh batches")
+    p.add_argument("--snr_probe", type=int, default=0, help="n>0: final-state B_simple = tr C_1 / ||gbar||^2 from n samples")
     p.add_argument("--beta1", type=float, default=0.0, help="EMA momentum on factor gradients before the step map (0 = none)")
     p.add_argument("--teacher_k", type=int, default=0, help="k>0: teacher = k equal top singular values plus a power-law tail")
     p.add_argument("--teacher_tail", type=float, default=0.0, help="fraction of ||D*||_F^2 in the tail when --teacher_k > 0")
@@ -384,7 +355,18 @@ def main():
     p.add_argument("--diag_every", type=int, default=10, help="--diag_modes sampling interval (steps)")
     p.add_argument("--meanflow", action="store_true",
                    help="no-sampling central-flow prediction of loss and Sbar from the instance spectra (see meanflow())")
-    a = p.parse_args(); a.evals = [int(x) for x in a.evals.split(",")]
+    return p
+
+
+def parse(argv=None):
+    a = add_args(argparse.ArgumentParser()).parse_args(argv)
+    a.evals = [int(x) for x in a.evals.split(",")]
+    return a
+
+
+def ladders(a, verbose=True):
+    """Run the rate ladder at every rank of a.ranks; per rank and eval step add S_star, eta_star, BA_star, Sx_star
+    (vertices against the loss), edge flag and Lmin. Returns (lrs, {rank: {T: record}})."""
     lrs = list(np.exp(np.linspace(np.log(a.lr_min), np.log(a.lr_max), a.n_lr)))
     res = {}
     for r in [int(x) for x in a.ranks.split(",")]:
@@ -394,11 +376,16 @@ def main():
             S_star, e1 = vertex(Sv, Lv, i); eta_star, e2 = vertex(np.array(lrs), Lv, i)
             BA_star, _ = vertex(np.array(v["BA_norm"]), Lv, i)          # ||BA||_F at the loss-optimal rate
             v.update({"S_star": S_star, "eta_star": eta_star, "BA_star": BA_star, "edge": bool(e1 or e2), "Lmin": float(Lv[i])})
+            if "Sxbar" in v:
+                v["Sx_star"] = vertex(np.array(v["Sxbar"]), Lv, i)[0]
         last = res[r][a.steps]
-        print(f"r{r}: S*={last['S_star']:.4g} eta*={last['eta_star']:.3g} BA*={last['BA_star']:.4g} Lmin={last['Lmin']:.4f}{' EDGE' if last['edge'] else ''}", flush=True)
+        if verbose:
+            print(f"r{r}: S*={last['S_star']:.4g} eta*={last['eta_star']:.3g} BA*={last['BA_star']:.4g} Lmin={last['Lmin']:.4f}{' EDGE' if last['edge'] else ''}", flush=True)
+    return lrs, res
+
+
+def main(argv=None):
+    a = parse(argv)
+    lrs, res = ladders(a)
     if a.out:
         json.dump({"args": vars(a), "lrs": lrs, "res": {str(r): {str(T): v for T, v in d.items()} for r, d in res.items()}}, open(a.out, "w"))
-
-
-if __name__ == "__main__":
-    main()

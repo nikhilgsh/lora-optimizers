@@ -10,7 +10,8 @@ Usage: python scripts/toy/deep_sstar_toy.py --depth 4 --ranks 16 --out results/t
 import argparse, json, math, time
 import numpy as np
 import torch
-from mse_lora_toy import polar, smax, vertex
+from lora_playground.toy.analysis import vertex
+from lora_playground.toy.linalg import polar, smax
 
 ACT = {"tanh": torch.tanh, "gelu": torch.nn.functional.gelu, "id": lambda x: x}
 

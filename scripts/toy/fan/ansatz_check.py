@@ -3,7 +3,7 @@ beta = -dP/dlog S and q = F/S^2, both taken over the rates within +-k grid point
 Usage: python scripts/toy/fan/ansatz_check.py results/toy/drain/V7_xa1.0_s1 ...  (prefix without _r{16,256}.json)"""
 import json, sys, numpy as np
 sys.path.insert(0, "scripts/toy")  # bootstrap: toy helper module is a script, not an installed package
-from mse_lora_toy import vertex
+from lora_playground.toy.analysis import vertex
 K = 2
 for pre in sys.argv[1:]:
     res = {}
