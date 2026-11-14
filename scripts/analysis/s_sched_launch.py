@@ -4,7 +4,7 @@ Base command: the PoLoRA config of results/s_replay (source logs/e3_cosine_kldia
 --max_steps 4000, eval every 250, with instrumentation: weight EMA 0.99/0.998, BEMA (paper defaults except
 phi=1), merged_step every 50, live adapters at 1000/2000/3000/4000 and resumable checkpoints on ceph.
 
-    python scripts/analysis/s_sched_launch.py sbatch <name> <rank> <arm args...>   # e.g. --lr_scheduler_type linear
+    python scripts/analysis/s_sched_launch.py sbatch <name> <rank> <partition> <constraint> <hours> <arm args...>
     python scripts/analysis/s_sched_launch.py smoke <out.sh>
 """
 from __future__ import annotations
@@ -35,14 +35,14 @@ def command(name, rank, arm, steps=4000, eval_every=250, adapter_steps="1000,200
             f"--checkpoint_dir {d}/ckpt --resume_from {d}/ckpt --checkpoint_keep_last 2 --checkpoint_every {ckpt_every}")
 
 
-def sbatch(name, rank, arm, constraint="a100-80gb", hours=8, eta=4.1):
+def sbatch(name, rank, arm, part="gpu", constraint="a100-80gb", hours=8, eta=4.1):
     return f"""#!/bin/bash
 # S-schedule test (results/s_sched, predictions in results/s_sched/predictions.json): {name}
 # ETA: {eta}
 # TIMING: 2.7 s/step r256 A100 (results/s_replay/replay_r256_lr0.055 train_elapsed 5335 s / 2000 steps) x 4000
 #   + 16 evals x 4 (live, EMA 0.99, EMA 0.998, BEMA) x 63 s = 4.1 h; --time {hours}h >= 1.5 x ETA
 # MAX_STEPS: 4000
-#SBATCH -p gpu
+#SBATCH -p {part}
 #SBATCH --constraint={constraint}
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
@@ -72,9 +72,9 @@ def main():
     if sys.argv[1] == "smoke":
         open(sys.argv[2], "w").write(smoke())
         return
-    _, _, name, rank, *arm = sys.argv
+    _, _, name, rank, part, constraint, hours, *arm = sys.argv
     path = f"{ROOT}/slurm_pending/{time.strftime('%Y%m%d_%H%M%S')}_{name}.sbatch"
-    open(path, "w").write(sbatch(name, int(rank), " ".join(shlex.quote(a) for a in arm)))
+    open(path, "w").write(sbatch(name, int(rank), " ".join(shlex.quote(a) for a in arm), part, constraint, int(hours)))
     print(path)
 
 
