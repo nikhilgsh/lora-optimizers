@@ -940,7 +940,7 @@ def fig_schedule(figsize=(ICLR_WIDTH, 2.5)):
 
 def fig_ablation_syminit(figsize=(ICLR_WIDTH, 2.3)):
     """Figure 2's layout for the matched-initialization ablation: every variant starts from
-    the symmetric initialization (Li et al. 2025); Adam (B = 0) is the reference."""
+    the symmetric initialization (Li et al. 2025), and so does the Adam reference."""
     wl = find_workload("meta-llama/Llama-3.2-1B", "openmath", 256)
     sym = {"lora_init_b": "symmetric"}
     variants = {   # bottom -> top in the bar panel
@@ -949,8 +949,7 @@ def fig_ablation_syminit(figsize=(ICLR_WIDTH, 2.3)):
     key = _arms.variant_key_fn({}, variants)
     runs = [(c, h) for c, h in workload_runs(wl) if c.get("seed") == PAPER_SEED
             and not c.get("loss_delta_probe_batches") and not c.get("merged_step_spectrum")
-            and (c.get("lora_init_b") == "symmetric" or c.get("optimizer") == "adamw")
-            and not (c.get("optimizer") == "adamw" and c.get("lowrank_rank"))]
+            and c.get("lora_init_b") == "symmetric"]   # Adam too: same init as every variant
     labeled = labeled_completed_runs(runs, key, horizon=wl.horizon)
     rows, target = leaderboard_rows(labeled, horizon=wl.horizon, baseline_label="Adam")
     rows = {r["variant"]: r for r in rows}
