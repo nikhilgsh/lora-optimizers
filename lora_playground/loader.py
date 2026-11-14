@@ -321,13 +321,103 @@ def _build_filter(where: dict[str, Any] | None) -> Callable[[dict], bool] | None
 
     def predicate(cfg: dict) -> bool:
         for field_name, spec in resolved.items():
-            if field_name not in cfg:
+            value = _cfg_lookup(cfg, field_name)
+            if value is _MISSING:
                 return False
-            if not _matches(spec, cfg[field_name]):
+            if not _matches(spec, value):
                 return False
         return True
 
     return predicate
+
+
+_MISSING = object()
+
+
+def _cfg_lookup(cfg: dict, field: str) -> Any:
+    """``cfg[field]``, or a dotted walk into nested dicts when ``field`` is not
+    a top-level key (``"_derived.schedule"`` -> ``cfg["_derived"]["schedule"]``).
+    Returns ``_MISSING`` when absent, so a missing field never matches."""
+    if field in cfg:
+        return cfg[field]
+    if "." not in field:
+        return _MISSING
+    node: Any = cfg
+    for part in field.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return _MISSING
+        node = node[part]
+    return node
+
+
+# ─── derived: learning-rate schedule id ──────────────────────────────────────
+
+_DECAY_SHORT = {"linear": "lin", "cosine": "cos", "1-sqrt": "1sqrt"}
+
+
+def derive_schedule(cfg: dict) -> str | None:
+    """Canonical learning-rate schedule id from the resolved run config.
+
+    Grammar: ``<shape>[/w<warmup>][/T<max_steps>][+S:<json basename>]``
+
+    * ``shape``: ``const`` | ``lin0`` (linear decay to 0) | ``cos`` (cosine to 0)
+      | ``wsd_<lin|cos|1sqrt>_f<frac>`` (stable, then decay to 0 over the last
+      ``frac`` of ``max_steps``) | the raw HF scheduler name otherwise.
+      ``warmup_stable_decay`` with ``frac == 1`` and no warmup is the same
+      function as HF ``linear``/``cosine`` and canonicalizes to ``lin0``/``cos``.
+    * ``/w<N>`` only when the scheduler applies a warmup and N > 0 (HF
+      ``constant`` ignores ``num_warmup_steps``).
+    * ``/T<N>`` only when the multiplier depends on ``max_steps`` (every shape
+      except ``const``), so constant-lr runs of any length share one id.
+    * ``S:<file>`` when ``cw_step_schedule`` replays a merged-step-size
+      schedule; it is the whole id when the lr shape is ``const``.
+
+    Examples: ``const``, ``lin0/T9000``, ``lin0/w450/T9000``,
+    ``wsd_lin_f0.5/T9000``, ``cos/T6000``, ``S:const_S0.036.json``.
+
+    Returns ``None`` when the config event did not record
+    ``lr_scheduler_type``/``warmup_steps`` (legacy runs). Like the rest of the
+    loader, it never fills them from the logged command or current defaults.
+    """
+    if cfg.get("lr_scheduler_type") is None or cfg.get("warmup_steps") is None:
+        return None
+    name = str(cfg["lr_scheduler_type"])
+    decay_type = cfg.get("lr_decay_type")
+    decay_frac = cfg.get("lr_decay_frac")
+    if name.startswith("wsd_"):  # unresolved train.py shorthand wsd_<type>_<frac>
+        _, decay_type, decay_frac = name.split("_", 2)
+        name = "warmup_stable_decay"
+    warmup = int(cfg["warmup_steps"])
+    max_steps = cfg.get("max_steps")
+
+    if name == "constant":
+        shape, warmup = "const", 0
+    elif name == "constant_with_warmup":
+        shape = "const"
+    elif name == "linear":
+        shape = "lin0"
+    elif name == "cosine":
+        shape = "cos"
+    elif name == "warmup_stable_decay":
+        frac = float(decay_frac)
+        short = _DECAY_SHORT.get(str(decay_type), str(decay_type))
+        if frac == 1.0 and warmup == 0 and short in ("lin", "cos"):
+            shape = {"lin": "lin0", "cos": "cos"}[short]
+        else:
+            shape = f"wsd_{short}_f{frac:g}"
+    else:
+        shape = name
+
+    out = shape
+    if warmup > 0:
+        out += f"/w{warmup}"
+    if shape != "const" and max_steps is not None:
+        out += f"/T{int(max_steps)}"
+    s_path = cfg.get("cw_step_schedule")
+    if s_path:
+        s_id = f"S:{Path(str(s_path)).name}"
+        out = s_id if out == "const" else f"{out}+{s_id}"
+    return out
 
 def load_runs(
     where: dict[str, Any] | None = None,
@@ -425,6 +515,9 @@ def _compat_record_cfg(record: RunRecord) -> dict:
     if record.log_filename is not None:
         cfg.setdefault("_log_filename", record.log_filename)
     cfg.setdefault("run_id", record.physical_id)
+    schedule = derive_schedule(cfg)
+    if schedule is not None:  # absent (never matches) when the run did not log it
+        cfg["_derived"] = {**(cfg.get("_derived") or {}), "schedule": schedule}
     return cfg
 
 
@@ -567,8 +660,10 @@ def _load_runs_compatibility(
             known_fields: set[str] = set()
             for cfg in processed.values():
                 known_fields.update(cfg)
+        known_fields.add("_derived")  # synthesized per record, see _compat_record_cfg
         unknown = sorted(
-            field for field in resolved_where if field not in known_fields
+            field for field in resolved_where
+            if field.split(".", 1)[0] not in known_fields
         )
         if unknown:
             warnings.warn(
@@ -672,6 +767,54 @@ def inventory_runs(logs_root: str | None = None) -> RunInventory:
     if logs_root is None:
         logs_root = _default_logs_root()
     return _inventory_runs_inner(logs_root)
+
+
+SCHEDULE_INVENTORY_KEY = (
+    "model_name", "data", "lora_r", "optimizer", "schedule", "max_steps",
+)
+
+
+def schedule_inventory(
+    where: dict[str, Any] | None = None,
+    logs_root: str | None = None,
+):
+    """One row per (model_name, data_dir basename, lora_r, optimizer,
+    ``_derived.schedule``, max_steps) with the sorted peak lrs and run count.
+
+    ``where`` is passed to :func:`load_runs` unchanged (dotted keys such as
+    ``"_derived.schedule"`` work). Returns a ``pandas.DataFrame``.
+
+    Example::
+
+        schedule_inventory(where={"model_name": "meta-llama/Llama-3.2-1B",
+                                  "optimizer": "kl-diag-polar-lora",
+                                  "data_dir": lambda d: "openmath" in str(d)})
+    """
+    import pandas as pd
+
+    buckets: dict[tuple, list[float]] = {}
+    for cfg, _ in load_runs(where=where, logs_root=logs_root):
+        data = cfg.get("data_dir") or cfg.get("dataset_name") or cfg.get("train_file")
+        key = (
+            cfg.get("model_name"),
+            Path(str(data)).name if data else None,
+            cfg.get("lora_r"),
+            cfg.get("optimizer"),
+            cfg["_derived"]["schedule"],
+            cfg.get("max_steps"),
+        )
+        buckets.setdefault(key, []).append(float(cfg["lr"]))
+    rows = [
+        {**dict(zip(SCHEDULE_INVENTORY_KEY, k)), "n_runs": len(lrs),
+         "lrs": sorted(set(lrs))}
+        for k, lrs in buckets.items()
+    ]
+    df = pd.DataFrame(rows, columns=[*SCHEDULE_INVENTORY_KEY, "n_runs", "lrs"])
+    return df.sort_values(
+        ["model_name", "data", "lora_r", "optimizer", "schedule", "max_steps"],
+        key=lambda c: c if c.dtype.kind in "iuf" else c.astype(str),
+        ignore_index=True,
+    )
 
 
 def _inventory_runs_inner(logs_root: str) -> RunInventory:
