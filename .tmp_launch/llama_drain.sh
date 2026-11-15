@@ -15,7 +15,7 @@ if grep -q '"step": 2500' "$LOG" 2>/dev/null && grep -q '"event": "eval"' "$LOG"
     echo "already complete"
 else
     resume=()
-    last=$(ls -d "$CK"/ckpt_step* 2>/dev/null | sed 's/.*ckpt_step//' | sort -n | tail -1)
+    last=$( (ls -d "$CK"/ckpt_step* 2>/dev/null || true) | sed 's/.*ckpt_step//' | sort -n | tail -1)   # no checkpoint yet: empty
     [ -n "$last" ] && resume=(--resume_from "$CK/ckpt_step$last") && echo "resuming from step $last"
     python -u train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 \
       --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile \
