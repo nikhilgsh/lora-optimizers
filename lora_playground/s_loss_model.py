@@ -293,10 +293,36 @@ class _MPLGroup:
         return np.concatenate(rs), np.vstack(Js)
 
 
+def extra_layout(law, G, group_extras=()):
+    """Positions of the law's extra parameters inside the extras block of theta (which follows the 6 shared
+    + G L_inf + (G-1) log kappa entries): an (n_extras, G) int array whose row i gives, per group, the offset
+    of extra i. Extras named in `group_extras` get one entry per group; the rest are shared (one entry)."""
+    idx, k = [], 0
+    for x in EXTRAS[law]:
+        if x in group_extras:
+            idx.append(np.arange(k, k + G)); k += G
+        else:
+            idx.append(np.full(G, k)); k += 1
+    return np.array(idx, int).reshape(len(EXTRAS[law]), G), k
+
+
+def expand_theta(theta, law, G, group_extras=()):
+    """A theta with every extra shared -> the layout with `group_extras` per group (each group starts from the
+    shared value)."""
+    nx = len(EXTRAS[law]); ncore = len(theta) - nx
+    idx, k = extra_layout(law, G, group_extras)
+    ext = np.empty(k)
+    for i in range(nx):
+        ext[idx[i]] = theta[ncore + i]
+    return np.r_[theta[:ncore], ext]
+
+
 class JointProblem:
-    def __init__(self, groups, law="fsl", rate="S", min_step=500):
-        """groups: list of run lists (each run: dict with `rate` per-step array and eval {step: loss})."""
+    def __init__(self, groups, law="fsl", rate="S", min_step=500, group_extras=()):
+        """groups: list of run lists (each run: dict with `rate` per-step array and eval {step: loss}).
+        group_extras: names of the law's extras fitted per group instead of shared (see extra_layout)."""
         self.law, self.G, self.nx = law, len(groups), len(EXTRAS[law])
+        self.idx, self.n_ext = extra_layout(law, self.G, group_extras)
         if self.nx:
             self.parts = [_FSLExtGroup(rs, rate, min_step, EXTRAS[law]) for rs in groups]
         else:
@@ -306,10 +332,15 @@ class JointProblem:
     def value_jac(self, theta):
         rs, Js = [], []
         if self.nx:
-            core, ext = theta[:-self.nx], theta[-self.nx:]
-            for part, (p, M) in zip(self.parts, group_params(core, self.G, "fsl")):
-                r, J, Je = part.value_jac(p, ext)
-                rs.append(r); Js.append(np.hstack([J @ M, Je]))
+            ncore = len(theta) - self.n_ext
+            core, ext = theta[:ncore], theta[ncore:]
+            for g, (part, (p, M)) in enumerate(zip(self.parts, group_params(core, self.G, "fsl"))):
+                r, J, Je = part.value_jac(p, ext[self.idx[:, g]])
+                Jf = np.zeros((len(r), len(theta)))
+                Jf[:, :ncore] = J @ M
+                for i in range(self.nx):
+                    Jf[:, ncore + self.idx[i, g]] += Je[:, i]
+                rs.append(r); Js.append(Jf)
             return np.concatenate(rs), np.vstack(Js)
         for part, (p, M) in zip(self.parts, group_params(theta, self.G, self.law)):
             r, J = part.value_jac(p)
@@ -350,7 +381,7 @@ def _one(x0):
 P_BOUNDS = (0.3, 3.0)
 
 
-def _boxes(law, groups, rate, G, log_sm_floor=None):
+def _boxes(law, groups, rate, G, log_sm_floor=None, group_extras=()):
     """Start box and bounds for theta. Rate scale and loss range set the coefficient ranges."""
     scale = np.median([np.mean(r[rate]) for rs in groups for r in rs])
     T = np.median([np.sum(r[rate]) for rs in groups for r in rs])
@@ -394,6 +425,9 @@ def _boxes(law, groups, rate, G, log_sm_floor=None):
         else:  # log s0: intrinsic time per step of the step clock, around the median rate
             lo, hi = np.r_[lo, ls - 2], np.r_[hi, ls + 2]
             bl, bh = np.r_[bl, ls - 15], np.r_[bh, ls + 15]
+    if group_extras:
+        nx = len(EXTRAS[law]); ncore = len(lo) - nx
+        lo, hi, bl, bh = (np.r_[v[:ncore], expand_theta(v, law, G, group_extras)[ncore:]] for v in (lo, hi, bl, bh))
     return lo, hi, bl, bh
 
 
@@ -419,17 +453,18 @@ def _mpl_starts_s_units(groups, rate, G, rng, n):
 
 
 def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_jobs=1, max_nfev=400,
-              log_sm_floor=None, mpl_starts="box", starts=None):
+              log_sm_floor=None, mpl_starts="box", starts=None, group_extras=()):
     """Multistart joint fit. Returns (theta_best, cost_best, problem, bounds). G = 1 is the plain per-group
     fit (theta = 6 shared + L_inf). log_sm_floor (drag laws) overrides the default lower bound on log S_m,
     log(max rate / 2), below which v(S) < 0 on the largest observed rates. mpl_starts="s_units" draws MPL
     starts with _mpl_starts_s_units instead of the uniform box. `starts`: explicit start vectors (e.g. a warm
-    start from a nested law at its identity values), tried in addition to the n_starts random ones. For "fsl_pow"/"fsl_drag_pow" each start's
+    start from a nested law at its identity values), tried in addition to the n_starts random ones; given in the
+    group_extras layout (build with expand_theta). group_extras: extras fitted per group (extra_layout). For "fsl_pow"/"fsl_drag_pow" each start's
     log C2 is shifted by -(p - 1) log(median rate) so the noise term starts at a comparable size."""
     global _STATE
     G = len(groups)
-    prob = JointProblem(groups, law, rate, min_step)
-    lo, hi, bl, bh = _boxes(law, groups, rate, G, log_sm_floor)
+    prob = JointProblem(groups, law, rate, min_step, group_extras)
+    lo, hi, bl, bh = _boxes(law, groups, rate, G, log_sm_floor, group_extras)
     rng = np.random.default_rng(seed)
     if law == "mpl" and mpl_starts == "s_units":
         x0s = _mpl_starts_s_units(groups, rate, G, rng, n_starts)
@@ -437,7 +472,8 @@ def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_
         x0s = [lo + rng.random(len(lo)) * (hi - lo) for _ in range(n_starts)]
         if "p" in EXTRAS[law]:
             ls = np.log(np.median([np.median(r[rate]) for g in groups for r in g]))
-            ip = len(lo) - len(EXTRAS[law]) + EXTRAS[law].index("p")
+            idx, n_ext = extra_layout(law, G, group_extras)
+            ip = len(lo) - n_ext + idx[EXTRAS[law].index("p"), 0]
             for x in x0s:
                 x[3] -= (x[ip] - 1) * ls
     x0s = [np.clip(x, bl + 1e-9, bh - 1e-9) for x in list(starts or []) + list(x0s)]
@@ -456,10 +492,13 @@ def fit_joint(groups, law="fsl", rate="S", min_step=500, n_starts=64, seed=0, n_
     return best[0], best[1], prob, (bl, bh)
 
 
-def predict_group(theta, G, g, law, rate_arr, steps):
+def predict_group(theta, G, g, law, rate_arr, steps, group_extras=()):
     """Loss at `steps` for one run (per-step rate array `rate_arr`) under group g's parameters."""
     steps = np.asarray(steps)
     nx = len(EXTRAS[law])
+    if nx and group_extras:
+        idx, n_ext = extra_layout(law, G, group_extras)
+        theta = np.r_[theta[:len(theta) - n_ext], theta[len(theta) - n_ext:][idx[:, g]]]
     if nx and any(x in _CLOCK for x in EXTRAS[law]):
         p, _ = group_params(theta[:-nx], G, "fsl")[g]
         grp = _FSLExtGroup([{"S": rate_arr, "eval": {int(k): 1.0 for k in steps}}], "S", 0, EXTRAS[law])
@@ -487,6 +526,7 @@ def shape_covariates(S, S_m, s_star=S_STAR):
     S >= 0.9 peak; drop = peak - S(N); drop_x_N = drop * N; decay{20,50} = (S(t0) - S(N)) / (N - t0) with t0
     the start of the last 20/50% of the run; frac_decay = (N - t90)/N; tau_decay = sum_{t > t90} S(t);
     tau_lost = sum_t (peak - S(t)) (intrinsic time given up relative to holding the peak);
+    decay_pow = S(t90)(N - t90)/tau_decay - 1 (the exponent q of a decay S(t90)((N-t)/(N-t90))^q, 0 without decay);
     excess2_Sm = sum max(S - S_m, 0)^2; n_above_X / tau_above_X = fraction of steps / sum of S with S > X."""
     S = np.asarray(S, float)
     N = len(S)
@@ -495,7 +535,8 @@ def shape_covariates(S, S_m, s_star=S_STAR):
     c = dict(peak=pk, drop=pk - float(S[-1]), frac_decay=(N - t90) / N, tau_decay=float(S[t90:].sum()),
              excess2_Sm=float(np.sum(np.clip(S - S_m, 0, None) ** 2)),
              N=float(N), tau_total=float(S.sum()), drop_x_N=(pk - float(S[-1])) * N,
-             tau_lost=float(np.sum(pk - S)))
+             tau_lost=float(np.sum(pk - S)),
+             decay_pow=(float(S[t90 - 1]) * (N - t90) / max(float(S[t90:].sum()), 1e-30) - 1) if t90 < N else 0.0)
     for name, thr in (("Sm", S_m), ("Sstar", s_star)):
         m = S > thr
         c[f"n_above_{name}"] = float(m.mean())

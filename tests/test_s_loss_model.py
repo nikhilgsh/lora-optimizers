@@ -127,6 +127,10 @@ def test_shape_covariates_constant_and_linear_decay():
     np.testing.assert_allclose(c["decay50"], 0.1 / 999, rtol=2e-2)
     np.testing.assert_allclose(c["frac_decay"], 0.9, atol=2e-3)
     np.testing.assert_allclose(c["tau_lost"], 0.1 * 1000 / 2, rtol=1e-2)
+    u = np.arange(1000) / 1000
+    for q in (0.5, 1.0, 2.0):
+        S = np.where(u < 0.5, 0.1, 0.1 * ((1 - u) / 0.5) ** q)
+        np.testing.assert_allclose(M.shape_covariates(S, S_m=0.2)["decay_pow"], q, rtol=0.03)
 
 
 def test_linear_correction_recovers_coefficients_and_drops_constant_column():
@@ -154,3 +158,23 @@ def test_m6b_below_all_rates_equals_m2m3p():
     S = _runs(0)[0]["S"]; ks = [300, 800, 1200]
     np.testing.assert_allclose(M.predict_group(th, 2, 1, "m6b", S, ks),
                                M.predict_group(THETA["fsl_drag_pow"], 2, 1, "fsl_drag_pow", S, ks), rtol=1e-9)
+
+
+@pytest.mark.parametrize("law,gx", [("fsl_drag_pow", ("p",)), ("m6b", ("p", "a1", "log_sc"))])
+def test_group_extras_jacobian_and_equivalence(law, gx):
+    """Per-group extras: Jacobian matches finite differences, and equal per-group values reproduce the shared law."""
+    groups = [_runs(0), _runs(1)]
+    th_sh = THETA[law]
+    th = M.expand_theta(th_sh, law, 2, gx)
+    idx, n_ext = M.extra_layout(law, 2, gx)
+    th[len(th) - n_ext + idx[M.EXTRAS[law].index("p"), 1]] += 0.1  # make the groups differ
+    prob = M.JointProblem(groups, law=law, min_step=200, group_extras=gx)
+    J = prob.jac(th)
+    eps = 1e-6
+    for i in range(len(th)):
+        d = np.zeros_like(th); d[i] = eps
+        fd = (prob.resid(th + d) - prob.resid(th - d)) / (2 * eps)
+        np.testing.assert_allclose(J[:, i], fd, rtol=1e-4, atol=1e-7)
+    S = groups[0][1]["S"]; ks = [300, 800, 1200]
+    np.testing.assert_allclose(M.predict_group(M.expand_theta(th_sh, law, 2, gx), 2, 0, law, S, ks, gx),
+                               M.predict_group(th_sh, 2, 0, law, S, ks), rtol=1e-12)

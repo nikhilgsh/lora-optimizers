@@ -190,6 +190,32 @@ def elr_series(path):
     return st, [out[k] for k in st]
 
 
+S_SCHED = "results/s_sched"
+
+
+def s_sched_tags(name):
+    """name -> {name, family, shape} for an s_sched run: ref_r16 / ref_r256_l40s (linear-lr reference),
+    A_r16 (linear S), B_r16 (S replay of Ref), r1_<shape>_r16 (round-1 family shapes)."""
+    m = re.match(r"(ref|A|B|r1_(.+))_r(\d+)(_l40s)?$", name)
+    kind = m.group(1)
+    shape = m.group(2) if kind.startswith("r1_") else kind
+    fam = {"ref": "s_sched_ref", "A": "s_sched_A", "B": "S_replay"}.get(kind, "s_sched_r1")
+    return dict(name=name, family=fam, shape=shape)
+
+
+GPU_BY_PEAK = {312.0: "A100", 181.0: "L40S", 251.9: "Blackwell"}  # train.py's mfu_peak_tflops per GPU class
+
+
+def gpu_class(path):
+    """GPU class from the first eval event's mfu_peak_tflops (the logs carry no GPU name)."""
+    for seg in _segments(path):
+        for line in open(seg):
+            if '"event": "eval"' in line:
+                pk = json.loads(line).get("mfu_peak_tflops")
+                return GPU_BY_PEAK.get(pk, str(pk))
+    return None
+
+
 def s_per_step(row, key="S"):
     """S at every step 1..horizon: linear interpolation of the logged grid, constant beyond its ends."""
     k = np.arange(1, row["horizon"] + 1)
@@ -231,6 +257,21 @@ def main():
                 drop["config_offloader"] += 1
                 continue
             rows.append(build_row(path, cfg, ev, lr, med, tgt, source))
+    # 4000-step S-schedule runs (results/s_sched; latest job per run name). ab_split is DiMuon: not read.
+    latest = {}
+    for path in glob.glob(os.path.join(ROOT, S_SCHED, "*_[0-9]*.out")):
+        m = re.match(r"(.+)_(\d+)\.out$", os.path.basename(path))
+        if m and (m.group(1) not in latest or int(m.group(2)) > latest[m.group(1)][0]):
+            latest[m.group(1)] = (int(m.group(2)), path)
+    for name, (_, path) in sorted(latest.items()):
+        raw, lr, med, tgt, ev = read_events(path)
+        cfg = {**(raw or {}).get("_cli_args", {}), **{k: v for k, v in (raw or {}).items() if v is not None}}
+        if not admit(cfg, proto, 2000):
+            drop["config_s_sched"] += 1
+            continue
+        row = build_row(path, cfg, ev, lr, med, tgt, "s_sched")
+        row.update(s_sched_tags(name), gpu=gpu_class(path))
+        rows.append(row)
     keep = []
     for r in rows:
         if not r["S"]:
