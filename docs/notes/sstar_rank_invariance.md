@@ -27,12 +27,19 @@ The explanation is mechanistic if the rank exponents of these three factors, mea
 | rank exponent of $m/N$ at fixed $S$ | $-0.19$ | $-0.15$ |
 | $\beta-\alpha$ from the measured $S^*$ | $-0.18$ | $-0.15$ |
 
-On both models the gradient side gives the exponent of $S^*$ within 0.01:
+The gradient side gives the exponent of $S^*$:
 
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
-| from the gradient side | $-0.09$ | $-0.052$ |
+| from the gradient side, (5) | $-0.09$ | $-0.052$ |
+| from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.039$ |
 | measured | $-0.085$ | $-0.051$ |
+
+On Llama (5) matches the measurement only because two of its assumptions fail in opposite directions (§7):
+- the drained floor divided by $\tfrac S4 N$, the constant of (3), falls as $r^{-0.12}$.
+- the power $\nu$ of the floor in $S$ rises as $r^{+0.09}$, while (1) takes it rank-free.
+
+The optimum condition depends on the floor only through $\nu F$, so the two errors nearly cancel. With both measured and $\lambda$ of (4) rank-free, the gradient side gives the exponent in the second row, which differs from the measured one by less than the 0.02 the $S^*$ grid resolves (§6).
 
 On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
@@ -89,7 +96,7 @@ $$S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{2}$$
 
 Under linear response, a quadratic loss and small steps without momentum (Appendix A),
 $$F = \frac S4\, N. \tag{3}$$
-The curvature cancels, so $N \propto r^{\alpha}$. Momentum changes (3) by a factor that is the same at every rank.
+The curvature cancels, so $N \propto r^{\alpha}$. Momentum changes (3) by a factor that is the same at every rank. On Qwen the measured factor is rank-free, while on Llama it falls with rank (§7).
 
 ## 4. The mean path: $m \propto r^{\beta}$
 
@@ -190,6 +197,37 @@ Fitted per rank, $\kappa$ and $\nu$ range over:
 | floor over $\tfrac S4 N$ | 1.32 | 1.17 | 1.23 | 1.21 | 1.16 |
 
 $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
+
+**Floor, test of (3), Llama.** At the $S$ shared by all ranks, $F$ is the drop of the eval loss over a 500-step drain at $S/10$ that follows training, and $N$ is taken at the averaged weights:
+
+| rank | 16 | 256 |
+|---|---|---|
+| drained floor $F$ | 0.0118 | 0.0168 |
+| floor over $\tfrac S4 N$ | 2.04 | 1.48 |
+| loss drop over drain steps 250–500, divided by the drop over steps 0–250 | 0.29 | 0.33 |
+| averaged-weight floor over drained floor | 0.745 | 0.736 |
+
+- The floor over $\tfrac S4 N$ falls as $r^{-0.12}$.
+- It falls because $F \propto r^{+0.13}$ grows more slowly than $N \propto r^{+0.24}$.
+- The drain has slowed about equally at both ranks, so an incomplete drain at high rank does not explain the fall. Extrapolating each drain geometrically to completion leaves the ratio of the two floors over $\tfrac S4 N$ at 0.75.
+- The averaged-weight floor is a rank-free fraction of the drained floor. The power $\nu$ in $F \propto S^\nu$ is therefore taken from the averaged-weight floors at the three grid step sizes:
+
+| rank | 16 | 32 | 64 | 128 | 256 |
+|---|---|---|---|---|---|
+| $\nu$ | 0.76 | 0.78 | 0.87 | 0.95 | 0.95 |
+
+$\nu$ rises as $r^{+0.09}$, against the rank-free $\nu$ of (1).
+
+**Mean path, test of (4), Llama.** At $S = 0.036$ the slope of the mean-path loss follows from the total loss $\mathcal L = \bar{\mathcal L} + F$ without averaged weights,
+$$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = \nu F - \frac{\partial\mathcal L}{\partial\ln S},$$
+with $\partial\mathcal L/\partial\ln S$ from the parabola in $\ln S$ fitted to each rank's total loss and $F$, $\nu$ from the tables above. Dividing by $m$ gives $\lambda$ of (4):
+
+| rank | 16 | 256 |
+|---|---|---|
+| $-\partial\bar{\mathcal L}/\partial\ln S$ | 0.0099 | 0.0132 |
+| $\lambda$ | 0.93 | 0.96 |
+
+$\lambda \propto r^{+0.01}$, so (4) holds on Llama.
 
 **Mean path without the fit** (Qwen, drained weights). The change of the drained loss between two learning rates a factor 2 apart, per distance moved, gives an estimate of $\beta$:
 - its rank exponent is 0.19 at first order and 0.25 at second order,
@@ -543,6 +581,7 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 - $m/N \propto r^{-0.152}$ against $\beta-\alpha$ from $S^*$,
   $$\beta-\alpha = -0.051\times 2.92 = -0.149,$$
   so the gradient side predicts $S^* \propto r^{-0.052}$ against the measured $r^{-0.051}$.
+- That prediction takes the floor as $\tfrac S4 N$ with a rank-free constant, which fails on Llama (§7). With the measured constant and $\nu$ it becomes $r^{-0.039}$ (§1).
 - The fit of (1) gives $\beta-\alpha = -0.05$, within its uncertainty.
 - The exponent of $\mathrm{SNR}_f$ agrees with the separate measurement of §8 ($+0.15$).
 - Its level differs by 2–20%, from different draws and the retrained weights.
@@ -689,19 +728,22 @@ $$\rho = \frac{S_x^2}{\|\Delta w\|_F^2\,\operatorname{tr}\Sigma_x/d_{\rm in}},$$
 # Part III. Open gaps
 
 In the order they would change the conclusion:
-1. **What sets the energy balance of the final residual stream** (§9, (9b)).
+1. **Why the constant of (3) and $\nu$ depend on rank on Llama** (§7) is not derived.
+   - In the toy models (`toy_models.md`) the nonlinearity of the polar step breaks (3), and normalised SGD restores it. Whether that is the cause on Llama is untested.
+   - The per-rank $\nu$ assumes that the averaged-weight floor is the same fraction of the drained floor at every $S$. That fraction is measured at $S = 0.036$ only.
+2. **What sets the energy balance of the final residual stream** (§9, (9b)).
    - (9a) reduces the fall of the curvature trace with rank to the mean square $m$ of the residual stream entering the final RMSNorm, and (9b) splits its growth into an injection and a pull.
    - Why the injection grows as $r^{0.14}$ and why the pull is nearly rank-free are not derived.
    - The linear restoring law is fitted on the 4000-step runs only, and the 20000-step runs test it.
    - With training length the mean energy grows faster at high rank (§9), which drives the drift of the exponent of $S^*$ toward zero. Why it grows faster is not known.
-2. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ on the matrices that carry the mean (§11).
+3. **The spread of the noise over units** follows $d_\sigma \approx rD/(r+D)$ on the matrices that carry the mean (§11).
    - The agreement is within 20–25%.
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
-3. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
-4. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
-5. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
-6. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
+5. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
+6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
+7. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
 
 ## Appendix A. The floor, equation (3)
 
@@ -829,6 +871,7 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Selectivity against random factors (§8) | `results/projected_snr/profile_own_r*.json` | `scripts/analysis/projected_snr.py --profile r<rank> --random_twins` |
 | Qwen (F1)–(F3), T1–T7 (§8, §10), notebook Figures 6, 8 | `results/assumption_tests/r{r}_{iterate256,ema2048}.json`, `per_matrix` | `lora_playground/assumption_probe.py`, `lora_playground/assumption_ema.py`; `python scripts/analysis/assumption_summary.py results/assumption_tests` |
 | $\omega$ with the buffer resampled (§10, §11), notebook Figure 7 | `results/assumption_tests/r{r}_{ema2048,iterate}_synbuf.json` | `assumption_ema.py` mode `synbuf` |
+| Llama drained floor, $\nu$ per rank, $\lambda$ from the optimum identity (§1, §7) | `results/frob_drain/r{16,256}.log`; grid `results/frob_ema{,_l40s}/`; $N$, $m$ from `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `.tmp_launch/llama_drain.sh <r> [S]`, then `python scripts/analysis/llama_floor_chain.py` |
 | Llama $\omega$, $m/N$ (§11) | `results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json` | `scripts/diag/llama_omega_worker.sh <r> post` |
 | Llama matched-loss pairs (§9) | `results/assumption_tests/llama_S0.036/r{128,256}_step1000_ema1024.json` | `scripts/diag/llama_matched_loss_worker.sh <r>` |
 | Spectrum of $\bar g_i$ (§8) | `results/assumption_tests/llama_S0.036/gbar_spectrum_r{r}.json` | `scripts/analysis/gbar_spectrum.py` |
