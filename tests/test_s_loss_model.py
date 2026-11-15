@@ -22,6 +22,7 @@ THETA = {"fsl": np.r_[np.log(0.1), np.log(1.0), 0.5, np.log(10.0), np.log(1.0), 
          "mpl": np.r_[np.log(0.1), 0.5, np.log(5.0), np.log(10.0), np.log(0.5), 0.3, 0.40, 0.42, 0.2]}
 
 
+THETA["fsl_sign"] = THETA["fsl"]
 THETA["fsl_drag"] = np.r_[THETA["fsl"], np.log(0.05)]
 THETA["fsl_pow"] = np.r_[THETA["fsl"], 0.7]
 THETA["fsl_drag_pow"] = np.r_[THETA["fsl"], np.log(0.05), 1.4]
@@ -31,7 +32,7 @@ THETA["m6a"] = np.r_[THETA["fsl_drag_pow"], np.log(0.01), 0.6]
 THETA["m6b"] = np.r_[THETA["fsl_drag_pow"], np.log(0.012), 1.7]
 
 
-@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_drag", "fsl_pow", "fsl_drag_pow", "m5a", "m5b", "m6a", "m6b"])
+@pytest.mark.parametrize("law", ["fsl", "mpl", "fsl_sign", "fsl_drag", "fsl_pow", "fsl_drag_pow", "m5a", "m5b", "m6a", "m6b"])
 def test_jacobian_matches_finite_differences(law):
     prob = M.JointProblem([_runs(0), _runs(1)], law=law, min_step=200)
     th = THETA[law]
@@ -178,3 +179,51 @@ def test_group_extras_jacobian_and_equivalence(law, gx):
     S = groups[0][1]["S"]; ks = [300, 800, 1200]
     np.testing.assert_allclose(M.predict_group(M.expand_theta(th_sh, law, 2, gx), 2, 0, law, S, ks, gx),
                                M.predict_group(th_sh, 2, 0, law, S, ks), rtol=1e-12)
+
+
+# ---------------------------------------------------------------- SignSGD FSL (arXiv:2611.16560 eq. 80)
+P7 = np.r_[0.4, np.log(0.1), np.log(0.3), 0.6, np.log(0.5), np.log(0.3), 1.4]  # small B2: discretization matters
+
+
+def _sign_bruteforce(p7, r, ks):
+    L, lC1, lB1, a1, lC2, lB2, a2 = p7
+    t = np.cumsum(r)
+    return np.array([L + np.exp(lC1) * (np.exp(lB1) + t[k - 1]) ** (-a1)
+                     + np.exp(lC2) * np.sum((np.exp(lB2) + t[k - 1] - t[:k]) ** (-a2) * r[:k] ** 2) for k in ks])
+
+
+def test_sign_fsl_exact_equals_eq80_bruteforce():
+    k = np.arange(1, 1501)
+    r = 0.05 * (0.5 * (1 + np.cos(np.pi * k / 1500))) + 1e-3
+    ks = np.array([1, 7, 250, 777, 1500])
+    np.testing.assert_allclose(M.predict_sign(P7, r, ks, window=None), _sign_bruteforce(P7, r, ks), rtol=1e-12)
+
+
+def test_sign_fsl_constant_schedule_closed_form():
+    """Constant r = S: t_k = k S, noise = C2 S^2 sum_{m=0}^{k-1} (B2 + m S)^(-a2) (the last step has lag 0)."""
+    S, ks = 0.04, np.array([300, 1000, 2000])
+    L, lC1, lB1, a1, lC2, lB2, a2 = P7
+    want = [L + np.exp(lC1) * (np.exp(lB1) + k * S) ** (-a1)
+            + np.exp(lC2) * S ** 2 * np.sum((np.exp(lB2) + S * np.arange(k)) ** (-a2)) for k in ks]
+    np.testing.assert_allclose(M.predict_sign(P7, np.full(2000, S), ks, window=None), want, rtol=1e-12)
+    np.testing.assert_allclose(M.predict_sign(P7, np.full(2000, S), ks), want, rtol=1e-4)  # default hybrid window
+
+
+def test_sign_fsl_window_matches_exact_and_differs_from_block_fsl():
+    k = np.arange(1, 4001)
+    r = 0.12 * np.clip((4001 - k) / 4000, 0, None) ** 0.5 + 1e-4
+    ks = np.arange(500, 4001, 250)
+    ex = M.predict_sign(P7, r, ks, window=None)
+    np.testing.assert_allclose(M.predict_sign(P7, r, ks), ex, rtol=1e-4)
+    # the block-midpoint law under-counts recent noise when B2 << BLOCK * r, so it is a different law here
+    assert np.max(np.abs(F.predict(P7, r, ks) - ex)) > 1e-2
+
+
+def test_sign_fsl_joint_predict_matches_group_params():
+    th = THETA["fsl_sign"]
+    runs = _runs(0)
+    for g in (0, 1):
+        p, _ = M.group_params(th, 2, "fsl_sign")[g]
+        ks = sorted(runs[1]["eval"])
+        np.testing.assert_allclose(M.predict_group(th, 2, g, "fsl_sign", runs[1]["S"], ks),
+                                   M.predict_sign(p, runs[1]["S"], ks))

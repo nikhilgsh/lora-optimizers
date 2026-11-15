@@ -25,6 +25,12 @@ forgotten); "m5b": K_slow = (B2 + s0 (k - j))^(-a2), forgotten on the step clock
 M6 = M2+M3p with a progress clock of reduced efficiency at SMALL S: "m6a" v(S) = S (S/(S+S_lo))^a (1 - S/(2S_m));
 "m6b" v(S) = M2's S(1 - S/(2S_m)) above a crossover S_c and v(S_c)(S/S_c)^a1 below it (see _FSLExtGroup.clock).
 
+fsl_sign = the SignSGD FSL (Li et al. 2026, arXiv:2611.16560, eq. 7 / App. H.1 eq. 80) at fixed batch size, with
+the step-norm S standing in for SignSGD's eta (both are the per-step update norm up to a constant): FSL's
+7 parameters and form, but the noise sum is per step with the right-endpoint lag t_k - t_j (lag 0 for the last
+step) instead of fsl_fit's 50-step blocks at the block-midpoint lag (sign_fsl_geometry). The sqrt(B) clock factor
+and 1/sqrt(B) noise intensity are constants at fixed B and are absorbed into B1, C1, B2, C2.
+
 M3p = FSL with noise injection S_j^(1+p) in place of S_j^2 (law="fsl_pow"; stationary floor ~ S^p), p one
 shared parameter in P_BOUNDS; "fsl_drag_pow" combines M2 and M3p. theta appends log S_m then p.
 
@@ -51,6 +57,7 @@ HUBER = 1e-3
 # Index, in each law's 7-vector, of the coefficient whose log absorbs -expo*log kappa, of the exponent,
 # and (FSL only) of the offset whose log absorbs -log kappa.
 _LAW = {"fsl": dict(coef=1, expo=3, offset=2), "mpl": dict(coef=1, expo=2, offset=None)}
+_LAW["fsl_sign"] = _LAW["fsl"]
 
 
 def split_theta(theta, G):
@@ -86,6 +93,66 @@ def group_params(theta, G, law):
     return out
 
 
+SIGN_WINDOW = 500  # steps before each eval whose noise is summed per step in the SignSGD FSL ("fsl_sign")
+
+
+def sign_fsl_geometry(r, eval_steps, window=SIGN_WINDOW):
+    """Noise-sum geometry of the SignSGD FSL (Li et al. 2026, arXiv:2611.16560, eq. 80 = discrete eq. 79),
+    1-indexed steps, t_k = sum_{j<=k} r_j:
+        L_k = L_inf + C1 (B1 + t_k)^(-a1) + C2 sum_{j<=k} (B2 + t_k - t_j)^(-a2) r_j^2
+    i.e. the right-endpoint convention (the step just taken has lag 0). The last `window`..`window`+BLOCK-1 steps
+    before each eval are summed per step; earlier steps in fsl_fit.BLOCK-step blocks at the block-midpoint lag
+    (fsl_fit's convention), whose relative error is O((BLOCK r / (B2 + lag))^2) and so small once the lag exceeds
+    `window` steps. window=None sums every step exactly. Returns (tk, w, lag, counts) with w, lag flattened over
+    (eval, term) in eval order and counts the number of terms per eval."""
+    r = np.asarray(r, float)
+    t = np.cumsum(r)
+    r2 = r ** 2
+    blk = F.BLOCK
+    nb_all = len(r) // blk
+    rb2 = (r2[: nb_all * blk]).reshape(nb_all, blk).sum(1)
+    tmid = t[(np.arange(nb_all) + 1) * blk - blk // 2 - 1]
+    ks = np.asarray(eval_steps, int)
+    w, lag, counts = [], [], []
+    for k in ks:
+        nb = 0 if window is None else max(k - window, 0) // blk  # full blocks summed at their midpoint
+        e = nb * blk  # steps e+1..k summed exactly
+        w.append(rb2[:nb]); lag.append(t[k - 1] - tmid[:nb])
+        w.append(r2[e:k]); lag.append(t[k - 1] - t[e:k])
+        counts.append(nb + k - e)
+    return t[ks - 1], np.concatenate(w), np.concatenate(lag), np.array(counts)
+
+
+def _stack_sign(parts):
+    tk, w, lag, counts = (np.concatenate(x) for x in zip(*parts))
+    rows = np.flatnonzero(counts)
+    starts = np.concatenate([[0], np.cumsum(counts)[:-1]])[rows]
+    return tk, w, lag, rows, starts
+
+
+def predict_sign(p7, rate_arr, steps, window=SIGN_WINDOW):
+    """SignSGD-FSL loss at `steps` for one run under the 7-vector p7 (fsl_fit packing)."""
+    return F._pred_and_jac(p7, _stack_sign([sign_fsl_geometry(rate_arr, steps, window)]))[0]
+
+
+class _FSLSignGroup:
+    """One group's SignSGD-FSL residuals/Jacobian (log loss): fsl_fit's forward pass on sign_fsl_geometry."""
+
+    def __init__(self, runs, rate, min_step, window=SIGN_WINDOW):
+        parts, ys = [], []
+        for run in runs:
+            ks = np.array(sorted(s for s in run["eval"] if s >= min_step))
+            parts.append(sign_fsl_geometry(run[rate], ks, window))
+            ys.append(np.log(np.array([run["eval"][k] for k in ks])))
+        self.stacked, self.y = _stack_sign(parts), np.concatenate(ys)
+
+    def value_jac(self, p):
+        pred, J = F._pred_and_jac(p, self.stacked)
+        pc = np.clip(pred, 1e-6, None)
+        sc = np.where(pred < 1e-6, 0.0, 1.0 / pc)
+        return np.log(pc) - self.y, J * sc[:, None]
+
+
 class _FSLGroup:
     """One group's FSL residuals/Jacobian (log loss) via fsl_fit's cached forward pass."""
 
@@ -102,7 +169,7 @@ class _FSLGroup:
 
 
 # Extra (shared) parameters each FSL extension appends to theta, in this order.
-EXTRAS = {"fsl": (), "mpl": (), "fsl_drag": ("log_sm",), "fsl_pow": ("p",), "fsl_drag_pow": ("log_sm", "p"),
+EXTRAS = {"fsl": (), "mpl": (), "fsl_sign": (), "fsl_drag": ("log_sm",), "fsl_pow": ("p",), "fsl_drag_pow": ("log_sm", "p"),
           "m5a": ("log_sm", "p", "f"), "m5b": ("log_sm", "p", "f", "log_s0"),
           "m6a": ("log_sm", "p", "log_slo", "a"), "m6b": ("log_sm", "p", "log_sc", "a1")}
 _EXT_ALL = ("log_sm", "p", "f", "log_s0")
@@ -326,7 +393,7 @@ class JointProblem:
         if self.nx:
             self.parts = [_FSLExtGroup(rs, rate, min_step, EXTRAS[law]) for rs in groups]
         else:
-            cls = {"fsl": _FSLGroup, "mpl": _MPLGroup}[law]
+            cls = {"fsl": _FSLGroup, "mpl": _MPLGroup, "fsl_sign": _FSLSignGroup}[law]
             self.parts = [cls(rs, rate, min_step) for rs in groups]
 
     def value_jac(self, theta):
@@ -511,6 +578,8 @@ def predict_group(theta, G, g, law, rate_arr, steps, group_extras=()):
     p, _ = group_params(theta, G, law)[g]
     if law == "fsl":
         return F.predict(p, rate_arr, steps)
+    if law == "fsl_sign":
+        return predict_sign(p, rate_arr, steps)
     from autolr import fsl as AF
     c = AF.Curve(name="x", eta=rate_arr, step=steps, loss=np.ones(len(steps)), bin_width=1)
     return AF.predict(AF.unpack(p, "mpl"), c)
