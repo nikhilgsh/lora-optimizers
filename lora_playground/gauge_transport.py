@@ -150,10 +150,30 @@ def gram_score(C, G, side):
 
 
 def gram_score_from_outer(C, S, n):
-    """n logdet C + tr(C^-1 S) (S = the fresh gradient's r x r outer product, n = columns / rows)."""
-    L = torch.linalg.cholesky(C)
+    """n logdet C + tr(C^-1 S) (S = the fresh gradient's r x r outer product, n = columns / rows).
+    Computed in float64. C must be PD: pass it through `ridge_gram` first (an EMA Gram tracker is generally
+    ill-conditioned and, formed in fp32, can be numerically indefinite). Falls back to an eigendecomposition with
+    eigenvalues floored at 1e-12 * max if the Cholesky still fails."""
+    C, S = C.double(), S.double()
+    L, info = torch.linalg.cholesky_ex(C)
+    if bool((info > 0).any()):
+        lam, Q = torch.linalg.eigh(0.5 * (C + C.mT))
+        lam = lam.clamp_min(1e-12 * lam.amax(-1, keepdim=True).clamp_min(1e-300))
+        logdet = lam.log().sum(-1)
+        quad = (torch.diagonal(Q.mT @ S @ Q, dim1=-2, dim2=-1) / lam).sum(-1)
+        return n * logdet + quad
     logdet = 2 * torch.diagonal(L, dim1=-2, dim2=-1).log().sum(-1)
     return n * logdet + torch.diagonal(torch.cholesky_solve(S, L), dim1=-2, dim2=-1).sum(-1)
+
+
+def ridge_gram(C, delta=1e-3):
+    """Symmetrize and add delta * tr(C)/r * I (float64). The same delta goes on the raw and the transported
+    tracker, so the ridge is part of the forecast being scored, identically for both."""
+    C = C.double()
+    r = C.shape[-1]
+    C = 0.5 * (C + C.mT)
+    tr = torch.diagonal(C, dim1=-2, dim2=-1).sum(-1)
+    return C + (delta * tr / r)[..., None, None] * torch.eye(r, dtype=C.dtype, device=C.device)
 
 
 # ------------------------------------------------------------------ trackers and scores
@@ -287,6 +307,11 @@ class TrainGaugeRecorder:
         self.cg_iters, self.cg_tol, self.spec_every = cg_iters, cg_tol, spec_every
         self.b1, self.b2, self.track = beta1, beta2, track
         self.rows, self.pre_snap, self.state = [], None, None
+        self.save_path, self.save_names, self.save_every = None, None, 100
+
+    def autosave(self, path, names=None, every=100):
+        """Write the drift logs to `path` every `every` steps during the run (so a later crash loses nothing)."""
+        self.save_path, self.save_names, self.save_every = path, names, every
 
     @torch.no_grad()
     def _update_trackers(self, pairs):
@@ -321,7 +346,7 @@ class TrainGaugeRecorder:
         st["GB_tr"] = S @ st["GB_tr"] @ S.mT
 
     @torch.no_grad()
-    def score(self, pairs, grad_fn, K, damp=1e-6):
+    def score(self, pairs, grad_fn, K, gram_ridge=1e-3):
         """Fresh-gradient proper scores at the current (frozen) state: K calls of grad_fn() each leave a fresh
         minibatch gradient in p.grad. Returns per-pair means and per-draw totals (numpy):
         D_m = ||g - m_raw||^2 - ||g - m_tr||^2 (A + B), err_tr = ||g - m_tr||^2, msq = ||m_tr||^2,
@@ -330,8 +355,7 @@ class TrainGaugeRecorder:
         P = len(pairs)
         r = st["GA_raw"].shape[-1]
         eye = torch.eye(r, device=st["GA_raw"].device)
-        dmp = lambda C: C + damp * torch.diagonal(C, dim1=-2, dim2=-1).mean(-1)[:, None, None] * eye
-        Cs = {k: dmp(st[k]) for k in ("GA_raw", "GA_tr", "GB_raw", "GB_tr")}
+        Cs = {k: ridge_gram(st[k], gram_ridge) for k in ("GA_raw", "GA_tr", "GB_raw", "GB_tr")}
         acc = {k: torch.zeros(P, device=eye.device, dtype=torch.float64) for k in ("D_m", "err_tr", "D_C")}
         per_draw = {"D_m": [], "D_C": [], "err_tr": []}
         for _ in range(K):
@@ -362,6 +386,7 @@ class TrainGaugeRecorder:
         out["score_fe_GA"], out["score_fe_GB"] = feC("GA_raw", "GA_tr"), feC("GB_raw", "GB_tr")
         out["score_n_ent"] = torch.tensor([A.numel() + B.numel() for A, B in pairs]).numpy()
         out["score_K"] = K
+        out["score_gram_ridge"] = gram_ridge
         self.scores = out
         return out
 
@@ -402,6 +427,8 @@ class TrainGaugeRecorder:
                 row[k + "_spec"] = nan
         self.rows.append({k: (v.float().cpu() if torch.is_tensor(v) else v) for k, v in row.items()})
         self.pre_snap = None
+        if self.save_path is not None and step % self.save_every == 0:
+            self.save(self.save_path, self.save_names)
 
     def save(self, path, names=None):
         import json
@@ -410,7 +437,10 @@ class TrainGaugeRecorder:
         arr = {k: torch.stack([r[k] for r in self.rows]).numpy() for k in keys}
         arr["steps"] = np.array([r["step"] for r in self.rows])
         arr.update(getattr(self, "scores", {}))
-        np.savez_compressed(path, **arr)
+        tmp = str(path) + ".tmp.npz"
+        np.savez_compressed(tmp, **arr)
+        import os
+        os.replace(tmp, path)
         if names is not None:
             with open(str(path).rsplit(".", 1)[0] + "_names.json", "w") as f:
                 json.dump(names, f)

@@ -41,6 +41,8 @@ def add_args(p):
     p.add_argument("--B0", type=float, default=0.0,
                    help="init scale of B (0 = PEFT zero init); with --lr 0 the state moves only by the injected gauge, "
                         "which isolates the scorer: E[D_m] must then equal the raw momentum's frame error")
+    p.add_argument("--gram_ridge", type=float, default=1e-3,
+                   help="ridge delta * tr(C)/r * I on both Gram trackers before scoring (gauge_transport.ridge_gram)")
     p.add_argument("--replicas", type=int, default=32, help="independent trajectories per eps (scores averaged)")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default=None)
     return p
@@ -113,7 +115,7 @@ def run(a):
                 msq = tr.mA_tr.square().sum((-2, -1)) + tr.mB_tr.square().sum((-2, -1))
                 DV = gt.second_moment_score(gsA, tr.vA_raw, tr.vA_tr) + gt.second_moment_score(gsB, tr.vB_raw, tr.vB_tr)
                 n_ent = A[0].numel() + B[0].numel()
-                damp = lambda C: C + 1e-10 * torch.diagonal(C, dim1=-2, dim2=-1).mean(-1)[..., None, None] * torch.eye(r)
+                damp = lambda C: gt.ridge_gram(C, a.gram_ridge)
                 DC = ((gt.gram_score(damp(tr.GA_raw), gsA, "A") - gt.gram_score(damp(tr.GA_tr), gsA, "A"))
                       + (gt.gram_score(damp(tr.GB_raw), gsB, "B") - gt.gram_score(damp(tr.GB_tr), gsB, "B"))).mean(0)
                 w100 = drift.window(True)

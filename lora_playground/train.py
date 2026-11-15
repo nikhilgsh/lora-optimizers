@@ -2540,6 +2540,7 @@ def main():
         gauge_pairs = [(A, B) for A, B, _ in _gnamed]
         gauge_names = [n for _, _, n in _gnamed]
         gauge_rec = TrainGaugeRecorder(len(gauge_pairs), args.lora_r, device)
+        gauge_rec.autosave(args.gauge_log_out, gauge_names, every=100)
         log_event({"event": "gauge_log_start", "n_pairs": len(gauge_pairs), "out": args.gauge_log_out})
     loss_probe_batches = None
     loss_probe_factors = None
@@ -2996,6 +2997,7 @@ def main():
         wandb_run.finish()
 
     if gauge_rec is not None and is_main():
+        gauge_rec.save(args.gauge_log_out, names=gauge_names)      # drift logs first: scoring may fail
         if args.gauge_score_K > 0:
             class _NoStep:
                 """Stand-in optimizer: run_one_train_step computes the gradient exactly as in training, no update."""
@@ -3014,7 +3016,11 @@ def main():
                 _, _, train_iter, _ = run_one_train_step(
                     model, _nostep, train_iter, train_loader, grad_accum_steps=args.grad_accum_steps,
                     max_grad_norm=args.max_grad_norm, device=device)
-            gauge_rec.score(gauge_pairs, _fresh, args.gauge_score_K)
+            try:
+                gauge_rec.score(gauge_pairs, _fresh, args.gauge_score_K)
+            except Exception as e:                                  # diagnostic only: keep the drift logs and exit 0
+                import traceback
+                log_event({"event": "gauge_score_failed", "error": repr(e), "traceback": traceback.format_exc()})
         gauge_rec.save(args.gauge_log_out, names=gauge_names)
         log_event({"event": "gauge_log_saved", "path": args.gauge_log_out, "steps": len(gauge_rec.rows),
                    "score_K": args.gauge_score_K})

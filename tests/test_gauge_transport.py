@@ -164,3 +164,41 @@ def test_cg_zero_rhs_float32():
     A = torch.randn(2, 3, 9); B = torch.zeros(2, 6, 3)
     X, rel = gt.solve_gauge_cg(*gt.sylvester_rhs(A, B, torch.zeros_like(A), torch.randn_like(B)))
     assert torch.isfinite(X).all() and (X == 0).all() and (rel == 0).all()
+
+
+def test_gram_score_rank_deficient_fp32_tracker():
+    """Regression: an EMA Gram tracker built from fewer (low-rank) gradients than r, in fp32, is numerically
+    indefinite; the previous 1e-6 * mean-diag fp32 damping failed Cholesky (crashed the r256 real-run score)."""
+    g = torch.Generator().manual_seed(0)
+    r = 256
+    gs = [torch.randn(r, 4, generator=g) * torch.logspace(0, -4, 4) for _ in range(20)]
+    C = (sum(x @ x.T for x in gs) / 20).float().unsqueeze(0)
+    old = C + 1e-6 * torch.diagonal(C, dim1=-2, dim2=-1).mean(-1)[:, None, None] * torch.eye(r)
+    assert int(torch.linalg.cholesky_ex(old).info) > 0          # the old recipe fails on this input
+    Gf = torch.randn(1, r, 10, generator=g)
+    S = Gf @ Gf.mT
+    s_new = gt.gram_score_from_outer(gt.ridge_gram(C, 1e-3), S, 10)
+    assert torch.isfinite(s_new).all()
+    # fallback path (no ridge, Cholesky fails) is finite too
+    assert torch.isfinite(gt.gram_score_from_outer(old, S, 10)).all()
+    # raw and transported get the identical ridge: with X = 0 they score identically
+    assert torch.allclose(gt.gram_score(gt.ridge_gram(C), Gf, "A"), gt.gram_score(gt.ridge_gram(C.clone()), Gf, "A"))
+
+
+def test_recorder_saves_before_and_during(tmp_path):
+    r = 3
+    pairs = [(torch.nn.Parameter(torch.randn(r, 6)), torch.nn.Parameter(0.5 * torch.randn(5, r)))]
+    rec = gt.TrainGaugeRecorder(1, r, "cpu")
+    path = tmp_path / "g.npz"
+    rec.autosave(str(path), ["p0"], every=2)
+    for step in range(1, 5):
+        for A, B in pairs:
+            A.grad, B.grad = torch.randn_like(A), torch.randn_like(B)
+        rec.pre(pairs)
+        with torch.no_grad():
+            for A, B in pairs:
+                A.add_(-0.05 * A.grad); B.add_(-0.05 * B.grad)
+        rec.post(pairs, step)
+        if step == 2:
+            import numpy as np
+            assert np.load(path)["xF"].shape == (2, 1)
