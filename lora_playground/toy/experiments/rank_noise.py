@@ -47,6 +47,9 @@ def parse(argv=None):
                         "sstar_rank_invariance.md; stores the tail loss there (tail_avg, so floor F = tail - tail_avg) and, "
                         "with --mN_probe, m_avg = <g_bar(W_avg), u_bar>")
     p.add_argument("--avg_beta", type=float, default=0.99)
+    p.add_argument("--dir", choices=["polar", "sgd"], default="polar",
+                   help="factor step direction before the Frobenius rescale: polar factor (PoLoRA-like) or the raw momentum "
+                        "(normalized SGD on the factors, linear in the gradient)")
     p.add_argument("--mode_split", action="store_true",
                    help="with --drain_steps: per-Sigma_x-eigenmode-octave L_T, L_drain and N (floor law per curvature band)")
     p.add_argument("--drain_steps", type=int, default=0,
@@ -85,7 +88,8 @@ def run(rank, Ss, batch, a, dev):
         return (R @ (A @ X).transpose(1, 2)) / nb, (B.transpose(1, 2) @ R @ X.T) / nb
 
     def step(MB, MA, A, B, a_on, Sv=None):
-        dB = -polar(MB); dA = -polar(MA) if a_on else torch.zeros_like(A)
+        f = polar if a.dir == "polar" else (lambda M: M)       # "sgd": normalized SGD on the factors (App. C)
+        dB = -f(MB); dA = -f(MA) if a_on else torch.zeros_like(A)
         c = (S if Sv is None else Sv).view(-1) / (torch.linalg.matrix_norm(dB @ A + B @ dA) + 1e-30)
         return c.view(-1, 1, 1) * dB, c.view(-1, 1, 1) * dA
 
@@ -194,7 +198,8 @@ def main(argv=None):
     Ss = list(np.exp(np.linspace(np.log(a.S_min), np.log(a.S_max), a.n_S)))
     # probe flags off: args dict as before those flags existed
     args = {k: v for k, v in vars(a).items()
-            if not ((k in ("mN_probe", "avg_probe", "drain_steps", "mode_split") and not v) or (k == "avg_beta" and not a.avg_probe))}
+            if not ((k in ("mN_probe", "avg_probe", "drain_steps", "mode_split") and not v) or (k == "avg_beta" and not a.avg_probe)
+                    or (k == "dir" and v == "polar"))}
     res = {"args": args, "S_grid": Ss, "batches": {}}
     for bs in a.batches.split(","):
         rows = {}
