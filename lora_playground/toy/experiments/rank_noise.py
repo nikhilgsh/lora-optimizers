@@ -47,6 +47,8 @@ def parse(argv=None):
                         "sstar_rank_invariance.md; stores the tail loss there (tail_avg, so floor F = tail - tail_avg) and, "
                         "with --mN_probe, m_avg = <g_bar(W_avg), u_bar>")
     p.add_argument("--avg_beta", type=float, default=0.99)
+    p.add_argument("--mode_split", action="store_true",
+                   help="with --drain_steps: per-Sigma_x-eigenmode-octave L_T, L_drain and N (floor law per curvature band)")
     p.add_argument("--drain_steps", type=int, default=0,
                    help=">0: after the run continue at S/10 for this many steps; store L_T, L_drain and m, N at the drained state")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda")
@@ -153,6 +155,14 @@ def run(rank, Ss, batch, a, dev):
         # L_drain = loss there, floor F = L(T) - L_drain. Then, at the drained state and with the step size S of the run,
         # m and N from n_probe resampled-buffer draws (pB, pA re-accumulated during the drain).
         L_T = pop(A, B).double()
+        if a.mode_split:
+            # Sigma_x eigenmodes q_j (eigenvalue lam_j), binned by index octave; the population loss splits exactly as
+            # sum_j 1/2 lam_j ||E q_j||^2, so per-bin floor = per-bin L_T - per-bin L_drain
+            jj = torch.arange(1, d + 1, device=dev); mb = torch.floor(torch.log2(jj.float())).long(); nb = int(mb.max()) + 1
+            oh = torch.zeros(d, nb, device=dev); oh[torch.arange(d, device=dev), mb] = 1.0
+            Qx, lamx = inst.Qx, inst.lam
+            bin_loss = lambda A, B: (0.5 * lamx * ((B @ A - Dst) @ Qx).square().sum(1)) @ oh
+            LT_bins = bin_loss(A, B)
         for _ in range(a.drain_steps):
             GB, GA = grads(A, B, b); QB, QA = pop_grads(A, B)
             mB = a.beta1 * mB + (1 - a.beta1) * GB; mA = a.beta1 * mA + (1 - a.beta1) * GA
@@ -170,6 +180,12 @@ def run(rank, Ss, batch, a, dev):
         u, ub = -Us / S, -Us.mean(0) / S; n = a.n_probe
         out["m_drain"] = (gbar * ub).sum((1, 2)).double().tolist()
         out["N_drain"] = ((Xi * (u - ub)).sum((2, 3)).mean(0) * n / (n - 1)).double().tolist()
+        if a.mode_split:
+            # N split over input eigenmodes: <xi, u - ub> = sum_j <xi q_j, (u - ub) q_j>
+            Nj = ((Xi @ Qx) * ((u - ub) @ Qx)).sum(2).mean(0) * n / (n - 1)               # L x d
+            out["mode_bins"] = {"lam_bin": ((lamx @ oh) / oh.sum(0)).tolist(), "n_bin": oh.sum(0).tolist(),
+                                "LT": LT_bins.double().tolist(), "Ldrain": bin_loss(A, B).double().tolist(),
+                                "N": (Nj @ oh).double().tolist()}
     return out
 
 
@@ -178,7 +194,7 @@ def main(argv=None):
     Ss = list(np.exp(np.linspace(np.log(a.S_min), np.log(a.S_max), a.n_S)))
     # probe flags off: args dict as before those flags existed
     args = {k: v for k, v in vars(a).items()
-            if not ((k in ("mN_probe", "avg_probe", "drain_steps") and not v) or (k == "avg_beta" and not a.avg_probe))}
+            if not ((k in ("mN_probe", "avg_probe", "drain_steps", "mode_split") and not v) or (k == "avg_beta" and not a.avg_probe))}
     res = {"args": args, "S_grid": Ss, "batches": {}}
     for bs in a.batches.split(","):
         rows = {}
