@@ -1,0 +1,51 @@
+{
+ "w_star": 0.4711,
+ "skip_fixed_w": true,
+ "skip_reason": [
+  0.5
+ ],
+ "primary": {
+  "momentum": "off",
+  "grad_accum": 2
+ },
+ "per_factor_w_at_ckpt_step_schedule": 0.6785819815080711,
+ "per_factor_w_at_ckpt_merged_step": 0.678904894326235,
+ "variants": {
+  "checkpointed_k2": {
+   "median_omega_A": 0.8153973998494157,
+   "median_omega_B": 0.8231710114887604,
+   "median_w_star": 0.49969130319543054,
+   "median_w_realized": 0.6787206338600815,
+   "n_draws": 12,
+   "median_signal": 0.044129849333268995,
+   "median_rms_step": 0.05400000510719925
+  },
+  "checkpointed_k4": {
+   "median_omega_A": 0.8899441163349238,
+   "median_omega_B": 0.8953747238470267,
+   "median_w_star": 0.49982995121591145,
+   "median_w_realized": 0.6788807372311335,
+   "n_draws": 12,
+   "median_signal": 0.04806041105835469,
+   "median_rms_step": 0.05400000463684633
+  },
+  "off_k2": {
+   "median_omega_A": 0.08761445616832403,
+   "median_omega_B": 0.08197623943251256,
+   "median_w_star": 0.47108442724220995,
+   "median_w_realized": 0.678939194133063,
+   "n_draws": 12,
+   "median_signal": 0.004559978485130486,
+   "median_rms_step": 0.054004583567500826
+  },
+  "off_k4": {
+   "median_omega_A": 0.1123032927342813,
+   "median_omega_B": 0.105070067486255,
+   "median_w_star": 0.46797787755004383,
+   "median_w_realized": 0.6790226210482204,
+   "n_draws": 12,
+   "median_signal": 0.005796182191380685,
+   "median_rms_step": 0.05400592020985623
+  }
+ }
+}

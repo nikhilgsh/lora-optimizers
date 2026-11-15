@@ -1,0 +1,9 @@
+{
+ "written": "after the omega probe, before any arm reached step 4000",
+ "w_star_primary": 0.4711,
+ "w_star_variants": {"off_k2": 0.471, "off_k4": 0.468, "checkpointed_k2": 0.4997, "checkpointed_k4": 0.4998},
+ "per_factor_realized_w_at_step_1000": 0.679,
+ "fixed_w_arms": "skipped by the pre-registered rule (|w* - 0.5| = 0.029 < 0.05)",
+ "H1_predicted_winner": "balanced (|0.5 - w*| = 0.029 vs per_factor effective w ~0.65-0.68, |.| ~0.19)",
+ "note": "with fixed_w skipped, H1 and H2 make the same loss prediction (balanced wins); they differ only in H2's stable-rank clause"
+}
