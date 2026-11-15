@@ -255,6 +255,73 @@ def softmax_gn_bilinear(lg: torch.Tensor, dz1: torch.Tensor, dz2: torch.Tensor):
     return q11, q22, q12
 
 
+def token_gn_terms(lg: torch.Tensor, dz1: torch.Tensor, dz2: torch.Tensor, y: torch.Tensor):
+    """Per-token GN terms in the inner product <x, z>_p = x^T (diag p - p p^T) z, p = softmax(lg_t), and their
+    projections onto two named output directions per token:
+      d_temp = lg_t (sharpening), d_tgt = Sigma_p^+ (e_y - p) (target log-prob; <x, d_tgt>_p = x_y - p^T x,
+      ||d_tgt||_p^2 = 1/p_y - 1).
+    Returns float64 (n,) tensors: q11, q22, q12, the parts of each explained by d_temp alone (t11, t22, t12), by d_tgt
+    alone (g11, g22, g12), and by the span of both (s11, s22, s12)."""
+    p = torch.softmax(lg, -1)
+
+    def ip(a, b):                                     # per-token <a, b>_p
+        return (p * a * b).sum(-1) - (p * a).sum(-1) * (p * b).sum(-1)
+    q11, q22, q12 = ip(dz1, dz1), ip(dz2, dz2), ip(dz1, dz2)
+    py = p.gather(1, y[:, None]).squeeze(1)
+    tg = lambda x: x.gather(1, y[:, None]).squeeze(1) - (p * x).sum(-1)      # <x, d_tgt>_p
+    a = torch.stack([ip(dz1, lg), tg(dz1)], -1).double()                       # (n, 2) coordinates of dz1
+    b = torch.stack([ip(dz2, lg), tg(dz2)], -1).double()
+    g_tt, g_gg, g_tg = ip(lg, lg).double(), (1.0 / py - 1.0).double(), tg(lg).double()
+    tiny = 1e-30
+    t = lambda u, v: u[:, 0] * v[:, 0] / g_tt.clamp_min(tiny)
+    g = lambda u, v: u[:, 1] * v[:, 1] / g_gg.clamp_min(tiny)
+    det = (g_tt * g_gg - g_tg ** 2).clamp_min(tiny)
+    sp = lambda u, v: (g_gg * u[:, 0] * v[:, 0] - g_tg * (u[:, 0] * v[:, 1] + u[:, 1] * v[:, 0])
+                       + g_tt * u[:, 1] * v[:, 1]) / det                     # u^T Gram^-1 v
+    out = {"q11": q11.double(), "q22": q22.double(), "q12": q12.double()}
+    for nm, f in (("t", t), ("g", g), ("s", sp)):
+        out[f"{nm}11"], out[f"{nm}22"], out[f"{nm}12"] = f(a, a), f(b, b), f(a, b)
+    return out
+
+
+def token_concentration(terms):
+    """From token_gn_terms concatenated over tokens: totals and the GN cosine q12/sqrt(q11 q22); share of each of
+    q11, q22, q12 from the top 1% / 10% tokens (ranked by that quantity, |q12| for the cross); the cosine after
+    dropping the top 1% tokens by |q12| and by q11 + q22; the fraction of q11, q22, q12 explained by d_temp, d_tgt
+    and their span; and the cosine of the residual after removing the span."""
+    import numpy as np
+    T = {k: v.cpu().numpy() if hasattr(v, "cpu") else np.asarray(v) for k, v in terms.items()}
+    cos = lambda a, b, c: float(c.sum() / np.sqrt(a.sum() * b.sum()))
+    n = len(T["q11"])
+    out = {"ntok": n, "q11": float(T["q11"].sum()), "q22": float(T["q22"].sum()), "q12": float(T["q12"].sum()),
+           "cos": cos(T["q11"], T["q22"], T["q12"])}
+    for frac in (0.01, 0.10):
+        k = max(1, int(round(frac * n)))
+        for key in ("q11", "q22", "q12"):
+            v = T[key]
+            idx = np.argsort(np.abs(v))[::-1][:k]
+            out[f"top{int(frac * 100)}pct_share_{key}"] = float(v[idx].sum() / v.sum())
+    k = max(1, int(round(0.01 * n)))
+    for nm, rank in (("abs_q12", np.abs(T["q12"])), ("q11_plus_q22", T["q11"] + T["q22"])):
+        keep = np.ones(n, bool)
+        keep[np.argsort(rank)[::-1][:k]] = False
+        out[f"cos_drop_top1pct_by_{nm}"] = cos(T["q11"][keep], T["q22"][keep], T["q12"][keep])
+    for d, nm in (("t", "temp"), ("g", "tgt"), ("s", "span")):
+        for key in ("11", "22", "12"):
+            out[f"frac_{nm}_q{key}"] = float(T[f"{d}{key}"].sum() / T[f"q{key}"].sum())
+    r11, r22, r12 = T["q11"] - T["s11"], T["q22"] - T["s22"], T["q12"] - T["s12"]
+    out["cos_resid_after_span"] = cos(r11, r22, r12)
+    return out
+
+
+def gn_bilinear_tokens(logits_fn, primals, tang1, tang2, y):
+    """As gn_bilinear, but returns token_gn_terms (per-token, float64) for targets y."""
+    with torch.no_grad():
+        lg, dz1 = torch.func.jvp(logits_fn, tuple(primals), tuple(tang1))
+        _, dz2 = torch.func.jvp(logits_fn, tuple(primals), tuple(tang2))
+        return token_gn_terms(lg.float(), dz1.float(), dz2.float(), y)
+
+
 def gn_bilinear(logits_fn, primals, tang1, tang2):
     """Two JVPs of one context: (t1^T G t1, t2^T G t2, t1^T G t2), unnormalised token sums."""
     with torch.no_grad():
@@ -602,7 +669,8 @@ def gram_cosines(G):
 
 
 def branch_draw_gram(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names, train_iter, train_loader,
-                     n_draws, accum, max_grad_norm, device, log, n_ctx=0, scale=1.0, pair_cross_draws=0):
+                     n_draws, accum, max_grad_norm, device, log, n_ctx=0, scale=1.0, pair_cross_draws=0,
+                     tokens=False):
     """Item 4 of the scalar sign-model test, from K DiMuon draws alone: per pair and branch the K x K Gram
     <u_{k,i}, u_{k,j}>_F of the branch steps (u_A = B dA, u_B = dB A; alpha/r cancels in cosines), and the joint
     (all-pairs) Gram. The scalar model (each branch moves along one line) predicts |cos| = 1 and p = 0. Draws are
@@ -648,8 +716,11 @@ def branch_draw_gram(*, ckpt, bare_model, model, optimizer, scheduler, pairs, na
         joint["resid_curv"] = _joint_resid_curv(bare_model, pairs, hostA, hostB, GA.sum(0), GB.sum(0), train_iter,
                                                 train_loader, n_ctx, device, scale, log, t0)
         xc = _noise_cross_cos(bare_model, pairs, hostA, hostB, joint["resid_curv"]["ctx"], device, log, t0,
-                              pair_cross_draws)
+                              pair_cross_draws, tokens=tokens)
         joint["noise_cross_cos"] = xc["joint"]
+        for k in ("tokens_mean_step", "tokens_noise_draw0", "tokens_noise_pooled", "tokens_noise_per_draw_median"):
+            if k in xc:
+                joint[k] = xc[k]
         for i, r in enumerate(per):
             if xc["per_pair"]:
                 r["noise_cross_cos"] = xc["per_pair"][i]
@@ -723,7 +794,7 @@ def _joint_resid_curv(bare_model, pairs, hostA, hostB, GA, GB, train_iter, train
     return out
 
 
-def _noise_cross_cos(bare_model, pairs, hostA, hostB, ctx, device, log, t0, pair_cross_draws):
+def _noise_cross_cos(bare_model, pairs, hostA, hostB, ctx, device, log, t0, pair_cross_draws, tokens=False):
     """GN cross-cosine of the A and B noise parts of each draw (see branch_draw_gram); model already float32."""
     import numpy as np
     tf32 = torch.backends.cuda.matmul.allow_tf32
@@ -731,11 +802,11 @@ def _noise_cross_cos(bare_model, pairs, hostA, hostB, ctx, device, log, t0, pair
     pname = {id(p): nm for nm, p in bare_model.named_parameters()}
     K = len(hostA[0])
 
-    def resid(host, i, j):
+    def resid(host, i, j):                             # j = None: the mean step itself
         X = torch.stack(host[i]).to(device).float()
-        return X[j] - X.mean(0)
+        return X.mean(0) if j is None else X[j] - X.mean(0)
 
-    def bil(sel, j):
+    def bil(sel, j, tok=False):
         params = [p for i in sel for p in pairs[i]]
         keys = [pname[id(p)] for p in params]
         t1, t2 = [], []
@@ -743,18 +814,45 @@ def _noise_cross_cos(bare_model, pairs, hostA, hostB, ctx, device, log, t0, pair
             A, B = pairs[i]
             t1 += [resid(hostA, i, j).to(A.dtype), torch.zeros_like(B)]
             t2 += [torch.zeros_like(A), resid(hostB, i, j).to(B.dtype)]
-        acc = np.zeros(3)
+        acc, terms = np.zeros(3), []
         for c in ctx:
-            acc += [x.item() for x in gn_bilinear(make_logits_fn(bare_model, keys, c), [p.detach() for p in params],
-                                                  t1, t2)]
+            f = make_logits_fn(bare_model, keys, c)
+            prim = [p.detach() for p in params]
+            if tok:
+                y = c["labels"][:, 1:][c["labels"][:, 1:] != -100]
+                tt = gn_bilinear_tokens(f, prim, t1, t2, y)
+                terms.append({k: v.cpu() for k, v in tt.items()})
+                acc += [tt["q11"].sum().item(), tt["q22"].sum().item(), tt["q12"].sum().item()]
+            else:
+                acc += [x.item() for x in gn_bilinear(f, prim, t1, t2)]
+        if tok:
+            return acc, {k: torch.cat([t[k] for t in terms]) for k in terms[0]}
         return acc
     out = {"joint": {"cos": [], "qA": [], "qB": [], "qAB": []}, "per_pair": None}
     allp = list(range(len(pairs)))
+    if tokens:
+        _, tm = bil(allp, None, tok=True)
+        out["tokens_mean_step"] = token_concentration(tm)
+        log({"event": "branch_tokens_mean", **out["tokens_mean_step"], "sec": time.time() - t0})
+        noise_terms = []
     for j in range(K):
-        q11, q22, q12 = bil(allp, j)
+        if tokens:
+            (q11, q22, q12), tn = bil(allp, j, tok=True)
+            noise_terms.append(tn)
+            if j == 0:
+                out["tokens_noise_draw0"] = token_concentration(tn)
+        else:
+            q11, q22, q12 = bil(allp, j)
         for k, v in (("qA", q11), ("qB", q22), ("qAB", q12), ("cos", q12 / np.sqrt(q11 * q22))):
             out["joint"][k].append(float(v))
         log({"event": "branch_noise_cross_joint", "draw": j, "cos": out["joint"]["cos"][-1], "sec": time.time() - t0})
+    if tokens:
+        out["tokens_noise_pooled"] = token_concentration({k: torch.cat([t[k] for t in noise_terms])
+                                                         for k in noise_terms[0]})
+        per = [token_concentration(t) for t in noise_terms]
+        out["tokens_noise_per_draw_median"] = {k: float(np.median([d[k] for d in per])) for k in per[0]}
+        log({"event": "branch_tokens_noise", **out["tokens_noise_pooled"], "sec": time.time() - t0})
+        del noise_terms
     c = np.array(out["joint"]["cos"])
     out["joint"].update(mean_cos=float(c.mean()), sd_cos=float(c.std(ddof=1)) if K > 1 else None,
                         pooled_cos=float(np.sum(out["joint"]["qAB"]) / np.sqrt(np.sum(out["joint"]["qA"]) *

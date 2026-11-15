@@ -1018,6 +1018,9 @@ def make_parser():
                              "DiMuon branch steps). Writes JSON here.")
     parser.add_argument("--branch_scalar_pair_cross", type=int, default=0,
                         help="with --branch_scalar_p_out: draws whose per-pair A/B noise GN cross-cosine is measured")
+    parser.add_argument("--branch_scalar_tokens", action="store_true",
+                        help="with --branch_scalar_p_out: per-token decomposition of the A/B GN cross term "
+                             "(token concentration; temperature and target-logprob output directions)")
     parser.add_argument("--branch_scalar_batches", type=int, default=32, help="slope batches M (one draw each)")
     parser.add_argument("--branch_scalar_sign", type=int, default=32, help="further DiMuon draws K2 for the sign check")
     parser.add_argument("--branch_scalar_line_ctx", type=int, default=64, help="held-out eval sequences, line check")
@@ -2474,7 +2477,8 @@ def main():
             pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named], train_iter=train_iter,
             train_loader=train_loader, n_draws=args.branch_curv_draws, accum=args.grad_accum_steps,
             max_grad_norm=args.max_grad_norm, device=device, log=log_event, n_ctx=args.branch_curv_ctx,
-            scale=args.lora_alpha / args.lora_r, pair_cross_draws=args.branch_scalar_pair_cross)
+            scale=args.lora_alpha / args.lora_r, pair_cross_draws=args.branch_scalar_pair_cross,
+            tokens=args.branch_scalar_tokens)
         branch_curvature.write(res, args.branch_scalar_p_out)
         log_event({"event": "branch_draw_gram_done"})
         return

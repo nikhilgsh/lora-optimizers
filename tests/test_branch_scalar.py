@@ -192,3 +192,43 @@ def test_gram_residual_pca():
     assert abs(r["top1_frac"] - lam[0] / lam.sum()) < 1e-10
     assert abs(r["participation_ratio"] - lam.sum() ** 2 / (lam ** 2).sum()) < 1e-8
     assert r["top1_frac"] > 0.95 and r["max_rank"] == 9
+
+
+def test_token_terms_target_direction_closed_form():
+    from lora_playground.branch_curvature import token_gn_terms
+    g = torch.Generator().manual_seed(0)
+    n, V = 5, 7
+    lg = torch.randn(n, V, generator=g, dtype=torch.float64)
+    y = torch.randint(0, V, (n,), generator=g)
+    p = torch.softmax(lg, -1)
+    for t in range(n):
+        S = torch.diag(p[t]) - torch.outer(p[t], p[t])
+        r = torch.nn.functional.one_hot(y[t], V).double() - p[t]
+        d = torch.linalg.pinv(S) @ r
+        assert abs((r @ d).item() - (1 / p[t, y[t]] - 1).item()) < 1e-8          # ||d_tgt||_p^2 = 1/p_y - 1
+        x = torch.randn(V, generator=g, dtype=torch.float64)
+        assert abs((x @ S @ d).item() - (x[y[t]] - p[t] @ x).item()) < 1e-8     # <x, d_tgt>_p = x_y - p^T x
+    # dz in the span of (lg, d_tgt): span explains everything; along d_tgt only: d_tgt explains everything
+    dtgt = torch.stack([torch.linalg.pinv(torch.diag(p[t]) - torch.outer(p[t], p[t]))
+                        @ (torch.nn.functional.one_hot(y[t], V).double() - p[t]) for t in range(n)])
+    dz1, dz2 = 2 * lg + 3 * dtgt, -lg + 0.5 * dtgt
+    T = token_gn_terms(lg, dz1, dz2, y)
+    for k in ("11", "22", "12"):
+        assert torch.allclose(T[f"s{k}"], T[f"q{k}"], rtol=1e-6, atol=1e-10)
+    T = token_gn_terms(lg, 2 * dtgt, -dtgt, y)
+    assert torch.allclose(T["g12"], T["q12"], rtol=1e-6) and torch.allclose(T["g11"], T["q11"], rtol=1e-6)
+    # q terms equal softmax_gn_bilinear's sums
+    q11, q22, q12 = softmax_gn_bilinear(lg, dz1, dz2)
+    T = token_gn_terms(lg, dz1, dz2, y)
+    assert abs(T["q12"].sum().item() - q12.item()) < 1e-8 * max(1, abs(q12.item()))
+
+
+def test_token_concentration():
+    from lora_playground.branch_curvature import token_concentration
+    n = 1000
+    q11 = np.ones(n); q22 = np.ones(n); q12 = np.full(n, 0.5)
+    q12[0] = 100.0
+    z = np.zeros(n)
+    r = token_concentration({"q11": q11, "q22": q22, "q12": q12, **{f"{d}{k}": z for d in "tgs" for k in ("11", "22", "12")}})
+    assert abs(r["top1pct_share_q12"] - (100 + 9 * 0.5) / (100 + 999 * 0.5)) < 1e-12
+    assert abs(r["cos_drop_top1pct_by_abs_q12"] - 0.5) < 1e-12 and r["frac_span_q12"] == 0
