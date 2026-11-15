@@ -143,8 +143,8 @@ def sbatch():
 # PREDICTION: results/ab_split/predictions.json
 # ETA: 10.5
 # TIMING_MEASURED: 3.1 s/step MI300X DiMuon Llama-1B r256 (10.5k tok/s, 32768 tok/step; logs/e1_dimuon_olmo_opc_r256_mi300)
-#   per arm 4000 x 3.1 = 3.4 h + 16 evals x 3 (live, EMA 0.99, 0.998) x ~90 s = 1.2 h + spectrum ~0.1 h = 4.7 h;
-#   10 tasks on 8 GPUs: fixed_w arms start after the probe (~1.3 h) or after an arm (~4.7 h) -> ~9.5-10.5 h;
+#   per arm 4000 x 3.1 = 3.4 h + 16 evals x 3 (live, EMA 0.99, 0.998) x 107 s (MI300 smoke) = 1.4 h + spectrum ~0.1 h = 5 h;
+#   10 tasks on 8 GPUs: fixed_w arms start after the probe (~1.6 h) or after an arm (~5 h) -> ~10.5 h;
 #   --time 18h >= 1.5 x 4000 x 3.1 x TASKS_PER_GPU(2)
 # MAX_STEPS: 4000
 # TASKS_PER_GPU: 2
