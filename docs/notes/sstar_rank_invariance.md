@@ -210,13 +210,23 @@ $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 - The floor over $\tfrac S4 N$ falls as $r^{-0.12}$.
 - It falls because $F \propto r^{+0.13}$ grows more slowly than $N \propto r^{+0.24}$.
 - The drain has slowed about equally at both ranks, so an incomplete drain at high rank does not explain the fall. Extrapolating each drain geometrically to completion leaves the ratio of the two floors over $\tfrac S4 N$ at 0.75.
-- The averaged-weight floor is a rank-free fraction of the drained floor. The power $\nu$ in $F \propto S^\nu$ is therefore taken from the averaged-weight floors at the three grid step sizes:
+- At $S = 0.036$ the averaged-weight floor is a rank-free fraction of the drained floor. The power $\nu$ in $F \propto S^\nu$ is taken from the averaged-weight floors at the three grid step sizes:
 
 | rank | 16 | 32 | 64 | 128 | 256 |
 |---|---|---|---|---|---|
 | $\nu$ | 0.76 | 0.78 | 0.87 | 0.95 | 0.95 |
 
 $\nu$ rises as $r^{+0.09}$, against the rank-free $\nu$ of (1).
+
+The fraction is not the same at every $S$. A second drain at r16 gives:
+
+| r16 | $S = 0.036$ | $S = 0.051$ |
+|---|---|---|
+| drained floor | 0.0118 | 0.0148 |
+| averaged-weight floor over drained floor | 0.745 | 0.785 |
+
+- The drained floors give $\nu = 0.64$ at r16, against 0.76 from the averaged-weight floors.
+- The rank exponent of $\nu$ above stands only if the averaged-weight floors overstate $\nu$ by the same amount at every rank. The drained $\nu$ at r256 is not measured.
 
 **Mean path, test of (4), Llama.** At $S = 0.036$ the slope of the mean-path loss follows from the total loss $\mathcal L = \bar{\mathcal L} + F$ without averaged weights,
 $$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = \nu F - \frac{\partial\mathcal L}{\partial\ln S},$$
@@ -730,7 +740,7 @@ $$\rho = \frac{S_x^2}{\|\Delta w\|_F^2\,\operatorname{tr}\Sigma_x/d_{\rm in}},$$
 In the order they would change the conclusion:
 1. **Why the constant of (3) and $\nu$ depend on rank on Llama** (§7) is not derived.
    - In the toy models (`toy_models.md`) the nonlinearity of the polar step breaks (3), and normalised SGD restores it. Whether that is the cause on Llama is untested.
-   - The per-rank $\nu$ assumes that the averaged-weight floor is the same fraction of the drained floor at every $S$. That fraction is measured at $S = 0.036$ only.
+   - The rank exponent of $\nu$ comes from averaged-weight floors, which overstate $\nu$ at r16 (§7). Whether they overstate it equally at r256 is untested; a drained floor at r256 and a second $S$ would decide it.
 2. **What sets the energy balance of the final residual stream** (§9, (9b)).
    - (9a) reduces the fall of the curvature trace with rank to the mean square $m$ of the residual stream entering the final RMSNorm, and (9b) splits its growth into an injection and a pull.
    - Why the injection grows as $r^{0.14}$ and why the pull is nearly rank-free are not derived.
