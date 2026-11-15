@@ -1,0 +1,12 @@
+{
+ "question": "Is the loss more curved along DiMuon's A-branch u_A = B dA than along its B-branch u_B = dB A?",
+ "checkpoint": "/mnt/ceph/users/nghosh/lora_ckpt/ab_split/probe/ckpt/ckpt_step1000 (dimuon-split-lora per_factor, constant S = 0.054, step 1000, momentum state kept)",
+ "measurement": "lora_playground/branch_curvature.py: K = 8 real optimizer steps from the checkpoint (production grad_accum 4, momentum as checkpointed); c(u) = u^T G u / ||u||_F^2 with G the Gauss-Newton matrix of the mean masked-token cross-entropy on 16 fixed training sequences, float32 forward + JVP; joint over all 112 pairs and per pair; mean step and noise parts (draw minus mean over K)",
+ "context": "per_factor realized B-branch share w = E_B/(E_A+E_B) = 0.68 at this checkpoint (w_star.json); ab_split final: per_factor best 0.3768 (S0 = 0.0764, grid edge), balanced best 0.3789 (S0 = 0.054)",
+ "rule": "equal loss noise per branch: c_A E_A = c_B E_B, so the optimal share is w* = c_A/(c_A + c_B)",
+ "predictions": {
+  "H_curv (user hypothesis)": "c_A/c_B ~ E_B/E_A ~ w/(1-w) ~ 2.1 (noise part), so w* ~ 0.68, near DiMuon's split",
+  "refutation": "c_A ~ c_B (ratio within [0.8, 1.25]) refutes the curvature explanation of the per_factor > balanced result",
+  "my_prior": "c_A/c_B > 1 (A-branch moves every output row through B, whose columns are concentrated), central 1.6, range [0.9, 3]; noise-part ratio closer to 1 than the mean-step ratio; per-pair IQR of the ratio spans a factor ~2"
+ }
+}

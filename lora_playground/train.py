@@ -995,6 +995,14 @@ def make_parser():
     parser.add_argument("--valley_probe_ctx", type=int, default=16,
                         help="training sequences in the Gauss-Newton operator")
     parser.add_argument("--valley_probe_out", type=str, default=None)
+    parser.add_argument("--branch_curv_draws", type=int, default=0,
+                        help="Diagnostic exit mode (lora_playground/branch_curvature.py): at --resume_from take this many "
+                             "one-step draws and report the Gauss-Newton curvature per unit squared norm of the "
+                             "A-branch B dA and the B-branch dB A (mean step and noise parts, joint and per pair). 0 = off.")
+    parser.add_argument("--branch_curv_ctx", type=int, default=16, help="training sequences in the GN quadratic form")
+    parser.add_argument("--branch_curv_pair_noise", type=int, default=2,
+                        help="draws whose noise part gets the per-pair curvature breakdown")
+    parser.add_argument("--branch_curv_out", type=str, default=None)
     parser.add_argument("--assumption_probe_draws", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/assumption_probe.py): direct tests T1-T5 of the "
                              "assumptions of docs/notes/sstar_rank_invariance.md at --resume_from, this many draws. 0 = off.")
@@ -2428,6 +2436,21 @@ def main():
         if args.valley_probe_out:
             valley_probe.write(res, args.valley_probe_out)
         log_event({"event": "valley_probe_done"})
+        return
+    if args.branch_curv_draws > 0:
+        from lora_playground import branch_curvature
+        if resume_state is None:
+            raise ValueError("--branch_curv_draws requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        res = branch_curvature.branch_curvature(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, n_draws=args.branch_curv_draws,
+            accum=args.grad_accum_steps, max_grad_norm=args.max_grad_norm, device=device,
+            n_ctx=args.branch_curv_ctx, pair_noise_draws=args.branch_curv_pair_noise, log=log_event)
+        if args.branch_curv_out:
+            branch_curvature.write(res, args.branch_curv_out)
+        log_event({"event": "branch_curv_done"})
         return
     if args.assumption_ema_mode is not None:
         from lora_playground import assumption_ema
