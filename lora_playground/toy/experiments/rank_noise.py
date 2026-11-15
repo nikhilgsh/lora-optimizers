@@ -42,6 +42,13 @@ def parse(argv=None):
     p.add_argument("--mN_probe", action="store_true",
                    help="also store per-S m = <g_bar, u_bar> and N = E<xi, u - u_bar> (sstar_rank_invariance.md eq. 0) "
                         "from the same resampled-buffer draws; off by default (outputs unchanged)")
+    p.add_argument("--avg_probe", action="store_true",
+                   help="also track an EMA (coefficient avg_beta) of the merged displacement BA, the mean-path stand-in of "
+                        "sstar_rank_invariance.md; stores the tail loss there (tail_avg, so floor F = tail - tail_avg) and, "
+                        "with --mN_probe, m_avg = <g_bar(W_avg), u_bar>")
+    p.add_argument("--avg_beta", type=float, default=0.99)
+    p.add_argument("--drain_steps", type=int, default=0,
+                   help=">0: after the run continue at S/10 for this many steps; store L_T, L_drain and m, N at the drained state")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda")
     p.add_argument("--out", default=None)
     return p.parse_args(argv)
@@ -75,9 +82,9 @@ def run(rank, Ss, batch, a, dev):
             return G @ A.transpose(1, 2), B.transpose(1, 2) @ G, G
         return (R @ (A @ X).transpose(1, 2)) / nb, (B.transpose(1, 2) @ R @ X.T) / nb
 
-    def step(MB, MA, A, B, a_on):
+    def step(MB, MA, A, B, a_on, Sv=None):
         dB = -polar(MB); dA = -polar(MA) if a_on else torch.zeros_like(A)
-        c = S.view(-1) / (torch.linalg.matrix_norm(dB @ A + B @ dA) + 1e-30)
+        c = (S if Sv is None else Sv).view(-1) / (torch.linalg.matrix_norm(dB @ A + B @ dA) + 1e-30)
         return c.view(-1, 1, 1) * dB, c.view(-1, 1, 1) * dA
 
     pop = inst.loss
@@ -85,6 +92,11 @@ def run(rank, Ss, batch, a, dev):
     f_sum, f_n, tail_n, tail_from = torch.zeros(L, device=dev, dtype=torch.float64), 0, 0, a.steps - a.steps // 10
     mB = mA = pB = pA = None
     mN = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("m", "N", "g2", "xi2")} if a.mN_probe else None
+    if mN is not None and a.avg_probe:
+        mN["m_avg"] = torch.zeros(L, device=dev, dtype=torch.float64)
+    Wavg = torch.zeros(L, d, d, device=dev) if a.avg_probe else None          # EMA of the merged displacement B A
+    tail_avg = torch.zeros(L, device=dev, dtype=torch.float64)
+    popW = lambda W: 0.5 * (((W - Dst) @ Sig) * (W - Dst)).sum((1, 2))
     cbuf = math.sqrt((1 - a.beta1) / (1 + a.beta1))   # stationary noise std of the EMA buffer per unit gradient noise
     for t in range(1, a.steps + 1):
         GB, GA = grads(A, B, b); QB, QA = pop_grads(A, B)
@@ -116,25 +128,57 @@ def run(rank, Ss, batch, a, dev):
                 mN["N"] += ((Xi * (u - ub)).sum((2, 3)).mean(0) * n / (n - 1)).double()
                 mN["g2"] += gbar.square().sum((1, 2)).double()
                 mN["xi2"] += Xi.square().sum((2, 3)).mean(0).double()
+                if Wavg is not None:
+                    mN["m_avg"] += (((Wavg - Dst) @ Sig) * ub).sum((1, 2)).double()
         dB, dA = step(mB, mA, A, B, t > 1)
         U = dB @ A + B @ dA
         sums["SF"] += torch.linalg.matrix_norm(U).double()
         sums["Sx"] += ((U @ Sig) * U).sum((1, 2)).clamp_min(0).sqrt().double()
         sums["S2"] += smax(U).double()
         A, B = A + dA, B + dB
+        if Wavg is not None:
+            Wavg = B @ A if t == 1 else a.avg_beta * Wavg + (1 - a.avg_beta) * (B @ A)
         if t > tail_from:
             sums["tail"] += pop(A, B).double(); tail_n += 1
+            if Wavg is not None:
+                tail_avg += popW(Wavg).double()
     out = {k: (v / (tail_n if k == "tail" else a.steps)).tolist() for k, v in sums.items()}
     out["f"] = (f_sum / f_n).tolist() if f_n else [0.0] * L
     if mN is not None and f_n:
         out.update({k: (v / f_n).tolist() for k, v in mN.items()})
+    if Wavg is not None:
+        out["tail_avg"] = (tail_avg / tail_n).tolist()
+    if a.drain_steps and not exact:
+        # drained weights (sstar_rank_invariance.md Part II): continue at S/10 through the same step map and momentum;
+        # L_drain = loss there, floor F = L(T) - L_drain. Then, at the drained state and with the step size S of the run,
+        # m and N from n_probe resampled-buffer draws (pB, pA re-accumulated during the drain).
+        L_T = pop(A, B).double()
+        for _ in range(a.drain_steps):
+            GB, GA = grads(A, B, b); QB, QA = pop_grads(A, B)
+            mB = a.beta1 * mB + (1 - a.beta1) * GB; mA = a.beta1 * mA + (1 - a.beta1) * GA
+            pB = a.beta1 * pB + (1 - a.beta1) * QB; pA = a.beta1 * pA + (1 - a.beta1) * QA
+            dB, dA = step(mB, mA, A, B, True, Sv=0.1 * S)
+            A, B = A + dA, B + dB
+        out["L_T"] = L_T.tolist(); out["L_drain"] = pop(A, B).double().tolist()
+        Us, Gs = [], []
+        QB, QA = pop_grads(A, B)
+        for _ in range(a.n_probe):
+            GBp, GAp, Gp = grads(A, B, b, want_W=True); Gs.append(Gp)
+            dBp, dAp = step(pB + cbuf * (GBp - QB), pA + cbuf * (GAp - QA), A, B, True)
+            Us.append(dBp @ A + B @ dAp)
+        Us = torch.stack(Us); gbar = (B @ A - Dst) @ Sig; Xi = torch.stack(Gs) - gbar
+        u, ub = -Us / S, -Us.mean(0) / S; n = a.n_probe
+        out["m_drain"] = (gbar * ub).sum((1, 2)).double().tolist()
+        out["N_drain"] = ((Xi * (u - ub)).sum((2, 3)).mean(0) * n / (n - 1)).double().tolist()
     return out
 
 
 def main(argv=None):
     a = parse(argv); ranks = [int(r) for r in a.ranks.split(",")]
     Ss = list(np.exp(np.linspace(np.log(a.S_min), np.log(a.S_max), a.n_S)))
-    args = {k: v for k, v in vars(a).items() if k != "mN_probe" or v}   # flag off: args dict as before the flag existed
+    # probe flags off: args dict as before those flags existed
+    args = {k: v for k, v in vars(a).items()
+            if not ((k in ("mN_probe", "avg_probe", "drain_steps") and not v) or (k == "avg_beta" and not a.avg_probe))}
     res = {"args": args, "S_grid": Ss, "batches": {}}
     for bs in a.batches.split(","):
         rows = {}
