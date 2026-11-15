@@ -252,7 +252,15 @@
     "L_M2+M3p joint": 0.4264744885524701,
     "L_M3p joint": 0.42613214582248293,
     "L_M5b joint (step clock)": 0.42663544749783905,
-    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/e3_cosine_kldiag_llama32_openmath/run_info/logs/log_08.out (cosine lr 0.055, T=9000: no r16 lin0 run exists)"
+    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/e3_cosine_kldiag_llama32_openmath/run_info/logs/log_08.out (cosine lr 0.055, T=9000: no r16 lin0 run exists)",
+    "realized": {
+     "log": "results/s_sched/ref_r16_7474667.out",
+     "tau": 166.00241965854318,
+     "L_M6b joint (crossover clock)": 0.4253470533690419,
+     "L_M2+M3p joint": 0.426446292573322,
+     "L_M3p joint": 0.4261129042901378,
+     "L_M5b joint (step clock)": 0.42660720217752834
+    }
    },
    "A": {
     "tau": 200.05000000000004,
@@ -279,6 +287,15 @@
      "M5b joint (step clock)": -0.0008982303559486593
     },
     "statement": "A - Ref = (dL/dtau) * delta_tau (linearised) ; full-model difference given alongside"
+   },
+   "B": {
+    "schedule": "results/s_sched/schedules/B_replay_r16.json",
+    "tau": 166.08492287455238,
+    "L_M6b joint (crossover clock)": 0.4253363825993373,
+    "L_M2+M3p joint": 0.426434546915167,
+    "L_M3p joint": 0.42610087265534036,
+    "L_M5b joint (step clock)": 0.4265954194525289,
+    "H1": "B - Ref within +-0.002 (S-sufficiency through the decay)"
    }
   },
   "r256": {
@@ -295,7 +312,15 @@
     "L_M2+M3p joint": 0.38148486011966365,
     "L_M3p joint": 0.38008824833290034,
     "L_M5b joint (step clock)": 0.38162549280444,
-    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/rebuttal_lin0_polora_llama32_openmath_r256/run_info/logs/log_1.out"
+    "S_prediction_source": "lr_linear(peak 0.055, T=4000) x g(t) from logs/rebuttal_lin0_polora_llama32_openmath_r256/run_info/logs/log_1.out",
+    "realized": {
+     "log": "results/s_sched/ref_r256_7474669.out",
+     "tau": 227.71908272898995,
+     "L_M6b joint (crossover clock)": 0.3790813682301709,
+     "L_M2+M3p joint": 0.3812941047427323,
+     "L_M3p joint": 0.37991063629580796,
+     "L_M5b joint (step clock)": 0.3814304266333864
+    }
    },
    "A": {
     "tau": 200.05000000000004,
@@ -322,6 +347,15 @@
      "M5b joint (step clock)": 0.0009212567677969741
     },
     "statement": "A - Ref = (dL/dtau) * delta_tau (linearised) ; full-model difference given alongside"
+   },
+   "B": {
+    "schedule": "results/s_sched/schedules/B_replay_r256.json",
+    "tau": 227.82855204740645,
+    "L_M6b joint (crossover clock)": 0.37906867276468925,
+    "L_M2+M3p joint": 0.3812806749784471,
+    "L_M3p joint": 0.37989644485255797,
+    "L_M5b joint (step clock)": 0.3814169167093526,
+    "H1": "B - Ref within +-0.002 (S-sufficiency through the decay)"
    }
   }
  }

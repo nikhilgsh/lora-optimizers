@@ -293,8 +293,10 @@ def replay(ref16, ref256):
     pred = json.load(open(os.path.join(OUT, "predictions.json")))
     for r, path in ((16, ref16), (256, ref256)):
         _, lr, med, _, _ = DS.read_events(os.path.join(ROOT, path))
-        st = sorted(s for s in med if s in lr and s <= T)
-        S = [lr[s] * med[s] for s in st]
+        # lr applied at step s under Ref's HF linear schedule (train_step logs the lr for the NEXT step, which is 0
+        # at s = T and would make the last knot non-positive)
+        st = sorted(s for s in med if s <= T)
+        S = [lr_linear()[s - 1] * med[s] for s in st]
         fn = os.path.join(SCHED, f"B_replay_r{r}.json")
         json.dump({"stat": "median", "steps": st, "S": S, "source": path,
                    "definition": "S(t)=lr(t)*product_tangent_over_lr_median from Ref's optim_step events; steps before "
