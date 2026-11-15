@@ -56,7 +56,8 @@ def gn_quad(logits_fn, primals, tangents) -> torch.Tensor:
 def make_logits_fn(bare_model, keys, c):
     """Masked next-token logits of context c as a function of the parameters named `keys` (math SDPA: the fused
     kernels have no forward-mode AD)."""
-    kw = {kk: v for kk, v in c.items() if kk != "labels"}
+    # a floating input (the packed collator's additive 4-D attention mask) must match the float32 queries
+    kw = {kk: (v.float() if torch.is_floating_point(v) else v) for kk, v in c.items() if kk != "labels"}
     m = c["labels"][:, 1:] != -100
 
     def f(*ps):
