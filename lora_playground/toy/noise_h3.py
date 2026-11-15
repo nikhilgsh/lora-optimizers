@@ -104,6 +104,19 @@ def run(rank, lrs, a, dev):
     def pop(A, B):
         E = B @ A - Dst
         return 0.5 * (Hm(E) * E).sum((1, 2))
+    # residual E = B A - D* and grad_W L = H[E] of the CURRENT (A, B), computed once per state and shared by the step,
+    # the probes and the post-update population loss (same expressions as before, so bitwise-equal values)
+    st = {}
+    def resid():
+        if "E" not in st:
+            st["E"] = B @ A - Dst
+        return st["E"]
+    def resid_h():
+        if "HE" not in st:
+            st["HE"] = Hm(resid())
+        return st["HE"]
+    def pop_cur():
+        return 0.5 * (resid_h() * resid()).sum((1, 2))
 
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
     pq_nb = 10
@@ -115,7 +128,8 @@ def run(rank, lrs, a, dev):
         lb = torch.floor(torch.log2(h)).long(); lb = lb - lb.min(); nbin = int(lb.max()) + 1
         oh = torch.zeros(d * d, nbin, device=dev); oh[torch.arange(d * d, device=dev), lb.view(-1)] = 1.0
         md_sum = torch.zeros(L, len(MD_KEYS), nbin, device=dev, dtype=torch.float64); md_n = 0
-        rot = lambda M: Qo.T @ M @ Qx                                    # to the eigenbasis of H
+        # to the eigenbasis of H (Qo = I when omega_alpha = 0: the identity product is skipped, same values)
+        rot = (lambda M: Qo.T @ M @ Qx) if a.omega_alpha else (lambda M: M @ Qx)
         binsum = lambda M: (M.reshape(L, d * d) @ oh)                     # L x nbin
         # marginal (index-octave) bins: output mode k of Omega (k = 1..d by decreasing omega), input mode j of Sigma
         ib = torch.floor(torch.log2(torch.arange(1, d + 1, device=dev).float())).long(); nmb = int(ib.max()) + 1
@@ -126,11 +140,11 @@ def run(rank, lrs, a, dev):
     for t in range(1, a.steps + 1):
         if a.noise == "synth":
             # population gradient plus Gaussian noise with covariance s Omega^a (x) Sigma^c (shared across rates)
-            GW = Hm(B @ A - Dst) + syn_o @ rn(d, d) @ syn_i
+            GW = resid_h() + syn_o @ rn(d, d) @ syn_i
             GB, GA = GW @ A.transpose(1, 2), B.transpose(1, 2) @ GW
         else:
             X, e = draw(a.batch)
-            R = (B @ A - Dst) @ X - e
+            R = resid() @ X - e
             if a.omega_alpha:
                 R = Om @ R
             GB = (R @ (A @ X).transpose(1, 2)) / a.batch
@@ -143,8 +157,8 @@ def run(rank, lrs, a, dev):
         dB, dA = fstep(MB, MA, A, B, t > 1)
         U = dB @ A + B @ dA
         S_sum += torch.linalg.matrix_norm(U)
-        E0 = B @ A - Dst
-        ESw = Hm(E0)                                                       # grad_W L before this step
+        E0 = resid()
+        ESw = resid_h()                                                    # grad_W L before this step
         US, V = Hm(U), dB @ dA
         c1 = (ESw * U).sum((1, 2)); c2u = 0.5 * (US * U).sum((1, 2)); c2v = (ESw * V).sum((1, 2))
         c3 = (US * V).sum((1, 2)); c4 = 0.5 * (Hm(V) * V).sum((1, 2))
@@ -159,22 +173,24 @@ def run(rank, lrs, a, dev):
                 GW = (R @ X.T) / a.batch
             Ur, Er, Nr, Gr = rot(U), rot(E0), rot(GW - ESw), rot(ESw)
             hh = h.view(1, d, d)
+            sBr, sAr = rot(dB @ A).square(), rot(B @ dA).square()
             md_sum += torch.stack([binsum(Ur.square()), binsum(0.5 * hh * Ur.square()), binsum(Nr.square()),
                                    binsum(Gr.square()), binsum(0.5 * hh * Er.square()),
-                                   binsum(rot(dB @ A).square()), binsum(rot(B @ dA).square()),
+                                   binsum(sBr), binsum(sAr),
                                    binsum(hh * Er * Ur)], 1).double(); md_n += 1
             # marginals over output (sum over input index) and input (sum over output index). colB = |Qo^T dB|^2 per
             # output mode (column space of the B step), colB_state = same for B; rowA / rowA_state = |dA Qx|^2, |A Qx|^2
-            full = [0.5 * hh * Ur.square(), rot(dB @ A).square(), rot(B @ dA).square(), hh * Er * Ur]
+            full = [0.5 * hh * Ur.square(), sBr, sAr, hh * Er * Ur]
             cB, cBs = (Qo.T @ dB).square().sum(2), (Qo.T @ B).square().sum(2)
             rA, rAs = (dA @ Qx).square().sum(1), (A @ Qx).square().sum(1)
             mo_sum += torch.stack([M.sum(2) @ ohm for M in full] + [cB @ ohm, cBs @ ohm, (rA @ ohm) * 0, (rAs @ ohm) * 0], 1).double()
             mi_sum += torch.stack([M.sum(1) @ ohm for M in full] + [(cB @ ohm) * 0, (cBs @ ohm) * 0, rA @ ohm, rAs @ ohm], 1).double()
         A, B = A + dA, B + dB
+        st.clear()                                                         # new state: E, H[E] recomputed on demand
         if t % (a.steps // pq_nb) == 0:
-            pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
+            pq_loss[:, t // (a.steps // pq_nb) - 1] = pop_cur().double()
         if t in evals:
-            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(),
+            out[t] = {"loss": pop_cur().tolist(), "Sbar": (S_sum / t).tolist(),
                       "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}
     out[a.steps]["L0"] = L0
     out[a.steps]["pq"] = {"keys": PQ_KEYS, "sum": pq_sum.tolist(), "loss_end": pq_loss.tolist()}

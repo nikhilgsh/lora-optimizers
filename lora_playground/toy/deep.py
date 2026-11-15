@@ -15,7 +15,7 @@ import time
 import torch
 
 from lora_playground.toy._nonlinear import factor_path_probe, lr_ladder, sample_loss, set_mean, summarize_rank
-from lora_playground.toy.linalg import polar, smax
+from lora_playground.toy.linalg import merged_step_norm, polar, smax
 
 ACT = {"tanh": torch.tanh, "gelu": torch.nn.functional.gelu, "id": lambda x: x}
 
@@ -40,7 +40,8 @@ def forward(X, W0, A, B, M, a):
     """X: d x n (shared) ; A: D x L x r x d ; B: D x L x d x r -> logits L x K x n."""
     act = ACT[a.act]; h = X.expand(A.shape[1], *X.shape)
     for l in range(a.depth):
-        u = W0[l] @ h + B[l] @ (A[l] @ h)
+        # --w0 0 (the default): W0 is exactly zero and W0 @ h adds exact zeros, so the batched d x d product is skipped
+        u = B[l] @ (A[l] @ h) if a.w0 == 0 else W0[l] @ h + B[l] @ (A[l] @ h)
         h = h + act(u) / math.sqrt(a.depth)
     return M["V"] @ h
 
@@ -149,9 +150,9 @@ def run(rank, lrs, a, dev):
         if a.round_robin:                                                     # one layer's pair updated per step:
             keep = (t - 1) % a.n_lora                                          # no same-step cross-layer interference
             m = torch.zeros(D, 1, 1, 1, device=dev); m[keep] = 1; dA = dA * m; dB = dB * m
-            S_sum += torch.linalg.matrix_norm(dB[keep] @ A[keep] + B[keep] @ dA[keep]).double()
+            S_sum += merged_step_norm(A[keep], B[keep], dA[keep], dB[keep]).double()
         else:
-            S = torch.linalg.matrix_norm(dB @ A + B @ dA)[:a.n_lora]                  # trained layers x L
+            S = merged_step_norm(A, B, dA, dB)[:a.n_lora]   # trained layers x L
             S_sum += S.median(0).values.double() * (t <= T)
         if t in a.xprobe_steps and a.n_lora > 1:
             xp[t] = dict(zip(("cross", "self"), xprobe(A, B, dA, dB, M, a)), S=S.median(0).values.tolist() if not a.round_robin else None)

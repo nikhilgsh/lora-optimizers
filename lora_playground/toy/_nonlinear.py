@@ -4,6 +4,7 @@ import numpy as np
 import torch
 
 from lora_playground.toy.analysis import vertex
+from lora_playground.toy.linalg import log_softmax_cls
 
 
 def lr_ladder(a):
@@ -16,10 +17,10 @@ def sample_loss(z, tgt, kind, temp=1.0, labels=None):
     sampled-label CE, else KL(teacher || student), both at temperature temp. kind 'mse': 1/2 ||z - labels||^2 when
     labels are given, else 1/2 ||z - tgt||^2."""
     if kind == "ce":
-        ls = torch.log_softmax(z / temp, -2)
+        ls = log_softmax_cls(z / temp, -2)
         if labels is not None:
             return -ls.gather(-2, labels.expand(z.shape[:-2] + (1, labels.shape[-1]))).squeeze(-2).mean(-1)
-        lt = torch.log_softmax(tgt / temp, -2)
+        lt = log_softmax_cls(tgt / temp, -2)
         return (lt.exp() * (lt - ls)).sum(-2).mean(-1)
     return 0.5 * (z - tgt).square().sum(-2).mean(-1) if labels is None else 0.5 * (z - labels).square().sum(-2).mean(-1)
 

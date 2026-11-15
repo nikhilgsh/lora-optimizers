@@ -149,6 +149,19 @@ def run(rank, lrs, a, dev):
     def pop(A, B):
         E = B @ A - Dst
         return 0.5 * ((E @ Sig) * E).sum((1, 2))
+    # residual E = B A - D* and grad_W L = E Sigma of the CURRENT (A, B), computed once per state: the step loop, the
+    # probes and the post-update population loss all read them (same expressions as before, so bitwise-equal values)
+    st = {}
+    def resid():
+        if "E" not in st:
+            st["E"] = B @ A - Dst
+        return st["E"]
+    def resid_sig():
+        if "ES" not in st:
+            st["ES"] = resid() @ Sig
+        return st["ES"]
+    def pop_cur():
+        return 0.5 * (resid_sig() * resid()).sum((1, 2))
     S_sum, evals, out = torch.zeros(L, device=dev), set(a.evals), {}
     Sx_sum = torch.zeros(L, device=dev)
     # mean population loss over the last tenth of the run: a normalized step never converges at constant S, so the
@@ -177,10 +190,10 @@ def run(rank, lrs, a, dev):
         md_ell0 = ell_of((B @ A - Dst))
     for t in range(1, a.steps + 1):
         X = Lx @ rn(d, a.batch)
-        R = (B @ A - Dst) @ X - a.noise_std * rn(d, a.batch)
+        R = resid() @ X - a.noise_std * rn(d, a.batch)
         if a.noise_free:
             # population gradients (draws above kept so the RNG stream matches the noisy run)
-            ES = (B @ A - Dst) @ Sig
+            ES = resid_sig()
             GB, GA = ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
         else:
             GB = (R @ (A @ X).transpose(1, 2)) / a.batch
@@ -196,21 +209,22 @@ def run(rank, lrs, a, dev):
         dB, dA = fstep(MB, MA, A, B, t > 1)
         U = dB @ A + B @ dA
         S_sum += torch.linalg.matrix_norm(U)
-        Sx_sum += ((U @ Sig) * U).sum((1, 2)).clamp_min(0).sqrt()       # ||U Sigma^1/2||_F, feature change per step
-        ESw = (B @ A - Dst) @ Sig                                      # grad_W L before this step's update
-        fo_sum += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
+        US = U @ Sig; uSu = (US * U).sum((1, 2))                       # U Sigma and <U Sigma, U>, shared by the probes below
+        Sx_sum += uSu.clamp_min(0).sqrt()                              # ||U Sigma^1/2||_F, feature change per step
+        ESw = resid_sig()                                              # grad_W L before this step's update
+        fo = torch.stack([-(ESw * U).sum((1, 2)), 0.5 * uSu, U.square().sum((1, 2))], 1)
+        fo_sum += fo
         if t > a.steps - a.steps // 4:
-            fo_late += torch.stack([-(ESw * U).sum((1, 2)), 0.5 * ((U @ Sig) * U).sum((1, 2)), U.square().sum((1, 2))], 1)
+            fo_late += fo
         if t > a.steps - 200:
             # input alignment of the step: ||U Sigma^1/2||_F^2 / (||U||_F^2 tr(Sigma)/d); 1 = blind to Sigma_x
-            al_sum += ((U @ Sig) * U).sum((1, 2)) / (U.square().sum((1, 2)) * (torch.trace(Sig) / d))
+            al_sum += uSu / (U.square().sum((1, 2)) * (torch.trace(Sig) / d))
             if a.srank and t % 20 == 0:
                 # stable rank of the merged step, ||U||_F^2 / ||U||_2^2 (U has rank <= 2r)
                 sv = torch.linalg.matrix_norm(U.double(), ord=2)
                 sr_sum += U.double().square().sum((1, 2)) / sv.square(); sr_n += 1
             # signal and noise of the factor gradients: population gradients and per-entry rms of (batch - population)
-            ES = (B @ A - Dst) @ Sig
-            PB, PA = ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
+            PB, PA = ESw @ A.transpose(1, 2), B.transpose(1, 2) @ ESw
             sn_sum += torch.stack([PB.square().sum((1, 2)), PA.square().sum((1, 2)),
                                    (GB - PB).square().mean((1, 2)),
                                    (GA - PA).square().mean((1, 2)) if GA is not None else torch.zeros(L, device=dev)], 1)
@@ -220,8 +234,8 @@ def run(rank, lrs, a, dev):
             # Per-step loss change along the FACTOR path (A + s dA, B + s dB), mirroring train.py's loss_delta probe but
             # on the exact population loss: f(s) = L(s) - L(0) = c1 s + c2 s^2 + c3 s^3 + c4 s^4 with W(s) = W + s U + s^2 V,
             # U = dB A + B dA, V = dB dA. Probe convention: a = 4 f(1/2) - f(1), b = 2 (f(1) - 2 f(1/2)); P = -a, Q = b.
-            US, V = U @ Sig, dB @ dA
-            c1 = (ESw * U).sum((1, 2)); c2u = 0.5 * (US * U).sum((1, 2)); c2v = (ESw * V).sum((1, 2))
+            V = dB @ dA
+            c1 = (ESw * U).sum((1, 2)); c2u = 0.5 * uSu; c2v = (ESw * V).sum((1, 2))
             c3 = (US * V).sum((1, 2)); c4 = 0.5 * ((V @ Sig) * V).sum((1, 2))
             f1 = c1 + c2u + c2v + c3 + c4; fh = c1 / 2 + (c2u + c2v) / 4 + c3 / 8 + c4 / 16
             Pp, Qp = -(4 * fh - f1), 2 * (f1 - 2 * fh)
@@ -230,25 +244,25 @@ def run(rank, lrs, a, dev):
                 Pp, Qp, Sn, -c1, c2u, c2v, c3, c4, gn, -c1 / (gn * Sn + 1e-30), 2 * c2u / (Sn.square() + 1e-30),
                 Pp * Sn / (2 * Qp), torch.linalg.matrix_norm(V), Sn.square(), f1, torch.ones_like(Sn)], 1).double()
         if a.diag_modes and t > a.steps // 2 and t % a.diag_every == 0:
-            EQ, UQ = (B @ A - Dst) @ Qx, U @ Qx
+            EQ, UQ = resid() @ Qx, U @ Qx
             GW = (R @ X.T) / a.batch if not a.noise_free else ESw
             NQ = (GW - ESw) @ Qx; sBQ, sAQ = (dB @ A) @ Qx, (B @ dA) @ Qx
             md_sum += torch.stack([0.5 * lam * EQ.square().sum(1), lam * (EQ * UQ).sum(1), 0.5 * lam * UQ.square().sum(1),
                                    UQ.square().sum(1), NQ.square().sum(1), lam * NQ.square().sum(1),
                                    sBQ.square().sum(1), sAQ.square().sum(1)], 1).matmul(md_oh).double(); md_n += 1
         A, B = A + dA, B + dB
+        st.clear()                                                     # new state: E, E Sigma recomputed on demand
         if t > tail_from:
-            tail_sum += pop(A, B).double(); tail_n += 1
+            tail_sum += pop_cur().double(); tail_n += 1
         if a.pq_probe and t % (a.steps // pq_nb) == 0:
-            pq_loss[:, t // (a.steps // pq_nb) - 1] = pop(A, B).double()
+            pq_loss[:, t // (a.steps // pq_nb) - 1] = pop_cur().double()
         if t in evals:
-            out[t] = {"loss": pop(A, B).tolist(), "Sbar": (S_sum / t).tolist(), "Sxbar": (Sx_sum / t).tolist(),
+            out[t] = {"loss": pop_cur().tolist(), "Sbar": (S_sum / t).tolist(), "Sxbar": (Sx_sum / t).tolist(),
                       "BA_norm": torch.linalg.matrix_norm(B @ A).tolist()}     # ||Delta W_t||_F, final adapter displacement
     out[a.steps]["loss_tail"] = (tail_sum / max(tail_n, 1)).tolist()
     q1 = Qx[:, 0]
     out[a.steps].update({
         "align": (al_sum / 200).tolist(),
-        "step_srank": (sr_sum / max(sr_n, 1)).tolist(),          # mean stable rank of U over the last 200 steps (every 20th)
         # last-200-step means: [||G_B,pop||_F^2, ||G_A,pop||_F^2, sigma_B^2, sigma_A^2] (sigma^2 = per-entry batch-noise var)
         "signal_noise": (sn_sum / 200).tolist(),
         # whole-run means: [first-order gain -<E Sigma, U>, second-order cost 1/2 ||U Sigma^1/2||^2, ||U||_F^2]
@@ -256,6 +270,8 @@ def run(rank, lrs, a, dev):
         "step_terms_late": (fo_late / (a.steps // 4)).tolist(),                # same, last quarter of the run
         # ||A q1||^2 / (||A||_F^2 / d): energy of A on Sigma_x's top direction relative to a random A of the same norm
         "Aq1_rel": ((A @ q1).square().sum(1) / (A.square().sum((1, 2)) / d)).tolist()})
+    if a.srank:
+        out[a.steps]["step_srank"] = (sr_sum / max(sr_n, 1)).tolist()   # mean stable rank of U, last 200 steps (every 20th)
     if a.diag_modes:
         out[a.steps]["L0"] = float(md_ell0[0].sum())                                # loss at BA = 0 (same for every rate)
         out[a.steps]["modes"] = {"keys": MD_KEYS, "mean": (md_sum / max(md_n, 1)).tolist(), "ell0": md_ell0[0].tolist(),
@@ -350,8 +366,11 @@ def add_args(p):
     p.add_argument("--uninformative_top", type=int, default=0, help="k>0: remove the teacher's component on Sigma_x's top-k directions")
     p.add_argument("--noise_free", action="store_true", help="step on the population gradient (same RNG stream); progress-only reference")
     p.add_argument("--spike", type=float, default=0.0, help=">0: set lam_1/mean(lam) to this value (default power law gives ~136 at d=1024)")
-    p.add_argument("--no_srank", dest="srank", action="store_false",
-                   help="skip the step_srank probe (fp64 SVDs, ~2 min per rank on an A6000)")
+    p.add_argument("--srank", dest="srank", action="store_true", default=False,
+                   help="step_srank probe: mean stable rank of U over the last 200 steps, every 20th (fp64 SVDs, ~2 min "
+                        "per rank on an A6000). Opt-in; it was ON by default (off with --no_srank) before the toy speed-up")
+    p.add_argument("--no_srank", dest="srank", action="store_false", default=False,
+                   help="no-op, kept for old launchers (step_srank is off unless --srank)")
     p.add_argument("--noise_probe", type=int, default=0, help="K>0: final-state update-noise probe with K fresh batches")
     p.add_argument("--snr_probe", type=int, default=0, help="n>0: final-state B_simple = tr C_1 / ||gbar||^2 from n samples")
     p.add_argument("--beta1", type=float, default=0.0, help="EMA momentum on factor gradients before the step map (0 = none)")

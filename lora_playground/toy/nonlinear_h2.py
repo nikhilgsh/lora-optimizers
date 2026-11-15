@@ -30,7 +30,7 @@ import numpy as np
 import torch
 
 from lora_playground.toy._nonlinear import factor_path_probe, lr_ladder, sample_loss, set_mean, summarize_rank
-from lora_playground.toy.linalg import polar, smax
+from lora_playground.toy.linalg import merged_step_norm, polar, smax
 
 
 def build(a, dev):
@@ -69,7 +69,13 @@ def eval_loss(A, B, M, a, chunk=1024):
     """float64 eval loss per lr on the held-out set."""
     W0, V, Zt = M["W0"].double(), M["V"].double(), M["Zt"]
     A, B = A.double(), B.double()
-    return set_mean(lambda X, sl: per_loss(head(W0 @ X + B @ (A @ X), a, V), Zt[:, sl], a), M["Xe"], chunk)
+    W0X = M.setdefault(("W0X", chunk), {})                  # W0 @ X per eval chunk, computed once (same product as before)
+
+    def f(X, sl):
+        if sl.start not in W0X:
+            W0X[sl.start] = W0 @ X
+        return per_loss(head(W0X[sl.start] + B @ (A @ X), a, V), Zt[:, sl], a)
+    return set_mean(f, M["Xe"], chunk)
 
 
 def loss_at(Dw, M, a, chunk=1024):
@@ -177,8 +183,7 @@ def run(rank, lrs, a, dev):
         else:
             dB = -eta.view(-1, 1, 1) * mB
             dA = -eta.view(-1, 1, 1) * mA if t > 1 else torch.zeros_like(A)
-        U = dB @ A + B @ dA
-        Sn = torch.linalg.matrix_norm(U).double(); S_sum += Sn * (t <= T)
+        Sn = merged_step_norm(A, B, dA, dB).double(); S_sum += Sn * (t <= T)
         if h0 < t <= T and (t - h0) % a.probe_every == 0:
             f0, pa, pb, f1 = factor_path_probe(ev, A, B, dA, dB)
             for k, v in (("a", pa), ("b", pb), ("S", Sn), ("S2", Sn ** 2), ("f1", f1), ("n", torch.ones_like(Sn))):

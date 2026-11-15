@@ -27,6 +27,7 @@ import math
 
 import torch
 
+from lora_playground.toy.linalg import merged_step_norm
 from lora_playground.toy.linalg import polar_svd as polar
 
 
@@ -207,8 +208,7 @@ def run(rank, lrs, args, seed=None):
                 dA, dB = -lr * polar(mA), -lr * polar(mB)
             else:                                                                        # polora_w
                 dA, dB = W.step(mA, mB, GA, GB, A, B, lr)
-        U = B @ dA + dB @ A
-        S_hist.append(torch.linalg.matrix_norm(U).clone())
+        S_hist.append(merged_step_norm(A, B, dA, dB))
         A = A + dA
         B = B + dB
         if t in evals:

@@ -18,6 +18,7 @@ import math
 
 import torch
 
+from lora_playground.toy.linalg import log_softmax_cls, merged_step_norm
 from lora_playground.toy.shared import Whitener, adam, device_dtype, dump, finite_or_inf, ladders, report
 
 
@@ -96,18 +97,27 @@ def run(rank, lrs, args):
     mA, mB, vA, vB = torch.zeros_like(A), torch.zeros_like(B), torch.zeros_like(A), torch.zeros_like(B)
     W = Whitener(L, rank, d, d, DT, DEV)
 
+    W0Xe, W0Xed = W0 @ Xe, W0d @ Xed                                # base preactivations on the eval set, computed once
+
     def pop_loss(A, B):
         out = []
         for i in range(0, L, 4):
-            Z = V @ NORM(W0 @ Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe))
+            Z = V @ NORM(W0Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe))
             out.append(-(Pe * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - He)
         return torch.cat(out)
 
+    VW0Xed = Vd @ W0Xed                                             # K x n, float64
+
     def pop_loss64(A, B):
+        # V NORM(u) with u = W0 X + B (A X): RMSNorm is a per-column scale s, so V NORM(u) = (V W0 X + (V B)(A X)) / s,
+        # which never forms the L x K x d x n product (same value up to float64 rounding)
         out = []
         for i in range(0, L, 2):
-            Z = Vd @ NORM(W0d @ Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed))
-            out.append(-(Ped * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - Hed)
+            Bd = B[i:i + 2].double(); AX = A[i:i + 2].double() @ Xed
+            Z = VW0Xed + (Vd @ Bd) @ AX
+            if args.norm == "rms":
+                Z = Z / (W0Xed + Bd @ AX).square().mean(-2, keepdim=True).add(1e-12).sqrt()
+            out.append(-(Ped * log_softmax_cls(Z, dim=1)).sum(1).mean(-1) - Hed)
         return torch.cat(out)
 
     def pop_lossW64(A, B, D):
@@ -115,7 +125,7 @@ def run(rank, lrs, args):
         out = []
         for i in range(0, L, 2):
             Z = Vd @ NORM((W0d + B[i:i + 2].double() @ A[i:i + 2].double() + D[i:i + 2]) @ Xed)
-            out.append(-(Ped * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - Hed)
+            out.append(-(Ped * log_softmax_cls(Z, dim=1)).sum(1).mean(-1) - Hed)
         return torch.cat(out)
 
     def kappa_along(A, B, D):
@@ -167,7 +177,7 @@ def run(rank, lrs, args):
             dA, dB = W.step(mA, mB, GA, GB, A, B, lr)
         if args.freeze_A:
             dA = torch.zeros_like(dA)
-        Snow = torch.linalg.matrix_norm(B @ dA + dB @ A)
+        Snow = merged_step_norm(A, B, dA, dB)
         S_hist.append(Snow.clone())
         nxt = min([e for e in args.evals if e >= t], default=None)
         if nxt is not None and nxt - t < args.probe_window:
@@ -244,7 +254,7 @@ def run(rank, lrs, args):
             a, b, s2 = sa / n_, sb / n_, ss / n_
             Wn = torch.linalg.matrix_norm(W0 + B @ A)
             l_end = pop_loss64(A, B)
-            Ze = V @ NORM(W0 @ Xe + B @ (A @ Xe))
+            Ze = V @ NORM(W0Xe + B @ (A @ Xe))
             lp = torch.log_softmax(Ze, dim=1)
             diag_at[t] = {"a": a.tolist(), "b": b.tolist(), "kappa": (2 * b / s2).tolist(),
                           "t_star": (-a / (2 * b)).tolist(), "S_now": s2.sqrt().tolist(), "probe_n": n_,
@@ -253,7 +263,7 @@ def run(rank, lrs, args):
                           "telescope_err": (acc[t][4] - (l_end - acc[t][5])).tolist(),
                           "window_dloss": (l_end - acc[t][5]).tolist(),
                           "BA_fro": torch.linalg.matrix_norm(B @ A).tolist(),
-                          "n2": ((W0 @ Xe + B @ (A @ Xe)).square().sum(1).mean(-1) / d).tolist(),
+                          "n2": ((W0Xe + B @ (A @ Xe)).square().sum(1).mean(-1) / d).tolist(),
                           "student_entropy": (-(lp.exp() * lp).sum(1).mean(-1)).tolist(),
                           "logit_std": Ze.std(dim=1).mean(-1).tolist(),
                           "U_split_k": U_SPLIT_K, "U_topk_frac": (acc[t][10] / n_).tolist(),

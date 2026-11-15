@@ -16,6 +16,7 @@ import math
 
 import torch
 
+from lora_playground.toy.linalg import log_softmax_cls, merged_step_norm
 from lora_playground.toy.shared import Whitener, adam, device_dtype, dump, finite_or_inf, ladders, report
 
 
@@ -84,21 +85,24 @@ def run(rank, lrs, args):
     mA, mB, vA, vB = torch.zeros_like(A), torch.zeros_like(B), torch.zeros_like(A), torch.zeros_like(B)
     W = Whitener(L, rank, d, K, DT, DEV)
 
+    W0Xe = W0 @ Xe                                              # base logits on the eval set, computed once
+
     def pop_loss(A, B):
         out = []
         for i in range(0, L, 4):
-            Z = W0 @ Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe)
+            Z = W0Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe)
             out.append(-(Pe * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - He)
         return torch.cat(out)
 
     W0d, Xed, Ped = W0.double(), Xe.double(), Pe.double()
     Hed = -(Ped * torch.log(Ped.clamp_min(1e-300))).sum(0).mean()
+    W0Xed = W0d @ Xed                                           # float64 base logits, computed once (was per call)
 
     def pop_loss64(A, B):
         out = []
         for i in range(0, L, 2):
-            Z = W0d @ Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed)
-            out.append(-(Ped * torch.log_softmax(Z, dim=1)).sum(1).mean(-1) - Hed)
+            Z = W0Xed + B[i:i + 2].double() @ (A[i:i + 2].double() @ Xed)
+            out.append(-(Ped * log_softmax_cls(Z, dim=1)).sum(1).mean(-1) - Hed)
         return torch.cat(out)
 
     S_hist, loss_at, diag_at, acc = [], {}, {}, {}
@@ -118,8 +122,7 @@ def run(rank, lrs, args):
         else:
             mA = args.beta * mA + GA; mB = args.beta * mB + GB
             dA, dB = W.step(mA, mB, GA, GB, A, B, lr)
-        U = B @ dA + dB @ A
-        Snow = torch.linalg.matrix_norm(U)
+        Snow = merged_step_norm(A, B, dA, dB)
         S_hist.append(Snow.clone())
         nxt = min([e for e in args.evals if e >= t], default=None)
         if nxt is not None and nxt - t < args.probe_window:
@@ -142,7 +145,7 @@ def run(rank, lrs, args):
             loss_at[t] = pop_loss(A, B)
             ent = []
             for i in range(0, L, 4):
-                lp = torch.log_softmax(W0 @ Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe), dim=1)
+                lp = torch.log_softmax(W0Xe + B[i:i + 4] @ (A[i:i + 4] @ Xe), dim=1)
                 ent.append(-(lp.exp() * lp).sum(1).mean(-1))
             diag_at[t]["student_entropy"] = torch.cat(ent).tolist()
             diag_at[t]["teacher_entropy"] = He.item()

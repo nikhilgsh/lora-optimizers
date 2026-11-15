@@ -17,6 +17,7 @@ import math
 
 import torch
 
+from lora_playground.toy.linalg import merged_step_norm
 from lora_playground.toy.shared import adam, device_dtype, dump, finite_or_inf, ladders, report
 
 
@@ -122,8 +123,8 @@ def run(rank, lrs, args):
         for i in range(4):
             m[i], v[i], step = adam(m[i], v[i], G[i], lr, t)
             D.append(step)
-        U1sq = torch.linalg.matrix_norm(B1 @ D[0] + D[1] @ A1).square()
-        U2sq = torch.linalg.matrix_norm(B2 @ D[2] + D[3] @ A2).square()
+        U1sq = merged_step_norm(A1, B1, D[0], D[1]).square()
+        U2sq = merged_step_norm(A2, B2, D[2], D[3]).square()
         Snow = (U1sq + U2sq).sqrt()
         S_hist.append(Snow.clone())
         if t in evals:

@@ -40,6 +40,20 @@ def polar(M):
     return U @ Vh
 
 
+def polar_gram(M):
+    """The same polar factor for full-rank M from its small-side Gram: X (X^T X)^-1/2 with the r x r eigendecomposition
+    in float64 on the CPU. The batched CUDA SVD in polar() costs 29 ms (r = 4) to 180 ms (r = 64) per call at the
+    default ensemble; this costs ~1 ms. Used from step 2 on, where the momenta have full rank; step 1 (m_A = 0, whose
+    polar is the SVD's arbitrary orthogonal completion) keeps polar(). Outputs match polar() runs to ~3e-6 relative
+    (float32 rounding of a different exact method; landscape run at T = 500)."""
+    wide = M.shape[-2] <= M.shape[-1]
+    X = (M if wide else M.transpose(-1, -2)).double()
+    e, Q = torch.linalg.eigh((X @ X.transpose(-1, -2)).cpu())
+    e, Q = e.to(M.device), Q.to(M.device)
+    P = (((Q * e.clamp_min(1e-300).rsqrt().unsqueeze(-2)) @ Q.transpose(-1, -2)) @ X).to(M.dtype)
+    return P if wide else P.transpose(-1, -2)
+
+
 def run_rank(r, a, dev):
     d, T = a.d, a.T
     gen = torch.Generator(device=dev).manual_seed(a.seed)
@@ -105,7 +119,8 @@ def run_rank(r, a, dev):
         G = Gbar + a.sigma * so.sqrt()[None, :, None] * Z * sx.sqrt()[None, None, :]
         gA = B.transpose(1, 2) @ G; gB = G @ A.transpose(1, 2)
         mA.mul_(a.beta1).add_(gA, alpha=1 - a.beta1); mB.mul_(a.beta1).add_(gB, alpha=1 - a.beta1)
-        dA = -polar(mA); dB = -polar(mB)
+        pf = polar_gram if a.polar_gram and t > 1 else polar
+        dA = -pf(mA); dB = -pf(mB)
         U = B @ dA + dB @ A
         scale = S / U.flatten(1).norm(dim=1).clamp_min(1e-30)
         UA = B @ dA; UB = dB @ A
@@ -183,6 +198,10 @@ def add_args(ap):
     ap.add_argument("--n_S", type=int, default=11)
     ap.add_argument("--ema", type=float, default=0.99, help="coefficient of the running average of the factors")
     ap.add_argument("--n_top", type=int, default=256, help="size of the high-curvature entry set for the *_top traces")
+    ap.add_argument("--polar_gram", action="store_true",
+                    help="polar step from the float64 r x r Gram eigendecomposition (polar_gram) instead of the batched "
+                         "CUDA SVD: 4-20x faster at r <= 16, outputs differ at float32 rounding (up to 5e-5 on final_loss_se); "
+                         "for r < d only (at r = d = 128 the inv_quarter diagnostic's eigh failed to converge)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out", required=True)

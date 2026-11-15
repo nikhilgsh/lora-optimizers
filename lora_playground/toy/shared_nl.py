@@ -14,6 +14,7 @@ import math
 
 import torch
 
+from lora_playground.toy.linalg import merged_step_norm
 from lora_playground.toy.shared import (Whitener, adam, device_dtype, dump, finite_or_inf, ladders, polar, polora_rho,
                                         report, smax_exact)
 
@@ -88,8 +89,8 @@ def run(rank, lrs, args):
                 dA, dB = -rho * POLAR(mA), -rho * POLAR(mB)
             else:                                              # polora_w
                 dA, dB = W.step(mA, mB, GA, GB, A, B, lr, POLAR)
-        U = B @ dA + dB @ A
-        S_hist.append(torch.linalg.matrix_norm(U).clone())
+        U = B @ dA + dB @ A if t in evals else None            # dense merged step, at evals only (diagnostics below)
+        S_hist.append(merged_step_norm(A, B, dA, dB))
         A = A + dA
         B = B + dB
         if t in evals:

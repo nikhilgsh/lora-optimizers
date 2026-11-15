@@ -55,27 +55,40 @@ def instance(a):
     return Sx, W1, W2, W1t
 
 
-def run(r, eta, A, sA, W1, f, sample, hl, ck, a):
-    """One (rank, eta) run on the fixed data stream (generator seed 7); returns (rec, probes)."""
-    g = torch.Generator().manual_seed(7); B = torch.zeros(a.h, r); Be = B.clone(); Ssum = 0.0; rec = {}; probes = []; Uprev = None; pers = []
+def run(r, etas, A, sA, W1, f, fb, sample, hl, ck, a):
+    """All rates of one rank on the fixed data stream (generator seed 7), batched over the rate axis; returns one
+    (rec, probes) per rate. Every rate sees the same stream, so drawing it once per step and stepping the L copies of B
+    together is the same computation as one run per rate (float64; batched products agree to rounding). fb is the
+    batched forward of f."""
+    L = len(etas); eta = torch.tensor(etas)
+    g = torch.Generator().manual_seed(7); B = torch.zeros(L, a.h, r); Be = B.clone(); Ssum = torch.zeros(L)
+    rec, probes, pers = [{} for _ in etas], [[] for _ in etas], [[] for _ in etas]; Uprev = None
     for t in range(1, a.T + 1):
         x, y = sample(a.m, g); Bv = B.clone().requires_grad_(True)
-        F.cross_entropy(f(W1 + Bv @ A, x), y).backward()
-        dB = -(eta / (sA + smax(B))) * polar_svd(Bv.grad)                                   # polar on the gradient's support only
-        Ustep = dB @ A; Ssum += Ustep.norm().item()
+        z = fb(W1 + Bv @ A, x)                                                              # L x m x K
+        sum(F.cross_entropy(z[i], y) for i in range(L)).backward()                          # per-rate mean CE gradients
+        # SPECTRAL_OVERRIDE: exact float64 sigma_max kept so the port reproduces the original trajectory (toy-sized, CPU)
+        rho = eta / (sA + torch.linalg.matrix_norm(B, 2))
+        dB = -rho.view(L, 1, 1) * polar_svd(Bv.grad)                                        # polar on the gradient's support only
+        Ustep = dB @ A; Un = torch.linalg.matrix_norm(Ustep); Ssum += Un
         if Uprev is not None and t % 10 == 0:
-            pers.append((t, (Ustep * Uprev).sum().item() / (Ustep.norm() * Uprev.norm()).item()))
+            c = (Ustep * Uprev).sum((1, 2)) / (Un * torch.linalg.matrix_norm(Uprev))
+            for i in range(L):
+                pers[i].append((t, c[i].item()))
         Uprev = Ustep
         if t % 50 == 0:
-            f0, f1, fh, fq = (hl(W1 + (B + c * dB) @ A) for c in (0.0, 1.0, 0.5, 0.25))
-            # b from (1/2, 1) and, as a step-length check, from (1/4, 1/2) rescaled to the full step (equal if quadratic)
-            probes.append((t, (dB @ A).norm().item(), 4 * (fh - f0) - (f1 - f0), 2 * ((f1 - f0) - 2 * (fh - f0)), 8 * ((fh - f0) - 2 * (fq - f0))))
+            for i in range(L):
+                f0, f1, fh, fq = (hl(W1 + (B[i] + c * dB[i]) @ A) for c in (0.0, 1.0, 0.5, 0.25))
+                # b from (1/2, 1) and, as a step-length check, from (1/4, 1/2) rescaled to the full step (equal if quadratic)
+                probes[i].append((t, (dB[i] @ A).norm().item(), 4 * (fh - f0) - (f1 - f0), 2 * ((f1 - f0) - 2 * (fh - f0)),
+                                  8 * ((fh - f0) - 2 * (fq - f0))))
         B = B + dB; Be = a.ema * Be + (1 - a.ema) * B
         if t in ck:
-            late = [c for s_, c in pers if s_ > t / 2]
-            rec[t] = {"L": hl(W1 + B @ A), "L_ema": hl(W1 + (Be / (1 - a.ema ** t)) @ A), "Sbar": Ssum / t, "BA": (B @ A).norm().item(),
-                      "persist": sum(late) / max(1, len(late)), "grad_srank": None}
-    return rec, probes
+            for i in range(L):
+                late = [c for s_, c in pers[i] if s_ > t / 2]
+                rec[i][t] = {"L": hl(W1 + B[i] @ A), "L_ema": hl(W1 + (Be[i] / (1 - a.ema ** t)) @ A), "Sbar": Ssum[i].item() / t,
+                             "BA": (B[i] @ A).norm().item(), "persist": sum(late) / max(1, len(late)), "grad_srank": None}
+    return list(zip(rec, probes))
 
 
 def main(argv=None):
@@ -85,6 +98,7 @@ def main(argv=None):
         d = a.d
         Sx, W1, W2, W1t = instance(a)
         f = lambda W, x: F.relu(x @ W.T) @ W2.T
+        fb = lambda W, x: F.relu(x @ W.transpose(-1, -2)) @ W2.T                               # f for a batch of W
 
         def sample(n, g):
             x = torch.randn(n, d, generator=g) @ Sx.T
@@ -95,8 +109,7 @@ def main(argv=None):
         out = {"args": vars(a), "runs": [], "L_base": hl(W1), "L_teacher": hl(W1t)}
         for r in a.ranks:
             A = (torch.rand(r, d, generator=torch.Generator().manual_seed(1000 + r)) * 2 - 1) / math.sqrt(d); sA = smax(A)
-            for eta in a.etas:
-                rec, probes = run(r, eta, A, sA, W1, f, sample, hl, ck, a)
+            for eta, (rec, probes) in zip(a.etas, run(r, a.etas, A, sA, W1, f, fb, sample, hl, ck, a)):
                 out["runs"].append({"r": r, "eta": eta, "rec": rec, "probes": probes, "floor": None})
                 print(f"r={r} eta={eta:.4g} " + " ".join(f"T{t}:L={v['L']:.4f}/{v['L_ema']:.4f} S={v['Sbar']:.4f}" for t, v in rec.items()), flush=True)
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True); json.dump(out, open(a.out, "w"), indent=1)

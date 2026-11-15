@@ -53,24 +53,30 @@ def smax(M):
     return torch.linalg.matrix_norm(M, ord=2).item()
 
 
-def run(r, eta, A, sA, Sx_half, Sx, Wt, ckpt, a):
-    """One (rank, eta) run on the fixed data stream (generator seed 7); returns {T: record}."""
-    d = a.d
+def run(r, etas, A, sA, Sx_half, Sx, Wt, ckpt, a):
+    """All rates of one rank on the fixed data stream (generator seed 7), batched over the rate axis; returns one
+    {T: record} per rate. Every rate sees the same stream, so drawing it once per step and stepping the L copies of B
+    together is the same computation as one run per rate (float64; batched products agree to rounding)."""
+    d, L = a.d, len(etas)
+    eta = torch.tensor(etas, dtype=torch.float64)
     loss = lambda D: 0.5 * torch.trace(D @ Sx @ D.T).item()                                           # D = W - W*
     gd = torch.Generator().manual_seed(7)                                                             # same data stream per run
-    B = torch.zeros(d, r, dtype=torch.float64); Bema = B.clone(); S_sum = 0.0; rec = {}
+    B = torch.zeros(L, d, r, dtype=torch.float64); Bema = B.clone(); S_sum = torch.zeros(L, dtype=torch.float64)
+    rec = [{} for _ in etas]
     for t in range(1, a.T + 1):
         z = torch.randn(d, a.m, generator=gd, dtype=torch.float64); x = Sx_half @ z
         eps = a.noise * torch.randn(d, a.m, generator=gd, dtype=torch.float64)
-        Dm = B @ A - Wt                                                                               # W - W*
+        Dm = B @ A - Wt                                                                               # W - W*, L x d x d
         G = (Dm @ x - eps) @ x.T / a.m                                                                # dL/dW on the minibatch
-        rho = eta / (sA + smax(B))
-        dB = -rho * polar_svd(G @ A.T)                                                                # polar on the gradient's support only
-        S_sum += (dB @ A).norm().item(); B = B + dB
+        # SPECTRAL_OVERRIDE: exact float64 sigma_max kept so the port reproduces the original trajectory (toy-sized, CPU)
+        rho = eta / (sA + torch.linalg.matrix_norm(B, ord=2))
+        dB = -rho.view(L, 1, 1) * polar_svd(G @ A.T)                                                 # polar on the gradient's support only
+        S_sum += torch.linalg.matrix_norm(dB @ A); B = B + dB
         Bema = a.ema * Bema + (1 - a.ema) * B
         if t in ckpt:
-            rec[t] = {"L": loss(B @ A - Wt), "L_ema": loss(Bema / (1 - a.ema ** t) @ A - Wt), "Sbar": S_sum / t,
-                      "BA": (B @ A).norm().item()}
+            for i in range(L):
+                rec[i][t] = {"L": loss(B[i] @ A - Wt), "L_ema": loss(Bema[i] / (1 - a.ema ** t) @ A - Wt),
+                             "Sbar": S_sum[i].item() / t, "BA": (B[i] @ A).norm().item()}
     return rec
 
 
@@ -84,9 +90,9 @@ def main(argv=None):
         g = torch.Generator().manual_seed(1000 + r)
         A = (torch.rand(r, d, generator=g, dtype=torch.float64) * 2 - 1) / math.sqrt(d)               # kaiming_uniform(a=√5)
         sA = smax(A)
-        for eta in a.etas:
-            rec = run(r, eta, A, sA, Sx_half, Sx, Wt, ckpt, a)
-            floor = loss(Wt @ Sx @ A.T @ torch.linalg.solve(A @ Sx @ A.T, A) - Wt)                    # best W in row(A)
+        recs = run(r, a.etas, A, sA, Sx_half, Sx, Wt, ckpt, a)
+        floor = loss(Wt @ Sx @ A.T @ torch.linalg.solve(A @ Sx @ A.T, A) - Wt)                        # best W in row(A)
+        for eta, rec in zip(a.etas, recs):
             out["runs"].append({"r": r, "eta": eta, "floor": floor, "rec": rec})
             print(f"r={r:<4} eta={eta:<9.4g} floor={floor:.4f} " + " ".join(
                 f"T{t}:L={v['L']:.4f}/ema {v['L_ema']:.4f} S={v['Sbar']:.4f}" for t, v in rec.items() if t in (500, 2000, a.T)), flush=True)
