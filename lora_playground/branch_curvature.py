@@ -260,25 +260,39 @@ def token_gn_terms(lg: torch.Tensor, dz1: torch.Tensor, dz2: torch.Tensor, y: to
     projections onto two named output directions per token:
       d_temp = lg_t (sharpening), d_tgt = Sigma_p^+ (e_y - p) (target log-prob; <x, d_tgt>_p = x_y - p^T x,
       ||d_tgt||_p^2 = 1/p_y - 1).
-    Returns float64 (n,) tensors: q11, q22, q12, the parts of each explained by d_temp alone (t11, t22, t12), by d_tgt
-    alone (g11, g22, g12), and by the span of both (s11, s22, s12)."""
-    p = torch.softmax(lg, -1)
-
-    def ip(a, b):                                     # per-token <a, b>_p
-        return (p * a * b).sum(-1) - (p * a).sum(-1) * (p * b).sum(-1)
-    q11, q22, q12 = ip(dz1, dz1), ip(dz2, dz2), ip(dz1, dz2)
+    Computed in float64 with centered products (sum_v p_v (a_v - pbar a)(b_v - pbar b)) and 1 - p_y as the sum of the
+    other probabilities, so near-deterministic tokens do not cancel catastrophically. A token whose direction has
+    ||d||_p^2 <= 1e-12 contributes 0 to that direction's explained part; for the span, a token whose 2 x 2 Gram is
+    near-singular (det <= 1e-9 g_tt g_gg) uses the single direction with the larger norm.
+    Returns float64 (n,) tensors: q11, q22, q12, the parts explained by d_temp alone (t11, t22, t12), by d_tgt alone
+    (g11, g22, g12), by their span (s11, s22, s12), and `degenerate` (1.0 where the span fell back)."""
+    lg, dz1, dz2 = lg.double(), dz1.double(), dz2.double()
+    lse = torch.logsumexp(lg, -1, keepdim=True)
+    p = torch.exp(lg - lse)
+    c1 = dz1 - (p * dz1).sum(-1, keepdim=True)
+    c2 = dz2 - (p * dz2).sum(-1, keepdim=True)
+    cl = lg - (p * lg).sum(-1, keepdim=True)
+    ip = lambda a, b: (p * a * b).sum(-1)              # a, b centered
+    q11, q22, q12 = ip(c1, c1), ip(c2, c2), ip(c1, c2)
     py = p.gather(1, y[:, None]).squeeze(1)
-    tg = lambda x: x.gather(1, y[:, None]).squeeze(1) - (p * x).sum(-1)      # <x, d_tgt>_p
-    a = torch.stack([ip(dz1, lg), tg(dz1)], -1).double()                       # (n, 2) coordinates of dz1
-    b = torch.stack([ip(dz2, lg), tg(dz2)], -1).double()
-    g_tt, g_gg, g_tg = ip(lg, lg).double(), (1.0 / py - 1.0).double(), tg(lg).double()
-    tiny = 1e-30
-    t = lambda u, v: u[:, 0] * v[:, 0] / g_tt.clamp_min(tiny)
-    g = lambda u, v: u[:, 1] * v[:, 1] / g_gg.clamp_min(tiny)
-    det = (g_tt * g_gg - g_tg ** 2).clamp_min(tiny)
-    sp = lambda u, v: (g_gg * u[:, 0] * v[:, 0] - g_tg * (u[:, 0] * v[:, 1] + u[:, 1] * v[:, 0])
-                       + g_tt * u[:, 1] * v[:, 1]) / det                     # u^T Gram^-1 v
-    out = {"q11": q11.double(), "q22": q22.double(), "q12": q12.double()}
+    one_m_py = p.scatter(1, y[:, None], 0.0).sum(-1)
+    tg = lambda c: c.gather(1, y[:, None]).squeeze(1)  # <x, d_tgt>_p = x_y - p^T x for centered x
+    a = torch.stack([ip(c1, cl), tg(c1)], -1)
+    b = torch.stack([ip(c2, cl), tg(c2)], -1)
+    g_tt, g_gg, g_tg = ip(cl, cl), one_m_py / py, tg(cl)
+    eps = 1e-12
+    ok_t, ok_g = g_tt > eps, g_gg > eps
+    t = lambda u, v: torch.where(ok_t, u[:, 0] * v[:, 0] / g_tt.clamp_min(eps), 0.0)
+    g = lambda u, v: torch.where(ok_g, u[:, 1] * v[:, 1] / g_gg.clamp_min(eps), 0.0)
+    det = g_tt * g_gg - g_tg ** 2
+    good = ok_t & ok_g & (det > 1e-9 * g_tt * g_gg)
+    detc = torch.where(good, det, torch.ones_like(det))
+
+    def sp(u, v):
+        full = (g_gg * u[:, 0] * v[:, 0] - g_tg * (u[:, 0] * v[:, 1] + u[:, 1] * v[:, 0]) + g_tt * u[:, 1] * v[:, 1]) / detc
+        single = torch.where(g_tt >= g_gg, t(u, v), g(u, v))
+        return torch.where(good, full, single)
+    out = {"q11": q11, "q22": q22, "q12": q12, "degenerate": (~good).double()}
     for nm, f in (("t", t), ("g", g), ("s", sp)):
         out[f"{nm}11"], out[f"{nm}22"], out[f"{nm}12"] = f(a, a), f(b, b), f(a, b)
     return out
@@ -295,6 +309,8 @@ def token_concentration(terms):
     n = len(T["q11"])
     out = {"ntok": n, "q11": float(T["q11"].sum()), "q22": float(T["q22"].sum()), "q12": float(T["q12"].sum()),
            "cos": cos(T["q11"], T["q22"], T["q12"])}
+    if "degenerate" in T:
+        out["n_degenerate_span"] = int(T["degenerate"].sum())
     for frac in (0.01, 0.10):
         k = max(1, int(round(frac * n)))
         for key in ("q11", "q22", "q12"):

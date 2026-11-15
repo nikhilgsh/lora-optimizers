@@ -232,3 +232,23 @@ def test_token_concentration():
     r = token_concentration({"q11": q11, "q22": q22, "q12": q12, **{f"{d}{k}": z for d in "tgs" for k in ("11", "22", "12")}})
     assert abs(r["top1pct_share_q12"] - (100 + 9 * 0.5) / (100 + 999 * 0.5)) < 1e-12
     assert abs(r["cos_drop_top1pct_by_abs_q12"] - 0.5) < 1e-12 and r["frac_span_q12"] == 0
+
+
+def test_token_terms_near_deterministic_float32_input():
+    """A near-one-hot token (p_y ~ 1 - 1e-9) fed as float32 must give bounded explained fractions."""
+    from lora_playground.branch_curvature import token_concentration, token_gn_terms
+    g = torch.Generator().manual_seed(4)
+    n, V = 64, 50
+    lg = torch.randn(n, V, generator=g)
+    y = torch.randint(0, V, (n,), generator=g)
+    lg[:8].scatter_(1, y[:8, None], 25.0)                 # deterministic tokens
+    dz1, dz2 = torch.randn(n, V, generator=g), torch.randn(n, V, generator=g)
+    T = token_gn_terms(lg, dz1, dz2, y)
+    for k in ("11", "22"):
+        for d in "tgs":
+            assert torch.all(T[f"{d}{k}"] <= T[f"q{k}"] * (1 + 1e-9) + 1e-30)   # projection <= total
+            assert torch.all(T[f"{d}{k}"] >= -1e-30)
+    r = token_concentration(T)
+    assert all(0 <= r[f"frac_{d}_q{k}"] <= 1 for d in ("temp", "tgt", "span") for k in ("11", "22"))
+    q11, q22, q12 = softmax_gn_bilinear(lg.double(), dz1.double(), dz2.double())
+    assert abs(T["q12"].sum().item() - q12.item()) < 1e-9 * max(1, abs(q12.item()))
