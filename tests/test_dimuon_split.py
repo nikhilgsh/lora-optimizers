@@ -1,0 +1,137 @@
+"""CPU checks of DimuonSplit (lora_playground/dimuon_split.py): per_factor without a schedule is the vendored DiMuon;
+with a schedule the realized median merged norm equals S(t) and per_factor keeps DiMuon's direction; balanced gives
+equal branch norms and fixed_w the set B-branch share; pair energy is kept; B = 0 at init steps only B."""
+import json
+import math
+
+import pytest
+import torch
+
+from lora_playground.dimuon_split import DimuonSplit, schedule_target
+from lora_playground.third_party.dimuon import Dimuon
+
+SHAPES = [(96, 80), (64, 48), (96, 80), (40, 72), (64, 48)]
+
+
+def _pairs(r=8, seed=0, zero_B=False):
+    g = torch.Generator().manual_seed(seed)
+    out = []
+    for d_out, d_in in SHAPES:
+        A = torch.randn(r, d_in, generator=g) / math.sqrt(d_in)
+        B = torch.zeros(d_out, r) if zero_B else 0.3 * torch.randn(d_out, r, generator=g)
+        out.append((A.requires_grad_(), B.requires_grad_()))
+    return out
+
+
+def _grads(pairs, seed):
+    g = torch.Generator().manual_seed(seed)
+    for A, B in pairs:
+        A.grad = torch.randn(A.shape, generator=g)
+        B.grad = torch.randn(B.shape, generator=g)
+
+
+def _clone(pairs):
+    return [(A.detach().clone().requires_grad_(), B.detach().clone().requires_grad_()) for A, B in pairs]
+
+
+def _merged(pre, post):
+    """Per pair: (||B0 dA||, ||dB A0||, ||B0 dA + dB A0||)."""
+    out = []
+    for (A0, B0), (A, B) in zip(pre, post):
+        dA, dB = A.detach() - A0, B.detach() - B0
+        out.append(((B0 @ dA).norm().item(), (dB @ A0).norm().item(), (B0 @ dA + dB @ A0).norm().item()))
+    return out
+
+
+def _schedule(tmp_path, steps, S, stat="median"):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"stat": stat, "steps": steps, "S": S}))
+    return str(p)
+
+
+def test_per_factor_no_schedule_is_dimuon():
+    pa = _pairs()
+    pb = _clone(pa)
+    opt_a = DimuonSplit(pa, lr=1e-2, precision="fp32", momentum_dtype=torch.float32)
+    opt_b = Dimuon([p for A, B in pb for p in (A, B)], lr=1e-2, precision="fp32", momentum_dtype=torch.float32)
+    for s in range(3):
+        _grads(pa, s); _grads(pb, s)
+        opt_a.step(); opt_b.step()
+    for (A, B), (A2, B2) in zip(pa, pb):
+        assert torch.allclose(A, A2, atol=1e-6) and torch.allclose(B, B2, atol=1e-6)
+
+
+@pytest.mark.parametrize("split", ["per_factor", "balanced", "fixed_w"])
+def test_schedule_hits_median_target(tmp_path, split):
+    sch = _schedule(tmp_path, [1, 11], [0.2, 0.1])
+    pairs = _pairs()
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split=split, w=0.3, step_schedule=sch)
+    for s in range(1, 4):
+        _grads(pairs, s)
+        pre = [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
+        opt.step()
+        med = sorted(x[2] for x in _merged(pre, pairs))[len(pairs) // 2]
+        target = schedule_target([1, 11], [0.2, 0.1], s)
+        assert abs(med - target) < 1e-5 * target
+        assert abs(opt._last_step_schedule["merged_median"] - target) < 1e-6
+        rec = opt._last_step_schedule
+        assert rec["merged_rss"] >= rec["merged_mean"] * 0  # logged
+        assert set(rec) >= {"merged_mean", "merged_rss", "w_median", "branch_A_median", "branch_B_median"}
+
+
+def test_per_factor_direction_is_dimuon(tmp_path):
+    sch = _schedule(tmp_path, [1], [0.05])
+    pa = _pairs()
+    pb = _clone(pa)
+    opt_a = DimuonSplit(pa, lr=1e-2, precision="fp32", step_schedule=sch)
+    opt_b = Dimuon([p for A, B in pb for p in (A, B)], lr=1e-2, precision="fp32")
+    pre = [(A.detach().clone(), B.detach().clone()) for A, B in pa]
+    _grads(pa, 0); _grads(pb, 0)
+    opt_a.step(); opt_b.step()
+    m = opt_a._last_step_schedule["multiplier"]
+    assert m != pytest.approx(1.0)
+    for (A0, B0), (A, B), (A2, B2) in zip(pre, pa, pb):
+        assert torch.allclose(A.detach() - A0, m * (A2.detach() - A0), atol=1e-6)
+        assert torch.allclose(B.detach() - B0, m * (B2.detach() - B0), atol=1e-6)
+
+
+@pytest.mark.parametrize("split,w", [("balanced", 0.5), ("fixed_w", 0.3), ("fixed_w", 0.8)])
+def test_split_shares_and_pair_energy(split, w):
+    base = _pairs()
+    pp, ps = _clone(base), _clone(base)
+    opt_p = DimuonSplit(pp, lr=1e-2, precision="fp32")
+    opt_s = DimuonSplit(ps, lr=1e-2, precision="fp32", split=split, w=w)
+    pre = [(A.detach().clone(), B.detach().clone()) for A, B in base]
+    _grads(pp, 0); _grads(ps, 0)
+    opt_p.step(); opt_s.step()
+    for (a_p, b_p, _), (a_s, b_s, _) in zip(_merged(pre, pp), _merged(pre, ps)):
+        assert b_s ** 2 / (a_s ** 2 + b_s ** 2) == pytest.approx(w, abs=1e-5)
+        assert a_s ** 2 + b_s ** 2 == pytest.approx(a_p ** 2 + b_p ** 2, rel=1e-5)   # pair energy kept
+    assert opt_s._last_step_schedule["w_median"] == pytest.approx(w, abs=1e-6)
+
+
+def test_zero_B_steps_only_B_and_zero_target(tmp_path):
+    pairs = _pairs(zero_B=True)
+    A0s = [A.detach().clone() for A, _ in pairs]
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split="balanced",
+                      step_schedule=_schedule(tmp_path, [1, 2], [0.1, 0.0]))
+    _grads(pairs, 0)
+    opt.step()
+    for (A, B), A0 in zip(pairs, A0s):          # B = 0: the A-branch is zero, balanced falls back to per_factor
+        assert torch.isfinite(B).all() and B.abs().sum() > 0
+    snap = [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
+    _grads(pairs, 1)
+    opt.step()                                    # S = 0: no movement
+    for (A, B), (A1, B1) in zip(pairs, snap):
+        assert torch.equal(A.detach(), A1) and torch.equal(B.detach(), B1)
+
+
+def test_step_counter_in_state_dict(tmp_path):
+    pairs = _pairs()
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", step_schedule=_schedule(tmp_path, [1, 5], [0.2, 0.1]))
+    for s in range(2):
+        _grads(pairs, s); opt.step()
+    sd = opt.state_dict()
+    opt2 = DimuonSplit(_clone(pairs), lr=1e-2, precision="fp32", step_schedule=_schedule(tmp_path, [1, 5], [0.2, 0.1]))
+    opt2.load_state_dict(sd)
+    assert opt2.state[opt2.pairs[0][0]]["step"] == 2

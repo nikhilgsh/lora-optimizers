@@ -150,6 +150,10 @@ class OptimizerConfig:
     cw_step_schedule: str | None = None
     cw_factor_a: float = 0.0
     cw_factor_b: float = 0.0
+    # dimuon-split-lora (lora_playground/dimuon_split.py): A/B branch split of the merged step and the
+    # B-branch energy share for split='fixed_w'. The merged-step schedule is cw_step_schedule.
+    dms_split: str = "per_factor"
+    dms_w: float = 0.5
     # Pre-polar (H) dump — the matrices msign is applied to, saved for the
     # offline approximate-LMO scores in lora_playground.lmo_diagnostics.
     # OFF at 0. Diagnostic only: the update is unchanged.

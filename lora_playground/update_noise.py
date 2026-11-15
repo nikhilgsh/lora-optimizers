@@ -59,10 +59,15 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
             dsum = [None] * len(pairs)
             cross = [0.0] * len(pairs)      # per pair: sum_b <G_b, step_b>
             g2 = [0.0] * len(pairs)         # per pair: sum_b ||G_b||^2
+            sqA = [0.0] * len(pairs)        # per pair: sum_b ||B0 dA_b||^2 (A-branch)
+            sqB = [0.0] * len(pairs)        # per pair: sum_b ||dB_b A0||^2 (B-branch)
+            pre0 = None                     # the checkpoint's factors (identical for every draw)
             for d in range(n_draws):
                 load_checkpoint(ckpt, bare_model=bare_model, optimizer=optimizer, scheduler=scheduler)
                 restore = _set_beta1_zero(optimizer) if momentum == "off" else None
                 pre = snapshot_lora_factors(pairs)
+                if pre0 is None:
+                    pre0 = [(A0.float().clone(), B0.float().clone()) for A0, B0 in pre]
                 grads = []
                 def grab():         # runs after the clip and before optimizer.step(), which may consume .grad
                     grads.extend((A.grad.detach().float().clone(), B.grad.detach().float().clone()) for A, B in pairs)
@@ -85,6 +90,8 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
                             gsum[i], dsum[i] = [gA.clone(), gB.clone()], [dA.clone(), dB.clone()]
                         else:
                             gsum[i][0] += gA; gsum[i][1] += gB; dsum[i][0] += dA; dsum[i][1] += dB
+                        sqA[i] += ((B0f.T @ B0f) * (dA @ dA.T)).sum().item()
+                        sqB[i] += ((dB.T @ dB) * (A0f @ A0f.T)).sum().item()
                         U = B0f @ (A.float() - A0f) + (B.float() - B0f) @ A0f
                         sq[i] += U.square().sum().item()
                         Uc = U.cpu()  # running sums live on host: a dense fp32 copy of every target weight is ~4 GB
@@ -96,9 +103,22 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
             per = []
             unb = n_draws / (n_draws - 1)
             cross_cov = grad_noise2 = grad_mean2 = mean_dot = cross_total = 0.0
+            branch = []
             for i in range(len(pairs)):
                 gbA, gbB = gsum[i][0] / n_draws, gsum[i][1] / n_draws
                 dbA, dbB = dsum[i][0] / n_draws, dsum[i][1] / n_draws
+                # per branch: rms = sqrt(E||U_i||^2), signal = bias-corrected ||E U_i|| (as for U below),
+                # omega = signal / rms (signal fraction of the branch's merged step)
+                A0f, B0f = pre0[i]
+                bb = {}
+                for key, msq_i, mbar2_i in (
+                        ("A", sqA[i] / n_draws, ((B0f.T @ B0f) * (dbA @ dbA.T)).sum().item()),
+                        ("B", sqB[i] / n_draws, ((dbB.T @ dbB) * (A0f @ A0f.T)).sum().item())):
+                    N2_i = max(unb * (msq_i - mbar2_i), 0.0)
+                    sig_i = max(mbar2_i - N2_i / n_draws, 0.0) ** 0.5
+                    bb[f"rms_{key}"], bb[f"signal_{key}"] = msq_i ** 0.5, sig_i
+                    bb[f"omega_{key}"] = sig_i / max(msq_i ** 0.5, 1e-30)
+                branch.append(bb)
                 md = (gbA * dbA).sum().item() + (gbB * dbB).sum().item()
                 mean_dot += md
                 cross_total += cross[i] / n_draws
@@ -112,7 +132,8 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
                 msq = sq[i] / n_draws
                 N2 = max(n_draws / (n_draws - 1) * (msq - mbar2), 0.0)
                 sig2 = max(mbar2 - N2 / n_draws, 0.0)
-                per.append({"name": names[i], "rms_step": msq ** 0.5, "noise": N2 ** 0.5, "signal": sig2 ** 0.5})
+                per.append({"name": names[i], "rms_step": msq ** 0.5, "noise": N2 ** 0.5, "signal": sig2 ** 0.5,
+                            **branch[i]})
             ssum = None
             med = lambda key: statistics.median(p[key] for p in per)
             rec = {"event": "update_noise", "momentum": momentum, "grad_accum": k, "n_draws": n_draws,
@@ -128,6 +149,12 @@ def update_noise_probe(*, ckpt, bare_model, model, optimizer, scheduler, pairs, 
                    "median_rms_step": med("rms_step"), "median_noise": med("noise"), "median_signal": med("signal"),
                    "median_noise_over_signal": statistics.median(p["noise"] / max(p["signal"], 1e-30) for p in per),
                    "median_noise_over_rms": statistics.median(p["noise"] / max(p["rms_step"], 1e-30) for p in per),
+                   "median_omega_A": med("omega_A"), "median_omega_B": med("omega_B"),
+                   # w* = omega_B^2 / (omega_A^2 + omega_B^2) per pair; w_realized = the step's own B-branch share
+                   "median_w_star": statistics.median(p["omega_B"] ** 2 / max(p["omega_A"] ** 2 + p["omega_B"] ** 2, 1e-30)
+                                                      for p in per),
+                   "median_w_realized": statistics.median(p["rms_B"] ** 2 / max(p["rms_A"] ** 2 + p["rms_B"] ** 2, 1e-30)
+                                                          for p in per),
                    "per_pair": per}
             log({k2: v for k2, v in rec.items() if k2 != "per_pair"})
             results.append(rec)

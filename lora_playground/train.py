@@ -1337,6 +1337,12 @@ def make_parser():
                              "into the operator-norm radius (product cap preserved). "
                              "0=current (equal radius). Rules: Keller a=0, MuP a=0.5, "
                              "Codex-rowspace a=0.25.")
+    parser.add_argument("--dms_split", default="per_factor", choices=["per_factor", "balanced", "fixed_w"],
+                        help="dimuon-split-lora: A/B split of the merged step. per_factor = DiMuon's own dA/dB scaling; "
+                             "balanced = ||B dA||_F = ||dB A||_F per pair; fixed_w = B-branch energy share --dms_w. "
+                             "Pair energy kept; global size from --cw_step_schedule.")
+    parser.add_argument("--dms_w", type=float, default=0.5,
+                        help="dimuon-split-lora: B-branch energy share ||dB A||^2/(||B dA||^2+||dB A||^2) for --dms_split fixed_w.")
     parser.add_argument("--cw_factor_b", type=float, default=0.0,
                         help="Per-factor shape exponent for B: c_B=(d_out/r)^b. "
                              "0=current. Keller/MuP/Codex all use b=0.5 (expansion side).")
@@ -1938,6 +1944,8 @@ def main():
         cw_step_schedule=args.cw_step_schedule,
         cw_factor_a=args.cw_factor_a,
         cw_factor_b=args.cw_factor_b,
+        dms_split=args.dms_split,
+        dms_w=args.dms_w,
         rdinv_variant=args.rdinv_variant,
         rdinv_delta=args.rdinv_delta,
         cw_metric_init=args.cw_metric_init,
@@ -2125,6 +2133,8 @@ def main():
             "cw_step_schedule": getattr(optimizer, "cw_step_schedule", args.cw_step_schedule),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
             "cw_factor_b": getattr(optimizer, "cw_factor_b", args.cw_factor_b),
+            "dms_split": getattr(optimizer, "split", args.dms_split),
+            "dms_w": getattr(optimizer, "w", args.dms_w),
             "anderson_m": args.anderson_m,
             "anderson_reg": args.anderson_reg,
             "soap_beta": args.soap_beta,

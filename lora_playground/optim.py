@@ -1149,6 +1149,7 @@ OPTIMIZER_CHOICES = {
     "adamuon-lora",
     "muon-lora",
     "dimuon-lora",  # Dimuon VENDORED & run verbatim (third_party/dimuon.py; github.com/catid/dimuon, anpaure/dimuon)
+    "dimuon-split-lora",  # DiMuon + merged-step schedule (cw_step_schedule) + A/B split (dms_split, dms_w); dimuon_split.py
     "dimuon-white-lora",  # DiMuon + partner-Gram whitening, balanced merged terms; lr = merged Frobenius tau (dimuon_white.py)
     "imuon-lora",   # authors' iMuon reference VENDORED & run verbatim (third_party/imuon_muon.py) — not our reimpl
     "lora-rite",    # faithful PORT of authors' official LoRA-RITE impl, algorithm unchanged (lora_rite.py)
@@ -14231,6 +14232,8 @@ def build_optimizer(
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,
     cw_factor_b: float = 0.0,
+    dms_split: str = "per_factor",
+    dms_w: float = 0.5,
     rdinv_variant: str = "A",
     rdinv_delta: float | None = None,
     cw_metric_init: str = "1e-12",

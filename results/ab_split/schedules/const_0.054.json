@@ -1,0 +1,10 @@
+{
+ "stat": "median",
+ "steps": [
+  1
+ ],
+ "S": [
+  0.054
+ ],
+ "note": "constant S = 0.054 (omega probe)"
+}

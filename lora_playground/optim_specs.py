@@ -409,6 +409,21 @@ def _build_dimuon_white(model, config):
 
 
 spec("dimuon-white-lora", build=_build_dimuon_white)
+
+
+def _build_dimuon_split(model, config):
+    """DiMuon with a merged-step schedule (config.cw_step_schedule) and an A/B branch split
+    (config.dms_split, config.dms_w); lora_playground/dimuon_split.py. Without a schedule and with
+    split per_factor it is the vendored DiMuon update."""
+    pairs = _collect_lora_pairs(model)
+    if not pairs:
+        raise ValueError("No LoRA (A,B) tensors found on model for dimuon-split-lora.")
+    from .dimuon_split import DimuonSplit
+    return DimuonSplit(pairs, lr=config.lr, split=config.dms_split, w=config.dms_w,
+                       step_schedule=config.cw_step_schedule)
+
+
+spec("dimuon-split-lora", build=_build_dimuon_split)
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the
