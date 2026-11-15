@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/train_lora.py", line 88, in <module>
+    main()
+  File "/mnt/home/nghosh/lora/lora_playground/train.py", line 3017, in main
+    gauge_rec.score(gauge_pairs, _fresh, args.gauge_score_K)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+  File "/mnt/home/nghosh/lora/lora_playground/gauge_transport.py", line 350, in score
+    + gram_score_from_outer(Cs["GB_raw"], SB, nB) - gram_score_from_outer(Cs["GB_tr"], SB, nB)).double()
+  File "/mnt/home/nghosh/lora/lora_playground/gauge_transport.py", line 154, in gram_score_from_outer
+    L = torch.linalg.cholesky(C)
+torch._C._LinAlgError: linalg.cholesky: (Batch element 13): The factorization could not be completed because the input is not positive-definite (the leading minor of order 97 is not positive-definite).
