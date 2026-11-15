@@ -168,6 +168,8 @@ def branch_curvature(*, ckpt, bare_model, model, optimizer, scheduler, pairs, na
 
     def q(xs):
         xs = sorted(xs)
+        if len(xs) < 2:
+            return None
         qs = statistics.quantiles(xs, n=4)
         return {"median": statistics.median(xs), "q1": qs[0], "q3": qs[2]}
     rec["per_pair_summary"] = {

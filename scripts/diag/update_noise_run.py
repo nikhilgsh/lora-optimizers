@@ -3,9 +3,9 @@ recorded command line so model / data / optimizer flags match the run exactly.
 
 Usage: python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> [draws] [accums]
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --act <n_batches>
-       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --bcurv <draws> <n_ctx>
-         (A-/B-branch Gauss-Newton curvature of the step, lora_playground/branch_curvature.py)
          (activation-weighted step size, lora_playground/activation_step.py)
+       python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --bcurv <draws> <n_ctx> <pair_noise>
+         (A-/B-branch Gauss-Newton curvature of the step, lora_playground/branch_curvature.py)
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.json> --supp <n_microbatches>
          (gradient / noise energy in the LoRA support, lora_playground/support_grad.py)
        python scripts/diag/update_noise_run.py <source_log.out> <ckpt_dir> <out.log> --floor <lr_factor> <steps>
@@ -66,7 +66,7 @@ def main():
     elif draws == "--bcurv":
         # Branch curvature (lora_playground/branch_curvature.py): accums = draws, sys.argv[6] = contexts
         argv += ["--branch_curv_draws", accums, "--branch_curv_ctx", sys.argv[6] if len(sys.argv) > 6 else "16",
-                 "--branch_curv_out", out]
+                 "--branch_curv_pair_noise", sys.argv[7] if len(sys.argv) > 7 else "1", "--branch_curv_out", out]
     elif draws == "--supp":
         argv += ["--support_grad_microbatches", accums, "--support_grad_out", out]
     elif draws == "--act":

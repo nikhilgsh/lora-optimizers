@@ -174,6 +174,22 @@ def main():
         open(f"{ROOT}/scripts/analysis/ab_split_probe.sh", "w").write(probe_script())
         open(f"{ROOT}/scripts/analysis/ab_split_fixedw.sh", "w").write(fixedw_script())
         open(sys.argv[2], "w").write(smoke())
+    elif sys.argv[1] == "bracket":
+        # one extra S0 for one split, alone on one MI300 (python ab_split_launch.py bracket pf xhi 0.108)
+        sp, tag, s0 = sys.argv[2], sys.argv[3], float(sys.argv[4])
+        steps = [1] + list(range(100, T + 1, 100))
+        json.dump({"stat": "median", "steps": steps, "S": [s0 * (T + 1 - t) / T for t in steps],
+                   "note": f"S(t) = {s0} ({T + 1} - t)/{T}; bracketing peak"}, open(f"{ROOT}/{sched_path(tag)}", "w"), indent=1)
+        name = f"{sp}_{tag}"
+        body = sbatch().split("module load disBatch")[0]
+        body = body.replace("--ntasks=8", "--ntasks=1").replace("--job-name=ab_split", f"--job-name=ab_split_{name}")
+        body = body.replace("# ETA: 10.5", "# ETA: 3.5").replace("--time=18:00:00", "--time=07:00:00")
+        body = body.replace("# TASKS_PER_GPU: 2", "# TASKS_PER_GPU: 1").replace("_%j.out", f"_{name}_%j.out").replace("_%j.err", f"_{name}_%j.err")
+        body += f"# bracketing run: {name}, S0 = {s0} (the split's best S0 sat at the grid edge)\n"
+        body += f"{arm_cmd(name, SPLITS[sp], sched_path(tag))} > {OUT}/{name}.out 2> {OUT}/{name}.err\n"
+        path = f"{ROOT}/slurm_pending/{time.strftime('%Y%m%d_%H%M%S')}_ab_split_{name}.sbatch"
+        open(path, "w").write(body)
+        print(path)
     elif sys.argv[1] == "pending":
         open(f"{ROOT}/scripts/analysis/ab_split_probe.sh", "w").write(probe_script())
         open(f"{ROOT}/scripts/analysis/ab_split_fixedw.sh", "w").write(fixedw_script())
