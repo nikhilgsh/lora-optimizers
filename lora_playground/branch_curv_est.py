@@ -222,3 +222,93 @@ def branch_curv_estimators(*, ckpt, bare_model, model, optimizer, scheduler, pai
 def write(rec, path):
     with open(path, "w") as f:
         json.dump(rec, f)
+
+
+# ------------------------------------------------------------------------------------------------ offline summary
+MODULES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+def _module(name):
+    return next(m for m in MODULES if f".{m}" in name)
+
+
+def _agreement(w, w_ex, mods):
+    w, w_ex = np.asarray(w, float), np.asarray(w_ex, float)
+    ok = np.isfinite(w)
+    r = {"corr": float(np.corrcoef(w[ok], w_ex[ok])[0, 1]), "median_w": float(np.median(w[ok])),
+         "mean_abs_err": float(np.mean(np.abs(w[ok] - w_ex[ok])))}
+    r["corr_by_module"] = {m[:-5] if m.endswith("_proj") else m: float(np.corrcoef(w[ok & (mods == m)],
+                                                                                    w_ex[ok & (mods == m)])[0, 1])
+                           for m in MODULES}
+    return r
+
+
+def summarize(exact_path, part_paths, step_sec=2.5, every=50):
+    """Per estimator: Pearson corr of per-pair w* with the exact form (all pairs, per module type), median w*, mean
+    |w* - w*_exact|, median se (sampled-label estimators), and cost."""
+    from nlalib.quadform import share
+    ex = json.load(open(exact_path))
+    names = [r["name"] for r in ex["per_pair"]]
+    cA = np.array([r["c_A"] for r in ex["per_pair"]])
+    cB = np.array([r["c_B"] for r in ex["per_pair"]])
+    w_ex = cA / (cA + cB)
+    mods = np.array([_module(nm) for nm in names])
+    out = {"exact": {"median_w": float(np.median(w_ex)), "n_pairs": len(names)}, "estimators": {}, "checks": {}}
+    for path in part_paths:
+        d = json.load(open(path))
+        assert d["names"] == names, "pair order differs from curvature.json"
+        EA, EB = np.array(d["E_A"]), np.array(d["E_B"])
+        out["checks"][f"{d['parts']}_E_rel_err_max"] = float(max(
+            np.max(np.abs(EA / np.array([r["E_A"] for r in ex["per_pair"]]) - 1)),
+            np.max(np.abs(EB / np.array([r["E_B"] for r in ex["per_pair"]]) - 1))))
+        for key, Ks in (("seq_same", (8, 16, 32, 64)), ("seq_fresh", (8, 32, 64)), ("micro", (16, 64, 256))):
+            if key not in d:
+                continue
+            P = np.array(d[key]["proj"])
+            for K in Ks:
+                if K > len(P):
+                    continue
+                w, se = share(P[:K, :, 0], P[:K, :, 1], EA, EB)
+                out["estimators"][f"{key}_K{K}"] = {**_agreement(w, w_ex, mods), "median_se": float(np.median(se)),
+                                                    "w": w.tolist(), "se": se.tolist()}
+        for key in ("kl_step", "kl_seq_true", "kl_seq_sampled"):
+            if key in d:
+                for k_obs, w in d[key]["w_at_obs"].items():
+                    out["estimators"][f"{key}_obs{k_obs}"] = {**_agreement(w, w_ex, mods), "w": w}
+        if "seq_same" in d:
+            tp = d["seq_timing_prod_dtype"]
+            t_seq = float(np.median([t["fwd"] + t["extra_sampled_bwd"] for t in tp]))
+            t_q = float(np.median([r["sec_A"] for r in d["exact_check"]] + [r["sec_B"] for r in d["exact_check"]]))
+            out["cost"] = out.get("cost", {})
+            out["cost"]["seq_pass_sec_prod_dtype"] = t_seq
+            out["cost"]["seq_pass_sec_fp32_math"] = float(np.median(d["seq_same"]["timing_fp32"]))
+            for K in (8, 32, 64):
+                out["cost"][f"seq_K{K}_sec"] = K * t_seq
+                out["cost"][f"seq_K{K}_frac_of_step_every{every}"] = K * t_seq / (every * step_sec)
+            out["cost"]["exact_quad_sec_16ctx"] = t_q
+            out["cost"]["exact_all_pairs_sec"] = 2 * len(names) * t_q
+            out["checks"]["exact_recheck"] = [{**r, "c_A_json": float(cA[i]), "c_B_json": float(cB[i])}
+                                              for i, r in enumerate(d["exact_check"])]
+        if "micro" in d:
+            tm = d["micro"]["timing"][2:]                      # skip warm-up
+            f, xb, tb = (float(np.median([t[k] for t in tm])) for k in ("fwd", "extra_sampled_bwd", "true_bwd"))
+            out["cost"] = out.get("cost", {})
+            out["cost"].update(micro_fwd_sec=f, micro_true_bwd_sec=tb, micro_extra_sampled_bwd_sec=xb,
+                               micro_extra_frac_of_microbatch=xb / (f + tb))
+    return out
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exact", default="results/ab_split/curvature.json")
+    ap.add_argument("--parts", nargs="+", required=True)
+    ap.add_argument("--out", default="results/ab_split/curv_estimators.json")
+    a = ap.parse_args()
+    s = summarize(a.exact, a.parts)
+    with open(a.out, "w") as fh:
+        json.dump(s, fh, indent=1)
+    for k, v in s["estimators"].items():
+        print(f"{k:24s} corr={v['corr']:.3f} med={v['median_w']:.3f} mae={v['mean_abs_err']:.3f} "
+              + " ".join(f"{m}={c:.2f}" for m, c in v["corr_by_module"].items()))
+    print(json.dumps({"exact": s["exact"], "checks": s["checks"], "cost": s.get("cost")}, indent=1))
