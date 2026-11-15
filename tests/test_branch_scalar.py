@@ -252,3 +252,62 @@ def test_token_terms_near_deterministic_float32_input():
     assert all(0 <= r[f"frac_{d}_q{k}"] <= 1 for d in ("temp", "tgt", "span") for k in ("11", "22"))
     q11, q22, q12 = softmax_gn_bilinear(lg.double(), dz1.double(), dz2.double())
     assert abs(T["q12"].sum().item() - q12.item()) < 1e-9 * max(1, abs(q12.item()))
+
+
+def test_joint_gn_gram_tiny_peft():
+    """_joint_gn_gram on a tiny PEFT Llama: GN entries equal gn_bilinear's, Euclidean entries equal explicit merged
+    matrices (u_A = B dA, u_B = dB A summed over pairs)."""
+    transformers = __import__("transformers")
+    peft = __import__("peft")
+    from lora_playground.branch_curvature import _joint_gn_gram
+    torch.manual_seed(0)
+    cfg = transformers.LlamaConfig(vocab_size=40, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+                                   num_attention_heads=2, num_key_value_heads=2, max_position_embeddings=32)
+    model = peft.get_peft_model(transformers.LlamaForCausalLM(cfg).float(),
+                                peft.LoraConfig(r=4, lora_alpha=4, target_modules=["q_proj", "down_proj"]))
+    named = dict(model.named_parameters())
+    for nme, p in named.items():
+        if "lora_B" in nme:
+            torch.nn.init.normal_(p, std=0.1)
+    an = sorted(n for n in named if "lora_A" in n)
+    pairs = [(named[a], named[a.replace("lora_A", "lora_B")]) for a in an]
+    K = 3
+    hostA = [[torch.randn_like(A) for _ in range(K)] for A, _ in pairs]
+    hostB = [[torch.randn_like(B) for _ in range(K)] for _, B in pairs]
+    ids = torch.randint(0, 40, (2, 9))
+    labels = ids.clone()
+    labels[:, :2] = -100
+    loader = [{"input_ids": ids, "labels": labels}]
+    res = _joint_gn_gram(model, pairs, hostA, hostB, iter(loader), loader, 2, "cpu", 2, lambda e: None, 0.0)
+    G, E, lab = np.array(res["gn_gram"]), np.array(res["euclid_gram"]), res["labels"]
+    # explicit merged directions
+    def merged(br, coef):
+        out = []
+        for i, (A, B) in enumerate(pairs):
+            if br == "A":
+                out.append((B @ sum(c * x for c, x in zip(coef, hostA[i]))).detach().reshape(-1))
+            else:
+                out.append((sum(c * x for c, x in zip(coef, hostB[i])) @ A).detach().reshape(-1))
+        return torch.cat(out)
+    co = {"mA": ("A", [1 / 3] * 3), "mB": ("B", [1 / 3] * 3), "rA1": ("A", [-1 / 3, 2 / 3, -1 / 3]),
+          "rB0": ("B", [2 / 3, -1 / 3, -1 / 3])}
+    for a in co:
+        for b in co:
+            ref = (merged(*co[a]) @ merged(*co[b])).item()
+            assert abs(E[lab.index(a), lab.index(b)] - ref) < 1e-4 * max(1, abs(ref))
+    # GN entry (rA1, rB0) vs gn_bilinear on the same contexts
+    keys_all = {id(p): n for n, p in model.named_parameters()}
+    params = [p for pr in pairs for p in pr]
+    t1, t2 = [], []
+    for i, (A, B) in enumerate(pairs):
+        t1 += [sum(c * x for c, x in zip(co["rA1"][1], hostA[i])), torch.zeros_like(B)]
+        t2 += [torch.zeros_like(A), sum(c * x for c, x in zip(co["rB0"][1], hostB[i]))]
+    acc = np.zeros(3)
+    for j in range(2):
+        c = {"input_ids": ids[j:j + 1], "labels": labels[j:j + 1]}
+        acc += [x.item() for x in gn_bilinear(bc.make_logits_fn(model, [keys_all[id(p)] for p in params], c),
+                                              [p.detach() for p in params], t1, t2)]
+    ntok = int((labels[:, 1:] != -100).sum())
+    ia, ib = lab.index("rA1"), lab.index("rB0")
+    assert abs(G[ia, ia] - acc[0] / ntok) < 1e-4 * acc[0] / ntok
+    assert abs(G[ia, ib] - acc[2] / ntok) < 1e-4 * max(abs(acc[2]) / ntok, 1e-8)

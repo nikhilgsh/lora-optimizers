@@ -686,7 +686,7 @@ def gram_cosines(G):
 
 def branch_draw_gram(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names, train_iter, train_loader,
                      n_draws, accum, max_grad_norm, device, log, n_ctx=0, scale=1.0, pair_cross_draws=0,
-                     tokens=False):
+                     tokens=False, gn_gram_draws=0):
     """Item 4 of the scalar sign-model test, from K DiMuon draws alone: per pair and branch the K x K Gram
     <u_{k,i}, u_{k,j}>_F of the branch steps (u_A = B dA, u_B = dB A; alpha/r cancels in cosines), and the joint
     (all-pairs) Gram. The scalar model (each branch moves along one line) predicts |cos| = 1 and p = 0. Draws are
@@ -728,7 +728,10 @@ def branch_draw_gram(*, ckpt, bare_model, model, optimizer, scheduler, pairs, na
         per.append({"name": names[i], "A": ca, "B": cb,
                     "w_draws": (np.diag(GB[i]) / (np.diag(GA[i]) + np.diag(GB[i]))).tolist()})
     joint = {"A": gram_cosines(GA.sum(0)), "B": gram_cosines(GB.sum(0))}
-    if n_ctx > 0:
+    if n_ctx > 0 and gn_gram_draws > 0:
+        joint["gn_gram"] = _joint_gn_gram(bare_model, pairs, hostA, hostB, train_iter, train_loader, n_ctx, device,
+                                          gn_gram_draws, log, t0)
+    elif n_ctx > 0:
         joint["resid_curv"] = _joint_resid_curv(bare_model, pairs, hostA, hostB, GA.sum(0), GB.sum(0), train_iter,
                                                 train_loader, n_ctx, device, scale, log, t0)
         xc = _noise_cross_cos(bare_model, pairs, hostA, hostB, joint["resid_curv"]["ctx"], device, log, t0,
@@ -808,6 +811,106 @@ def _joint_resid_curv(bare_model, pairs, hostA, hostB, GA, GB, train_iter, train
     torch.backends.cuda.matmul.allow_tf32 = tf32
     out["ctx"] = ctx
     return out
+
+
+def _joint_gn_gram(bare_model, pairs, hostA, hostB, train_iter, train_loader, n_ctx, device, n_res, log, t0):
+    """Joint (all-pairs) GN and Euclidean Grams of 2 + 2 n_res merged directions: the mean step of each branch
+    (mA: B mean(dA), mB: mean(dB) A) and the residuals of the first n_res draws of each branch (rA_j: B (dA_j - mean),
+    rB_j: (dB_j - mean) A). GN form = token-mean dz_a^T (diag p - p p^T) dz_b over the next n_ctx training sequences
+    (float32 JVPs, centered float64 sums). Returns labels, both Grams and both cosine matrices; the control for the
+    same-draw A/B noise GN cosine: same-draw (rA_j, rB_j) vs cross-draw (rA_i, rB_j), (rA_i, rA_j), (rB_i, rB_j)."""
+    import numpy as np
+    ctx, _ = take_contexts(train_iter, train_loader, n_ctx, device)
+    ntok = sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx)
+    bare_model.float()
+    tf32 = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    pname = {id(p): nm for nm, p in bare_model.named_parameters()}
+    K = len(hostA[0])
+    labels = ["mA", "mB"] + [f"rA{j}" for j in range(n_res)] + [f"rB{j}" for j in range(n_res)]
+    coefs = [("A", np.ones(K) / K), ("B", np.ones(K) / K)]
+    for br in "AB":
+        for j in range(n_res):
+            e = -np.ones(K) / K
+            e[j] += 1.0
+            coefs.append((br, e))
+    params = [p for pr in pairs for p in pr]
+    keys = [pname[id(p)] for p in params]
+
+    def tangent(br, coef):
+        cf = torch.as_tensor(coef, dtype=torch.float32, device=device)
+        out = []
+        for i, (A, B) in enumerate(pairs):
+            if br == "A":
+                out += [torch.einsum("j,j...->...", cf, torch.stack(hostA[i]).to(device).float()).to(A.dtype),
+                        torch.zeros_like(B)]
+            else:
+                out += [torch.zeros_like(A),
+                        torch.einsum("j,j...->...", cf, torch.stack(hostB[i]).to(device).float()).to(B.dtype)]
+        return out
+    D = len(coefs)
+    G = np.zeros((D, D))
+    with torch.no_grad():
+        for ci, c in enumerate(ctx):
+            f = make_logits_fn(bare_model, keys, c)
+            prim = [p.detach() for p in params]
+            cs, p = [], None
+            for br, coef in coefs:
+                lg, dz = torch.func.jvp(f, tuple(prim), tuple(tangent(br, coef)))
+                if p is None:
+                    p = torch.softmax(lg.float(), -1)
+                dz = dz.float()
+                cs.append(dz - (p * dz).sum(-1, keepdim=True))
+                del dz, lg
+            for a in range(D):
+                for b in range(a, D):
+                    G[a, b] += (p * cs[a] * cs[b]).sum(-1).double().sum().item()
+            del cs, p
+            log({"event": "branch_gn_gram_ctx", "ctx": ci, "sec": time.time() - t0})
+    G = np.triu(G) + np.triu(G, 1).T
+    G /= ntok
+    # Euclidean Gram of the same merged directions (alpha/r cancels in cosines)
+    E = np.zeros((D, D))
+    with torch.no_grad():
+        for i, (A, B) in enumerate(pairs):
+            A0, B0 = A.detach().double(), B.detach().double()
+            X = torch.stack(hostA[i]).to(device).double()
+            Y = torch.stack(hostB[i]).to(device).double()
+            U = [torch.einsum("j,j...->...", torch.as_tensor(cf, dtype=torch.float64, device=device),
+                              X if br == "A" else Y) for br, cf in coefs]
+            for a in range(D):
+                for b in range(a, D):
+                    ba, bb = coefs[a][0], coefs[b][0]
+                    if ba == "A" and bb == "A":
+                        v = (U[a] * ((B0.T @ B0) @ U[b])).sum()
+                    elif ba == "B" and bb == "B":
+                        v = (U[a] * (U[b] @ (A0 @ A0.T))).sum()
+                    else:                              # <B dA, dB A> = tr(dA^T B^T dB A)
+                        dA_, dB_ = (U[a], U[b]) if ba == "A" else (U[b], U[a])
+                        v = ((B0.T @ dB_) * (dA_ @ A0.T)).sum()
+                    E[a, b] += v.item()
+    E = np.triu(E) + np.triu(E, 1).T
+    cosm = lambda M: M / np.sqrt(np.outer(np.diag(M), np.diag(M)))
+    Cg, Ce = cosm(G), cosm(E)
+    iA = [labels.index(f"rA{j}") for j in range(n_res)]
+    iB = [labels.index(f"rB{j}") for j in range(n_res)]
+    off = [(a, b) for a in range(n_res) for b in range(n_res) if a != b]
+    summ = {}
+    for nm, C in (("gn", Cg), ("euclid", Ce)):
+        summ[nm] = {"same_draw_AB": float(np.mean([C[iA[j], iB[j]] for j in range(n_res)])),
+                    "cross_draw_AB": float(np.mean([C[iA[a], iB[b]] for a, b in off])),
+                    "cross_draw_AA": float(np.mean([C[iA[a], iA[b]] for a, b in off])),
+                    "cross_draw_BB": float(np.mean([C[iB[a], iB[b]] for a, b in off])),
+                    "resid_vs_mean_A": float(np.mean([C[iA[j], 0] for j in range(n_res)])),
+                    "resid_vs_mean_B": float(np.mean([C[iB[j], 1] for j in range(n_res)])),
+                    "resid_A_vs_mean_B": float(np.mean([C[iA[j], 1] for j in range(n_res)])),
+                    "resid_B_vs_mean_A": float(np.mean([C[iB[j], 0] for j in range(n_res)])),
+                    "mean_A_vs_mean_B": float(C[0, 1])}
+    torch.backends.cuda.matmul.allow_tf32 = tf32
+    log({"event": "branch_gn_gram", **{f"{nm}_{k}": v for nm, d in summ.items() for k, v in d.items()},
+         "sec": time.time() - t0})
+    return {"labels": labels, "K": K, "n_ctx": n_ctx, "ntok": ntok, "gn_gram": G.tolist(), "euclid_gram": E.tolist(),
+            "gn_cos": Cg.tolist(), "euclid_cos": Ce.tolist(), "summary": summ}
 
 
 def _noise_cross_cos(bare_model, pairs, hostA, hostB, ctx, device, log, t0, pair_cross_draws, tokens=False):
