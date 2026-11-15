@@ -1353,9 +1353,10 @@ def make_parser():
                              "into the operator-norm radius (product cap preserved). "
                              "0=current (equal radius). Rules: Keller a=0, MuP a=0.5, "
                              "Codex-rowspace a=0.25.")
-    parser.add_argument("--dms_split", default="per_factor", choices=["per_factor", "balanced", "fixed_w"],
+    parser.add_argument("--dms_split", default="per_factor", choices=["per_factor", "balanced", "fixed_w", "curv_w"],
                         help="dimuon-split-lora: A/B split of the merged step. per_factor = DiMuon's own dA/dB scaling; "
-                             "balanced = ||B dA||_F = ||dB A||_F per pair; fixed_w = B-branch energy share --dms_w. "
+                             "balanced = ||B dA||_F = ||dB A||_F per pair; fixed_w = B-branch energy share --dms_w; "
+                             "curv_w = per-pair w_i = c_A/(c_A+c_B) from Kronecker-diagonal (KL-diag) curvature. "
                              "Pair energy kept; global size from --cw_step_schedule.")
     parser.add_argument("--dms_w", type=float, default=0.5,
                         help="dimuon-split-lora: B-branch energy share ||dB A||^2/(||B dA||^2+||dB A||^2) for --dms_split fixed_w.")

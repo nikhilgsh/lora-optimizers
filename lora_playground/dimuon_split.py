@@ -37,7 +37,44 @@ import torch
 
 from .third_party.dimuon import _conditioner, _polar_express
 
-SPLITS = ("per_factor", "balanced", "fixed_w")
+SPLITS = ("per_factor", "balanced", "fixed_w", "curv_w")
+
+
+def _rd_inv(C: torch.Tensor, delta: float = 1e-4) -> torch.Tensor:
+    """(C + delta * (tr C / r) I)^{-1} for a PSD r x r C (relative damping; float64 solve)."""
+    r = C.shape[-1]
+    Cd = C.double()
+    lam = delta * Cd.diagonal().sum() / r + 1e-30
+    return torch.linalg.inv(Cd + lam * torch.eye(r, dtype=Cd.dtype, device=Cd.device)).float()
+
+
+def kl_diag_observe(A, B, p, q, gA, gB, delta: float = 1e-4):
+    """One coupled KL-diag observation (the kl-diag-polar-lora `product` estimator, CLAUDE.md "What P and Q are"):
+    with C_B = B^T P B and C_A = A Q A^T (relative-damped inverses),
+        q_hat = (1/r) diag(G_A^T C_B^{-1} G_A)   (d_in),     p_hat = (1/r) diag(G_B C_A^{-1} G_B^T)   (d_out),
+    G_A = dL/dA = B^T G (r x d_in), G_B = dL/dB = G A^T (d_out x r). Returns (p_hat, q_hat)."""
+    A, B, gA, gB = A.float(), B.float(), gA.float(), gB.float()
+    r = A.shape[0]
+    CBi = _rd_inv(B.T @ (p[:, None] * B), delta)
+    CAi = _rd_inv((A * q[None, :]) @ A.T, delta)
+    q_hat = (gA * (CBi @ gA)).sum(0) / r
+    p_hat = (gB * (gB @ CAi)).sum(1) / r
+    return p_hat, q_hat
+
+
+def kron_curv(A, B, dA, dB, p, q):
+    """Kronecker-diagonal curvature per unit squared norm of the two branches, c(U) = tr(P U Q U^T)/||U||_F^2:
+    returns (c_A, c_B) for U_A = B dA and U_B = dB A (float64 scalars; nan for a zero branch)."""
+    A, B, dA, dB = A.double(), B.double(), dA.double(), dB.double()
+    sp, sq = p.double().clamp_min(0).sqrt(), q.double().clamp_min(0).sqrt()
+    Bp, dAq = sp[:, None] * B, dA * sq[None, :]
+    dBp, Aq = sp[:, None] * dB, A * sq[None, :]
+    numA = ((Bp.T @ Bp) * (dAq @ dAq.T)).sum()
+    numB = ((dBp.T @ dBp) * (Aq @ Aq.T)).sum()
+    denA = ((B.T @ B) * (dA @ dA.T)).sum()
+    denB = ((dB.T @ dB) * (A @ A.T)).sum()
+    nan = torch.tensor(float("nan"), dtype=torch.float64, device=A.device)
+    return (numA / denA if denA > 0 else nan), (numB / denB if denB > 0 else nan)
 
 
 def load_step_schedule(path):
@@ -66,7 +103,8 @@ def schedule_target(st_, S_, t):
 class DimuonSplit(torch.optim.Optimizer):
     def __init__(self, pairs, lr: float = 3e-3, beta1: float = 0.9, precision: str = "fp16", damping: float = 1e-4,
                  momentum_dtype: torch.dtype = torch.bfloat16, split: str = "per_factor", w: float = 0.5,
-                 step_schedule: str | None = None):
+                 step_schedule: str | None = None, curv_beta: float = 0.99, curv_w_beta: float = 0.9,
+                 curv_warmup: int = 20):
         if split not in SPLITS:
             raise ValueError(f"split must be one of {SPLITS}")
         if not 0.0 < w < 1.0:
@@ -77,6 +115,10 @@ class DimuonSplit(torch.optim.Optimizer):
         # beta1 is an attribute (not a param-group entry) so update_noise's momentum-off variant can zero it.
         self.beta1, self.precision, self.damping, self.momentum_dtype = beta1, precision, damping, momentum_dtype
         self.split, self.w, self.step_schedule = split, w, step_schedule
+        # curv_w: per pair, Kronecker-diagonal (P, Q) EMA from the factor gradients (kl_diag_observe, beta curv_beta),
+        # the branch curvatures c_A, c_B of DiMuon's own step under it (kron_curv), and the equal-loss-noise share
+        # w_i = c_A/(c_A + c_B), EMA'd with curv_w_beta. per_factor is used until curv_warmup steps have passed.
+        self.curv_beta, self.curv_w_beta, self.curv_warmup = curv_beta, curv_w_beta, curv_warmup
         self._schedule = load_step_schedule(step_schedule) if step_schedule else None
         self._last_step_schedule = None
 
@@ -124,6 +166,16 @@ class DimuonSplit(torch.optim.Optimizer):
         st0 = self.state[self.pairs[0][0]]
         st0["step"] = int(st0.get("step", 0)) + 1
         t = st0["step"]
+        if self.split == "curv_w":
+            for A, B in self.pairs:
+                stA = self.state[A]
+                if "kl_p" not in stA:
+                    stA["kl_p"] = torch.ones(B.shape[0], device=B.device)
+                    stA["kl_q"] = torch.ones(A.shape[1], device=A.device)
+                if A.grad is not None and B.grad is not None:
+                    ph, qh = kl_diag_observe(A, B, stA["kl_p"], stA["kl_q"], A.grad, B.grad)
+                    stA["kl_p"].mul_(self.curv_beta).add_(ph, alpha=1 - self.curv_beta)
+                    stA["kl_q"].mul_(self.curv_beta).add_(qh, alpha=1 - self.curv_beta)
         steps = self._factor_steps(lr)
         recs = []   # per pair: (dA0, dB0, a2, b2, c) as 0-d tensors
         for A, B in self.pairs:
@@ -141,9 +193,31 @@ class DimuonSplit(torch.optim.Optimizer):
         w_nat = torch.where(E > 0, b2s / E.clamp_min(1e-300), torch.full_like(E, float("nan")))
         sA = torch.ones_like(E)
         sB = torch.ones_like(E)
-        if self.split != "per_factor":
-            w = 0.5 if self.split == "balanced" else self.w
+        w_curv = None
+        if self.split == "curv_w":
+            ws = []
+            for (A, B), (dA0, dB0, *_) in zip(self.pairs, recs):
+                stA = self.state[A]
+                cA, cB = kron_curv(A, B, dA0, dB0, stA["kl_p"], stA["kl_q"])
+                wi = cA / (cA + cB)
+                ws.append(torch.where(torch.isfinite(wi), wi, torch.full_like(wi, float("nan"))))
+            w_now = torch.stack(ws).cpu()                                    # one host sync
+            prev = self.state[self.pairs[0][0]].get("curv_w_ema")
+            prev = None if prev is None else prev.detach().double().cpu()   # load_state_dict moves it to the param
+            if prev is None:
+                ema = w_now.clone()
+            else:
+                ema = torch.where(torch.isfinite(w_now), self.curv_w_beta * prev + (1 - self.curv_w_beta) * w_now, prev)
+                ema = torch.where(torch.isfinite(prev), ema, w_now)
+            self.state[self.pairs[0][0]]["curv_w_ema"] = ema
+            if t > self.curv_warmup:
+                w_curv = ema.clamp(0.02, 0.98)
+        if self.split != "per_factor" and (self.split != "curv_w" or w_curv is not None):
+            w = 0.5 if self.split == "balanced" else self.w if self.split == "fixed_w" else w_curv
             ok = (a2s > 0) & (b2s > 0)
+            if self.split == "curv_w":
+                ok = ok & torch.isfinite(w_curv)
+                w = torch.where(torch.isfinite(w_curv), w_curv, torch.full_like(w_curv, 0.5))
             sA = torch.where(ok, torch.sqrt((1.0 - w) * E / a2s.clamp_min(1e-300)), sA)
             sB = torch.where(ok, torch.sqrt(w * E / b2s.clamp_min(1e-300)), sB)
         n2 = (sA ** 2 * a2s + sB ** 2 * b2s + 2.0 * sA * sB * cs).clamp_min(0.0)
@@ -169,7 +243,8 @@ class DimuonSplit(torch.optim.Optimizer):
         med = lambda x: float(statistics.median([v for v in x.tolist() if v == v])) if bool((x == x).any()) else None
         self._last_step_schedule = {
             "step": t, "split": self.split, "w_set": (0.5 if self.split == "balanced" else
-                                                      self.w if self.split == "fixed_w" else None),
+                                                      self.w if self.split == "fixed_w" else
+                                                      med(w_curv) if w_curv is not None else None),
             "target": target, "unscaled": cur, "multiplier": m,
             "w_natural_median": med(w_nat), "w_median": med(w_real),
             "branch_A_median": med(bA), "branch_B_median": med(bB),

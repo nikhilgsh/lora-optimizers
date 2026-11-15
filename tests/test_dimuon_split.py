@@ -137,3 +137,51 @@ def test_step_counter_in_state_dict(tmp_path):
     opt2 = DimuonSplit(_clone(pairs), lr=1e-2, precision="fp32", step_schedule=_schedule(tmp_path, [1, 5], [0.2, 0.1]))
     opt2.load_state_dict(sd)
     assert opt2.state[opt2.pairs[0][0]]["step"] == 2
+
+
+def test_kron_curv_matches_trace_formula():
+    from lora_playground.dimuon_split import kron_curv
+    A, B = _pairs()[0]
+    g = torch.Generator().manual_seed(3)
+    dA, dB = torch.randn(A.shape, generator=g), torch.randn(B.shape, generator=g)
+    p, q = torch.rand(B.shape[0], generator=g) + 0.1, torch.rand(A.shape[1], generator=g) + 0.1
+    cA, cB = kron_curv(A.detach(), B.detach(), dA, dB, p, q)
+    for U, c in ((B.detach() @ dA, cA), (dB @ A.detach(), cB)):
+        ref = torch.trace(torch.diag(p) @ U @ torch.diag(q) @ U.T) / U.square().sum()
+        assert abs(c.item() - ref.item()) < 1e-4 * ref.item()
+
+
+def test_kl_diag_observe_formula():
+    from lora_playground.dimuon_split import kl_diag_observe
+    A, B = _pairs()[0]
+    A, B = A.detach(), B.detach()
+    g = torch.Generator().manual_seed(4)
+    G = torch.randn(B.shape[0], A.shape[1], generator=g)
+    gA, gB = B.T @ G, G @ A.T
+    p, q = torch.rand(B.shape[0], generator=g) + 0.5, torch.rand(A.shape[1], generator=g) + 0.5
+    ph, qh = kl_diag_observe(A, B, p, q, gA, gB, delta=0.0)
+    r = A.shape[0]
+    CB, CA = B.T @ torch.diag(p) @ B, A @ torch.diag(q) @ A.T
+    assert torch.allclose(qh, torch.diagonal(gA.T @ torch.linalg.inv(CB) @ gA) / r, rtol=1e-3)
+    assert torch.allclose(ph, torch.diagonal(gB @ torch.linalg.inv(CA) @ gB.T) / r, rtol=1e-3)
+
+
+def test_curv_w_per_pair_shares_and_target(tmp_path):
+    sch = _schedule(tmp_path, [1], [0.07])
+    pairs = _pairs()
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split="curv_w", step_schedule=sch, curv_warmup=1)
+    for s in range(3):
+        _grads(pairs, s)
+        pre = [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
+        opt.step()
+    w_set = opt.state[pairs[0][0]]["curv_w_ema"].clamp(0.02, 0.98)
+    m = _merged(pre, pairs)
+    for (a, b, _), wi in zip(m, w_set.tolist()):
+        assert b ** 2 / (a ** 2 + b ** 2) == pytest.approx(wi, abs=1e-5)          # w_i honoured per pair
+    assert len(set(round(x, 4) for x in w_set.tolist())) > 1                     # genuinely per pair
+    assert statistics.median(x[2] for x in m) == pytest.approx(0.07, rel=1e-5)   # median merged norm = target
+    sd = opt.state_dict()                                                         # resume: EMA moved to param device
+    opt2 = DimuonSplit(_clone(pairs), lr=1e-2, precision="fp32", split="curv_w", step_schedule=sch, curv_warmup=1)
+    opt2.load_state_dict(sd)
+    _grads(opt2.pairs, 9)
+    opt2.step()
