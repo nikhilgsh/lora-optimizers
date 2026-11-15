@@ -1003,6 +1003,16 @@ def make_parser():
     parser.add_argument("--branch_curv_pair_noise", type=int, default=2,
                         help="draws whose noise part gets the per-pair curvature breakdown")
     parser.add_argument("--branch_curv_out", type=str, default=None)
+    parser.add_argument("--branch_curv_est_out", type=str, default=None,
+                        help="With --branch_curv_draws: instead of the exact JVP form, run the cheap estimators of "
+                             "lora_playground/branch_curv_est.py (sampled-label per-sequence / micro-batch, curv_w's "
+                             "KL-diag P x Q) on the same mean step and contexts, and write their raw samples here.")
+    parser.add_argument("--branch_curv_est_seq", type=int, default=64, help="per-sequence sampled-label passes")
+    parser.add_argument("--branch_curv_est_micro", type=int, default=256, help="training micro-batches")
+    parser.add_argument("--branch_curv_est_check", type=int, default=2, help="pairs re-measured with the exact form")
+    parser.add_argument("--branch_curv_est_parts", type=str, default="seq,micro,kl",
+                        help="comma list of seq (per-sequence sampled labels), micro (micro-batch sampled labels), "
+                             "kl (curv_w's KL-diag P x Q)")
     parser.add_argument("--assumption_probe_draws", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/assumption_probe.py): direct tests T1-T5 of the "
                              "assumptions of docs/notes/sstar_rank_invariance.md at --resume_from, this many draws. 0 = off.")
@@ -2437,6 +2447,22 @@ def main():
         if args.valley_probe_out:
             valley_probe.write(res, args.valley_probe_out)
         log_event({"event": "valley_probe_done"})
+        return
+    if args.branch_curv_draws > 0 and args.branch_curv_est_out:
+        from lora_playground import branch_curv_est
+        if resume_state is None:
+            raise ValueError("--branch_curv_est_out requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        res = branch_curv_est.branch_curv_estimators(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named],
+            train_iter=train_iter, train_loader=train_loader, n_draws=args.branch_curv_draws,
+            accum=args.grad_accum_steps, max_grad_norm=args.max_grad_norm, device=device,
+            n_ctx=args.branch_curv_ctx, n_seq=args.branch_curv_est_seq, n_micro=args.branch_curv_est_micro,
+            curv_beta=getattr(optimizer, "curv_beta", 0.99), n_exact_check=args.branch_curv_est_check,
+            seed=args.seed, log=log_event, parts=args.branch_curv_est_parts.split(","))
+        branch_curv_est.write(res, args.branch_curv_est_out)
+        log_event({"event": "branch_curv_est_done"})
         return
     if args.branch_curv_draws > 0:
         from lora_playground import branch_curvature

@@ -62,6 +62,30 @@ def kl_diag_observe(A, B, p, q, gA, gB, delta: float = 1e-4):
     return p_hat, q_hat
 
 
+def kl_diag_ema_update(st, A, B, gA, gB, beta: float):
+    """curv_w's per-pair (P, Q) state update from one observation of the factor gradients (gA, gB), in the dict `st`:
+    kl_p / kl_q are bias-corrected EMAs (decay beta) read by kron_curv; kl_mp / kl_mq the raw EMAs started at zero;
+    kl_n the observation count. Mixing a ones init into the EMA itself kept P, Q ~uniform for thousands of steps
+    (observations are orders of magnitude below 1), so c_A = c_B and w = c_A/(c_A+c_B) sat at 0.5. B = 0 at init gives
+    G_A = B^T G = 0 and a singular C_B, so nothing is observed until B is nonzero."""
+    if "kl_p" not in st:
+        st["kl_p"] = torch.ones(B.shape[0], device=B.device)
+        st["kl_q"] = torch.ones(A.shape[1], device=A.device)
+        st["kl_mp"] = torch.zeros(B.shape[0], device=B.device)
+        st["kl_mq"] = torch.zeros(A.shape[1], device=A.device)
+        st["kl_n"] = 0
+    if gA is None or gB is None or not bool(B.ne(0).any()):
+        return
+    ph, qh = kl_diag_observe(A, B, st["kl_p"], st["kl_q"], gA, gB)
+    st["kl_mp"].mul_(beta).add_(ph, alpha=1 - beta)
+    st["kl_mq"].mul_(beta).add_(qh, alpha=1 - beta)
+    st["kl_n"] = int(st["kl_n"]) + 1
+    bc = 1.0 - beta ** st["kl_n"]
+    for kk, mk in (("kl_p", "kl_mp"), ("kl_q", "kl_mq")):
+        v = st[mk] / bc
+        st[kk] = v.clamp_min(1e-12 * float(v.mean().clamp_min(1e-30)))
+
+
 def kron_curv(A, B, dA, dB, p, q):
     """Kronecker-diagonal curvature per unit squared norm of the two branches, c(U) = tr(P U Q U^T)/||U||_F^2:
     returns (c_A, c_B) for U_A = B dA and U_B = dB A (float64 scalars; nan for a zero branch)."""
@@ -168,26 +192,7 @@ class DimuonSplit(torch.optim.Optimizer):
         t = st0["step"]
         if self.split == "curv_w":
             for A, B in self.pairs:
-                stA = self.state[A]
-                if "kl_p" not in stA:
-                    # kl_p / kl_q: bias-corrected EMAs read by kron_curv; kl_mp / kl_mq: raw EMAs started at zero.
-                    # Mixing a ones init into the EMA itself kept P, Q ~uniform for thousands of steps (observations
-                    # are orders of magnitude below 1), so c_A = c_B and w = c_A/(c_A+c_B) sat at 0.5.
-                    stA["kl_p"] = torch.ones(B.shape[0], device=B.device)
-                    stA["kl_q"] = torch.ones(A.shape[1], device=A.device)
-                    stA["kl_mp"] = torch.zeros(B.shape[0], device=B.device)
-                    stA["kl_mq"] = torch.zeros(A.shape[1], device=A.device)
-                    stA["kl_n"] = 0
-                # B = 0 at init gives G_A = B^T G = 0 and a singular C_B: observe only once B is nonzero
-                if A.grad is not None and B.grad is not None and bool(B.ne(0).any()):
-                    ph, qh = kl_diag_observe(A, B, stA["kl_p"], stA["kl_q"], A.grad, B.grad)
-                    stA["kl_mp"].mul_(self.curv_beta).add_(ph, alpha=1 - self.curv_beta)
-                    stA["kl_mq"].mul_(self.curv_beta).add_(qh, alpha=1 - self.curv_beta)
-                    stA["kl_n"] = int(stA["kl_n"]) + 1
-                    bc = 1.0 - self.curv_beta ** stA["kl_n"]
-                    for kk, mk in (("kl_p", "kl_mp"), ("kl_q", "kl_mq")):
-                        v = stA[mk] / bc
-                        stA[kk] = v.clamp_min(1e-12 * float(v.mean().clamp_min(1e-30)))
+                kl_diag_ema_update(self.state[A], A, B, A.grad, B.grad, self.curv_beta)
         steps = self._factor_steps(lr)
         recs = []   # per pair: (dA0, dB0, a2, b2, c) as 0-d tensors
         for A, B in self.pairs:

@@ -73,11 +73,12 @@ def branch_energy(A0, B0, dA, dB):
     return ((B0.T @ B0) * (dA @ dA.T)).sum().item(), ((dB.T @ dB) * (A0 @ A0.T)).sum().item()
 
 
-def branch_curvature(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names, train_iter, train_loader,
-                     n_draws, accum, max_grad_norm, device, n_ctx, pair_noise_draws, log):
-    t0 = time.time()
+def mean_step_draws(*, ckpt, bare_model, model, optimizer, scheduler, pairs, train_iter, train_loader, n_draws, accum,
+                    max_grad_norm, device, log, t0):
+    """K real optimizer steps from the checkpoint (momentum as checkpointed, production grad_accum), each from the
+    reloaded checkpoint. Returns per-pair lists of the K factor steps (dAs, dBs, float32) and the advanced iterator;
+    leaves the weights and optimizer at the checkpoint."""
     n = len(pairs)
-    # ---- K real optimizer steps from the checkpoint (momentum as checkpointed, production grad_accum) ----
     dAs = [[] for _ in range(n)]
     dBs = [[] for _ in range(n)]
     for d in range(n_draws):
@@ -92,22 +93,43 @@ def branch_curvature(*, ckpt, bare_model, model, optimizer, scheduler, pairs, na
         del pre
         log({"event": "branch_curv_draw", "draw": d, "sec": time.time() - t0})
     load_checkpoint(ckpt, bare_model=bare_model, optimizer=optimizer, scheduler=scheduler)   # weights at the checkpoint
+    return dAs, dBs, train_iter
+
+
+def next_batch(train_iter, train_loader):
+    try:
+        return next(train_iter), train_iter
+    except StopIteration:
+        train_iter = iter(train_loader)
+        return next(train_iter), train_iter
+
+
+def take_contexts(train_iter, train_loader, n_ctx, device):
+    """The next n_ctx training sequences as single-sequence batches on device."""
+    ctx = []
+    while len(ctx) < n_ctx:
+        b, train_iter = next_batch(train_iter, train_loader)
+        for j in range(b["input_ids"].shape[0]):
+            if len(ctx) < n_ctx:
+                ctx.append({kk: v[j:j + 1].to(device) for kk, v in b.items()})
+    return ctx, train_iter
+
+
+def branch_curvature(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names, train_iter, train_loader,
+                     n_draws, accum, max_grad_norm, device, n_ctx, pair_noise_draws, log):
+    t0 = time.time()
+    n = len(pairs)
+    dAs, dBs, train_iter = mean_step_draws(ckpt=ckpt, bare_model=bare_model, model=model, optimizer=optimizer,
+                                           scheduler=scheduler, pairs=pairs, train_iter=train_iter,
+                                           train_loader=train_loader, n_draws=n_draws, accum=accum,
+                                           max_grad_norm=max_grad_norm, device=device, log=log, t0=t0)
     A0s = [A.detach().float().clone() for A, _ in pairs]
     B0s = [B.detach().float().clone() for _, B in pairs]
     mA = [torch.stack(x).mean(0) for x in dAs]
     mB = [torch.stack(x).mean(0) for x in dBs]
 
     # ---- fixed contexts and the float32 logits function ----
-    ctx = []
-    while len(ctx) < n_ctx:
-        try:
-            b = next(train_iter)
-        except StopIteration:
-            train_iter = iter(train_loader)
-            b = next(train_iter)
-        for j in range(b["input_ids"].shape[0]):
-            if len(ctx) < n_ctx:
-                ctx.append({kk: v[j:j + 1].to(device) for kk, v in b.items()})
+    ctx, train_iter = take_contexts(train_iter, train_loader, n_ctx, device)
     ntok = sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx)
     bare_model.float()
     tf32 = torch.backends.cuda.matmul.allow_tf32
