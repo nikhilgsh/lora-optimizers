@@ -912,6 +912,14 @@ def make_parser():
                         help="If >0, at every --merged_step_every step, evaluate per-example held-out "
                              "loss on this many fixed eval batches before and after the optimizer step "
                              "and log event loss_delta (RMS and mean of Δℓ_i). 0 disables.")
+    parser.add_argument("--gauge_log_out", type=str, default=None,
+                        help="Diagnostic: every step, measure each LoRA pair's least-squares gauge component X of the "
+                             "factor displacement and its accumulated drift (lora_playground.gauge_transport."
+                             "TrainGaugeRecorder; also keeps raw vs gauge-transported momentum and r x r Gram trackers); "
+                             "saved to this .npz at the end of training.")
+    parser.add_argument("--gauge_score_K", type=int, default=0,
+                        help="With --gauge_log_out: at the end, score raw vs transported trackers on this many fresh "
+                             "training-batch gradients at the frozen final state (no optimizer step).")
     parser.add_argument("--freeze_lora_A", action=argparse.BooleanOptionalAction, default=False,
                         help="Diagnostic: restore every LoRA A to its pre-step value after each optimizer step, so only B "
                              "trains (A stays at init). Optimizer-agnostic; the optimizer still computes its A step and "
@@ -2525,6 +2533,14 @@ def main():
             raise ValueError("--save_adapter_steps needs --save_adapter_dir")
         adapter_steps = {int(x) for x in args.save_adapter_steps.split(",") if x.strip()}
     merged_pairs = None
+    gauge_rec = gauge_pairs = None
+    if args.gauge_log_out:
+        from lora_playground.gauge_transport import TrainGaugeRecorder
+        _gnamed = collect_lora_pairs_named(model)
+        gauge_pairs = [(A, B) for A, B, _ in _gnamed]
+        gauge_names = [n for _, _, n in _gnamed]
+        gauge_rec = TrainGaugeRecorder(len(gauge_pairs), args.lora_r, device)
+        log_event({"event": "gauge_log_start", "n_pairs": len(gauge_pairs), "out": args.gauge_log_out})
     loss_probe_batches = None
     loss_probe_factors = None
     freeze_A_params = None
@@ -2582,6 +2598,8 @@ def main():
                 freeze_A_params = [A for A, _, _ in collect_lora_pairs_named(model)]
                 log_event({"event": "freeze_lora_A", "n_pairs": len(freeze_A_params)})
             freeze_A_snap = [A.detach().clone() for A in freeze_A_params]
+        if gauge_rec is not None:
+            gauge_rec.pre(gauge_pairs)
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -2598,6 +2616,8 @@ def main():
                 for A, A0 in zip(freeze_A_params, freeze_A_snap):
                     A.copy_(A0)
             freeze_A_snap = None
+        if gauge_rec is not None:
+            gauge_rec.post(gauge_pairs, step)
         if heldout_batch is not None:
             heldout_direction_losses = measure_heldout_factor_directions(
                 model, optimizer, heldout_batch, device,
@@ -2974,6 +2994,30 @@ def main():
         profiler.stop()
     if wandb_run is not None:
         wandb_run.finish()
+
+    if gauge_rec is not None and is_main():
+        if args.gauge_score_K > 0:
+            class _NoStep:
+                """Stand-in optimizer: run_one_train_step computes the gradient exactly as in training, no update."""
+                def zero_grad(self, set_to_none=True):
+                    for A, B in gauge_pairs:
+                        A.grad = B.grad = None
+
+                def step(self):
+                    pass
+
+            _nostep = _NoStep()
+            model.train()                     # gradients as in training (the last eval may have left eval mode)
+
+            def _fresh():
+                nonlocal train_iter
+                _, _, train_iter, _ = run_one_train_step(
+                    model, _nostep, train_iter, train_loader, grad_accum_steps=args.grad_accum_steps,
+                    max_grad_norm=args.max_grad_norm, device=device)
+            gauge_rec.score(gauge_pairs, _fresh, args.gauge_score_K)
+        gauge_rec.save(args.gauge_log_out, names=gauge_names)
+        log_event({"event": "gauge_log_saved", "path": args.gauge_log_out, "steps": len(gauge_rec.rows),
+                   "score_K": args.gauge_score_K})
 
     if args.save_final_adapter and is_main():
         from safetensors.torch import save_file
