@@ -10,7 +10,7 @@ per-branch signal fractions (scripts/diag/update_noise_run.py), readout scripts/
 
     python scripts/analysis/ab_split_launch.py schedules
     python scripts/analysis/ab_split_launch.py smoke <out.sh>
-    python scripts/analysis/ab_split_launch.py sbatch            # writes results/ab_split/tasks + slurm_pending/*.sbatch
+    python scripts/analysis/ab_split_launch.py pending           # writes results/ab_split/tasks + slurm_pending/*.sbatch
 """
 from __future__ import annotations
 
@@ -141,6 +141,9 @@ def sbatch():
 #   H2 balance, H3 indifference) at Llama-3.2-1B openmath r256, 4000 steps, each split bracketed over 3 S0 peaks
 # REUSE_CHECK: dimuon-split-lora is new; no run with a merged-step schedule on DiMuon exists
 # PREDICTION: results/ab_split/predictions.json
+# COST_CUTS: seeds=1 (decision rule uses sigma=0.0017 from the packed AdamW multiseed anchor); steps=4000 (the
+#   question's horizon); amortize=one 8-GPU job, 10 tasks streamed, fixed_w arms auto-skip if w* is within 0.05 of
+#   an existing arm; one_run=each arm read at 16 evals + adapters at 1000-4000; downscale=no (the question is r256 Llama-1B)
 # ETA: 10.5
 # TIMING_MEASURED: 3.1 s/step MI300X DiMuon Llama-1B r256 (10.5k tok/s, 32768 tok/step; logs/e1_dimuon_olmo_opc_r256_mi300)
 #   per arm 4000 x 3.1 = 3.4 h + 16 evals x 3 (live, EMA 0.99, 0.998) x 107 s (MI300 smoke) = 1.4 h + spectrum ~0.1 h = 5 h;
@@ -171,7 +174,7 @@ def main():
         open(f"{ROOT}/scripts/analysis/ab_split_probe.sh", "w").write(probe_script())
         open(f"{ROOT}/scripts/analysis/ab_split_fixedw.sh", "w").write(fixedw_script())
         open(sys.argv[2], "w").write(smoke())
-    elif sys.argv[1] == "sbatch":
+    elif sys.argv[1] == "pending":
         open(f"{ROOT}/scripts/analysis/ab_split_probe.sh", "w").write(probe_script())
         open(f"{ROOT}/scripts/analysis/ab_split_fixedw.sh", "w").write(fixedw_script())
         open(f"{OUT}/tasks", "w").write("\n".join(tasks()) + "\n")
