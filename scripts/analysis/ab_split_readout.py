@@ -116,7 +116,7 @@ def final(d):
         spec = events(p, "merged_spectrum")
         last = ev[-1]
         rec = {"step": last["step"], "eval_loss": last["eval_loss"],
-               "ema": {str(e.get("beta")): e["eval_loss"] for e in ema if e["step"] == last["step"]},
+               "ema": {str(e.get("beta")): e["eval_loss_ema"] for e in ema if e["step"] == last["step"]},
                "tracking_max_rel_err": err, "tracking_ok": err < 0.01,
                "w_mean": statistics.mean(r["w"] for r in rows) if rows else None,
                "spread_mean_over_median": statistics.mean(r["mean"] / r["median"] for r in rows if r["median"]),

@@ -1,0 +1,86 @@
+{
+ "bal_hi": {
+  "step": 4000,
+  "eval_loss": 0.37987013866656155,
+  "ema": {
+   "0.99": 0.3801109094005478,
+   "0.998": 0.38034350461729954
+  },
+  "tracking_max_rel_err": 6.046994462509541e-05,
+  "tracking_ok": true,
+  "w_mean": 0.49999997585778744,
+  "spread_mean_over_median": 1.1143825353805004,
+  "spread_rss_over_median": 12.352212365124956,
+  "srank_median_runmean": 129.11762790679933
+ },
+ "bal_lo": {
+  "step": 4000,
+  "eval_loss": 0.3811136161845241,
+  "ema": {
+   "0.99": 0.3813353270270184,
+   "0.998": 0.38206902091183803
+  },
+  "tracking_max_rel_err": 0.0001258964221243626,
+  "tracking_ok": true,
+  "w_mean": 0.4999999930928173,
+  "spread_mean_over_median": 1.0277784019700607,
+  "spread_rss_over_median": 11.084244283355147,
+  "srank_median_runmean": 120.27362985610962
+ },
+ "bal_mid": {
+  "step": 4000,
+  "eval_loss": 0.37887089511977295,
+  "ema": {
+   "0.99": 0.379123739586648,
+   "0.998": 0.37958423492972365
+  },
+  "tracking_max_rel_err": 0.00022724062135365296,
+  "tracking_ok": true,
+  "w_mean": 0.4999999965382261,
+  "spread_mean_over_median": 1.0728504118893907,
+  "spread_rss_over_median": 11.705282404762302,
+  "srank_median_runmean": 125.10420594215392
+ },
+ "pf_hi": {
+  "step": 4000,
+  "eval_loss": 0.3767541896320051,
+  "ema": {
+   "0.99": 0.37695002519665294,
+   "0.998": 0.37741361958435
+  },
+  "tracking_max_rel_err": 9.084992471555301e-05,
+  "tracking_ok": true,
+  "w_mean": 0.643557774575508,
+  "spread_mean_over_median": 0.9950856310597403,
+  "spread_rss_over_median": 10.572146652886913,
+  "srank_median_runmean": 141.3675431251526
+ },
+ "pf_lo": {
+  "step": 4000,
+  "eval_loss": 0.38130593537655255,
+  "ema": {
+   "0.99": 0.3814743307983124,
+   "0.998": 0.3823235722305286
+  },
+  "tracking_max_rel_err": 0.0001686093408411331,
+  "tracking_ok": true,
+  "w_mean": 0.7467777230565106,
+  "spread_mean_over_median": 1.001907567898727,
+  "spread_rss_over_median": 10.62638677892285,
+  "srank_median_runmean": 139.46500749588012
+ },
+ "pf_mid": {
+  "step": 4000,
+  "eval_loss": 0.37774622094170957,
+  "ema": {
+   "0.99": 0.3779383758005787,
+   "0.998": 0.37856038864399305
+  },
+  "tracking_max_rel_err": 9.543125957461297e-05,
+  "tracking_ok": true,
+  "w_mean": 0.6904934447024564,
+  "spread_mean_over_median": 1.0009573188451928,
+  "spread_rss_over_median": 10.624038791919979,
+  "srank_median_runmean": 140.45870027542114
+ }
+}
