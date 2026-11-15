@@ -39,6 +39,9 @@ def parse(argv=None):
     p.add_argument("--noise_std", type=float, default=1.0); p.add_argument("--beta1", type=float, default=0.9)
     p.add_argument("--n_probe", type=int, default=16, help="fresh minibatches per noise-fraction probe")
     p.add_argument("--probe_every", type=int, default=100)
+    p.add_argument("--mN_probe", action="store_true",
+                   help="also store per-S m = <g_bar, u_bar> and N = E<xi, u - u_bar> (sstar_rank_invariance.md eq. 0) "
+                        "from the same resampled-buffer draws; off by default (outputs unchanged)")
     p.add_argument("--seed", type=int, default=0); p.add_argument("--device", default="cuda")
     p.add_argument("--out", default=None)
     return p.parse_args(argv)
@@ -62,11 +65,14 @@ def run(rank, Ss, batch, a, dev):
         ES = (B @ A - Dst) @ Sig
         return ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
 
-    def grads(A, B, nb):
+    def grads(A, B, nb, want_W=False):
         if exact:
             ES = (B @ A - Dst) @ Sig
             return ES @ A.transpose(1, 2), B.transpose(1, 2) @ ES
         X = Lx @ rn(d, nb); R = (B @ A - Dst) @ X - noise(nb)
+        if want_W:   # also the merged-weight minibatch gradient G = R X^T / nb (same draws, no extra RNG use)
+            G = (R @ X.T) / nb
+            return G @ A.transpose(1, 2), B.transpose(1, 2) @ G, G
         return (R @ (A @ X).transpose(1, 2)) / nb, (B.transpose(1, 2) @ R @ X.T) / nb
 
     def step(MB, MA, A, B, a_on):
@@ -78,6 +84,7 @@ def run(rank, Ss, batch, a, dev):
     sums = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("SF", "Sx", "S2", "tail")}
     f_sum, f_n, tail_n, tail_from = torch.zeros(L, device=dev, dtype=torch.float64), 0, 0, a.steps - a.steps // 10
     mB = mA = pB = pA = None
+    mN = {k: torch.zeros(L, device=dev, dtype=torch.float64) for k in ("m", "N", "g2", "xi2")} if a.mN_probe else None
     cbuf = math.sqrt((1 - a.beta1) / (1 + a.beta1))   # stationary noise std of the EMA buffer per unit gradient noise
     for t in range(1, a.steps + 1):
         GB, GA = grads(A, B, b); QB, QA = pop_grads(A, B)
@@ -89,13 +96,26 @@ def run(rank, Ss, batch, a, dev):
         if t > a.steps // 2 and t % a.probe_every == 0 and not exact:
             # noise fraction of the step with the momentum buffer resampled (sstar_rank_invariance.md App. D.1):
             # buffer_d = EMA of population gradients + cbuf (g_d - g_pop), g_d a fresh minibatch gradient
-            Us = []
+            Us, Gs = [], []
             for _ in range(a.n_probe):
-                GBp, GAp = grads(A, B, b)
+                if a.mN_probe:
+                    GBp, GAp, Gp = grads(A, B, b, want_W=True); Gs.append(Gp)
+                else:
+                    GBp, GAp = grads(A, B, b)
                 dBp, dAp = step(pB + cbuf * (GBp - QB), pA + cbuf * (GAp - QA), A, B, True)
                 Us.append(dBp @ A + B @ dAp)
             Us = torch.stack(Us); Ub = Us.mean(0)
             f_sum += ((Us - Ub).square().sum((2, 3)).mean(0) / Us.square().sum((2, 3)).mean(0)).double(); f_n += 1
+            if a.mN_probe:
+                # u = -U/S (descent direction per unit S); g_bar = population merged-weight gradient at the iterate;
+                # xi_d = G_d - g_bar. With u_bar the sample mean over n draws, E[mean_d <xi_d, u_d - u_bar>] = (1-1/n) N
+                # (u_bar contains u_d), so rescale by n/(n-1).
+                gbar = (B @ A - Dst) @ Sig; Xi = torch.stack(Gs) - gbar
+                u, ub = -Us / S, -Ub / S; n = a.n_probe
+                mN["m"] += (gbar * ub).sum((1, 2)).double()
+                mN["N"] += ((Xi * (u - ub)).sum((2, 3)).mean(0) * n / (n - 1)).double()
+                mN["g2"] += gbar.square().sum((1, 2)).double()
+                mN["xi2"] += Xi.square().sum((2, 3)).mean(0).double()
         dB, dA = step(mB, mA, A, B, t > 1)
         U = dB @ A + B @ dA
         sums["SF"] += torch.linalg.matrix_norm(U).double()
@@ -106,13 +126,16 @@ def run(rank, Ss, batch, a, dev):
             sums["tail"] += pop(A, B).double(); tail_n += 1
     out = {k: (v / (tail_n if k == "tail" else a.steps)).tolist() for k, v in sums.items()}
     out["f"] = (f_sum / f_n).tolist() if f_n else [0.0] * L
+    if mN is not None and f_n:
+        out.update({k: (v / f_n).tolist() for k, v in mN.items()})
     return out
 
 
 def main(argv=None):
     a = parse(argv); ranks = [int(r) for r in a.ranks.split(",")]
     Ss = list(np.exp(np.linspace(np.log(a.S_min), np.log(a.S_max), a.n_S)))
-    res = {"args": vars(a), "S_grid": Ss, "batches": {}}
+    args = {k: v for k, v in vars(a).items() if k != "mN_probe" or v}   # flag off: args dict as before the flag existed
+    res = {"args": args, "S_grid": Ss, "batches": {}}
     for bs in a.batches.split(","):
         rows = {}
         for r in ranks:
