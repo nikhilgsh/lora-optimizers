@@ -3,6 +3,7 @@ with a schedule the realized median merged norm equals S(t) and per_factor keeps
 equal branch norms and fixed_w the set B-branch share; pair energy is kept; B = 0 at init steps only B."""
 import json
 import math
+import statistics
 
 import pytest
 import torch
@@ -61,16 +62,17 @@ def test_per_factor_no_schedule_is_dimuon():
         assert torch.allclose(A, A2, atol=1e-6) and torch.allclose(B, B2, atol=1e-6)
 
 
+@pytest.mark.parametrize("n_pairs", [5, 4])
 @pytest.mark.parametrize("split", ["per_factor", "balanced", "fixed_w"])
-def test_schedule_hits_median_target(tmp_path, split):
+def test_schedule_hits_median_target(tmp_path, split, n_pairs):
     sch = _schedule(tmp_path, [1, 11], [0.2, 0.1])
-    pairs = _pairs()
+    pairs = _pairs()[:n_pairs]
     opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split=split, w=0.3, step_schedule=sch)
     for s in range(1, 4):
         _grads(pairs, s)
         pre = [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
         opt.step()
-        med = sorted(x[2] for x in _merged(pre, pairs))[len(pairs) // 2]
+        med = statistics.median(x[2] for x in _merged(pre, pairs))   # train.py's median (mean of middle two)
         target = schedule_target([1, 11], [0.2, 0.1], s)
         assert abs(med - target) < 1e-5 * target
         assert abs(opt._last_step_schedule["merged_median"] - target) < 1e-6

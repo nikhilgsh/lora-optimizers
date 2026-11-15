@@ -153,7 +153,9 @@ class DimuonSplit(torch.optim.Optimizer):
             stat, st_, S_ = self._schedule
             target = schedule_target(st_, S_, t)
             if target is not None:
-                cur = float(n.median()) if stat == "median" else float(n2.sum().sqrt())
+                # statistics.median averages the two middle values for an even pair count, as train.py's
+                # merged_step median does (torch.median would return the lower one)
+                cur = statistics.median(n.tolist()) if stat == "median" else float(n2.sum().sqrt())
                 m = target / max(cur, 1e-30)
         for (A, B), (dA0, dB0, *_), fa, fb in zip(self.pairs, recs, (m * sA).tolist(), (m * sB).tolist()):
             if fa != 0.0:
@@ -171,7 +173,7 @@ class DimuonSplit(torch.optim.Optimizer):
             "target": target, "unscaled": cur, "multiplier": m,
             "w_natural_median": med(w_nat), "w_median": med(w_real),
             "branch_A_median": med(bA), "branch_B_median": med(bB),
-            "merged_median": float((m * n).median()),
+            "merged_median": statistics.median((m * n).tolist()),
             "merged_mean": float((m * n).mean()),
             "merged_rss": float(m * n2.sum().sqrt()),
         }
