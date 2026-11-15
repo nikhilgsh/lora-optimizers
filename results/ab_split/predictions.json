@@ -1,0 +1,30 @@
+{
+ "question": "How should DiMuon's merged-step budget be split between the A-branch U_A = B dA and the B-branch U_B = dB A? Llama-3.2-1B, OpenMathInstruct-2 (packed_v1.1), r256, 4000 steps, seed 0, MI300X (eval partition), all arms one GPU class.",
+ "optimizer": "dimuon-split-lora (lora_playground/dimuon_split.py, commit 7777aacf): DiMuon factor steps; split per pair keeps E = ||B dA0||^2 + ||dB0 A||^2 and sets the B-branch share w; one global multiplier sets median over pairs of ||B dA + dB A||_F = S(t)",
+ "schedule": "S(t) = S0 (4001 - t)/4000, identical json per S0 for every split (results/ab_split/schedules/lin_{lo,mid,hi}_T4000.json)",
+ "S_nat": {"value": 0.054, "source": "logs/lin0_dimuon_llama32_openmath_r256 lr 3e-3 (best lr of that bracket): max_t lr x merged_tangent_over_lr_median = 0.0536 at step 1600"},
+ "S0": {"lo": 0.0382, "mid": 0.054, "hi": 0.0764},
+ "arms": ["pf_lo", "pf_mid", "pf_hi", "bal_lo", "bal_mid", "bal_hi", "fw_lo", "fw_mid", "fw_hi (w = w* from the probe; skipped if |w* - 0.5| < 0.05 or |w* - w_pf(1000)| < 0.05)"],
+ "instrumentation": "eval every 250, weight EMA 0.99/0.998, no BEMA, merged_step + merged_spectrum every 50, step_schedule every 100 (w, branch norms, median/mean/RSS merged norm), adapters at 1000/2000/3000/4000",
+ "sigma": 0.0017,
+ "metric": "live eval_loss at step 4000; per split, the best over S0. A split whose best S0 is lo or hi is unbracketed: reported as a bound, not a result.",
+ "omega_probe": {
+  "run": "per_factor, constant S = 0.054, to step 1000, checkpoint kept",
+  "measurement": "lora_playground/update_noise.py, 12 independent one-step draws from the step-1000 checkpoint, per pair omega_i = ||E U_i||_F / sqrt(E ||U_i||_F^2) (bias-corrected); w* = median over pairs of omega_B^2/(omega_A^2 + omega_B^2)",
+  "primary_variant": "momentum off (beta1 = 0: the step from the fresh gradient), grad_accum 2 = half the production batch; momentum-as-checkpointed and grad_accum 4 reported alongside",
+  "prior_w_star": {"central": 0.65, "range": [0.55, 0.8], "confidence": "low"}
+ },
+ "hypotheses": {
+  "H1_signal_allocation": "the split whose effective w is closest to w* has the lowest best loss. Effective w: balanced 0.5, fixed_w w*, per_factor = run-mean of its realized median w (merged_step dBA_share_median). Supported if the predicted split beats every other by > sigma; refuted if another split beats it by > sigma; otherwise unresolved.",
+  "H2_balance": "balanced has the lowest best loss by > sigma AND the highest run-mean (over merged_spectrum events) of the median-over-pairs merged-step stable rank ||U||_F^2/||U||_2^2.",
+  "H3_indifference": "all splits' best losses lie within sigma = 0.0017 of each other."
+ },
+ "priors": {
+  "per_factor_best_final": {"central": 0.356, "range": [0.352, 0.362], "basis": "lin0 DiMuon lr 3e-3 reaches 0.3475 at 9000 steps; 4000 steps is shorter"},
+  "balanced_minus_per_factor": {"range": [-0.004, 0.003]},
+  "credences": {"H3": 0.45, "balanced better by > sigma": 0.30, "per_factor better by > sigma": 0.25},
+  "per_factor_realized_w": "starts ~0.93 and falls toward ~0.6 (lin0 DiMuon trajectory), run mean ~0.68",
+  "best_S0": "mid for every split (S0 grid centred on DiMuon's natural peak)"
+ },
+ "controls": "assert per arm: realized median merged norm (merged_step events) within 1% of S(t) at every logged step; report run-mean of mean/median and RSS/median of the per-pair merged norms per arm (cross-pair spread)."
+}
