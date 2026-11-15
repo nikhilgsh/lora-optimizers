@@ -32,12 +32,12 @@ The gradient side gives the exponent of $S^*$:
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
 | from the gradient side, (5) | $-0.09$ | $-0.052$ |
-| from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.039$ |
+| from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.042$ |
 | measured | $-0.085$ | $-0.051$ |
 
 On Llama (5) matches the measurement only because two of its assumptions fail in opposite directions (§7):
 - the drained floor divided by $\tfrac S4 N$, the constant of (3), falls as $r^{-0.12}$.
-- the power $\nu$ of the floor in $S$ rises as $r^{+0.09}$, while (1) takes it rank-free.
+- the power $\nu$ of the floor in $S$ rises as $r^{+0.08}$, while (1) takes it rank-free.
 
 The optimum condition depends on the floor only through $\nu F$, so the two errors nearly cancel. With both measured and $\lambda$ of (4) rank-free, the gradient side gives the exponent in the second row, which differs from the measured one by less than the 0.02 the $S^*$ grid resolves (§6).
 
@@ -216,28 +216,29 @@ $N \propto r^{0.23}$, against the fitted $\alpha = 0.18$.
 |---|---|---|---|---|---|
 | $\nu$ | 0.76 | 0.78 | 0.87 | 0.95 | 0.95 |
 
-$\nu$ rises as $r^{+0.09}$, against the rank-free $\nu$ of (1).
+These averaged-weight values rise as $r^{+0.09}$, against the rank-free $\nu$ of (1).
 
-The fraction is not the same at every $S$. A second drain at r16 gives:
+The fraction is not the same at every $S$. Drains at a second step size give:
 
-| r16 | $S = 0.036$ | $S = 0.051$ |
+| | r16 | r256 |
 |---|---|---|
-| drained floor | 0.0118 | 0.0148 |
-| averaged-weight floor over drained floor | 0.745 | 0.785 |
+| drained floor at $S = 0.051$ | 0.0148 | 0.0222 |
+| averaged-weight floor over drained floor at $S = 0.051$ | 0.785 | 0.765 |
+| $\nu$ from the drained floors at $S = 0.036$ and $0.051$ | 0.64 | 0.80 |
 
-- The drained floors give $\nu = 0.64$ at r16, against 0.76 from the averaged-weight floors.
-- The rank exponent of $\nu$ above stands only if the averaged-weight floors overstate $\nu$ by the same amount at every rank. The drained $\nu$ at r256 is not measured.
+- The averaged-weight floors overstate $\nu$ by 0.12 at r16 and 0.15 at r256.
+- The drained $\nu$ rises as $r^{+0.08}$, close to the averaged-weight exponent.
 
 **Mean path, test of (4), Llama.** At $S = 0.036$ the slope of the mean-path loss follows from the total loss $\mathcal L = \bar{\mathcal L} + F$ without averaged weights,
 $$-\frac{\partial\bar{\mathcal L}}{\partial\ln S} = \nu F - \frac{\partial\mathcal L}{\partial\ln S},$$
-with $\partial\mathcal L/\partial\ln S$ from the parabola in $\ln S$ fitted to each rank's total loss and $F$, $\nu$ from the tables above. Dividing by $m$ gives $\lambda$ of (4):
+with $\partial\mathcal L/\partial\ln S$ from the parabola in $\ln S$ fitted to each rank's total loss, and $F$ and the drained $\nu$ from the tables above. Dividing by $m$ gives $\lambda$ of (4):
 
 | rank | 16 | 256 |
 |---|---|---|
-| $-\partial\bar{\mathcal L}/\partial\ln S$ | 0.0099 | 0.0132 |
-| $\lambda$ | 0.93 | 0.96 |
+| $-\partial\bar{\mathcal L}/\partial\ln S$ | 0.0084 | 0.0107 |
+| $\lambda$ | 0.80 | 0.78 |
 
-$\lambda \propto r^{+0.01}$, so (4) holds on Llama.
+$\lambda \propto r^{-0.01}$, so (4) holds on Llama.
 
 **Mean path without the fit** (Qwen, drained weights). The change of the drained loss between two learning rates a factor 2 apart, per distance moved, gives an estimate of $\beta$:
 - its rank exponent is 0.19 at first order and 0.25 at second order,
@@ -597,7 +598,7 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 - $m/N \propto r^{-0.152}$ against $\beta-\alpha$ from $S^*$,
   $$\beta-\alpha = -0.051\times 2.92 = -0.149,$$
   so the gradient side predicts $S^* \propto r^{-0.052}$ against the measured $r^{-0.051}$.
-- That prediction takes the floor as $\tfrac S4 N$ with a rank-free constant, which fails on Llama (§7). With the measured constant and $\nu$ it becomes $r^{-0.039}$ (§1).
+- That prediction takes the floor as $\tfrac S4 N$ with a rank-free constant, which fails on Llama (§7). With the measured constant and drained $\nu$ it becomes $r^{-0.042}$ (§1).
 - The fit of (1) gives $\beta-\alpha = -0.05$, within its uncertainty.
 - The exponent of $\mathrm{SNR}_f$ agrees with the separate measurement of §8 ($+0.15$).
 - Its level differs by 2–20%, from different draws and the retrained weights.
@@ -746,7 +747,7 @@ $$\rho = \frac{S_x^2}{\|\Delta w\|_F^2\,\operatorname{tr}\Sigma_x/d_{\rm in}},$$
 In the order they would change the conclusion:
 1. **Why the constant of (3) and $\nu$ depend on rank on Llama** (§7) is not derived.
    - In the toy models (`toy_models.md`) the nonlinearity of the polar step breaks (3), and normalised SGD restores it. Whether that is the cause on Llama is untested.
-   - The rank exponent of $\nu$ comes from averaged-weight floors, which overstate $\nu$ at r16 (§7). Whether they overstate it equally at r256 is untested; a drained floor at r256 and a second $S$ would decide it.
+   - The drained $\nu$ is measured at the end ranks only, from two step sizes each (§7).
 2. **What sets the energy balance of the final residual stream** (§9, (9b)).
    - (9a) reduces the fall of the curvature trace with rank to the mean square $m$ of the residual stream entering the final RMSNorm, and (9b) splits its growth into an injection and a pull.
    - Why the injection grows as $r^{0.14}$ and why the pull is nearly rank-free are not derived.

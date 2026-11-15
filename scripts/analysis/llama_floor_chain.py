@@ -2,7 +2,7 @@
 
 Inputs:
   results/frob_drain/r{16,256}.log          2000 steps at S = 0.036, then 500 steps at S/10 (eval every 250)
-  results/frob_drain/r16_S0.051.log         same at S = 0.051 (optional; used for the S-independence check)
+  results/frob_drain/r{16,256}_S0.051.log   same at S = 0.051; nu at the end ranks is taken from the two drained floors
   results/assumption_tests/llama_S0.036/r{r}_ema_synbuf.json   N and m at the averaged weights
   grid results/frob_ema{,_l40s}/ via lora_playground.sstar_powerlaw  (averaged-weight floors, total eval loss)
 Prints:
@@ -43,6 +43,14 @@ def main():
     nu = {r: float(np.polyfit(np.log(sorted(ema[r])), np.log([ema[r][s] for s in sorted(ema[r])]), 1)[0]) for r in ranks}
     grid = sp.observed_grid()
 
+    nu_ema = dict(nu)
+    for r in ENDS:                                # drained nu from the two drained floors where both exist
+        p = f"results/frob_drain/r{r}_S0.051.log"
+        if os.path.exists(p) and 2500 in evals(p):
+            e0, e1 = evals(f"results/frob_drain/r{r}.log"), evals(p)
+            nu[r] = float(np.log((e1[2000] - e1[2500]) / (e0[2000] - e0[2500])) / np.log(0.051 / S0))
+            print(f"r{r}: drained nu {nu[r]:.3f} (averaged-weight {nu_ema[r]:.3f}), averaged-weight over drained floor at "
+                  f"S=0.051 {ema[r][0.051] / (e1[2000] - e1[2500]):.3f}")
     F, R3, slope, lam, mN = {}, {}, {}, {}, {}
     print("rank   F_drained   R3     d2/d1   F_ema/F_drained   nu     -dLbar/dlnS   lambda")
     for r in ENDS:
@@ -59,19 +67,12 @@ def main():
               f"{nu[r]:.3f}  {slope[r]:.5f}      {lam[r]:.3f}")
     print("nu by rank: " + "  ".join(f"r{r} {nu[r]:.3f}" for r in ranks))
     e = {k: exponent(ENDS, [d[r] for r in ENDS]) for k, d in (("c", R3), ("lambda", lam), ("m/N", mN), ("F", F))}
-    e["nu"] = exponent(ranks, [nu[r] for r in ranks])
+    e["nu"] = exponent(ENDS, [nu[r] for r in ENDS])
     rho = e["m/N"] + e["lambda"] - e["c"] - e["nu"]
     kn = 2.92                                     # kappa + nu of the fit of (1), §7
-    print("rank exponents (r16-r256; nu over all ranks): " + "  ".join(f"{k} {v:+.3f}" for k, v in e.items()))
+    print("rank exponents (r16-r256): " + "  ".join(f"{k} {v:+.3f}" for k, v in e.items()))
     print(f"chain: S* exponent = (e(m/N) + e(lambda) - e(c) - e(nu)) / (kappa+nu) = {rho:+.3f} / {kn} = {rho / kn:+.3f}"
           f"   (N in place of F: {e['m/N'] / kn:+.3f})")
-    p = "results/frob_drain/r16_S0.051.log"
-    if os.path.exists(p):
-        ev = evals(p)
-        if 2500 in ev:
-            Fd = ev[2000] - ev[2500]
-            print(f"S=0.051, r16: F_drained {Fd:.5f}  F_ema/F_drained {ema[16][0.051] / Fd:.3f}  "
-                  f"drained nu(r16) {np.log(Fd / F[16]) / np.log(0.051 / S0):.3f}")
 
 
 if __name__ == "__main__":
