@@ -185,3 +185,32 @@ def test_curv_w_per_pair_shares_and_target(tmp_path):
     opt2.load_state_dict(sd)
     _grads(opt2.pairs, 9)
     opt2.step()
+
+
+def _anisotropic_small_grads(pairs, g):
+    for A, B in pairs:
+        A.grad = 1e-3 * torch.randn(A.shape, generator=g)
+        B.grad = 1e-3 * torch.linspace(0.2, 3.0, B.shape[0])[:, None] * torch.randn(B.shape, generator=g)
+
+
+def test_curv_w_small_gradients_not_pinned_to_half():
+    """Known positive for the ones-init bug: at realistic gradient scale the raw EMA of a ones init kept P, Q ~uniform
+    for thousands of steps and pinned w = c_A/(c_A+c_B) at 0.5. P must carry the output-side anisotropy after a few
+    steps (scale-free check: P, Q are defined only up to P -> cP, Q -> Q/c)."""
+    pairs = _pairs()
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split="curv_w", curv_warmup=1)
+    g = torch.Generator().manual_seed(3)
+    for _ in range(3):
+        _anisotropic_small_grads(pairs, g)
+        opt.step()
+    p = opt.state[pairs[0][0]]["kl_p"]
+    assert float(p.std() / p.mean()) > 0.3
+
+
+def test_curv_w_zero_B_skips_observation():
+    pairs = _pairs(zero_B=True)
+    opt = DimuonSplit(pairs, lr=1e-2, precision="fp32", split="curv_w")
+    _grads(pairs, 0)
+    opt.step()
+    st = opt.state[pairs[0][0]]
+    assert st["kl_n"] == 0 and torch.equal(st["kl_p"], torch.ones_like(st["kl_p"]))

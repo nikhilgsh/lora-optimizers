@@ -170,12 +170,24 @@ class DimuonSplit(torch.optim.Optimizer):
             for A, B in self.pairs:
                 stA = self.state[A]
                 if "kl_p" not in stA:
+                    # kl_p / kl_q: bias-corrected EMAs read by kron_curv; kl_mp / kl_mq: raw EMAs started at zero.
+                    # Mixing a ones init into the EMA itself kept P, Q ~uniform for thousands of steps (observations
+                    # are orders of magnitude below 1), so c_A = c_B and w = c_A/(c_A+c_B) sat at 0.5.
                     stA["kl_p"] = torch.ones(B.shape[0], device=B.device)
                     stA["kl_q"] = torch.ones(A.shape[1], device=A.device)
-                if A.grad is not None and B.grad is not None:
+                    stA["kl_mp"] = torch.zeros(B.shape[0], device=B.device)
+                    stA["kl_mq"] = torch.zeros(A.shape[1], device=A.device)
+                    stA["kl_n"] = 0
+                # B = 0 at init gives G_A = B^T G = 0 and a singular C_B: observe only once B is nonzero
+                if A.grad is not None and B.grad is not None and bool(B.ne(0).any()):
                     ph, qh = kl_diag_observe(A, B, stA["kl_p"], stA["kl_q"], A.grad, B.grad)
-                    stA["kl_p"].mul_(self.curv_beta).add_(ph, alpha=1 - self.curv_beta)
-                    stA["kl_q"].mul_(self.curv_beta).add_(qh, alpha=1 - self.curv_beta)
+                    stA["kl_mp"].mul_(self.curv_beta).add_(ph, alpha=1 - self.curv_beta)
+                    stA["kl_mq"].mul_(self.curv_beta).add_(qh, alpha=1 - self.curv_beta)
+                    stA["kl_n"] = int(stA["kl_n"]) + 1
+                    bc = 1.0 - self.curv_beta ** stA["kl_n"]
+                    for kk, mk in (("kl_p", "kl_mp"), ("kl_q", "kl_mq")):
+                        v = stA[mk] / bc
+                        stA[kk] = v.clamp_min(1e-12 * float(v.mean().clamp_min(1e-30)))
         steps = self._factor_steps(lr)
         recs = []   # per pair: (dA0, dB0, a2, b2, c) as 0-d tensors
         for A, B in self.pairs:
