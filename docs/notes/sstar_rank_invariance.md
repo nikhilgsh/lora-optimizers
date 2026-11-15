@@ -494,14 +494,20 @@ with bars the mean per entry over target tokens. Once training is past its first
 - The rank exponent of $\operatorname{tr}H_i$ is mild because its rank-dependent part is the small difference of two nearly cancelling terms.
 - The pull scatters by about 45% between 500-step intervals. A second set of probe sequences reproduces each interval's value, so the scatter belongs to the trajectory and not to sampling.
 
-A linear restoring law $\mathrm dm/\mathrm dk = a - \kappa m$ fits both ranks over steps 1000–4000:
+A linear restoring law $\mathrm dm/\mathrm dk = a - \kappa m$ fits both ranks. Over steps 1000–4000, and refitted over steps 4000–20000 on 20000-step runs at the same $S$ (same probe sequences, adapters every 2000 steps):
 
-| | $a$ per step | $\kappa$ per step | $m_\infty = a/\kappa$ |
-|---|---|---|---|
-| r16 | $2.4\times10^{-5}$ | $9.0\times10^{-5}$ | 0.27 |
-| r256 | $3.5\times10^{-5}$ | $6.8\times10^{-5}$ | 0.51 |
+| | fit window | $a$ per step | $\kappa$ per step | $m_\infty = a/\kappa$ |
+|---|---|---|---|---|
+| r16 | 1000–4000 | $2.4\times10^{-5}$ | $9.0\times10^{-5}$ | 0.27 |
+| r256 | 1000–4000 | $3.5\times10^{-5}$ | $6.8\times10^{-5}$ | 0.51 |
+| r16 | 4000–20000 | $0.9\times10^{-5}$ | $3.3\times10^{-5}$ | 0.28 |
+| r256 | 4000–20000 | $1.9\times10^{-5}$ | $3.4\times10^{-5}$ | 0.57 |
 
-If the law holds, the rank exponent of $\operatorname{tr}H_i$ keeps growing until both ranks reach $m_\infty$. The 20000-step runs at fixed $S$ test this. Through (9a), the fall of $\operatorname{tr}H_i$ with rank raises $\mathrm{SNR}_W$ and partly offsets the fall of $\omega$ in $m/N$ (§11).
+- Started from the measured $m$ at step 4000, the 1000–4000 law predicts $m$ at step 20000 to within 0.005 at r16. At r256, $m$ rises to 0.418, 79% of the predicted rise.
+- Over the longer window $\kappa$ is the same at both ranks, so the rank dependence sits in the injection $a$.
+- The ratio of $m$ at r256 to $m$ at r16 grows from 1.26 at step 4000 to 1.61 at step 20000. Through (9a) the rank exponent of $\operatorname{tr}H_i$ keeps growing until both ranks reach $m_\infty$.
+
+Through (9a), the fall of $\operatorname{tr}H_i$ with rank raises $\mathrm{SNR}_W$ and partly offsets the fall of $\omega$ in $m/N$ (§11).
 
 The probes of §10 at the shorter and longer runs give the factors of $m/N = \mathrm{SNR}_f\,\omega$ at each length (rank exponents over r16–r256, averaged weights):
 
@@ -897,6 +903,7 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Twin, keep and strip adapters (§9) | `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/`, scored in `results/assumption_tests/llama_S0.036/tscan/{twin_curv,hybrid_curv}.json` | `python scripts/analysis/make_twins.py <factors_dir> <out_dir> <tags>`, then `scripts/analysis/fisher_check.py` |
 | Fisher trace at the final residual stream, (9a) (§9) | `results/assumption_tests/llama_S0.036/tscan/top_curv.json` | `scripts/analysis/top_curv.py --adapters r16_s500:<file>,...,base:none` |
 | Energy balance of the final residual stream, (9b) (§9) | `results/assumption_tests/llama_S0.036/tscan/residual_increments_r{16,256}{,_ds1}.json` | `scripts/analysis/residual_increments.py --chain <tag:file,...> [--data_seed 1]` |
+| $m$ over steps 4000–20000, OU refit (§9) | `results/assumption_tests/long_run/ou_m/m_r{16,256}.json` | `scripts/analysis/peft_to_factors.py` on `lora_ckpt/e17_long/r{16,256}_S0.036/adapters/step*`, then `.tmp_launch/ou_m_long.sh` |
 | Drift and random walk of the adapter (§9) | adapters every 500 steps in `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/r{16,256}` | `scripts/analysis/increment_correlation.py --ref <independent adapter>` |
 | Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
