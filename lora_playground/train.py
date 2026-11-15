@@ -1007,6 +1007,22 @@ def make_parser():
                         help="With --branch_curv_draws: instead of the exact JVP form, run the cheap estimators of "
                              "lora_playground/branch_curv_est.py (sampled-label per-sequence / micro-batch, curv_w's "
                              "KL-diag P x Q) on the same mean step and contexts, and write their raw samples here.")
+    parser.add_argument("--branch_scalar_out", type=str, default=None,
+                        help="With --branch_curv_draws (the pilot draws for the mean step): per-pair, per-branch scalar "
+                             "sign-model parameters (slope mean/variance over training batches, GN curvature and "
+                             "curvature cosine, DiMuon sign check, held-out line check); "
+                             "lora_playground/branch_curvature.py branch_scalar. Writes JSON here.")
+    parser.add_argument("--branch_scalar_p_out", type=str, default=None,
+                        help="With --branch_curv_draws K: only the draw-Gram part of the scalar sign-model test "
+                             "(branch_curvature.branch_draw_gram: per-pair p, m, leave-one-out cosines of the K "
+                             "DiMuon branch steps). Writes JSON here.")
+    parser.add_argument("--branch_scalar_pair_cross", type=int, default=0,
+                        help="with --branch_scalar_p_out: draws whose per-pair A/B noise GN cross-cosine is measured")
+    parser.add_argument("--branch_scalar_batches", type=int, default=32, help="slope batches M (one draw each)")
+    parser.add_argument("--branch_scalar_sign", type=int, default=32, help="further DiMuon draws K2 for the sign check")
+    parser.add_argument("--branch_scalar_line_ctx", type=int, default=64, help="held-out eval sequences, line check")
+    parser.add_argument("--branch_scalar_line_pairs", type=str, default=None,
+                        help="comma list of pair-name substrings for the line check (default: one per module type)")
     parser.add_argument("--branch_curv_est_seq", type=int, default=64, help="per-sequence sampled-label passes")
     parser.add_argument("--branch_curv_est_micro", type=int, default=256, help="training micro-batches")
     parser.add_argument("--branch_curv_est_check", type=int, default=2, help="pairs re-measured with the exact form")
@@ -2447,6 +2463,38 @@ def main():
         if args.valley_probe_out:
             valley_probe.write(res, args.valley_probe_out)
         log_event({"event": "valley_probe_done"})
+        return
+    if args.branch_curv_draws > 0 and args.branch_scalar_p_out:
+        from lora_playground import branch_curvature
+        if resume_state is None:
+            raise ValueError("--branch_scalar_p_out requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        res = branch_curvature.branch_draw_gram(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named], train_iter=train_iter,
+            train_loader=train_loader, n_draws=args.branch_curv_draws, accum=args.grad_accum_steps,
+            max_grad_norm=args.max_grad_norm, device=device, log=log_event, n_ctx=args.branch_curv_ctx,
+            scale=args.lora_alpha / args.lora_r, pair_cross_draws=args.branch_scalar_pair_cross)
+        branch_curvature.write(res, args.branch_scalar_p_out)
+        log_event({"event": "branch_draw_gram_done"})
+        return
+    if args.branch_curv_draws > 0 and args.branch_scalar_out:
+        from lora_playground import branch_curvature
+        if resume_state is None:
+            raise ValueError("--branch_scalar_out requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        _names = [n for _, _, n in _named]
+        res = branch_curvature.branch_scalar(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=_names, train_iter=train_iter, train_loader=train_loader,
+            eval_loader=eval_loader, n_pilot=args.branch_curv_draws, n_batches=args.branch_scalar_batches,
+            n_sign=args.branch_scalar_sign, accum=args.grad_accum_steps, max_grad_norm=args.max_grad_norm,
+            device=device, n_ctx=args.branch_curv_ctx, n_line_ctx=args.branch_scalar_line_ctx,
+            line_pairs=branch_curvature.pick_line_pairs(_names, args.branch_scalar_line_pairs),
+            scale=args.lora_alpha / args.lora_r, log=log_event)
+        branch_curvature.write(res, args.branch_scalar_out)
+        print(branch_curvature.format_summary(res), file=sys.stderr, flush=True)
+        log_event({"event": "branch_scalar_done"})
         return
     if args.branch_curv_draws > 0 and args.branch_curv_est_out:
         from lora_playground import branch_curv_est

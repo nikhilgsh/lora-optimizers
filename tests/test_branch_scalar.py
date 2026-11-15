@@ -1,0 +1,194 @@
+"""CPU checks of the per-branch scalar sign model in lora_playground/branch_curvature.py: the factor-gradient slope
+identity s = -<grad_A L, dA>/||u_A|| = -<grad_W L, e_A> with alpha/r != 1; the two-JVP bilinear GN form (c_A, c_B and
+the cross term) against an explicit Jacobian; branch inner products; the line fit; the summary statistics on draws
+whose answer is known; the line-pair picker; and mean_step_draws' on_draw path (pre-clip gradients, no storage)."""
+import math
+
+import numpy as np
+import torch
+
+import lora_playground.branch_curvature as bc
+from lora_playground.branch_curvature import (branch_energy, branch_inner, branch_scalar_ratios, branch_scalar_summary,
+                                              gn_bilinear, line_fit, pick_line_pairs, softmax_gn_bilinear,
+                                              softmax_gn_quad)
+
+
+def _toy(seed=0, n=12, d_in=7, d_out=9, r=3):
+    g = torch.Generator().manual_seed(seed)
+    mk = lambda *s: torch.randn(*s, generator=g, dtype=torch.float64)
+    y = torch.randint(0, d_out, (n,), generator=g)
+    return mk(n, d_in), mk(d_out, d_in), mk(r, d_in), mk(d_out, r), mk(r, d_in), mk(d_out, r), y
+
+
+def _explicit_bilinear(X, W, U1, U2):
+    f = lambda w: X @ w.reshape(W.shape).T
+    J = torch.autograd.functional.jacobian(f, W.reshape(-1))
+    p = torch.softmax(f(W.reshape(-1)), -1)
+    tot = 0.0
+    for t in range(X.shape[0]):
+        H = torch.diag(p[t]) - torch.outer(p[t], p[t])
+        tot += (U1.reshape(-1) @ J[t].T @ H @ J[t] @ U2.reshape(-1)).item()
+    return tot
+
+
+def test_bilinear_consistent_with_quad():
+    g = torch.Generator().manual_seed(1)
+    lg, d1, d2 = (torch.randn(6, 13, generator=g) for _ in range(3))
+    q11, q22, q12 = (x.item() for x in softmax_gn_bilinear(lg, d1, d2))
+    assert abs(q11 - softmax_gn_quad(lg, d1).item()) < 1e-4 * q11
+    assert abs(q22 - softmax_gn_quad(lg, d2).item()) < 1e-4 * q22
+    assert abs(softmax_gn_quad(lg, d1 + d2).item() - (q11 + q22 + 2 * q12)) < 1e-4 * (q11 + q22)
+
+
+def test_slope_identity_and_curvature_with_scale():
+    X, W0, A, B, dA, dB, y = _toy()
+    s = 2.5                                              # alpha/r != 1
+    A, B = A.clone().requires_grad_(), B.clone().requires_grad_()
+    loss = torch.nn.functional.cross_entropy(X @ (W0 + s * B @ A).T, y)
+    gA, gB = torch.autograd.grad(loss, [A, B])
+    W = (W0 + s * B @ A).detach().requires_grad_()
+    gW, = torch.autograd.grad(torch.nn.functional.cross_entropy(X @ W.T, y), [W])
+    A, B = A.detach(), B.detach()
+    EA, EB = branch_energy(A, B, dA, dB)
+    nA, nB = s * math.sqrt(EA), s * math.sqrt(EB)
+    eA, eB = s * B @ dA / nA, s * dB @ A / nB
+    assert abs(-(gA * dA).sum().item() / nA - (-(gW * eA).sum().item())) < 1e-10
+    assert abs(-(gB * dB).sum().item() / nB - (-(gW * eB).sum().item())) < 1e-10
+    logits = lambda a, b: X @ (W0 + s * b @ a).T
+    q11, q22, q12 = (x.item() for x in gn_bilinear(logits, [A, B], [dA / nA, torch.zeros_like(B)],
+                                                   [torch.zeros_like(A), dB / nB]))
+    W = W0 + s * B @ A
+    assert abs(q11 - _explicit_bilinear(X, W, eA, eA)) < 1e-5 * max(1, q11)
+    assert abs(q22 - _explicit_bilinear(X, W, eB, eB)) < 1e-5 * max(1, q22)
+    assert abs(q12 - _explicit_bilinear(X, W, eA, eB)) < 1e-5 * max(1, abs(q12))
+
+
+def test_branch_inner():
+    _, _, A, B, dA, dB, _ = _toy(2)
+    g = torch.Generator().manual_seed(3)
+    dA2, dB2 = torch.randn(dA.shape, generator=g, dtype=torch.float64), torch.randn(dB.shape, generator=g,
+                                                                                    dtype=torch.float64)
+    iA, iB = branch_inner(A, B, dA, dB, dA2, dB2)
+    assert abs(iA - ((B @ dA) * (B @ dA2)).sum().item()) < 1e-9
+    assert abs(iB - ((dB @ A) * (dB2 @ A)).sum().item()) < 1e-9
+    assert np.allclose(branch_inner(A, B, dA, dB, dA, dB), branch_energy(A, B, dA, dB))
+
+
+def test_line_fit_exact_quadratic():
+    z = [-2.0, -1.0, 1.0, 2.0]
+    L0, mu, c = 1.3, 0.04, 0.7
+    mf, cf = line_fit(z, [L0 - mu * x + c * x * x / 2 for x in z], L0)
+    assert abs(mf - mu) < 1e-12 and abs(cf - c) < 1e-12
+
+
+def test_summary_known_answer():
+    rng = np.random.default_rng(0)
+    D, M = 40000, 20000
+    mu = np.array([[0.3, 0.6], [1.0, 0.5]])          # (P=2, 2)
+    sd = np.array([[1.0, 2.0], [0.5, 1.0]])
+    c = np.array([[2.0, 1.0], [4.0, 1.0]])
+    s = mu + sd * rng.standard_normal((D, 2, 2))
+    q = np.sign(s)                                    # an exact sign step along e: <q, e> = sign(s)
+    rows = branch_scalar_summary(s, q, c, np.zeros(2), np.array([0.6, 0.7]), M)
+    g = lambda k: np.asarray(rows[k])
+    assert np.allclose(g("mu"), mu, atol=0.03) and np.allclose(g("sigma2"), sd ** 2, rtol=0.03)
+    assert np.allclose(g("l"), mu ** 2 / (2 * c), atol=0.01)
+    assert np.allclose(g("noise_to_curv"), sd ** 2 / c, rtol=0.03)
+    assert np.allclose(g("m"), g("pred_m"), atol=0.02)
+    assert np.allclose(g("p_perp"), 0, atol=1e-12) and np.allclose(g("sign_agree"), 1)
+    assert np.allclose(g("w_eq"), c[:, 0] / c.sum(1))
+    out = branch_scalar_ratios(rows)
+    Y = np.sqrt((mu[:, 0] ** 2 / c[:, 0]) / (mu[:, 1] ** 2 / c[:, 1]))
+    assert abs(out["Y_A_over_Y_B"]["median"] - np.median(Y)) < 0.03
+    nc = (sd[:, 0] ** 2 / c[:, 0]) / (sd[:, 1] ** 2 / c[:, 1])
+    assert abs(out["nc_A_over_nc_B"]["median"] - np.median(nc)) < 0.03
+    assert out["n_valid_l"] == 2 and out["prediction"]["band"] == [0.7, 1.4]
+
+
+def test_bias_correction_removes_pure_noise():
+    rng = np.random.default_rng(1)
+    s = rng.standard_normal((200000, 1, 2))           # mu = 0: l estimates 0 (uncorrected mu^2 would be 1/M > 0)
+    rows = branch_scalar_summary(s, np.sign(s), np.ones((1, 2)), np.zeros(1), np.zeros(1), 32)
+    blk = lambda k: s[k * 32:(k + 1) * 32]
+    l_mean = np.mean([branch_scalar_summary(blk(k), np.sign(blk(k)), np.ones((1, 2)), np.zeros(1), np.zeros(1),
+                                            32)["l"][0][0] for k in range(5000)])
+    assert abs(l_mean) < 2e-3
+    assert np.isfinite(rows["l"][0][0])
+
+
+def test_pick_line_pairs():
+    mods = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    names = [f"base_model.model.model.layers.{L}.{'self_attn' if m[0] in 'qkvo' else 'mlp'}.{m}[default]"
+             for L in range(16) for m in mods]
+    idx = pick_line_pairs(names)
+    assert len(idx) == 7 and len({names[i].split(".")[-1] for i in idx}) == 7
+    assert [int(names[i].split("layers.")[1].split(".")[0]) for i in idx] == [0, 2, 5, 8, 10, 12, 15]
+    assert pick_line_pairs(names, "layers.3.mlp.up_proj,layers.0.self_attn.q") == [3 * 7 + 5, 0]
+
+
+def test_mean_step_draws_on_draw_undoes_clip(monkeypatch):
+    torch.manual_seed(0)
+    pairs = [(torch.zeros(2, 3, requires_grad=True), torch.zeros(4, 2, requires_grad=True)) for _ in range(3)]
+
+    class Model:
+        def parameters(self):
+            return [p for ab in pairs for p in ab]
+    monkeypatch.setattr(bc, "load_checkpoint", lambda *a, **k: [p.data.zero_() for ab in pairs for p in ab])
+    monkeypatch.setattr(bc, "snapshot_lora_factors", lambda ps: [(A.detach().clone(), B.detach().clone()) for A, B in ps])
+
+    def fake_step(model, optimizer, it, loader, *, grad_accum_steps, max_grad_norm, device, pre_step_callback=None):
+        for j, (A, B) in enumerate(pairs):
+            A.grad, B.grad = torch.full_like(A, float(j + 1)), torch.full_like(B, -1.0)
+        pre = torch.norm(torch.stack([p.grad.norm() for p in model.parameters()])).item()
+        for p in model.parameters():                    # clip_grad_norm_ to max_grad_norm
+            p.grad.mul_(max_grad_norm / pre)
+        pre_step_callback()
+        with torch.no_grad():
+            for j, (A, B) in enumerate(pairs):
+                A.add_(j + 1)
+                A.grad.zero_()                          # an optimizer that consumes .grad must not matter
+        return 0.0, 0, it, {"grad_l2": pre}
+    monkeypatch.setattr(bc, "run_one_train_step", fake_step)
+    got = []
+    dAs, _, _ = bc.mean_step_draws(ckpt=None, bare_model=None, model=Model(), optimizer=None, scheduler=None,
+                                   pairs=pairs, train_iter=None, train_loader=None, n_draws=2, accum=4,
+                                   max_grad_norm=0.5, device="cpu", log=lambda e: None, t0=0.0,
+                                   on_draw=lambda d, sA, sB, g: got.append(([x[0, 0].item() for x in sA],
+                                                                            [gA[0, 0].item() for gA, _ in g],
+                                                                            [gB[0, 0].item() for _, gB in g])))
+    assert all(len(x) == 0 for x in dAs) and len(got) == 2
+    for steps, gAs, gBs in got:
+        assert steps == [1.0, 2.0, 3.0]
+        assert np.allclose(gAs, [1.0, 2.0, 3.0], rtol=1e-6) and np.allclose(gBs, -1.0, rtol=1e-6)
+
+
+def test_gram_cosines_line_and_noise():
+    from lora_playground.branch_curvature import gram_cosines
+    rng = np.random.default_rng(0)
+    e = rng.standard_normal(50)
+    U = np.outer(rng.uniform(0.5, 2, 6), e)               # all draws on one line (same sign)
+    r = gram_cosines(U @ U.T)
+    assert np.allclose(r["cos_loo"], 1) and abs(r["p_loo"]) < 1e-12 and abs(r["m_loo"] - 1) < 1e-12
+    V = rng.standard_normal((6, 20000))                   # independent isotropic draws: cosines ~ 0
+    r = gram_cosines(V @ V.T)
+    assert abs(r["m_loo"]) < 0.05 and r["p_loo"] > 0.99
+    # LOO formula against a direct computation
+    W = rng.standard_normal((5, 30)) + 2 * e[:30]
+    r = gram_cosines(W @ W.T)
+    q = W / np.linalg.norm(W, axis=1, keepdims=True)
+    for j in range(5):
+        o = q[np.arange(5) != j].sum(0)
+        assert abs(r["cos_loo"][j] - q[j] @ o / np.linalg.norm(o)) < 1e-12
+
+
+def test_gram_residual_pca():
+    from lora_playground.branch_curvature import gram_cosines
+    rng = np.random.default_rng(1)
+    e, f = rng.standard_normal(400), rng.standard_normal(400)
+    U = 5 * e + np.outer(rng.standard_normal(10), f)       # mean direction + one noise direction
+    r = gram_cosines(U @ U.T)["resid_pca"]
+    q = U / np.linalg.norm(U, axis=1, keepdims=True)
+    lam = np.linalg.svd(q - q.mean(0), compute_uv=False) ** 2
+    assert abs(r["top1_frac"] - lam[0] / lam.sum()) < 1e-10
+    assert abs(r["participation_ratio"] - lam.sum() ** 2 / (lam ** 2).sum()) < 1e-8
+    assert r["top1_frac"] > 0.95 and r["max_rank"] == 9
