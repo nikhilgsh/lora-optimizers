@@ -173,3 +173,19 @@ def test_r_side_direction():
         PA, PB = r_side_ops(k, A, B, MA, MB)
         assert torch.isfinite(r_side_direction(MA, "A", PA, M_inner=torch.randn(4, 30, generator=g))).all()
         assert torch.isfinite(r_side_direction(MB, "B", PB)).all()
+
+
+def test_snr_per_coord():
+    from lora_playground.cond_decomp import snr_per_coord
+    g = torch.Generator().manual_seed(7)
+    K, r, d = 4000, 3, 5
+    mu = torch.zeros(r, d)
+    mu[:, 0] = torch.tensor([1.0, 2.0, 2.0])      # ||μ||² = 9 on coordinate 0, zero elsewhere
+    sd = torch.tensor([1.0, 1.0, 2.0, 1.0, 1.0])  # per-entry noise sd per coordinate
+    Gs = mu + torch.randn(K, r, d, generator=g) * sd
+    s = snr_per_coord(Gs, "A")
+    assert abs(s[0].item() - 9 / 3) < 0.15 and (s[1:] < 0.02).all()
+    # B orientation and a rotation: rotated coordinates give the rotated answer
+    Q, _ = torch.linalg.qr(torch.randn(d, d, generator=g))
+    sB = snr_per_coord(Q @ Gs.transpose(1, 2), "B", Q)   # Qᵀ (Q Gsᵀ) = Gsᵀ: original coordinates
+    assert torch.allclose(sB, s, atol=1e-4)

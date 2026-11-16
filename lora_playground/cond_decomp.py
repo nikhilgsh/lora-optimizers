@@ -129,7 +129,7 @@ def side_direction(M: torch.Tensor, side: str, Pa, Pb, precision: str = "fp32") 
         X = Pa[:, None] * M if Pa.dim() == 1 else Pa @ M
         Pz = _polar_express(X.unsqueeze(0), precision)[0]
         D = Pb[:, None] * Pz if Pb.dim() == 1 else Pb @ Pz
-    return D / D.norm()
+    return D / D.norm().clamp_min(1e-30)      # all-zero only when an SNR weight vector f is all zero
 
 
 RSIDE = ("r_dimuon", "r_colnorm", "r_diagK", "r_gram")   # r_scalar is supported but is a no-op after renormalising
@@ -189,3 +189,19 @@ def r_side_direction(M, side: str, Pr, Md=None, precision: str = "fp32", damping
     base = L[:, None] * _polar_express(ap(Pr, L[:, None] * X, False).unsqueeze(0), precision)[0]
     D = ap(Pr, base, False)
     return D / D.norm()
+
+
+def snr_per_coord(Gs: torch.Tensor, side: str, V: torch.Tensor | None = None) -> torch.Tensor:
+    """Bias-corrected per-draw signal-to-noise of each d-side coordinate from K gradient draws Gs.
+    A: Gs (K, r, d), coordinates = columns of Gs V; B: Gs (K, d, r), coordinates = rows of Vᵀ Gs (V = identity if None).
+    m = mean over draws (an r-vector per coordinate), v = unbiased per-draw variance Σ_k ||g_k - m||² / (K - 1),
+    s = max(||m||² - v / K, 0) / v."""
+    Gs = Gs.float()
+    if V is not None:
+        Gs = Gs @ V if side == "A" else V.T @ Gs
+    K = Gs.shape[0]
+    m = Gs.mean(0)
+    ax = 0 if side == "A" else 1           # the r axis of m
+    m2 = m.pow(2).sum(ax)
+    v = (Gs - m).pow(2).sum(0).sum(ax) / (K - 1)
+    return (m2 - v / K).clamp_min(0) / v.clamp_min(1e-30)

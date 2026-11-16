@@ -36,6 +36,7 @@ from torch.utils.data import DataLoader
 from lora_playground.branch_curvature import make_logits_fn
 from lora_playground.checkpoint import load_optimizer_payload
 from lora_playground.cond_decomp import (DIRECTIONS, bilinear, factor_direction, first_order, gn_terms, kfac_tilde,
+                                         snr_per_coord,
                                          merged_inner, outlier_index, r_side_direction, r_side_ops, side_direction,
                                          split_outlier, sym_pow)
 from lora_playground.data import PackingCollator
@@ -45,6 +46,18 @@ from lora_playground.utils import collect_lora_pairs_named
 # K-FAC d-side directions: (dense?, a, b) in A: D = msign(M S̃^-a) S̃^-b, B: D = S̃^-b msign(S̃^-a M); r side free
 KDIRS = {"diagK_q": (False, 0.25, 0.25), "denseK_q": (True, 0.25, 0.25), "diagK_h": (False, 0.5, 0.5),
          "denseK_h": (True, 0.5, 0.5), "toner": (True, 0.5, 0.125)}
+# SNR-weighted d-side directions (noise test only): name -> (basis, a, b, fmode, B). A: D = msign(G Pa) Pb, B mirrored,
+# eig basis (S̃ = V diag λ Vᵀ): Pa = V λ^-a Vᵀ (identity if a = 0), Pb = V diag(λ^-b f) Vᵀ; coord basis: diagonal with
+# λ = diag S̃. f = s/(1+s), s = cond_decomp.snr_per_coord from the WEIGHT draws (--snr_draws_file), scaled by B/16;
+# fmode "one": f = 1; "shuf": f permuted across directions within the module (seeded per pair and side).
+SNRDIRS = {}
+for _b, (_basis, _a, _bb) in {"snrE_q": ("eig", 0.25, 0.25), "snrE_h": ("eig", 0.5, 0.5), "wiener": ("eig", 0.0, 1.0),
+                              "snrD_q": ("coord", 0.25, 0.25), "snrD_h": ("coord", 0.5, 0.5)}.items():
+    SNRDIRS[_b] = (_basis, _a, _bb, "snr", 16)
+    SNRDIRS[_b + "_shuf"] = (_basis, _a, _bb, "shuf", 16)
+    for _B in (64, 128):
+        SNRDIRS[f"{_b}_B{_B}"] = (_basis, _a, _bb, "snr", _B)
+SNRDIRS["wiener_f1"] = ("eig", 0.0, 1.0, "one", 16)
 RDIRS = ("r_colnorm", "r_diagK", "r_gram", "r_scalar")   # DiMuon d side + an r-side operator (cond_decomp.r_side_ops)
 IN_GROUP = {"q_proj": "attn", "k_proj": "attn", "v_proj": "attn", "o_proj": "o", "gate_proj": "mlp", "up_proj": "mlp",
             "down_proj": "down"}
@@ -89,6 +102,10 @@ def main():
     ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws"],
                     help="compute one shared input, save it under --shared, and exit")
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
+    ap.add_argument("--draws_file", default="draws.pt", help="noise-test (evaluation) draws under --shared")
+    ap.add_argument("--snr_draws_file", default="draws.pt", help="draws used ONLY to estimate SNR weights")
+    ap.add_argument("--draws_block", type=int, default=1, help="prep draws: 1 = rows just before start, 2 = the next "
+                    "16-batch block before the K-FAC rows (disjoint)")
     ap.add_argument("--kfac_layers", default="0:1000", help="prep kfac: layer range lo:hi (split to bound memory)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -97,7 +114,8 @@ def main():
     dirs_k = [k for k in a.directions.split(",") if k]
     norms = a.norms.split(",")
     noise_k = [k for k in a.noise_dirs.split(",") if k]
-    kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k) if k in KDIRS]
+    kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k) if k in KDIRS or k in SNRDIRS]
+    assert not [k for k in dirs_k if k in SNRDIRS], "SNR directions are noise-test only"
     grid = [float(x) for x in a.grid.split(",")]
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -245,7 +263,8 @@ def main():
     model.train()
     draws = []
     if a.prep == "draws":
-        drows = ds_full.select(range(start - DRAW_ROWS, start - DRAW_ROWS + a.noise_draws * seqs))
+        d0 = start - DRAW_ROWS if a.draws_block == 1 else start - 2 * DRAW_ROWS - KF_ROWS
+        drows = ds_full.select(range(d0, d0 + a.noise_draws * seqs))
         dit = iter(DataLoader(drows, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll))
         for A, B in pairs:
             A.requires_grad_(True); B.requires_grad_(True)
@@ -262,18 +281,28 @@ def main():
         for A, B in pairs:
             A.requires_grad_(False); B.requires_grad_(False)
         log({"event": "noise_draws", "K": len(draws), "sec": time.time() - t0})
-        torch.save(dict(draws=draws, start=start), os.path.join(a.shared, "draws.pt"))
+        torch.save(dict(draws=draws, start=start, block=a.draws_block), os.path.join(a.shared, a.draws_file))
         log({"event": "prep_done", "part": "draws", "sec": time.time() - t0})
         return
     if noise_k:
-        dd = torch.load(os.path.join(a.shared, "draws.pt"))
+        dd = torch.load(os.path.join(a.shared, a.draws_file))
         assert dd["start"] == start
         draws = dd["draws"][:a.noise_draws]
-        log({"event": "loaded_draws", "K": len(draws), "sec": time.time() - t0})
+        log({"event": "loaded_draws", "K": len(draws), "file": a.draws_file, "sec": time.time() - t0})
+    wdraws = []
+    if [k for k in noise_k if k in SNRDIRS and SNRDIRS[k][3] != "one"]:
+        assert a.snr_draws_file != a.draws_file, "SNR weights must come from draws disjoint from the evaluation draws"
+        wd = torch.load(os.path.join(a.shared, a.snr_draws_file))
+        assert wd["start"] == start
+        wdraws = wd["draws"]
+        log({"event": "loaded_snr_draws", "K": len(wdraws), "file": a.snr_draws_file, "sec": time.time() - t0})
+    snr_log = {k: [] for k in noise_k if k in SNRDIRS}
     # ── directions that need the d-side statistics, for the stored M and (noise test) for each draw ──
     def pair_unit(i, dA, dB):
         """rescale pair i's factor step to merged Frobenius norm 1"""
         nn_ = merged_inner(A0[i], B0[i], scal[i], dA, dB, dA, dB) ** 0.5
+        if nn_ == 0:                     # both factors' SNR weights all zero: the pair takes no step
+            return dA * 0, dB * 0
         return dA / nn_, dB / nn_
 
     D = {}
@@ -293,14 +322,46 @@ def main():
             eig_cache = {kk: v for kk, v in eig_cache.items() if kk[0] == ik[0]}   # keep this layer only
             eig_cache[ik] = eig(f"in_{ik[0]}_{ik[1]}.pt")
         ein, eout = eig_cache[ik], eig(f"out_{i}.pt")
+        scache = {}
+
+        def svec(basis, side, V):
+            """per-coordinate SNR of pair i's factor `side` from the weight draws (eig basis V or coordinates)"""
+            key = (basis, side)
+            if key not in scache:
+                Gs = torch.stack([(wd_[0] if side == "A" else wd_[1])[i] for wd_ in wdraws]).to(dev)
+                scache[key] = snr_per_coord(Gs, side, V if basis == "eig" else None)
+                del Gs
+            return scache[key]
         for kind in kfac_needed:
-            dense, pa, pb = KDIRS[kind]
             ops = []
-            for lam, V, dg in (ein, eout):
-                if dense:
-                    ops.append((sym_pow(lam, V, -pa), sym_pow(lam, V, -pb)))
-                else:
-                    ops.append((dg.pow(-pa), dg.pow(-pb)))
+            if kind in KDIRS:
+                dense, pa, pb = KDIRS[kind]
+                for lam, V, dg in (ein, eout):
+                    if dense:
+                        ops.append((sym_pow(lam, V, -pa), sym_pow(lam, V, -pb)))
+                    else:
+                        ops.append((dg.pow(-pa), dg.pow(-pb)))
+            else:
+                basis, pa, pb, fmode, Bsz = SNRDIRS[kind]
+                fstat = []
+                for side, (lam, V, dg) in zip("AB", (ein, eout)):
+                    if fmode == "one":
+                        f = torch.ones_like(lam)
+                    else:
+                        sv = svec(basis, side, V) * (Bsz / 16)
+                        f = sv / (1 + sv)
+                        if fmode == "shuf":
+                            gsh = torch.Generator(device="cpu").manual_seed(1000 * i + (side == "B"))
+                            f = f[torch.randperm(f.numel(), generator=gsh).to(dev)]
+                    fstat.append(dict(side=side, f_mean=f.mean().item(), f_zero=(f == 0).float().mean().item()))
+                    if basis == "eig":
+                        Pa = sym_pow(lam, V, -pa) if pa > 0 else torch.ones_like(lam)
+                        Pb = (V * (lam.pow(-pb) * f)) @ V.T
+                    else:
+                        Pa = dg.pow(-pa)
+                        Pb = dg.pow(-pb) * f
+                    ops.append((Pa, Pb))
+                snr_log[kind].append(fstat)
             (PaA, PbA), (PaB, PbB) = ops
             if kind in dirs_k:
                 D.setdefault(kind, ([None] * n, [None] * n))
@@ -336,7 +397,7 @@ def main():
         return (factor_direction(MA[i], kind, "A", a.precision, M_inner=XA),
                 factor_direction(MB[i], kind, "B", a.precision, M_inner=XB))
     for kind in noise_k:
-        if kind in KDIRS:
+        if kind in KDIRS or kind in SNRDIRS:
             continue
         for kd, (gA, gB) in enumerate(draws):
             for i in range(n):
@@ -691,7 +752,7 @@ def main():
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "lora_playground/cond_decomp.py",
                             "scripts/diag/dimuon_cond_onestep.py"], capture_output=True, text=True).stdout.strip()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, kfac_ntok=kf_tok, data_start=start,
+    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, snr_f=snr_log, kfac_ntok=kf_tok, data_start=start,
                    fresh=(dict(grad_norm=gnorm, clip=clip, beta1=beta1) if fresh_k else None), git_commit=commit, source_dirty=bool(dirty),
                    n_pairs=n, ntok_ctx=ntok, ntok_ctx_pair=ntok_pair, L0=L0, L0_repeat=L0_repeat, L0_end=L0_end,
                    sec=dict(total=time.time() - t0, joint_gn=sec_joint, pair_gn=sec_pair, line_search=sec_ls),
