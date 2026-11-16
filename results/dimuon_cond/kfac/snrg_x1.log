@@ -18,3 +18,6 @@
 {"event": "grads", "group": "h2+ls", "sec": 64.67656540870667}
 {"event": "cheap_terms", "sec": 64.73264908790588}
 {"event": "loaded_gbatch", "nb": 64, "sec": 72.86065936088562}
+{"event": "noise_gram", "dir": "d_only", "sec": 195.09659147262573}
+{"event": "noise_gram", "dir": "denseK_q", "sec": 182.12027740478516}
+{"event": "done", "out": "results/dimuon_cond/kfac/snrg_x1.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 450.95212483406067}

@@ -19,3 +19,8 @@
 {"event": "grads", "group": "h2+ls", "sec": 86.81286001205444}
 {"event": "cheap_terms", "sec": 86.84274578094482}
 {"event": "loaded_gbatch", "nb": 64, "sec": 95.07783484458923}
+{"event": "noise_gram", "dir": "snrD_q_B64", "sec": 190.4586796760559}
+{"event": "noise_gram", "dir": "snrD_q_B128", "sec": 196.37698578834534}
+{"event": "noise_gram", "dir": "snrD_h_B64", "sec": 195.18398690223694}
+{"event": "noise_gram", "dir": "snrD_h_B128", "sec": 196.13489413261414}
+{"event": "done", "out": "results/dimuon_cond/kfac/snrg_s6.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 874.8603043556213}

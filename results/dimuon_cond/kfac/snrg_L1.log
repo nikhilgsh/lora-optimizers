@@ -4,3 +4,5 @@
 {"event": "grads", "group": "h2+ls", "sec": 127.82798933982849}
 {"event": "cheap_terms", "sec": 127.91928172111511}
 {"event": "loaded_gbatch", "nb": 64, "sec": 202.85615396499634}
+{"event": "noise_gram", "dir": "muon", "sec": 333.1332848072052}
+{"event": "done", "out": "results/dimuon_cond/kfac/snrg_L1.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 536.6362736225128}
