@@ -161,7 +161,7 @@ def mean_loss(op):
     return tot
 
 
-def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None):
+def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None, skip_H=False):
     """lam_H (and lam_PH if D is given) on S_A, re-measured on S_B. Self-checks first."""
     opA, opB = ops["A"], ops["B"]
     d, dev = opA.d, opA.device
@@ -180,7 +180,7 @@ def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None):
     out["check_symmetry_rel"] = float(abs(torch.dot(v, Hu) - torch.dot(u, Hv))/max(abs(float(torch.dot(v, Hu))), 1e-30))
     out["check_repeat_rel"] = float((Hu - Hu2).norm()/Hu.norm())
     out["rand_rq_A"] = float(torch.dot(u, Hu))
-    n_hvp = (2 if D is not None else 1)*(steps + 1)
+    n_hvp = ((D is not None) + (not skip_H))*(steps + 1)
     out["projected_minutes"] = n_hvp*out["seconds_per_hvp"]/60
     if log:
         log(f"d {d}, loss_A {out['loss_A']:.4f} loss_B {out['loss_B']:.4f}, {out['seconds_per_hvp']:.1f} s/HVP, "
@@ -189,10 +189,13 @@ def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None):
     if max_minutes is not None and out["projected_minutes"] > max_minutes:
         out["aborted"] = f"projected {out['projected_minutes']:.1f} min > budget {max_minutes} min"
         return out
-    th, y, res, sec = top_ritz(lambda q: H(opA, q), d, dev, steps, seed, log)
-    out["H"] = dict(ritz_top3_A=th, lam_A=th[0], convergence=res, rq_B=float(torch.dot(y, H(opB, y))),
+    if skip_H:
+        out["H"] = None
+    else:
+        th, y, res, sec = top_ritz(lambda q: H(opA, q), d, dev, steps, seed, log)
+        out["H"] = dict(ritz_top3_A=th, lam_A=th[0], convergence=res, rq_B=float(torch.dot(y, H(opB, y))),
                     lanczos_steps=steps, seconds=sec)
-    if log:
+    if log and not skip_H:
         log(f"H: top Ritz {th} (one step earlier {res['top_ritz_prev_step']:.4g}), held-out rq_B {out['H']['rq_B']:.4g}")
     if D is not None:
         s = D.rsqrt()
@@ -207,8 +210,10 @@ def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None):
 
 def edges(res, lr, beta1):
     """Ratios of sharpness to the optimizer's stability threshold (1 = at the edge)."""
-    e = {"lr": lr, "eta_lamH": lr*res["H"]["lam_A"], "eta_lamH_over_2": lr*res["H"]["lam_A"]/2,
-         "eta_lamH_heldout": lr*res["H"]["rq_B"]}
+    e = {"lr": lr}
+    if res.get("H"):
+        e.update(eta_lamH=lr*res["H"]["lam_A"], eta_lamH_over_2=lr*res["H"]["lam_A"]/2,
+                 eta_lamH_heldout=lr*res["H"]["rq_B"])
     if "PH" in res:
         thr = (2 + 2*beta1)/(1 - beta1)
         e.update(adam_threshold_eta=thr, eta_lamPH=lr*res["PH"]["lam_A"],
@@ -243,6 +248,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max_minutes", type=float, default=30.0, help="stop after the timing if the projected "
                     "Lanczos cost exceeds this")
+    ap.add_argument("--skip_H", action="store_true", help="only the preconditioned operator (n_ctx scaling check)")
     ap.add_argument("--tag", default="")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -268,7 +274,7 @@ def main():
         if any(abs(x - a.lr) > 1e-12*max(a.lr, 1) for x in dinfo["lr_groups"]):
             raise ValueError(f"--lr {a.lr} != state lr {dinfo['lr_groups']}")
         log(f"Adam state: step {dinfo['adam_step']}, D quantiles {dinfo['D_quantiles']}")
-    res = measure(model, names, ops, a.lanczos, a.seed, D, log, a.max_minutes)
+    res = measure(model, names, ops, a.lanczos, a.seed, D, log, a.max_minutes, a.skip_H)
     rec = dict(tag=a.tag, ckpt=a.ckpt, step=meta["step"], command=meta["cfg_snapshot"]["command"],
                n_ctx=a.n_ctx, seq=a.seq, selection_rows=[0, a.n_ctx], measurement_rows=[a.n_ctx, 2*a.n_ctx],
                rows_source=f"{a.data_dir}/eval packed by pack_documents", adam=dinfo, **res,
