@@ -168,6 +168,77 @@ def col_stats(X, m, qrefs, Cinv, beta, chunk=512):
     return out
 
 
+def _bins(key, nb):
+    """Equal-count bins of the coordinates sorted by `key`; returns a list of index tensors."""
+    return list(torch.argsort(key).chunk(nb))
+
+
+def _fit(x, y):
+    return ols(x, y) if (x.numel() > 2 and torch.isfinite(y).all()) else None
+
+
+def scale_stats(X, q, scales, Cmats, nb=32):
+    """Does one per-coordinate scale drive both the noise and the mean energy of the factor-gradient columns?
+    X: (N, r, d) per-sample factor gradients (columns = coordinates). q: KL-fitted diagonal (d). scales: name ->
+    per-coordinate scale (d), e.g. σ_j² = E[x_j²]. Cmats: name -> r x r matrix to compare with the pooled K̄.
+      u_j = ā¹_j · ā²_j     (split-half product: unbiased for ‖a_j‖², a_j = E g_j; can be negative)
+      per-coordinate fits (log-log, all coordinates) of q, tr cov, E‖g‖² on each scale;
+      binned fits (nb equal-count bins by the scale) of mean u on the mean scale -- u is too noisy per coordinate;
+      bins by q: var across bins of log ū, log σ̄², log(ū/σ̄²) (= log ū - log σ̄²), and log q̄;
+      reliability of the per-coordinate mean direction: median over j of cos(ā¹_j, ā²_j);
+      K̄ = mean_j cov(g_j)/tr cov(g_j) against each C: Frobenius cosine of the unit-trace matrices, and PR."""
+    N, r, d = X.shape
+    h = N // 2
+    X = X.double()
+    a1, a2 = X[:h].mean(0), X[h:2 * h].mean(0)
+    u = (a1 * a2).sum(0)
+    Y = X - X.mean(0)
+    trcov = (Y * Y).sum(1).sum(0) / (N - 1)
+    Eg2 = (X * X).sum(1).mean(0)
+    q = q.double()
+    out = dict(u_neg_frac=float((u <= 0).double().mean()),
+               u_over_Eg2_median=float((u / Eg2).median()),
+               mean_dir_split_cos_median=float(((a1 * a2).sum(0) / (a1.norm(dim=0) * a2.norm(dim=0))).median()))
+    lq = q.log()
+    qb = _bins(q, nb)
+    qbar = torch.stack([q[i].mean() for i in qb]).log()
+    ubar_q = torch.stack([u[i].mean() for i in qb])
+    out["u_vs_q_binned"] = _fit(qbar, ubar_q.log()) if (ubar_q > 0).all() else None
+    out["var_log_q_bins"] = float(qbar.var())
+    out["var_log_u_bins_q"] = float(ubar_q.log().var()) if (ubar_q > 0).all() else float("nan")
+    for name, sg in scales.items():
+        sg = sg.double().clamp_min(1e-300)
+        ls = sg.log()
+        o = dict(q=_fit(ls, lq), trcov=_fit(ls, trcov.log()), Eg2=_fit(ls, Eg2.log()), var_log_scale=float(ls.var()))
+        sb = _bins(sg, nb)
+        sbar = torch.stack([sg[i].mean() for i in sb]).log()
+        ub = torch.stack([u[i].mean() for i in sb])
+        o["u_binned"] = _fit(sbar, ub.log()) if (ub > 0).all() else None
+        o["q_binned"] = _fit(sbar, torch.stack([q[i].mean() for i in sb]).log())
+        # bins by q: how much of the q-variation of ū is carried by σ̄² vs by the normalised energy ū/σ̄²
+        sq = torch.stack([sg[i].mean() for i in qb]).log()
+        o["qbins_var_log_scale"] = float(sq.var())
+        if (ubar_q > 0).all():
+            lr = ubar_q.log() - sq
+            o["qbins_var_log_u_over_scale"] = float(lr.var())
+            o["qbins_u_over_scale_vs_q"] = _fit(qbar, lr)
+            o["qbins_scale_vs_q"] = _fit(qbar, sq)
+        # the same decomposition for q itself: q/σ²
+        o["q_over_scale_var_log"] = float((lq - ls).var())
+        out[name] = o
+    # K̄ vs C
+    Z = Y / trcov.clamp_min(1e-300).sqrt()
+    Kbar = torch.einsum("srd,skd->rk", Z, Z) / ((N - 1) * d)
+    unit = lambda M: (0.5 * (M + M.T)).double() / (0.5 * (M + M.T)).double().trace()
+    Kb = unit(Kbar)
+    out["PR_Kbar"] = float(1.0 / (Kb * Kb).sum())
+    for name, C in Cmats.items():
+        Cn = unit(C)
+        out[f"cos_Kbar_{name}"] = float((Kb * Cn).sum() / (Kb.norm() * Cn.norm()))
+        out[f"PR_{name}"] = float(1.0 / (Cn * Cn).sum())
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
@@ -181,6 +252,8 @@ def main():
     ap.add_argument("--iters", type=int, default=8)
     ap.add_argument("--data_offset", type=int, default=5_000_000)
     ap.add_argument("--part1", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--scales", action=argparse.BooleanOptionalAction, default=False,
+                    help="per-coordinate input / output-gradient scales and the mean-energy decomposition (scale_stats)")
     ap.add_argument("--out_part1", default=None)
     ap.add_argument("--out_part2", required=True)
     a = ap.parse_args()
@@ -213,7 +286,7 @@ def main():
     named = collect_lora_pairs_named(bare, "default")
     layers = [int(x) for x in a.layers.split(",")]
     mods = a.modules.split(",")
-    targets, mu_acc, hooks = {}, {}, []
+    targets, mu_acc, sc_acc, hooks = {}, {}, {}, []
     for i, (A, B, name) in enumerate(named):
         mm = re.search(r"layers\.(\d+)\..*?(\w+_proj)\[", name)
         if not mm or int(mm.group(1)) not in layers or mm.group(2) not in mods:
@@ -231,12 +304,32 @@ def main():
         targets[name] = dict(W=W, A=A.detach().float(), B=B.detach().float(), s=float(mod.scaling["default"]),
                              m_A=m_A, m_B=m_B, P_tr=P_tr, Q_tr=Q_tr)
         mu_acc[name] = [torch.zeros(W.shape[1], dtype=torch.float64, device=dev), 0]
+        z = lambda n: torch.zeros(n, dtype=torch.float64, device=dev)
+        sc_acc[name] = dict(x2_all=z(W.shape[1]), x2_loss=z(W.shape[1]), d2=z(W.shape[0]),
+                            x2_wd=z(W.shape[1]), d2_wx=z(W.shape[0]), n_all=0, n_loss=0)
 
-        def hook(module, args, _n=name):
-            x = args[0].detach()
-            mu_acc[_n][0] += x.reshape(-1, x.shape[-1]).double().sum(0)
-            mu_acc[_n][1] += x.numel() // x.shape[-1]
-        hooks.append(mod.base_layer.register_forward_pre_hook(hook))
+        def hook(module, args, output, _n=name):
+            x = args[0].detach().reshape(-1, args[0].shape[-1]).float()
+            mu_acc[_n][0] += x.double().sum(0)
+            mu_acc[_n][1] += x.shape[0]
+            if not a.scales:
+                return
+            acc = sc_acc[_n]
+            acc["x2_all"] += (x * x).sum(0).double()
+            acc["n_all"] += x.shape[0]
+
+            def ghook(g, _x=x, _acc=acc):
+                dl = g.detach().reshape(-1, g.shape[-1]).float()
+                dn = (dl * dl).sum(1)            # ‖δ_t‖² per token
+                keep = dn > 0                    # loss tokens (prompt-masked tokens get δ = 0)
+                x2 = _x * _x
+                _acc["x2_loss"] += x2[keep].sum(0).double()
+                _acc["n_loss"] += int(keep.sum())
+                _acc["d2"] += (dl * dl).sum(0).double()
+                _acc["x2_wd"] += (dn @ x2).double()
+                _acc["d2_wx"] += (x2.sum(1) @ (dl * dl)).double()
+            output.register_hook(ghook)
+        hooks.append(mod.base_layer.register_forward_hook(hook))
     assert len(targets) == len(layers) * len(mods), (len(targets), list(targets)[:3])
     print(json.dumps({"event": "targets", "n": len(targets), "ckpt": a.ckpt, "optimizer": cfg["optimizer"]}), flush=True)
 
@@ -325,6 +418,20 @@ def main():
         row2 = dict(module=name, d_out=d_out, d_in=d_in, delta=d_run, r=A.shape[0],
                     A_side=col_stats(Gall_A, t["m_A"].to(dev), qA, CBi, cfg["beta1"]),
                     B_side=col_stats(Gall_B, t["m_B"].to(dev).T, qB, CAi, cfg["beta1"]))
+        if a.scales:
+            sc = sc_acc[name]
+            S_P = side_moment(Gf, Qt, "P")
+            S_Q = side_moment(Gf, Pt, "Q")
+            CA_mats = {"C_A_obs": (A * Qt) @ A.T, "AAt": A @ A.T, "A_SQ_At": A @ S_Q @ A.T}
+            CB_mats = {"C_B_obs": B.T @ (Pt.unsqueeze(1) * B), "BtB": B.T @ B, "Bt_SP_B": B.T @ S_P @ B}
+            if t["Q_tr"] is not None:
+                CA_mats["C_A_trained"] = (A * t["Q_tr"].to(dev)) @ A.T
+                CB_mats["C_B_trained"] = B.T @ (t["P_tr"].to(dev).unsqueeze(1) * B)
+            row2["A_scale"] = scale_stats(Gall_A, Q_o, dict(x2_all=sc["x2_all"] / sc["n_all"], x2_loss=sc["x2_loss"] / sc["n_loss"],
+                                                             x2_wd=sc["x2_wd"] / sc["n_loss"]), CB_mats)
+            row2["B_scale"] = scale_stats(Gall_B, P_o, dict(d2=sc["d2"] / sc["n_loss"], d2_wx=sc["d2_wx"] / sc["n_loss"]), CA_mats)
+            row2["n_tokens"], row2["n_loss_tokens"] = sc["n_all"], sc["n_loss"]
+            del S_P, S_Q
         p2.append(row2)
         print(json.dumps({"event": "part2", "module": name, "seconds": round(time.time() - tm, 1),
                           "A_c_median": round(row2["A_side"]["c_median"], 3),

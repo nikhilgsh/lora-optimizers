@@ -1,0 +1,12 @@
+# PURPOSE: smoke of kron_mu_momentum --scales (input / output-gradient scale hooks, mean-energy decomposition, Kbar vs C_B) before the 4 checkpoint runs; local A6000 is busy (100%)
+# REUSE_CHECK: per-coordinate input and output-gradient second moments were never recorded by any run, and no derivation from data on disk gives them: the saved assumptions_*.json hold per-column gradient statistics only, and E[x_j^2] cannot be derived from G (G mixes x and delta); the split-half mean product u_j is not stored either, and no toy reproduces the trained adapters
+# PREDICTION: completes in ~3 min; x2_loss close to x2_all (prompt tokens still receive gradient through attention)
+# COST_CUTS: seeds=1; steps=no training, 12 gradients; amortize=n/a (smoke); one_run=yes; downscale=1 layer, 2 modules
+-p eval
+--constraint=l40s
+--gres=gpu:1
+--cpus-per-task=8
+--mem=48G
+--time=00:20:00
+--job-name=kmm_scales_smoke
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.tmp_launch/kron_mu_scales_smoke.sh

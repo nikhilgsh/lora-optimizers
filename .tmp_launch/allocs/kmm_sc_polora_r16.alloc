@@ -1,0 +1,12 @@
+# PURPOSE: test whether one per-coordinate scale (E[x_j^2] input side, E[delta_i^2] output side) drives both cov(g_j) and the mean energy, explaining e_j ~ q_j without a common mean direction; and Kbar vs C_B -- ckpt polora_llama32_openmath_r16_S0.036_step9000
+# REUSE_CHECK: per-coordinate input and output-gradient second moments were never recorded by any run, and no derivation from data on disk gives them: the saved assumptions_*.json hold per-column gradient statistics only, and E[x_j^2] cannot be derived from G (G mixes x and delta); the split-half mean product u_j is not stored either, and no toy reproduces the trained adapters
+# PREDICTION: q_j and tr cov(g_j) track E[x_j^2] with slope near 1 on the A side; the q-binned variance of log(u/sigma^2) is well below var log q; Kbar vs C_B cosine > 0.8
+# COST_CUTS: seeds=1 (one ckpt per rank and optimizer, as the first run); steps=no training, 96 gradients (the split-half mean product needs both halves at the earlier size); amortize=one model load serves all statistics; one_run=yes; downscale=3 layers of 16, part 1 off (~15 min per ckpt measured on the earlier run)
+-p eval
+--constraint=l40s
+--gres=gpu:1
+--cpus-per-task=8
+--mem=128G
+--time=01:00:00
+--job-name=kmm_sc_polora_r16
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.tmp_launch/kron_mu_scales.sh polora_llama32_openmath_r16_S0.036_step9000 /mnt/ceph/users/nghosh/lora_ckpt/e17_long/r16_S0.036/milestones/ckpt_step9000
