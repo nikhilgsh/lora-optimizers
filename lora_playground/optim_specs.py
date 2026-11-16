@@ -420,6 +420,7 @@ def _build_dimuon_split(model, config):
         raise ValueError("No LoRA (A,B) tensors found on model for dimuon-split-lora.")
     from .dimuon_split import DimuonSplit
     return DimuonSplit(pairs, lr=config.lr, split=config.dms_split, w=config.dms_w,
+                       balance_gain=config.dms_balance_gain,
                        step_schedule=config.cw_step_schedule)
 
 

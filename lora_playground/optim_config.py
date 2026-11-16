@@ -154,6 +154,7 @@ class OptimizerConfig:
     # B-branch energy share for split='fixed_w'. The merged-step schedule is cw_step_schedule.
     dms_split: str = "per_factor"
     dms_w: float = 0.5
+    dms_balance_gain: float = 1.0   # split='balance_w': w_i = clip(1/2 + gain * delta_i, 0.02, 0.98)
     # Pre-polar (H) dump — the matrices msign is applied to, saved for the
     # offline approximate-LMO scores in lora_playground.lmo_diagnostics.
     # OFF at 0. Diagnostic only: the update is unchanged.

@@ -13,7 +13,10 @@ split (per pair, applied as factor multipliers s_A, s_B on dA0, dB0):
   per_factor  s_A = s_B = 1 (DiMuon's own relative scaling of dA vs dB).
   balanced    w = 1/2.
   fixed_w     w = the `w` argument.
-For balanced / fixed_w the pair's total branch energy E = ||B dA0||^2 + ||dB0 A||^2 is kept and redistributed,
+  balance_w   w_i = clip(1/2 + balance_gain * delta_i, 0.02, 0.98), delta_i = (||A||^2 - ||B||^2)/(||A||^2 + ||B||^2)
+              from the current factors: more of the step goes to the smaller factor until ||A||_F = ||B||_F, where
+              w = 1/2. DiMuon's own split is close to w = (1 + delta)/2, i.e. balance_gain = 1/2.
+For balanced / fixed_w / balance_w the pair's total branch energy E = ||B dA0||^2 + ||dB0 A||^2 is kept and redistributed,
 ||B dA||^2 = (1-w) E and ||dB A||^2 = w E, so the split changes only the A/B allocation inside each pair, not the
 allocation across pairs. A pair with a zero branch (B = 0 at init) keeps s_A = s_B = 1.
 
@@ -37,7 +40,7 @@ import torch
 
 from .third_party.dimuon import _conditioner, _polar_express
 
-SPLITS = ("per_factor", "balanced", "fixed_w", "curv_w")
+SPLITS = ("per_factor", "balanced", "fixed_w", "curv_w", "balance_w")
 
 
 def _rd_inv(C: torch.Tensor, delta: float = 1e-4) -> torch.Tensor:
@@ -128,11 +131,14 @@ class DimuonSplit(torch.optim.Optimizer):
     def __init__(self, pairs, lr: float = 3e-3, beta1: float = 0.9, precision: str = "fp16", damping: float = 1e-4,
                  momentum_dtype: torch.dtype = torch.bfloat16, split: str = "per_factor", w: float = 0.5,
                  step_schedule: str | None = None, curv_beta: float = 0.99, curv_w_beta: float = 0.9,
-                 curv_warmup: int = 20):
+                 curv_warmup: int = 20, balance_gain: float = 1.0):
         if split not in SPLITS:
             raise ValueError(f"split must be one of {SPLITS}")
         if not 0.0 < w < 1.0:
             raise ValueError("w must be in (0, 1)")
+        if not balance_gain > 0.0:
+            raise ValueError("balance_gain must be > 0")
+        self.balance_gain = balance_gain
         self.pairs = [(A, B) for A, B in pairs]
         params = [p for A, B in self.pairs for p in (A, B)]
         super().__init__(params, {"lr": lr})
@@ -203,9 +209,10 @@ class DimuonSplit(torch.optim.Optimizer):
             a2 = (GB * (dA0 @ dA0.T)).sum().clamp_min(0.0)               # ||B dA0||^2
             b2 = ((dB0.T @ dB0) * GA).sum().clamp_min(0.0)               # ||dB0 A||^2
             c = ((B32.T @ dB0) * (dA0 @ A32.T)).sum()                    # <B dA0, dB0 A>
-            recs.append((dA0, dB0, a2, b2, c))
-        stats = torch.stack([torch.stack([a2, b2, c]) for _, _, a2, b2, c in recs]).double().cpu()  # one host sync
-        a2s, b2s, cs = stats[:, 0], stats[:, 1], stats[:, 2]
+            recs.append((dA0, dB0, a2, b2, c, GA.trace(), GB.trace()))  # ||A||_F^2, ||B||_F^2
+        stats = torch.stack([torch.stack(list(rec[2:])) for rec in recs]).double().cpu()  # one host sync
+        a2s, b2s, cs, nA2, nB2 = stats[:, 0], stats[:, 1], stats[:, 2], stats[:, 3], stats[:, 4]
+        delta = (nA2 - nB2) / (nA2 + nB2).clamp_min(1e-300)
         E = a2s + b2s
         w_nat = torch.where(E > 0, b2s / E.clamp_min(1e-300), torch.full_like(E, float("nan")))
         sA = torch.ones_like(E)
@@ -230,7 +237,8 @@ class DimuonSplit(torch.optim.Optimizer):
             if t > self.curv_warmup:
                 w_curv = ema.clamp(0.02, 0.98)
         if self.split != "per_factor" and (self.split != "curv_w" or w_curv is not None):
-            w = 0.5 if self.split == "balanced" else self.w if self.split == "fixed_w" else w_curv
+            w = (0.5 if self.split == "balanced" else self.w if self.split == "fixed_w" else
+                 (0.5 + self.balance_gain * delta).clamp(0.02, 0.98) if self.split == "balance_w" else w_curv)
             ok = (a2s > 0) & (b2s > 0)
             if self.split == "curv_w":
                 ok = ok & torch.isfinite(w_curv)
@@ -261,9 +269,11 @@ class DimuonSplit(torch.optim.Optimizer):
         self._last_step_schedule = {
             "step": t, "split": self.split, "w_set": (0.5 if self.split == "balanced" else
                                                       self.w if self.split == "fixed_w" else
+                                                      med((0.5 + self.balance_gain * delta).clamp(0.02, 0.98))
+                                                      if self.split == "balance_w" else
                                                       med(w_curv) if w_curv is not None else None),
             "target": target, "unscaled": cur, "multiplier": m,
-            "w_natural_median": med(w_nat), "w_median": med(w_real),
+            "w_natural_median": med(w_nat), "w_median": med(w_real), "delta_median": med(delta),
             "branch_A_median": med(bA), "branch_B_median": med(bB),
             "merged_median": statistics.median((m * n).tolist()),
             "merged_mean": float((m * n).mean()),

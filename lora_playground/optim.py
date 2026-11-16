@@ -14234,6 +14234,7 @@ def build_optimizer(
     cw_factor_b: float = 0.0,
     dms_split: str = "per_factor",
     dms_w: float = 0.5,
+    dms_balance_gain: float = 1.0,
     rdinv_variant: str = "A",
     rdinv_delta: float | None = None,
     cw_metric_init: str = "1e-12",

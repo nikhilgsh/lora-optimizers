@@ -214,3 +214,41 @@ def test_curv_w_zero_B_skips_observation():
     opt.step()
     st = opt.state[pairs[0][0]]
     assert st["kl_n"] == 0 and torch.equal(st["kl_p"], torch.ones_like(st["kl_p"]))
+
+
+@pytest.mark.parametrize("gain", [0.5, 1.0, 3.0])
+def test_balance_w_shares_follow_imbalance(gain):
+    """balance_w: per pair w_i = clip(1/2 + gain * delta_i, 0.02, 0.98) with delta_i from the pre-step factor norms;
+    pair energy is kept."""
+    base = _pairs()
+    pp, ps = _clone(base), _clone(base)
+    opt_p = DimuonSplit(pp, lr=1e-2, precision="fp32")
+    opt_s = DimuonSplit(ps, lr=1e-2, precision="fp32", split="balance_w", balance_gain=gain)
+    pre = [(A.detach().clone(), B.detach().clone()) for A, B in base]
+    _grads(pp, 0); _grads(ps, 0)
+    opt_p.step(); opt_s.step()
+    for (A0, B0), (a_p, b_p, _), (a_s, b_s, _) in zip(pre, _merged(pre, pp), _merged(pre, ps)):
+        nA, nB = A0.norm() ** 2, B0.norm() ** 2
+        w = min(max(0.5 + gain * ((nA - nB) / (nA + nB)).item(), 0.02), 0.98)
+        assert b_s ** 2 / (a_s ** 2 + b_s ** 2) == pytest.approx(w, abs=1e-5)
+        assert a_s ** 2 + b_s ** 2 == pytest.approx(a_p ** 2 + b_p ** 2, rel=1e-5)
+
+
+def test_balance_w_reduces_imbalance_faster_than_per_factor():
+    """From ||A|| >> ||B||, balance_w (gain 1) shrinks the median |delta| more than DiMuon's own split over a few steps."""
+    g = torch.Generator().manual_seed(3)
+    base = []
+    for d_out, d_in in SHAPES:
+        A = torch.randn(8, d_in, generator=g) / math.sqrt(d_in) * 3.0
+        B = 0.05 * torch.randn(d_out, 8, generator=g)
+        base.append((A.requires_grad_(), B.requires_grad_()))
+
+    def run(split):
+        pairs = _clone(base)
+        opt = DimuonSplit(pairs, lr=3e-2, precision="fp32", split=split, balance_gain=1.0)
+        for k in range(20):
+            _grads(pairs, 100 + k)
+            opt.step()
+        return statistics.median(abs(((A.norm() ** 2 - B.norm() ** 2) / (A.norm() ** 2 + B.norm() ** 2)).item())
+                                 for A, B in pairs)
+    assert run("balance_w") < run("per_factor")
