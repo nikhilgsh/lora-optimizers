@@ -5,6 +5,8 @@
 #
 # Positional args (must match params JSON key order):
 #   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r
+#   12: grad_accum  13: max_steps  14: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$MAX_STEPS/$EVAL_EVERY
+#      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
 lr=${1:-3e-4}
 optimizer=${2:-adamw}
 seed=${3:-0}
@@ -18,6 +20,12 @@ spectrum_args=(--no-merged_step_spectrum); [ "$merged_step_spectrum" = "1" ] && 
 probe_fp32=${10:-0}     # 1: run the loss_delta probe forwards in float32, TF32 off (bf16 probe is rounding-noise dominated)
 probe_fp32_args=(--no-loss_delta_probe_fp32); [ "$probe_fp32" = "1" ] && probe_fp32_args=(--loss_delta_probe_fp32)
 warmup_steps=${11:-0}               # linear lr warmup steps before the schedule (project default 0)
+grad_accum=${12:-env}
+max_steps=${13:-env}
+eval_every=${14:-env}
+[ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
+[ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
+[ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
 
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
@@ -45,9 +53,9 @@ python train_lora.py \
     --bf16 \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
-    --grad_accum_steps "${GRAD_ACCUM:-4}" \
-    --max_steps "${MAX_STEPS:-9000}" \
-    --eval_every "${EVAL_EVERY:-250}" \
+    --grad_accum_steps "$grad_accum" \
+    --max_steps "$max_steps" \
+    --eval_every "$eval_every" \
     --lr "$lr" \
     --optimizer "$optimizer" \
     --seed "$seed" \
