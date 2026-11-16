@@ -1,0 +1,38 @@
+
+results/kron_headroom/mu_rank1_polora_llama32_openmath_r16_S0.036_step9000.json  (fraction of diag_obs -> dense_full held-out gap closed; median over layers)
+module        gap    q:mu  q:top1   q:rk1   q:rk4  q:rk16  q:rk64 q:dense   p:rk1  p:rk64 p:dense  cos2 cos2df     λ1
+q_proj      1.126    0.04    0.06    0.05    0.09    0.16    0.25    0.49    0.01    0.22    0.47  0.69   0.68  230.0
+k_proj      1.081    0.04    0.05    0.05    0.09    0.16    0.26    0.47    0.02    0.32    0.47  0.67   0.67  167.0
+v_proj      0.848    0.09    0.14    0.14    0.26    0.40    0.57    0.89    0.02    0.06    0.11  0.59   0.59  401.7
+o_proj      0.906    0.07    0.08    0.05    0.12    0.23    0.37    0.78    0.01    0.06    0.18  0.94   0.94  307.3
+gate_proj   0.585    0.06    0.09    0.08    0.14    0.24    0.41    0.89    0.01    0.03    0.04  0.54   0.56  172.4
+up_proj     0.777    0.04    0.06    0.06    0.11    0.19    0.34    0.71    0.01    0.07    0.29  0.55   0.56  195.5
+down_proj   0.788    0.02    0.06    0.04    0.08    0.16    0.29    0.72    0.02    0.09    0.26  0.05   0.05  677.0
+all(mean)   0.890    0.05    0.08    0.07    0.13    0.22    0.36    0.70    0.02    0.14    0.28  0.56   0.56  284.5
+
+results/kron_headroom/mu_rank1_polora_llama32_openmath_r256_S0.036_step9000.json  (fraction of diag_obs -> dense_full held-out gap closed; median over layers)
+module        gap    q:mu  q:top1   q:rk1   q:rk4  q:rk16  q:rk64 q:dense   p:rk1  p:rk64 p:dense  cos2 cos2df     λ1
+q_proj      1.055    0.03    0.05    0.05    0.08    0.14    0.24    0.50    0.01    0.21    0.46  0.68   0.67  204.9
+k_proj      1.029    0.02    0.03    0.03    0.07    0.15    0.25    0.46    0.02    0.32    0.46  0.65   0.65  171.1
+v_proj      0.769    0.09    0.14    0.13    0.27    0.41    0.57    0.89    0.01    0.05    0.09  0.56   0.55  376.3
+o_proj      0.883    0.06    0.06    0.06    0.12    0.23    0.37    0.76    0.01    0.07    0.17  0.93   0.93  237.4
+gate_proj   0.523    0.04    0.07    0.07    0.12    0.22    0.39    0.91    0.00    0.02    0.00  0.52   0.54  139.9
+up_proj     0.730    0.03    0.06    0.05    0.10    0.19    0.36    0.72    0.00    0.04    0.26  0.53   0.55  158.7
+down_proj   0.698    0.02    0.05    0.04    0.08    0.16    0.27    0.70    0.01    0.10    0.28  0.04   0.04  557.5
+all(mean)   0.839    0.05    0.07    0.06    0.12    0.22    0.35    0.69    0.01    0.13    0.28  0.56   0.55  282.5
+
+results/momentum_energy/assumptions_dimuon_llama32_openmath_r16_lr1e-2_step1000.json  (dimuon-lora, r16; median over 21 modules)
+  A_side: c_j med=0.997  PR(K̄)=15.2  PR_j=14.9  R2 trcov~q=0.997  corr kl~Eg2=1  sp kl~Eg2=1  sf med=0.0534  sp sf~q=0.352  top1 mean=0.378  top1 noise=0.198  corr e~q=0.892  power=0.807  corr e~Qtr=nan  var log q=0.608  var log e=0.693  resid var=0.148  pred var=0.132  2/PR=0.132  sf_m=0.517  corr e~Ee=0.84  resid e~Ee=0.21
+  B_side: c_j med=0.972  PR(K̄)=12.5  PR_j=12.4  R2 trcov~q=0.994  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.0356  sp sf~q=0.271  top1 mean=0.319  top1 noise=0.183  corr e~q=0.874  power=0.768  corr e~Qtr=nan  var log q=0.511  var log e=0.689  resid var=0.167  pred var=0.184  2/PR=0.159  sf_m=0.412  corr e~Ee=0.81  resid e~Ee=0.247
+
+results/momentum_energy/assumptions_dimuon_llama32_openmath_r256_lr1e-3_step1000.json  (dimuon-lora, r256; median over 21 modules)
+  A_side: c_j med=0.98  PR(K̄)=107  PR_j=101  R2 trcov~q=0.999  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.0302  sp sf~q=0.448  top1 mean=0.333  top1 noise=0.15  corr e~q=0.982  power=0.976  corr e~Qtr=nan  var log q=0.61  var log e=0.609  resid var=0.0225  pred var=0.0228  2/PR=0.0187  sf_m=0.372  corr e~Ee=0.964  resid e~Ee=0.0468
+  B_side: c_j med=0.907  PR(K̄)=33  PR_j=25.6  R2 trcov~q=0.995  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.0181  sp sf~q=0.2  top1 mean=0.277  top1 noise=0.164  corr e~q=0.953  power=0.929  corr e~Qtr=nan  var log q=0.519  var log e=0.545  resid var=0.0815  pred var=0.0964  2/PR=0.0606  sf_m=0.259  corr e~Ee=0.927  resid e~Ee=0.138
+
+results/momentum_energy/assumptions_polora_llama32_openmath_r16_S0.036_step9000.json  (kl-diag-polar-lora, r16; median over 21 modules)
+  A_side: c_j med=0.997  PR(K̄)=14.3  PR_j=14.1  R2 trcov~q=0.998  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.0161  sp sf~q=0.251  top1 mean=0.347  top1 noise=0.17  corr e~q=0.885  power=0.8  corr e~Qtr=0.886  var log q=0.603  var log e=0.696  resid var=0.149  pred var=0.18  2/PR=0.14  sf_m=0.237  corr e~Ee=0.87  resid e~Ee=0.178
+  B_side: c_j med=0.977  PR(K̄)=12.6  PR_j=11.6  R2 trcov~q=0.997  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.0111  sp sf~q=0.0992  top1 mean=0.229  top1 noise=0.188  corr e~q=0.875  power=0.769  corr e~Qtr=0.88  var log q=0.616  var log e=0.799  resid var=0.178  pred var=0.235  2/PR=0.159  sf_m=0.176  corr e~Ee=0.842  resid e~Ee=0.2
+
+results/momentum_energy/assumptions_polora_llama32_openmath_r256_S0.036_step9000.json  (kl-diag-polar-lora, r256; median over 21 modules)
+  A_side: c_j med=0.989  PR(K̄)=119  PR_j=115  R2 trcov~q=1  corr kl~Eg2=1  sp kl~Eg2=1  sf med=0.0114  sp sf~q=0.399  top1 mean=0.258  top1 noise=0.124  corr e~q=0.983  power=0.979  corr e~Qtr=0.984  var log q=0.601  var log e=0.607  resid var=0.0196  pred var=0.022  2/PR=0.0167  sf_m=0.18  corr e~Ee=0.976  resid e~Ee=0.0269
+  B_side: c_j med=0.942  PR(K̄)=48.1  PR_j=38.2  R2 trcov~q=0.996  corr kl~Eg2=1  sp kl~Eg2=0.999  sf med=0.00759  sp sf~q=0.128  top1 mean=0.237  top1 noise=0.146  corr e~q=0.958  power=0.928  corr e~Qtr=0.966  var log q=0.627  var log e=0.628  resid var=0.0689  pred var=0.0755  2/PR=0.0416  sf_m=0.127  corr e~Ee=0.957  resid e~Ee=0.0936
