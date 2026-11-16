@@ -22,6 +22,14 @@ Estimators (all on the same mean step (dA, dB), from branch_curvature.mean_step_
   kl_*     curv_w's diagonal Kronecker P (x) Q (dimuon_split.kl_diag_ema_update, bias-corrected EMA with curv_beta) on
            true-label step gradients (mean of `accum` micro-batches: what the optimizer observes), true-label
            per-sequence gradients, or sampled-label per-sequence gradients; then kron_curv on (dA, dB).
+  kfac     dense K-FAC: per adapted module (merged weight W, d_out x d_in), Sxx = sum_s x_s x_s^T over the module's
+           input positions and Hdd = sum_s d_s d_s^T, d_s the sampled-label sum-CE gradient w.r.t. the module output
+           (so Hdd estimates the Fisher/GN output factor, not the empirical Fisher), both over the `seq` part's passes
+           (the exact form's contexts, cycled, fresh labels). With N positions and ntok target tokens over those passes,
+           G_W ~ (Sxx/N) (x) (Hdd/N) per position, so for the merged-weight branch U (alpha/r included)
+               u^T G u ~ tr(U^T Hdd U Sxx) / (N ntok)       (token-mean G, the exact form's normalisation)
+           evaluated in r x r form (kfac_branch_quads); the Kronecker product is never formed. K-FAC drops the
+           cross-position terms (attention couples positions) and the x/d correlation.
 Quadratic-form statistics (means, standard errors, the paired share and its delta-method se) are nlalib.quadform.
 """
 from __future__ import annotations
@@ -109,6 +117,52 @@ class KLDiag:
         return out
 
 
+class KFACFactors:
+    """Per adapted module: running sums Sxx = sum x x^T (module input, fp32) and Hdd = sum d d^T (gradient of the
+    backwarded loss w.r.t. the module output, fp32) over positions, via a forward hook that also hooks the output's
+    gradient. Attach only around the passes meant to feed it (the hooks fire on any forward/backward)."""
+
+    def __init__(self, bare_model, names):
+        self.mods = [bare_model.get_submodule(nm.split("[")[0]) for nm in names]
+        self.adapters = [nm.split("[")[1].rstrip("]") if "[" in nm else "default" for nm in names]
+        n = len(names)
+        self.Sxx, self.Hdd = [None] * n, [None] * n
+        self.nx, self.nd = [0] * n, [0] * n
+        self.handles = []
+
+    def scale(self, i):
+        return float(self.mods[i].scaling[self.adapters[i]])
+
+    @staticmethod
+    def _add(acc, i, v):
+        v = v.detach().reshape(-1, v.shape[-1]).float()
+        g = v.T @ v
+        acc[0][i] = g if acc[0][i] is None else acc[0][i].add_(g)
+        acc[1][i] += v.shape[0]
+
+    def attach(self):
+        for i, m in enumerate(self.mods):
+            def fwd(mod, inp, out, i=i):
+                self._add((self.Sxx, self.nx), i, inp[0])
+                if out.requires_grad:
+                    out.register_hook(lambda g, i=i: self._add((self.Hdd, self.nd), i, g))
+            self.handles.append(m.register_forward_hook(fwd))
+
+    def detach(self):
+        for h in self.handles:
+            h.remove()
+        self.handles = []
+
+
+def kfac_branch_quads(A, B, dA, dB, Sxx, Hdd, s=1.0):
+    """(tr(U_A^T H U_A S), tr(U_B^T H U_B S)) for U_A = s B dA, U_B = s dB A (float64), via r x r matrices:
+    tr(U_A^T H U_A S) = s^2 <B^T H B, dA S dA^T>, tr(U_B^T H U_B S) = s^2 <dB^T H dB, A S A^T> (all symmetric)."""
+    A, B, dA, dB, S, H = (t.double() for t in (A, B, dA, dB, Sxx, Hdd))
+    qA = ((B.T @ H @ B) * (dA @ S @ dA.T)).sum()
+    qB = ((dB.T @ H @ dB) * (A @ S @ A.T)).sum()
+    return s * s * qA.item(), s * s * qB.item()
+
+
 def branch_curv_estimators(*, ckpt, bare_model, model, optimizer, scheduler, pairs, names, train_iter, train_loader,
                            n_draws, accum, max_grad_norm, device, n_ctx, n_seq, n_micro, curv_beta, n_exact_check,
                            seed, log, parts=("seq", "micro", "kl")):
@@ -174,6 +228,24 @@ def branch_curv_estimators(*, ckpt, bare_model, model, optimizer, scheduler, pai
             sync(); tsame.append(time.perf_counter() - a)
             same.append(p.cpu()); same_tok.append(nt)
         log({"event": "curv_est_seq_same", "sec": time.time() - t0})
+        if "kfac" in parts:      # same contexts / pass count / numerics as seq_same, fresh labels
+            kf = KFACFactors(bare_model, names)
+            kf.attach()
+            kproj, ktok, kq = [], [], {}
+            for j in range(n_seq):
+                p, nt, _, _ = seq_pass(bare_model, params, ctx[j % n_ctx], mA, mB, gen)
+                kproj.append(p.cpu()); ktok.append(nt)
+                if j + 1 in (n_ctx, n_seq):
+                    assert kf.nx == kf.nd and len(set(kf.nx)) == 1, (kf.nx, kf.nd)
+                    q = [kfac_branch_quads(A.detach(), B.detach(), mA[i], mB[i], kf.Sxx[i], kf.Hdd[i], kf.scale(i))
+                         for i, (A, B) in enumerate(pairs)]
+                    kq[j + 1] = {"q_A": [x[0] for x in q], "q_B": [x[1] for x in q], "n_pos": kf.nx[0],
+                                 "ntok": int(sum(ktok))}
+            kf.detach()
+            rec["kfac"] = {"at_passes": kq, "proj": torch.stack(kproj).numpy().tolist(), "ntok": ktok,
+                           "scale": [kf.scale(i) for i in range(n)]}
+            del kf
+            log({"event": "curv_est_kfac", "sec": time.time() - t0})
         kl_true, kl_samp = KLDiag(pairs, curv_beta), KLDiag(pairs, curv_beta)
         kl_true_w, kl_samp_w = {}, {}
         fresh, fresh_tok = [], []
@@ -243,6 +315,21 @@ def _agreement(w, w_ex, mods):
     return r
 
 
+def _abs_agreement(cA, cB, cA_ex, cB_ex):
+    """Absolute per-branch forms vs exact: Pearson corr of log c per branch and pooled over both branches, median of
+    c/c_exact, and the spread of log10(c/c_exact) (std, IQR) pooled over both branches (a common factor is allowed)."""
+    la, lb = np.log(np.asarray(cA, float)), np.log(np.asarray(cB, float))
+    ea, eb = np.log(cA_ex), np.log(cB_ex)
+    lr = np.concatenate([la - ea, lb - eb]) / np.log(10)
+    ok = np.isfinite(lr)
+    q1, q3 = np.percentile(lr[ok], [25, 75])
+    return {"corr_logc_A": float(np.corrcoef(la, ea)[0, 1]), "corr_logc_B": float(np.corrcoef(lb, eb)[0, 1]),
+            "corr_logc_pooled": float(np.corrcoef(np.concatenate([la, lb]), np.concatenate([ea, eb]))[0, 1]),
+            "median_ratio_A": float(np.exp(np.median(la - ea))), "median_ratio_B": float(np.exp(np.median(lb - eb))),
+            "median_ratio_pooled": float(10 ** np.median(lr[ok])), "std_log10_ratio": float(np.std(lr[ok])),
+            "iqr_log10_ratio": float(q3 - q1)}
+
+
 def summarize(exact_path, part_paths, step_sec=2.5, every=50):
     """Per estimator: Pearson corr of per-pair w* with the exact form (all pairs, per module type), median w*, mean
     |w* - w*_exact|, median se (sampled-label estimators), and cost."""
@@ -271,6 +358,18 @@ def summarize(exact_path, part_paths, step_sec=2.5, every=50):
                 w, se = share(P[:K, :, 0], P[:K, :, 1], EA, EB)
                 out["estimators"][f"{key}_K{K}"] = {**_agreement(w, w_ex, mods), "median_se": float(np.median(se)),
                                                     "w": w.tolist(), "se": se.tolist()}
+                if key.startswith("seq"):     # token-mean form: sum_j <g^_j,u>^2 / sum_j ntok_j / ||u||^2
+                    nt = float(np.sum(d[key]["ntok"][:K]))
+                    c_a, c_b = (P[:K, :, 0] ** 2).sum(0) / nt / EA, (P[:K, :, 1] ** 2).sum(0) / nt / EB
+                    out["estimators"][f"{key}_K{K}"].update(_abs_agreement(c_a, c_b, cA, cB))
+        if "kfac" in d:
+            for K, kq in d["kfac"]["at_passes"].items():
+                c_a = np.array(kq["q_A"]) / (kq["n_pos"] * kq["ntok"]) / EA
+                c_b = np.array(kq["q_B"]) / (kq["n_pos"] * kq["ntok"]) / EB
+                out["estimators"][f"kfac_pass{K}"] = {**_agreement(c_a / (c_a + c_b), w_ex, mods),
+                                                      **_abs_agreement(c_a, c_b, cA, cB), "n_pos": kq["n_pos"],
+                                                      "ntok": kq["ntok"], "w": (c_a / (c_a + c_b)).tolist(),
+                                                      "c_A": c_a.tolist(), "c_B": c_b.tolist()}
         for key in ("kl_step", "kl_seq_true", "kl_seq_sampled"):
             if key in d:
                 for k_obs, w in d[key]["w_at_obs"].items():
@@ -310,5 +409,8 @@ if __name__ == "__main__":
         json.dump(s, fh, indent=1)
     for k, v in s["estimators"].items():
         print(f"{k:24s} corr={v['corr']:.3f} med={v['median_w']:.3f} mae={v['mean_abs_err']:.3f} "
-              + " ".join(f"{m}={c:.2f}" for m, c in v["corr_by_module"].items()))
+              + " ".join(f"{m}={c:.2f}" for m, c in v["corr_by_module"].items())
+              + (f" | logc corr A={v['corr_logc_A']:.3f} B={v['corr_logc_B']:.3f} pooled={v['corr_logc_pooled']:.3f}"
+                 f" ratio A={v['median_ratio_A']:.3g} B={v['median_ratio_B']:.3g}"
+                 f" sd_log10={v['std_log10_ratio']:.3f} iqr={v['iqr_log10_ratio']:.3f}" if "corr_logc_A" in v else ""))
     print(json.dumps({"exact": s["exact"], "checks": s["checks"], "cost": s.get("cost")}, indent=1))

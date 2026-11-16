@@ -1044,7 +1044,7 @@ def make_parser():
     parser.add_argument("--branch_curv_est_check", type=int, default=2, help="pairs re-measured with the exact form")
     parser.add_argument("--branch_curv_est_parts", type=str, default="seq,micro,kl",
                         help="comma list of seq (per-sequence sampled labels), micro (micro-batch sampled labels), "
-                             "kl (curv_w's KL-diag P x Q)")
+                             "kl (curv_w's KL-diag P x Q), kfac (dense K-FAC input x output-gradient factors)")
     parser.add_argument("--assumption_probe_draws", type=int, default=0,
                         help="Diagnostic exit mode (lora_playground/assumption_probe.py): direct tests T1-T5 of the "
                              "assumptions of docs/notes/sstar_rank_invariance.md at --resume_from, this many draws. 0 = off.")
