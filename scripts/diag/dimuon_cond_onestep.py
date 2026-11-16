@@ -731,6 +731,7 @@ def main():
         H /= ntok_n
         noise[kind] = dict(K=K, ntok=ntok_n, E=E.tolist(), H=H.tolist(), Gb=Gb.tolist(), sec=time.time() - tn, gram=True)
         log({"event": "noise_gram", "dir": kind, "sec": time.time() - tn})
+        json.dump(dict(partial=True, args=vars(a), noise=noise, snr_rel=snr_rel), open(a.out + ".partial", "w"))
         torch.cuda.empty_cache()
     for kind in ([] if a.noise_gram else noise_k):
         tn = time.time()
@@ -857,8 +858,9 @@ def main():
                 B.copy_(B0[i] - t * w[i] * D[k][1][i])
 
     set_step(None, None, 0)
-    L0 = heldout_loss()
-    L0_repeat = heldout_loss()
+    # no line-search directions (noise-only shard): skip the three 64-sequence held-out evaluations
+    L0 = heldout_loss() if dirs_k else None
+    L0_repeat = heldout_loss() if dirs_k else None
     tl = time.time()
     rows = []
     for k in dirs_k:
@@ -904,7 +906,7 @@ def main():
             log({"event": "direction", **{kk: v for kk, v in row.items() if "curve" not in kk},
                  "sec": time.time() - t0})
     sec_ls = time.time() - tl
-    L0_end = heldout_loss()
+    L0_end = heldout_loss() if dirs_k else None
 
     for k in dirs_k:   # per-pair derived
         for r in per_pair[k]:
