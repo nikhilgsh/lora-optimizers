@@ -1,0 +1,97 @@
+"""Summary tables for scripts/diag/kron_mu_momentum.py outputs.
+
+Part 1 (results/kron_headroom/mu_rank1_<tag>.json): per module type (median over layers), each model at its best δ
+(min held-out NLL over the δ grid, per module), the fraction of the gap g = NLL(diag_obs) - NLL(dense_full) closed:
+    frac(X) = (NLL(diag_obs) - NLL(X)) / g
+for X in q:mu, q:top1, q:rk{1,4,16,64}, q:dense (d_in side structured, P diagonal) and p:rk64, p:dense (the mirror);
+and cos² of u_μ with the top whitened eigvec of S_Q (geometry at the run's δ).
+Part 2 (results/momentum_energy/assumptions_<tag>.json): per side, medians over modules.
+
+Usage: python scripts/diag/kron_mu_momentum_summary.py [--part1 glob] [--part2 glob]
+"""
+import argparse
+import glob
+import json
+import re
+from collections import defaultdict
+
+import numpy as np
+
+QM = ["q:mu", "q:top1", "q:rk1", "q:rk4", "q:rk16", "q:rk64", "q:dense", "p:rk1", "p:rk64", "p:dense"]
+
+
+def mtype(name):
+    return re.search(r"(\w+_proj)\[", name).group(1)
+
+
+def part1(path):
+    d = json.load(open(path))
+    by = defaultdict(list)
+    for r in d["results"]:
+        by[r["module"]].append(r)
+    rows = defaultdict(lambda: defaultdict(list))
+    for mod, rs in by.items():
+        best = lambda k: min(r[f"{k}_eval"] for r in rs)
+        g = best("diag_obs") - best("dense_full")
+        t = mtype(mod)
+        rows[t]["gap"].append(g)
+        for k in QM:
+            rows[t][k].append((best("diag_obs") - best(k)) / g)
+        r0 = min(rs, key=lambda r: r["delta"])
+        rows[t]["cos2"].append(r0["q:geo_cos2_mu_top"])
+        rows[t]["cos2_df"].append(r0["cos2_mu_top_whitened_dense_full_Q"])
+        rows[t]["lam1"].append(r0["q:geo_top_whitened_eig"])
+    print(f"\n{path}  (fraction of diag_obs -> dense_full held-out gap closed; median over layers)")
+    hdr = f"{'module':10s} {'gap':>6s} " + " ".join(f"{k:>7s}" for k in QM) + f" {'cos2':>5s} {'cos2df':>6s} {'λ1':>6s}"
+    print(hdr)
+    allr = defaultdict(list)
+    for t in ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]:
+        if t not in rows:
+            continue
+        v = rows[t]
+        for k, x in v.items():
+            allr[k] += x
+        print(f"{t:10s} {np.median(v['gap']):6.3f} " + " ".join(f"{np.median(v[k]):7.2f}" for k in QM)
+              + f" {np.median(v['cos2']):5.2f} {np.median(v['cos2_df']):6.2f} {np.median(v['lam1']):6.1f}")
+    print(f"{'all(mean)':10s} {np.mean(allr['gap']):6.3f} " + " ".join(f"{np.mean(allr[k]):7.2f}" for k in QM)
+          + f" {np.mean(allr['cos2']):5.2f} {np.mean(allr['cos2_df']):6.2f} {np.mean(allr['lam1']):6.1f}")
+
+
+P2 = [("c_median", "c_j med"), ("PR_Kbar_split", "PR(K̄)"), ("PRj_median", "PR_j"), ("trcov_vs_obs_R2", "R2 trcov~q"),
+      ("kl_vs_Eg2.corr", "corr kl~Eg2"), ("kl_vs_Eg2_spearman", "sp kl~Eg2"), ("sf_median", "sf med"),
+      ("sf_vs_obs_spearman", "sp sf~q"), ("mean_top1_share_obs", "top1 mean"), ("noise_top1_share_obs", "top1 noise"),
+      ("e_vs_obs.corr", "corr e~q"), ("e_vs_obs.power", "power"), ("e_vs_trained.corr", "corr e~Qtr"),
+      ("var_log_obs", "var log q"), ("var_log_e", "var log e"), ("e_vs_obs.resid_var", "resid var"),
+      ("pred_var_log_e_median", "pred var"), ("pure_noise_2_over_PR", "2/PR"), ("momentum_signal_frac_median", "sf_m"),
+      ("e_vs_Ee.corr", "corr e~Ee"), ("e_vs_Ee.resid_var", "resid e~Ee")]
+
+
+def get(d, k):
+    for p in k.split("."):
+        if p not in d:
+            return float("nan")
+        d = d[p]
+    return d
+
+
+def part2(path):
+    d = json.load(open(path))
+    print(f"\n{path}  ({d['ckpt_cfg']['optimizer']}, r{d['ckpt_cfg']['lora_r']}; median over {len(d['results'])} modules)")
+    for side in ("A_side", "B_side"):
+        vals = {k: np.nanmedian([get(r[side], k) for r in d["results"]]) for k, _ in P2}
+        print(f"  {side}: " + "  ".join(f"{lab}={vals[k]:.3g}" for k, lab in P2))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--part1", default="results/kron_headroom/mu_rank1_*.json")
+    ap.add_argument("--part2", default="results/momentum_energy/assumptions_*.json")
+    a = ap.parse_args()
+    for p in sorted(glob.glob(a.part1)):
+        part1(p)
+    for p in sorted(glob.glob(a.part2)):
+        part2(p)
+
+
+if __name__ == "__main__":
+    main()
