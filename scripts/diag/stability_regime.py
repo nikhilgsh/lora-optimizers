@@ -115,19 +115,28 @@ def adam_denominator(model, pytorch_state, names):
 
 
 # ---------------------------------------------------------------------------------------------- Lanczos
+GPU_ROWS = 4      # Lanczos basis rows kept on the device; the rest on the host (a 180M-dim basis of 16 rows is 11.5 GB)
+
+
 def top_ritz(product, d, device, steps, seed, log=None):
     """Lanczos (full reorthogonalisation) on product; returns (top-3 Ritz values, top Ritz vector (unit),
     residual |beta_m s_m| of the top pair, seconds)."""
     g = torch.Generator(device=device).manual_seed(seed)
     v0 = torch.randn(d, device=device, generator=g, dtype=torch.float32)
     t0 = time.time()
-    lz = lanczos_full(lambda j, q: product(q), v0, steps, dot_dtype=torch.float32, log=log, log_every=5)
+    lz = lanczos_full(lambda j, q: product(q), v0, steps, dot_dtype=torch.float32, gpu_rows=GPU_ROWS, log=log,
+                      log_every=5)
     al, be = np.asarray(lz["alpha"]), np.asarray(lz["beta"])
     m = len(al)
     T = np.diag(al) + np.diag(be[:m - 1], 1) + np.diag(be[:m - 1], -1)
     th, S = np.linalg.eigh(T)
     k = int(np.argmax(th))
-    y = lz["Qg"][:m].T.float() @ torch.tensor(S[:, k], device=device, dtype=torch.float32)
+    sk = torch.tensor(S[:, k], dtype=torch.float32)
+    Qg, Qc = lz["Qg"], lz["Qc"]
+    ng = Qg.shape[0]
+    y = Qg.T.float() @ sk[:ng].to(device)
+    if Qc is not None and m > ng:
+        y = y + (Qc[:m - ng].T.float() @ sk[ng:m]).to(device)
     y = y/y.norm()
     res = float(abs(be[m - 1]*S[m - 1, k])) if len(be) >= m else 0.0
     return sorted(th.tolist(), reverse=True)[:3], y, res, time.time() - t0
@@ -222,8 +231,9 @@ def main():
     ap.add_argument("--precond", action="store_true", help="also the Adam-preconditioned sharpness (AdamW ckpt)")
     ap.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     ap.add_argument("--data_dir", default="data/openmath_instruct_2_2m_packed_seq2048_llama32")
-    ap.add_argument("--seq", type=int, default=2048)
-    ap.add_argument("--n_ctx", type=int, default=16, help="packed rows per set (16 = one training batch)")
+    ap.add_argument("--seq", type=int, default=1024, help="packed row length (2048 OOMs a 48 GB card in the "
+                    "double backward)")
+    ap.add_argument("--n_ctx", type=int, default=32, help="packed rows per set (32 x 1024 = one training batch of tokens)")
     ap.add_argument("--lanczos", type=int, default=20)
     ap.add_argument("--chunk", type=int, default=1)
     ap.add_argument("--seed", type=int, default=0)

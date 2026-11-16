@@ -51,6 +51,7 @@ def dense(op):
 
 
 def test_loss_matches_hf_and_lanczos_matches_dense():
+    sr.GPU_ROWS = 5                              # exercise the host-stored part of the Lanczos basis
     model = tiny_model()
     names = sr.lora_param_names(model)
     R = rows(6)
