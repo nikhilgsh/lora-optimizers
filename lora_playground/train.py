@@ -1024,6 +1024,16 @@ def make_parser():
     parser.add_argument("--branch_scalar_gn_gram", type=int, default=0,
                         help="with --branch_scalar_p_out: instead of the residual-curvature/cross readouts, the joint GN "
                              "and Euclidean Grams of both branch means and the residuals of this many draws")
+    parser.add_argument("--product_line_out", type=str, default=None,
+                        help="Diagnostic exit mode (lora_playground/product_line.py): at --resume_from, held-out loss "
+                             "along the optimizer step for the factor update vs its linear (merged) part. JSON here.")
+    parser.add_argument("--product_line_accum_big", type=int, default=64,
+                        help="grad_accum of the large-batch step direction (the small one uses --grad_accum_steps)")
+    parser.add_argument("--product_line_eval_seqs", type=int, default=64, help="held-out sequences per loss")
+    parser.add_argument("--product_line_c", type=str, default="0,0.25,0.5,1,2,4,8,16,32",
+                        help="step multiples c along the step")
+    parser.add_argument("--product_line_fit_cmax", type=float, default=4.0,
+                        help="largest c in the quadratic fit L(c)-L(0) = -a c + b c^2/2")
     parser.add_argument("--branch_scalar_batches", type=int, default=32, help="slope batches M (one draw each)")
     parser.add_argument("--branch_scalar_sign", type=int, default=32, help="further DiMuon draws K2 for the sign check")
     parser.add_argument("--branch_scalar_line_ctx", type=int, default=64, help="held-out eval sequences, line check")
@@ -2459,6 +2469,21 @@ def main():
         if args.update_noise_out:
             update_noise.write(res, args.update_noise_out)
         log_event({"event": "update_noise_done"})
+        return
+    if args.product_line_out:
+        from lora_playground import product_line
+        if resume_state is None:
+            raise ValueError("--product_line_out requires --resume_from to resolve to a checkpoint")
+        _named = collect_lora_pairs_named(model)
+        res = product_line.product_line(
+            ckpt=args.resume_from, bare_model=bare_model, model=model, optimizer=optimizer, scheduler=scheduler,
+            pairs=[(A, B) for A, B, _ in _named], names=[n for _, _, n in _named], train_iter=train_iter,
+            train_loader=train_loader, eval_loader=eval_loader, accum_big=args.product_line_accum_big,
+            accum_small=args.grad_accum_steps, max_grad_norm=args.max_grad_norm, device=device,
+            n_eval=args.product_line_eval_seqs, c_grid=[float(x) for x in args.product_line_c.split(",")],
+            fit_cmax=args.product_line_fit_cmax, log=log_event)
+        product_line.write(res, args.product_line_out)
+        log_event({"event": "product_line_done"})
         return
     if args.valley_probe_draws > 0:
         from lora_playground import valley_probe
