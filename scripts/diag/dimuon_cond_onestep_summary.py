@@ -69,5 +69,35 @@ def main(*argv):
               f"n2out/n2={statistics.median(r['n2_out'] / r['n2'] for r in rows):.4f}")
 
 
+
+
+
+def kfac_tables(paths):
+    """Compact tables for the fixed-slice K-FAC / r-side / noise shards (pair weighting)."""
+    rows, noise = {}, {}
+    L0s = set()
+    for p in paths:
+        d = json.load(open(p))
+        L0s.add(round(d["L0"], 9))
+        for r in d["joint"]:
+            rows[r["direction"]] = r
+        noise.update(d.get("noise") or {})
+    print(f"L0 over shards: {sorted(L0s)}")
+    print("direction | a | c | g1²/2h | LS best (pred from LS grad) | g1 out% | h oo/bb/2ob %")
+    for k, r in rows.items():
+        print(f"{k} | {r['g1']:.3e} | {r['c']:.3e} | {r['pred_gn']:.3e} | {-r['ls_best_dL']:.3e} ({r['pred_ls_eff']:.3e}) | "
+              f"{100 * r['share_g1_out']:.1f} | {100 * r['share_h_oo']:.1f}/{100 * r['share_h_bb']:.1f}/{100 * r['share_h_2ob']:.1f}")
+    print("\nnoise: direction | signal frac | g1 | h_signal | h_noise (halves) | c_noise | c_signal | noise oo/bb/2ob % | η* | -ΔL(η*)")
+    for k, v in noise.items():
+        sh = v["h_noise_shares"]
+        print(f"{k} | {v['signal_fraction']:.3f} | {v['g1']:.3e} | {v['h_signal']:.3e} | {v['h_noise']:.3e} "
+              f"({v['h_noise_halves'][0]:.3e}, {v['h_noise_halves'][1]:.3e}) | {v['c_noise']:.3e} | "
+              f"{(v['c_signal'] or float('nan')):.3e} | {100 * sh['oo']:.1f}/{100 * sh['bb']:.1f}/{100 * sh['two_ob']:.1f} | "
+              f"{v['eta_star']:.3e} | {-v['dL_star']:.3e}")
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    if sys.argv[1] == "--kfac":
+        kfac_tables(sys.argv[2:])
+    else:
+        main(*sys.argv[1:])

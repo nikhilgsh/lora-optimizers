@@ -1,0 +1,6 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 3.397524833679199}
+{"event": "mem_fwd", "gb": 13.238523960113525, "now": 12.844824314117432, "shapes": {"input_ids": [1, 2048], "labels": [1, 2048], "position_ids": [1, 2048], "attention_mask": [1, 1, 2048, 2048]}}
+{"event": "mem_bwd", "j": 0, "gb": 15.207035541534424, "now": 12.691882610321045}
+{"event": "mem_bwd", "j": 1, "gb": 19.712620735168457, "now": 12.718639373779297}
+{"event": "kfac_stats", "n_seq": 64, "ntok": 92292, "sec": 42.55755424499512}
+{"event": "prep_done", "part": "kfac", "sec": 69.07984614372253}

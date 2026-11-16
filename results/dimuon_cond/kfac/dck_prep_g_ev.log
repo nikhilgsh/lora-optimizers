@@ -1,0 +1,3 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 6.101101398468018}
+{"event": "grads", "group": "h1", "sec": 133.01434111595154}
+{"event": "prep_done", "part": "g", "sec": 274.9040925502777}

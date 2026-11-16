@@ -1,0 +1,4 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 5.696719169616699}
+{"event": "mem_fwd", "gb": 11.235838413238525, "now": 10.842138767242432, "shapes": {"input_ids": [1, 2048], "labels": [1, 2048], "position_ids": [1, 2048], "attention_mask": [1, 1, 2048, 2048]}}
+{"event": "kfac_stats", "n_seq": 1, "ntok": 1648, "sec": 10.953938961029053}
+{"event": "prep_done", "part": "kfac", "sec": 14.194831848144531}
