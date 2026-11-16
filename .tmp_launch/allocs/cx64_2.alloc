@@ -1,0 +1,13 @@
+# PURPOSE: combined two-side conditioning rows (cx_*: KL dense/diag/DiMuon d side x KL-dense r side) and cheap r-side Gram estimators (rs_fh*: G_A Q^-1 G_Aᵀ from weight draws, Q=I, momentum), shard cx64_2 (cx_Dh_Dh,cx_dm_Dh,cx_gq_Dh) on draws_b64.pt
+# REUSE_CHECK: results/dimuon_cond/kfac/{st16_*,st128_*,st64_*,L16_*,dpw_*}.json hold only single-side rows (ds_*, rs_*, pl_*); no two-side KL d+r direction and no G_A Q^-1 G_Aᵀ r-side direction exists on disk; derivation considered: -ΔL* is a ratio g1²/(2(h_sig+h_noise)) of quadratic forms in the direction, not derivable from the single-side rows' scalars; shared ḡ, KL fits, draws are loaded from the cache, not recomputed
+# PREDICTION: combined rows vs single-side (÷dimuon): additive-gain reference d¼r½ = 1+0.008+0.085 = 1.093 (B16), 1+0.086+0.159 = 1.245 (B128); I predict SUB-additive: d¼r½ ≈ 1.07-1.09 at B16, ≈ 1.18-1.22 at B128; d½r½ ≈ 0.98-1.04 at B16 (d½ alone 0.926), ≈ 1.18 at B128; cx_dm_Dh reproduces rs_klD_h exactly (1.085 / 1.159); KL-diag d + r½ ≈ 1.07 / 1.145 (diag alone ≤ dimuon). F̂ rows: fhq cosine with Bᵀ S_KL B ≥ 0.9 and within ~0.02 of rs_klD; fhi (Q=I) between rs_kfd and rs_klD; fhm (momentum) cosine ~0.6-0.8, gain ≈ 1.02 / 1.06
+# COST_CUTS: seeds=1; steps=0 training; amortize=shared inputs (ḡ, KL fits, K-FAC, draws) loaded from /mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000; one_run=3-4 directions per shard on one model load; downscale=8 noise contexts, pair weighting only, no per-pair GN; fan-out 12 shards x ~10-13 min instead of ~2.5 h serial
+-p gpupreempt
+--qos=gpupreempt
+--constraint=h100|a100-80gb
+--gres=gpu:1
+--cpus-per-task=8
+--mem=128G
+--time=00:45:00
+--job-name=cx64_2
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.tmp_launch/dimuon_cond_kfac.sh cx64_2 --directions= --noise_dirs cx_Dh_Dh,cx_dm_Dh,cx_gq_Dh --noise_gram --draws_file draws_b64.pt --snr_stats /mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats

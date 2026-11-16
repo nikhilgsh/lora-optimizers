@@ -106,6 +106,8 @@ def main():
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
     ap.add_argument("--draws_file", default="draws.pt", help="noise-test (evaluation) draws under --shared")
     ap.add_argument("--snr_draws_file", default="draws.pt", help="draws used ONLY to estimate SNR weights")
+    ap.add_argument("--fhat_draws_file", default="draws.pt", help="draws used ONLY to estimate the rs_fh* r-side Grams "
+                    "(must differ from --draws_file)")
     ap.add_argument("--draw_batch", type=int, default=16, help="prep draws: sequences per draw (production 16)")
     ap.add_argument("--draw_range", default="0:16", help="prep draws: draw indices lo:hi within the block (split a block)")
     ap.add_argument("--draws_block", type=int, default=1, help="prep draws: 1 = rows just before start, 2 = the next "
@@ -133,7 +135,7 @@ def main():
     norms = a.norms.split(",")
     noise_k = [k for k in a.noise_dirs.split(",") if k]
     kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k)
-                   if k in KDIRS or k in SNRDIRS or k.startswith("ds_") or k.startswith("rs_") or k.startswith("pl_")]
+                   if k in KDIRS or k in SNRDIRS or k.startswith("ds_") or k.startswith(("rs_", "pl_", "cx_"))]
     assert not [k for k in dirs_k if k in SNRDIRS], "SNR directions are noise-test only"
     grid = [float(x) for x in a.grid.split(",")]
     dev = torch.device("cuda")
@@ -516,6 +518,14 @@ def main():
         wdraws = wd["draws"]
         log({"event": "loaded_snr_draws", "K": len(wdraws), "file": a.snr_draws_file, "sec": time.time() - t0})
     snr_log = {k: [] for k in noise_k if k in SNRDIRS}
+    fdraws, fhat_cos = None, []
+    if [k for k in dict.fromkeys(dirs_k + noise_k) if k.startswith("rs_fh")]:
+        assert a.fhat_draws_file not in a.draws_file.split(","), "F̂ draws must be disjoint from the evaluation draws"
+        fd = torch.load(os.path.join(a.shared, a.fhat_draws_file))
+        assert fd["start"] == start
+        fdraws = fd["draws"]
+        del fd
+        log({"event": "loaded_fhat_draws", "K": len(fdraws), "file": a.fhat_draws_file, "sec": time.time() - t0})
     # ── directions that need the d-side statistics, for the stored M and (noise test) for each draw ──
     def pair_unit(i, dA, dB):
         """rescale pair i's factor step to merged Frobenius norm 1"""
@@ -611,6 +621,35 @@ def main():
                     PdA = (MA[i].pow(2).sum(0) / MA[i].pow(2).sum(0).max().clamp_min(1e-30) + 1e-4).pow(-0.25)
                     PdB = (MB[i].pow(2).sum(1) / MB[i].pow(2).sum(1).max().clamp_min(1e-30) + 1e-4).pow(-0.25)
                 twos = (PrA, PrB, PdA, PdB)
+            elif kind.startswith("cx_"):
+                # cx_<d>_<r>: BOTH sides conditioned (two_side_direction, X = the stored M or a draw). d side:
+                # D{q,h} = dense KL fit (as ds_kl_dense_*), g{q,h} = diagonal KL fit (ds_kl_diag_*), dm = DiMuon's
+                # momentum-energy ¼ (d_only / pl_r); r side: D{q,h} = rs_klD_* (Bᵀ S_KL,out B, A S_KL,in Aᵀ).
+                _, dsp, rsp = kind.split("_")
+                pwr = {"q": 0.25, "h": 0.5}
+                A_, B_ = A0[i].float(), B0[i].float()
+                Pd = []
+                for side, Mx, ax in (("in", MA[i], 0), ("out", MB[i], 1)):
+                    if dsp == "dm":
+                        en = Mx.pow(2).sum(ax)
+                        Pd.append((en / en.max().clamp_min(1e-30) + 1e-4).pow(-0.25))
+                        continue
+                    lr, V, dg = raw_eig("kl", side)
+                    if dsp[0] == "D":
+                        Pd.append((V * maxrel(lr).pow(-pwr[dsp[1]])) @ V.T)
+                    else:
+                        assert dsp[0] == "g"
+                        Pd.append(maxrel(dg).pow(-pwr[dsp[1]]))
+                    del V
+                assert rsp[0] == "D"
+                lo_, Vo, _ = raw_eig("kl", "out")
+                BV = B_.T @ Vo
+                del Vo
+                li_, Vi, _ = raw_eig("kl", "in")
+                AV = A_ @ Vi
+                del Vi
+                FA, FB = (BV * lo_) @ BV.T, (AV * li_) @ AV.T
+                twos = (_damped_pow(FA, -pwr[rsp[1]]), _damped_pow(FB, -pwr[rsp[1]]), Pd[0], Pd[1])
             elif kind.startswith("rs_"):
                 # rs_<dm|kfd|kfdg|kld|klD>_<q|h>: DiMuon d side (d_only) + an r-side operator, max-relative damping
                 _, stat, pw = kind.split("_")
@@ -619,6 +658,35 @@ def main():
                 if stat == "dm":
                     FA = MA[i].pow(2).sum(1)
                     FB = MB[i].pow(2).sum(0)
+                elif stat in ("fhq", "fhi", "fhm"):
+                    # cheap r-side estimators that never form the d x d S (PoLoRA precond="factorwise",
+                    # optim.py 1904-1910 / 3530-3533: P_A <- EMA (1/d_in) G_A Q^-1 G_Aᵀ, Q_B <- EMA (1/d_out) G_Bᵀ P^-1 G_B).
+                    # Under Σ̄ ≈ Q⊗S, E[G_A Q^-1 G_Aᵀ] = d_in Bᵀ S B. fhq: mean over the --fhat_draws_file draws, Q, P =
+                    # damped KL diagonal fits; fhi: Q = P = I; fhm: stored momentum M_A Q^-1 M_Aᵀ, M_Bᵀ P^-1 M_B.
+                    _, _, p_raw = raw_eig("kl", "out")
+                    _, _, q_raw = raw_eig("kl", "in")
+                    qi, pi_ = maxrel(q_raw).reciprocal(), maxrel(p_raw).reciprocal()
+                    if stat == "fhi":
+                        qi, pi_ = torch.ones_like(qi), torch.ones_like(pi_)
+                    if stat == "fhm":
+                        srcs = [(MA[i], MB[i])]
+                    else:
+                        srcs = [(gA_[i].to(dev).float(), gB_[i].to(dev).float()) for gA_, gB_ in fdraws]
+                    FA = sum((gA_ * qi) @ gA_.T for gA_, _ in srcs) / len(srcs)
+                    FB = sum(gB_.T @ (gB_ * pi_[:, None]) for _, gB_ in srcs) / len(srcs)
+                    del srcs
+                    # Frobenius cosine against the rs_klD factor (Bᵀ S_KL B, A S_in,KL Aᵀ)
+                    lo_, Vo, _ = raw_eig("kl", "out")
+                    BV = B_.T @ Vo
+                    del Vo
+                    li_, Vi, _ = raw_eig("kl", "in")
+                    AV = A_ @ Vi
+                    del Vi
+                    KA, KB = (BV * lo_) @ BV.T, (AV * li_) @ AV.T
+                    cos = lambda X, Y: ((X * Y).sum() / (X.norm() * Y.norm()).clamp_min(1e-30)).item()
+                    fhat_cos.append(dict(i=i, stat=stat, cos_A=cos(FA, KA), cos_B=cos(FB, KB),
+                                         cos_A_diag=cos(FA.diagonal(), KA.diagonal()),
+                                         cos_B_diag=cos(FB.diagonal(), KB.diagonal())))
                 elif stat == "bb":                                         # ladder L4: isotropic middle
                     FA, FB = B_.T @ B_, A_ @ A_.T
                 elif stat in ("kfe", "kfm"):
@@ -682,7 +750,7 @@ def main():
                         Pb = dg.pow(-pb) * f
                     ops.append((Pa, Pb))
                 snr_log[kind].append(fstat)
-            if kind in ("pl_full", "pl_r"):
+            if kind in ("pl_full", "pl_r") or kind.startswith("cx_"):
                 PrA, PrB, PdA, PdB = twos
                 mk = lambda X, side: two_side_direction(MA[i] if (X is None and side == "A") else
                                                         (MB[i] if X is None else X), side,
@@ -698,8 +766,8 @@ def main():
                                                     a.precision)
             if kind in dirs_k:
                 D.setdefault(kind, ([None] * n, [None] * n))
-                D[kind][0][i] = mk(MA[i] if (rside is None and not kind.startswith("pl_")) else None, "A")
-                D[kind][1][i] = mk(MB[i] if (rside is None and not kind.startswith("pl_")) else None, "B")
+                D[kind][0][i] = mk(MA[i] if (rside is None and not kind.startswith(("pl_", "cx_"))) else None, "A")
+                D[kind][1][i] = mk(MB[i] if (rside is None and not kind.startswith(("pl_", "cx_"))) else None, "B")
             if kind in noise_k:
                 for kd, (gA, gB) in enumerate(draws):
                     dA, dB = pair_unit(i, mk(gA[i].to(dev), "A"), mk(gB[i].to(dev), "B"))
@@ -769,13 +837,13 @@ def main():
         return (factor_direction(MA[i], kind, "A", a.precision, M_inner=XA),
                 factor_direction(MB[i], kind, "B", a.precision, M_inner=XB))
     for kind in noise_k:
-        if kind in KDIRS or kind in SNRDIRS or kind.startswith(("ds_", "rs_", "pl_")):
+        if kind in KDIRS or kind in SNRDIRS or kind.startswith(("ds_", "rs_", "pl_", "cx_")):
             continue
         for kd, (gA, gB) in enumerate(draws):
             for i in range(n):
                 dA, dB = pair_unit(i, *mdir(kind, i, gA[i].to(dev), gB[i].to(dev)))
                 NZ[kind][kd][0][i], NZ[kind][kd][1][i] = dA.cpu(), dB.cpu()
-    del draws
+    del draws, fdraws
     torch.cuda.empty_cache()
 
     # ── gradients: factor (fp32 adapters) + dense base weights, per group, mean over batches of the batch loss ──
@@ -835,7 +903,7 @@ def main():
     idxA = [outlier_index(MA[i], "A", a.outlier_frac) for i in range(n)]
     idxB = [outlier_index(MB[i], "B", a.outlier_frac) for i in range(n)]
     for k in dirs_k:
-        if k not in KDIRS and not k.startswith(("ds_", "rs_", "pl_")):
+        if k not in KDIRS and not k.startswith(("ds_", "rs_", "pl_", "cx_")):
             dd = [mdir(k, i, None, None) for i in range(n)]
             D[k] = ([x[0] for x in dd], [x[1] for x in dd])
     beta1 = 0.9     # Dimuon / DimuonSplit default; neither run passes a beta1
@@ -1201,7 +1269,7 @@ def main():
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "lora_playground/cond_decomp.py",
                             "scripts/diag/dimuon_cond_onestep.py"], capture_output=True, text=True).stdout.strip()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, snr_f=snr_log, snr_rel=snr_rel, kfac_ntok=kf_tok, data_start=start,
+    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, snr_f=snr_log, snr_rel=snr_rel, fhat_cos=fhat_cos, kfac_ntok=kf_tok, data_start=start,
                    fresh=(dict(grad_norm=gnorm, clip=clip, beta1=beta1) if fresh_k else None), git_commit=commit, source_dirty=bool(dirty),
                    n_pairs=n, ntok_ctx=ntok, ntok_ctx_pair=ntok_pair, L0=L0, L0_repeat=L0_repeat, L0_end=L0_end,
                    sec=dict(total=time.time() - t0, joint_gn=sec_joint, pair_gn=sec_pair, line_search=sec_ls),
