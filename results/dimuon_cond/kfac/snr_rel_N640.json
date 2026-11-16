@@ -1,0 +1,3264 @@
+{
+ "N": 640,
+ "n_even": 320,
+ "n_odd": 320,
+ "parts": [
+  "/mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats/part_0.pt",
+  "/mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats/part_1.pt",
+  "/mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats/part_2.pt",
+  "/mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats/part_3.pt",
+  "/mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats/part_4.pt"
+ ],
+ "summary": {
+  "q_proj/A/eig": {
+   "r_half": 0.6594221529663271,
+   "R_all": 0.7947611785073091
+  },
+  "q_proj/A/coord": {
+   "r_half": 0.9160899417652049,
+   "R_all": 0.9562076620696142
+  },
+  "q_proj/B/eig": {
+   "r_half": 0.7149962964831402,
+   "R_all": 0.8338167236271571
+  },
+  "q_proj/B/coord": {
+   "r_half": 0.924179947087603,
+   "R_all": 0.960596173436296
+  },
+  "k_proj/A/eig": {
+   "r_half": 0.8082450711268354,
+   "R_all": 0.8939552321004423
+  },
+  "k_proj/A/coord": {
+   "r_half": 0.8677090088683237,
+   "R_all": 0.9291693778294545
+  },
+  "k_proj/B/eig": {
+   "r_half": 0.8144211395354826,
+   "R_all": 0.8977200736803429
+  },
+  "k_proj/B/coord": {
+   "r_half": 0.9075466294875316,
+   "R_all": 0.9515328385249978
+  },
+  "v_proj/A/eig": {
+   "r_half": 0.9906194592812857,
+   "R_all": 0.9952876273388279
+  },
+  "v_proj/A/coord": {
+   "r_half": 0.979594345461719,
+   "R_all": 0.989692002007855
+  },
+  "v_proj/B/eig": {
+   "r_half": 0.8925838694195535,
+   "R_all": 0.9432436615802974
+  },
+  "v_proj/B/coord": {
+   "r_half": 0.906554118958927,
+   "R_all": 0.9509870293678844
+  },
+  "o_proj/A/eig": {
+   "r_half": 0.8628555407198316,
+   "R_all": 0.9263794447382785
+  },
+  "o_proj/A/coord": {
+   "r_half": 0.9832777883569837,
+   "R_all": 0.9915683966506429
+  },
+  "o_proj/B/eig": {
+   "r_half": 0.8646829895291898,
+   "R_all": 0.9274316271287613
+  },
+  "o_proj/B/coord": {
+   "r_half": 0.8732075868557598,
+   "R_all": 0.9323126737079549
+  },
+  "gate_proj/A/eig": {
+   "r_half": 0.8901946450488911,
+   "R_all": 0.9419079113155203
+  },
+  "gate_proj/A/coord": {
+   "r_half": 0.9663998143732103,
+   "R_all": 0.982912841335118
+  },
+  "gate_proj/B/eig": {
+   "r_half": 0.8350756014350542,
+   "R_all": 0.9101266463158397
+  },
+  "gate_proj/B/coord": {
+   "r_half": 0.9002742945504851,
+   "R_all": 0.9475203628573499
+  },
+  "up_proj/A/eig": {
+   "r_half": 0.8930353691028937,
+   "R_all": 0.9434957039668008
+  },
+  "up_proj/A/coord": {
+   "r_half": 0.9694573496757832,
+   "R_all": 0.9844918447565038
+  },
+  "up_proj/B/eig": {
+   "r_half": 0.8505636547776112,
+   "R_all": 0.9192482004947043
+  },
+  "up_proj/B/coord": {
+   "r_half": 0.9154223628668479,
+   "R_all": 0.9558438709013697
+  },
+  "down_proj/A/eig": {
+   "r_half": 0.8384296513621224,
+   "R_all": 0.9121150224496393
+  },
+  "down_proj/A/coord": {
+   "r_half": 0.9766265369444674,
+   "R_all": 0.9881750737336229
+  },
+  "down_proj/B/eig": {
+   "r_half": 0.887880047594469,
+   "R_all": 0.9406106587394714
+  },
+  "down_proj/B/coord": {
+   "r_half": 0.8804848561101808,
+   "R_all": 0.936444506053062
+  }
+ },
+ "rows": [
+  {
+   "i": 0,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6909864618373421
+  },
+  {
+   "i": 0,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8113640590656539
+  },
+  {
+   "i": 0,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7851746371059743
+  },
+  {
+   "i": 0,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8290737953436481
+  },
+  {
+   "i": 1,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9652343425899665
+  },
+  {
+   "i": 1,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.927311025924629
+  },
+  {
+   "i": 1,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8253596319566039
+  },
+  {
+   "i": 1,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9385107496194824
+  },
+  {
+   "i": 2,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9897429369149652
+  },
+  {
+   "i": 2,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9367638354297184
+  },
+  {
+   "i": 2,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8444716957919914
+  },
+  {
+   "i": 2,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7963261285348073
+  },
+  {
+   "i": 3,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9353615133581192
+  },
+  {
+   "i": 3,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9756831738864
+  },
+  {
+   "i": 3,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8157476501831769
+  },
+  {
+   "i": 3,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8124324669900457
+  },
+  {
+   "i": 4,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8766483910586573
+  },
+  {
+   "i": 4,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9002197724359684
+  },
+  {
+   "i": 4,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.847302601194502
+  },
+  {
+   "i": 4,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7889601102491018
+  },
+  {
+   "i": 5,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8561279197863744
+  },
+  {
+   "i": 5,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8462705576282578
+  },
+  {
+   "i": 5,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8542246336324901
+  },
+  {
+   "i": 5,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8054093617791541
+  },
+  {
+   "i": 6,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.991715985961741
+  },
+  {
+   "i": 6,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9109533965720952
+  },
+  {
+   "i": 6,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7810935335792084
+  },
+  {
+   "i": 6,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7681078865524557
+  },
+  {
+   "i": 7,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6383229306998385
+  },
+  {
+   "i": 7,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8086507106335664
+  },
+  {
+   "i": 7,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6442371107867921
+  },
+  {
+   "i": 7,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8528752642088266
+  },
+  {
+   "i": 8,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7688117304964017
+  },
+  {
+   "i": 8,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9045340354188466
+  },
+  {
+   "i": 8,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6629189805278035
+  },
+  {
+   "i": 8,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8808281047939484
+  },
+  {
+   "i": 9,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9906986962248255
+  },
+  {
+   "i": 9,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.969908116661457
+  },
+  {
+   "i": 9,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7642500050068093
+  },
+  {
+   "i": 9,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7916064955482313
+  },
+  {
+   "i": 10,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8646282570854142
+  },
+  {
+   "i": 10,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9742647389990957
+  },
+  {
+   "i": 10,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8431757766315701
+  },
+  {
+   "i": 10,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8188009728799098
+  },
+  {
+   "i": 11,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8594085988668736
+  },
+  {
+   "i": 11,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8699496339141448
+  },
+  {
+   "i": 11,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8333052805072599
+  },
+  {
+   "i": 11,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7977193901659434
+  },
+  {
+   "i": 12,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8265404567069903
+  },
+  {
+   "i": 12,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9264981739069637
+  },
+  {
+   "i": 12,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8404690957124745
+  },
+  {
+   "i": 12,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8347614916171845
+  },
+  {
+   "i": 13,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9834952437682533
+  },
+  {
+   "i": 13,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9124392290663348
+  },
+  {
+   "i": 13,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8452968470714919
+  },
+  {
+   "i": 13,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.856236614935634
+  },
+  {
+   "i": 14,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.5828526194303022
+  },
+  {
+   "i": 14,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8097810803949427
+  },
+  {
+   "i": 14,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6577930179378134
+  },
+  {
+   "i": 14,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8671228252197086
+  },
+  {
+   "i": 15,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6671349334405203
+  },
+  {
+   "i": 15,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.7592304194001362
+  },
+  {
+   "i": 15,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.661924503038418
+  },
+  {
+   "i": 15,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8128004979629438
+  },
+  {
+   "i": 16,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9946142124209909
+  },
+  {
+   "i": 16,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9804086335791368
+  },
+  {
+   "i": 16,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8542867406816127
+  },
+  {
+   "i": 16,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8656989577253636
+  },
+  {
+   "i": 17,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8360916306632173
+  },
+  {
+   "i": 17,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9790246273673181
+  },
+  {
+   "i": 17,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8580363063675298
+  },
+  {
+   "i": 17,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8418683069928423
+  },
+  {
+   "i": 18,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8693167441944465
+  },
+  {
+   "i": 18,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9276226414101162
+  },
+  {
+   "i": 18,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.820751447113427
+  },
+  {
+   "i": 18,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8108794570266118
+  },
+  {
+   "i": 19,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8232811067811802
+  },
+  {
+   "i": 19,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9301000769302431
+  },
+  {
+   "i": 19,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8485945904316157
+  },
+  {
+   "i": 19,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8400815961539564
+  },
+  {
+   "i": 20,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7695148553682261
+  },
+  {
+   "i": 20,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9510533881748949
+  },
+  {
+   "i": 20,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8552963411955752
+  },
+  {
+   "i": 20,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.822121886502209
+  },
+  {
+   "i": 21,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.59864331572567
+  },
+  {
+   "i": 21,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8566702192719802
+  },
+  {
+   "i": 21,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6243312524899846
+  },
+  {
+   "i": 21,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7929511521900956
+  },
+  {
+   "i": 22,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6861681152684962
+  },
+  {
+   "i": 22,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8127740952839779
+  },
+  {
+   "i": 22,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6935583286126275
+  },
+  {
+   "i": 22,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.7147728053009236
+  },
+  {
+   "i": 23,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9917683111435617
+  },
+  {
+   "i": 23,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9818572391341003
+  },
+  {
+   "i": 23,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8500636758849178
+  },
+  {
+   "i": 23,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8402442500371934
+  },
+  {
+   "i": 24,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8311156386189194
+  },
+  {
+   "i": 24,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9815865971950523
+  },
+  {
+   "i": 24,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8611234975490861
+  },
+  {
+   "i": 24,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8677265095878265
+  },
+  {
+   "i": 25,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8461652403867816
+  },
+  {
+   "i": 25,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9277796638306173
+  },
+  {
+   "i": 25,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8195043606053872
+  },
+  {
+   "i": 25,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8458105795159649
+  },
+  {
+   "i": 26,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.810264305609895
+  },
+  {
+   "i": 26,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9598338503553211
+  },
+  {
+   "i": 26,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8443265500477047
+  },
+  {
+   "i": 26,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8657955507816899
+  },
+  {
+   "i": 27,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7930949833626694
+  },
+  {
+   "i": 27,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9536163575613049
+  },
+  {
+   "i": 27,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.871084415351609
+  },
+  {
+   "i": 27,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8251029068849459
+  },
+  {
+   "i": 28,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6006445109518196
+  },
+  {
+   "i": 28,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8718174646471355
+  },
+  {
+   "i": 28,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6881508730972403
+  },
+  {
+   "i": 28,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8852461791811713
+  },
+  {
+   "i": 29,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7843281526938145
+  },
+  {
+   "i": 29,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8264129818991974
+  },
+  {
+   "i": 29,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7994765738547281
+  },
+  {
+   "i": 29,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8437276481729438
+  },
+  {
+   "i": 30,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9910025025686626
+  },
+  {
+   "i": 30,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9827244003093302
+  },
+  {
+   "i": 30,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8662569487359952
+  },
+  {
+   "i": 30,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8575155068035385
+  },
+  {
+   "i": 31,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8787773097557865
+  },
+  {
+   "i": 31,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9852774210563112
+  },
+  {
+   "i": 31,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8596531088195701
+  },
+  {
+   "i": 31,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8637149269795242
+  },
+  {
+   "i": 32,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8096567082890469
+  },
+  {
+   "i": 32,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9130936369783905
+  },
+  {
+   "i": 32,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8060060800395182
+  },
+  {
+   "i": 32,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8508289021810749
+  },
+  {
+   "i": 33,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8587323844763359
+  },
+  {
+   "i": 33,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9607622441417857
+  },
+  {
+   "i": 33,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8336673619003759
+  },
+  {
+   "i": 33,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8782306471375076
+  },
+  {
+   "i": 34,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.774570909673066
+  },
+  {
+   "i": 34,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9595467643677823
+  },
+  {
+   "i": 34,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8580416386562021
+  },
+  {
+   "i": 34,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8163987090793153
+  },
+  {
+   "i": 35,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.5929154402449286
+  },
+  {
+   "i": 35,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9293060632444471
+  },
+  {
+   "i": 35,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6572967434934958
+  },
+  {
+   "i": 35,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9320396986810143
+  },
+  {
+   "i": 36,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8413088902598952
+  },
+  {
+   "i": 36,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8869581106689537
+  },
+  {
+   "i": 36,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8172335805266591
+  },
+  {
+   "i": 36,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.870291095890411
+  },
+  {
+   "i": 37,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9895499421514431
+  },
+  {
+   "i": 37,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9763561430826526
+  },
+  {
+   "i": 37,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8764075392533845
+  },
+  {
+   "i": 37,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8914207250432016
+  },
+  {
+   "i": 38,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.861082824354249
+  },
+  {
+   "i": 38,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9745181700928615
+  },
+  {
+   "i": 38,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.869498415004084
+  },
+  {
+   "i": 38,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8703099692234322
+  },
+  {
+   "i": 39,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8703266170840839
+  },
+  {
+   "i": 39,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9424167417536357
+  },
+  {
+   "i": 39,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8206775589551226
+  },
+  {
+   "i": 39,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8751897594148513
+  },
+  {
+   "i": 40,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8851529737926658
+  },
+  {
+   "i": 40,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9599215264803829
+  },
+  {
+   "i": 40,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8358477030983784
+  },
+  {
+   "i": 40,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8864780389595182
+  },
+  {
+   "i": 41,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8468845712735463
+  },
+  {
+   "i": 41,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9747327798413806
+  },
+  {
+   "i": 41,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8680384589525362
+  },
+  {
+   "i": 41,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8452920218880824
+  },
+  {
+   "i": 42,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6579745923555415
+  },
+  {
+   "i": 42,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9341687975891046
+  },
+  {
+   "i": 42,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7280204318214492
+  },
+  {
+   "i": 42,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9150389039422937
+  },
+  {
+   "i": 43,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7770143774484103
+  },
+  {
+   "i": 43,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8359819310823215
+  },
+  {
+   "i": 43,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7729547899428938
+  },
+  {
+   "i": 43,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8571963227131756
+  },
+  {
+   "i": 44,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9881057804032038
+  },
+  {
+   "i": 44,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.987096585050901
+  },
+  {
+   "i": 44,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8856875708105881
+  },
+  {
+   "i": 44,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9023606926849086
+  },
+  {
+   "i": 45,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8569568287403769
+  },
+  {
+   "i": 45,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9833813419059136
+  },
+  {
+   "i": 45,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8536082171124438
+  },
+  {
+   "i": 45,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8671875544823835
+  },
+  {
+   "i": 46,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.903740899039125
+  },
+  {
+   "i": 46,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9662663688549681
+  },
+  {
+   "i": 46,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.81548415762599
+  },
+  {
+   "i": 46,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8832721314243196
+  },
+  {
+   "i": 47,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9193148029452091
+  },
+  {
+   "i": 47,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.96077614553151
+  },
+  {
+   "i": 47,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8350327693198568
+  },
+  {
+   "i": 47,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9096135884020523
+  },
+  {
+   "i": 48,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8451518060309965
+  },
+  {
+   "i": 48,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9738975050170999
+  },
+  {
+   "i": 48,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8705941744820294
+  },
+  {
+   "i": 48,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8598154006644547
+  },
+  {
+   "i": 49,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6583865671855966
+  },
+  {
+   "i": 49,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9321130836577614
+  },
+  {
+   "i": 49,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7041807037501223
+  },
+  {
+   "i": 49,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9350702826660053
+  },
+  {
+   "i": 50,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8933164618807045
+  },
+  {
+   "i": 50,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9160541524271135
+  },
+  {
+   "i": 50,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7939556725718405
+  },
+  {
+   "i": 50,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9234455287762786
+  },
+  {
+   "i": 51,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9887283967011323
+  },
+  {
+   "i": 51,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9830373233720238
+  },
+  {
+   "i": 51,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.893379192129868
+  },
+  {
+   "i": 51,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9178176069454458
+  },
+  {
+   "i": 52,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8797662013397993
+  },
+  {
+   "i": 52,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9831742348080538
+  },
+  {
+   "i": 52,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8742982599142514
+  },
+  {
+   "i": 52,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.900536973064267
+  },
+  {
+   "i": 53,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9238389683913214
+  },
+  {
+   "i": 53,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9722951184097213
+  },
+  {
+   "i": 53,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8359896964692373
+  },
+  {
+   "i": 53,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9026825410742738
+  },
+  {
+   "i": 54,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9228598123901633
+  },
+  {
+   "i": 54,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9782741353271328
+  },
+  {
+   "i": 54,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8403737668638167
+  },
+  {
+   "i": 54,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9248430346639255
+  },
+  {
+   "i": 55,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8275674498062154
+  },
+  {
+   "i": 55,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9792888981216213
+  },
+  {
+   "i": 55,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8936277211352218
+  },
+  {
+   "i": 55,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8842565974869661
+  },
+  {
+   "i": 56,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.648595475163722
+  },
+  {
+   "i": 56,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9262885927500945
+  },
+  {
+   "i": 56,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7160747305630994
+  },
+  {
+   "i": 56,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9226369137829633
+  },
+  {
+   "i": 57,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7507049517524126
+  },
+  {
+   "i": 57,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.7719536974282436
+  },
+  {
+   "i": 57,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.838558475240613
+  },
+  {
+   "i": 57,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9034194540289079
+  },
+  {
+   "i": 58,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9715722684958024
+  },
+  {
+   "i": 58,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9795303789524146
+  },
+  {
+   "i": 58,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8968445299893569
+  },
+  {
+   "i": 58,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9107475452329454
+  },
+  {
+   "i": 59,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.828859056521131
+  },
+  {
+   "i": 59,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9789846903831517
+  },
+  {
+   "i": 59,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8714954919208268
+  },
+  {
+   "i": 59,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8697124204098987
+  },
+  {
+   "i": 60,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8555465005523563
+  },
+  {
+   "i": 60,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9643344780147319
+  },
+  {
+   "i": 60,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8341615064008712
+  },
+  {
+   "i": 60,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8979865707157041
+  },
+  {
+   "i": 61,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8676990574514107
+  },
+  {
+   "i": 61,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9737476774299566
+  },
+  {
+   "i": 61,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8675648418049444
+  },
+  {
+   "i": 61,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.926193047430158
+  },
+  {
+   "i": 62,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7856322252189769
+  },
+  {
+   "i": 62,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9803294304562927
+  },
+  {
+   "i": 62,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9029266500372647
+  },
+  {
+   "i": 62,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8767131147333954
+  },
+  {
+   "i": 63,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.6604577387470575
+  },
+  {
+   "i": 63,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9058912907803154
+  },
+  {
+   "i": 63,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.6870301802453828
+  },
+  {
+   "i": 63,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9089330171112457
+  },
+  {
+   "i": 64,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7937780271351103
+  },
+  {
+   "i": 64,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8508854069064036
+  },
+  {
+   "i": 64,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8788529185406438
+  },
+  {
+   "i": 64,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9235914415033016
+  },
+  {
+   "i": 65,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.990297529861487
+  },
+  {
+   "i": 65,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9747419781367725
+  },
+  {
+   "i": 65,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9116974978828349
+  },
+  {
+   "i": 65,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9249817251461988
+  },
+  {
+   "i": 66,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8518369696757422
+  },
+  {
+   "i": 66,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9819525106622302
+  },
+  {
+   "i": 66,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8645785970912507
+  },
+  {
+   "i": 66,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9026034339950224
+  },
+  {
+   "i": 67,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8690297868769852
+  },
+  {
+   "i": 67,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9665332598914526
+  },
+  {
+   "i": 67,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8373647379697867
+  },
+  {
+   "i": 67,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9083659545382651
+  },
+  {
+   "i": 68,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8783068459914554
+  },
+  {
+   "i": 68,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.96516702192161
+  },
+  {
+   "i": 68,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8596857738640135
+  },
+  {
+   "i": 68,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9167464083984425
+  },
+  {
+   "i": 69,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7801953708755909
+  },
+  {
+   "i": 69,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9775143634757072
+  },
+  {
+   "i": 69,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9051033260360838
+  },
+  {
+   "i": 69,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8853834761848391
+  },
+  {
+   "i": 70,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.700774273740327
+  },
+  {
+   "i": 70,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9454501336768587
+  },
+  {
+   "i": 70,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7277303620232014
+  },
+  {
+   "i": 70,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9417939117171255
+  },
+  {
+   "i": 71,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.794917706399162
+  },
+  {
+   "i": 71,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8434270535757072
+  },
+  {
+   "i": 71,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8081646396241746
+  },
+  {
+   "i": 71,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9116738049461554
+  },
+  {
+   "i": 72,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9898269501474677
+  },
+  {
+   "i": 72,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9847789743015704
+  },
+  {
+   "i": 72,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9116737155388471
+  },
+  {
+   "i": 72,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9123095803149426
+  },
+  {
+   "i": 73,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8534793704661715
+  },
+  {
+   "i": 73,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9842187780514424
+  },
+  {
+   "i": 73,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8683015543829629
+  },
+  {
+   "i": 73,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8761052044880876
+  },
+  {
+   "i": 74,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9086146947046385
+  },
+  {
+   "i": 74,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9748050519731764
+  },
+  {
+   "i": 74,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8651847352513747
+  },
+  {
+   "i": 74,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9200623931995344
+  },
+  {
+   "i": 75,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9009177644131217
+  },
+  {
+   "i": 75,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9751559422723214
+  },
+  {
+   "i": 75,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8721040043897592
+  },
+  {
+   "i": 75,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9242618149138303
+  },
+  {
+   "i": 76,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.828357353802682
+  },
+  {
+   "i": 76,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9769680047817417
+  },
+  {
+   "i": 76,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9207871921560923
+  },
+  {
+   "i": 76,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9160067639292511
+  },
+  {
+   "i": 77,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7331165686974688
+  },
+  {
+   "i": 77,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9358519651723122
+  },
+  {
+   "i": 77,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7537050591302058
+  },
+  {
+   "i": 77,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9518647609999205
+  },
+  {
+   "i": 78,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.861756304846717
+  },
+  {
+   "i": 78,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9193222041674741
+  },
+  {
+   "i": 78,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8754465895045834
+  },
+  {
+   "i": 78,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9528426517206258
+  },
+  {
+   "i": 79,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9942163038247951
+  },
+  {
+   "i": 79,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9762513301524709
+  },
+  {
+   "i": 79,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9263081719710234
+  },
+  {
+   "i": 79,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9318750286103387
+  },
+  {
+   "i": 80,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.857263070027666
+  },
+  {
+   "i": 80,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9880110495079574
+  },
+  {
+   "i": 80,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8911443987236972
+  },
+  {
+   "i": 80,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8926269468036464
+  },
+  {
+   "i": 81,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9211844860792423
+  },
+  {
+   "i": 81,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9756105851906441
+  },
+  {
+   "i": 81,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8768716441033257
+  },
+  {
+   "i": 81,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9186897898505899
+  },
+  {
+   "i": 82,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9079448463710775
+  },
+  {
+   "i": 82,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9763988698442564
+  },
+  {
+   "i": 82,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.880774718475198
+  },
+  {
+   "i": 82,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9217552418977337
+  },
+  {
+   "i": 83,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8338739642696883
+  },
+  {
+   "i": 83,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.977657794932334
+  },
+  {
+   "i": 83,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9272869586809177
+  },
+  {
+   "i": 83,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9181359871689347
+  },
+  {
+   "i": 84,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7910113097158216
+  },
+  {
+   "i": 84,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9564214105195188
+  },
+  {
+   "i": 84,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8230072769241992
+  },
+  {
+   "i": 84,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9547735698726342
+  },
+  {
+   "i": 85,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8587227313155485
+  },
+  {
+   "i": 85,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8907419569137887
+  },
+  {
+   "i": 85,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8713664869937401
+  },
+  {
+   "i": 85,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.933400943139813
+  },
+  {
+   "i": 86,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9905402223377459
+  },
+  {
+   "i": 86,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9797408457972634
+  },
+  {
+   "i": 86,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9136734888019135
+  },
+  {
+   "i": 86,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9168263481191563
+  },
+  {
+   "i": 87,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9115495615235414
+  },
+  {
+   "i": 87,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9904771526922946
+  },
+  {
+   "i": 87,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9081545532565243
+  },
+  {
+   "i": 87,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9137311590976794
+  },
+  {
+   "i": 88,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9248431010729016
+  },
+  {
+   "i": 88,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9787185844517848
+  },
+  {
+   "i": 88,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8691748928618485
+  },
+  {
+   "i": 88,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9106685960654379
+  },
+  {
+   "i": 89,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9164310350141905
+  },
+  {
+   "i": 89,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9780670198473678
+  },
+  {
+   "i": 89,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8807304867786009
+  },
+  {
+   "i": 89,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9198559955756724
+  },
+  {
+   "i": 90,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8429853384545566
+  },
+  {
+   "i": 90,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9762850691071931
+  },
+  {
+   "i": 90,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9282014762233736
+  },
+  {
+   "i": 90,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9341971451923894
+  },
+  {
+   "i": 91,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7703870047992776
+  },
+  {
+   "i": 91,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9537650995551286
+  },
+  {
+   "i": 91,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7637519012396099
+  },
+  {
+   "i": 91,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9257229803922427
+  },
+  {
+   "i": 92,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8759627595976612
+  },
+  {
+   "i": 92,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8971068655693507
+  },
+  {
+   "i": 92,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8734899105640814
+  },
+  {
+   "i": 92,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8841559342133873
+  },
+  {
+   "i": 93,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9951792296635756
+  },
+  {
+   "i": 93,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9796583119710234
+  },
+  {
+   "i": 93,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.906838389495428
+  },
+  {
+   "i": 93,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9238378480447694
+  },
+  {
+   "i": 94,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9072246060236347
+  },
+  {
+   "i": 94,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.988031845014684
+  },
+  {
+   "i": 94,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8946060878403097
+  },
+  {
+   "i": 94,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9262796436693413
+  },
+  {
+   "i": 95,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9353120335749168
+  },
+  {
+   "i": 95,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9782773889033229
+  },
+  {
+   "i": 95,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8637252210603711
+  },
+  {
+   "i": 95,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9030858981679187
+  },
+  {
+   "i": 96,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9367177587000151
+  },
+  {
+   "i": 96,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9746723370776681
+  },
+  {
+   "i": 96,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8528981443722689
+  },
+  {
+   "i": 96,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9140983173352532
+  },
+  {
+   "i": 97,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.861130842674145
+  },
+  {
+   "i": 97,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9802774951793858
+  },
+  {
+   "i": 97,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9225125263102414
+  },
+  {
+   "i": 97,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9379397985642667
+  },
+  {
+   "i": 98,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7432219011381329
+  },
+  {
+   "i": 98,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9036207639862927
+  },
+  {
+   "i": 98,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.713917862403181
+  },
+  {
+   "i": 98,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9375311359837378
+  },
+  {
+   "i": 99,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8215724358545089
+  },
+  {
+   "i": 99,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8730296613607492
+  },
+  {
+   "i": 99,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8501506691958206
+  },
+  {
+   "i": 99,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9523802371224865
+  },
+  {
+   "i": 100,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9927885608317996
+  },
+  {
+   "i": 100,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9752797667604127
+  },
+  {
+   "i": 100,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8917885467092389
+  },
+  {
+   "i": 100,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.8989898583502134
+  },
+  {
+   "i": 101,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9021200676846665
+  },
+  {
+   "i": 101,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9888901185764654
+  },
+  {
+   "i": 101,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8647873819671288
+  },
+  {
+   "i": 101,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.92914262168157
+  },
+  {
+   "i": 102,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9332899897566411
+  },
+  {
+   "i": 102,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9729127027705794
+  },
+  {
+   "i": 102,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8449666314735926
+  },
+  {
+   "i": 102,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9025620183852662
+  },
+  {
+   "i": 103,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9370048557158959
+  },
+  {
+   "i": 103,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9766511009285987
+  },
+  {
+   "i": 103,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8397878262467964
+  },
+  {
+   "i": 103,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9199521553023224
+  },
+  {
+   "i": 104,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8972637364829725
+  },
+  {
+   "i": 104,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9834165156283199
+  },
+  {
+   "i": 104,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8821323740537163
+  },
+  {
+   "i": 104,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9380307045167873
+  },
+  {
+   "i": 105,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.7622842519961003
+  },
+  {
+   "i": 105,
+   "type": "q_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.880972157725014
+  },
+  {
+   "i": 105,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.7469991550145517
+  },
+  {
+   "i": 105,
+   "type": "q_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9435384446250663
+  },
+  {
+   "i": 106,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.8365496137707503
+  },
+  {
+   "i": 106,
+   "type": "k_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.8623883563758983
+  },
+  {
+   "i": 106,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.811608698544306
+  },
+  {
+   "i": 106,
+   "type": "k_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9353952625570776
+  },
+  {
+   "i": 107,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.996633687185332
+  },
+  {
+   "i": 107,
+   "type": "v_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9788502879307359
+  },
+  {
+   "i": 107,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.9116721956146073
+  },
+  {
+   "i": 107,
+   "type": "v_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9280128117096393
+  },
+  {
+   "i": 108,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9262725581655044
+  },
+  {
+   "i": 108,
+   "type": "o_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9870198836336751
+  },
+  {
+   "i": 108,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8425508259730519
+  },
+  {
+   "i": 108,
+   "type": "o_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9312703948516593
+  },
+  {
+   "i": 109,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9310300199721799
+  },
+  {
+   "i": 109,
+   "type": "gate_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9785908791415998
+  },
+  {
+   "i": 109,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.822810637088814
+  },
+  {
+   "i": 109,
+   "type": "gate_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9144276662609472
+  },
+  {
+   "i": 110,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.9247034208141971
+  },
+  {
+   "i": 110,
+   "type": "up_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9834460571987466
+  },
+  {
+   "i": 110,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8525327191236066
+  },
+  {
+   "i": 110,
+   "type": "up_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.9382208438362889
+  },
+  {
+   "i": 111,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "eig",
+   "r": 0.876774301829819
+  },
+  {
+   "i": 111,
+   "type": "down_proj",
+   "side": "A",
+   "basis": "coord",
+   "r": 0.9861354667126248
+  },
+  {
+   "i": 111,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "eig",
+   "r": 0.8992563981652612
+  },
+  {
+   "i": 111,
+   "type": "down_proj",
+   "side": "B",
+   "basis": "coord",
+   "r": 0.961919902592427
+  }
+ ]
+}
