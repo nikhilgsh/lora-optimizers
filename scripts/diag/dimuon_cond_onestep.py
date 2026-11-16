@@ -363,14 +363,17 @@ def main():
     sstat = None
     if a.snr_stats and [k for k in noise_k if k in SNRDIRS and SNRDIRS[k][3] != "one"]:
         parts_ = [torch.load(os.path.join(a.snr_stats, f)) for f in sorted(os.listdir(a.snr_stats)) if f.endswith(".pt")]
-        assert all(p_["start"] == start for p_ in parts_) and len(parts_) == parts_[0]["parts"]
+        assert all(p_["start"] == start and p_["N"] == parts_[0]["N"] for p_ in parts_)
+        # parts may come at different granularity (8ths, 16ths); their draw ranges must not overlap
+        rng_ = sorted((p_["part"] * p_["N"] // p_["parts"], (p_["part"] + 1) * p_["N"] // p_["parts"]) for p_ in parts_)
+        assert all(r1[1] <= r2[0] for r1, r2 in zip(rng_, rng_[1:])), rng_
         sstat = {}
         for par in (0, 1):
             sstat[par] = {k: (sum(p_["stats"][par][k] for p_ in parts_) if k == "n" else
                               [sum(p_["stats"][par][k][i] for p_ in parts_) for i in range(n)])
                           for k in parts_[0]["stats"][par]}
         del parts_
-        log({"event": "loaded_snr_stats", "n": [sstat[0]["n"], sstat[1]["n"]], "sec": time.time() - t0})
+        log({"event": "loaded_snr_stats", "n": [sstat[0]["n"], sstat[1]["n"]], "ranges": rng_, "sec": time.time() - t0})
 
     def s_from_stats(i, side, basis, V, par=None):
         """bias-corrected per-draw SNR per direction from the streamed sums (both parities, or one)"""

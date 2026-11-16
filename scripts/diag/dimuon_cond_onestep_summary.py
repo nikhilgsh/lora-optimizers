@@ -181,8 +181,35 @@ def snr_boot_table(paths, n_boot=2000, seed=0):
     return out
 
 
+
+def snr_rel_table(paths, N=1024):
+    """even/odd split-half Spearman of the N-draw SNR estimate (each half N/2 draws), median over layers per module
+    type, side and basis; Spearman-Brown projection to the full N: R_N = 2 r / (1 + r)."""
+    types = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    rel = {}
+    for p in paths:
+        for r in json.load(open(p)).get("snr_rel") or []:
+            rel[(r["i"], r["side"], r["basis"])] = r
+    print(f"\nSNR reliability at N = {N}: even/odd halves ({N // 2} draws each), median over layers")
+    print("module/side/basis | split-half r | Spearman-Brown R_N | frac s=0")
+    out = {}
+    for t in types:
+        for side in "AB":
+            for basis in ("eig", "coord"):
+                xs = [v for (i, sd, b), v in rel.items() if types[i % 7] == t and sd == side and b == basis]
+                if not xs:
+                    continue
+                r = statistics.median(x["spearman_even_odd"] for x in xs)
+                fz = statistics.median(x["frac_zero"] for x in xs)
+                out[f"{t}/{side}/{basis}"] = dict(r_half=r, R_N=2 * r / (1 + r), frac_zero=fz, n=len(xs))
+                print(f"{t}/{side}/{basis} | {r:.3f} | {2 * r / (1 + r):.3f} | {fz:.3f}")
+    return out
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--snrboot":
+    if sys.argv[1] == "--snrrel":
+        snr_rel_table(sys.argv[2:])
+    elif sys.argv[1] == "--snrboot":
         res = snr_boot_table([x for x in sys.argv[2:] if not x.startswith("--out=")])
         outp = [x for x in sys.argv[2:] if x.startswith("--out=")]
         if outp:
