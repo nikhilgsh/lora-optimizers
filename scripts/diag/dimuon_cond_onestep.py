@@ -601,13 +601,23 @@ def main():
                     FA = MA[i].pow(2).sum(1)
                     FB = MB[i].pow(2).sum(0)
                 else:
-                    lo_, Vo, do_ = raw_eig("kfs" if stat.startswith("kfd") else "kl", "out")
-                    li_, Vi, di_ = raw_eig("kfs" if stat.startswith("kfd") else "kl", "in")
-                    if stat in ("kfd", "kfdg", "klD"):
+                    src = "kfs" if stat.startswith("kf") else "kl"
+                    lo_, Vo, do_ = raw_eig(src, "out")
+                    li_, Vi, di_ = raw_eig(src, "in")
+                    if stat in ("kfd", "kfdg", "klD", "kfr"):
                         BV, AV = B_.T @ Vo, A_ @ Vi
                         FA, FB = (BV * lo_) @ BV.T, (AV * li_) @ AV.T      # Bᵀ S_out B, A S_in Aᵀ (r x r)
                         if stat == "kfdg":
                             FA, FB = FA.diagonal().clone(), FB.diagonal().clone()
+                        if stat == "kfr":     # same spectrum, seeded random orthonormal eigenbasis (control)
+                            rot = []
+                            for sd, F_ in enumerate((FA, FB)):
+                                ev = torch.linalg.eigvalsh(0.5 * (F_ + F_.T).double()).float()
+                                gq = torch.Generator(device="cpu").manual_seed(7919 * i + sd)
+                                Qr, _ = torch.linalg.qr(torch.randn(F_.shape[0], F_.shape[0], generator=gq))
+                                Qr = Qr.to(dev)
+                                rot.append((Qr * ev) @ Qr.T)
+                            FA, FB = rot
                     else:                                                  # kld: KL diagonal fit
                         FA, FB = (B_.T * do_) @ B_, (A_ * di_) @ A_.T
                     del Vo, Vi
