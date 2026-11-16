@@ -34,6 +34,12 @@ diag_obs fixed point at the run's δ always):
       Var log e_j ≈ trigamma(ν_j/2), ν_j = 2 (E e_j)² / Var e_j  (Satterthwaite);  pure-noise reference
       trigamma(PR(K̄)/2) and 2/PR(K̄).  Also corr / residual variance of log e_j on log E e_j.
 
+Scales (--scales; scale_stats docstring): per-coordinate input second moment σ_j² = E[x_j²] (forward hook on the
+base layer, all tokens and loss tokens), output-gradient second moment E[δ_i²] (tensor hook on the base layer's
+output), their ‖δ‖²- / ‖x‖²-weighted versions, the split-half mean energy u_j = ā¹_j·ā²_j, and K̄ vs C_B / C_A.
+  python scripts/diag/kron_mu_momentum.py --ckpt <ckpt_dir> --tag <tag> --no-part1 --scales \
+      --out_part2 results/momentum_energy/scales_<tag>.json        (worker .tmp_launch/kron_mu_scales.sh)
+
 Regenerate (one process per checkpoint; worker .tmp_launch/kron_mu_momentum.sh):
   python scripts/diag/kron_mu_momentum.py --ckpt <ckpt_dir> --tag <tag> [--part1] \
       --out_part1 results/kron_headroom/mu_rank1_<tag>.json --out_part2 results/momentum_energy/assumptions_<tag>.json

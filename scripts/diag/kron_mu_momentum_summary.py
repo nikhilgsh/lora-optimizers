@@ -68,7 +68,7 @@ P2 = [("c_median", "c_j med"), ("PR_Kbar_split", "PR(K̄)"), ("PRj_median", "PR_
 
 def get(d, k):
     for p in k.split("."):
-        if p not in d:
+        if d is None or p not in d:
             return float("nan")
         d = d[p]
     return d
@@ -82,15 +82,40 @@ def part2(path):
         print(f"  {side}: " + "  ".join(f"{lab}={vals[k]:.3g}" for k, lab in P2))
 
 
+SC = [("{s}.q.corr", "corr q~s"), ("{s}.q.slope", "slope q~s"), ("{s}.trcov.slope", "slope trcov~s"),
+      ("{s}.var_log_scale", "var log s"), ("{s}.q_over_scale_var_log", "var log q/s"),
+      ("u_vs_q_binned.slope", "slope u~q[qbins]"), ("u_vs_q_binned.corr", "corr u~q[qbins]"),
+      ("{s}.u_binned.slope", "slope u~s[sbins]"), ("{s}.u_binned.corr", "corr u~s[sbins]"),
+      ("var_log_q_bins", "var log q[qbins]"), ("var_log_u_bins_q", "var log u[qbins]"),
+      ("{s}.qbins_var_log_scale", "var log s[qbins]"), ("{s}.qbins_var_log_u_over_scale", "var log u/s[qbins]"),
+      ("{s}.qbins_u_over_scale_vs_q.slope", "slope u/s~q[qbins]"),
+      ("mean_dir_split_cos_median", "cos(a1,a2)"), ("u_neg_frac", "u<=0 frac"), ("u_over_Eg2_median", "u/Eg2"),
+      ("PR_Kbar", "PR(Kbar)")]
+
+
+def scales(path):
+    d = json.load(open(path))
+    print(f"\n{path}  ({d['ckpt_cfg']['optimizer']}, r{d['ckpt_cfg']['lora_r']}; median over {len(d['results'])} modules)")
+    for side, sname in (("A_scale", "x2_loss"), ("B_scale", "d2")):
+        rs = [r[side] for r in d["results"]]
+        keys = [(k.format(s=sname), lab) for k, lab in SC]
+        keys += [(k, k) for k in rs[0] if k.startswith("cos_Kbar") or (k.startswith("PR_") and k != "PR_Kbar")]
+        vals = {k: np.nanmedian([get(r, k) if get(r, k) is not None else np.nan for r in rs]) for k, _ in keys}
+        print(f"  {side} (s = {sname}): " + "  ".join(f"{lab}={vals[k]:.3g}" for k, lab in keys))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part1", default="results/kron_headroom/mu_rank1_*.json")
     ap.add_argument("--part2", default="results/momentum_energy/assumptions_*.json")
+    ap.add_argument("--scales", default="results/momentum_energy/scales_*.json")
     a = ap.parse_args()
     for p in sorted(glob.glob(a.part1)):
         part1(p)
     for p in sorted(glob.glob(a.part2)):
         part2(p)
+    for p in sorted(glob.glob(a.scales)):
+        scales(p)
 
 
 if __name__ == "__main__":

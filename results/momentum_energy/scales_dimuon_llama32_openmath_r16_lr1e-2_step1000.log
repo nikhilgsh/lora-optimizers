@@ -1,0 +1,39 @@
+{"event": "targets", "n": 21, "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/e15_cbs2_dimuon/r16_lr1e-2/ckpt_step1000", "optimizer": "dimuon-lora"}
+{"event": "collect", "sample": 1, "of": 64}
+{"event": "collect", "sample": 8, "of": 64}
+{"event": "collect", "sample": 16, "of": 64}
+{"event": "collect", "sample": 24, "of": 64}
+{"event": "collect", "sample": 32, "of": 64}
+{"event": "collect", "sample": 40, "of": 64}
+{"event": "collect", "sample": 48, "of": 64}
+{"event": "collect", "sample": 56, "of": 64}
+{"event": "collect", "sample": 64, "of": 64}
+{"event": "collect", "sample": 1, "of": 32}
+{"event": "collect", "sample": 8, "of": 32}
+{"event": "collect", "sample": 16, "of": 32}
+{"event": "collect", "sample": 24, "of": 32}
+{"event": "collect", "sample": 32, "of": 32}
+{"event": "collected", "seconds": 360.170729637146}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.q_proj[default]", "seconds": 1.1, "A_c_median": 0.998, "A_e_vs_obs_corr": 0.946}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.k_proj[default]", "seconds": 0.2, "A_c_median": 0.991, "A_e_vs_obs_corr": 0.917}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.v_proj[default]", "seconds": 0.1, "A_c_median": 0.994, "A_e_vs_obs_corr": 0.942}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.o_proj[default]", "seconds": 0.2, "A_c_median": 0.996, "A_e_vs_obs_corr": 0.964}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.gate_proj[default]", "seconds": 1.2, "A_c_median": 0.999, "A_e_vs_obs_corr": 0.902}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.up_proj[default]", "seconds": 1.3, "A_c_median": 0.999, "A_e_vs_obs_corr": 0.9}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.down_proj[default]", "seconds": 1.2, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.892}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.q_proj[default]", "seconds": 0.4, "A_c_median": 0.999, "A_e_vs_obs_corr": 0.852}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.k_proj[default]", "seconds": 0.2, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.813}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.v_proj[default]", "seconds": 0.1, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.897}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.o_proj[default]", "seconds": 0.2, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.926}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.gate_proj[default]", "seconds": 1.2, "A_c_median": 0.999, "A_e_vs_obs_corr": 0.74}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.up_proj[default]", "seconds": 1.3, "A_c_median": 0.999, "A_e_vs_obs_corr": 0.754}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.down_proj[default]", "seconds": 1.2, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.864}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.q_proj[default]", "seconds": 0.4, "A_c_median": 0.996, "A_e_vs_obs_corr": 0.879}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.k_proj[default]", "seconds": 0.2, "A_c_median": 0.997, "A_e_vs_obs_corr": 0.851}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.v_proj[default]", "seconds": 0.1, "A_c_median": 0.998, "A_e_vs_obs_corr": 0.885}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.o_proj[default]", "seconds": 0.2, "A_c_median": 0.99, "A_e_vs_obs_corr": 0.951}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.gate_proj[default]", "seconds": 1.2, "A_c_median": 0.995, "A_e_vs_obs_corr": 0.696}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.up_proj[default]", "seconds": 1.3, "A_c_median": 0.995, "A_e_vs_obs_corr": 0.723}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.down_proj[default]", "seconds": 1.2, "A_c_median": 0.987, "A_e_vs_obs_corr": 0.961}
+{"event": "done", "out_part2": "results/momentum_energy/scales_dimuon_llama32_openmath_r16_lr1e-2_step1000.json", "seconds_total": 380.80247139930725}
+KRON_MU_MOMENTUM_OK
