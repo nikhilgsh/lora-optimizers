@@ -1,0 +1,101 @@
+{
+ "tag": "adamw_lr2e-4_s2000_n64",
+ "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/e13_stepresp_adam_llama/r256/ckpt_step2000",
+ "step": 2000,
+ "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 4 --max_steps 2000 --eval_every 1000 --lr 2e-4 --optimizer adamw --seed 0 --lora_r 256 --lora_alpha 256 --lr_scheduler_type constant --log_basic_diagnostics --optim_diagnostics_every 100 --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/e13_stepresp_adam_llama/r256 --checkpoint_keep_last 1 --checkpoint_every 2000 --keep_checkpoints",
+ "n_ctx": 64,
+ "seq": 1024,
+ "selection_rows": [
+  0,
+  64
+ ],
+ "measurement_rows": [
+  64,
+  128
+ ],
+ "rows_source": "data/openmath_instruct_2_2m_packed_seq2048_llama32/eval packed by pack_documents",
+ "adam": {
+  "beta1": 0.9,
+  "beta2": 0.999,
+  "eps": 1e-08,
+  "adam_step": [
+   2000
+  ],
+  "lr_groups": [
+   0.0002,
+   0.0002
+  ],
+  "D_quantiles": {
+   "0.01": 1.5578174725305872e-06,
+   "0.5": 8.732727110327687e-06,
+   "0.99": 5.2726070862263414e-05
+  }
+ },
+ "d": 180355072,
+ "loss_A": 0.4391533340094611,
+ "loss_B": 0.48497394140576944,
+ "seconds_per_hvp": 33.69331431388855,
+ "check_symmetry_rel": 0.014727755449712276,
+ "check_repeat_rel": 0.0,
+ "rand_rq_A": 4.906231879431289e-06,
+ "projected_minutes": 9.546439055601756,
+ "H": null,
+ "PH": {
+  "ritz_top3_A": [
+   79596.23093700866,
+   54891.28312611535,
+   48909.220152546724
+  ],
+  "lam_A": 79596.23093700866,
+  "convergence": {
+   "top_ritz_prev_step": 79596.23093699153,
+   "alpha": [
+    0.21263806521892548,
+    2463.1875,
+    63683.86328125,
+    32716.6328125,
+    23263.181640625,
+    6895.0810546875,
+    14020.150390625,
+    18656.3984375,
+    19334.33984375,
+    17222.84765625,
+    16446.27734375,
+    15078.568359375,
+    15106.888671875,
+    11639.7060546875,
+    13757.2890625,
+    14709.546875
+   ],
+   "beta": [
+    88.23201751708984,
+    10871.3984375,
+    22890.294921875,
+    22571.119140625,
+    22270.591796875,
+    20041.478515625,
+    20637.27734375,
+    21208.998046875,
+    18939.3359375,
+    17488.927734375,
+    16285.3779296875,
+    17819.8984375,
+    16595.736328125,
+    14810.3671875,
+    16131.5859375
+   ]
+  },
+  "rq_B": 306.858642578125,
+  "lanczos_steps": 16,
+  "seconds": 555.4961884021759
+ },
+ "edges": {
+  "lr": 0.0002,
+  "adam_threshold_eta": 38.00000000000001,
+  "eta_lamPH": 15.919246187401733,
+  "adam_ratio": 0.41892753124741394,
+  "adam_ratio_heldout": 0.0016150454872532892
+ },
+ "gpu": "NVIDIA L40S",
+ "seconds_total": 717.9284126758575
+}
