@@ -9,6 +9,8 @@ S = E[x x^T] (uncentered, as in input_weighted_norm.py) and Sc = S - mu mu^T (ce
               whitening (1 = a diagonal rescaling removes all of it)
   mean_share  ||mu||^2 / tr S                    share of the input energy in the mean
   top1_coord  largest squared entry of the top eigenvector of S (1 = the top direction is one coordinate)
+  top1_mu_cos2  cos^2 between the top eigenvector of S and the mean mu (1 = the top direction is the mean)
+  top2_eig_share  second eigenvalue of S over tr S
 Each quantity is also given for Sc (suffix _c).
 Usage: python scripts/analysis/input_cov_structure.py --out <json> [--n_seq 16]
 """
@@ -85,11 +87,16 @@ def main():
         r = structure(S)
         r.update({f"{kk}_c": v for kk, v in structure(S - torch.outer(m, m)).items()})
         r["mean_share"] = (m @ m / torch.trace(S)).item()
+        ev, V = torch.linalg.eigh(S.double())
+        md = m.double()
+        r["top1_mu_cos2"] = ((V[:, -1] @ md) ** 2 / (md @ md)).item()
+        r["top2_eig_share"] = (ev[-2] / ev.sum()).item()
         r["d_in"] = S.shape[0]
         res["per_input"][k] = r
     json.dump(res, open(a.out, "w"), indent=1)
     print(f"{cnt['n']} tokens, {time.time() - t0:.0f}s")
     cols = ["pr_eig", "pr_diag", "diag_share", "pr_corr", "top1_coord", "top1_eig_share", "mean_share",
+            "top1_mu_cos2", "top2_eig_share",
             "pr_eig_c", "pr_corr_c", "diag_share_c"]
     print("type      " + " ".join(f"{c:>13s}" for c in cols))
     for typ in ["qkv_in", "o_proj", "gu_in", "down_proj"]:
