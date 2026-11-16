@@ -619,6 +619,19 @@ def main():
                 if stat == "dm":
                     FA = MA[i].pow(2).sum(1)
                     FB = MB[i].pow(2).sum(0)
+                elif stat == "bb":                                         # ladder L4: isotropic middle
+                    FA, FB = B_.T @ B_, A_ @ A_.T
+                elif stat in ("kfe", "kfm"):
+                    # ladder L1 (kfe): Bᵀ S_out B with TRUE-label δ (empirical K-FAC), dense middle;
+                    # ladder L2 (kfm): Bᵀ diag(S_out) B, sampled labels (diagonal middle)
+                    lo_, Vo, do_ = raw_eig("kfe" if stat == "kfe" else "kfs", "out")
+                    li_, Vi, di_ = raw_eig("kfe" if stat == "kfe" else "kfs", "in")
+                    if stat == "kfe":
+                        BV, AV = B_.T @ Vo, A_ @ Vi
+                        FA, FB = (BV * lo_) @ BV.T, (AV * li_) @ AV.T
+                    else:
+                        FA, FB = (B_.T * do_) @ B_, (A_ * di_) @ A_.T
+                    del Vo, Vi
                 else:
                     src = "kfs" if stat.startswith("kf") else "kl"
                     lo_, Vo, do_ = raw_eig(src, "out")
