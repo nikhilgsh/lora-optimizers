@@ -1,0 +1,12 @@
+# PURPOSE: d-side statistic gap (minibatch vs per-token): diagonal ¼ d-side rows, r side free, shard mt128_3 (ds_klc_diag_q,ds_mgu_diag_q,ds_mgc_diag_q,ds_kfmn_diag_q) on draws_b128a.pt,draws_b128b.pt -- (a) mean term: centered KL diag fit, uncentered/centered marginals, per-token K-FAC + mean energy; (b) cross-token: per-sequence factor-gradient energy, sampled/true labels, centered/uncentered
+# REUSE_CHECK: all_b.txt has ds_kl_diag_q (uncentered KL), ds_kfs/kfe_diag_q and sd_x2/sd_xw (per-token) but no centered, marginal, mean-added or per-sequence statistic row; derivation considered: -ΔL* of a new direction is a quadratic-form ratio not derivable from other rows
+# PREDICTION: at B=16 the gap (KL diag 0.985 vs per-token 0.946) is carried by cross-token terms, not the mean: ds_klc ≈ ds_kl_diag (≥0.98, centering costs ≤0.005), ds_kfmn stays ≤0.96; per-sequence true-label rows ≈ 0.975-0.985, sampled-label per-sequence ≈ 0.96-0.975; centered ≈ uncentered for each; mgu ≈ mgc ≈ KL diag within 0.005
+# COST_CUTS: seeds=1; steps=0 training; amortize=shared ḡ/draws/stat files from /mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000; one_run=4 directions per shard on one model load; downscale=8 noise contexts, pair weighting only, no per-pair GN
+-p eval
+--constraint=l40s
+--gres=gpu:1
+--cpus-per-task=8
+--mem=128G
+--time=00:45:00
+--job-name=mt128_3
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.tmp_launch/dimuon_cond_kfac.sh mt128_3 --directions= --noise_dirs ds_klc_diag_q,ds_mgu_diag_q,ds_mgc_diag_q,ds_kfmn_diag_q --noise_gram --draws_file draws_b128a.pt,draws_b128b.pt --snr_stats /mnt/ceph/users/nghosh/dimuon_cond_shared/e15_r256_s1000/snrstats

@@ -101,7 +101,8 @@ def main():
     ap.add_argument("--noise_dirs", default="", help="directions for the noise-component curvature test")
     ap.add_argument("--noise_draws", type=int, default=16, help="fresh production-batch gradients for the noise test")
     ap.add_argument("--noise_ctx", type=int, default=8, help="sequences (first of the joint contexts) for noise GN")
-    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws", "snrstats", "gbatches", "dstats", "wgrads", "klfit"],
+    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws", "snrstats", "gbatches", "dstats", "wgrads", "klfit", "klfitc",
+                             "seqstats"],
                     help="compute one shared input, save it under --shared, and exit")
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
     ap.add_argument("--draws_file", default="draws.pt", help="noise-test (evaluation) draws under --shared")
@@ -363,7 +364,7 @@ def main():
                    os.path.join(a.shared, "snrstats", f"part_{a.snr_part}.pt"))
         log({"event": "prep_done", "part": "snrstats", "sec": time.time() - t0})
         return
-    if a.prep in ("wgrads", "klfit"):
+    if a.prep in ("wgrads", "klfit", "klfitc"):
         # block 5: 64 production batches of dense base-weight gradients for the KL (Q ⊗ P) fit, before block 4
         wg_base = start - 2 * DRAW_ROWS - KF_ROWS - 1024 * seqs - 16 * 64 - 16 * 128 - 64 * seqs
         wdir = os.path.join(a.shared, "wg")
@@ -393,6 +394,31 @@ def main():
             log({"event": "prep_done", "part": "wgrads", "sec": time.time() - t0})
             return
         lo_, hi_ = (int(x) for x in a.kl_layers.split(":"))
+        if a.prep == "klfitc":
+            # mean-term test: diagonal KL fit to the CENTERED weight-gradient samples (mean over the 64 wg/ samples
+            # subtracted), plus per-coordinate second-moment marginals: mgu = mean_s Σ_other G_s², mgc = the same of the
+            # centered samples (mgu - mgc = the mean gradient's energy per coordinate)
+            os.makedirs(os.path.join(a.shared, "kl_c"), exist_ok=True)
+            for L in range(lo_, hi_):
+                files = sorted(f for f in os.listdir(wdir) if f.startswith(f"L{L}_"))
+                parts_ = [torch.load(os.path.join(wdir, f)) for f in files]
+                assert all(p_["start"] == start for p_ in parts_)
+                for i in sorted(parts_[0]["mods"]):
+                    Gs = torch.cat([p_["mods"][i] for p_ in parts_]).to(dev).float()
+                    N_ = Gs.shape[0]
+                    mgu = {"out": Gs.pow(2).sum((0, 2)) / N_, "in": Gs.pow(2).sum((0, 1)) / N_}
+                    Gs.sub_(Gs.mean(0, keepdim=True))
+                    mgc = {"out": Gs.pow(2).sum((0, 2)) / N_, "in": Gs.pow(2).sum((0, 1)) / N_}
+                    pv, qv, rel_v = kl_fit(Gs, diag=True)
+                    for side, xv in (("out", pv), ("in", qv)):
+                        torch.save(dict(start=start, diag_fit=xv.cpu(), mgu=mgu[side].cpu(), mgc=mgc[side].cpu(), N=N_),
+                                   os.path.join(a.shared, "kl_c", f"{side}_{i}.pt"))
+                    del Gs
+                    torch.cuda.empty_cache()
+                del parts_
+                log({"event": "klfitc_layer", "L": L, "sec": time.time() - t0})
+            log({"event": "prep_done", "part": "klfitc", "sec": time.time() - t0})
+            return
         os.makedirs(os.path.join(a.shared, "kl"), exist_ok=True)
         fits = []
         for L in range(lo_, hi_):
@@ -412,6 +438,43 @@ def main():
                 torch.cuda.empty_cache()
             log({"event": "klfit_layer", "L": L, "fits": fits[-7:], "sec": time.time() - t0})
         log({"event": "prep_done", "part": "klfit", "sec": time.time() - t0})
+        return
+    if a.prep == "seqstats":
+        # cross-token test: per-SEQUENCE factor gradients over the K-FAC sequences (loss-token positions, summed CE),
+        # labels sampled from the model (as dstats / K-FAC, same generator) and true labels. Per pair and label type:
+        # S1 = Σ_s G_s (factor gradient), S2 = Σ_s per-coordinate energy (A: column norms² over r, d_in; B: row norms²,
+        # d_out) -- A: Σ_s Σ_k (Σ_t (Bᵀδ_t)_k x_tj)², the per-token sxw plus the t ≠ t' cross terms.
+        for A, B in pairs:
+            A.requires_grad_(True); B.requires_grad_(True)
+        SQ = {lt: dict(n=0, S1A=[torch.zeros_like(x).float() for x in A0], S1B=[torch.zeros_like(x).float() for x in B0],
+                       S2A=[torch.zeros(x.shape[1], device=dev) for x in A0],
+                       S2B=[torch.zeros(x.shape[0], device=dev) for x in B0]) for lt in ("s", "t")}
+        gen = torch.Generator(device=dev).manual_seed(1234)          # the K-FAC / dstats prep's labels
+        kf_rows = ds_full.select(range(start - DRAW_ROWS - KF_ROWS, start - DRAW_ROWS - KF_ROWS + a.kfac_n))
+        for j in range(len(kf_rows)):
+            c = {k: v.to(dev) for k, v in coll([kf_rows[j]]).items()}
+            mpos = torch.zeros(c["labels"].shape[1], dtype=torch.bool, device=dev)
+            mpos[:-1] = c["labels"][0, 1:] != -100
+            ytrue = c["labels"][0, 1:][mpos[:-1]]
+            for lt in ("s", "t"):
+                lg = model(**{k: v for k, v in c.items() if k != "labels"}).logits[0][mpos].float()
+                y = (torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=gen).squeeze(1) if lt == "s"
+                     else ytrue)
+                torch.nn.functional.cross_entropy(lg, y, reduction="sum").backward()
+                P_ = SQ[lt]
+                P_["n"] += 1
+                with torch.no_grad():
+                    for i, (A, B) in enumerate(pairs):
+                        gA, gB = A.grad.float(), B.grad.float()
+                        P_["S1A"][i].add_(gA); P_["S1B"][i].add_(gB)
+                        P_["S2A"][i].add_(gA.pow(2).sum(0)); P_["S2B"][i].add_(gB.pow(2).sum(1))
+                        A.grad = B.grad = None
+                del lg, y
+            if j % 16 == 0:
+                log({"event": "seqstats", "seq": j, "sec": time.time() - t0})
+        torch.save(dict(start=start, **{lt: {k: (v if k == "n" else [x.cpu() for x in v]) for k, v in P_.items()}
+                                        for lt, P_ in SQ.items()}), os.path.join(a.shared, "seqstats.pt"))
+        log({"event": "prep_done", "part": "seqstats", "sec": time.time() - t0})
         return
     if a.prep == "dstats":
         # diagonal d-side statistics over the K-FAC sequences / sampled labels / loss-token positions:
@@ -519,6 +582,10 @@ def main():
         log({"event": "loaded_snr_draws", "K": len(wdraws), "file": a.snr_draws_file, "sec": time.time() - t0})
     snr_log = {k: [] for k in noise_k if k in SNRDIRS}
     fdraws, fhat_cos = None, []
+    seqst = None
+    if [k for k in dict.fromkeys(dirs_k + noise_k) if k.startswith("ds_sq")]:
+        seqst = torch.load(os.path.join(a.shared, "seqstats.pt"))
+        assert seqst["start"] == start
     if [k for k in dict.fromkeys(dirs_k + noise_k) if k.startswith("rs_fh")]:
         assert a.fhat_draws_file not in a.draws_file.split(","), "F̂ draws must be disjoint from the evaluation draws"
         fd = torch.load(os.path.join(a.shared, a.fhat_draws_file))
@@ -574,6 +641,29 @@ def main():
         def raw_eig(stat, side):
             """(λ_raw ≥ 0, V, diag) of a d-side statistic for pair i; side 'in' (d_in) or 'out' (d_out). kfs/kfe:
             K-FAC sampled/empirical (λ_raw = λ(S̃) - 1e-4 ∝ λ(S)); kl: the dense KL fit (diag = the diagonal KL fit)."""
+            if stat in ("klc", "mgu", "mgc", "kfmn"):
+                # diagonal-only statistics for the mean-term test (prep klfitc); λ, V unused (struct must be diag)
+                e = torch.load(os.path.join(a.shared, "kl_c", f"{side}_{i}.pt"))
+                assert e["start"] == start
+                if stat == "kfmn":
+                    # per-token K-FAC diagonal (sampled labels) rescaled to the centered marginal's trace (the noise
+                    # part), plus the mean gradient's per-coordinate energy mgu - mgc
+                    fn = f"in_{in_key[i][0]}_{in_key[i][1]}.pt" if side == "in" else f"out_{i}.pt"
+                    ek = torch.load(os.path.join(a.shared, "kfac", fn))
+                    kd = (ek["diag"].to(dev) - 1e-4).clamp_min(0)
+                    mgc, mgu = e["mgc"].to(dev), e["mgu"].to(dev)
+                    return None, None, kd * (mgc.sum() / kd.sum().clamp_min(1e-30)) + (mgu - mgc).clamp_min(0)
+                return None, None, e[{"klc": "diag_fit", "mgu": "mgu", "mgc": "mgc"}[stat]].to(dev)
+            if stat in ("sqs", "sqsc", "sqt", "sqtc"):
+                # per-sequence factor-gradient energy (prep seqstats); s/t = sampled/true labels, c = centered over seqs
+                e = seqst[stat[2]]
+                sd = "A" if side == "in" else "B"
+                N_ = e["n"]
+                S2 = e["S2" + sd][i].to(dev)
+                if stat.endswith("c"):
+                    m_ = e["S1" + sd][i].to(dev) / N_
+                    S2 = S2 - N_ * m_.pow(2).sum(0 if sd == "A" else 1)
+                return None, None, (S2 / N_).clamp_min(0)
             if stat == "kl":
                 e = torch.load(os.path.join(a.shared, "kl", f"{side}_{i}.pt"))
                 assert e["start"] == start
@@ -595,6 +685,7 @@ def main():
                 pw = 0.25 if pw == "q" else 0.5
                 for side in ("in", "out"):
                     lr, V, dg = raw_eig(stat, side)
+                    assert struct == "diag" or V is not None, kind
                     if struct == "dense":
                         lt = maxrel(lr)
                         Pm = (V * lt.pow(-pw)) @ V.T
