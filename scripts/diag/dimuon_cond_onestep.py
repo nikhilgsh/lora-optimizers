@@ -186,11 +186,11 @@ def main():
         def hook(mod, inp, out, i):
             m_ = state["mask"]
             if owner[in_key[i]] == i:
-                x = inp[0][0][m_].float()
+                x = inp[0][0][m_].detach().float()   # detached: else S carries autograd history
                 Sin[in_key[i]] = x.T @ x if in_key[i] not in Sin else Sin[in_key[i]].add_(x.T @ x)
             if out.requires_grad:
                 def ghook(g, i=i):
-                    d_ = g[0][m_].float()
+                    d_ = g[0][m_].detach().float()
                     Sout[i] = d_.T @ d_ if Sout[i] is None else Sout[i].add_(d_.T @ d_)
                 out.register_hook(ghook)
         hs = [mods[i].register_forward_hook(lambda mod, inp, out, i=i: hook(mod, inp, out, i)) for i in sel]
@@ -204,9 +204,15 @@ def main():
             mpos[:-1] = c["labels"][0, 1:] != -100
             state["mask"] = mpos
             lg = model(**{k: v for k, v in c.items() if k != "labels"}).logits[0][mpos].float()
+            if j == 0:
+                log({"event": "mem_fwd", "gb": torch.cuda.max_memory_allocated() / 2 ** 30,
+                     "now": torch.cuda.memory_allocated() / 2 ** 30, "shapes": {k: list(v.shape) for k, v in c.items()}})
             yh = torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=gen).squeeze(1)
             torch.nn.functional.cross_entropy(lg, yh, reduction="sum").backward()
             kf_tok += int(mpos.sum())
+            if j in (0, 1):
+                log({"event": "mem_bwd", "j": j, "gb": torch.cuda.max_memory_allocated() / 2 ** 30,
+                     "now": torch.cuda.memory_allocated() / 2 ** 30})
             for A, B in pairs:
                 A.grad = B.grad = None
             del lg, yh
