@@ -128,8 +128,11 @@ def main():
     ds = load_from_disk(os.path.join(cfg["data_dir"], "train"))
     fresh_k = [k for k in a.fresh_dirs.split(",") if k]
     n_fresh = 1 if fresh_k else 0
-    n_rows = (a.n_g + a.n_loss + n_fresh) * seqs + a.n_ctx + a.n_ctx_pair
-    start = min(a.data_offset, len(ds) - n_rows)
+    n_rows = (a.n_g + a.n_loss + 1) * seqs + a.n_ctx + a.n_ctx_pair
+    # anchor the slice on a fixed footprint (fresh batch always reserved, up to 64 per-pair rows), so runs that differ
+    # only in --fresh_dirs / --n_ctx_pair / --directions see identical g, line-search and context data
+    assert a.n_ctx_pair <= 64
+    start = min(a.data_offset, len(ds) - ((a.n_g + a.n_loss + 1) * seqs + a.n_ctx + 64))
     ds = ds.select(range(start, start + n_rows))
     coll = PackingCollator(seq_length=cfg["max_seq_length"], mask_dtype=torch.bfloat16)
     # num_workers=0: hundreds of micro-batches are held at once, and worker-shared tensors exhaust the fd limit
@@ -137,7 +140,7 @@ def main():
     g_batches = [[next(it) for _ in range(accum)] for _ in range(a.n_g)]
     loss_batches = [[next(it) for _ in range(accum)] for _ in range(a.n_loss)]
     fresh_batches = [[next(it) for _ in range(accum)] for _ in range(n_fresh)]
-    rest = ds.select(range((a.n_g + a.n_loss + n_fresh) * seqs, n_rows))
+    rest = ds.select(range((a.n_g + a.n_loss + 1) * seqs, (a.n_g + a.n_loss + 1) * seqs + a.n_ctx + a.n_ctx_pair))
     ctx_all = [{k: v.to(dev) for k, v in coll([rest[j]]).items()} for j in range(len(rest))]
     ctx, ctx_pair = ctx_all[:a.n_ctx], ctx_all[a.n_ctx:]
     ntok = sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx)
