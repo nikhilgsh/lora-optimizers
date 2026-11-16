@@ -245,6 +245,57 @@ def scale_stats(X, q, scales, Cmats, nb=32):
     return out
 
 
+def rside_stats(X, e, F_halves, extra, beta):
+    """r-side energies of the stored momentum vs K-FAC r-side factors.
+    X: (N, r, d) per-sample factor gradients (A side: g_A; B side: g_Bᵀ), e: (r,) r-side momentum energies
+    (A: row energies of M_A; B: column energies of M_B). F_halves: the two halves' token sums of the projected
+    K-FAC factor (A: Σ_t (Bᵀδ_t)(Bᵀδ_t)ᵀ; B: Σ_t (A x_t)(A x_t)ᵀ). extra: name -> (r,) further references
+    (diagonal K-FAC Bᵀ diag(E δ²) B / A diag(E x²) Aᵀ, factor norms).
+    References also: K_sum = Σ_j cov(g_j) (r x r, pooled per-column covariance), K̄ = mean_j cov(g_j)/tr cov(g_j).
+    Per reference: log-log OLS of e on it (corr, slope). Noise floor: predicted var of log e_k for one draw of an
+    EMA of independent steps, columns treated independent: E e_k = Σ_j (u_jk + c v_jk), Var e_k = Σ_j (2c² v_jk² +
+    4c u_jk v_jk), v_jk = var_s g_s,jk, u_jk = ā¹_jk ā²_jk, var log e_k ≈ trigamma(ν_k/2). Split-half reliability:
+    corr of log diag between the two halves (F, K_sum)."""
+    N, r, d = X.shape
+    h = N // 2
+    X = X.double()
+    Y = X - X.mean(0)
+    Ksum = torch.einsum("srd,skd->rk", Y, Y) / (N - 1)
+    trj = (Y * Y).sum(1).sum(0) / (N - 1)
+    Z = Y / trj.clamp_min(1e-300).sqrt()
+    Kbar = torch.einsum("srd,skd->rk", Z, Z) / ((N - 1) * d)
+    halves = []
+    for sl in (slice(0, h), slice(h, 2 * h)):
+        Yh = X[sl] - X[sl].mean(0)
+        halves.append(torch.einsum("srd,skd->rk", Yh, Yh).diagonal() / (h - 1))
+    F = F_halves[0] + F_halves[1]
+    refs = dict(F_KFAC=F.diagonal(), Ksum=Ksum.diagonal(), Kbar=Kbar.diagonal(), **extra)
+    le = e.clamp_min(1e-300).log()
+    out = dict(r=r, var_log_e=float(le.var()))
+    for k, v in refs.items():
+        lv = v.double().clamp_min(1e-300).log()
+        out[k] = ols(lv, le)
+        out[k]["var_log_ref"] = float(lv.var())
+    rel = lambda p, q: float(torch.corrcoef(torch.stack([p.clamp_min(1e-300).log(), q.clamp_min(1e-300).log()]))[0, 1])
+    out["split_corr_F"] = rel(F_halves[0].diagonal(), F_halves[1].diagonal())
+    out["split_corr_Ksum"] = rel(halves[0], halves[1])
+    c = (1 - beta) / (1 + beta)
+    a1, a2 = X[:h].mean(0), X[h:2 * h].mean(0)
+    u = (a1 * a2).clamp_min(0)
+    v = (Y * Y).sum(0) / (N - 1)
+    Ee = (u + c * v).sum(1)
+    Ve = (2 * c * c * v * v + 4 * c * u * v).sum(1)
+    nu = (2 * Ee ** 2 / Ve.clamp_min(1e-300)).clamp(1e-3, 1e8)
+    out["noise_var_log_e"] = float(torch.special.polygamma(1, nu / 2).median())
+    out["Ee_model"] = ols(Ee.log(), le)
+    unit = lambda M: (0.5 * (M + M.T)) / (0.5 * (M + M.T)).trace()
+    cos = lambda P, Q: float((unit(P) * unit(Q)).sum() / (unit(P).norm() * unit(Q).norm()))
+    out["cos_F_Kbar"], out["cos_F_Ksum"] = cos(F, Kbar), cos(F, Ksum)
+    out["PR_F"] = float(1.0 / (unit(F) ** 2).sum())
+    out["PR_Kbar"] = float(1.0 / (unit(Kbar) ** 2).sum())
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
@@ -260,6 +311,10 @@ def main():
     ap.add_argument("--part1", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--scales", action=argparse.BooleanOptionalAction, default=False,
                     help="per-coordinate input / output-gradient scales and the mean-energy decomposition (scale_stats)")
+    ap.add_argument("--rside", action=argparse.BooleanOptionalAction, default=False,
+                    help="r-side energies of the stored momentum vs K-FAC r-side factors (rside_stats); implies --scales hooks")
+    ap.add_argument("--rside_only", action=argparse.BooleanOptionalAction, default=False,
+                    help="skip col_stats / scale_stats (only the r-side comparison)")
     ap.add_argument("--out_part1", default=None)
     ap.add_argument("--out_part2", required=True)
     a = ap.parse_args()
@@ -282,6 +337,7 @@ def main():
     bare, model = peft.bare_model, peft.train_model
     bare.load_adapter(os.path.join(a.ckpt, "adapter"), adapter_name="default", is_trainable=False)
     bare.set_adapter("default")
+    print(json.dumps({"event": "phase", "phase": "model_load", "seconds": round(time.time() - t_start, 1)}), flush=True)
     model.train()
     for p in bare.parameters():
         p.requires_grad_(False)
@@ -292,7 +348,9 @@ def main():
     named = collect_lora_pairs_named(bare, "default")
     layers = [int(x) for x in a.layers.split(",")]
     mods = a.modules.split(",")
-    targets, mu_acc, sc_acc, hooks = {}, {}, {}, []
+    targets, mu_acc, sc_acc, hooks, _Ad, _Bd = {}, {}, {}, [], {}, {}
+    if a.rside:
+        a.scales = True  # the r-side factors ride on the scale hooks
     for i, (A, B, name) in enumerate(named):
         mm = re.search(r"layers\.(\d+)\..*?(\w+_proj)\[", name)
         if not mm or int(mm.group(1)) not in layers or mm.group(2) not in mods:
@@ -312,7 +370,11 @@ def main():
         mu_acc[name] = [torch.zeros(W.shape[1], dtype=torch.float64, device=dev), 0]
         z = lambda n: torch.zeros(n, dtype=torch.float64, device=dev)
         sc_acc[name] = dict(x2_all=z(W.shape[1]), x2_loss=z(W.shape[1]), d2=z(W.shape[0]),
-                            x2_wd=z(W.shape[1]), d2_wx=z(W.shape[0]), n_all=0, n_loss=0)
+                            x2_wd=z(W.shape[1]), d2_wx=z(W.shape[0]), n_all=0, n_loss=0, calls=0)
+        r_ = A.shape[0]
+        sc_acc[name]["FA"] = [torch.zeros(r_, r_, dtype=torch.float64, device=dev) for _ in range(2)]
+        sc_acc[name]["FB"] = [torch.zeros(r_, r_, dtype=torch.float64, device=dev) for _ in range(2)]
+        _Ad[name], _Bd[name] = A.detach().float(), B.detach().float()
 
         def hook(module, args, output, _n=name):
             x = args[0].detach().reshape(-1, args[0].shape[-1]).float()
@@ -334,6 +396,14 @@ def main():
                 _acc["d2"] += (dl * dl).sum(0).double()
                 _acc["x2_wd"] += (dn @ x2).double()
                 _acc["d2_wx"] += (x2.sum(1) @ (dl * dl)).double()
+                if a.rside:  # K-FAC r-side factors, projected per token, per half of the samples
+                    hf = int((_acc["calls"] - 1) // accum >= (a.n_fit + a.n_eval) // 2)
+                    zB = dl @ _Bd[_n]                    # (tok, r) = (Bᵀ δ_t)ᵀ
+                    yA = _x[keep] @ _Ad[_n].T            # (tok, r) = (A x_t)ᵀ
+                    _acc["FA"][hf] += (zB.T @ zB).double()
+                    _acc["FB"][hf] += (yA.T @ yA).double()
+            if a.rside:
+                acc["calls"] += 1
             output.register_hook(ghook)
         hooks.append(mod.base_layer.register_forward_hook(hook))
     assert len(targets) == len(layers) * len(mods), (len(targets), list(targets)[:3])
@@ -421,10 +491,19 @@ def main():
         qB = {"obs": P_o}
         if t["Q_tr"] is not None:
             qA["trained"], qB["trained"] = t["Q_tr"], t["P_tr"]
-        row2 = dict(module=name, d_out=d_out, d_in=d_in, delta=d_run, r=A.shape[0],
-                    A_side=col_stats(Gall_A, t["m_A"].to(dev), qA, CBi, cfg["beta1"]),
-                    B_side=col_stats(Gall_B, t["m_B"].to(dev).T, qB, CAi, cfg["beta1"]))
-        if a.scales:
+        row2 = dict(module=name, d_out=d_out, d_in=d_in, delta=d_run, r=A.shape[0])
+        if not a.rside_only:
+            row2.update(A_side=col_stats(Gall_A, t["m_A"].to(dev), qA, CBi, cfg["beta1"]),
+                        B_side=col_stats(Gall_B, t["m_B"].to(dev).T, qB, CAi, cfg["beta1"]))
+        if a.rside:
+            sc = sc_acc[name]
+            tau2, sig2 = sc["d2"] / sc["n_loss"], sc["x2_loss"] / sc["n_loss"]
+            Bd, Ad = B.double(), A.double()
+            row2["A_rside"] = rside_stats(Gall_A, (t["m_A"].to(dev).double() ** 2).sum(1), sc["FA"],
+                                          dict(F_diagKFAC=(Bd * Bd).T @ tau2, colnorm_B=(Bd * Bd).sum(0)), cfg["beta1"])
+            row2["B_rside"] = rside_stats(Gall_B, (t["m_B"].to(dev).double() ** 2).sum(0), sc["FB"],
+                                          dict(F_diagKFAC=(Ad * Ad) @ sig2, rownorm_A=(Ad * Ad).sum(1)), cfg["beta1"])
+        if a.scales and not a.rside_only:
             sc = sc_acc[name]
             S_P = side_moment(Gf, Qt, "P")
             S_Q = side_moment(Gf, Pt, "Q")
