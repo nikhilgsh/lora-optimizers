@@ -104,11 +104,28 @@ def scales(path):
         print(f"  {side} (s = {sname}): " + "  ".join(f"{lab}={vals[k]:.3g}" for k, lab in keys))
 
 
+def rside(path):
+    d = json.load(open(path))
+    print(f"\n{path}  ({d['ckpt_cfg']['optimizer']}, r{d['ckpt_cfg']['lora_r']}; median over {len(d['results'])} modules)"
+          "  corr/slope of log e_k (r-side momentum energy) on log ref")
+    for side in ("A_rside", "B_rside"):
+        rs = [r[side] for r in d["results"]]
+        refs = [k for k in rs[0] if isinstance(rs[0][k], dict) and "corr" in rs[0][k]]
+        med = lambda f: float(np.nanmedian([f(r) for r in rs]))
+        line = "  ".join(f"{k}={med(lambda r: r[k]['corr']):.2f}/{med(lambda r: r[k]['slope']):.2f}" for k in refs)
+        print(f"  {side}: {line}")
+        print(f"     var log e={med(lambda r: r['var_log_e']):.3g}  noise var log e={med(lambda r: r['noise_var_log_e']):.3g}"
+              f"  var log F={med(lambda r: r['F_KFAC']['var_log_ref']):.3g}  split corr F={med(lambda r: r['split_corr_F']):.3f}"
+              f"  split corr Ksum={med(lambda r: r['split_corr_Ksum']):.3f}  cos(F,Kbar)={med(lambda r: r['cos_F_Kbar']):.3f}"
+              f"  cos(F,Ksum)={med(lambda r: r['cos_F_Ksum']):.3f}  PR F={med(lambda r: r['PR_F']):.1f}  PR Kbar={med(lambda r: r['PR_Kbar']):.1f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--part1", default="results/kron_headroom/mu_rank1_*.json")
     ap.add_argument("--part2", default="results/momentum_energy/assumptions_*.json")
     ap.add_argument("--scales", default="results/momentum_energy/scales_*.json")
+    ap.add_argument("--rside", default="results/momentum_energy/rside_*.json")
     a = ap.parse_args()
     for p in sorted(glob.glob(a.part1)):
         part1(p)
@@ -116,6 +133,8 @@ def main():
         part2(p)
     for p in sorted(glob.glob(a.scales)):
         scales(p)
+    for p in sorted(glob.glob(a.rside)):
+        rside(p)
 
 
 if __name__ == "__main__":

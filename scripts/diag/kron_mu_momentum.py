@@ -518,9 +518,14 @@ def main():
             row2["n_tokens"], row2["n_loss_tokens"] = sc["n_all"], sc["n_loss"]
             del S_P, S_Q
         p2.append(row2)
-        print(json.dumps({"event": "part2", "module": name, "seconds": round(time.time() - tm, 1),
-                          "A_c_median": round(row2["A_side"]["c_median"], 3),
-                          "A_e_vs_obs_corr": round(row2["A_side"]["e_vs_obs"]["corr"], 3)}), flush=True)
+        prog = {"event": "part2", "module": name, "seconds": round(time.time() - tm, 1)}
+        if "A_side" in row2:
+            prog.update(A_c_median=round(row2["A_side"]["c_median"], 3),
+                        A_e_vs_obs_corr=round(row2["A_side"]["e_vs_obs"]["corr"], 3))
+        if "A_rside" in row2:
+            prog.update(A_r_corr_F=round(row2["A_rside"]["F_KFAC"]["corr"], 3),
+                        B_r_corr_F=round(row2["B_rside"]["F_KFAC"]["corr"], 3))
+        print(json.dumps(prog), flush=True)
         del Gf, Ge, gA, gB, Gall_A, Gall_B
         torch.cuda.empty_cache()
 
