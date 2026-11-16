@@ -214,3 +214,19 @@ def test_gram_stats_matches_direct():
     g1 = ((u[:, None] * gb).sum(0) / nb) @ m
     assert np.isclose(r["g1"], g1) and np.isclose(r["h_noise"], hn) and np.isclose(r["h_sig"], hs)
     assert np.isclose(r["dL"], g1 ** 2 / (2 * (hs + hn * 16 / 64)))
+
+
+def test_kl_fit_recovers_kronecker():
+    from lora_playground.cond_decomp import kl_fit
+    g = torch.Generator().manual_seed(8)
+    d_out, d_in, N = 6, 5, 4000
+    Lp = torch.randn(d_out, d_out, generator=g) * 0.3 + torch.eye(d_out)
+    Lq = torch.randn(d_in, d_in, generator=g) * 0.3 + torch.eye(d_in)
+    P0, Q0 = Lp @ Lp.T, Lq @ Lq.T
+    Gs = Lp @ torch.randn(N, d_out, d_in, generator=g) @ Lq.T        # vec G ~ N(0, Q0 ⊗ P0)
+    P, Q, rel = kl_fit(Gs, diag=False, iters=20, delta=0.0)
+    nP, nQ = P / P.trace(), Q / Q.trace()
+    assert torch.allclose(nP, P0 / P0.trace(), atol=0.02) and torch.allclose(nQ, Q0 / Q0.trace(), atol=0.02)
+    assert rel < 1e-3
+    p, q, _ = kl_fit(Gs, diag=True, iters=20, delta=0.0)
+    assert p.shape == (d_out,) and q.shape == (d_in,) and (p > 0).all()

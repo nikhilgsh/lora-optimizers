@@ -36,6 +36,7 @@ from torch.utils.data import DataLoader
 from lora_playground.branch_curvature import make_logits_fn
 from lora_playground.checkpoint import load_optimizer_payload
 from lora_playground.cond_decomp import (DIRECTIONS, bilinear, factor_direction, first_order, gn_terms, kfac_tilde,
+                                         kl_fit, _damped_pow,
                                          snr_per_coord,
                                          merged_inner, outlier_index, r_side_direction, r_side_ops, side_direction,
                                          split_outlier, sym_pow)
@@ -99,7 +100,7 @@ def main():
     ap.add_argument("--noise_dirs", default="", help="directions for the noise-component curvature test")
     ap.add_argument("--noise_draws", type=int, default=16, help="fresh production-batch gradients for the noise test")
     ap.add_argument("--noise_ctx", type=int, default=8, help="sequences (first of the joint contexts) for noise GN")
-    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws", "snrstats", "gbatches", "dstats"],
+    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws", "snrstats", "gbatches", "dstats", "wgrads", "klfit"],
                     help="compute one shared input, save it under --shared, and exit")
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
     ap.add_argument("--draws_file", default="draws.pt", help="noise-test (evaluation) draws under --shared")
@@ -117,6 +118,11 @@ def main():
     ap.add_argument("--dstats", default="dstats.pt", help="file under --shared with the diagonal d-side statistics")
     ap.add_argument("--noise_gram", action="store_true", help="noise test via per-draw GN / Euclid Grams and per-batch "
                     "g1 (gbatch.pt) so the summary can bootstrap over draws and ḡ batches")
+    ap.add_argument("--kfac_labels", default="sampled", choices=["sampled", "true"],
+                    help="prep kfac: output-gradient labels (sampled = Fisher/GN factor, true = empirical)")
+    ap.add_argument("--kfac_subdir", default="kfac", help="prep kfac: where the eigendecompositions go (under --shared)")
+    ap.add_argument("--wg_range", default="0:16", help="prep wgrads: batch indices lo:hi of the 64-batch weight-gradient block")
+    ap.add_argument("--kl_layers", default="0:16", help="prep klfit: layer range lo:hi")
     ap.add_argument("--kfac_layers", default="0:1000", help="prep kfac: layer range lo:hi (split to bound memory)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -125,7 +131,8 @@ def main():
     dirs_k = [k for k in a.directions.split(",") if k]
     norms = a.norms.split(",")
     noise_k = [k for k in a.noise_dirs.split(",") if k]
-    kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k) if k in KDIRS or k in SNRDIRS]
+    kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k)
+                   if k in KDIRS or k in SNRDIRS or k.startswith("ds_") or k.startswith("rs_")]
     assert not [k for k in dirs_k if k in SNRDIRS], "SNR directions are noise-test only"
     grid = [float(x) for x in a.grid.split(",")]
     dev = torch.device("cuda")
@@ -236,7 +243,8 @@ def main():
             if j == 0:
                 log({"event": "mem_fwd", "gb": torch.cuda.max_memory_allocated() / 2 ** 30,
                      "now": torch.cuda.memory_allocated() / 2 ** 30, "shapes": {k: list(v.shape) for k, v in c.items()}})
-            yh = torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=gen).squeeze(1)
+            yh = (torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=gen).squeeze(1)
+                  if a.kfac_labels == "sampled" else c["labels"][0, 1:][mpos[:-1]])
             torch.nn.functional.cross_entropy(lg, yh, reduction="sum").backward()
             kf_tok += int(mpos.sum())
             if j in (0, 1):
@@ -251,7 +259,7 @@ def main():
         for A, B in pairs:
             A.requires_grad_(False); B.requires_grad_(False)
         log({"event": "kfac_stats", "n_seq": a.kfac_n, "ntok": kf_tok, "sec": time.time() - t0})
-        os.makedirs(os.path.join(a.shared, "kfac"), exist_ok=True)
+        os.makedirs(os.path.join(a.shared, a.kfac_subdir), exist_ok=True)
 
         def save_eig(S, fn):
             St = kfac_tilde(S)
@@ -261,7 +269,7 @@ def main():
                 lam, V = (x.float() for x in torch.linalg.eigh(St.double()))
             torch.save(dict(lam=lam.cpu(), V=V.contiguous().cpu(), diag=St.diagonal().contiguous().cpu(), start=start,
                             ntok=kf_tok),
-                       os.path.join(a.shared, "kfac", fn))
+                       os.path.join(a.shared, a.kfac_subdir, fn))
         for ik in list(Sin):
             save_eig(Sin.pop(ik), f"in_{ik[0]}_{ik[1]}.pt")
         for i in sel:
@@ -348,6 +356,56 @@ def main():
                                for p_, P_ in st_.items()}),
                    os.path.join(a.shared, "snrstats", f"part_{a.snr_part}.pt"))
         log({"event": "prep_done", "part": "snrstats", "sec": time.time() - t0})
+        return
+    if a.prep in ("wgrads", "klfit"):
+        # block 5: 64 production batches of dense base-weight gradients for the KL (Q ⊗ P) fit, before block 4
+        wg_base = start - 2 * DRAW_ROWS - KF_ROWS - 1024 * seqs - 16 * 64 - 16 * 128 - 64 * seqs
+        wdir = os.path.join(a.shared, "wg")
+        if a.prep == "wgrads":
+            lo_, hi_ = (int(x) for x in a.wg_range.split(":"))
+            rows_ = ds_full.select(range(wg_base + lo_ * seqs, wg_base + hi_ * seqs))
+            wit = iter(DataLoader(rows_, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll))
+            for W in Ws:
+                W.requires_grad_(True)
+            acc_ = [[] for _ in range(n)]
+            for b_ in range(hi_ - lo_):
+                gW = [torch.zeros(W.shape, dtype=torch.float32, device=dev) for W in Ws]
+                for _ in range(accum):
+                    (model(**{k: v.to(dev) for k, v in next(wit).items()}).loss / accum).backward()
+                    for i, W in enumerate(Ws):
+                        gW[i].add_(W.grad.float())
+                        W.grad = None
+                for i in range(n):
+                    acc_[i].append(gW[i].to(torch.bfloat16).cpu())
+                del gW
+                log({"event": "wgrads", "batch": lo_ + b_, "sec": time.time() - t0})
+            os.makedirs(wdir, exist_ok=True)
+            for L in sorted({l_ for l_, _ in lay}):
+                idx = [i for i in range(n) if lay[i][0] == L]
+                torch.save(dict(start=start, range=a.wg_range, mods={i: torch.stack(acc_[i]) for i in idx}),
+                           os.path.join(wdir, f"L{L}_{lo_}_{hi_}.pt"))
+            log({"event": "prep_done", "part": "wgrads", "sec": time.time() - t0})
+            return
+        lo_, hi_ = (int(x) for x in a.kl_layers.split(":"))
+        os.makedirs(os.path.join(a.shared, "kl"), exist_ok=True)
+        fits = []
+        for L in range(lo_, hi_):
+            files = sorted(f for f in os.listdir(wdir) if f.startswith(f"L{L}_"))
+            parts_ = [torch.load(os.path.join(wdir, f)) for f in files]
+            assert all(p_["start"] == start for p_ in parts_)
+            for i in sorted(parts_[0]["mods"]):
+                Gs = torch.cat([p_["mods"][i] for p_ in parts_]).to(dev).float()
+                Pd, Qd, rel_d = kl_fit(Gs, diag=False)
+                pv, qv, rel_v = kl_fit(Gs, diag=True)
+                for side, X, xv in (("out", Pd, pv), ("in", Qd, qv)):
+                    lam, V = torch.linalg.eigh(0.5 * (X + X.T))
+                    torch.save(dict(start=start, lam_raw=lam.clamp_min(0).cpu(), V=V.contiguous().cpu(), diag_fit=xv.cpu(),
+                                    N=int(Gs.shape[0])), os.path.join(a.shared, "kl", f"{side}_{i}.pt"))
+                fits.append(dict(i=i, N=int(Gs.shape[0]), rel_dense=rel_d, rel_diag=rel_v))
+                del Gs, Pd, Qd
+                torch.cuda.empty_cache()
+            log({"event": "klfit_layer", "L": L, "fits": fits[-7:], "sec": time.time() - t0})
+        log({"event": "prep_done", "part": "klfit", "sec": time.time() - t0})
         return
     if a.prep == "dstats":
         # diagonal d-side statistics over the K-FAC sequences / sampled labels / loss-token positions:
@@ -499,9 +557,59 @@ def main():
                 scache[key] = snr_per_coord(Gs, side, V if basis == "eig" else None)
                 del Gs
             return scache[key]
+        def raw_eig(stat, side):
+            """(λ_raw ≥ 0, V, diag) of a d-side statistic for pair i; side 'in' (d_in) or 'out' (d_out). kfs/kfe:
+            K-FAC sampled/empirical (λ_raw = λ(S̃) - 1e-4 ∝ λ(S)); kl: the dense KL fit (diag = the diagonal KL fit)."""
+            if stat == "kl":
+                e = torch.load(os.path.join(a.shared, "kl", f"{side}_{i}.pt"))
+                assert e["start"] == start
+                return e["lam_raw"].to(dev), e["V"].to(dev), e["diag_fit"].to(dev)
+            sub = "kfac" if stat == "kfs" else "kfac_emp"
+            fn = f"in_{in_key[i][0]}_{in_key[i][1]}.pt" if side == "in" else f"out_{i}.pt"
+            e = torch.load(os.path.join(a.shared, sub, fn))
+            assert e["start"] == start
+            return (e["lam"].to(dev) - 1e-4).clamp_min(0), e["V"].to(dev), (e["diag"].to(dev) - 1e-4).clamp_min(0)
+
+        def maxrel(x):
+            return x / x.max().clamp_min(1e-30) + 1e-4
         for kind in kfac_needed:
             ops = []
-            if kind in KDIRS:
+            rside = None
+            if kind.startswith("ds_"):
+                # ds_<kfs|kfe|kl>_<diag|dense>_<q|h>: d side only, max-relative damping, a = b = 1/4 or 1/2
+                _, stat, struct, pw = kind.split("_")
+                pw = 0.25 if pw == "q" else 0.5
+                for side in ("in", "out"):
+                    lr, V, dg = raw_eig(stat, side)
+                    if struct == "dense":
+                        lt = maxrel(lr)
+                        Pm = (V * lt.pow(-pw)) @ V.T
+                        ops.append((Pm, Pm))
+                    else:
+                        v = maxrel(dg).pow(-pw)
+                        ops.append((v, v))
+                    del V
+            elif kind.startswith("rs_"):
+                # rs_<dm|kfd|kfdg|kld|klD>_<q|h>: DiMuon d side (d_only) + an r-side operator, max-relative damping
+                _, stat, pw = kind.split("_")
+                pw = 0.25 if pw == "q" else 0.5
+                A_, B_ = A0[i].float(), B0[i].float()
+                if stat == "dm":
+                    FA = MA[i].pow(2).sum(1)
+                    FB = MB[i].pow(2).sum(0)
+                else:
+                    lo_, Vo, do_ = raw_eig("kfs" if stat.startswith("kfd") else "kl", "out")
+                    li_, Vi, di_ = raw_eig("kfs" if stat.startswith("kfd") else "kl", "in")
+                    if stat in ("kfd", "kfdg", "klD"):
+                        BV, AV = B_.T @ Vo, A_ @ Vi
+                        FA, FB = (BV * lo_) @ BV.T, (AV * li_) @ AV.T      # Bᵀ S_out B, A S_in Aᵀ (r x r)
+                        if stat == "kfdg":
+                            FA, FB = FA.diagonal().clone(), FB.diagonal().clone()
+                    else:                                                  # kld: KL diagonal fit
+                        FA, FB = (B_.T * do_) @ B_, (A_ * di_) @ A_.T
+                    del Vo, Vi
+                rside = (_damped_pow(FA, -pw), _damped_pow(FB, -pw))
+            elif kind in KDIRS:
                 dense, pa, pb = KDIRS[kind]
                 for lam, V, dg in (ein, eout):
                     if dense:
@@ -529,17 +637,24 @@ def main():
                         Pb = dg.pow(-pb) * f
                     ops.append((Pa, Pb))
                 snr_log[kind].append(fstat)
-            (PaA, PbA), (PaB, PbB) = ops
+            if rside is not None:
+                PrA, PrB = rside
+                mk = lambda X, side: r_side_direction(MA[i] if side == "A" else MB[i], side, PrA if side == "A" else PrB,
+                                                      precision=a.precision, M_inner=X)
+            else:
+                (PaA, PbA), (PaB, PbB) = ops
+                mk = lambda X, side: side_direction(X, side, PaA if side == "A" else PaB, PbA if side == "A" else PbB,
+                                                    a.precision)
             if kind in dirs_k:
                 D.setdefault(kind, ([None] * n, [None] * n))
-                D[kind][0][i] = side_direction(MA[i], "A", PaA, PbA, a.precision)
-                D[kind][1][i] = side_direction(MB[i], "B", PaB, PbB, a.precision)
+                D[kind][0][i] = mk(MA[i] if rside is None else None, "A")
+                D[kind][1][i] = mk(MB[i] if rside is None else None, "B")
             if kind in noise_k:
                 for kd, (gA, gB) in enumerate(draws):
-                    dA, dB = pair_unit(i, side_direction(gA[i].to(dev), "A", PaA, PbA, a.precision),
-                                       side_direction(gB[i].to(dev), "B", PaB, PbB, a.precision))
+                    dA, dB = pair_unit(i, mk(gA[i].to(dev), "A"), mk(gB[i].to(dev), "B"))
                     NZ[kind][kd][0][i], NZ[kind][kd][1][i] = dA.cpu(), dB.cpu()
-            del ops, PaA, PbA, PaB, PbB
+            del ops, mk
+            rside = None
         del eout
         gc.collect()      # the per-pair d x d operators were otherwise kept alive (12 x 8192² at layer 2 in a smoke)
         if i % 16 == 0 or i < 8:
@@ -603,7 +718,7 @@ def main():
         return (factor_direction(MA[i], kind, "A", a.precision, M_inner=XA),
                 factor_direction(MB[i], kind, "B", a.precision, M_inner=XB))
     for kind in noise_k:
-        if kind in KDIRS or kind in SNRDIRS:
+        if kind in KDIRS or kind in SNRDIRS or kind.startswith("ds_") or kind.startswith("rs_"):
             continue
         for kd, (gA, gB) in enumerate(draws):
             for i in range(n):
@@ -669,7 +784,7 @@ def main():
     idxA = [outlier_index(MA[i], "A", a.outlier_frac) for i in range(n)]
     idxB = [outlier_index(MB[i], "B", a.outlier_frac) for i in range(n)]
     for k in dirs_k:
-        if k not in KDIRS:
+        if k not in KDIRS and not k.startswith("ds_") and not k.startswith("rs_"):
             dd = [mdir(k, i, None, None) for i in range(n)]
             D[k] = ([x[0] for x in dd], [x[1] for x in dd])
     beta1 = 0.9     # Dimuon / DimuonSplit default; neither run passes a beta1

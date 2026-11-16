@@ -205,3 +205,35 @@ def snr_per_coord(Gs: torch.Tensor, side: str, V: torch.Tensor | None = None) ->
     m2 = m.pow(2).sum(ax)
     v = (Gs - m).pow(2).sum(0).sum(ax) / (K - 1)
     return (m2 - v / K).clamp_min(0) / v.clamp_min(1e-30)
+
+
+def kl_fit(Gs: torch.Tensor, diag: bool, iters: int = 8, delta: float = 1e-4):
+    """Matrix-normal / KL (Q ⊗ P) fixed point to weight-gradient samples Gs (N, d_out, d_in), flip-flop with damped
+    inverses (X / λ_max + δ I, or x / max x + δ for a diagonal):
+        P = Σ_s G_s Q̃⁻¹ G_sᵀ / (N d_in),   Q = Σ_s G_sᵀ P̃⁻¹ G_s / (N d_out).
+    Returns (P, Q, rel_change) with P, Q undamped (vectors if diag) and rel_change the relative Frobenius change of
+    (P/λmax(P)) in the last iteration."""
+    N, d_out, d_in = Gs.shape
+    dev = Gs.device
+
+    def dinv(X):
+        if X.dim() == 1:
+            return 1.0 / (X / X.max().clamp_min(1e-30) + delta)
+        lam = torch.linalg.eigvalsh(0.5 * (X + X.T)).max().clamp_min(1e-30)
+        return torch.linalg.inv(0.5 * (X + X.T) / lam + delta * torch.eye(X.shape[0], device=dev))
+    P = torch.ones(d_out, device=dev) if diag else torch.eye(d_out, device=dev)
+    Q = torch.ones(d_in, device=dev) if diag else torch.eye(d_in, device=dev)
+    rel = None
+    for _ in range(iters):
+        Qi = dinv(Q)
+        GQ = Gs * Qi if diag else Gs @ Qi
+        Pn = (GQ * Gs).sum((0, 2)) / (N * d_in) if diag else torch.einsum("noi,npi->op", GQ, Gs) / (N * d_in)
+        del GQ
+        norm = lambda X: X / (X.max() if diag else torch.linalg.eigvalsh(0.5 * (X + X.T)).max()).clamp_min(1e-30)
+        rel = ((norm(Pn) - norm(P)).norm() / norm(Pn).norm()).item()
+        P = Pn
+        Pi = dinv(P)
+        PG = Pi[None, :, None] * Gs if diag else Pi @ Gs
+        Q = (PG * Gs).sum((0, 1)) / (N * d_out) if diag else torch.einsum("noi,noj->ij", PG, Gs) / (N * d_out)
+        del PG
+    return P, Q, rel
