@@ -1,0 +1,3 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 6.021954774856567}
+{"event": "noise_draws", "K": 16, "sec": 73.36011743545532}
+{"event": "prep_done", "part": "draws", "sec": 87.97880601882935}

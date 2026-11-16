@@ -96,8 +96,30 @@ def kfac_tables(paths):
               f"{v['eta_star']:.3e} | {-v['dL_star']:.3e}")
 
 
+
+def snr_table(paths):
+    """SNR-weighted d-side test: one row per direction (evaluation draws), -ΔL* at B = 16 and extrapolated to B = 64,
+    128 via h_noise * 16 / B; for SNR rows the B-specific direction (f recomputed with s * B / 16) is used."""
+    noise = {}
+    for p in paths:
+        noise.update(json.load(open(p)).get("noise") or {})
+    dl = lambda v, B: v["g1"] ** 2 / (2 * (v["h_signal"] + v["h_noise"] * 16 / B))
+    mu = noise.get("muon")
+    print("direction | sig | g1 | h_sig | h_noise (halves) | η* | -ΔL*(16) | /muon | -ΔL*(64) | -ΔL*(128)")
+    for k, v in noise.items():
+        if "_B64" in k or "_B128" in k:
+            continue
+        r64 = noise.get(k + "_B64", v)
+        r128 = noise.get(k + "_B128", v)
+        print(f"{k} | {v['signal_fraction']:.4f} | {v['g1']:.3e} | {v['h_signal']:.3e} | {v['h_noise']:.3e} "
+              f"({v['h_noise_halves'][0]:.3e}, {v['h_noise_halves'][1]:.3e}) | {v['eta_star']:.3f} | {dl(v, 16):.3e} | "
+              f"{(dl(v, 16) / dl(mu, 16)) if mu else float('nan'):.3f} | {dl(r64, 64):.3e} | {dl(r128, 128):.3e}")
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--kfac":
+    if sys.argv[1] == "--snr":
+        snr_table(sys.argv[2:])
+    elif sys.argv[1] == "--kfac":
         kfac_tables(sys.argv[2:])
     else:
         main(*sys.argv[1:])
