@@ -119,3 +119,57 @@ def test_dimuon_direction_with_fresh_gradient_matches_vendored_step():
         ours = factor_direction(M, "dimuon", side, M_inner=0.9 * M + 0.1 * grad)
         assert torch.allclose(ours, ref, atol=1e-5)
         assert not torch.allclose(ours, factor_direction(0.9 * M + 0.1 * grad, "dimuon", side), atol=1e-4)
+
+
+def test_side_direction_matches_d_only_and_dense_diag():
+    from lora_playground.cond_decomp import kfac_tilde, side_direction, sym_pow
+    from lora_playground.third_party.dimuon import _conditioner
+    g = torch.Generator().manual_seed(5)
+    MA, MB = torch.randn(4, 30, generator=g), torch.randn(30, 4, generator=g)
+    MA[:, :2] *= 20.0
+    MB[:3] *= 20.0
+    R = _conditioner(MA.unsqueeze(0), -2, 1e-4)[0]
+    L = _conditioner(MB.unsqueeze(0), -1, 1e-4)[0]
+    assert torch.allclose(side_direction(MA, "A", R, R), factor_direction(MA, "d_only", "A"), atol=1e-5)
+    assert torch.allclose(side_direction(MB, "B", L, L), factor_direction(MB, "d_only", "B"), atol=1e-5)
+    # dense operator that is diagonal == the vector form; sym_pow inverts
+    X = torch.randn(200, 30, generator=g, dtype=torch.float64)
+    S = kfac_tilde(X.T @ X)
+    assert math.isclose(torch.linalg.eigvalsh(S).mean().item(), 1 + 1e-4, rel_tol=1e-9)
+    lam, V = torch.linalg.eigh(S)
+    assert torch.allclose(sym_pow(lam, V, -0.5) @ sym_pow(lam, V, -0.5) @ S, torch.eye(30, dtype=torch.float64), atol=1e-8)
+    Sd = torch.diag(S.diagonal()).float()
+    p = S.diagonal().float() ** -0.25
+    assert torch.allclose(side_direction(MA, "A", p, p), side_direction(MA, "A", torch.diag(p), torch.diag(p)), atol=1e-5)
+    assert torch.allclose(side_direction(MB, "B", p, p), side_direction(MB, "B", torch.diag(p), torch.diag(p)), atol=1e-5)
+    del Sd
+
+
+def test_r_side_direction():
+    from lora_playground.cond_decomp import RSIDE, r_side_direction, r_side_ops
+    g = torch.Generator().manual_seed(6)
+    A, B = torch.randn(4, 30, generator=g), torch.randn(30, 4, generator=g) * 3.0
+    MA, MB = torch.randn(4, 30, generator=g), torch.randn(30, 4, generator=g)
+    MA[:, :2] *= 20.0
+    MB[:3] *= 20.0
+    one = torch.tensor(1.0)
+    assert torch.allclose(r_side_direction(MA, "A", one), factor_direction(MA, "d_only", "A"), atol=1e-5)
+    assert torch.allclose(r_side_direction(MB, "B", one), factor_direction(MB, "d_only", "B"), atol=1e-5)
+    # r_dimuon then per-factor renormalised == dimuon
+    PA, PB = r_side_ops("r_dimuon", A, B, MA, MB)
+    assert torch.allclose(r_side_direction(MA, "A", PA), factor_direction(MA, "dimuon", "A"), atol=1e-5)
+    assert torch.allclose(r_side_direction(MB, "B", PB), factor_direction(MB, "dimuon", "B"), atol=1e-5)
+    # a per-factor scalar is a no-op (scale-invariant polar inside, per-factor renormalisation outside)
+    sA, _ = r_side_ops("r_scalar", A, B, MA, MB)
+    assert torch.allclose(r_side_direction(MA, "A", sA), factor_direction(MA, "d_only", "A"), atol=1e-5)
+    # dense gram with a diagonal Gram == colnorm (B with orthogonal columns)
+    Q, _ = torch.linalg.qr(torch.randn(30, 4, generator=g))
+    Bo = Q * torch.tensor([1.0, 2.0, 3.0, 4.0])
+    gA, _ = r_side_ops("r_gram", A, Bo, MA, MB)
+    cA, _ = r_side_ops("r_colnorm", A, Bo, MA, MB)
+    assert torch.allclose(gA, torch.diag(cA), atol=1e-4)
+    assert torch.allclose(r_side_direction(MA, "A", gA), r_side_direction(MA, "A", cA), atol=1e-4)
+    for k in RSIDE:
+        PA, PB = r_side_ops(k, A, B, MA, MB)
+        assert torch.isfinite(r_side_direction(MA, "A", PA, M_inner=torch.randn(4, 30, generator=g))).all()
+        assert torch.isfinite(r_side_direction(MB, "B", PB)).all()

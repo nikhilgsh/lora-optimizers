@@ -103,3 +103,89 @@ def gn_terms(lg: torch.Tensor, dz1: torch.Tensor, dz2: torch.Tensor | None = Non
         return h11
     c2 = dz2.float() - (p * dz2.float()).sum(-1, keepdim=True)
     return h11, (p * c2 * c2).sum(-1).double().sum(), (p * c1 * c2).sum(-1).double().sum()
+
+
+def sym_pow(evals: torch.Tensor, evecs: torch.Tensor, p: float) -> torch.Tensor:
+    """V diag(λ^p) Vᵀ for an SPD matrix given by its eigh (λ > 0)."""
+    return (evecs * evals.pow(p)) @ evecs.T
+
+
+def kfac_tilde(S: torch.Tensor, damping: float = 1e-4) -> torch.Tensor:
+    """S / (tr S / d) + damping I (dense) — the mean-eigenvalue-normalised, damped second moment."""
+    d = S.shape[0]
+    St = S / (S.diagonal().sum() / d)
+    return St + damping * torch.eye(d, device=S.device, dtype=S.dtype)
+
+
+def side_direction(M: torch.Tensor, side: str, Pa, Pb, precision: str = "fp32") -> torch.Tensor:
+    """d-side-only conditioned direction, unit Frobenius. A (r x d_in): polar(M Pa) Pb; B (d_out x r): Pb polar(Pa M).
+    Pa, Pb: a vector (diagonal operator) or a dense symmetric matrix on the d side; the r side is unconditioned."""
+    M = M.float()
+    if side == "A":
+        X = M * Pa if Pa.dim() == 1 else M @ Pa
+        Pz = _polar_express(X.unsqueeze(0), precision)[0]
+        D = Pz * Pb if Pb.dim() == 1 else Pz @ Pb
+    else:
+        X = Pa[:, None] * M if Pa.dim() == 1 else Pa @ M
+        Pz = _polar_express(X.unsqueeze(0), precision)[0]
+        D = Pb[:, None] * Pz if Pb.dim() == 1 else Pb @ Pz
+    return D / D.norm()
+
+
+RSIDE = ("r_dimuon", "r_colnorm", "r_diagK", "r_gram")   # r_scalar is supported but is a no-op after renormalising
+
+
+def _damped_pow(X: torch.Tensor, p: float, damping: float = 1e-4) -> torch.Tensor:
+    """(X + damping * max X)^p for a nonnegative vector, or (X + damping * λ_max I)^p for a PSD matrix (eigh)."""
+    if X.dim() == 1:
+        return (X + damping * X.max().clamp_min(1e-30)).pow(p)
+    lam, V = torch.linalg.eigh(0.5 * (X + X.T).double())
+    lam = lam.clamp_min(0) + damping * lam.max().clamp_min(1e-30)
+    return ((V * lam.pow(p)) @ V.T).float()
+
+
+def r_side_ops(kind: str, A, B, MA, MB, damping: float = 1e-4):
+    """r-side operators (vector, dense r x r, or 0-d scalar) for factor A (acts on A's rows) and factor B (B's columns),
+    relative damping X + damping * max X."""
+    A, B, MA, MB = A.float(), B.float(), MA.float(), MB.float()
+    if kind == "r_dimuon":
+        return (_conditioner(MA.unsqueeze(0), -1, damping)[0], _conditioner(MB.unsqueeze(0), -2, damping)[0])
+    if kind == "r_scalar":
+        r = A.shape[0]
+        return ((B.pow(2).sum() / r).pow(-0.25), (A.pow(2).sum() / r).pow(-0.25))
+    if kind == "r_colnorm":
+        return _damped_pow(B.pow(2).sum(0), -0.25, damping), _damped_pow(A.pow(2).sum(1), -0.25, damping)
+    if kind == "r_diagK":
+        s_out = MB.pow(2).sum(1)
+        s_out = s_out / s_out.max().clamp_min(1e-30)
+        s_in = MA.pow(2).sum(0)
+        s_in = s_in / s_in.max().clamp_min(1e-30)
+        return (_damped_pow((B.pow(2) * s_out[:, None]).sum(0), -0.25, damping),
+                _damped_pow((A.pow(2) * s_in[None, :]).sum(1), -0.25, damping))
+    if kind == "r_gram":
+        return _damped_pow(B.T @ B, -0.25, damping), _damped_pow(A @ A.T, -0.25, damping)
+    raise ValueError(kind)
+
+
+def r_side_direction(M, side: str, Pr, Md=None, precision: str = "fp32", damping: float = 1e-4, M_inner=None):
+    """DiMuon d-side conditioner (from the stored momentum Md, default M) with r-side operator Pr inside and outside
+    the polar: A: Pr polar(Pr X R) R, B: L polar(L X Pr) Pr, X = M_inner (default M); unit Frobenius per factor, as
+    DiMuon's step, so only Pr's shape matters."""
+    Md = (M if Md is None else Md).float().unsqueeze(0)
+    X = (M if M_inner is None else M_inner).float()
+
+    def ap(P, Y, left):
+        if P.dim() == 0:
+            return P * Y
+        if P.dim() == 1:
+            return P[:, None] * Y if left else Y * P[None, :]
+        return P @ Y if left else Y @ P
+    if side == "A":
+        R = _conditioner(Md, -2, damping)[0]
+        base = _polar_express(ap(Pr, X, True).mul(R[None, :]).unsqueeze(0), precision)[0] * R[None, :]
+        D = ap(Pr, base, True)
+        return D / D.norm()
+    L = _conditioner(Md, -1, damping)[0]
+    base = L[:, None] * _polar_express(ap(Pr, L[:, None] * X, False).unsqueeze(0), precision)[0]
+    D = ap(Pr, base, False)
+    return D / D.norm()

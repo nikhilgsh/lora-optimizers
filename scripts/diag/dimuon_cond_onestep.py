@@ -22,6 +22,7 @@ Measured (cond_decomp docstring for the algebra):
       quadratic prediction can be compared on the batches the line search uses.
 """
 import argparse
+import gc
 import json
 import os
 import re
@@ -34,13 +35,19 @@ from torch.utils.data import DataLoader
 
 from lora_playground.branch_curvature import make_logits_fn
 from lora_playground.checkpoint import load_optimizer_payload
-from lora_playground.cond_decomp import (DIRECTIONS, bilinear, factor_direction, first_order, gn_terms, merged_inner,
-                                         outlier_index, split_outlier)
+from lora_playground.cond_decomp import (DIRECTIONS, bilinear, factor_direction, first_order, gn_terms, kfac_tilde,
+                                         merged_inner, outlier_index, r_side_direction, r_side_ops, side_direction,
+                                         split_outlier, sym_pow)
 from lora_playground.data import PackingCollator
 from lora_playground.training_kernel import build_peft_model
 from lora_playground.utils import collect_lora_pairs_named
 
-NORMS = ("opt", "pair")
+# K-FAC d-side directions: (dense?, a, b) in A: D = msign(M S̃^-a) S̃^-b, B: D = S̃^-b msign(S̃^-a M); r side free
+KDIRS = {"diagK_q": (False, 0.25, 0.25), "denseK_q": (True, 0.25, 0.25), "diagK_h": (False, 0.5, 0.5),
+         "denseK_h": (True, 0.5, 0.5), "toner": (True, 0.5, 0.125)}
+RDIRS = ("r_colnorm", "r_diagK", "r_gram", "r_scalar")   # DiMuon d side + an r-side operator (cond_decomp.r_side_ops)
+IN_GROUP = {"q_proj": "attn", "k_proj": "attn", "v_proj": "attn", "o_proj": "o", "gate_proj": "mlp", "up_proj": "mlp",
+            "down_proj": "down"}
 
 
 def log(d):
@@ -74,11 +81,22 @@ def main():
     ap.add_argument("--outlier_frac", type=float, default=0.01)
     ap.add_argument("--micro_batch", type=int, default=None)
     ap.add_argument("--data_offset", type=int, default=5_000_000)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--norms", default="opt,pair", help="joint pair weightings to run")
+    ap.add_argument("--kfac_n", type=int, default=64, help="held-out sequences for the K-FAC S_in, S_out")
+    ap.add_argument("--noise_dirs", default="", help="directions for the noise-component curvature test")
+    ap.add_argument("--noise_draws", type=int, default=16, help="fresh production-batch gradients for the noise test")
+    ap.add_argument("--noise_ctx", type=int, default=8, help="sequences (first of the joint contexts) for noise GN")
+    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws"],
+                    help="compute one shared input, save it under --shared, and exit")
+    ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
+    ap.add_argument("--out", default=None)
     a = ap.parse_args()
     t0 = time.time()
     cfg = ckpt_cfg(a.ckpt)
-    dirs_k = a.directions.split(",")
+    dirs_k = [k for k in a.directions.split(",") if k]
+    norms = a.norms.split(",")
+    noise_k = [k for k in a.noise_dirs.split(",") if k]
+    kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k) if k in KDIRS]
     grid = [float(x) for x in a.grid.split(",")]
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -133,6 +151,9 @@ def main():
     # only in --fresh_dirs / --n_ctx_pair / --directions see identical g, line-search and context data
     assert a.n_ctx_pair <= 64
     start = min(a.data_offset, len(ds) - ((a.n_g + a.n_loss + 1) * seqs + a.n_ctx + 64))
+    ds_full = ds
+    KF_ROWS, DRAW_ROWS = 64, 16 * seqs          # fixed reservations before `start` (same data for every shard)
+    assert a.kfac_n <= KF_ROWS and a.noise_draws * seqs <= DRAW_ROWS and a.noise_ctx <= a.n_ctx
     ds = ds.select(range(start, start + n_rows))
     coll = PackingCollator(seq_length=cfg["max_seq_length"], mask_dtype=torch.bfloat16)
     # num_workers=0: hundreds of micro-batches are held at once, and worker-shared tensors exhaust the fd limit
@@ -146,16 +167,184 @@ def main():
     ntok = sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx)
     ntok_pair = sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx_pair)
 
+    # ── K-FAC statistics (bf16 base, fp32 adapters, sampled labels, loss-token positions only) ──
+    lay = []
+    for nm_ in names:
+        mm = re.search(r"layers\.(\d+)\..*?(\w+_proj)\[", nm_)
+        lay.append((int(mm.group(1)), mm.group(2)))
+    in_key = [(L, IN_GROUP[t]) for L, t in lay]
+    Sin, Sout, kf_tok = {}, [None] * n, 0
+    if a.prep == "kfac":
+        owner = {}
+        for i, k in enumerate(in_key):
+            owner.setdefault(k, i)
+        state = {}
+
+        def hook(mod, inp, out, i):
+            m_ = state["mask"]
+            if owner[in_key[i]] == i:
+                x = inp[0][0][m_].float()
+                Sin[in_key[i]] = x.T @ x if in_key[i] not in Sin else Sin[in_key[i]].add_(x.T @ x)
+            if out.requires_grad:
+                def ghook(g, i=i):
+                    d_ = g[0][m_].float()
+                    Sout[i] = d_.T @ d_ if Sout[i] is None else Sout[i].add_(d_.T @ d_)
+                out.register_hook(ghook)
+        hs = [m.register_forward_hook(lambda mod, inp, out, i=i: hook(mod, inp, out, i)) for i, m in enumerate(mods)]
+        for A, B in pairs:
+            A.requires_grad_(True); B.requires_grad_(True)
+        gen = torch.Generator(device=dev).manual_seed(1234)
+        kf_rows = ds_full.select(range(start - DRAW_ROWS - KF_ROWS, start - DRAW_ROWS - KF_ROWS + a.kfac_n))
+        for j in range(len(kf_rows)):
+            c = {k: v.to(dev) for k, v in coll([kf_rows[j]]).items()}
+            mpos = torch.zeros(c["labels"].shape[1], dtype=torch.bool, device=dev)
+            mpos[:-1] = c["labels"][0, 1:] != -100
+            state["mask"] = mpos
+            lg = model(**{k: v for k, v in c.items() if k != "labels"}).logits[0][mpos].float()
+            yh = torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=gen).squeeze(1)
+            torch.nn.functional.cross_entropy(lg, yh, reduction="sum").backward()
+            kf_tok += int(mpos.sum())
+            for A, B in pairs:
+                A.grad = B.grad = None
+        for h_ in hs:
+            h_.remove()
+        for A, B in pairs:
+            A.requires_grad_(False); B.requires_grad_(False)
+        log({"event": "kfac_stats", "n_seq": a.kfac_n, "ntok": kf_tok, "sec": time.time() - t0})
+        os.makedirs(os.path.join(a.shared, "kfac"), exist_ok=True)
+
+        def save_eig(S, fn):
+            St = kfac_tilde(S)
+            try:
+                lam, V = torch.linalg.eigh(St)
+            except torch.linalg.LinAlgError:
+                lam, V = (x.float() for x in torch.linalg.eigh(St.double()))
+            torch.save(dict(lam=lam.cpu(), V=V.contiguous().cpu(), diag=St.diagonal().contiguous().cpu(), start=start,
+                            ntok=kf_tok),
+                       os.path.join(a.shared, "kfac", fn))
+        for ik in list(Sin):
+            save_eig(Sin.pop(ik), f"in_{ik[0]}_{ik[1]}.pt")
+        for i in range(n):
+            save_eig(Sout[i], f"out_{i}.pt")
+            Sout[i] = None
+        log({"event": "prep_done", "part": "kfac", "sec": time.time() - t0})
+        return
+
+    # ── noise draws: K fresh production-batch factor gradients (momentum off), kept on CPU ──
+    model.train()
+    draws = []
+    if a.prep == "draws":
+        drows = ds_full.select(range(start - DRAW_ROWS, start - DRAW_ROWS + a.noise_draws * seqs))
+        dit = iter(DataLoader(drows, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll))
+        for A, B in pairs:
+            A.requires_grad_(True); B.requires_grad_(True)
+        for kd in range(a.noise_draws):
+            gA = [torch.zeros_like(x) for x in A0]
+            gB = [torch.zeros_like(x) for x in B0]
+            for _ in range(accum):
+                mbt = next(dit)
+                (model(**{k: v.to(dev) for k, v in mbt.items()}).loss / accum).backward()
+                for i, (A, B) in enumerate(pairs):
+                    gA[i].add_(A.grad); gB[i].add_(B.grad)
+                    A.grad = B.grad = None
+            draws.append(([x.cpu() for x in gA], [x.cpu() for x in gB]))
+        for A, B in pairs:
+            A.requires_grad_(False); B.requires_grad_(False)
+        log({"event": "noise_draws", "K": len(draws), "sec": time.time() - t0})
+        torch.save(dict(draws=draws, start=start), os.path.join(a.shared, "draws.pt"))
+        log({"event": "prep_done", "part": "draws", "sec": time.time() - t0})
+        return
+    if noise_k:
+        dd = torch.load(os.path.join(a.shared, "draws.pt"))
+        assert dd["start"] == start
+        draws = dd["draws"][:a.noise_draws]
+        log({"event": "loaded_draws", "K": len(draws), "sec": time.time() - t0})
+    # ── directions that need the d-side statistics, for the stored M and (noise test) for each draw ──
+    def pair_unit(i, dA, dB):
+        """rescale pair i's factor step to merged Frobenius norm 1"""
+        nn_ = merged_inner(A0[i], B0[i], scal[i], dA, dB, dA, dB) ** 0.5
+        return dA / nn_, dB / nn_
+
+    D = {}
+    NZ = {k: [([None] * n, [None] * n) for _ in draws] for k in noise_k}
+    eig_cache = {}
+
+    def eig(fn):
+        e = torch.load(os.path.join(a.shared, "kfac", fn))
+        assert e["start"] == start
+        return e["lam"].to(dev).clamp_min(1e-6), e["V"].to(dev), e["diag"].to(dev)
+
+    for i in range(n):
+        if not kfac_needed:
+            break
+        ik = in_key[i]
+        if ik not in eig_cache:
+            eig_cache = {kk: v for kk, v in eig_cache.items() if kk[0] == ik[0]}   # keep this layer only
+            eig_cache[ik] = eig(f"in_{ik[0]}_{ik[1]}.pt")
+        ein, eout = eig_cache[ik], eig(f"out_{i}.pt")
+        for kind in kfac_needed:
+            dense, pa, pb = KDIRS[kind]
+            ops = []
+            for lam, V, dg in (ein, eout):
+                if dense:
+                    ops.append((sym_pow(lam, V, -pa), sym_pow(lam, V, -pb)))
+                else:
+                    ops.append((dg.pow(-pa), dg.pow(-pb)))
+            (PaA, PbA), (PaB, PbB) = ops
+            if kind in dirs_k:
+                D.setdefault(kind, ([None] * n, [None] * n))
+                D[kind][0][i] = side_direction(MA[i], "A", PaA, PbA, a.precision)
+                D[kind][1][i] = side_direction(MB[i], "B", PaB, PbB, a.precision)
+            if kind in noise_k:
+                for kd, (gA, gB) in enumerate(draws):
+                    dA, dB = pair_unit(i, side_direction(gA[i].to(dev), "A", PaA, PbA, a.precision),
+                                       side_direction(gB[i].to(dev), "B", PaB, PbB, a.precision))
+                    NZ[kind][kd][0][i], NZ[kind][kd][1][i] = dA.cpu(), dB.cpu()
+            del ops, PaA, PbA, PaB, PbB
+        del eout
+        gc.collect()      # the per-pair d x d operators were otherwise kept alive (12 x 8192² at layer 2 in a smoke)
+        if i % 16 == 0 or i < 8:
+            log({"event": "kfac_dirs", "i": i, "gpu_gb": torch.cuda.memory_allocated() / 2 ** 30, "sec": time.time() - t0})
+        if os.environ.get("CENSUS") and i == 16:
+            big = sorted(((o.numel() * o.element_size() / 2 ** 20, tuple(o.shape)) for o in gc.get_objects()
+                          if torch.is_tensor(o) and o.is_cuda), reverse=True)[:25]
+            log({"event": "census", "big": big})
+            t8 = [o for o in gc.get_objects() if torch.is_tensor(o) and o.is_cuda and o.numel() == 8192 * 8192]
+            for o in t8[:3]:
+                log({"event": "referrers", "r": [type(r).__name__ + ":" + (str(list(r.keys())[:6]) if isinstance(r, dict) else str(len(r)) if isinstance(r, (list, tuple)) else "") for r in gc.get_referrers(o)][:8]})
+    del eig_cache
+    rops = {k: [r_side_ops(k, A0[i], B0[i], MA[i], MB[i]) for i in range(n)]
+            for k in dict.fromkeys(dirs_k + noise_k) if k in RDIRS}
+
+    def mdir(kind, i, XA, XB):
+        """(D_A, D_B) of a momentum-family or r-side direction, conditioners from the stored M, inner X."""
+        if kind in RDIRS:
+            PA, PB = rops[kind][i]
+            return (r_side_direction(MA[i], "A", PA, precision=a.precision, M_inner=XA),
+                    r_side_direction(MB[i], "B", PB, precision=a.precision, M_inner=XB))
+        return (factor_direction(MA[i], kind, "A", a.precision, M_inner=XA),
+                factor_direction(MB[i], kind, "B", a.precision, M_inner=XB))
+    for kind in noise_k:
+        if kind in KDIRS:
+            continue
+        for kd, (gA, gB) in enumerate(draws):
+            for i in range(n):
+                dA, dB = pair_unit(i, *mdir(kind, i, gA[i].to(dev), gB[i].to(dev)))
+                NZ[kind][kd][0][i], NZ[kind][kd][1][i] = dA.cpu(), dB.cpu()
+    del draws
+    torch.cuda.empty_cache()
+
     # ── gradients: factor (fp32 adapters) + dense base weights, per group, mean over batches of the batch loss ──
     model.train()
+    dense_g = a.shared is None
     for (A, B), W in zip(pairs, Ws):
-        for p in (A, B, W):
+        for p in ((A, B, W) if dense_g else (A, B)):
             p.requires_grad_(True)
 
     def grads(batches):
         gA = [torch.zeros_like(x) for x in A0]
         gB = [torch.zeros_like(x) for x in B0]
-        gW = [torch.zeros(W.shape, dtype=torch.float32, device=dev) for W in Ws]
+        gW = [torch.zeros(W.shape, dtype=torch.float32, device=dev) if dense_g else None for W in Ws]
         for bt in batches:
             for mbt in bt:
                 loss = model(**{k: v.to(dev, non_blocking=True) for k, v in mbt.items()}).loss / (accum * len(batches))
@@ -163,15 +352,29 @@ def main():
                 for i, ((A, B), W) in enumerate(zip(pairs, Ws)):
                     gA[i].add_(A.grad)
                     gB[i].add_(B.grad)
-                    gW[i].add_(W.grad.float())
+                    if dense_g:
+                        gW[i].add_(W.grad.float())
                     A.grad = B.grad = W.grad = None
         return gA, gB, gW
 
     h1 = a.n_g // 2
-    G = {"h1": grads(g_batches[:h1])}
-    log({"event": "grads", "group": "h1", "sec": time.time() - t0})
-    G["h2"] = grads(g_batches[h1:])
-    G["ls"] = grads(loss_batches)
+    if a.shared is not None and a.prep != "g":
+        gd = torch.load(os.path.join(a.shared, "g.pt"))
+        assert gd["start"] == start and gd["n_g"] == a.n_g and gd["n_loss"] == a.n_loss
+        G = {k: ([x.to(dev) for x in gd[k][0]], [x.to(dev) for x in gd[k][1]], [None] * n) for k in ("h1", "h2", "ls")}
+        del gd
+        log({"event": "loaded_g", "sec": time.time() - t0})
+    else:
+        G = {"h1": grads(g_batches[:h1])}
+        log({"event": "grads", "group": "h1", "sec": time.time() - t0})
+        G["h2"] = grads(g_batches[h1:])
+        G["ls"] = grads(loss_batches)
+    if a.prep == "g":
+        torch.save(dict(start=start, n_g=a.n_g, n_loss=a.n_loss,
+                        **{k: ([x.cpu() for x in G[k][0]], [x.cpu() for x in G[k][1]]) for k in ("h1", "h2", "ls")}),
+                   os.path.join(a.shared, "g.pt"))
+        log({"event": "prep_done", "part": "g", "sec": time.time() - t0})
+        return
     if fresh_k:
         gfA, gfB, _ = grads(fresh_batches)
         gnorm = sum((x.double() ** 2).sum() for x in gfA + gfB).sqrt().item()
@@ -181,14 +384,16 @@ def main():
         for p in (A, B, W):
             p.requires_grad_(False)
             p.grad = None
-    G["all"] = tuple([0.5 * (x + y) for x, y in zip(G["h1"][j], G["h2"][j])] for j in range(3))
+    G["all"] = tuple([None if x is None else 0.5 * (x + y) for x, y in zip(G["h1"][j], G["h2"][j])] for j in range(3))
     torch.cuda.empty_cache()
 
     # ── directions, outlier splits, per-pair cheap terms ──
     idxA = [outlier_index(MA[i], "A", a.outlier_frac) for i in range(n)]
     idxB = [outlier_index(MB[i], "B", a.outlier_frac) for i in range(n)]
-    D = {k: ([factor_direction(MA[i], k, "A", a.precision) for i in range(n)],
-             [factor_direction(MB[i], k, "B", a.precision) for i in range(n)]) for k in dirs_k}
+    for k in dirs_k:
+        if k not in KDIRS:
+            dd = [mdir(k, i, None, None) for i in range(n)]
+            D[k] = ([x[0] for x in dd], [x[1] for x in dd])
     beta1 = 0.9     # Dimuon / DimuonSplit default; neither run passes a beta1
     assert "--beta1" not in cfg["command"]
     for k in fresh_k:
@@ -219,11 +424,12 @@ def main():
                 gA, gB, gW = (G[grp][j][i] for j in range(3))
                 sfx = "" if grp == "all" else "_" + grp
                 row["g1" + sfx] = first_order(gA, gB, DA[i], DB[i])
-                row["b" + sfx] = bilinear(gW, s, DA[i], DB[i])
+                row["b" + sfx] = bilinear(gW, s, DA[i], DB[i]) if gW is not None else 0.0   # shared: not collected
                 if grp == "all":
                     row["g1_out"] = first_order(gA, gB, oA, oB)
                     row["g1_bulk"] = first_order(gA, gB, bA, bB)
-                    row["g1_dense_check"] = (gW.double() * (s * (B0[i] @ DA[i] + DB[i] @ A0[i])).double()).sum().item()
+                    row["g1_dense_check"] = ((gW.double() * (s * (B0[i] @ DA[i] + DB[i] @ A0[i])).double()).sum().item()
+                                             if gW is not None else None)
             per_pair[k].append(row)
     log({"event": "cheap_terms", "sec": time.time() - t0})
     del G["h1"], G["h2"]
@@ -234,7 +440,7 @@ def main():
     # joint weights w_i per (direction, norm): pair scale then global merged norm 1
     W8 = {}
     for k in dirs_k:
-        for nm in NORMS:
+        for nm in norms:
             kap = [1.0 if nm == "opt" else r["n2"] ** -0.5 for r in per_pair[k]]
             tot = sum(kk * kk * r["n2"] for kk, r in zip(kap, per_pair[k]))
             W8[k, nm] = [kk / tot ** 0.5 for kk in kap]
@@ -262,7 +468,7 @@ def main():
     tj = time.time()
     with torch.no_grad():
         for k in dirs_k:
-            for nm in NORMS:
+            for nm in norms:
                 hs = []
                 for c in ctx:
                     f = make_logits_fn(bare, keys, c)
@@ -280,6 +486,92 @@ def main():
                                     h_ctx_half2=(full[half:].sum() / tok[half:].sum()).item() if half else None)
                 log({"event": "joint_gn", "dir": k, "norm": nm, **joint[k, nm], "sec": time.time() - t0})
     sec_joint = time.time() - tj
+
+    # ── noise test: Δ_k = dir(g_k) per pair at merged norm 1, joint /sqrt(n); Δ̄ = mean, ξ_k = Δ_k - Δ̄ ──
+    noise = {}
+    gbarA, gbarB = G["all"][0], G["all"][1]
+    nctx = ctx[:a.noise_ctx]
+    ntok_n = sum(int((c["labels"][:, 1:] != -100).sum()) for c in nctx)
+    jn = n ** -0.5
+    for kind in noise_k:
+        tn = time.time()
+        K = len(NZ[kind])
+        mA = [sum(NZ[kind][kd][0][i] for kd in range(K)).to(dev) * (jn / K) for i in range(n)]
+        mB = [sum(NZ[kind][kd][1][i] for kd in range(K)).to(dev) * (jn / K) for i in range(n)]
+
+        def parts(tA, tB):
+            o, b_ = [], []
+            for i in range(n):
+                oA, bA = split_outlier(tA[i], idxA[i], "A")
+                oB, bB = split_outlier(tB[i], idxB[i], "B")
+                o += [oA, oB]
+                b_ += [bA, bB]
+            return o, b_
+
+        def norms2(tA, tB):
+            tot = out = 0.0
+            for i in range(n):
+                tot += merged_inner(A0[i], B0[i], scal[i], tA[i], tB[i], tA[i], tB[i])
+                oA, _ = split_outlier(tA[i], idxA[i], "A")
+                oB, _ = split_outlier(tB[i], idxB[i], "B")
+                out += merged_inner(A0[i], B0[i], scal[i], oA, oB, oA, oB)
+            return tot, out
+
+        def xi(kd):
+            return ([NZ[kind][kd][0][i].to(dev) * jn - mA[i] for i in range(n)],
+                    [NZ[kind][kd][1][i].to(dev) * jn - mB[i] for i in range(n)])
+
+        g1 = sum(first_order(gbarA[i], gbarB[i], mA[i], mB[i]) for i in range(n))
+        g1_draws = [sum(first_order(gbarA[i], gbarB[i], NZ[kind][kd][0][i].to(dev) * jn, NZ[kind][kd][1][i].to(dev) * jn)
+                        for i in range(n)) for kd in range(K)]
+        nbar2, nbar2_out = norms2(mA, mB)
+        nd2 = [norms2([NZ[kind][kd][0][i].to(dev) * jn for i in range(n)],
+                      [NZ[kind][kd][1][i].to(dev) * jn for i in range(n)])[0] for kd in range(K)]
+        nxi = [norms2(*xi(kd)) for kd in range(K)]
+        hm = torch.zeros(3, dtype=torch.float64)
+        hx = torch.zeros(K, 3, dtype=torch.float64)
+        with torch.no_grad():
+            for c in nctx:
+                f = make_logits_fn(bare, keys, c)
+                o, b_ = parts(mA, mB)
+                lg, dzo = torch.func.jvp(f, tuple(prim), tuple(o))
+                _, dzb = torch.func.jvp(f, tuple(prim), tuple(b_))
+                hm += torch.tensor([x.item() for x in gn_terms(lg, dzo, dzb)])
+                del dzo, dzb
+                for kd in range(K):
+                    o, b_ = parts(*xi(kd))
+                    _, dzo = torch.func.jvp(f, tuple(prim), tuple(o))
+                    _, dzb = torch.func.jvp(f, tuple(prim), tuple(b_))
+                    hx[kd] += torch.tensor([x.item() for x in gn_terms(lg, dzo, dzb)])
+                    del dzo, dzb
+                del lg
+        hm /= ntok_n
+        hx /= ntok_n
+        hfull_x = hx[:, 0] + hx[:, 1] + 2 * hx[:, 2]
+        h_bar = (hm[0] + hm[1] + 2 * hm[2]).item()
+        h_noise = (hfull_x.sum() / (K - 1)).item()                   # E ξᵀHξ for one draw (unbiased)
+        half = K // 2
+        h_noise_halves = [(hfull_x[:half].mean() * K / (K - 1)).item(), (hfull_x[half:].mean() * K / (K - 1)).item()]
+        xi2 = sum(x[0] for x in nxi) / (K - 1)
+        xi2_out = sum(x[1] for x in nxi) / (K - 1)
+        mu2 = nbar2 - xi2 / K
+        h_sig = h_bar - h_noise / K
+        htot = h_sig + h_noise
+        en2 = sum(nd2) / K
+        rec = dict(K=K, ntok=ntok_n, g1=g1, g1_draw_sd=float(torch.tensor(g1_draws).std()),
+                   mean_draw_norm2=en2, mean_norm2_raw=nbar2, signal_fraction=mu2 / en2,
+                   xi_norm2=xi2, xi_norm2_out_share=xi2_out / xi2, mean_norm2_out=nbar2_out,
+                   h_bar_raw=h_bar, h_signal=h_sig, h_noise=h_noise, h_noise_halves=h_noise_halves,
+                   h_signal_shares=dict(oo=(hm[0] / h_bar).item(), bb=(hm[1] / h_bar).item(), two_ob=(2 * hm[2] / h_bar).item()),
+                   h_noise_shares=dict(oo=(hx[:, 0].sum() / hfull_x.sum()).item(), bb=(hx[:, 1].sum() / hfull_x.sum()).item(),
+                                       two_ob=(2 * hx[:, 2].sum() / hfull_x.sum()).item()),
+                   c_noise=h_noise / xi2, c_signal=h_sig / mu2 if mu2 > 0 else None,
+                   eta_star=g1 / htot, dL_star=-g1 * g1 / (2 * htot),
+                   eta_star_signal_only=g1 / h_sig if h_sig > 0 else None, sec=time.time() - tn)
+        noise[kind] = rec
+        log({"event": "noise", "dir": kind, **rec})
+        del mA, mB
+        torch.cuda.empty_cache()
 
     # per-pair GN (tangent on one pair; c_i is invariant to the pair weighting)
     tp = time.time()
@@ -331,7 +623,7 @@ def main():
     tl = time.time()
     rows = []
     for k in dirs_k:
-        for nm in NORMS:
+        for nm in norms:
             w = W8[k, nm]
             pp = per_pair[k]
             sq = lambda key: sum(wi * r[key] for wi, r in zip(w, pp))
@@ -388,7 +680,7 @@ def main():
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "lora_playground/cond_decomp.py",
                             "scripts/diag/dimuon_cond_onestep.py"], capture_output=True, text=True).stdout.strip()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt,
+    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, kfac_ntok=kf_tok, data_start=start,
                    fresh=(dict(grad_norm=gnorm, clip=clip, beta1=beta1) if fresh_k else None), git_commit=commit, source_dirty=bool(dirty),
                    n_pairs=n, ntok_ctx=ntok, ntok_ctx_pair=ntok_pair, L0=L0, L0_repeat=L0_repeat, L0_end=L0_end,
                    sec=dict(total=time.time() - t0, joint_gn=sec_joint, pair_gn=sec_pair, line_search=sec_ls),
