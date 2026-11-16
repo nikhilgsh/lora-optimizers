@@ -5,13 +5,14 @@
 
 #
 # Positional args (must match params JSON key order):
-#   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r
+#   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r  7: lr_scheduler (OPTIONAL, HF name; default constant)
 lr=${1:-3e-2}
 optimizer=${2:-muon-lora}
 seed=${3:-0}
 model=${4:-allenai/OLMo-2-0425-1B}
 data_dir=${5:-data/opc_sft_stage2_all_packed_seq2048}
 lora_r=${6:-256}
+lr_scheduler=${7:-constant}
 
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/inductor_${USER:-u}_$$}"
 compile_args=()
@@ -50,6 +51,7 @@ python train_lora.py \
     --seed "$seed" \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
+    --lr_scheduler_type "$lr_scheduler" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
     "${ckpt_args[@]}"

@@ -425,6 +425,22 @@ def _build_dimuon_split(model, config):
 
 
 spec("dimuon-split-lora", build=_build_dimuon_split)
+
+
+def _build_dimuon_dside(model, config):
+    """Ablation of dimuon-lora: the vendored DiMuon step with the r-side diagonal conditioner (A's left, B's
+    right; the side of length lora_r) set to identity, d side and all other HPs unchanged
+    (lora_playground/dimuon_dside.py)."""
+    pairs = _collect_lora_pairs(model)
+    if not pairs:
+        raise ValueError("No LoRA (A,B) tensors found on model for dimuon-dside-lora.")
+    from .dimuon_dside import DimuonDside
+    rank = pairs[0][0].shape[0]
+    print(f"[dimuon-dside] identity_rside=True rank={rank} n_pairs={len(pairs)}", flush=True)
+    return DimuonDside([p for A, B in pairs for p in (A, B)], lr=config.lr, rank=rank, identity_rside=True)
+
+
+spec("dimuon-dside-lora", build=_build_dimuon_dside)
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the
