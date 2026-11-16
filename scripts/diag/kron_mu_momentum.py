@@ -1,0 +1,348 @@
+"""One gradient sample, two questions, at one checkpoint (one model load).
+
+Shared sample (as kron_headroom.py): the checkpoint's adapters frozen, N = n_fit + n_eval minibatch gradients
+G_s (d_out x d_in) of the BASE weights of a few layers, each the mean over batch_size * grad_accum_steps sequences
+(the training step's gradient), plus the input mean μ = mean over tokens of each module's input x (d_in), from a
+forward pre-hook on the base layer during the same passes. Factor gradients g_A,s = s Bᵀ G_s (r x d_in) and
+g_B,s = s G_s Aᵀ (d_out x r), s = alpha / r.
+
+Part 1 (--out_part1): does a rank-1 term along μ recover the diagonal Kronecker fit's lost NLL?
+  Held-out Gaussian NLL (nats/entry) of Q ⊗ P (kron_headroom.py), at each δ:
+    diag_obs, diag_full, dense_full     as kron_headroom.py (diag_trained too when the ckpt carries P, Q)
+    q:<m>  P = diag_full's P (damped, fixed), Q = model m of kron_headroom.side_variants on
+           S_Q = (1/(N d_out)) Σ Gᵀ P̃⁻¹ G:  diag, dense, rk{1,4,16,64}, top1, mu
+    p:<m>  the mirror: Q = diag_full's Q fixed, P = model m on S_P (no mu model on this side)
+  Geometry: κ of mu/top1; cos² of u_μ = D^{-1/2}μ/‖·‖ with the top eigvec of D^{-1/2} S_Q D^{-1/2}
+  (D = diag S_Q), and with the top eigvec of D_f^{-1/2} Q_dense D_f^{-1/2} (Q_dense = dense_full's Q, D_f its diagonal).
+
+Part 2 (--out_part2): momentum energies vs the KL-fitted diagonal. For the A side (columns j of g_A, d_in) and the
+B side (rows i of g_B, d_out), with q a reference diagonal (Q / P carried by the optimizer when present; the
+diag_obs fixed point at the run's δ always):
+  e_j          = ‖m[:, j]‖², m the checkpoint's momentum (PoLoRA m_A / m_B, DiMuon `momentum`)
+  Eg2_j        = mean_s ‖g_sj‖²;  trcov_j = tr cov_s(g_sj) (N-1 normalised);  kl_j = (1/r) mean_s g_sjᵀ C⁻¹ g_sj
+                 with C = C_B = Bᵀ P̃ B (A side) / C_A = A Q̃ Aᵀ (B side), damped, P̃/Q̃ from diag_obs
+  (a) K_j = cov(g_j)/tr cov(g_j); K̄ = mean_j K_j. Split-half debiased cosine
+        c_j = ½(⟨K_j¹,K̄²⟩ + ⟨K_j²,K̄¹⟩) / sqrt(⟨K_j¹,K_j²⟩ ⟨K̄¹,K̄²⟩)   (halves ¹,² of the N samples)
+      (each ⟨·,·⟩ across independent halves, so sampling noise does not inflate the norms; 1 under
+      cov(g_j) ∝ one K). PR_j = tr_j¹ tr_j² / ⟨cov_j¹, cov_j²⟩ (participation ratio, debiased); PR(K̄).
+      R² of log trcov_j on log q_j.  corr / Spearman of log kl_j vs log Eg2_j.
+  (b) signal fraction sf_j = (‖ḡ_j‖² - trcov_j/N) / Eg2_j; Spearman(sf_j, q_j); top-1 energy share of
+      Ḡ diag(q)^{-1/2} (Ḡ the r x d sample mean), against the same for one centred sample / sqrt(N).
+  (c) log e_j on log q_j: slope, corr, residual variance. Predicted noise variance of log e_j from an EMA of
+      independent steps with this sample's mean a_j and covariance cov_j: c = (1-β)/(1+β),
+        E e_j = ‖a_j‖² + c trcov_j,  Var e_j = 2c² tr(cov_j²) + 4c a_jᵀ cov_j a_j,
+      Var log e_j ≈ trigamma(ν_j/2), ν_j = 2 (E e_j)² / Var e_j  (Satterthwaite);  pure-noise reference
+      trigamma(PR(K̄)/2) and 2/PR(K̄).  Also corr / residual variance of log e_j on log E e_j.
+
+Regenerate (one process per checkpoint; worker .tmp_launch/kron_mu_momentum.sh):
+  python scripts/diag/kron_mu_momentum.py --ckpt <ckpt_dir> --tag <tag> [--part1] \
+      --out_part1 results/kron_headroom/mu_rank1_<tag>.json --out_part2 results/momentum_energy/assumptions_<tag>.json
+Summary: python scripts/diag/kron_mu_momentum_summary.py
+"""
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+
+import torch
+from datasets import load_from_disk
+from torch.utils.data import DataLoader
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
+from kron_headroom import (Factor, ckpt_cfg, collect, damp, fit_full, fit_obs, nll,  # noqa: E402
+                           side_moment, side_variants)
+from lora_playground.checkpoint import load_optimizer_payload  # noqa: E402
+from lora_playground.data import PackingCollator  # noqa: E402
+from lora_playground.training_kernel import build_peft_model  # noqa: E402
+from lora_playground.utils import collect_lora_pairs_named  # noqa: E402
+
+
+def ckpt_cfg_any(ckpt):
+    """kron_headroom.ckpt_cfg, with precond_delta optional (DiMuon runs have none)."""
+    cmd = json.load(open(os.path.join(ckpt, "meta.json")))["cfg_snapshot"]["command"]
+    get = lambda k, d=None: (re.search(rf"--{k} (\S+)", cmd).group(1) if re.search(rf"--{k} (\S+)", cmd) else d)
+    return dict(command=cmd, optimizer=get("optimizer"), model_name=get("model_name"), data_dir=get("data_dir"),
+                lora_r=int(get("lora_r")), lora_alpha=int(get("lora_alpha")),
+                max_seq_length=int(get("max_seq_length")), batch_size=int(get("batch_size")),
+                grad_accum_steps=int(get("grad_accum_steps")), precond_delta=float(get("precond_delta", "1e-4")),
+                beta1=float(get("beta1", "0.9")))
+
+
+def spearman(x, y):
+    rx = x.argsort().argsort().double()
+    ry = y.argsort().argsort().double()
+    return float(torch.corrcoef(torch.stack([rx, ry]))[0, 1])
+
+
+def ols(x, y):
+    """y = b x + c; returns slope, corr, residual variance, var(y)."""
+    xc, yc = x - x.mean(), y - y.mean()
+    b = (xc * yc).sum() / (xc * xc).sum()
+    res = yc - b * xc
+    return dict(slope=float(b), corr=float((xc * yc).sum() / (xc.norm() * yc.norm())),
+                resid_var=float(res.var()), var_y=float(yc.var()), power=float((xc * yc).sum() / (yc * yc).sum()))
+
+
+def col_stats(X, m, qrefs, Cinv, beta, chunk=512):
+    """X: (N, r, d) per-sample factor gradients, columns are the d coordinates. m: (r, d) momentum."""
+    N, r, d = X.shape
+    h = N // 2
+    X = X.double()
+    mean = X.mean(0)
+    Y = X - mean
+    Eg2 = (X * X).sum(1).mean(0)
+    trcov = (Y * Y).sum(1).sum(0) / (N - 1)
+    kl = torch.einsum("srd,rk,skd->d", X, Cinv.double(), X) / (N * r)
+    mean2_deb = (mean * mean).sum(0) - trcov / N
+    sf = mean2_deb / Eg2
+    halves = []
+    for sl in (slice(0, h), slice(h, 2 * h)):
+        Xh = X[sl]
+        Yh = Xh - Xh.mean(0)
+        th = (Yh * Yh).sum(1).sum(0) / (h - 1)
+        Z = Yh / (th * (h - 1) * d).sqrt()
+        Kbar = torch.einsum("srd,skd->rk", Z, Z)
+        halves.append((Yh, th, Kbar))
+    (Y1, t1, K1), (Y2, t2, K2) = halves
+    inner12 = torch.empty(d, dtype=torch.float64, device=X.device)
+    for c0 in range(0, d, chunk):
+        sl = slice(c0, min(d, c0 + chunk))
+        G12 = torch.einsum("srd,trd->std", Y1[:, :, sl], Y2[:, :, sl])
+        inner12[sl] = (G12 * G12).sum((0, 1)) / ((h - 1) ** 2)
+    tr_cov2 = inner12  # tr(cov_j²) estimated across independent halves
+    a1 = torch.einsum("srd,rk,skd->d", Y1, K2, Y1) / ((h - 1) * t1)
+    a2 = torch.einsum("srd,rk,skd->d", Y2, K1, Y2) / ((h - 1) * t2)
+    KK = (K1 * K2).sum()
+    kj = inner12 / (t1 * t2)
+    cj = 0.5 * (a1 + a2) / (kj.clamp_min(1e-300) * KK).sqrt()
+    cj = torch.where(kj > 0, cj, torch.full_like(cj, float("nan")))
+    PRj = torch.where(kj > 0, 1.0 / kj, torch.full_like(kj, float("nan")))
+    Kfull = 0.5 * (K1 + K2)
+    PRbar = float(Kfull.trace() ** 2 / (Kfull * Kfull).sum())
+    PRbar_deb = float(1.0 / KK)  # tr K̄ = 1 per half: 1 / <K̄¹, K̄²>
+    # (b) mean structure
+    out = dict(N=N, r=r, d=d, PR_Kbar=PRbar, PR_Kbar_split=PRbar_deb,
+               c_median=float(cj.nanmedian()), c_q10=float(torch.nanquantile(cj.float(), 0.1)),
+               c_q90=float(torch.nanquantile(cj.float(), 0.9)), c_nan_frac=float(cj.isnan().double().mean()),
+               PRj_median=float(PRj.nanmedian()),
+               sf_median=float(sf.median()), sf_q10=float(sf.quantile(0.1)), sf_q90=float(sf.quantile(0.9)),
+               kl_vs_Eg2=ols(Eg2.log(), kl.log()), kl_vs_Eg2_spearman=spearman(kl, Eg2),
+               trcov_vs_Eg2_corr=ols(Eg2.log(), trcov.log())["corr"])
+    # (c) momentum
+    m = m.double()
+    e = (m * m).sum(0)
+    cema = (1 - beta) / (1 + beta)
+    a2n = mean2_deb.clamp_min(0)
+    aCa = (torch.einsum("srd,rd->sd", Y, mean) ** 2).sum(0) / (N - 1)
+    Ee = a2n + cema * trcov
+    Ve = 2 * cema ** 2 * tr_cov2.clamp_min(0) + 4 * cema * aCa
+    nu = (2 * Ee ** 2 / Ve.clamp_min(1e-300)).clamp(1e-3, 1e8)
+    pred_var = torch.special.polygamma(1, nu / 2)
+    sfm = a2n / Ee
+    out.update(e_vs_Ee=ols(Ee.log(), e.log()), pred_var_log_e_mean=float(pred_var.mean()),
+               pred_var_log_e_median=float(pred_var.median()), nu_median=float(nu.median()),
+               momentum_signal_frac_median=float(sfm.median()),
+               pure_noise_trigamma=float(torch.special.polygamma(1, torch.tensor(PRbar_deb / 2, dtype=torch.float64))),
+               pure_noise_2_over_PR=2.0 / PRbar_deb, ema_c=cema, ema_n_eff=(1 + beta) / (1 - beta))
+    for name, q in qrefs.items():
+        q = q.double().to(X.device)
+        lq = q.log()
+        r_e = ols(lq, e.log())
+        out[f"e_vs_{name}"] = r_e
+        out[f"trcov_vs_{name}_R2"] = ols(lq, trcov.log())["corr"] ** 2
+        out[f"Eg2_vs_{name}_R2"] = ols(lq, Eg2.log())["corr"] ** 2
+        out[f"kl_vs_{name}_R2"] = ols(lq, kl.log())["corr"] ** 2
+        out[f"sf_vs_{name}_spearman"] = spearman(sf, q)
+        out[f"var_log_{name}"] = float(lq.var())
+        Mq = mean / q.sqrt()
+        Yq = Y[0] / q.sqrt() / math.sqrt(N)
+        sv = torch.linalg.svdvals(Mq)
+        svn = torch.linalg.svdvals(Yq)
+        out[f"mean_top1_share_{name}"] = float(sv[0] ** 2 / (sv ** 2).sum())
+        out[f"noise_top1_share_{name}"] = float(svn[0] ** 2 / (svn ** 2).sum())
+    out["var_log_e"] = float(e.log().var())
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--tag", required=True)
+    ap.add_argument("--layers", default="0,7,15")  # as structure_kl_llama32_r256_step7000_3layers
+    ap.add_argument("--modules", default="q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj")
+    ap.add_argument("--n_fit", type=int, default=64)
+    ap.add_argument("--n_eval", type=int, default=32)
+    ap.add_argument("--micro_batch", type=int, default=None)
+    ap.add_argument("--deltas", default=None, help="comma list; default = run's precond_delta,1e-3,1e-2")
+    ap.add_argument("--iters", type=int, default=8)
+    ap.add_argument("--data_offset", type=int, default=5_000_000)
+    ap.add_argument("--part1", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--out_part1", default=None)
+    ap.add_argument("--out_part2", required=True)
+    a = ap.parse_args()
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+
+    cfg = ckpt_cfg_any(a.ckpt)
+    deltas = ([float(x) for x in a.deltas.split(",")] if a.deltas
+              else sorted({cfg["precond_delta"], 1e-3, 1e-2}))
+    dev = torch.device("cuda")
+    torch.manual_seed(0)
+    t_start = time.time()
+
+    peft = build_peft_model(
+        model_name=cfg["model_name"], training_mode="lora", target_modules="all-linear",
+        lora_r=cfg["lora_r"], lora_alpha=cfg["lora_alpha"], lora_dropout=0.0,
+        dtype=torch.bfloat16, attn_implementation="sdpa", use_liger=False,
+        liger_flce=False, gradient_checkpointing=False, compile_mode=None,
+        device=dev, world_size=1, local_rank=0)
+    bare, model = peft.bare_model, peft.train_model
+    bare.load_adapter(os.path.join(a.ckpt, "adapter"), adapter_name="default", is_trainable=False)
+    bare.set_adapter("default")
+    model.train()
+    for p in bare.parameters():
+        p.requires_grad_(False)
+
+    payload = load_optimizer_payload(a.ckpt)
+    pair_state = payload.get("pair_state")
+    pt_state = payload["pytorch_state"]["state"]
+    named = collect_lora_pairs_named(bare, "default")
+    layers = [int(x) for x in a.layers.split(",")]
+    mods = a.modules.split(",")
+    targets, mu_acc, hooks = {}, {}, []
+    for i, (A, B, name) in enumerate(named):
+        mm = re.search(r"layers\.(\d+)\..*?(\w+_proj)\[", name)
+        if not mm or int(mm.group(1)) not in layers or mm.group(2) not in mods:
+            continue
+        mod = bare.get_submodule(name.split("[")[0])
+        W = mod.base_layer.weight
+        W.requires_grad_(True)
+        if pair_state is not None:
+            st = pair_state[i]
+            m_A, m_B, P_tr, Q_tr = st["m_A"].float(), st["m_B"].float(), st["P"].float(), st["Q"].float()
+        else:  # vendored DiMuon: params [A0, B0, A1, B1, ...] in collect_lora_pairs order
+            m_A, m_B = pt_state[2 * i]["momentum"].float(), pt_state[2 * i + 1]["momentum"].float()
+            P_tr = Q_tr = None
+        assert m_A.shape == A.shape and m_B.shape == B.shape, (name, m_A.shape, A.shape)
+        targets[name] = dict(W=W, A=A.detach().float(), B=B.detach().float(), s=float(mod.scaling["default"]),
+                             m_A=m_A, m_B=m_B, P_tr=P_tr, Q_tr=Q_tr)
+        mu_acc[name] = [torch.zeros(W.shape[1], dtype=torch.float64, device=dev), 0]
+
+        def hook(module, args, _n=name):
+            x = args[0].detach()
+            mu_acc[_n][0] += x.reshape(-1, x.shape[-1]).double().sum(0)
+            mu_acc[_n][1] += x.numel() // x.shape[-1]
+        hooks.append(mod.base_layer.register_forward_pre_hook(hook))
+    assert len(targets) == len(layers) * len(mods), (len(targets), list(targets)[:3])
+    print(json.dumps({"event": "targets", "n": len(targets), "ckpt": a.ckpt, "optimizer": cfg["optimizer"]}), flush=True)
+
+    mb = a.micro_batch or cfg["batch_size"]
+    seqs = cfg["batch_size"] * cfg["grad_accum_steps"]
+    assert seqs % mb == 0
+    accum = seqs // mb
+    ds = load_from_disk(os.path.join(cfg["data_dir"], "train"))
+    n_rows = (a.n_fit + a.n_eval) * seqs
+    start = min(a.data_offset, len(ds) - n_rows)
+    ds = ds.select(range(start, start + n_rows))
+    dl = DataLoader(ds, batch_size=mb, shuffle=False, num_workers=2,
+                    collate_fn=PackingCollator(seq_length=cfg["max_seq_length"], mask_dtype=torch.bfloat16))
+    it = iter(dl)
+    t0 = time.time()
+    G_fit = collect(model, targets, it, a.n_fit, accum, dev)
+    G_eval = collect(model, targets, it, a.n_eval, accum, dev)
+    t_collect = time.time() - t0
+    for hk in hooks:
+        hk.remove()
+    for t in targets.values():
+        t["W"].requires_grad_(False)
+    mus = {k: (v[0] / v[1]).float() for k, v in mu_acc.items()}
+    del model, bare, peft
+    torch.cuda.empty_cache()
+    print(json.dumps({"event": "collected", "seconds": t_collect}), flush=True)
+
+    p1, p2 = [], []
+    d_run = cfg["precond_delta"]
+    for name, t in targets.items():
+        tm = time.time()
+        Gf, Ge = G_fit[name].to(dev), G_eval[name].to(dev)
+        A, B, s = t["A"].to(dev), t["B"].to(dev), t["s"]
+        d_out, d_in = Gf.shape[1:]
+        mu = mus[name].to(dev)
+        gA = s * torch.einsum("or,noi->nri", B, Gf)
+        gB = s * torch.einsum("noi,ri->nor", Gf, A)
+        obs = {}
+        for delta in (deltas if a.part1 else [d_run]):
+            obs[delta] = fit_obs(gA, gB, A, B, delta, True, a.iters)
+            if not a.part1:
+                continue
+            fits = {"diag_obs": obs[delta], "diag_full": fit_full(Gf, delta, True, a.iters),
+                    "dense_full": fit_full(Gf, delta, False, a.iters)}
+            if t["P_tr"] is not None:
+                fits["diag_trained"] = (t["P_tr"].to(dev), t["Q_tr"].to(dev))
+            row = dict(module=name, d_out=d_out, d_in=d_in, delta=delta)
+            for k, (P, Q) in fits.items():
+                Pf, Qf = Factor(damp(P, delta)), Factor(damp(Q, delta))
+                row[f"{k}_fit"] = nll(Pf, Qf, Gf)
+                row[f"{k}_eval"] = nll(Pf, Qf, Ge)
+            Pd, Qd = (damp(x, delta) for x in fits["diag_full"])
+            for side, X_other, mu_side in (("q", Pd, mu), ("p", Qd, None)):
+                Sf = side_moment(Gf, X_other, side.upper())
+                Se = side_moment(Ge, X_other, side.upper())
+                ld_other = (X_other.log().sum() / X_other.numel())
+                res, geo = side_variants(Sf, Se, ld_other, delta, mu=mu_side)
+                for k, (vf, ve) in res.items():
+                    row[f"{side}:{k}_fit"], row[f"{side}:{k}_eval"] = vf, ve
+                for k, v in geo.items():
+                    row[f"{side}:geo_{k}"] = v
+                del Sf, Se
+            # μ vs the joint dense_full Q, whitened by its own diagonal
+            Qdn = fits["dense_full"][1]
+            sD = Qdn.diagonal().clamp_min(1e-30).rsqrt()
+            Wd = sD.unsqueeze(1) * Qdn * sD.unsqueeze(0)
+            _, Vd = torch.linalg.eigh(0.5 * (Wd + Wd.T))
+            u = mu * sD
+            u = u / u.norm()
+            row["cos2_mu_top_whitened_dense_full_Q"] = float((u @ Vd[:, -1]) ** 2)
+            _, Vr = torch.linalg.eigh(0.5 * (Qdn + Qdn.T))
+            row["cos2_mu_top_raw_dense_full_Q"] = float((mu / mu.norm() @ Vr[:, -1]) ** 2)
+            p1.append(row)
+            print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()}), flush=True)
+        # Part 2 on all N samples, at the run's δ
+        Gall_A = torch.cat([gA, s * torch.einsum("or,noi->nri", B, Ge)])
+        Gall_B = torch.cat([gB, s * torch.einsum("noi,ri->nor", Ge, A)]).transpose(1, 2)
+        P_o, Q_o = obs[d_run]
+        Pt, Qt = damp(P_o, d_run), damp(Q_o, d_run)
+        CBi = Factor(damp(B.T @ (Pt.unsqueeze(1) * B), d_run)).inv()
+        CAi = Factor(damp((A * Qt) @ A.T, d_run)).inv()
+        qA = {"obs": Q_o}
+        qB = {"obs": P_o}
+        if t["Q_tr"] is not None:
+            qA["trained"], qB["trained"] = t["Q_tr"], t["P_tr"]
+        row2 = dict(module=name, d_out=d_out, d_in=d_in, delta=d_run, r=A.shape[0],
+                    A_side=col_stats(Gall_A, t["m_A"].to(dev), qA, CBi, cfg["beta1"]),
+                    B_side=col_stats(Gall_B, t["m_B"].to(dev).T, qB, CAi, cfg["beta1"]))
+        p2.append(row2)
+        print(json.dumps({"event": "part2", "module": name, "seconds": round(time.time() - tm, 1),
+                          "A_c_median": round(row2["A_side"]["c_median"], 3),
+                          "A_e_vs_obs_corr": round(row2["A_side"]["e_vs_obs"]["corr"], 3)}), flush=True)
+        del Gf, Ge, gA, gB, Gall_A, Gall_B
+        torch.cuda.empty_cache()
+
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    meta = dict(args=vars(a), ckpt_cfg=cfg, git_commit=commit, micro_batch=mb, accum=accum,
+                seconds_collect=t_collect, seconds_total=time.time() - t_start)
+    if a.part1 and a.out_part1:
+        os.makedirs(os.path.dirname(os.path.abspath(a.out_part1)), exist_ok=True)
+        json.dump(dict(meta, results=p1), open(a.out_part1, "w"), indent=1)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out_part2)), exist_ok=True)
+    json.dump(dict(meta, results=p2), open(a.out_part2, "w"), indent=1)
+    print(json.dumps({"event": "done", "out_part2": a.out_part2, "seconds_total": time.time() - t_start}), flush=True)
+    print("KRON_MU_MOMENTUM_OK", flush=True)
+
+
+if __name__ == "__main__":
+    main()

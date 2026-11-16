@@ -44,6 +44,7 @@ import torch
 from datasets import load_from_disk
 from torch.utils.data import DataLoader
 
+from lora_playground.checkpoint import load_optimizer_payload
 from lora_playground.data import PackingCollator
 from lora_playground.spectral import lambda_max_power_iter_psd_batched
 from lora_playground.training_kernel import build_peft_model
@@ -153,6 +154,106 @@ def fit_obs(gAs, gBs, A, B, delta, diag, iters):
     return P, Q
 
 
+# ── one side structured, other side held at a diagonal (mu / rank-k models) ──
+#
+# With the other side's damped factor X̃ fixed, the NLL depends on the free side
+# Y only through the side moment
+#     S_Q = (1/(N d_out)) Σ_s G_sᵀ P̃⁻¹ G_s      (Y = Q, d_in side)
+#     S_P = (1/(N d_in))  Σ_s G_s Q̃⁻¹ G_sᵀ      (Y = P, d_out side)
+# and nll = ½[logdet X̃/d_x + logdet Ỹ/d_y + log(tr(Ỹ⁻¹ S)/d_y)], identical to
+# nll() on the samples. diag(S) is the diagonal MLE of Y given X̃; S itself
+# the dense one (the side's ceiling with the other side diagonal).
+
+def side_moment(Gs, X_other, side):
+    """X_other: damped diagonal factor (vector) of the OTHER side."""
+    N, d_out, d_in = Gs.shape
+    if side == "Q":
+        return outer_sum(Gs, 1.0 / X_other, "right", False) / (N * d_out)
+    return outer_sum(Gs, 1.0 / X_other, "left", False) / (N * d_in)
+
+
+def nll_side(ld_other_per, Yt, S):
+    """ld_other_per = logdet(X̃_other)/d_other; Yt damped (vector or matrix)."""
+    d = S.shape[0]
+    if Yt.dim() == 1:
+        ld, tr = Yt.log().sum(), (S.diagonal() / Yt).sum()
+    else:
+        L = torch.linalg.cholesky(Yt)
+        ld, tr = 2 * L.diagonal().log().sum(), (torch.cholesky_inverse(L) * S).sum()
+    return 0.5 * (ld_other_per + ld / d + torch.log(tr / d)).item()
+
+
+def rank1_model(D, u, kappa):
+    """D^{1/2}(I + (κ-1) u uᵀ) D^{1/2}, u unit in D-whitened coordinates."""
+    h = D.sqrt()
+    M = torch.eye(D.shape[0], device=D.device) + (kappa - 1.0) * torch.outer(u, u)
+    return h.unsqueeze(1) * M * h.unsqueeze(0)
+
+
+def fit_kappa(D, u, S_fit, ld_other, delta, lo=-4.0, hi=14.0, iters=40):
+    """Golden-section search of log κ on the fit-set NLL (damped)."""
+    f = lambda t: nll_side(ld_other, damp(rank1_model(D, u, math.exp(t)), delta), S_fit)
+    g = (math.sqrt(5) - 1) / 2
+    a, b = lo, hi
+    c, d = b - g * (b - a), a + g * (b - a)
+    fc, fd = f(c), f(d)
+    for _ in range(iters):
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - g * (b - a)
+            fc = f(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + g * (b - a)
+            fd = f(d)
+    return math.exp((a + b) / 2)
+
+
+def side_variants(S_fit, S_eval, ld_other, delta, ks=(1, 4, 16, 64), mu=None):
+    """Models of one side Y given the other side fixed (diagonal), all damped:
+      diag      diag(S_fit)                         (diagonal MLE given the other side)
+      dense     S_fit                               (dense MLE given the other side; ceiling)
+      rk{k}     D^{1/2}(I + V_k(Λ_k/σ² - I)V_kᵀ)D^{1/2}: V_k the top-k eigvecs of the D-whitened
+                W = D^{-1/2} S_fit D^{-1/2} (D = diag S_fit), Λ_k their eigenvalues, σ² the mean of
+                the rest (the MLE for fixed V_k, complement left at the diagonal). Not
+                structure_kl.lowrank: that sets the complement at the geometric mean of the
+                eigenvalues, KL-optimal against a known dense truth, and with a sampled S_fit the
+                small sampled eigenvalues drag it down and the held-out NLL gets worse than diag.
+      top1      diag(S_fit) + rank-1 along the top whitened eigvec, κ fit (1-D, fit NLL)
+      mu        diag(S_fit) + rank-1 along u = D^{-1/2}μ/‖·‖, κ fit (1-D, fit NLL)
+    Returns (nll dict {name: (fit, eval)}, geometry dict)."""
+    D = S_fit.diagonal().clamp_min(1e-30)
+    d = D.numel()
+    models = {"diag": D, "dense": S_fit}
+    s = D.rsqrt()
+    W = s.unsqueeze(1) * S_fit * s.unsqueeze(0)
+    lam, V = torch.linalg.eigh(0.5 * (W + W.T))  # ascending; tr W = d
+    h = D.sqrt()
+    for k in ks:
+        Vk, lk = V[:, -k:], lam[-k:]
+        sig2 = (lam.sum() - lk.sum()) / (d - k)
+        M = torch.eye(d, device=D.device) + (Vk * (lk / sig2 - 1)) @ Vk.T
+        models[f"rk{k}"] = h.unsqueeze(1) * M * h.unsqueeze(0)
+    u_top = V[:, -1]
+    geo = dict(top_whitened_eig=float(lam[-1]), top4_whitened_eig_share=float(lam[-4:].sum() / d))
+    k_top = fit_kappa(D, u_top, S_fit, ld_other, delta)
+    models["top1"] = rank1_model(D, u_top, k_top)
+    geo["kappa_top1"] = k_top
+    if mu is not None:
+        u_mu = mu * s
+        u_mu = u_mu / u_mu.norm()
+        k_mu = fit_kappa(D, u_mu, S_fit, ld_other, delta)
+        models["mu"] = rank1_model(D, u_mu, k_mu)
+        geo.update(kappa_mu=k_mu, cos2_mu_top=float((u_mu @ u_top) ** 2),
+                   # u_muᵀ W u_mu (W has mean eigenvalue 1)
+                   rayleigh_mu=float(u_mu @ W @ u_mu))
+    out = {}
+    for name, Y in models.items():
+        Yt = damp(Y, delta)
+        out[name] = (nll_side(ld_other, Yt, S_fit), nll_side(ld_other, Yt, S_eval))
+    return out, geo
+
+
 # ── gradient collection ─────────────────────────────────────────────────────
 
 def collect(model, targets, dl_iter, n, accum, dev):
@@ -216,8 +317,7 @@ def main():
 
     # pair index -> trained diagonal P, Q (optimizer.pair_state is keyed by the
     # collect_lora_pairs order).
-    pair_state = torch.load(os.path.join(a.ckpt, "optimizer.pt"), map_location="cpu",
-                            weights_only=False)["pair_state"]
+    pair_state = load_optimizer_payload(a.ckpt)["pair_state"]
     named = collect_lora_pairs_named(bare, "default")
     layers = [int(x) for x in a.layers.split(",")]
     mods = a.modules.split(",")

@@ -1,0 +1,11 @@
+/mnt/ceph/users/nghosh/lora_ckpt/e17_long/r16_S0.036/milestones/ckpt_step9000  r16 step 9000  112 matrices  (median corr / power)
+  d_in   0.88 / 0.79
+  d_out  0.87 / 0.76
+  r_A    0.25 / 0.06
+  r_B    0.54 / 0.28
+/mnt/ceph/users/nghosh/lora_ckpt/e17_long/r256_S0.036/milestones/ckpt_step9000  r256 step 9000  112 matrices  (median corr / power)
+  d_in   0.98 / 0.98
+  d_out  0.97 / 0.94
+  r_A    0.19 / 0.03
+  r_B    0.42 / 0.21
+MOMENTUM_ENERGY_TABLE_OK results/momentum_energy/table_e17_S0.036_step9000.json
