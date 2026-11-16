@@ -1,0 +1,40 @@
+{"event": "phase", "phase": "model_load", "seconds": 3.8}
+{"event": "targets", "n": 21, "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/e17_long/r16_S0.036/milestones/ckpt_step9000", "optimizer": "kl-diag-polar-lora"}
+{"event": "collect", "sample": 1, "of": 64}
+{"event": "collect", "sample": 8, "of": 64}
+{"event": "collect", "sample": 16, "of": 64}
+{"event": "collect", "sample": 24, "of": 64}
+{"event": "collect", "sample": 32, "of": 64}
+{"event": "collect", "sample": 40, "of": 64}
+{"event": "collect", "sample": 48, "of": 64}
+{"event": "collect", "sample": 56, "of": 64}
+{"event": "collect", "sample": 64, "of": 64}
+{"event": "collect", "sample": 1, "of": 32}
+{"event": "collect", "sample": 8, "of": 32}
+{"event": "collect", "sample": 16, "of": 32}
+{"event": "collect", "sample": 24, "of": 32}
+{"event": "collect", "sample": 32, "of": 32}
+{"event": "collected", "seconds": 356.8018822669983}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.q_proj[default]", "seconds": 1.0, "A_r_corr_F": 0.86, "B_r_corr_F": 0.815}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.k_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.877, "B_r_corr_F": 0.321}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.v_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.284, "B_r_corr_F": 0.741}
+{"event": "part2", "module": "base_model.model.model.layers.0.self_attn.o_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.142, "B_r_corr_F": 0.839}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.gate_proj[default]", "seconds": 0.5, "A_r_corr_F": 0.421, "B_r_corr_F": 0.895}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.up_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.433, "B_r_corr_F": 0.728}
+{"event": "part2", "module": "base_model.model.model.layers.0.mlp.down_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.418, "B_r_corr_F": 0.978}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.q_proj[default]", "seconds": 0.3, "A_r_corr_F": 0.252, "B_r_corr_F": 0.315}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.k_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.365, "B_r_corr_F": 0.503}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.v_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.092, "B_r_corr_F": 0.831}
+{"event": "part2", "module": "base_model.model.model.layers.7.self_attn.o_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.208, "B_r_corr_F": 0.779}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.gate_proj[default]", "seconds": 0.4, "A_r_corr_F": 0.633, "B_r_corr_F": 0.845}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.up_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.267, "B_r_corr_F": 0.456}
+{"event": "part2", "module": "base_model.model.model.layers.7.mlp.down_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.175, "B_r_corr_F": 0.804}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.q_proj[default]", "seconds": 0.3, "A_r_corr_F": -0.089, "B_r_corr_F": 0.009}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.k_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.517, "B_r_corr_F": 0.195}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.v_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.472, "B_r_corr_F": 0.559}
+{"event": "part2", "module": "base_model.model.model.layers.15.self_attn.o_proj[default]", "seconds": 0.1, "A_r_corr_F": 0.056, "B_r_corr_F": 0.9}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.gate_proj[default]", "seconds": 0.4, "A_r_corr_F": 0.328, "B_r_corr_F": 0.738}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.up_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.147, "B_r_corr_F": 0.56}
+{"event": "part2", "module": "base_model.model.model.layers.15.mlp.down_proj[default]", "seconds": 0.6, "A_r_corr_F": 0.266, "B_r_corr_F": 0.596}
+{"event": "done", "out_part2": "results/momentum_energy/rside_polora_llama32_openmath_r16_S0.036_step9000.json", "seconds_total": 368.72098779678345}
+KRON_MU_MOMENTUM_OK
