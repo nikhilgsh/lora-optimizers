@@ -1,0 +1,6 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 43.08500075340271}
+{"event": "loaded_draws", "K": 16, "file": "draws2.pt", "sec": 90.83722853660583}
+{"event": "loaded_g", "sec": 127.8278489112854}
+{"event": "grads", "group": "h2+ls", "sec": 127.82798933982849}
+{"event": "cheap_terms", "sec": 127.91928172111511}
+{"event": "loaded_gbatch", "nb": 64, "sec": 202.85615396499634}

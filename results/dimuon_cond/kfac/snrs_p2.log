@@ -1,0 +1,11 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 3.4593398571014404}
+{"event": "snrstats_eigs", "gpu_gb": 17.974491596221924, "sec": 11.401456594467163}
+{"event": "snrstats", "draw": 0, "of": 128, "sec": 15.267352819442749}
+{"event": "snrstats", "draw": 16, "of": 128, "sec": 75.29638600349426}
+{"event": "snrstats", "draw": 32, "of": 128, "sec": 136.0124945640564}
+{"event": "snrstats", "draw": 48, "of": 128, "sec": 196.98475694656372}
+{"event": "snrstats", "draw": 64, "of": 128, "sec": 257.90266013145447}
+{"event": "snrstats", "draw": 80, "of": 128, "sec": 318.8896059989929}
+{"event": "snrstats", "draw": 96, "of": 128, "sec": 379.89080810546875}
+{"event": "snrstats", "draw": 112, "of": 128, "sec": 440.88463711738586}
+{"event": "prep_done", "part": "snrstats", "sec": 500.0490047931671}

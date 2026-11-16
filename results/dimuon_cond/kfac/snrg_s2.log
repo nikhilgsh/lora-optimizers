@@ -1,0 +1,25 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 5.424225568771362}
+{"event": "loaded_draws", "K": 16, "file": "draws2.pt", "sec": 12.844643115997314}
+{"event": "loaded_snr_stats", "n": [320, 320], "ranges": [[0, 128], [128, 256], [256, 384], [384, 512], [512, 640]], "sec": 16.245494604110718}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.517658710479736, "sec": 16.73520827293396}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.472214221954346, "sec": 17.04584312438965}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.472214221954346, "sec": 17.355141162872314}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.533298969268799, "sec": 17.709736347198486}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 5.258060932159424, "sec": 18.418212413787842}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 5.258060932159424, "sec": 19.114672899246216}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.804905414581299, "sec": 19.813594579696655}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.517658710479736, "sec": 20.168514728546143}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.472214221954346, "sec": 24.191956043243408}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 5.258060932159424, "sec": 32.80782723426819}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.804905414581299, "sec": 42.350994348526}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.472214221954346, "sec": 51.0669322013855}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.533298969268799, "sec": 59.81562376022339}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 5.258060932159424, "sec": 69.41173338890076}
+{"event": "loaded_g", "sec": 79.23164939880371}
+{"event": "grads", "group": "h2+ls", "sec": 79.23180031776428}
+{"event": "cheap_terms", "sec": 79.26138043403625}
+{"event": "loaded_gbatch", "nb": 64, "sec": 87.30930089950562}
+{"event": "noise_gram", "dir": "snrD_q", "sec": 191.71873450279236}
+{"event": "noise_gram", "dir": "snrD_h", "sec": 197.54110479354858}
+{"event": "noise_gram", "dir": "snrE_q_shuf", "sec": 180.6017735004425}
+{"event": "done", "out": "results/dimuon_cond/kfac/snrg_s2.json", "L0": 0.4542930694296956, "L0_repeat": 0.4542930694296956, "L0_end": 0.4542930694296956, "sec": 704.4855422973633}

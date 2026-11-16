@@ -1,0 +1,26 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 6.1145758628845215}
+{"event": "loaded_draws", "K": 16, "file": "draws2.pt", "sec": 13.362605571746826}
+{"event": "loaded_snr_stats", "n": [320, 320], "ranges": [[0, 128], [128, 256], [256, 384], [384, 512], [512, 640]], "sec": 17.035784482955933}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.502026081085205, "sec": 17.56514072418213}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.4712300300598145, "sec": 17.918683528900146}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.4712300300598145, "sec": 18.272926092147827}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.517666339874268, "sec": 18.68759298324585}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 5.008053302764893, "sec": 19.722297191619873}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 5.008053302764893, "sec": 20.753374338150024}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.789249897003174, "sec": 21.754140615463257}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.502026081085205, "sec": 22.168216943740845}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.4712300300598145, "sec": 27.46378993988037}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 5.008053302764893, "sec": 39.52310395240784}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.789249897003174, "sec": 52.41233944892883}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.4712300300598145, "sec": 63.89679288864136}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.517666339874268, "sec": 75.47983050346375}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 5.008053302764893, "sec": 88.57670569419861}
+{"event": "loaded_g", "sec": 101.43466424942017}
+{"event": "grads", "group": "h2+ls", "sec": 101.43479084968567}
+{"event": "cheap_terms", "sec": 101.46482253074646}
+{"event": "loaded_gbatch", "nb": 64, "sec": 109.77191042900085}
+{"event": "noise_gram", "dir": "snrE_h_B64", "sec": 172.98800921440125}
+{"event": "noise_gram", "dir": "snrE_h_B128", "sec": 178.5135474205017}
+{"event": "noise_gram", "dir": "wiener_B64", "sec": 178.79298329353333}
+{"event": "noise_gram", "dir": "wiener_B128", "sec": 178.86286187171936}
+{"event": "done", "out": "results/dimuon_cond/kfac/snrg_s5.json", "L0": 0.4542930694296956, "L0_repeat": 0.4542930694296956, "L0_end": 0.4542930694296956, "sec": 866.3924081325531}

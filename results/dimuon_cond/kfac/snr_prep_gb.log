@@ -1,0 +1,2 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 6.26800012588501}
+{"event": "prep_done", "part": "gbatches", "sec": 298.69043946266174}
