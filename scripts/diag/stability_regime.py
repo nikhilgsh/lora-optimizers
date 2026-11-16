@@ -242,6 +242,9 @@ def main():
     ap.add_argument("--tag", default="")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if os.path.exists(a.out):           # read already done (e.g. by a parallel allocation): never measure twice
+        print(f"{a.out} exists; skipping", flush=True)
+        return
     from datasets import load_from_disk
     t0 = time.time()
     log = lambda s: print(f"[{time.time() - t0:7.0f}s] {s}", flush=True)  # noqa: E731
