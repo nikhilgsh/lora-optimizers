@@ -206,8 +206,63 @@ def snr_rel_table(paths, N=1024):
     return out
 
 
+
+def multi_b_table(spec, n_boot=2000, seed=0, refs=("dimuon", "d_only", "muon")):
+    """spec: {B: [gram result files evaluated on draws taken AT batch B]} (no 16/B scaling). For each B, paired
+    bootstrap (the 16 draws and the 64 ḡ batches resampled jointly across rows) of -ΔL*(row) / -ΔL*(ref). Also the
+    outlier share of h_noise (point) for rows run with --gram_split."""
+    import numpy as np
+    out = {}
+    for B, paths in spec.items():
+        rows = {}
+        for p in paths:
+            rows.update({k: v for k, v in (json.load(open(p)).get("noise") or {}).items() if v.get("gram")})
+        K, nb = len(next(iter(rows.values()))["E"]), len(next(iter(rows.values()))["Gb"])
+        rng = np.random.default_rng(seed)
+        W = [rng.multinomial(K, np.ones(K) / K).astype(float) for _ in range(n_boot)]
+        U = [rng.multinomial(nb, np.ones(nb) / nb).astype(float) for _ in range(n_boot)]
+        bs = {k: np.array([gram_stats(v, w, u)["dL"] for w, u in zip(W, U)]) for k, v in rows.items()}
+        for k, v in rows.items():
+            pt = gram_stats(v)
+            rec = dict(dL=pt["dL"], g1=pt["g1"], h_sig=pt["h_sig"], h_noise=pt["h_noise"], sig=pt["sig"], eta=pt["eta"])
+            if "H_oo" in v:
+                Hn = lambda M: (np.trace(np.asarray(M)) - np.asarray(M).sum() / K) / (K - 1)
+                hn_full = Hn(v["H"])
+                rec["noise_share_oo"] = Hn(v["H_oo"]) / hn_full
+                rec["noise_share_2ob"] = 2 * Hn(v["H_ob"]) / hn_full
+            for ref in refs:
+                if ref in rows:
+                    rat = bs[k] / bs[ref]
+                    rec[f"r_{ref}"] = pt["dL"] / gram_stats(rows[ref])["dL"]
+                    rec[f"ci_{ref}"] = [float(np.percentile(rat, 2.5)), float(np.percentile(rat, 97.5))]
+            out.setdefault(k, {})[B] = rec
+    Bs = list(spec)
+    print("row | " + " | ".join(f"B={B}: -ΔL*, ÷dimuon [CI], ÷d_only [CI], ÷muon" for B in Bs) + " | noise oo share")
+    for k in out:
+        cells = []
+        for B in Bs:
+            r = out[k].get(B)
+            if r is None:
+                cells.append("-")
+                continue
+            f = lambda ref: (f"{r[f'r_{ref}']:.3f} [{r[f'ci_{ref}'][0]:.3f}, {r[f'ci_{ref}'][1]:.3f}]"
+                             if f"r_{ref}" in r else "-")
+            cells.append(f"{r['dL']:.3e}, {f('dimuon')}, {f('d_only')}, "
+                         + (f"{r['r_muon']:.3f}" if "r_muon" in r else "-"))
+        sh = next((out[k][B].get("noise_share_oo") for B in Bs if B in out[k] and "noise_share_oo" in out[k][B]), None)
+        print(f"{k} | " + " | ".join(cells) + f" | {'' if sh is None else f'{sh:.3f}'}")
+    return out
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--snrrel":
+    if sys.argv[1] == "--multib":
+        # --multib --out=<json> 16=<f1,f2,...> 64=<...> 128=<...>
+        spec = {int(x.split("=")[0]): x.split("=", 1)[1].split(",") for x in sys.argv[2:] if not x.startswith("--out=")}
+        res = multi_b_table(spec)
+        o = [x for x in sys.argv[2:] if x.startswith("--out=")]
+        if o:
+            json.dump(res, open(o[0][6:], "w"), indent=1, default=float)
+    elif sys.argv[1] == "--snrrel":
         snr_rel_table(sys.argv[2:])
     elif sys.argv[1] == "--snrboot":
         res = snr_boot_table([x for x in sys.argv[2:] if not x.startswith("--out=")])

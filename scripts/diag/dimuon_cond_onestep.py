@@ -173,6 +173,9 @@ def main():
     for i in range(n):
         assert MA[i].shape == A0[i].shape and MB[i].shape == B0[i].shape, names[i]
     step_ckpt = st[0].get("step")
+    # top-1% d-side coordinates by momentum energy (needed by the oc_* directions before the main direction pass)
+    idxA = [outlier_index(MA[i], "A", a.outlier_frac) for i in range(n)]
+    idxB = [outlier_index(MB[i], "B", a.outlier_frac) for i in range(n)]
     del payload, st
     log({"event": "loaded", "n_pairs": n, "optimizer": cfg["optimizer"], "step": step_ckpt, "sec": time.time() - t0})
 
