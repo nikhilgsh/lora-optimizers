@@ -189,3 +189,28 @@ def test_snr_per_coord():
     Q, _ = torch.linalg.qr(torch.randn(d, d, generator=g))
     sB = snr_per_coord(Q @ Gs.transpose(1, 2), "B", Q)   # Qᵀ (Q Gsᵀ) = Gsᵀ: original coordinates
     assert torch.allclose(sB, s, atol=1e-4)
+
+
+def test_gram_stats_matches_direct():
+    import importlib.util
+    import numpy as np
+    spec = importlib.util.spec_from_file_location("summ", "scripts/diag/dimuon_cond_onestep_summary.py")
+    summ = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(summ)
+    rng = np.random.default_rng(0)
+    K, nb, dim = 6, 5, 20
+    X = rng.normal(size=(K, dim)) + 2.0
+    Hm = rng.normal(size=(dim, dim))
+    Hm = Hm @ Hm.T
+    gb = rng.normal(size=(nb, dim))
+    row = dict(E=(X @ X.T).tolist(), H=(X @ Hm @ X.T).tolist(), Gb=(gb @ X.T).tolist())
+    w = rng.multinomial(K, np.ones(K) / K).astype(float)
+    u = rng.multinomial(nb, np.ones(nb) / nb).astype(float)
+    r = summ.gram_stats(row, w, u, B=64)
+    m = (w[:, None] * X).sum(0) / K
+    xi = X - m
+    hn = (w * np.einsum("ki,ij,kj->k", xi, Hm, xi)).sum() / (K - 1)
+    hs = m @ Hm @ m - hn / K
+    g1 = ((u[:, None] * gb).sum(0) / nb) @ m
+    assert np.isclose(r["g1"], g1) and np.isclose(r["h_noise"], hn) and np.isclose(r["h_sig"], hs)
+    assert np.isclose(r["dL"], g1 ** 2 / (2 * (hs + hn * 16 / 64)))

@@ -99,13 +99,20 @@ def main():
     ap.add_argument("--noise_dirs", default="", help="directions for the noise-component curvature test")
     ap.add_argument("--noise_draws", type=int, default=16, help="fresh production-batch gradients for the noise test")
     ap.add_argument("--noise_ctx", type=int, default=8, help="sequences (first of the joint contexts) for noise GN")
-    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws"],
+    ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws", "snrstats", "gbatches"],
                     help="compute one shared input, save it under --shared, and exit")
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
     ap.add_argument("--draws_file", default="draws.pt", help="noise-test (evaluation) draws under --shared")
     ap.add_argument("--snr_draws_file", default="draws.pt", help="draws used ONLY to estimate SNR weights")
     ap.add_argument("--draws_block", type=int, default=1, help="prep draws: 1 = rows just before start, 2 = the next "
                     "16-batch block before the K-FAC rows (disjoint)")
+    ap.add_argument("--snr_N", type=int, default=1024, help="prep snrstats: total weight draws (block before all others)")
+    ap.add_argument("--snr_part", type=int, default=0)
+    ap.add_argument("--snr_parts", type=int, default=8)
+    ap.add_argument("--snr_stats", default=None, help="dir of snrstats part files: SNR weights from their sufficient "
+                    "statistics instead of --snr_draws_file")
+    ap.add_argument("--noise_gram", action="store_true", help="noise test via per-draw GN / Euclid Grams and per-batch "
+                    "g1 (gbatch.pt) so the summary can bootstrap over draws and ḡ batches")
     ap.add_argument("--kfac_layers", default="0:1000", help="prep kfac: layer range lo:hi (split to bound memory)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -284,13 +291,101 @@ def main():
         torch.save(dict(draws=draws, start=start, block=a.draws_block), os.path.join(a.shared, a.draws_file))
         log({"event": "prep_done", "part": "draws", "sec": time.time() - t0})
         return
+    if a.prep == "snrstats":
+        # weight draws: block of snr_N production batches before every other reserved block; this part takes draws
+        # [N j/P, N (j+1)/P). Streams per-direction sufficient statistics per draw parity (global draw index % 2):
+        # S1 = Σ g (raw factor gradient), S2c = Σ ||g_j||² per coordinate, S2e = Σ ||(g V)_i||² per S̃ eigendirection.
+        nper = a.snr_N // a.snr_parts
+        base = start - 2 * DRAW_ROWS - KF_ROWS - a.snr_N * seqs
+        assert base >= 0
+        j0 = a.snr_part * nper
+        rows_ = ds_full.select(range(base + j0 * seqs, base + (j0 + nper) * seqs))
+        sit = iter(DataLoader(rows_, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll))
+        Vin, Vout = {}, []
+        for i in range(n):
+            ik = in_key[i]
+            if ik not in Vin:
+                Vin[ik] = torch.load(os.path.join(a.shared, "kfac", f"in_{ik[0]}_{ik[1]}.pt"))["V"].to(dev)
+            Vout.append(torch.load(os.path.join(a.shared, "kfac", f"out_{i}.pt"))["V"].to(dev))
+        log({"event": "snrstats_eigs", "gpu_gb": torch.cuda.memory_allocated() / 2 ** 30, "sec": time.time() - t0})
+        st_ = {p_: dict(n=0, S1A=[torch.zeros_like(x) for x in A0], S1B=[torch.zeros_like(x) for x in B0],
+                        S2cA=[torch.zeros(x.shape[1], device=dev) for x in A0],
+                        S2cB=[torch.zeros(x.shape[0], device=dev) for x in B0],
+                        S2eA=[torch.zeros(x.shape[1], device=dev) for x in A0],
+                        S2eB=[torch.zeros(x.shape[0], device=dev) for x in B0]) for p_ in (0, 1)}
+        for A, B in pairs:
+            A.requires_grad_(True); B.requires_grad_(True)
+        for kd in range(nper):
+            for _ in range(accum):
+                (model(**{k: v.to(dev) for k, v in next(sit).items()}).loss / accum).backward()
+            P_ = st_[(j0 + kd) % 2]
+            P_["n"] += 1
+            with torch.no_grad():
+                for i, (A, B) in enumerate(pairs):
+                    gA, gB = A.grad.float(), B.grad.float()
+                    P_["S1A"][i].add_(gA); P_["S1B"][i].add_(gB)
+                    P_["S2cA"][i].add_(gA.pow(2).sum(0)); P_["S2cB"][i].add_(gB.pow(2).sum(1))
+                    P_["S2eA"][i].add_((gA @ Vin[in_key[i]]).pow(2).sum(0))
+                    P_["S2eB"][i].add_((Vout[i].T @ gB).pow(2).sum(1))
+                    A.grad = B.grad = None
+            if kd % 16 == 0:
+                log({"event": "snrstats", "draw": kd, "of": nper, "sec": time.time() - t0})
+        os.makedirs(os.path.join(a.shared, "snrstats"), exist_ok=True)
+        torch.save(dict(start=start, base=base, part=a.snr_part, parts=a.snr_parts, N=a.snr_N,
+                        stats={p_: {k: (v if k == "n" else [x.cpu() for x in v]) for k, v in P_.items()}
+                               for p_, P_ in st_.items()}),
+                   os.path.join(a.shared, "snrstats", f"part_{a.snr_part}.pt"))
+        log({"event": "prep_done", "part": "snrstats", "sec": time.time() - t0})
+        return
+    if a.prep == "gbatches":
+        # per-batch factor gradients of the 64 held-out ḡ batches (bf16), for bootstrapping over ḡ batches
+        for A, B in pairs:
+            A.requires_grad_(True); B.requires_grad_(True)
+        gb = []
+        for bt in g_batches:
+            gA = [torch.zeros_like(x) for x in A0]
+            gB = [torch.zeros_like(x) for x in B0]
+            for mbt in bt:
+                (model(**{k: v.to(dev) for k, v in mbt.items()}).loss / accum).backward()
+                for i, (A, B) in enumerate(pairs):
+                    gA[i].add_(A.grad); gB[i].add_(B.grad)
+                    A.grad = B.grad = None
+            gb.append(([x.to(torch.bfloat16).cpu() for x in gA], [x.to(torch.bfloat16).cpu() for x in gB]))
+        torch.save(dict(start=start, n_g=a.n_g, gb=gb), os.path.join(a.shared, "gbatch.pt"))
+        log({"event": "prep_done", "part": "gbatches", "sec": time.time() - t0})
+        return
     if noise_k:
         dd = torch.load(os.path.join(a.shared, a.draws_file))
         assert dd["start"] == start
         draws = dd["draws"][:a.noise_draws]
         log({"event": "loaded_draws", "K": len(draws), "file": a.draws_file, "sec": time.time() - t0})
     wdraws = []
-    if [k for k in noise_k if k in SNRDIRS and SNRDIRS[k][3] != "one"]:
+    sstat = None
+    if a.snr_stats and [k for k in noise_k if k in SNRDIRS and SNRDIRS[k][3] != "one"]:
+        parts_ = [torch.load(os.path.join(a.snr_stats, f)) for f in sorted(os.listdir(a.snr_stats)) if f.endswith(".pt")]
+        assert all(p_["start"] == start for p_ in parts_) and len(parts_) == parts_[0]["parts"]
+        sstat = {}
+        for par in (0, 1):
+            sstat[par] = {k: (sum(p_["stats"][par][k] for p_ in parts_) if k == "n" else
+                              [sum(p_["stats"][par][k][i] for p_ in parts_) for i in range(n)])
+                          for k in parts_[0]["stats"][par]}
+        del parts_
+        log({"event": "loaded_snr_stats", "n": [sstat[0]["n"], sstat[1]["n"]], "sec": time.time() - t0})
+
+    def s_from_stats(i, side, basis, V, par=None):
+        """bias-corrected per-draw SNR per direction from the streamed sums (both parities, or one)"""
+        ps = (0, 1) if par is None else (par,)
+        N_ = sum(sstat[p_]["n"] for p_ in ps)
+        S1 = sum(sstat[p_]["S1" + side][i] for p_ in ps).to(dev)
+        S2 = sum(sstat[p_][("S2e" if basis == "eig" else "S2c") + side][i] for p_ in ps).to(dev)
+        m = S1 / N_
+        if basis == "eig":
+            m = m @ V if side == "A" else V.T @ m
+        m2 = m.pow(2).sum(0 if side == "A" else 1)
+        v = (S2 - N_ * m2) / (N_ - 1)
+        return (m2 - v / N_).clamp_min(0) / v.clamp_min(1e-30)
+    snr_rel = []
+    if sstat is None and [k for k in noise_k if k in SNRDIRS and SNRDIRS[k][3] != "one"]:
         assert a.snr_draws_file != a.draws_file, "SNR weights must come from draws disjoint from the evaluation draws"
         wd = torch.load(os.path.join(a.shared, a.snr_draws_file))
         assert wd["start"] == start
@@ -314,6 +409,8 @@ def main():
         assert e["start"] == start
         return e["lam"].to(dev).clamp_min(1e-6), e["V"].to(dev), e["diag"].to(dev)
 
+    _grad_was = torch.is_grad_enabled()
+    torch.set_grad_enabled(False)      # nothing here needs autograd; with it on, d x d operators stayed alive per pair
     for i in range(n):
         if not kfac_needed:
             break
@@ -327,6 +424,14 @@ def main():
         def svec(basis, side, V):
             """per-coordinate SNR of pair i's factor `side` from the weight draws (eig basis V or coordinates)"""
             key = (basis, side)
+            if key not in scache and sstat is not None:
+                scache[key] = s_from_stats(i, side, basis, V)
+                se, so = s_from_stats(i, side, basis, V, 0), s_from_stats(i, side, basis, V, 1)
+                re_, ro_ = torch.argsort(torch.argsort(se)).double(), torch.argsort(torch.argsort(so)).double()
+                re_, ro_ = re_ - re_.mean(), ro_ - ro_.mean()
+                snr_rel.append(dict(i=i, side=side, basis=basis, d=int(se.numel()),
+                                    spearman_even_odd=((re_ * ro_).sum() / (re_.norm() * ro_.norm())).item(),
+                                    frac_zero=(scache[key] == 0).float().mean().item()))
             if key not in scache:
                 Gs = torch.stack([(wd_[0] if side == "A" else wd_[1])[i] for wd_ in wdraws]).to(dev)
                 scache[key] = snr_per_coord(Gs, side, V if basis == "eig" else None)
@@ -384,7 +489,12 @@ def main():
             t8 = [o for o in gc.get_objects() if torch.is_tensor(o) and o.is_cuda and o.numel() == 8192 * 8192]
             for o in t8[:3]:
                 log({"event": "referrers", "r": [type(r).__name__ + ":" + (str(list(r.keys())[:6]) if isinstance(r, dict) else str(len(r)) if isinstance(r, (list, tuple)) else "") for r in gc.get_referrers(o)][:8]})
+                for r in gc.get_referrers(o):
+                    if isinstance(r, list) and len(r) == 3:
+                        log({"event": "ref3", "items": [type(x).__name__ + str(tuple(getattr(x, "shape", ()))) for x in r],
+                             "up": [type(q).__name__ + ":" + str(getattr(q, "f_code", "")) [:120] for q in gc.get_referrers(r)][:6]})
     del eig_cache
+    torch.set_grad_enabled(_grad_was)
     rops = {k: [r_side_ops(k, A0[i], B0[i], MA[i], MB[i]) for i in range(n)]
             for k in dict.fromkeys(dirs_k + noise_k) if k in RDIRS}
 
@@ -565,7 +675,61 @@ def main():
     nctx = ctx[:a.noise_ctx]
     ntok_n = sum(int((c["labels"][:, 1:] != -100).sum()) for c in nctx)
     jn = n ** -0.5
-    for kind in noise_k:
+    gb_all = None
+    if a.noise_gram and noise_k:
+        gbd = torch.load(os.path.join(a.shared, "gbatch.pt"))
+        assert gbd["start"] == start and gbd["n_g"] == a.n_g
+        gb_all = gbd["gb"]
+        del gbd
+        log({"event": "loaded_gbatch", "nb": len(gb_all), "sec": time.time() - t0})
+    for kind in (noise_k if a.noise_gram else []):
+        # Grams over the K evaluation draws (joint draw Δ_k = per-pair unit / sqrt(n)):
+        #   E_kl = <Δ_k, Δ_l> (merged Frobenius), H_kl = Δ_kᵀ G Δ_l (token-mean GN on noise_ctx sequences),
+        #   Gb_bk = <g_b, Δ_k> for each of the n_g held-out batch gradients g_b (ḡ = mean_b g_b).
+        tn = time.time()
+        K = len(NZ[kind])
+        E = torch.zeros(K, K, dtype=torch.float64)
+        Gb = torch.zeros(len(gb_all), K, dtype=torch.float64)
+        for i in range(n):
+            XA = torch.stack([NZ[kind][kd][0][i] for kd in range(K)]).to(dev).double() * jn
+            XB = torch.stack([NZ[kind][kd][1][i] for kd in range(K)]).to(dev).double() * jn
+            A_, B_, s_ = A0[i].double(), B0[i].double(), scal[i]
+            UA = torch.einsum("or,kri->koi", B_, XA)            # B dA_k   (d_out x d_in each; streamed per pair)
+            UA = UA + torch.einsum("kor,ri->koi", XB, A_)        # + dB_k A
+            U = (s_ * UA).reshape(K, -1)
+            E += (U @ U.T).cpu()
+            del UA, U
+            gA = torch.stack([g_[0][i] for g_ in gb_all]).to(dev).double()
+            gB = torch.stack([g_[1][i] for g_ in gb_all]).to(dev).double()
+            Gb += (gA.reshape(len(gb_all), -1) @ XA.reshape(K, -1).T + gB.reshape(len(gb_all), -1) @ XB.reshape(K, -1).T).cpu()
+            del XA, XB, gA, gB
+        H = torch.zeros(K, K, dtype=torch.float64)
+        with torch.no_grad():
+            for c in nctx:
+                f = make_logits_fn(bare, keys, c)
+                cs, p_ = [], None
+                for kd in range(K):
+                    tang = []
+                    for i in range(n):
+                        tang += [NZ[kind][kd][0][i].to(dev) * jn, NZ[kind][kd][1][i].to(dev) * jn]
+                    lg, dz = torch.func.jvp(f, tuple(prim), tuple(tang))
+                    del tang
+                    if p_ is None:
+                        p_ = torch.softmax(lg.float(), -1)
+                    dz = dz.float()
+                    cs.append((dz - (p_ * dz).sum(-1, keepdim=True)).to(torch.bfloat16))
+                    del lg, dz
+                C = torch.stack(cs)
+                del cs
+                for t0_ in range(0, C.shape[1], 128):
+                    Ct = C[:, t0_:t0_ + 128].float()
+                    H += torch.einsum("ktv,ltv->kl", Ct * p_[t0_:t0_ + 128], Ct).double().cpu()
+                del C, p_
+        H /= ntok_n
+        noise[kind] = dict(K=K, ntok=ntok_n, E=E.tolist(), H=H.tolist(), Gb=Gb.tolist(), sec=time.time() - tn, gram=True)
+        log({"event": "noise_gram", "dir": kind, "sec": time.time() - tn})
+        torch.cuda.empty_cache()
+    for kind in ([] if a.noise_gram else noise_k):
         tn = time.time()
         K = len(NZ[kind])
         mA = [sum(NZ[kind][kd][0][i] for kd in range(K)).to(dev) * (jn / K) for i in range(n)]
@@ -752,7 +916,7 @@ def main():
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "lora_playground/cond_decomp.py",
                             "scripts/diag/dimuon_cond_onestep.py"], capture_output=True, text=True).stdout.strip()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, snr_f=snr_log, kfac_ntok=kf_tok, data_start=start,
+    json.dump(dict(args=vars(a), ckpt_cfg=cfg, ckpt_step=step_ckpt, noise=noise, snr_f=snr_log, snr_rel=snr_rel, kfac_ntok=kf_tok, data_start=start,
                    fresh=(dict(grad_norm=gnorm, clip=clip, beta1=beta1) if fresh_k else None), git_commit=commit, source_dirty=bool(dirty),
                    n_pairs=n, ntok_ctx=ntok, ntok_ctx_pair=ntok_pair, L0=L0, L0_repeat=L0_repeat, L0_end=L0_end,
                    sec=dict(total=time.time() - t0, joint_gn=sec_joint, pair_gn=sec_pair, line_search=sec_ls),

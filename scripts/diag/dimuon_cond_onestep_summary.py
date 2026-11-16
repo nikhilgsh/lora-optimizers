@@ -116,8 +116,78 @@ def snr_table(paths):
               f"{(dl(v, 16) / dl(mu, 16)) if mu else float('nan'):.3f} | {dl(r64, 64):.3e} | {dl(r128, 128):.3e}")
 
 
+
+def gram_stats(r, w=None, u=None, B=16):
+    """Noise-test quantities from a Gram row (E, H, Gb) with draw weights w (K) and batch weights u (nb);
+    w = u = 1 is the point estimate. Returns dict(sig, g1, h_sig, h_noise, eta, dL) with dL = -ΔL*(B) =
+    g1² / (2 (h_sig + h_noise 16 / B))."""
+    import numpy as np
+    E, H, Gb = (np.asarray(r[k]) for k in ("E", "H", "Gb"))
+    K, nb = E.shape[0], Gb.shape[0]
+    w = np.ones(K) if w is None else w
+    u = np.ones(nb) if u is None else u
+    g1 = (u / nb) @ Gb @ (w / K)
+    hm, em = w @ H @ w / K ** 2, w @ E @ w / K ** 2
+    hn = (w @ np.diag(H) - K * hm) / (K - 1)
+    en = (w @ np.diag(E) - K * em) / (K - 1)
+    hs = hm - hn / K
+    htot = hs + hn * 16 / B
+    return dict(sig=(em - en / K) / (w @ np.diag(E) / K), g1=g1, h_sig=hs, h_noise=hn, eta=g1 / htot,
+                dL=g1 * g1 / (2 * htot), hn_halves=None)
+
+
+def snr_boot_table(paths, n_boot=2000, seed=0):
+    """Paired bootstrap (draws resampled jointly across rows; held-out batches likewise) of -ΔL* and its ratio to
+    muon and dimuon, B = 16 and the linear-noise extrapolation to B = 64, 128 (SNR rows use their B-specific f)."""
+    import numpy as np
+    rows = {}
+    for p in paths:
+        for k, v in (json.load(open(p)).get("noise") or {}).items():
+            if v.get("gram"):
+                rows[k] = v
+    K = len(rows["muon"]["E"])
+    nb = len(rows["muon"]["Gb"])
+    rng = np.random.default_rng(seed)
+    W = [rng.multinomial(K, np.ones(K) / K).astype(float) for _ in range(n_boot)]
+    U = [rng.multinomial(nb, np.ones(nb) / nb).astype(float) for _ in range(n_boot)]
+    base = [k for k in rows if "_B64" not in k and "_B128" not in k]
+
+    def at(k, B):
+        kk = f"{k}_B{B}" if B != 16 and f"{k}_B{B}" in rows else k
+        return rows[kk]
+    out = {}
+    for B in (16, 64, 128):
+        pt = {k: gram_stats(at(k, B), B=B) for k in base}
+        bs = {k: np.array([gram_stats(at(k, B), w, u, B)["dL"] for w, u in zip(W, U)]) for k in base}
+        for k in base:
+            rec = dict(point=pt[k], dL=pt[k]["dL"])
+            for ref in ("muon", "dimuon"):
+                rat = bs[k] / bs[ref]
+                rec[f"ratio_{ref}"] = pt[k]["dL"] / pt[ref]["dL"]
+                rec[f"ci_{ref}"] = [float(np.percentile(rat, 2.5)), float(np.percentile(rat, 97.5))]
+            rec["ci_dL"] = [float(np.percentile(bs[k], 2.5)), float(np.percentile(bs[k], 97.5))]
+            out.setdefault(k, {})[B] = rec
+    print(f"paired bootstrap: {n_boot} resamples of the {K} evaluation draws and the {nb} held-out batches")
+    for B in (16, 64, 128):
+        print(f"\nB = {B}" + ("" if B == 16 else " (linear-noise extrapolation h_noise 16/B; SNR rows with f from s B/16)"))
+        print("row | sig | g1 | h_sig | h_noise | η* | -ΔL* [95% CI] | ÷muon [CI] | ÷dimuon [CI]")
+        for k in base:
+            r = out[k][B]
+            p = r["point"]
+            print(f"{k} | {p['sig']:.4f} | {p['g1']:.3e} | {p['h_sig']:.3e} | {p['h_noise']:.3e} | {p['eta']:.3f} | "
+                  f"{r['dL']:.3e} [{r['ci_dL'][0]:.3e}, {r['ci_dL'][1]:.3e}] | {r['ratio_muon']:.3f} "
+                  f"[{r['ci_muon'][0]:.3f}, {r['ci_muon'][1]:.3f}] | {r['ratio_dimuon']:.3f} "
+                  f"[{r['ci_dimuon'][0]:.3f}, {r['ci_dimuon'][1]:.3f}]")
+    return out
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--snr":
+    if sys.argv[1] == "--snrboot":
+        res = snr_boot_table([x for x in sys.argv[2:] if not x.startswith("--out=")])
+        outp = [x for x in sys.argv[2:] if x.startswith("--out=")]
+        if outp:
+            json.dump(res, open(outp[0][6:], "w"), indent=1, default=float)
+    elif sys.argv[1] == "--snr":
         snr_table(sys.argv[2:])
     elif sys.argv[1] == "--kfac":
         kfac_tables(sys.argv[2:])
