@@ -6,6 +6,8 @@
 #
 # Positional args (must match params JSON key order):
 #   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r  7: lr_scheduler
+#   8: grad_accum  9: max_steps  10: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$MAX_STEPS/$EVAL_EVERY
+#      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
 seed=${3:-0}
@@ -13,6 +15,12 @@ model=${4:-allenai/OLMo-2-0425-1B}
 data_dir=${5:-data/opc_sft_stage2_all_packed_seq2048}
 lora_r=${6:-256}
 lr_scheduler=${7:-constant}             # HF scheduler name (project default constant; "cosine" for the tuned-cosine comparison)
+grad_accum=${8:-env}
+max_steps=${9:-env}
+eval_every=${10:-env}
+[ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
+[ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
+[ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
 
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/inductor_${USER:-u}_$$}"
 compile_args=()
@@ -41,9 +49,9 @@ python train_lora.py \
     --bf16 \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
-    --grad_accum_steps "${GRAD_ACCUM:-4}" \
-    --max_steps "${MAX_STEPS:-9000}" \
-    --eval_every "${EVAL_EVERY:-250}" \
+    --grad_accum_steps "$grad_accum" \
+    --max_steps "$max_steps" \
+    --eval_every "$eval_every" \
     --lr "$lr" \
     --optimizer "$optimizer" \
     --seed "$seed" \

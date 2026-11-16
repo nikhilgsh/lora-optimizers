@@ -20,6 +20,9 @@
 #  19: lr_scheduler (OPTIONAL — HF scheduler name; default constant; "cosine" decays to 0 at max_steps)
 #  20: max_steps (OPTIONAL — default $MAX_STEPS or 9000; the cosine horizon)
 #  21: keep_checkpoints (OPTIONAL — default 1 = retain after a clean finish; 0 = delete on finish)
+#  22: warmup_steps (OPTIONAL — default 0)
+#  23: grad_accum  24: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$EVAL_EVERY or defaults 4/250;
+#      positional so a batch-size sweep records them as cell params)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -45,6 +48,10 @@ max_steps=${20:-${MAX_STEPS:-9000}}     # training horizon (= cosine decay lengt
 keep_checkpoints=${21:-1}               # 1 = --keep_checkpoints (legacy default), 0 = rolling, deleted on clean finish
 keep_args=(); [ "$keep_checkpoints" = "1" ] && keep_args=(--keep_checkpoints)
 warmup_steps=${22:-0}               # linear lr warmup steps before the schedule (project default 0)
+grad_accum=${23:-env}
+eval_every=${24:-env}
+[ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
+[ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -88,9 +95,9 @@ python train_lora.py \
     --bf16 \
     "${compile_args[@]}" \
     --batch_size "${BATCH_SIZE:-4}" \
-    --grad_accum_steps "${GRAD_ACCUM:-4}" \
+    --grad_accum_steps "$grad_accum" \
     --max_steps "$max_steps" \
-    --eval_every "${EVAL_EVERY:-250}" \
+    --eval_every "$eval_every" \
     --lr "$lr" \
     --lr_scheduler_type "$lr_scheduler" \
     --warmup_steps "$warmup_steps" \
