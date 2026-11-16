@@ -230,3 +230,17 @@ def test_kl_fit_recovers_kronecker():
     assert rel < 1e-3
     p, q, _ = kl_fit(Gs, diag=True, iters=20, delta=0.0)
     assert p.shape == (d_out,) and q.shape == (d_in,) and (p > 0).all()
+
+
+def test_two_side_direction_reduces():
+    from lora_playground.cond_decomp import side_direction, two_side_direction
+    g = torch.Generator().manual_seed(9)
+    MA, MB = torch.randn(4, 30, generator=g), torch.randn(30, 4, generator=g)
+    pd = torch.rand(30, generator=g) + 0.5
+    one = torch.ones(4)
+    assert torch.allclose(two_side_direction(MA, "A", one, pd), side_direction(MA, "A", pd, pd), atol=1e-5)
+    assert torch.allclose(two_side_direction(MB, "B", one, pd), side_direction(MB, "B", pd, pd), atol=1e-5)
+    Cr = torch.randn(4, 4, generator=g)
+    Cr = Cr @ Cr.T + torch.eye(4)
+    D = two_side_direction(MA, "A", Cr, pd)
+    assert torch.isfinite(D).all() and abs(D.norm().item() - 1) < 1e-5

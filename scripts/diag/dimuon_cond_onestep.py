@@ -39,6 +39,7 @@ from lora_playground.cond_decomp import (DIRECTIONS, bilinear, factor_direction,
                                          kl_fit, _damped_pow,
                                          snr_per_coord,
                                          merged_inner, outlier_index, r_side_direction, r_side_ops, side_direction,
+                                         two_side_direction,
                                          split_outlier, sym_pow)
 from lora_playground.data import PackingCollator
 from lora_playground.training_kernel import build_peft_model
@@ -132,7 +133,7 @@ def main():
     norms = a.norms.split(",")
     noise_k = [k for k in a.noise_dirs.split(",") if k]
     kfac_needed = [k for k in dict.fromkeys(dirs_k + noise_k)
-                   if k in KDIRS or k in SNRDIRS or k.startswith("ds_") or k.startswith("rs_")]
+                   if k in KDIRS or k in SNRDIRS or k.startswith("ds_") or k.startswith("rs_") or k.startswith("pl_")]
     assert not [k for k in dirs_k if k in SNRDIRS], "SNR directions are noise-test only"
     grid = [float(x) for x in a.grid.split(",")]
     dev = torch.device("cuda")
@@ -592,6 +593,24 @@ def main():
                         v = maxrel(dg).pow(-pw)
                         ops.append((v, v))
                     del V
+            elif kind in ("pl_full", "pl_r"):
+                # PoLoRA's kl-diag-polar-lora direction (optim.py: Q_isqrt = _rdinv(Q) 2185/3043, Q_dmp 3045,
+                # C_B = Bᵀ diag(P_dmp) B 3071, C_A = A diag(Q_dmp) Aᵀ 3075, C^-1/2 = gram_ns_inv_sqrt(eps_relative=True)
+                # 3192, z_A = C_B^-1/2 M̂ Q^-1/2 3367, W_A = C_B^-1/2 msign(z_A) Q^-1/2 3405), with P, Q = the KL
+                # diagonal fit. pl_full: both sides; pl_r: PoLoRA's r side + DiMuon's d side.
+                _, _, p_raw = raw_eig("kl", "out")
+                _, _, q_raw = raw_eig("kl", "in")
+                p_dmp, q_dmp = maxrel(p_raw), maxrel(q_raw)
+                A_, B_ = A0[i].float(), B0[i].float()
+                CB = (B_.T * p_dmp) @ B_
+                CA = (A_ * q_dmp) @ A_.T
+                PrA, PrB = _damped_pow(CB, -0.5), _damped_pow(CA, -0.5)
+                if kind == "pl_full":
+                    PdA, PdB = q_dmp.rsqrt(), p_dmp.rsqrt()
+                else:
+                    PdA = (MA[i].pow(2).sum(0) / MA[i].pow(2).sum(0).max().clamp_min(1e-30) + 1e-4).pow(-0.25)
+                    PdB = (MB[i].pow(2).sum(1) / MB[i].pow(2).sum(1).max().clamp_min(1e-30) + 1e-4).pow(-0.25)
+                twos = (PrA, PrB, PdA, PdB)
             elif kind.startswith("rs_"):
                 # rs_<dm|kfd|kfdg|kld|klD>_<q|h>: DiMuon d side (d_only) + an r-side operator, max-relative damping
                 _, stat, pw = kind.split("_")
@@ -650,7 +669,13 @@ def main():
                         Pb = dg.pow(-pb) * f
                     ops.append((Pa, Pb))
                 snr_log[kind].append(fstat)
-            if rside is not None:
+            if kind in ("pl_full", "pl_r"):
+                PrA, PrB, PdA, PdB = twos
+                mk = lambda X, side: two_side_direction(MA[i] if (X is None and side == "A") else
+                                                        (MB[i] if X is None else X), side,
+                                                        PrA if side == "A" else PrB, PdA if side == "A" else PdB,
+                                                        a.precision)
+            elif rside is not None:
                 PrA, PrB = rside
                 mk = lambda X, side: r_side_direction(MA[i] if side == "A" else MB[i], side, PrA if side == "A" else PrB,
                                                       precision=a.precision, M_inner=X)
@@ -660,8 +685,8 @@ def main():
                                                     a.precision)
             if kind in dirs_k:
                 D.setdefault(kind, ([None] * n, [None] * n))
-                D[kind][0][i] = mk(MA[i] if rside is None else None, "A")
-                D[kind][1][i] = mk(MB[i] if rside is None else None, "B")
+                D[kind][0][i] = mk(MA[i] if (rside is None and not kind.startswith("pl_")) else None, "A")
+                D[kind][1][i] = mk(MB[i] if (rside is None and not kind.startswith("pl_")) else None, "B")
             if kind in noise_k:
                 for kd, (gA, gB) in enumerate(draws):
                     dA, dB = pair_unit(i, mk(gA[i].to(dev), "A"), mk(gB[i].to(dev), "B"))
@@ -731,7 +756,7 @@ def main():
         return (factor_direction(MA[i], kind, "A", a.precision, M_inner=XA),
                 factor_direction(MB[i], kind, "B", a.precision, M_inner=XB))
     for kind in noise_k:
-        if kind in KDIRS or kind in SNRDIRS or kind.startswith("ds_") or kind.startswith("rs_"):
+        if kind in KDIRS or kind in SNRDIRS or kind.startswith(("ds_", "rs_", "pl_")):
             continue
         for kd, (gA, gB) in enumerate(draws):
             for i in range(n):
@@ -797,7 +822,7 @@ def main():
     idxA = [outlier_index(MA[i], "A", a.outlier_frac) for i in range(n)]
     idxB = [outlier_index(MB[i], "B", a.outlier_frac) for i in range(n)]
     for k in dirs_k:
-        if k not in KDIRS and not k.startswith("ds_") and not k.startswith("rs_"):
+        if k not in KDIRS and not k.startswith(("ds_", "rs_", "pl_")):
             dd = [mdir(k, i, None, None) for i in range(n)]
             D[k] = ([x[0] for x in dd], [x[1] for x in dd])
     beta1 = 0.9     # Dimuon / DimuonSplit default; neither run passes a beta1

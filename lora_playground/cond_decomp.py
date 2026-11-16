@@ -241,3 +241,23 @@ def kl_fit(Gs: torch.Tensor, diag: bool, iters: int = 8, delta: float = 1e-4):
         Q = (PG * Gs).sum((0, 1)) / (N * d_out) if diag else torch.einsum("noi,noj->ij", PG, Gs) / (N * d_out)
         del PG
     return P, Q, rel
+
+
+def two_side_direction(X: torch.Tensor, side: str, Pr, Pd, precision: str = "fp32") -> torch.Tensor:
+    """Both sides conditioned, each operator inside and outside the polar, unit Frobenius:
+    A (r x d_in): Pr polar(Pr X Pd) Pd;  B (d_out x r): Pd polar(Pd X Pr) Pr. Pr acts on r (vector or r x r), Pd on d
+    (vector or matrix). PoLoRA's kl-diag-polar-lora direction is Pr = C^-1/2 (C_B = Bᵀ P B, C_A = A Q Aᵀ, relative
+    damping) and Pd = the damped diagonal Q^-1/2 / P^-1/2."""
+    def left(P, Y):
+        return P[:, None] * Y if P.dim() == 1 else P @ Y
+
+    def right(Y, P):
+        return Y * P[None, :] if P.dim() == 1 else Y @ P
+    X = X.float()
+    if side == "A":
+        Z = right(left(Pr, X), Pd)
+        D = right(left(Pr, _polar_express(Z.unsqueeze(0), precision)[0]), Pd)
+    else:
+        Z = right(left(Pd, X), Pr)
+        D = right(left(Pd, _polar_express(Z.unsqueeze(0), precision)[0]), Pr)
+    return D / D.norm().clamp_min(1e-30)
