@@ -132,7 +132,8 @@ def main():
     start = min(a.data_offset, len(ds) - n_rows)
     ds = ds.select(range(start, start + n_rows))
     coll = PackingCollator(seq_length=cfg["max_seq_length"], mask_dtype=torch.bfloat16)
-    it = iter(DataLoader(ds, batch_size=mb, shuffle=False, num_workers=2, collate_fn=coll))
+    # num_workers=0: hundreds of micro-batches are held at once, and worker-shared tensors exhaust the fd limit
+    it = iter(DataLoader(ds, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll))
     g_batches = [[next(it) for _ in range(accum)] for _ in range(a.n_g)]
     loss_batches = [[next(it) for _ in range(accum)] for _ in range(a.n_loss)]
     fresh_batches = [[next(it) for _ in range(accum)] for _ in range(n_fresh)]
