@@ -1638,48 +1638,8 @@ def make_parser():
     return parser
 
 
-def main():
-    args = make_parser().parse_args()
-    if args.lowrank_rank is None:        # k = r default, resolved before the config event is logged
-        args.lowrank_rank = args.lora_r
-    if args.freeze_factorwise_slots and args.resume_from is None:
-        raise ValueError("--freeze_factorwise_slots requires --resume_from.")
-    resume_replay_original_dataloader = _resume_replays_original_dataloader(args)
-    resume_restore_rng_state = _resume_restores_rng_state(args)
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    set_seed(args.seed)
-
-    # Initialize the distributed process group if launched under torchrun /
-    # SLURM with WORLD_SIZE > 1. No-op otherwise (single-GPU back-compat).
-    rank, world_size, local_rank = init_distributed()
-
-    # If --global_batch_size is set, derive grad_accum_steps so that
-    # batch_size × grad_accum × world_size == global_batch_size. The per-rank
-    # batch_size keeps its CLI value (sized to fit GPU memory); grad_accum is
-    # the lever we adjust to hit the target global batch.
-    if args.global_batch_size is not None:
-        denom = args.batch_size * world_size
-        if args.global_batch_size % denom != 0:
-            raise ValueError(
-                f"--global_batch_size {args.global_batch_size} is not divisible "
-                f"by per-rank batch_size {args.batch_size} × world_size "
-                f"{world_size} = {denom}. Adjust --batch_size or "
-                f"--global_batch_size so they divide cleanly."
-            )
-        derived_accum = args.global_batch_size // denom
-        if derived_accum < 1:
-            raise ValueError(
-                f"--global_batch_size {args.global_batch_size} is smaller than "
-                f"per-rank batch_size {args.batch_size} × world_size "
-                f"{world_size} = {denom}; cannot derive a positive "
-                f"grad_accum_steps."
-            )
-        args.grad_accum_steps = derived_accum
-
-    if args.debug_higham_residual:
-        from lora_playground import utils as _utils
-        _utils.HIGHAM_DEBUG["enabled"] = True
-
+def resolve_device(args, world_size, local_rank):
+    """Torch device, bf16 flag and model dtype for this process; enables TF32 on CUDA unless --no_tf32."""
     if args.device == "auto":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     else:
@@ -1696,7 +1656,13 @@ def main():
         torch.set_float32_matmul_precision("high")
     use_bf16 = args.bf16 and device.type == "cuda"
     dtype = torch.bfloat16 if use_bf16 else None
+    return device, use_bf16, dtype
 
+
+def load_datasets(args):
+    """Tokenizer and (train, eval) datasets; packs the train side for a legacy packed_v1 cache.
+
+    Returns (tokenizer, train_dataset, eval_dataset, docs_per_slot_mean)."""
     tokenizer = AutoTokenizer.from_pretrained(args.model_name, use_fast=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -1760,7 +1726,11 @@ def main():
                     f"Prefer a packed cache (packed_v1.1+) to avoid this re-pack.",
                     flush=True,
                 )
+    return tokenizer, train_dataset, eval_dataset, docs_per_slot_mean
 
+
+def check_single_pass(args, train_dataset, world_size, docs_per_slot_mean):
+    """Raise unless max_steps x batch x accum x world_size fits one epoch (or --allow_multi_epoch)."""
     # Single-pass invariant: all training in this project must be one epoch
     # or less. Multi-epoch sweeps mix capacity-to-fit-the-subset effects with
     # per-step optimization quality, which makes optimizer comparisons
@@ -1799,6 +1769,9 @@ def main():
         )
         raise ValueError(msg)
 
+
+def build_loaders(args, train_dataset, eval_dataset, tokenizer, *, device, use_bf16, world_size, rank):
+    """Train/eval collators, samplers and DataLoaders. Returns (train_loader, eval_loader, train_sampler)."""
     # Collators: packed_v1 uses PackingCollator (train, pre-packed slots)
     # + PadToMaxCollator (eval, per-doc pad-to-max for static shape under
     # compile). unpacked_v0 keeps the legacy dynamic-shape path.
@@ -1855,7 +1828,11 @@ def main():
         num_workers=per_proc_workers,
         pin_memory=device.type == "cuda",
     )
+    return train_loader, eval_loader, train_sampler
 
+
+def build_model(args, *, device, dtype, world_size, local_rank):
+    """PEFT model (+ kernel compile, + non-zero B init). Returns (peft, parsed_target_modules, svd_rank)."""
     parsed_target_modules = parse_target_modules(args.target_modules)
     svd_rank = args.svd_rank if args.svd_rank is not None else args.lora_r
 
@@ -1882,22 +1859,20 @@ def main():
     if args.compile:
         from lora_playground.optim import enable_kernel_compile
         enable_kernel_compile()
-    bare_model = peft.bare_model
-    model = peft.train_model
-    liger_applied = peft.liger_applied
-    dense_targets = peft.dense_targets
-    ucv_target_names = peft.ucv_target_names
-
     if args.training_mode == "lora" and args.lora_init_b != "zero":
         from lora_playground.utils import override_lora_init
-        overrides = override_lora_init(bare_model, args.lora_init_b)
+        overrides = override_lora_init(peft.bare_model, args.lora_init_b)
         log_event({
             "event": "lora_init_override",
             "mode": args.lora_init_b,
             "n_layers": len(overrides),
             "delta_w0_frob_total": sum(x[1] for x in overrides),
         })
+    return peft, parsed_target_modules, svd_rank
 
+
+def resolve_effective_optimizer(args):
+    """(effective_optimizer, rank_constraint) for --training_mode / --optimizer."""
     if args.training_mode == "lora":
         if args.optimizer in {"svd-step-adamw", "svd-cumulative-adamw", "galore-adamw", "adam-ucv-core-lora"}:
             raise ValueError(f"{args.optimizer} requires a non-lora training_mode.")
@@ -1923,7 +1898,11 @@ def main():
             raise ValueError("galore training_mode requires --optimizer galore-adamw.")
         effective_optimizer = "galore-adamw"
         rank_constraint = "galore_projection"
+    return effective_optimizer, rank_constraint
 
+
+def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targets, svd_rank):
+    """build_optimizer with every CLI knob forwarded. Returns (optimizer, svd_niter)."""
     svd_niter = None if args.svd_niter < 0 else args.svd_niter
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
     # lora_A/lora_B traversal works regardless of wrapping. The pair_state
@@ -2043,62 +2022,25 @@ def main():
         beta1=args.beta1,
         beta2=args.beta2,
     )
-    if args.optim_heldout_probe:
-        if get_world_size() != 1:
-            raise ValueError("--optim_heldout_probe currently requires one process")
-        if args.optim_heldout_probe_batches < 1:
-            raise ValueError("--optim_heldout_probe_batches must be at least 1")
-        if not args.log_heavy_diagnostics or getattr(optimizer, "precond", None) != "factorwise":
-            raise ValueError(
-                "--optim_heldout_probe requires --log_heavy_diagnostics and "
-                "--precond factorwise"
-            )
-        if (args.optim_heldout_identity_scale is not None
-                and (not math.isfinite(args.optim_heldout_identity_scale)
-                     or args.optim_heldout_identity_scale <= 0)):
-            raise ValueError("--optim_heldout_identity_scale must be finite and positive")
-    elif args.optim_heldout_probe_exit or args.optim_heldout_identity_scale is not None:
-        raise ValueError(
-            "--optim_heldout_probe_exit and --optim_heldout_identity_scale "
-            "require --optim_heldout_probe"
-        )
-    if args.optim_small_slot_microbatch_probe:
-        if not args.optim_heldout_probe:
-            raise ValueError(
-                "--optim_small_slot_microbatch_probe requires --optim_heldout_probe")
-        if args.lora_r != 16:
-            raise ValueError(
-                "--optim_small_slot_microbatch_probe is the checkpoint-local r=16 probe")
-        if args.grad_accum_steps < 2:
-            raise ValueError(
-                "--optim_small_slot_microbatch_probe requires grad_accum_steps >= 2 "
-                "to distinguish centered and uncentered microbatch moments")
-    scheduler = get_scheduler(
+    return optimizer, svd_niter
+
+
+def build_scheduler(args, optimizer):
+    """LR scheduler over args.max_steps."""
+    return get_scheduler(
         name=args.lr_scheduler_type,
         optimizer=optimizer,
         num_warmup_steps=args.warmup_steps,
         num_training_steps=args.max_steps,
     )
 
-    wandb_run = None
-    # Wandb on rank 0 only — every rank logging the same run would either
-    # corrupt the run state or require per-rank child runs that downstream
-    # tooling doesn't expect.
-    if args.wandb_project and is_main():
-        import wandb
 
-        run_name = args.wandb_run_name or (
-            f"{args.optimizer}_lr{args.lr}_lp{args.lora_plus_multiplier}_s{args.seed}"
-        )
-        wandb_run = wandb.init(
-            project=args.wandb_project,
-            name=run_name,
-            config=vars(args),
-            resume="never",
-        )
-
+def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_constraint, device, use_bf16,
+                       train_dataset, eval_dataset, bare_model, liger_applied, dense_targets, ucv_target_names,
+                       parsed_target_modules, svd_rank, svd_niter, world_size, docs_per_slot_mean):
+    """The run's `config` event payload (logged once at startup)."""
+    _attempt = attempt
     dirty_state = git_dirty_state()
-    _attempt = _current_attempt_metadata(args)
     _semantic_revisions = semantic_revisions(
         optimizer,
         {"data_pipeline_version": args.data_pipeline_version},
@@ -2110,7 +2052,7 @@ def main():
         semantic_revision=_semantic_revisions["optimizer_impl"],
         implementation_revision=_git_commit,
     )
-    log_event(
+    return (
         {
             "event": "config",
             **_attempt,
@@ -2261,6 +2203,197 @@ def main():
         }
     )
 
+
+def override_resumed_lr(optimizer, scheduler, lr):
+    """--resume_override_lr: replace the lr that load_checkpoint restored. Returns the checkpoint lrs."""
+    # load_checkpoint restored the checkpoint's lr into optimizer.param_groups
+    # (pytorch_state) and the scheduler's base_lrs; replace both with `lr`.
+    checkpoint_lrs = sorted({float(g["lr"]) for g in optimizer.param_groups})
+    for g in optimizer.param_groups:
+        g["lr"] = lr
+        g["initial_lr"] = lr
+    if scheduler is not None and hasattr(scheduler, "base_lrs"):
+        scheduler.base_lrs = [lr] * len(scheduler.base_lrs)
+        if getattr(scheduler, "_last_lr", None) is not None:
+            scheduler._last_lr = [lr] * len(scheduler._last_lr)
+    return checkpoint_lrs
+
+
+def make_eval_payload(*, step, start_step, step_loss, step_tokens, eval_loss, total_tokens, start_tokens,
+                      train_elapsed, eval_sec, resume_segment, lr, device, mfu_n_params, mfu_peak_tflops,
+                      mfu_flops_per_token_per_param):
+    """The `eval` event payload. `start_tokens` is total_tokens at segment start (the resumed count, else 0)."""
+    peak_memory_mb = None
+    if device.type == "cuda":
+        peak_memory_mb = torch.cuda.max_memory_allocated() / 1024**2
+    # MFU diagnostic: 6·N·T / (step_time × peak_TFLOPS). Computed
+    # over the cumulative train window so transient stalls don't
+    # spike a single number. Skipped on CPU (no peak FLOPs to
+    # divide by) or when peak lookup failed (unknown GPU). On
+    # contended GPUs the number is meaningless — only trust under
+    # exclusive allocation.
+    # Use post-resume segment counters so MFU reflects current
+    # throughput, not "ratio of segment-elapsed to absolute-step".
+    _seg_steps_for_mfu = step - start_step + 1
+    _seg_tokens_for_mfu = total_tokens - start_tokens
+    mean_step_time = train_elapsed / max(_seg_steps_for_mfu, 1)
+    mean_tokens_per_step = _seg_tokens_for_mfu / max(_seg_steps_for_mfu, 1)
+    if device.type == "cuda" and mfu_peak_tflops is not None:
+        mfu = compute_mfu(
+            n_params=mfu_n_params,
+            tokens_per_step=int(mean_tokens_per_step),
+            step_time_sec=mean_step_time,
+            peak_tflops=mfu_peak_tflops,
+            flops_per_token_per_param=mfu_flops_per_token_per_param,
+        )
+    else:
+        mfu = None
+    # `train_elapsed_sec` and `tokens_per_sec` reflect the
+    # POST-RESUME segment only (timer starts at loop entry). For
+    # cumulative wall, subscribe to per-resume segments via
+    # `resume_segment` + the loader's stitching.
+    segment_tokens = total_tokens - start_tokens
+    return {
+        "event": "eval",
+        "step": step,
+        "train_loss": step_loss / max(step_tokens, 1),
+        "eval_loss": eval_loss,
+        "tokens": total_tokens,
+        "train_elapsed_sec": train_elapsed,
+        "eval_sec": eval_sec,
+        "tokens_per_sec": segment_tokens / max(train_elapsed, 1e-9),
+        "resume_segment": resume_segment,
+        "peak_memory_mb": peak_memory_mb,
+        "lr": lr,
+        "mfu": mfu,
+        "mfu_peak_tflops": mfu_peak_tflops,
+        "mfu_n_params": mfu_n_params,
+        "mfu_flops_per_token_per_param": mfu_flops_per_token_per_param,
+    }
+
+
+def main():
+    args = make_parser().parse_args()
+    if args.lowrank_rank is None:        # k = r default, resolved before the config event is logged
+        args.lowrank_rank = args.lora_r
+    if args.freeze_factorwise_slots and args.resume_from is None:
+        raise ValueError("--freeze_factorwise_slots requires --resume_from.")
+    resume_replay_original_dataloader = _resume_replays_original_dataloader(args)
+    resume_restore_rng_state = _resume_restores_rng_state(args)
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    set_seed(args.seed)
+
+    # Initialize the distributed process group if launched under torchrun /
+    # SLURM with WORLD_SIZE > 1. No-op otherwise (single-GPU back-compat).
+    rank, world_size, local_rank = init_distributed()
+
+    # If --global_batch_size is set, derive grad_accum_steps so that
+    # batch_size × grad_accum × world_size == global_batch_size. The per-rank
+    # batch_size keeps its CLI value (sized to fit GPU memory); grad_accum is
+    # the lever we adjust to hit the target global batch.
+    if args.global_batch_size is not None:
+        denom = args.batch_size * world_size
+        if args.global_batch_size % denom != 0:
+            raise ValueError(
+                f"--global_batch_size {args.global_batch_size} is not divisible "
+                f"by per-rank batch_size {args.batch_size} × world_size "
+                f"{world_size} = {denom}. Adjust --batch_size or "
+                f"--global_batch_size so they divide cleanly."
+            )
+        derived_accum = args.global_batch_size // denom
+        if derived_accum < 1:
+            raise ValueError(
+                f"--global_batch_size {args.global_batch_size} is smaller than "
+                f"per-rank batch_size {args.batch_size} × world_size "
+                f"{world_size} = {denom}; cannot derive a positive "
+                f"grad_accum_steps."
+            )
+        args.grad_accum_steps = derived_accum
+
+    if args.debug_higham_residual:
+        from lora_playground import utils as _utils
+        _utils.HIGHAM_DEBUG["enabled"] = True
+
+    device, use_bf16, dtype = resolve_device(args, world_size, local_rank)
+
+    tokenizer, train_dataset, eval_dataset, docs_per_slot_mean = load_datasets(args)
+
+    check_single_pass(args, train_dataset, world_size, docs_per_slot_mean)
+
+    train_loader, eval_loader, train_sampler = build_loaders(
+        args, train_dataset, eval_dataset, tokenizer,
+        device=device, use_bf16=use_bf16, world_size=world_size, rank=rank)
+
+    peft, parsed_target_modules, svd_rank = build_model(
+        args, device=device, dtype=dtype, world_size=world_size, local_rank=local_rank)
+    bare_model = peft.bare_model
+    model = peft.train_model
+    liger_applied = peft.liger_applied
+    dense_targets = peft.dense_targets
+    ucv_target_names = peft.ucv_target_names
+
+    effective_optimizer, rank_constraint = resolve_effective_optimizer(args)
+
+    optimizer, svd_niter = build_optimizer_from_args(
+        args, bare_model, effective_optimizer, dense_targets, svd_rank)
+    if args.optim_heldout_probe:
+        if get_world_size() != 1:
+            raise ValueError("--optim_heldout_probe currently requires one process")
+        if args.optim_heldout_probe_batches < 1:
+            raise ValueError("--optim_heldout_probe_batches must be at least 1")
+        if not args.log_heavy_diagnostics or getattr(optimizer, "precond", None) != "factorwise":
+            raise ValueError(
+                "--optim_heldout_probe requires --log_heavy_diagnostics and "
+                "--precond factorwise"
+            )
+        if (args.optim_heldout_identity_scale is not None
+                and (not math.isfinite(args.optim_heldout_identity_scale)
+                     or args.optim_heldout_identity_scale <= 0)):
+            raise ValueError("--optim_heldout_identity_scale must be finite and positive")
+    elif args.optim_heldout_probe_exit or args.optim_heldout_identity_scale is not None:
+        raise ValueError(
+            "--optim_heldout_probe_exit and --optim_heldout_identity_scale "
+            "require --optim_heldout_probe"
+        )
+    if args.optim_small_slot_microbatch_probe:
+        if not args.optim_heldout_probe:
+            raise ValueError(
+                "--optim_small_slot_microbatch_probe requires --optim_heldout_probe")
+        if args.lora_r != 16:
+            raise ValueError(
+                "--optim_small_slot_microbatch_probe is the checkpoint-local r=16 probe")
+        if args.grad_accum_steps < 2:
+            raise ValueError(
+                "--optim_small_slot_microbatch_probe requires grad_accum_steps >= 2 "
+                "to distinguish centered and uncentered microbatch moments")
+    scheduler = build_scheduler(args, optimizer)
+
+    wandb_run = None
+    # Wandb on rank 0 only — every rank logging the same run would either
+    # corrupt the run state or require per-rank child runs that downstream
+    # tooling doesn't expect.
+    if args.wandb_project and is_main():
+        import wandb
+
+        run_name = args.wandb_run_name or (
+            f"{args.optimizer}_lr{args.lr}_lp{args.lora_plus_multiplier}_s{args.seed}"
+        )
+        wandb_run = wandb.init(
+            project=args.wandb_project,
+            name=run_name,
+            config=vars(args),
+            resume="never",
+        )
+
+    _attempt = _current_attempt_metadata(args)
+    log_event(build_config_event(
+        args, attempt=_attempt, optimizer=optimizer, effective_optimizer=effective_optimizer,
+        rank_constraint=rank_constraint, device=device, use_bf16=use_bf16, train_dataset=train_dataset,
+        eval_dataset=eval_dataset, bare_model=bare_model, liger_applied=liger_applied,
+        dense_targets=dense_targets, ucv_target_names=ucv_target_names,
+        parsed_target_modules=parsed_target_modules, svd_rank=svd_rank, svd_niter=svd_niter,
+        world_size=world_size, docs_per_slot_mean=docs_per_slot_mean))
+
     # MFU numerator: model FLOPs per step ≈ c · N_total · tokens_per_step,
     # where c is 4 for LoRA/UCV (frozen base, no param-grad pass) or 6
     # for full FT, +2 if gradient checkpointing is on. We capture N_total
@@ -2316,16 +2449,7 @@ def main():
             resume_segment = resume_event["resume_segment"]
             log_event(resume_event)
             if args.resume_override_lr:
-                # load_checkpoint restored the checkpoint's lr into optimizer.param_groups
-                # (pytorch_state) and the scheduler's base_lrs; replace both with --lr.
-                checkpoint_lrs = sorted({float(g["lr"]) for g in optimizer.param_groups})
-                for g in optimizer.param_groups:
-                    g["lr"] = args.lr
-                    g["initial_lr"] = args.lr
-                if scheduler is not None and hasattr(scheduler, "base_lrs"):
-                    scheduler.base_lrs = [args.lr] * len(scheduler.base_lrs)
-                    if getattr(scheduler, "_last_lr", None) is not None:
-                        scheduler._last_lr = [args.lr] * len(scheduler._last_lr)
+                checkpoint_lrs = override_resumed_lr(optimizer, scheduler, args.lr)
                 log_event({
                     "event": "resume_lr_override",
                     "step": resume_state["step"],
@@ -2917,58 +3041,13 @@ def main():
             cuda_sync()
             eval_sec = time.perf_counter() - eval_start
             eval_elapsed += eval_sec
-            peak_memory_mb = None
-            if device.type == "cuda":
-                peak_memory_mb = torch.cuda.max_memory_allocated() / 1024**2
-            # MFU diagnostic: 6·N·T / (step_time × peak_TFLOPS). Computed
-            # over the cumulative train window so transient stalls don't
-            # spike a single number. Skipped on CPU (no peak FLOPs to
-            # divide by) or when peak lookup failed (unknown GPU). On
-            # contended GPUs the number is meaningless — only trust under
-            # exclusive allocation.
-            # Use post-resume segment counters so MFU reflects current
-            # throughput, not "ratio of segment-elapsed to absolute-step".
-            _seg_steps_for_mfu = step - start_step + 1
-            _seg_tokens_for_mfu = total_tokens - (
-                resume_state["total_tokens"] if resume_state else 0
-            )
-            mean_step_time = train_elapsed / max(_seg_steps_for_mfu, 1)
-            mean_tokens_per_step = _seg_tokens_for_mfu / max(_seg_steps_for_mfu, 1)
-            if device.type == "cuda" and mfu_peak_tflops is not None:
-                mfu = compute_mfu(
-                    n_params=mfu_n_params,
-                    tokens_per_step=int(mean_tokens_per_step),
-                    step_time_sec=mean_step_time,
-                    peak_tflops=mfu_peak_tflops,
-                    flops_per_token_per_param=mfu_flops_per_token_per_param,
-                )
-            else:
-                mfu = None
-            # `train_elapsed_sec` and `tokens_per_sec` reflect the
-            # POST-RESUME segment only (timer starts at loop entry). For
-            # cumulative wall, subscribe to per-resume segments via
-            # `resume_segment` + the loader's stitching.
-            segment_steps = step - start_step + 1
-            segment_tokens = total_tokens - (
-                resume_state["total_tokens"] if resume_state else 0
-            )
-            eval_payload = {
-                "event": "eval",
-                "step": step,
-                "train_loss": step_loss / max(step_tokens, 1),
-                "eval_loss": eval_loss,
-                "tokens": total_tokens,
-                "train_elapsed_sec": train_elapsed,
-                "eval_sec": eval_sec,
-                "tokens_per_sec": segment_tokens / max(train_elapsed, 1e-9),
-                "resume_segment": resume_segment,
-                "peak_memory_mb": peak_memory_mb,
-                "lr": scheduler.get_last_lr()[0],
-                "mfu": mfu,
-                "mfu_peak_tflops": mfu_peak_tflops,
-                "mfu_n_params": mfu_n_params,
-                "mfu_flops_per_token_per_param": mfu_flops_per_token_per_param,
-            }
+            eval_payload = make_eval_payload(
+                step=step, start_step=start_step, step_loss=step_loss, step_tokens=step_tokens,
+                eval_loss=eval_loss, total_tokens=total_tokens,
+                start_tokens=resume_state["total_tokens"] if resume_state else 0,
+                train_elapsed=train_elapsed, eval_sec=eval_sec, resume_segment=resume_segment,
+                lr=scheduler.get_last_lr()[0], device=device, mfu_n_params=mfu_n_params,
+                mfu_peak_tflops=mfu_peak_tflops, mfu_flops_per_token_per_param=mfu_flops_per_token_per_param)
             log_event(eval_payload)
             if weight_ema is not None and weight_ema.n > 0:
                 for _b, _l in weight_ema.evaluate(lambda: evaluate_rng_neutral(model, eval_loader, device)).items():

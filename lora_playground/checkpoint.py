@@ -351,6 +351,45 @@ def _resolve_ckpt_dir(path) -> Optional[Path]:
     return _mu.resolve_checkpoint(path, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
 
 
+def read_checkpoint(ckpt_dir_or_parent, *, adapter_in_memory: bool = False) -> Optional[dict]:
+    """Read a checkpoint into host memory without touching any model/optimizer.
+
+    Returns None when nothing usable resolves (same rule as `load_checkpoint`),
+    else `{"ckpt_dir", "meta", "payload", "adapter"}`: `payload` is the
+    optimizer payload (`load_optimizer_payload`, CPU tensors) and `adapter` is
+    the PEFT adapter state dict on CPU when `adapter_in_memory`, else None (then
+    `apply_checkpoint` reads the adapter from disk with `load_adapter`, the
+    path `load_checkpoint` has always taken). Callers that apply one read many
+    times (lora_playground.branch_driver) pass a deep copy each time:
+    `apply_checkpoint` may alias tensors that already sit on the target device.
+    """
+    ckpt_dir = _resolve_ckpt_dir(ckpt_dir_or_parent)
+    if ckpt_dir is None:
+        return None
+    with open(_meta_path(ckpt_dir)) as fh:
+        meta = json.load(fh)
+    adapter = None
+    if adapter_in_memory:
+        from peft.utils import load_peft_weights
+        adapter = load_peft_weights(str(_adapter_dir(ckpt_dir)), device="cpu")
+    return {"ckpt_dir": ckpt_dir, "meta": meta,
+            "payload": load_optimizer_payload(ckpt_dir), "adapter": adapter}
+
+
+def _load_adapter_state(bare_model, adapter_state) -> None:
+    """In-memory twin of `PeftModel.load_adapter(..., adapter_name="default",
+    is_trainable=True)` for an adapter that already exists: copy the weights in
+    place (`set_peft_model_state_dict`) and apply the same adapter-dtype cast."""
+    from peft import set_peft_model_state_dict
+    res = set_peft_model_state_dict(bare_model, adapter_state, adapter_name="default")
+    missing = [k for k in res.missing_keys if "lora_" in k and "default" in k]
+    if missing or res.unexpected_keys:
+        raise ValueError(f"adapter state does not fit the model: missing {missing[:4]}, "
+                         f"unexpected {list(res.unexpected_keys)[:4]}")
+    if hasattr(bare_model.base_model, "_cast_adapter_dtype"):
+        bare_model.base_model._cast_adapter_dtype(adapter_name="default", autocast_adapter_dtype=True)
+
+
 def load_checkpoint(
     ckpt_dir_or_parent,
     *,
@@ -364,23 +403,36 @@ def load_checkpoint(
     Old checkpoints remain loadable: explicit attempt/lineage fields are
     returned as ``None`` when their sidecar predates schema version 2.
     """
-    ckpt_dir = _resolve_ckpt_dir(ckpt_dir_or_parent)
-    if ckpt_dir is None:
+    ckpt = read_checkpoint(ckpt_dir_or_parent)
+    if ckpt is None:
         return None
+    return apply_checkpoint(ckpt, bare_model=bare_model, optimizer=optimizer,
+                            scheduler=scheduler, restore_rng=restore_rng)
 
-    with open(_meta_path(ckpt_dir)) as fh:
-        meta = json.load(fh)
+
+def apply_checkpoint(
+    ckpt: dict,
+    *,
+    bare_model,
+    optimizer,
+    scheduler=None,
+    restore_rng: bool = False,
+) -> dict:
+    """Restore a `read_checkpoint` result in place; returns `load_checkpoint`'s metadata dict."""
+    ckpt_dir, meta, payload = ckpt["ckpt_dir"], ckpt["meta"], ckpt["payload"]
 
     # 1. Load adapter weights into the existing "default" slot. is_trainable
     #    True so grads keep flowing on resume.
-    bare_model.load_adapter(
-        str(_adapter_dir(ckpt_dir)),
-        adapter_name="default",
-        is_trainable=True,
-    )
+    if ckpt.get("adapter") is None:
+        bare_model.load_adapter(
+            str(_adapter_dir(ckpt_dir)),
+            adapter_name="default",
+            is_trainable=True,
+        )
+    else:
+        _load_adapter_state(bare_model, ckpt["adapter"])
 
     # 2. Optimizer state, either format (see `load_optimizer_payload`).
-    payload = load_optimizer_payload(ckpt_dir)
 
     if "pytorch_state" in payload:
         try:
@@ -460,6 +512,68 @@ def load_checkpoint(
         "rng_state_present": rng_state is not None,
         "rng_restore_status": rng_restore_status,
     }
+
+
+def _same(live, saved) -> bool:
+    return (isinstance(live, torch.Tensor) and live.shape == saved.shape
+            and torch.equal(live.detach(), saved.to(live.device, live.dtype)))
+
+
+def checkpoint_mismatches(ckpt: dict, *, bare_model, optimizer) -> list:
+    """Names of live tensors that differ from a `read_checkpoint` result (empty = fully restored).
+
+    Checks the adapter weights (needs `read_checkpoint(adapter_in_memory=True)`),
+    the stock optimizer state, every pair_state tensor (after this optimizer's
+    key renames) and the persisted group_state tensors."""
+    bad = []
+    if ckpt.get("adapter") is not None:
+        from peft.utils import get_peft_model_state_dict
+        live = get_peft_model_state_dict(bare_model, adapter_name="default")
+        if set(live) != set(ckpt["adapter"]):
+            bad.append("adapter:keys")
+        bad += [f"adapter:{k}" for k, v in ckpt["adapter"].items() if k in live and not _same(live[k], v)]
+    payload = ckpt["payload"]
+    saved_state = (payload.get("pytorch_state") or {}).get("state") or {}
+    live_state = optimizer.state_dict()["state"]
+    if saved_state and len(saved_state) == len(live_state):
+        for pid, entry in saved_state.items():
+            for k, v in entry.items():
+                if isinstance(v, torch.Tensor) and not _same(live_state[pid].get(k), v):
+                    bad.append(f"optimizer.state[{pid}].{k}")
+    if "pair_state" in payload and getattr(optimizer, "pair_state", None) is not None:
+        aliases = _pair_state_alias_stages(optimizer)
+        for i, entry in payload["pair_state"].items():
+            dst = optimizer.pair_state.get(i)
+            if dst is None:
+                continue
+            entry = _apply_pair_state_renames(entry, dst.keys(), aliases)
+            for k, v in entry.items():
+                if k not in _PAIR_STATE_SKIP_LOAD and isinstance(v, torch.Tensor) and not _same(dst.get(k), v):
+                    bad.append(f"pair_state[{i}].{k}")
+    if "group_state" in payload and getattr(optimizer, "group_state", None):
+        for gid, entry in enumerate(payload["group_state"][:len(optimizer.group_state)]):
+            dst = optimizer.group_state[gid]
+            for k, v in entry.items():
+                if isinstance(v, torch.Tensor) and not _same(dst.get(k), v):
+                    bad.append(f"group_state[{gid}].{k}")
+    return bad
+
+
+def tensor_fingerprint(obj) -> list:
+    """Float64 sums of every tensor in a nested container, in traversal order.
+
+    Cheap proof that an in-memory checkpoint was not mutated by a run that
+    restored from it (compare the fingerprint before and after)."""
+    out = []
+    if isinstance(obj, torch.Tensor):
+        out.append(obj.detach().double().sum().item() if obj.numel() else 0.0)
+    elif isinstance(obj, dict):
+        for k in obj:
+            out += tensor_fingerprint(obj[k])
+    elif isinstance(obj, (list, tuple)):
+        for x in obj:
+            out += tensor_fingerprint(x)
+    return out
 
 
 def prune_checkpoints(parent_dir, keep_last: int) -> None:
