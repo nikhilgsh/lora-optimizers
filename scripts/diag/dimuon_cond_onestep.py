@@ -89,6 +89,7 @@ def main():
     ap.add_argument("--prep", default="", choices=["", "g", "kfac", "draws"],
                     help="compute one shared input, save it under --shared, and exit")
     ap.add_argument("--shared", default=None, help="dir of shared inputs (g.pt, draws.pt, kfac/); loaded, not recomputed")
+    ap.add_argument("--kfac_layers", default="0:1000", help="prep kfac: layer range lo:hi (split to bound memory)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     t0 = time.time()
@@ -175,9 +176,11 @@ def main():
     in_key = [(L, IN_GROUP[t]) for L, t in lay]
     Sin, Sout, kf_tok = {}, [None] * n, 0
     if a.prep == "kfac":
+        lo, hi = (int(x) for x in a.kfac_layers.split(":"))
+        sel = [i for i in range(n) if lo <= lay[i][0] < hi]
         owner = {}
-        for i, k in enumerate(in_key):
-            owner.setdefault(k, i)
+        for i in sel:
+            owner.setdefault(in_key[i], i)
         state = {}
 
         def hook(mod, inp, out, i):
@@ -190,7 +193,7 @@ def main():
                     d_ = g[0][m_].float()
                     Sout[i] = d_.T @ d_ if Sout[i] is None else Sout[i].add_(d_.T @ d_)
                 out.register_hook(ghook)
-        hs = [m.register_forward_hook(lambda mod, inp, out, i=i: hook(mod, inp, out, i)) for i, m in enumerate(mods)]
+        hs = [mods[i].register_forward_hook(lambda mod, inp, out, i=i: hook(mod, inp, out, i)) for i in sel]
         for A, B in pairs:
             A.requires_grad_(True); B.requires_grad_(True)
         gen = torch.Generator(device=dev).manual_seed(1234)
@@ -206,6 +209,8 @@ def main():
             kf_tok += int(mpos.sum())
             for A, B in pairs:
                 A.grad = B.grad = None
+            del lg, yh
+            gc.collect()
         for h_ in hs:
             h_.remove()
         for A, B in pairs:
@@ -224,7 +229,7 @@ def main():
                        os.path.join(a.shared, "kfac", fn))
         for ik in list(Sin):
             save_eig(Sin.pop(ik), f"in_{ik[0]}_{ik[1]}.pt")
-        for i in range(n):
+        for i in sel:
             save_eig(Sout[i], f"out_{i}.pt")
             Sout[i] = None
         log({"event": "prep_done", "part": "kfac", "sec": time.time() - t0})
