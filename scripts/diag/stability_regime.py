@@ -120,7 +120,7 @@ GPU_ROWS = 4      # Lanczos basis rows kept on the device; the rest on the host 
 
 def top_ritz(product, d, device, steps, seed, log=None):
     """Lanczos (full reorthogonalisation) on product; returns (top-3 Ritz values, top Ritz vector (unit),
-    residual |beta_m s_m| of the top pair, seconds)."""
+    convergence dict (top Ritz value one step earlier, alpha, beta), seconds)."""
     g = torch.Generator(device=device).manual_seed(seed)
     v0 = torch.randn(d, device=device, generator=g, dtype=torch.float32)
     t0 = time.time()
@@ -138,8 +138,11 @@ def top_ritz(product, d, device, steps, seed, log=None):
     if Qc is not None and m > ng:
         y = y + (Qc[:m - ng].T.float() @ sk[ng:m]).to(device)
     y = y/y.norm()
-    res = float(abs(be[m - 1]*S[m - 1, k])) if len(be) >= m else 0.0
-    return sorted(th.tolist(), reverse=True)[:3], y, res, time.time() - t0
+    # lanczos_full does not return the last beta, so the residual is not available; the convergence read is the
+    # change of the top Ritz value between the (m-1)- and m-step tridiagonals
+    prev = float(np.linalg.eigvalsh(T[:m - 1, :m - 1])[-1]) if m > 1 else float("nan")
+    return sorted(th.tolist(), reverse=True)[:3], y, dict(top_ritz_prev_step=prev, alpha=al.tolist(),
+                                                          beta=be.tolist()), time.time() - t0
 
 
 def build_ops(model, names, rows_A, rows_B, device, chunk, mask_dtype):
@@ -187,17 +190,18 @@ def measure(model, names, ops, steps, seed, D=None, log=None, max_minutes=None):
         out["aborted"] = f"projected {out['projected_minutes']:.1f} min > budget {max_minutes} min"
         return out
     th, y, res, sec = top_ritz(lambda q: H(opA, q), d, dev, steps, seed, log)
-    out["H"] = dict(ritz_top3_A=th, lam_A=th[0], residual_A=res, rq_B=float(torch.dot(y, H(opB, y))),
+    out["H"] = dict(ritz_top3_A=th, lam_A=th[0], convergence=res, rq_B=float(torch.dot(y, H(opB, y))),
                     lanczos_steps=steps, seconds=sec)
     if log:
-        log(f"H: top Ritz {th}, residual {res:.3g}, held-out rq_B {out['H']['rq_B']:.4g}")
+        log(f"H: top Ritz {th} (one step earlier {res['top_ritz_prev_step']:.4g}), held-out rq_B {out['H']['rq_B']:.4g}")
     if D is not None:
         s = D.rsqrt()
         th, y, res, sec = top_ritz(lambda q: s*H(opA, s*q), d, dev, steps, seed + 1, log)
-        out["PH"] = dict(ritz_top3_A=th, lam_A=th[0], residual_A=res, rq_B=float(torch.dot(y, s*H(opB, s*y))),
+        out["PH"] = dict(ritz_top3_A=th, lam_A=th[0], convergence=res, rq_B=float(torch.dot(y, s*H(opB, s*y))),
                          lanczos_steps=steps, seconds=sec)
         if log:
-            log(f"P^-1 H: top Ritz {th}, residual {res:.3g}, held-out rq_B {out['PH']['rq_B']:.4g}")
+            log(f"P^-1 H: top Ritz {th} (one step earlier {res['top_ritz_prev_step']:.4g}), held-out rq_B "
+                f"{out['PH']['rq_B']:.4g}")
     return out
 
 
