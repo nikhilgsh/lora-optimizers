@@ -216,11 +216,15 @@ def kl_fit(Gs: torch.Tensor, diag: bool, iters: int = 8, delta: float = 1e-4):
     N, d_out, d_in = Gs.shape
     dev = Gs.device
 
+    from .spectral import lambda_max_power_iter_psd_batched
+
+    def lmax(X):
+        return lambda_max_power_iter_psd_batched(0.5 * (X + X.T), n_iters=30)[0].reshape(()).clamp_min(1e-30)
+
     def dinv(X):
         if X.dim() == 1:
             return 1.0 / (X / X.max().clamp_min(1e-30) + delta)
-        lam = torch.linalg.eigvalsh(0.5 * (X + X.T)).max().clamp_min(1e-30)
-        return torch.linalg.inv(0.5 * (X + X.T) / lam + delta * torch.eye(X.shape[0], device=dev))
+        return torch.linalg.inv(0.5 * (X + X.T) / lmax(X) + delta * torch.eye(X.shape[0], device=dev))
     P = torch.ones(d_out, device=dev) if diag else torch.eye(d_out, device=dev)
     Q = torch.ones(d_in, device=dev) if diag else torch.eye(d_in, device=dev)
     rel = None
@@ -229,7 +233,7 @@ def kl_fit(Gs: torch.Tensor, diag: bool, iters: int = 8, delta: float = 1e-4):
         GQ = Gs * Qi if diag else Gs @ Qi
         Pn = (GQ * Gs).sum((0, 2)) / (N * d_in) if diag else torch.einsum("noi,npi->op", GQ, Gs) / (N * d_in)
         del GQ
-        norm = lambda X: X / (X.max() if diag else torch.linalg.eigvalsh(0.5 * (X + X.T)).max()).clamp_min(1e-30)
+        norm = lambda X: X / (X.max().clamp_min(1e-30) if diag else lmax(X))
         rel = ((norm(Pn) - norm(P)).norm() / norm(Pn).norm()).item()
         P = Pn
         Pi = dinv(P)
