@@ -8,6 +8,7 @@
 #   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r  7: lr_scheduler
 #   8: grad_accum  9: max_steps  10: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$MAX_STEPS/$EVAL_EVERY
 #      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
+#   11: factor_geom (OPTIONAL; 1 = --merged_step_every 100 --factor_geom_log, the rsc_p1b cadence; absent/0 = off)
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
 seed=${3:-0}
@@ -18,6 +19,7 @@ lr_scheduler=${7:-constant}             # HF scheduler name (project default con
 grad_accum=${8:-env}
 max_steps=${9:-env}
 eval_every=${10:-env}
+factor_geom=${11:-0}
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
@@ -28,6 +30,13 @@ compile_args=()
 
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
+
+geom_args=()
+case "$factor_geom" in
+    1) geom_args=(--merged_step_every 100 --factor_geom_log) ;;
+    0) ;;
+    *) echo "sweep_dimuon_generic: factor_geom must be 0 or 1, got '$factor_geom'" >&2; exit 2 ;;
+esac
 
 ckpt_args=()
 if [ -n "${CHECKPOINT_DIR:-}" ]; then
@@ -60,4 +69,5 @@ python train_lora.py \
     --lr_scheduler_type "$lr_scheduler" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
+    "${geom_args[@]}" \
     "${ckpt_args[@]}"
