@@ -205,7 +205,10 @@ if [[ -n "${EMIT_PENDING:-}" ]]; then
     PENDING_DIR="${PENDING_DIR:-${REPO_DIR}/slurm_pending}"
     CELLS=$(grep -cve '^[[:space:]]*$' "${RUN_DIR}/tasks")
     TASKS_PER_GPU=$(( (CELLS + N_GPUS - 1) / N_GPUS ))
-    MAX_STEPS=$(grep -oE 'MAX_STEPS:-[0-9]+' "${RUN_DIR}/sweep.sh" | grep -oE '[0-9]+' | head -1 || true)
+    # Horizon for the wall check: the params file's max_steps cell (largest value) when the
+    # sweep sets it positionally, else the wrapper's MAX_STEPS default.
+    MAX_STEPS=$(python3 -c "import json,sys;v=json.load(open(sys.argv[1])).get('max_steps');print(max(int(x) for x in v) if v else '')" "${PARAM_FILE}" 2>/dev/null || true)
+    [[ -z "${MAX_STEPS}" ]] && MAX_STEPS=$(grep -oE 'MAX_STEPS:-[0-9]+' "${RUN_DIR}/sweep.sh" | grep -oE '[0-9]+' | head -1 || true)
     : "${MAX_STEPS:=0}"
     if [[ -z "${TIMING_S_PER_STEP:-}" ]]; then
         echo "EMIT_PENDING: set TIMING_S_PER_STEP=<wall-inclusive s/step> (measure via" >&2
