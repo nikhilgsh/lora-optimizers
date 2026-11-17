@@ -1,0 +1,10 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 42.494651794433594}
+{"event": "klfitc_layer", "L": 8, "sec": 110.93832206726074}
+{"event": "klfitc_layer", "L": 9, "sec": 169.49556708335876}
+{"event": "klfitc_layer", "L": 10, "sec": 226.9366009235382}
+{"event": "klfitc_layer", "L": 11, "sec": 281.7590174674988}
+{"event": "klfitc_layer", "L": 12, "sec": 338.85496068000793}
+{"event": "klfitc_layer", "L": 13, "sec": 388.9871528148651}
+{"event": "klfitc_layer", "L": 14, "sec": 447.02131700515747}
+{"event": "klfitc_layer", "L": 15, "sec": 506.6075761318207}
+{"event": "prep_done", "part": "klfitc", "sec": 506.6120636463165}

@@ -1,0 +1,24 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 3.4629263877868652}
+{"event": "loaded_draws", "K": 16, "file": "draws_b128a.pt,draws_b128b.pt", "sec": 10.70474100112915}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.504230976104736, "sec": 11.850992679595947}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.501272678375244, "sec": 12.195042371749878}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.501272678375244, "sec": 12.528863430023193}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.519871234893799, "sec": 12.91617226600647}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 4.54734468460083, "sec": 13.722695350646973}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 4.54734468460083, "sec": 14.520805835723877}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.797359943389893, "sec": 15.326794624328613}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.504230976104736, "sec": 15.713528156280518}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.501272678375244, "sec": 20.19225788116455}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 4.54734468460083, "sec": 28.960466623306274}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.797359943389893, "sec": 38.10493874549866}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.501272678375244, "sec": 46.44909596443176}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.519871234893799, "sec": 54.76533913612366}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 4.54734468460083, "sec": 63.976173877716064}
+{"event": "loaded_g", "sec": 72.88650250434875}
+{"event": "grads", "group": "h2+ls", "sec": 72.88662505149841}
+{"event": "cheap_terms", "sec": 72.90458011627197}
+{"event": "loaded_gbatch", "nb": 64, "sec": 79.62392568588257}
+{"event": "noise_gram", "dir": "cx_Dh_Dh", "sec": 87.4939923286438}
+{"event": "noise_gram", "dir": "cx_dm_Dh", "sec": 88.18992066383362}
+{"event": "noise_gram", "dir": "cx_gq_Dh", "sec": 88.69699382781982}
+{"event": "done", "out": "results/dimuon_cond/kfac/cx128_2.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 344.3370153903961}

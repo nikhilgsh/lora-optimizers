@@ -1,0 +1,26 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 6.239374399185181}
+{"event": "loaded_draws", "K": 16, "file": "draws_b128a.pt,draws_b128b.pt", "sec": 12.880173206329346}
+{"event": "loaded_fhat_draws", "K": 16, "file": "draws.pt", "sec": 15.73132038116455}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.481396198272705, "sec": 16.52732229232788}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.47844934463501, "sec": 17.031577348709106}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.47844934463501, "sec": 17.535236120224}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.497036457061768, "sec": 18.154473543167114}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 4.524464130401611, "sec": 19.539875507354736}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 4.524464130401611, "sec": 20.915367364883423}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.774548053741455, "sec": 22.290301084518433}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.481396198272705, "sec": 22.906294584274292}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.47844934463501, "sec": 30.300437211990356}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 4.524464130401611, "sec": 45.18922138214111}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.774548053741455, "sec": 60.90292239189148}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.47844934463501, "sec": 75.4373197555542}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.497036457061768, "sec": 90.22902631759644}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 4.524464130401611, "sec": 106.54551362991333}
+{"event": "loaded_g", "sec": 121.84946012496948}
+{"event": "grads", "group": "h2+ls", "sec": 121.8531584739685}
+{"event": "cheap_terms", "sec": 121.88386631011963}
+{"event": "loaded_gbatch", "nb": 64, "sec": 127.05489921569824}
+{"event": "noise_gram", "dir": "rs_fhi_q", "sec": 168.77953624725342}
+{"event": "noise_gram", "dir": "rs_fhi_h", "sec": 170.00539636611938}
+{"event": "noise_gram", "dir": "rs_fhm_q", "sec": 173.10250639915466}
+{"event": "noise_gram", "dir": "rs_fhm_h", "sec": 174.47132515907288}
+{"event": "done", "out": "results/dimuon_cond/kfac/cx128_4e.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 815.1294977664948}

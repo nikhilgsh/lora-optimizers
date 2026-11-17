@@ -1,0 +1,25 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 3.414346694946289}
+{"event": "loaded_draws", "K": 16, "file": "draws_b128a.pt,draws_b128b.pt", "sec": 10.091776609420776}
+{"event": "loaded_fhat_draws", "K": 16, "file": "draws.pt", "sec": 13.12017560005188}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.48191499710083, "sec": 13.80545973777771}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.4789509773254395, "sec": 14.22860598564148}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.4789509773254395, "sec": 14.65297794342041}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.497555255889893, "sec": 15.169501543045044}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 4.525051593780518, "sec": 16.298870086669922}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 4.525051593780518, "sec": 17.416529178619385}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.775089740753174, "sec": 18.539348602294922}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.48191499710083, "sec": 19.058098077774048}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.4789509773254395, "sec": 25.23296070098877}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 4.525051593780518, "sec": 37.512821197509766}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.775089740753174, "sec": 50.3792986869812}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.4789509773254395, "sec": 62.2000846862793}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.497555255889893, "sec": 73.84453177452087}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 4.525051593780518, "sec": 86.71194291114807}
+{"event": "loaded_g", "sec": 99.1632730960846}
+{"event": "grads", "group": "h2+ls", "sec": 99.16340255737305}
+{"event": "cheap_terms", "sec": 99.19308137893677}
+{"event": "loaded_gbatch", "nb": 64, "sec": 104.4339382648468}
+{"event": "noise_gram", "dir": "cx_gh_Dh", "sec": 170.92644906044006}
+{"event": "noise_gram", "dir": "rs_fhq_q", "sec": 173.38208413124084}
+{"event": "noise_gram", "dir": "rs_fhq_h", "sec": 175.92282390594482}
+{"event": "done", "out": "results/dimuon_cond/kfac/cx128_3.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 625.9520070552826}

@@ -1,0 +1,26 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 12.962828636169434}
+{"event": "loaded_draws", "K": 16, "file": "draws2.pt", "sec": 35.493200063705444}
+{"event": "loaded_fhat_draws", "K": 16, "file": "draws.pt", "sec": 62.63930678367615}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.504711627960205, "sec": 64.36982035636902}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.50176477432251, "sec": 65.01420760154724}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.50176477432251, "sec": 65.67442584037781}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.520351886749268, "sec": 66.98706459999084}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 4.547779560089111, "sec": 70.57973742485046}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 4.547779560089111, "sec": 74.05313205718994}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.797863483428955, "sec": 77.05067181587219}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.504711627960205, "sec": 78.36746263504028}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.50176477432251, "sec": 93.37985897064209}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 4.547779560089111, "sec": 123.20834112167358}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.797863483428955, "sec": 149.77479434013367}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.50176477432251, "sec": 174.34650230407715}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.520351886749268, "sec": 197.95989799499512}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 4.547779560089111, "sec": 225.97876691818237}
+{"event": "loaded_g", "sec": 254.12457394599915}
+{"event": "grads", "group": "h2+ls", "sec": 254.12467908859253}
+{"event": "cheap_terms", "sec": 254.14296197891235}
+{"event": "loaded_gbatch", "nb": 64, "sec": 292.55465483665466}
+{"event": "noise_gram", "dir": "rs_fhi_q", "sec": 87.48773097991943}
+{"event": "noise_gram", "dir": "rs_fhi_h", "sec": 89.70965480804443}
+{"event": "noise_gram", "dir": "rs_fhm_q", "sec": 88.07611918449402}
+{"event": "noise_gram", "dir": "rs_fhm_h", "sec": 88.64247727394104}
+{"event": "done", "out": "results/dimuon_cond/kfac/cx16_4g.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 646.8750641345978}

@@ -1,0 +1,6 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 40.45582985877991}
+{"event": "seqstats", "seq": 0, "sec": 51.08197617530823}
+{"event": "seqstats", "seq": 16, "sec": 62.158873319625854}
+{"event": "seqstats", "seq": 32, "sec": 73.1773042678833}
+{"event": "seqstats", "seq": 48, "sec": 84.1144905090332}
+{"event": "prep_done", "part": "seqstats", "sec": 100.15211582183838}

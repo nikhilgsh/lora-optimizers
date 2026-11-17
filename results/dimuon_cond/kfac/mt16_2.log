@@ -1,0 +1,25 @@
+{"event": "loaded", "n_pairs": 112, "optimizer": "dimuon-lora", "step": null, "sec": 39.22044372558594}
+{"event": "loaded_draws", "K": 16, "file": "draws2.pt", "sec": 124.46217322349548}
+{"event": "kfac_dirs", "i": 0, "gpu_gb": 4.49931001663208, "sec": 136.96532607078552}
+{"event": "kfac_dirs", "i": 1, "gpu_gb": 4.497833728790283, "sec": 137.35345125198364}
+{"event": "kfac_dirs", "i": 2, "gpu_gb": 4.497833728790283, "sec": 137.7147138118744}
+{"event": "kfac_dirs", "i": 3, "gpu_gb": 4.514950275421143, "sec": 138.4174780845642}
+{"event": "kfac_dirs", "i": 4, "gpu_gb": 4.536495685577393, "sec": 140.11822175979614}
+{"event": "kfac_dirs", "i": 5, "gpu_gb": 4.536495685577393, "sec": 142.1525740623474}
+{"event": "kfac_dirs", "i": 6, "gpu_gb": 4.786533832550049, "sec": 143.84839868545532}
+{"event": "kfac_dirs", "i": 7, "gpu_gb": 4.49931001663208, "sec": 144.54536604881287}
+{"event": "kfac_dirs", "i": 16, "gpu_gb": 4.497833728790283, "sec": 152.89001846313477}
+{"event": "kfac_dirs", "i": 32, "gpu_gb": 4.536495685577393, "sec": 168.18833422660828}
+{"event": "kfac_dirs", "i": 48, "gpu_gb": 4.786533832550049, "sec": 190.39565205574036}
+{"event": "kfac_dirs", "i": 64, "gpu_gb": 4.497833728790283, "sec": 209.05322861671448}
+{"event": "kfac_dirs", "i": 80, "gpu_gb": 4.514950275421143, "sec": 227.62472414970398}
+{"event": "kfac_dirs", "i": 96, "gpu_gb": 4.536495685577393, "sec": 248.59647417068481}
+{"event": "loaded_g", "sec": 277.63135981559753}
+{"event": "grads", "group": "h2+ls", "sec": 277.6314823627472}
+{"event": "cheap_terms", "sec": 277.70715165138245}
+{"event": "loaded_gbatch", "nb": 64, "sec": 374.00631403923035}
+{"event": "noise_gram", "dir": "ds_sqs_diag_q", "sec": 132.5724127292633}
+{"event": "noise_gram", "dir": "ds_sqsc_diag_q", "sec": 137.51895117759705}
+{"event": "noise_gram", "dir": "ds_sqt_diag_q", "sec": 137.3119990825653}
+{"event": "noise_gram", "dir": "ds_sqtc_diag_q", "sec": 136.64576506614685}
+{"event": "done", "out": "results/dimuon_cond/kfac/mt16_2.json", "L0": null, "L0_repeat": null, "L0_end": null, "sec": 918.6579823493958}
