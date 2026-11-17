@@ -1082,6 +1082,21 @@ def make_parser():
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
+    parser.add_argument("--sharpness_every", type=int, default=0,
+                        help="Diagnostic (lora_playground/precond_sharpness.py; DiMuon / PoLoRA / Nystrom PoLoRA): "
+                             "every N steps log a precond_sharpness event: top eigenvalues of the step-scaled "
+                             "preconditioned Gauss-Newton P^1/2 G P^1/2 (Dang et al. App. G) against the frozen "
+                             "momentum recursion's threshold, and the critical step multiplier along the applied "
+                             "update (Kalra et al.), on fixed held-out contexts. 0 = off. Training is unchanged "
+                             "(parameters restored, RNG forked).")
+    parser.add_argument("--sharpness_ctx", type=int, default=4, help="held-out sequences for --sharpness_every")
+    parser.add_argument("--sharpness_lanczos", type=int, default=20, help="Lanczos iterations for --sharpness_every")
+    parser.add_argument("--sharpness_topk", type=int, default=4, help="eigenvalues logged by --sharpness_every")
+    parser.add_argument("--sharpness_damping", type=float, default=1e-3,
+                        help="singular-value damping of the polar Jacobian, relative to sigma_max of each K q")
+    parser.add_argument("--sharpness_jvp_factors", type=int, default=8,
+                        help="factors checked closed-form P0 vs forward-mode AD through the implemented polar "
+                             "(<= 0: all)")
     parser.add_argument(
         "--optim_heldout_probe",
         action="store_true",
@@ -2831,6 +2846,12 @@ def main():
     loss_probe_batches = None
     loss_probe_factors = None
     freeze_A_params = None
+    sharp_ctx = None
+    if args.sharpness_every > 0:
+        from lora_playground import precond_sharpness
+        if world_size > 1:
+            raise ValueError("--sharpness_every is single-process only")
+        precond_sharpness.optimizer_kind(optimizer)          # fail fast on an unsupported optimizer
     for step in range(start_step, args.max_steps + 1):
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
@@ -2860,6 +2881,17 @@ def main():
 
             def pre_step_callback(batch=heldout_batch):
                 attach_heldout_factor_grads(model, optimizer, batch, device)
+
+        sharp_cap = None
+        if args.sharpness_every > 0 and step % args.sharpness_every == 0:
+            sharp_holder = {}
+            _prev_cb = pre_step_callback
+
+            def pre_step_callback(_prev=_prev_cb, _h=sharp_holder):
+                if _prev is not None:
+                    _prev()
+                _h["cap"] = precond_sharpness.capture(optimizer)
+            sharp_cap = sharp_holder
 
         merged_pre = None
         if args.merged_step_every > 0 and step % args.merged_step_every == 0:
@@ -2905,6 +2937,43 @@ def main():
             freeze_A_snap = None
         if gauge_rec is not None:
             gauge_rec.post(gauge_pairs, step)
+        if sharp_cap is not None and "cap" in sharp_cap:
+            cap = sharp_cap.pop("cap")
+            _core = getattr(bare_model, "_orig_mod", bare_model)
+            if sharp_ctx is None:
+                # iter(DataLoader) draws its base seed from the global RNG: fork it so training is unchanged.
+                with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+                    _it = iter(eval_loader)
+                    _bs = []
+                    while sum(b["input_ids"].shape[0] for b in _bs) < args.sharpness_ctx:
+                        try:
+                            _bs.append(next(_it))
+                        except StopIteration:
+                            break
+                    del _it
+                sharp_ctx = precond_sharpness.split_contexts(_bs, args.sharpness_ctx, device)
+            # theta1 (as applied, native dtype); the measurement runs at theta0 and theta1 is restored exactly.
+            with torch.no_grad():
+                theta1 = [p.detach().clone() for p in cap["params"]]
+                deltas = [p1.float() - p0 for p1, p0 in zip(theta1, cap["theta0"])]
+                for p, p0 in zip(cap["params"], cap["theta0"]):
+                    p.copy_(p0.to(p.dtype))
+            probe = None
+            try:
+                with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+                    probe = precond_sharpness.HeldoutProbe(_core, cap["params"], *sharp_ctx)
+                    res = precond_sharpness.measure(
+                        optimizer, cap, deltas, probe, damping=args.sharpness_damping,
+                        lanczos_iters=args.sharpness_lanczos, topk=args.sharpness_topk,
+                        jvp_factors=args.sharpness_jvp_factors, seed=step)
+                log_event({"event": "precond_sharpness", "step": step, "lr": scheduler.get_last_lr()[0], **res})
+            finally:
+                if probe is not None:
+                    probe.restore()
+                with torch.no_grad():
+                    for p, p1 in zip(cap["params"], theta1):
+                        p.copy_(p1)
+                del cap, theta1, deltas, probe
         if heldout_batch is not None:
             heldout_direction_losses = measure_heldout_factor_directions(
                 model, optimizer, heldout_batch, device,
