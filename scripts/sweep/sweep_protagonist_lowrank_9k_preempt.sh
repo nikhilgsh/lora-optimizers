@@ -23,6 +23,9 @@
 #  22: warmup_steps (OPTIONAL — default 0)
 #  23: grad_accum  24: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$EVAL_EVERY or defaults 4/250;
 #      positional so a batch-size sweep records them as cell params)
+#  25: curvature_beta (OPTIONAL — default 0.99; EMA of the P/Q metric and Nyström sketch; a batch-size
+#      sweep scales it as 0.99^(B/16) to keep its half-life in samples)
+#  26: precond_refresh_every (OPTIONAL — default 10; read only on the precond_method=eigh path)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -52,6 +55,8 @@ grad_accum=${23:-env}
 eval_every=${24:-env}
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
+curvature_beta=${25:-0.99}
+precond_refresh_every=${26:-10}
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -106,8 +111,8 @@ python train_lora.py \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
     --beta1 "$beta1" \
-    --curvature_beta 0.99 \
-    --precond_refresh_every 10 \
+    --curvature_beta "$curvature_beta" \
+    --precond_refresh_every "$precond_refresh_every" \
     --precond_delta "$precond_delta" \
     --polar_method polar_express \
     --muon_ns_steps 8 \

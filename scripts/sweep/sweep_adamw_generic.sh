@@ -7,6 +7,7 @@
 #   1: lr  2: optimizer  3: seed  4: model  5: data_dir  6: lora_r
 #   12: grad_accum  13: max_steps  14: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$MAX_STEPS/$EVAL_EVERY
 #      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
+#   15: beta2 (OPTIONAL — Adam β₂, default 0.999 = train.py default; a batch-size sweep scales it as 0.999^(B/16))
 lr=${1:-3e-4}
 optimizer=${2:-adamw}
 seed=${3:-0}
@@ -26,6 +27,7 @@ eval_every=${14:-env}
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
+beta2=${15:-0.999}
 
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
@@ -63,6 +65,7 @@ python train_lora.py \
     --lora_alpha "$lora_r" \
     --lr_scheduler_type "$lr_scheduler" \
     --warmup_steps "$warmup_steps" \
+    --beta2 "$beta2" \
     --loss_delta_probe_batches "$loss_delta_probe_batches" \
     "${spectrum_args[@]}" \
     "${probe_fp32_args[@]}" \
