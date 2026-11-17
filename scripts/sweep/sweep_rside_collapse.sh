@@ -6,24 +6,24 @@
 #   Pair 2 (PoLoRA chassis, r=16): kl-diag-polar-lora --precond factorwise | one-sided with the magnitude rule
 #     --cw_fro_magnitude (||dX||_F = lr per factor) in place of rho/sigma_max(W).
 # Every run logs event factor_geom (stable rank A/B, balance residual, weak-mode update share) and merged_step
-# every $MERGED_EVERY steps (default 100). Llama-3.2-1B / OpenMathInstruct-2 packed / batch 4 x grad_accum 4,
+# every merged_every steps (positional 9, default 100). Llama-3.2-1B / OpenMathInstruct-2 packed / batch 4 x grad_accum 4,
 # constant lr, no warmup.
 #
 # Positional args:
 #   1: lr  2: optimizer (dimuon-lora | dimuon-rwhite-lora | kl-diag-polar-lora)
 #   3: precond (none | factorwise | one-sided)    4: magnitude (spectral | fro; fro only for kl-diag-polar-lora)
 #   5: lora_r  6: curvature_beta  7: max_steps  8: eval_every
-#   9: merged_every (optional; default $MERGED_EVERY or 100) -- cadence of merged_step + factor_geom events
-lr=$1
-optimizer=$2
-precond=$3
-magnitude=$4
-lora_r=$5
-curvature_beta=$6
-max_steps=$7
-eval_every=$8
-merged_every=${9:-${MERGED_EVERY:-100}}
+#   9: merged_every (optional; default 100) -- cadence of merged_step + factor_geom events
 [ $# -ge 8 ] || { echo "sweep_rside_collapse: need 8 or 9 positionals, got $#" >&2; exit 2; }
+lr=${1:-0}
+optimizer=${2:-none}
+precond=${3:-none}
+magnitude=${4:-none}
+lora_r=${5:-0}
+curvature_beta=${6:-0}
+max_steps=${7:-0}
+eval_every=${8:-0}
+merged_every=${9:-100}
 
 opt_args=()
 case "$optimizer" in
