@@ -134,3 +134,14 @@ The earlier `pre_norm="frob"` variant was **rejected** — compiled gate eval@25
   (chord-tight K=1), `logs/bench/eval_gate_cw_gram_warmstart.log` (no-degradation gate)
 - Code: `_newton_schulz_gram_batched` / `_smax_warm` / `_cw_apply_grouped` in `lora_playground/optim.py`
 - Hardware: 1× RTX PRO 6000 Blackwell (workergpu176), `--reservation=rocky9`
+
+## Moved from CLAUDE.md (2026-11-16)
+
+- `_emit_basic_diagnostics` does a per-pair `B @ dA` matmul on the OUTER `(d_out, d_in)` shape PLUS ~10 `float(tensor)` syncs per pair. At r=256 all-linear (112 pairs) called every step, this adds ~5+ s/step of pure instrumentation — verified to be the entire "15× chord-tight vs AdamW" wall delta.
+- `torch.linalg.matrix_norm(X, ord=2)` was ~80% of the curvature-whiten-polar step (224 SVDs/step, ~30 ms each; killing it gave 4.4×).
+- Benchmarking the `eigh` default produced a bogus "chord-tight does a 1.1 s per-pair-eigh refresh / curvature-whiten is cheaper" comparison. Cadence gate example: `if (step-1) % refresh_every == 0:` at `optim.py:5885`.
+- Wall anchoring: a 9000-step r64 sweep with a 12h wall on a ~3×-low ETA timed out at 98.7%.
+- Loader dirty dispatch lives at `loader.py` `_resolve_effective_commit`, ~line 841. P/Q estimator code: `optim.py` ~1841 `product` row.
+
+## Deleted, not moved: the reservation block
+The original's GPU-reservation block (sbatch reservation line, node lists, `scontrol update ... reservation=` recovery) is dropped: that reservation no longer exists. GPU placement: load the `flatiron-gpu-fleet` skill.

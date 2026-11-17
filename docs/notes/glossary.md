@@ -560,3 +560,7 @@ These terms appear in `polar_product/theory.md` and `polar_product/theory.md`; t
 - **H4.** Gauge axis (paired with H1).
 - **H5.** Picard's $k$-iteration is doing the work. Empirically closed at $r=16$ — `picard_iters` $k \in \{1, 2, 3, 4\}$ at $r=16$ shows $k=1$ best, $k \ge 2$ worse.
 - **H6.** Implementation bug. Sanity-check; passes basic synthetic equivalence test.
+
+## Moved from CLAUDE.md (2026-11-16)
+
+`r×r` slots `P_A`/`Q_B`; `P` and `Q` are diagonal, `d_out×d_out` and `d_in×d_in`. Asserting the KFAC reading from the derivation instead of reading those two sources cost a long review thread.

@@ -47,3 +47,9 @@ Alternatives considered:
 - BigCode self-OSS instruct: https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k
 - CodeAlpaca 20K: https://huggingface.co/datasets/HuggingFaceH4/CodeAlpaca_20K
 - Glaive code assistant v3: https://huggingface.co/datasets/glaiveai/glaive-code-assistant-v3
+
+## Moved from CLAUDE.md (2026-11-16)
+
+The paper spans four bases (OLMo-2-1B, Llama-3.2-1B, Qwen2.5-1.5B, Llama-3-8B) × three corpora (OpenCoder code, OpenMathInstruct-2 math, Aya Bengali); the hero setting is Llama-3.2-1B / OpenMathInstruct-2 / r=256.
+
+(`train_lora.py`'s bare argparse defaults remain the legacy `allenai/OLMo-2-0425-1B` + Magicoder, overridden by `--model_name`/`--data_dir` in every sweep and in the paper; the loader resolves the dataset from `--data_dir` and ignores the stale `--dataset_name` default.)

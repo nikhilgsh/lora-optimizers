@@ -312,3 +312,17 @@ Original sweeps: `lr_sweep_2k` (5 LoRA-mode optimizers × 4 lrs), `optim_compare
 | PSI-LoRA     | ✓ vs `~/PSI-LoRA` | ✓ behavioral match for α₁=0 AND α₁=0.9 (paper GLUE default) — bit-exact single step, ~3e-5 cumulative drift over 5 steps (`scripts/verify/verify_psilora_against_official.py`). | zeligism/PSI-LoRA |
 
 If we want strong claims about reproduction, we need to run the reference codebase on equivalent settings and compare outputs.
+
+## Moved from CLAUDE.md (2026-11-16)
+
+- **`unpacked_v0` (legacy, pre-2026-05-08): 2000 steps.** All historical `lr_sweep_2k`, `optim_compare_high_eta_2k`, and `h*_*_2k` log groups use this horizon. Baseline numbers (AdamW 0.7579 at η=3e-4, adam-lin-lora 0.7564 at η=1e-3, etc.) are at step 2000 under this version.
+- **`packed_v1` (current): 4000 steps** with `--eval_every 200`. All chord-tight / polar-product family runs from 2026-05-08 onward use this horizon (`chord_tight_diag_4k_r16r64_blackwell`, `chord_direction_4k_r16r64_blackwell`, `frob_k{1,3}_4k_r16_blackwell`, `adamw_lr_sweep_packed_4k_r16_blackwell`, etc.). Packing roughly halves per-step token density vs the legacy unpacked path, so the step count was doubled to keep total tokens-seen comparable.
+- **Data-pipeline boundary (2026-05-08): `unpacked_v0` → `packed_v1`.** AdamW noise-floor re-anchor under `packed_v1` is mandatory before any new optimizer Δ claim transfers.
+- `logs/adamw_multiseed/` (params: `adamw_multiseed.json`, seeds 1-4 at η=3e-4) is the project's noise floor at the canonical 2k-step horizon: **r=16 std ≈ 0.0006 (2σ ≈ 0.0012), r=64 std ≈ 0.0007 (2σ ≈ 0.0014)**. Multi-seed verification of variant optimizers themselves is still deferred.
+- **`packed_v1` σ — use this, not the 2k numbers above.** AdamW multiseed anchors: **r=16 σ ≈ 0.00154, r=64 σ ≈ 0.00157** (OLMo-2-1B / magicoder-packed / 4000 steps, η=3e-4). `SIGMA = 0.0017` in `paper/paper_plots.ipynb` is the conservative rounding and is the number to quote.
+- All numbers in `docs/notes/*.md` are single-seed at the canonical 2k-step horizon unless explicitly multi-seed.
+
+- `git_dirty: true` fires for ANY uncommitted change including **untracked scratch files** (e.g. `bench_polar_out/`, ad-hoc logs) — audit-only.
+- Hand-typed lists drift from the manifest and silently miss data, producing phantom "pinned at boundary" / "missing data" claims. If you find yourself writing `groups = ['foo_2k', 'bar_2k', ...]`, stop — call the loader. Canonical call: `lora_playground.loader.load_runs(where=...)`.
+- Notebook primitives: new comparisons are usually one call into the library plus a small variants dict — not a 100+-line cell that duplicates loader/aggregation/plotting bookkeeping.
+- Example submit wrapper: `scripts/sweep/sweep_2k_r_diag.sh`. No arbitrary significance thresholds (0.5%/1%/etc).
