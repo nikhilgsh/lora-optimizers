@@ -780,6 +780,38 @@ def main():
                                          cos_B_diag=cos(FB.diagonal(), KB.diagonal())))
                 elif stat == "bb":                                         # ladder L4: isotropic middle
                     FA, FB = B_.T @ B_, A_ @ A_.T
+                elif stat.startswith("klr"):
+                    # rs_klr<k>_<q|h>: r side Bᵀ Ŝ B / A Q̂ Aᵀ with Ŝ, Q̂ = diagonal + rank-k approximations of the
+                    # cached DENSE KL fits, built as kl-lowrank-polar-lora's metric (optim.py LowRankCurvatureWhitenLoRA
+                    # docstring 4098-4127): Ŝ = D^1/2 (I + U (K - I) Uᵀ) D^1/2, D = the diagonal KL fit (rescaled to
+                    # tr D = tr S so the whitened spectrum sits around 1), U, K = the k eigenpairs of R = D^-1/2 S D^-1/2
+                    # with the largest KL mass λ - 1 - log λ. Exact (from the eigendecomposition of R), not Nyström.
+                    kk = int(stat[3:])
+                    Fs = []
+                    for side, X in (("out", B_), ("in", A_)):
+                        lam_, V_, dg_ = raw_eig("kl", side)
+                        S_ = (V_ * lam_) @ V_.T
+                        del V_
+                        D_ = dg_.clamp_min(1e-30)
+                        D_ = D_ * (lam_.sum() / D_.sum())
+                        dh = D_.rsqrt()
+                        R_ = dh[:, None] * S_ * dh[None, :]
+                        del S_
+                        lr_, Ur = torch.linalg.eigh(0.5 * (R_ + R_.T))
+                        del R_
+                        lr_ = lr_.clamp_min(1e-12)
+                        top = torch.argsort(lr_ - 1 - lr_.log(), descending=True)[:min(kk, lr_.numel())]
+                        U_, K_ = Ur[:, top], lr_[top]
+                        del Ur
+                        Xs = X * D_.sqrt()[:, None] if side == "out" else X * D_.sqrt()[None, :]   # B̃ = D^1/2 B, Ã = A D^1/2
+                        if side == "out":
+                            XU = U_.T @ Xs                                    # k x r
+                            Fs.append(Xs.T @ Xs + (XU.T * (K_ - 1)) @ XU)      # Bᵀ Ŝ B
+                        else:
+                            XU = Xs @ U_                                      # r x k
+                            Fs.append(Xs @ Xs.T + (XU * (K_ - 1)) @ XU.T)      # A Q̂ Aᵀ
+                        del U_
+                    FA, FB = Fs
                 elif stat in ("kfe", "kfm"):
                     # ladder L1 (kfe): Bᵀ S_out B with TRUE-label δ (empirical K-FAC), dense middle;
                     # ladder L2 (kfm): Bᵀ diag(S_out) B, sampled labels (diagonal middle)
