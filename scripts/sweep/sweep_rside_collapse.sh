@@ -27,7 +27,7 @@ merged_every=${9:-100}
 
 opt_args=()
 case "$optimizer" in
-    dimuon-lora|dimuon-rwhite-lora)
+    dimuon-lora|dimuon-rwhite-lora|dimuon-fhm-lora|dimuon-fhm-dm-lora)
         [ "$precond" = "none" ] && [ "$magnitude" = "fro" ] || {
             echo "sweep_rside_collapse: DiMuon arms take precond=none magnitude=fro (DiMuon's own rule)" >&2; exit 2; }
         ;;

@@ -1151,6 +1151,8 @@ OPTIMIZER_CHOICES = {
     "dimuon-lora",  # Dimuon VENDORED & run verbatim (third_party/dimuon.py; github.com/catid/dimuon, anpaure/dimuon)
     "dimuon-split-lora",  # DiMuon + merged-step schedule (cw_step_schedule) + A/B split (dms_split, dms_w); dimuon_split.py
     "dimuon-rwhite-lora",  # DiMuon d side + r-side whitener C_B=BᵀPB / C_A=AQAᵀ at power 1/2 in+out msign (dimuon_rwhite.py)
+    "dimuon-fhm-lora",  # DiMuon d side + r-side whitener from stored momentum F_A = M_A diag(q)^-1 M_Aᵀ, q = online KL diag (dimuon_rwhite.py fhm_kl; offline rs_fhm_h)
+    "dimuon-fhm-dm-lora",  # as dimuon-fhm-lora with q, p = DiMuon momentum energies (dimuon_rwhite.py fhm_dm)
     "dimuon-dside-lora",  # DiMuon ablation: r-side diagonal conditioner = identity (dimuon_dside.py)
     "dimuon-white-lora",  # DiMuon + partner-Gram whitening, balanced merged terms; lr = merged Frobenius tau (dimuon_white.py)
     "imuon-lora",   # authors' iMuon reference VENDORED & run verbatim (third_party/imuon_muon.py) — not our reimpl

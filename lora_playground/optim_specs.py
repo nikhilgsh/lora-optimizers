@@ -456,6 +456,25 @@ def _build_dimuon_rwhite(model, config):
 
 
 spec("dimuon-rwhite-lora", build=_build_dimuon_rwhite)
+
+
+def _dimuon_fhm_builder(rside):
+    def build(model, config):
+        """DiMuon d side + an r-side whitener from the stored (old) momentum, F_A = M_A diag(qd)^-1 M_A^T,
+        F_B = M_B^T diag(pd)^-1 M_B, F^{-1/2} inside and outside msign (power 1/2), relative damping as gram_ns;
+        qd, pd max-relative damped: fhm_kl = PoLoRA's online KL diagonal (offline rs_fhm_h), fhm_dm = DiMuon's
+        momentum energies (lora_playground/dimuon_rwhite.py)."""
+        pairs = _collect_lora_pairs(model)
+        if not pairs:
+            raise ValueError(f"No LoRA (A,B) tensors found on model for dimuon rside={rside}.")
+        from .dimuon_rwhite import DimuonRWhite
+        print(f"[dimuon-rwhite] rside={rside} curv_beta={config.curvature_beta} n_pairs={len(pairs)}", flush=True)
+        return DimuonRWhite(pairs, lr=config.lr, rside=rside, curv_beta=config.curvature_beta)
+    return build
+
+
+spec("dimuon-fhm-lora", build=_dimuon_fhm_builder("fhm_kl"))
+spec("dimuon-fhm-dm-lora", build=_dimuon_fhm_builder("fhm_dm"))
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the

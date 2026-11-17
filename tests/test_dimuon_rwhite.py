@@ -85,3 +85,48 @@ def test_zero_b_init_uses_identity_and_does_not_observe():
     for (A1, B1), (A2, B2) in zip(p1, p2):
         assert torch.equal(A1, A2)
     assert int(opt.state[p2[0][0]]["kl_n"]) == 0
+
+
+def _offline_fhm_direction(M_A, M_B, q, p):
+    """scripts/diag/dimuon_cond_onestep.py rs_fhm_h: FA = M_A diag(maxrel(q))^-1 M_A^T, FB = M_B^T diag(maxrel(p))^-1 M_B,
+    Pr = _damped_pow(F, -1/2), direction = cond_decomp.r_side_direction (unit Frobenius)."""
+    from lora_playground.cond_decomp import _damped_pow, r_side_direction
+    maxrel = lambda x: x / x.max().clamp_min(1e-30) + 1e-4
+    qi, pi_ = maxrel(q).reciprocal(), maxrel(p).reciprocal()
+    FA = (M_A * qi) @ M_A.T
+    FB = M_B.T @ (M_B * pi_[:, None])
+    PrA, PrB = _damped_pow(FA, -0.5), _damped_pow(FB, -0.5)
+    return (r_side_direction(M_A, "A", PrA, precision="fp32"), r_side_direction(M_B, "B", PrB, precision="fp32"))
+
+
+import pytest
+
+
+@pytest.mark.parametrize("rside", ["fhm_kl", "fhm_dm"])
+def test_fhm_matches_offline_rs_fhm_h(rside):
+    # beta1 = 0 and grad = stored momentum M, so the step's inner matrix and the conditioners' source are both M,
+    # which is the offline construction (direction evaluated on the stored momentum).
+    pairs = _pairs()
+    g = torch.Generator().manual_seed(5)
+    opt = DimuonRWhite(pairs, lr=1e-2, rside=rside, beta1=0.0, precision="fp32", momentum_dtype=torch.float32)
+    Ms, PQ = [], []
+    for A, B in pairs:
+        MA, MB = torch.randn(A.shape, generator=g), torch.randn(B.shape, generator=g)
+        opt.state[A]["momentum"], opt.state[B]["momentum"] = MA.clone(), MB.clone()
+        A.grad, B.grad = MA.clone(), MB.clone()
+        q = torch.rand(A.shape[1], generator=g) + 0.05
+        p = torch.rand(B.shape[0], generator=g) + 0.05
+        st = opt.state[A]
+        st.update(kl_p=p.clone(), kl_q=q.clone(), kl_mp=torch.zeros_like(p), kl_mq=torch.zeros_like(q),
+                  kl_n=torch.zeros(()))
+        Ms.append((MA, MB)); PQ.append((q, p))
+    pre = [(A.detach().clone(), B.detach().clone()) for A, B in pairs]
+    opt.step()
+    for (A, B), (A0, B0), (MA, MB), (q, p) in zip(pairs, pre, Ms, PQ):
+        if rside == "fhm_dm":
+            q, p = MA.pow(2).sum(0), MB.pow(2).sum(1)
+        DA, DB = _offline_fhm_direction(MA, MB, q, p)
+        dA, dB = A.detach() - A0, B.detach() - B0
+        for d, D in ((dA, DA), (dB, DB)):
+            rel = (-(d / d.norm()) - D).norm()
+            assert rel < 2e-3, (rside, rel)

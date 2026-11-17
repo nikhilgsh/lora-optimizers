@@ -18,6 +18,11 @@ eps_relative); the observation and the whitener share it (both use p, q from the
 A pair whose partner Gram has zero trace (B = 0 at init) uses the identity whitener for that factor.
 
 rside="identity" replaces W by I and is then dimuon-dside-lora exactly (tests/test_dimuon_rwhite.py).
+
+rside="fhm_kl" / "fhm_dm" (dimuon-fhm-lora): the r-side whitener from the stored (old) momentum instead of the partner
+factor, W_B = F_A^{-1/2}, F_A = M_A diag(qd)^-1 M_A^T for A and W_A = F_B^{-1/2}, F_B = M_B^T diag(pd)^-1 M_B for B,
+qd, pd max-relative damped; fhm_kl takes q, p from the online KL diagonal (offline row rs_fhm_h of
+scripts/diag/dimuon_cond_onestep.py, which uses the KL diagonal fits), fhm_dm from DiMuon's momentum energies.
 """
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ import torch
 
 from .third_party.dimuon import _conditioner, _polar_express
 
-RSIDES = ("kl_diag", "identity")
+RSIDES = ("kl_diag", "identity", "fhm_kl", "fhm_dm")
 
 
 def _inv_sqrt_batched(C: torch.Tensor, delta: float):
@@ -96,7 +101,7 @@ class DimuonRWhite(torch.optim.Optimizer):
             for p, m in zip(Bs, mB):
                 self.state[p]["momentum"] = m.to(self.momentum_dtype).clone()
             WB = WA = None
-            if self.rside == "kl_diag":
+            if self.rside in ("kl_diag", "fhm_kl"):
                 A32 = torch.stack([p.float() for p in As])
                 B32 = torch.stack([p.float() for p in Bs])
                 st = [self.state[p] for p in As]
@@ -113,7 +118,8 @@ class DimuonRWhite(torch.optim.Optimizer):
                 CA = (A32 * Q[:, None, :]) @ A32.mT            # (n, r, r)
                 WB, okB = _inv_sqrt_batched(CB, self.delta)    # whitens A's r side
                 WA, okA = _inv_sqrt_batched(CA, self.delta)    # whitens B's r side
-                n_white += int(okB.sum()) + int(okA.sum())
+                if self.rside == "kl_diag":
+                    n_white += int(okB.sum()) + int(okA.sum())
                 # coupled KL-diag observation (kl_diag_observe), using the same inverse square roots
                 obs = okB & okA & (gA.flatten(1).abs().sum(1) > 0) & (gB.flatten(1).abs().sum(1) > 0)
                 X = WB @ gA                                     # C_B^{-1/2} G_A
@@ -131,6 +137,21 @@ class DimuonRWhite(torch.optim.Optimizer):
                     for kk, mk in (("kl_p", "kl_mp"), ("kl_q", "kl_mq")):
                         v = s[mk] / bc
                         s[kk] = v.clamp_min(1e-12 * float(v.mean().clamp_min(1e-30)))
+            if self.rside in ("fhm_kl", "fhm_dm"):
+                # r side from the STORED (old) momentum, the quantity DiMuon's conditioners read:
+                #   F_A = M_A diag(qd)^-1 M_A^T (whitens A's r side), F_B = M_B^T diag(pd)^-1 M_B (B's r side),
+                # qd, pd max-relative damped (x / max x + 1e-4): fhm_kl from the KL diagonal p, q (before this step's
+                # update), as scripts/diag/dimuon_cond_onestep.py rs_fhm; fhm_dm from DiMuon's own momentum energies.
+                if self.rside == "fhm_kl":
+                    qraw, praw = Q, P
+                else:
+                    qraw, praw = oldA.pow(2).sum(-2), oldB.pow(2).sum(-1)
+                mrel = lambda x: x / x.amax(-1, keepdim=True).clamp_min(1e-30) + 1e-4
+                FA = (oldA / mrel(qraw)[:, None, :]) @ oldA.mT
+                FB = oldB.mT @ (oldB / mrel(praw)[:, :, None])
+                WB, okB = _inv_sqrt_batched(FA, self.delta)
+                WA, okA = _inv_sqrt_batched(FB, self.delta)
+                n_white += int(okB.sum()) + int(okA.sum())
             target = lr * math.sqrt(r) * (r / 32) ** 0.175
             for side, ps, m, dcond in (("A", As, mA, RA), ("B", Bs, mB, LB)):
                 if side == "A":
