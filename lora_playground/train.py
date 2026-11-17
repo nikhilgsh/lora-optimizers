@@ -1590,6 +1590,19 @@ def make_parser():
              "step always saves regardless of this cadence.",
     )
     parser.add_argument(
+        "--checkpoint_extra_steps", default="",
+        help="Comma-separated extra step indices at which to also save a full checkpoint "
+             "(adapter + optimizer state), beside the --checkpoint_every cadence. For "
+             "diagnostics that need optimizer state at irregular steps (e.g. bracketing a "
+             "low-rank refresh). Combine with --checkpoint_keep_last 0 to keep them all.",
+    )
+    parser.add_argument(
+        "--halt_after_step", type=int, default=None,
+        help="Stop the loop after this step (after its checkpoint save) WITHOUT changing "
+             "--max_steps, so the lr schedule is the full run's. Checkpoints are retained "
+             "(the run is not a clean finish).",
+    )
+    parser.add_argument(
         "--checkpoint_keep_last", type=int, default=2,
         help="Keep this many most-recent checkpoints; delete older. Default 2 "
              "= one as a stable fallback, one in-flight. Set 0 to keep all.",
@@ -2555,6 +2568,7 @@ def main():
     # Checkpoint cadence: default to --eval_every (one save per eval). User
     # can override to e.g. 1000 to save less often than eval.
     ckpt_every = args.checkpoint_every or args.eval_every
+    ckpt_extra = {int(t) for t in str(args.checkpoint_extra_steps).split(",") if t.strip()}
 
     # Diagnostic snapshot driver. The optimizer carries a flag
     # `snapshot_pair_tensors` that, when True for one step, stashes pre-step
@@ -3196,7 +3210,8 @@ def main():
         if (
             args.checkpoint_dir is not None
             and is_main()
-            and (step % ckpt_every == 0 or step == args.max_steps or yield_now)
+            and (step % ckpt_every == 0 or step == args.max_steps or yield_now
+                 or step in ckpt_extra)
         ):
             try:
                 save_checkpoint(
@@ -3234,6 +3249,11 @@ def main():
                 wandb_run.finish()
             dist_cleanup()
             sys.exit(MQ_YIELD_EXIT)
+
+        if args.halt_after_step is not None and step >= args.halt_after_step:
+            log_event({"event": "halt_after_step", "step": step})
+            run_completed_cleanly = False          # retain checkpoints
+            break
 
     if profiler is not None:
         profiler.stop()
