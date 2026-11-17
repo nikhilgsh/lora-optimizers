@@ -54,7 +54,7 @@ from .optim import (
     optimizer_effective_config,
 )
 from .publication_semantics import build_optimizer_variant_semantics_payload
-from .optim_diagnostics import adapter_norms, merged_step_norms, merged_step_parts, merged_step_spectra, snapshot_lora_factors
+from .optim_diagnostics import adapter_norms, factor_update_geometry, merged_step_norms, merged_step_parts, merged_step_spectra, snapshot_lora_factors
 from .spectral import sigma_max_power_iter
 from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
@@ -904,6 +904,10 @@ def make_parser():
                         help="Every N steps, log per-LoRA-pair ||B dA + dB A||_F / lr of the applied "
                              "step (event merged_step), measured from parameter deltas so it works "
                              "for any optimizer and includes any post-step rescale. 0 disables.")
+    parser.add_argument("--factor_geom_log", action=argparse.BooleanOptionalAction, default=False,
+                        help="With --merged_step_every, also log event factor_geom: per-pair stable rank of A and B, "
+                             "balance residual, and the share of each factor step's energy in the factor's bottom r/2 "
+                             "singular modes (optim_diagnostics.factor_update_geometry), with medians. Any optimizer.")
     parser.add_argument("--merged_step_spectrum", action=argparse.BooleanOptionalAction, default=False,
                         help="With --merged_step_every, also log event merged_spectrum: exact singular "
                              "values of each pair's first-order merged step (2r x 2r SVD via thin QR), "
@@ -1374,6 +1378,11 @@ def make_parser():
                              "is the bare partner-Gram decoupled sandwich (LoRA-Muon Alg 1). "
                              "UNSTABLE at B=0 — run with --lora_init_b symmetric. Requires "
                              "--precond_method gram_ns.")
+    parser.add_argument("--cw_fro_magnitude", action=argparse.BooleanOptionalAction, default=False,
+                        help="Frobenius magnitude-rule ablation (CurvatureWhitenLoRA): each factor step is "
+                             "rescaled to ||dX||_F = c_X*lr (DiMuon-style per-factor rule), replacing the "
+                             "spectral-norm rule rho/sigma_max(W) with rho=lr/(sigma_max(A)+sigma_max(B)). "
+                             "Direction unchanged. Incompatible with --cw_unpinned/--cw_no_radius/--cw_solved_rho.")
     parser.add_argument("--cw_solved_rho", action="store_true",
                         help="SOLVED magnitude rule (GPT-opt polora_attn solved_rho port): "
                              "size ρ by the positive root of ρ·t+ρ²=η with t=‖B·U_A+U_B·A‖₂ "
@@ -1982,6 +1991,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         msign=args.msign,
         cw_unpinned=args.cw_unpinned,
         cw_solved_rho=args.cw_solved_rho,
+        cw_fro_magnitude=args.cw_fro_magnitude,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_step_schedule=args.cw_step_schedule,
         cw_factor_a=args.cw_factor_a,
@@ -2101,6 +2111,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "tf32": device.type == "cuda" and not args.no_tf32,
             "compile": args.compile,
             "merged_step_every": args.merged_step_every,
+            "factor_geom_log": args.factor_geom_log,
             "merged_step_spectrum": args.merged_step_spectrum,
             "loss_delta_probe_batches": args.loss_delta_probe_batches,
             "loss_delta_probe_fp32": args.loss_delta_probe_fp32,
@@ -2135,6 +2146,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "msign": getattr(optimizer, "msign", args.msign),
             "cw_unpinned": getattr(optimizer, "cw_unpinned", args.cw_unpinned),
             "cw_solved_rho": getattr(optimizer, "cw_solved_rho", args.cw_solved_rho),
+            "cw_fro_magnitude": getattr(optimizer, "cw_fro_magnitude", args.cw_fro_magnitude),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_step_schedule": getattr(optimizer, "cw_step_schedule", args.cw_step_schedule),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
@@ -2915,6 +2927,23 @@ def main():
                     "dBA_share_median": sorted(x[0] / max(x[0] + x[1], 1e-30) for x in sp)[len(sp) // 2] if sp else None,
                     "adapter_norm": (an := adapter_norms(merged_pairs)),
                     "adapter_norm_median": sorted(an)[len(an) // 2] if len(an) % 2 else 0.5 * (sorted(an)[len(an) // 2 - 1] + sorted(an)[len(an) // 2]),
+                })
+            if args.factor_geom_log:
+                geo = factor_update_geometry(merged_pairs, merged_pre_for_spectrum)
+
+                def _med(key):
+                    v = sorted(x[key] for x in geo if x[key] == x[key])
+                    return None if not v else (v[len(v) // 2] if len(v) % 2 else 0.5 * (v[len(v) // 2 - 1] + v[len(v) // 2]))
+                log_event({
+                    "event": "factor_geom",
+                    "step": step,
+                    "lr": merged_lr,
+                    **{k + "_median": _med(k) for k in ("stable_rank_A", "stable_rank_B", "balance_resid",
+                                                        "weak_share_A", "weak_share_B")},
+                    "merged_tangent_median": (sorted(norms)[len(norms) // 2] if len(norms) % 2 else
+                                              0.5 * (sorted(norms)[len(norms) // 2 - 1] + sorted(norms)[len(norms) // 2]))
+                                             if norms else None,
+                    "per_pair": {k: [x[k] for x in geo] for k in geo[0]} if geo else {},
                 })
             if args.merged_step_spectrum:
                 # chi = ||U||_2 / lr (fraction of the spectral budget used; PoLoRA bounds it by 1),

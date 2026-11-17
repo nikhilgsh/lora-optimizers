@@ -25,6 +25,7 @@ OPTIM_COLORS = {
     "dimuon-lora":                 "#d95f02",
     "dimuon-dside-lora":           "#e7298a",   # DiMuon ablation: r-side conditioner = identity (lora_playground/dimuon_dside.py)
     "dimuon-split-lora":           "#7570b3",   # DiMuon + merged-step schedule + A/B split (lora_playground/dimuon_split.py)
+    "dimuon-rwhite-lora":          "#66a61e",   # DiMuon d side + current-partner r-side whitener C^{-1/2} (lora_playground/dimuon_rwhite.py)
     "dimuon-white-lora":           "#a6761d",   # DiMuon + partner-Gram whitening, balanced merged terms (lora_playground/dimuon_white.py)   # Dimuon reference baseline (vendored, github.com/catid/dimuon)
     "lora-rite":                   "#8c6d31",   # LoRA-RITE adaptive baseline (arXiv:2410.20625, ICLR'25)
     "polar-product-lora":          "#c49c94",
@@ -186,6 +187,7 @@ OPTIM_FAMILIES = {
         "dimuon-white-lora",
         "dimuon-split-lora",
         "dimuon-dside-lora",
+        "dimuon-rwhite-lora",
         "lora-rite",
         "polar-product-lora",
         "lin-lora",

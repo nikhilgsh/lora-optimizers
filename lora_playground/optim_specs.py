@@ -119,13 +119,13 @@ _CW = _optim.CurvatureWhitenLoRA
 _CW_PRECOND_SKIP: set = set()
 _CW_SOAP_SKIP = {"cw_nesterov", "cw_picard_iters", "cw_no_radius", "cw_no_diag_curv",
                  "precond", "msign",
-                 "cw_unpinned", "cw_solved_rho", "cw_rebalance_every", "cw_step_schedule", "cw_factor_a", "cw_factor_b"} | _CW_PRECOND_SKIP  # soap_v=True: all cw_* invalid
+                 "cw_unpinned", "cw_solved_rho", "cw_fro_magnitude", "cw_rebalance_every", "cw_step_schedule", "cw_factor_a", "cw_factor_b"} | _CW_PRECOND_SKIP  # soap_v=True: all cw_* invalid
 # `precond` and `msign` are NOT skipped here: both are defined on every branch of
 # this family. `precond` selects what fills (C_B, C_A) and subsumes what these specs
 # pin as diag_metric — product where True, factorwise where False — so forwarding it
 # is what lets one optimizer name reach all three. `msign` is orthogonal to it and
 # valid wherever a matrix sign is applied at all (use_polar=True).
-_CW_ABL_SKIP = {"cw_no_radius", "cw_no_diag_curv", "cw_unpinned", "cw_solved_rho", "cw_rebalance_every", "cw_step_schedule",
+_CW_ABL_SKIP = {"cw_no_radius", "cw_no_diag_curv", "cw_unpinned", "cw_solved_rho", "cw_fro_magnitude", "cw_rebalance_every", "cw_step_schedule",
                 "cw_factor_a", "cw_factor_b"} | _CW_PRECOND_SKIP  # kl-shampoo/flatout
 
 spec("curvature-whiten-lora", _CW, skip=_CW_SOAP_SKIP,
@@ -441,6 +441,21 @@ def _build_dimuon_dside(model, config):
 
 
 spec("dimuon-dside-lora", build=_build_dimuon_dside)
+
+
+def _build_dimuon_rwhite(model, config):
+    """DiMuon d side + an r-side whitener from the current partner factor (C_B = B^T diag(p) B for A,
+    C_A = A diag(q) A^T for B; power 1/2 inside and outside msign), p, q PoLoRA's coupled KL-diagonal
+    estimates with decay config.curvature_beta (lora_playground/dimuon_rwhite.py). DiMuon's Frobenius rule."""
+    pairs = _collect_lora_pairs(model)
+    if not pairs:
+        raise ValueError("No LoRA (A,B) tensors found on model for dimuon-rwhite-lora.")
+    from .dimuon_rwhite import DimuonRWhite
+    print(f"[dimuon-rwhite] rside=kl_diag curv_beta={config.curvature_beta} n_pairs={len(pairs)}", flush=True)
+    return DimuonRWhite(pairs, lr=config.lr, rside="kl_diag", curv_beta=config.curvature_beta)
+
+
+spec("dimuon-rwhite-lora", build=_build_dimuon_rwhite)
 # LoRA-RITE (Yen et al., ICLR'25): adaptive transformation-invariant LoRA
 # baseline. Generic path: `betas`->(config.beta1, config.beta2); the README
 # recipe knobs (clip_unmagnified_grad=1.0, apply_escape=False, ...) are the

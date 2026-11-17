@@ -1150,6 +1150,7 @@ OPTIMIZER_CHOICES = {
     "muon-lora",
     "dimuon-lora",  # Dimuon VENDORED & run verbatim (third_party/dimuon.py; github.com/catid/dimuon, anpaure/dimuon)
     "dimuon-split-lora",  # DiMuon + merged-step schedule (cw_step_schedule) + A/B split (dms_split, dms_w); dimuon_split.py
+    "dimuon-rwhite-lora",  # DiMuon d side + r-side whitener C_B=BᵀPB / C_A=AQAᵀ at power 1/2 in+out msign (dimuon_rwhite.py)
     "dimuon-dside-lora",  # DiMuon ablation: r-side diagonal conditioner = identity (dimuon_dside.py)
     "dimuon-white-lora",  # DiMuon + partner-Gram whitening, balanced merged terms; lr = merged Frobenius tau (dimuon_white.py)
     "imuon-lora",   # authors' iMuon reference VENDORED & run verbatim (third_party/imuon_muon.py) — not our reimpl
@@ -1646,7 +1647,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  precond_refresh_every=10, kl_coupled=False, soap_v=True,
                  diag_metric=False, cw_picard_iters=1, flat_outer=False,
                  cw_nesterov=None, cw_no_radius=False, cw_no_diag_curv=False,
-                 cw_unpinned=False, cw_solved_rho=False, cw_rebalance_every=0, cw_step_schedule=None,
+                 cw_unpinned=False, cw_solved_rho=False, cw_fro_magnitude=False, cw_rebalance_every=0, cw_step_schedule=None,
                  precond=None, freeze_factorwise_slots=False, msign="full",
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
@@ -1944,6 +1945,16 @@ class CurvatureWhitenLoRA(Optimizer):
             raise ValueError(
                 "cw_solved_rho re-sizes the operator-norm magnitude rule; it is "
                 "incompatible with cw_unpinned/cw_no_radius (which remove it).")
+        # ABLATION (Frobenius magnitude rule, DiMuon-style): replace the spectral-norm rule
+        #   dX = -c_X rho W_X / sigma_max(W_X),  rho = eta / (c_A sigma_max(B) + c_B sigma_max(A))
+        # by a fixed per-factor Frobenius norm
+        #   dX = -c_X eta W_X / ||W_X||_F,
+        # i.e. no adaptive radius and no sigma_max(W) rescale; every factor step has ||dX||_F = c_X eta
+        # (DiMuon's rule up to its shape constant, which the lr absorbs). The direction W_X is unchanged.
+        self.cw_fro_magnitude = bool(cw_fro_magnitude)
+        if self.cw_fro_magnitude and (self.cw_unpinned or self.cw_no_radius or self.cw_solved_rho):
+            raise ValueError("cw_fro_magnitude replaces the magnitude rule; incompatible with "
+                             "cw_unpinned/cw_no_radius/cw_solved_rho.")
         # Gauge rebalancing (0 = off). Every K steps, after the update, re-factor each
         # pair so B'A' = BA and B'ᵀB' = A'A'ᵀ (utils.balance_lora_pair), transporting
         # m_A, m_B as the factor gradients transform. P, Q describe the weight
@@ -2680,6 +2691,7 @@ class CurvatureWhitenLoRA(Optimizer):
             "flat_outer=False": not self.flat_outer,
             "cw_unpinned=False": not self.cw_unpinned,
             "cw_solved_rho=False": not self.cw_solved_rho,
+            "cw_fro_magnitude=False": not self.cw_fro_magnitude,
             "cw_no_radius=False": not self.cw_no_radius,
             "cw_rebalance_every=0": not self.cw_rebalance_every,
             "cw_no_diag_curv=False": not self.cw_no_diag_curv,
@@ -3412,6 +3424,11 @@ class CurvatureWhitenLoRA(Optimizer):
                 else:
                     sWA = self._smax_warm(WA, grp, 'v_sigma_WA')
                     sWB = self._smax_warm(WB, grp, 'v_sigma_WB')
+                if self.cw_fro_magnitude:
+                    # Frobenius rule: rho = eta, divide by ||W||_F (see __init__).
+                    rho = torch.full_like(sB, float(lr))
+                    sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
+                    sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
                 if self._step_schedule is not None and self._sched_factor_fro:
                     sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
                     sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
@@ -14229,6 +14246,7 @@ def build_optimizer(
     msign: str = "full",
     cw_unpinned: bool = False,
     cw_solved_rho: bool = False,
+    cw_fro_magnitude: bool = False,
     cw_rebalance_every: int = 0,
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,

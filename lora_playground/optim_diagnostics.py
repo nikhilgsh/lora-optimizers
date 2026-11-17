@@ -182,3 +182,49 @@ def merged_step_spectra(pairs, pre):
                 sv = torch.full((min(M.shape),), float("nan"))
         out.append(sv.cpu())
     return out
+
+
+@torch.no_grad()
+def factor_update_geometry(pairs, pre):
+    """Per-pair factor geometry of the step just applied (any optimizer), for the r-side spectrum-collapse test
+    (docs/notes/polar_product/r16_metric_slot_investigation.md, "Where the optimizer states diverge" and
+    "Late same-state measurement"). From the PRE-step factors A0 (r x d_in), B0 (d_out x r) and the applied
+    dA = A - A0, dB = B - B0:
+
+    - stable_rank_{A,B} = tr G / lambda_max(G), G_A = A0 A0^T, G_B = B0^T B0 (as factor_diagnostics);
+    - balance_resid = ||G_A - G_B||_F / max(||G_A||_F, ||G_B||_F) (as factor_diagnostics);
+    - weak_share_{A,B}: share of the factor step's energy in the bottom r/2 singular modes of the factor,
+      ||U_lo^T dA||_F^2 / ||dA||_F^2 with U_lo the eigenvectors of G_A for its r/2 smallest eigenvalues
+      (A's left singular vectors), and ||dB V_lo||_F^2 / ||dB||_F^2 with V_lo from G_B (B's right singular
+      vectors) -- the note's "update energy in weak modes" (bottom 8 of r=16) at any r.
+    r x r eigendecompositions in float64 on CPU (float32 CUDA eigh fails on near-degenerate Grams at r256);
+    the projections run on the factors' device. Returns a list of dicts (nan where a Gram is zero)."""
+    out, projs = [], []
+    for (A, B), (A0, B0) in zip(pairs, pre):
+        A0f, B0f = A0.float(), B0.float()
+        dA, dB = A.float() - A0f, B.float() - B0f
+        r = A0f.shape[0]
+        GA = (A0f @ A0f.T).double().cpu()
+        GB = (B0f.T @ B0f).double().cpu()
+        rec = {}
+        for side, G in (("A", GA), ("B", GB)):
+            ev, V = torch.linalg.eigh(0.5 * (G + G.T))
+            lmax = float(ev[-1])
+            rec[f"stable_rank_{side}"] = float(ev.clamp_min(0).sum()) / lmax if lmax > 0 else float("nan")
+            rec[f"_V_{side}"] = V[:, : r // 2] if lmax > 0 else None
+        nA, nB = float(GA.norm()), float(GB.norm())
+        rec["balance_resid"] = float((GA - GB).norm()) / max(nA, nB, 1e-300)
+        VA, VB = rec.pop("_V_A"), rec.pop("_V_B")
+        zero = torch.zeros((), device=dA.device)
+        projs.append(torch.stack([
+            (VA.to(dA.device, torch.float32).T @ dA).square().sum() if VA is not None else zero - 1,
+            dA.square().sum(),
+            (dB @ VB.to(dB.device, torch.float32)).square().sum() if VB is not None else zero - 1,
+            dB.square().sum()]))
+        out.append(rec)
+    if projs:
+        P = torch.stack(projs).double().cpu()
+        for rec, (pa, na, pb, nb) in zip(out, P.tolist()):
+            rec["weak_share_A"] = pa / na if (pa >= 0 and na > 0) else float("nan")
+            rec["weak_share_B"] = pb / nb if (pb >= 0 and nb > 0) else float("nan")
+    return out

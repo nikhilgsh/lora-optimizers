@@ -143,6 +143,8 @@ class OptimizerConfig:
     msign: str = "full"
     cw_unpinned: bool = False
     cw_solved_rho: bool = False
+    # Frobenius magnitude rule ablation: ||dX||_F = c_X * lr per factor, replacing rho/sigma_max(W).
+    cw_fro_magnitude: bool = False
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0
