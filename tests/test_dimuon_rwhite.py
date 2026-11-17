@@ -49,16 +49,17 @@ def test_identity_rside_matches_dimuon_dside_bitwise():
 
 def test_kl_diag_whitener_is_partner_gram_inverse_sqrt():
     # Step 1 (p = q = 1): A's direction is W_B polar(W_B M_A R_A) R_A with W_B = (B^T B + damp)^{-1/2};
-    # check the whitener against an independent float64 construction.
+    # check the Gram-NS whitener against an independent float64 eigh construction.
     pairs = _pairs()
     B = pairs[0][1].detach().double()
     C = B.T @ B
-    lam = 1e-4 * C.trace() / R
+    lam = 1e-4 * torch.linalg.eigvalsh(C)[-1]
     ev, V = torch.linalg.eigh(C + lam * torch.eye(R, dtype=C.dtype))
     ref = V @ torch.diag(ev.rsqrt()) @ V.T
     W, ok = _inv_sqrt_batched(B.float().T[None] @ B.float()[None], 1e-4)
     assert bool(ok.all())
-    torch.testing.assert_close(W[0].double(), ref, rtol=1e-4, atol=1e-5)
+    rel = (W[0].double() - ref).norm() / ref.norm()
+    assert rel < 1e-3, rel
 
 
 def test_kl_diag_differs_from_identity_and_keeps_frobenius_rule():

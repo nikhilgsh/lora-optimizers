@@ -13,8 +13,8 @@ R_A (d_in) and L_B (d_out) are DiMuon's own d-side conditioners; the Frobenius r
 p (d_out), q (d_in) are PoLoRA's coupled KL-diagonal estimates (the kl-diag-polar-lora `product` estimator,
 dimuon_split.kl_diag_observe semantics): q_hat = (1/r) diag(G_A^T C_B^{-1} G_A), p_hat = (1/r) diag(G_B C_A^{-1} G_B^T),
 bias-corrected EMA with decay curv_beta, ones before the first observation, nothing observed while B = 0. The
-r x r inverse (square root) uses relative damping C + delta (tr C / r) I (dimuon_split._rd_inv) via one float64
-eigh per factor per step; the observation and the whitener share the eigh (both use p, q from the previous step).
+r x r inverse square root is PoLoRA's: (C + delta lambda_max(C) I)^{-1/2} by Gram Newton-Schulz (gram_ns_inv_sqrt,
+eps_relative); the observation and the whitener share it (both use p, q from the previous step).
 A pair whose partner Gram has zero trace (B = 0 at init) uses the identity whitener for that factor.
 
 rside="identity" replaces W by I and is then dimuon-dside-lora exactly (tests/test_dimuon_rwhite.py).
@@ -31,16 +31,15 @@ RSIDES = ("kl_diag", "identity")
 
 
 def _inv_sqrt_batched(C: torch.Tensor, delta: float):
-    """C (n, r, r) PSD -> (C + delta tr(C)/r I)^{-1/2} in float32, float64 eigh; ok mask (tr C > 0)."""
+    """C (n, r, r) PSD -> (C + delta lambda_max(C) I)^{-1/2} in float32 via the library Gram Newton-Schulz
+    (optim.gram_ns_inv_sqrt, eps_relative: PoLoRA's production r x r inverse square root, precond_method=gram_ns).
+    A batched float64 eigh cost ~2 s per 112 pairs on GPU, i.e. seconds per step. ok mask = (tr C > 0); rows with
+    tr C = 0 (B = 0 at init) get the identity."""
+    from .optim import gram_ns_inv_sqrt
     r = C.shape[-1]
-    Cd = 0.5 * (C.double() + C.double().mT)
-    tr = Cd.diagonal(dim1=-2, dim2=-1).sum(-1)
-    ok = tr > 0
-    lam = delta * tr / r + 1e-30
-    Cd = Cd + lam[:, None, None] * torch.eye(r, dtype=Cd.dtype, device=Cd.device)
-    ev, V = torch.linalg.eigh(Cd)
-    ev = ev.clamp_min(lam[:, None])
-    W = (V * ev.rsqrt()[:, None, :]) @ V.mT
+    C = C.float()
+    ok = C.diagonal(dim1=-2, dim2=-1).sum(-1) > 0
+    W = gram_ns_inv_sqrt(C, nsteps=8, eps=delta, eps_relative=True)
     eye = torch.eye(r, dtype=W.dtype, device=W.device).expand_as(W)
     W = torch.where(ok[:, None, None], W, eye)
     return W.float(), ok
