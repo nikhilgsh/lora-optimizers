@@ -1,5 +1,5 @@
 {
- "lr": ["0.015", "0.04"],
+ "lr": ["0.03", "0.06"],
  "optimizer": ["kl-diag-polar-lora"],
  "precond": ["one-sided"],
  "magnitude": ["fro"],
