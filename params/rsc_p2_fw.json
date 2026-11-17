@@ -1,0 +1,11 @@
+{
+ "lr": ["0.02", "0.05"],
+ "optimizer": ["kl-diag-polar-lora"],
+ "precond": ["factorwise"],
+ "magnitude": ["fro"],
+ "lora_r": ["16"],
+ "curvature_beta": ["0.999"],
+ "max_steps": ["1500"],
+ "eval_every": ["100"],
+ "merged_every": ["10"]
+}

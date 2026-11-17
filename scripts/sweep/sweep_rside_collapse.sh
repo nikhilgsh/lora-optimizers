@@ -13,6 +13,7 @@
 #   1: lr  2: optimizer (dimuon-lora | dimuon-rwhite-lora | kl-diag-polar-lora)
 #   3: precond (none | factorwise | one-sided)    4: magnitude (spectral | fro; fro only for kl-diag-polar-lora)
 #   5: lora_r  6: curvature_beta  7: max_steps  8: eval_every
+#   9: merged_every (optional; default $MERGED_EVERY or 100) -- cadence of merged_step + factor_geom events
 lr=$1
 optimizer=$2
 precond=$3
@@ -21,7 +22,8 @@ lora_r=$5
 curvature_beta=$6
 max_steps=$7
 eval_every=$8
-[ $# -eq 8 ] || { echo "sweep_rside_collapse: need 8 positionals, got $#" >&2; exit 2; }
+merged_every=${9:-${MERGED_EVERY:-100}}
+[ $# -ge 8 ] || { echo "sweep_rside_collapse: need 8 or 9 positionals, got $#" >&2; exit 2; }
 
 opt_args=()
 case "$optimizer" in
@@ -82,6 +84,6 @@ python train_lora.py \
     "${opt_args[@]}" \
     --log_basic_diagnostics \
     --optim_diagnostics_every 100 \
-    --merged_step_every "${MERGED_EVERY:-100}" \
+    --merged_step_every "$merged_every" \
     --factor_geom_log \
     "${ckpt_args[@]}"
