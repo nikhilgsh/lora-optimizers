@@ -4145,10 +4145,22 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
-                 lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact", **kwargs):
+                 lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
+                 dump_stream_dir=None, dump_query_pairs=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
+        # Streaming dump (scripts/diag/refresh_samples.py): EVERY step, for the
+        # dump_query_pairs (default all), save the exact inputs of the curvature EMA the
+        # sketch tracks -- g_A with the C_B^-1 it is whitened by, g_B with C_A^-1 -- as
+        # step_<n>.pt in kl-rotdiag-polar-lora's layout. No dense statistic exists here,
+        # so no Cd_<side>_before is written: offline the EMA starts at zero. Nothing
+        # about the update changes.
+        self.dump_stream_dir = str(dump_stream_dir) if dump_stream_dir else None
+        self.dump_query_pairs = dump_query_pairs
+        self._stream_pairs = ({int(x) for x in str(dump_query_pairs).split(",")}
+                              if dump_query_pairs else None)
+        self._stream = None
         if self.rr_identity or self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
             raise ValueError("LowRankCurvatureWhitenLoRA requires precond='product', cw_picard_iters=1.")
         # Default k = r (the LoRA rank): with the compact state the rank-k part then costs
@@ -4388,6 +4400,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # ── estimator ──────────────────────────────────────────────────────────────
     @torch.no_grad()
     def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+        if self._stream is not None:
+            for j, i in enumerate(idxs):
+                if self._stream_pairs is None or i in self._stream_pairs:
+                    self._stream[i] = {"gA": gA[j].detach().cpu().clone(), "CBinv": PAinv[j].float().cpu().clone(),
+                                       "gB": gB[j].detach().cpu().clone(), "CAinv": QBinv[j].float().cpu().clone()}
         if self.lowrank_rank == 0:
             return
         r = gA.shape[1]
@@ -4620,7 +4637,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def step(self, closure=None):
         self._lr_cache = {}
         self._migrate_to_compact()
+        self._stream = {} if self.dump_stream_dir else None
         loss = super().step(closure)
+        if self._stream is not None:
+            step = int(self.pair_state[0]["step"])
+            os.makedirs(self.dump_stream_dir, exist_ok=True)
+            torch.save({"step": step, "curvature_beta": self.curvature_beta, "delta": self.delta,
+                        "pairs": self._stream}, os.path.join(self.dump_stream_dir, f"step_{step:06d}.pt"))
+            self._stream = None
         self._lowrank_refresh()
         self._lr_cache = {}
         return loss
