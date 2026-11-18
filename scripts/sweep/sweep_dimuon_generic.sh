@@ -9,6 +9,7 @@
 #   8: grad_accum  9: max_steps  10: eval_every (OPTIONAL — "env" = $GRAD_ACCUM/$MAX_STEPS/$EVAL_EVERY
 #      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
 #   11: factor_geom (OPTIONAL; 1 = --merged_step_every 100 --factor_geom_log, the rsc_p1b cadence; absent/0 = off)
+#   12: beta1 (OPTIONAL; Dimuon's EMA momentum, default 0.9 = the reference default; always passed explicitly)
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
 seed=${3:-0}
@@ -20,6 +21,7 @@ grad_accum=${8:-env}
 max_steps=${9:-env}
 eval_every=${10:-env}
 factor_geom=${11:-0}
+beta1=${12:-0.9}
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
@@ -62,6 +64,7 @@ python train_lora.py \
     --max_steps "$max_steps" \
     --eval_every "$eval_every" \
     --lr "$lr" \
+    --beta1 "$beta1" \
     --optimizer "$optimizer" \
     --seed "$seed" \
     --lora_r "$lora_r" \
