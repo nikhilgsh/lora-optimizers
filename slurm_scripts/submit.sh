@@ -11,6 +11,15 @@
 # To exclude an old sweep from analysis, delete its log dir.
 set -euo pipefail
 
+# The overlap audit and manifest writer import lora_playground; activate the project env when the caller's shell
+# lacks it (conda activation scripts abort under set -u, so relax it around the call).
+if ! python -c "import lora_playground" >/dev/null 2>&1; then
+    set +u
+    source "${HOME}/miniforge3/etc/profile.d/conda.sh" && conda activate ffcv-pl
+    set -u
+    python -c "import lora_playground" || { echo "submit.sh: lora_playground not importable after activating ffcv-pl" >&2; exit 1; }
+fi
+
 # Scope is useful audit metadata, but it is not part of run identity and may
 # not block a valid experiment. Missing scope remains visible in catalog audit
 # issues and strict manifest checks.
