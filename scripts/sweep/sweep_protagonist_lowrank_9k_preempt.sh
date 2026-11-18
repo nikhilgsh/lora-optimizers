@@ -26,6 +26,7 @@
 #  25: curvature_beta (OPTIONAL — default 0.99; EMA of the P/Q metric and Nyström sketch; a batch-size
 #      sweep scales it as 0.99^(B/16) to keep its half-life in samples)
 #  26: precond_refresh_every (OPTIONAL — default 10; read only on the precond_method=eigh path)
+#  27: center_stats (OPTIONAL — default 0; 1 = --cw_center_stats, 0 = --no-cw_center_stats, always explicit)
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -57,6 +58,12 @@ eval_every=${24:-env}
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
 curvature_beta=${25:-0.99}
 precond_refresh_every=${26:-10}
+center_stats=${27:-0}
+case "$center_stats" in
+    1) center_args=(--cw_center_stats) ;;
+    0) center_args=(--no-cw_center_stats) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: center_stats must be 0 or 1, got '$center_stats'" >&2; exit 2 ;;
+esac
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -130,5 +137,6 @@ python train_lora.py \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
+    "${center_args[@]}" \
     "${ckpt_args[@]}" \
     "${keep_args[@]}"

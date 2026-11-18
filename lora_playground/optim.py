@@ -1655,7 +1655,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
                  dump_pre_polar_dir=None, dump_pre_polar_every=0,
                  dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
-                 cw_small_side=True):
+                 cw_small_side=True, center_stats=False):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -1729,6 +1729,16 @@ class CurvatureWhitenLoRA(Optimizer):
         # between). The two together are KL-Shampoo-LoRA; defaults reproduce the
         # SOAP-curvature class unchanged.
         self.kl_coupled = bool(kl_coupled)
+        # center_stats: feed (g - EMA mean of g) instead of g into the curvature statistics
+        # (diagonal Q/P EMAs and, in LowRankCurvatureWhitenLoRA, the rank-k sketch). The
+        # uncentered second moment is gbar gbarᵀ + Sigma/B; at large batch the mean term
+        # inflates the top eigenvalues of the low-rank metric (conditioner swap,
+        # results/noise_geometry/swap_centered.json). The mean is an EMA with the same
+        # decay as the statistic (curvature_beta), bias-corrected. The update direction
+        # still uses the momentum of the raw gradient. Off = bit-identical.
+        self.center_stats = bool(center_stats)
+        if self.center_stats and not self.kl_coupled:
+            raise ValueError('center_stats requires kl_coupled=True (the coupled KL statistic path)')
         self.soap_v = bool(soap_v)
         # Option (b) of kl_shampoo_polar_derivation.md §"Cross-coupling": commit to
         # the single global diagonal metric (P, Q). The small-side
@@ -2034,6 +2044,9 @@ class CurvatureWhitenLoRA(Optimizer):
             self.pair_state[i] = {
                 'm_A': torch.zeros_like(A, dtype=torch.float32),   # momentum
                 'm_B': torch.zeros_like(B, dtype=torch.float32),
+                **({'gmean_A': torch.zeros_like(A, dtype=torch.float32),   # center_stats: EMA mean of g_A
+                    'gmean_B': torch.zeros_like(B, dtype=torch.float32)}
+                   if center_stats else {}),
                 # SOAP second moments in the S⊗D eigenbasis. The D side is
                 # diagonal, so its eigenbasis is the coordinate basis. Allocated
                 # ONLY on the soap_v branch that writes them: they are model-sized,
@@ -3516,13 +3529,21 @@ class CurvatureWhitenLoRA(Optimizer):
                         }
             if timer: timer.start("cw_curv_grams")
             if self.kl_coupled:
+                if self.center_stats:
+                    gmA = torch.stack([S[i]['gmean_A'] for i in idxs]).mul_(cb).add_(gA, alpha=1.0 - cb)
+                    gmB = torch.stack([S[i]['gmean_B'] for i in idxs]).mul_(cb).add_(gB, alpha=1.0 - cb)
+                    _bcm = 1.0 - cb ** max(int(t), 1)
+                    gA_st = gA - gmA / _bcm
+                    gB_st = gB - gmB / _bcm
+                else:
+                    gA_st, gB_st = gA, gB
                 # Coupled KL fixed point (Prop 4): each Gram whitens g by the
                 # OTHER factor's relative-damped inverse before forming, with 1/d
                 # normalizers — the streaming flip-flop toward the matrix-normal
                 # MLE. Q_isqrt² and P_isqrt² are the diagonal inverses.
                 # At warmup the factors are zero ⇒ _rdinv returns ones ⇒ identity
                 # whitening ⇒ first alternation is one-sided Shampoo.
-                r = gA.shape[1]; d_in = gA.shape[2]; d_out = gB.shape[1]
+                r = gA_st.shape[1]; d_in = gA_st.shape[2]; d_out = gB_st.shape[1]
                 Q_inv = Q_isqrt.square()
                 P_inv = P_isqrt.square()
                 PAinv = PAinv_full
@@ -3535,58 +3556,58 @@ class CurvatureWhitenLoRA(Optimizer):
                         # Only the diagonal of the same outer products. Written
                         # into the diagonal of the r x r buffer so the state
                         # shape, and every checkpoint of it, is unchanged.
-                        #   diag((gA Q^-1) gA^T)_k = sum_j gA[k,j]^2 Q^-1[j]
-                        #   diag(gB^T (P^-1 gB))_k = sum_i gB[i,k]^2 P^-1[i]
+                        #   diag((gA_st Q^-1) gA_st^T)_k = sum_j gA_st[k,j]^2 Q^-1[j]
+                        #   diag(gB_st^T (P^-1 gB_st))_k = sum_i gB_st[i,k]^2 P^-1[i]
                         # O(r d) rather than the O(r^2 d) matmul, and the result
                         # needs no Gram Newton-Schulz to invert.
                         PA_raw.mul_(cb)
                         QB_raw.mul_(cb)
-                        PA_diag = ((gA * gA) * Q_inv.unsqueeze(1)).sum(dim=2)
-                        QB_diag = ((gB * gB) * P_inv.unsqueeze(-1)).sum(dim=1)
+                        PA_diag = ((gA_st * gA_st) * Q_inv.unsqueeze(1)).sum(dim=2)
+                        QB_diag = ((gB_st * gB_st) * P_inv.unsqueeze(-1)).sum(dim=1)
                         PA_raw.diagonal(dim1=-2, dim2=-1).add_(
                             PA_diag, alpha=(1.0 - cb) / d_in)
                         QB_raw.diagonal(dim1=-2, dim2=-1).add_(
                             QB_diag, alpha=(1.0 - cb) / d_out)
                     else:
-                        PA_raw.mul_(cb).add_((gA * Q_inv.unsqueeze(1)) @ gA.transpose(-2, -1),
+                        PA_raw.mul_(cb).add_((gA_st * Q_inv.unsqueeze(1)) @ gA_st.transpose(-2, -1),
                                          alpha=(1.0 - cb) / d_in)
-                        QB_raw.mul_(cb).add_(gB.transpose(-2, -1) @ (gB * P_inv.unsqueeze(-1)),
+                        QB_raw.mul_(cb).add_(gB_st.transpose(-2, -1) @ (gB_st * P_inv.unsqueeze(-1)),
                                          alpha=(1.0 - cb) / d_out)
                 if self.rr_identity:
                     # C_B = C_A = I, so PAinv/QBinv are the identity and the two
-                    # bmms below are `I @ gA` and `gB @ I`. Skip them: at r=256 the
+                    # bmms below are `I @ gA_st` and `gB_st @ I`. Skip them: at r=256 the
                     # matmul form costs N·r²·(d_in+d_out) MACs per step against
                     # N·r·(d_in+d_out) for the sum of squares — an r-fold waste on
                     # every step of every one-sided run. Same expression as the
                     # non-coupled branch below, for the same reason.
-                    Q.mul_(cb).add_((gA * gA).sum(dim=1), alpha=(1.0 - cb) / r)
-                    P.mul_(cb).add_((gB * gB).sum(dim=2), alpha=(1.0 - cb) / r)
+                    Q.mul_(cb).add_((gA_st * gA_st).sum(dim=1), alpha=(1.0 - cb) / r)
+                    P.mul_(cb).add_((gB_st * gB_st).sum(dim=2), alpha=(1.0 - cb) / r)
                 elif self.rr_diagonal:
                     PAinv_diag = PAinv.diagonal(dim1=-2, dim2=-1)
                     QBinv_diag = QBinv.diagonal(dim1=-2, dim2=-1)
                     Q.mul_(cb).add_(
-                        (gA.square() * PAinv_diag.unsqueeze(-1)).sum(dim=1),
+                        (gA_st.square() * PAinv_diag.unsqueeze(-1)).sum(dim=1),
                         alpha=(1.0 - cb) / r)
                     P.mul_(cb).add_(
-                        (gB.square() * QBinv_diag.unsqueeze(1)).sum(dim=2),
+                        (gB_st.square() * QBinv_diag.unsqueeze(1)).sum(dim=2),
                         alpha=(1.0 - cb) / r)
                 elif ss_A or ss_B:
                     # diag(g_Aᵀ Wh_A² g_A) with Wh_A² = B̃ᵀ K_B^{-2} B̃ on the small
                     # side: the column norms² of K_B^{-1} B̃ g_A (mirror for p).
                     if ss_A:
-                        HA = KBinv_ss @ (Bt_ss @ gA)
+                        HA = KBinv_ss @ (Bt_ss @ gA_st)
                         Q.mul_(cb).add_(HA.square().sum(dim=1), alpha=(1.0 - cb) / r)
                     else:
-                        Q.mul_(cb).add_((gA * (PAinv @ gA)).sum(dim=1), alpha=(1.0 - cb) / r)
+                        Q.mul_(cb).add_((gA_st * (PAinv @ gA_st)).sum(dim=1), alpha=(1.0 - cb) / r)
                     if ss_B:
-                        HB = (gB @ At_ss) @ KAinv_ss
+                        HB = (gB_st @ At_ss) @ KAinv_ss
                         P.mul_(cb).add_(HB.square().sum(dim=2), alpha=(1.0 - cb) / r)
                     else:
-                        P.mul_(cb).add_((gB * (gB @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
+                        P.mul_(cb).add_((gB_st * (gB_st @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
                 else:
-                    Q.mul_(cb).add_((gA * (PAinv @ gA)).sum(dim=1), alpha=(1.0 - cb) / r)
-                    P.mul_(cb).add_((gB * (gB @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
-                    self._lowrank_observe(idxs, gA, PAinv, gB, QBinv, cb)
+                    Q.mul_(cb).add_((gA_st * (PAinv @ gA_st)).sum(dim=1), alpha=(1.0 - cb) / r)
+                    P.mul_(cb).add_((gB_st * (gB_st @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
+                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb)
             else:
                 # diag_metric recomputes PA/QB from the diagonals each step (above), so
                 # do NOT clobber them with a Gram EMA — only accumulate the plain diagonals.
@@ -3650,6 +3671,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     S[i]['P_A'].copy_(PA_st[j])
                 if not ss_B:
                     S[i]['Q_B'].copy_(QB_st[j])
+                if self.kl_coupled and self.center_stats:
+                    S[i]['gmean_A'].copy_(gmA[j]); S[i]['gmean_B'].copy_(gmB[j])
                 S[i]['Q'].copy_(Q[j]); S[i]['P'].copy_(P[j])
                 A_.grad.zero_(); B_.grad.zero_()
 
@@ -14283,6 +14306,7 @@ def build_optimizer(
     rdinv_variant: str = "A",
     rdinv_delta: float | None = None,
     cw_metric_init: str = "1e-12",
+    cw_center_stats: bool = False,
     dump_pre_polar_dir: str | None = None,
     dump_pre_polar_every: int = 0,
     dump_pre_polar_pairs: str | None = None,

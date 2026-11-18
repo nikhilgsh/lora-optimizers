@@ -129,6 +129,9 @@ class OptimizerConfig:
     cw_nesterov: bool = True
     cw_no_radius: bool = False
     cw_no_diag_curv: bool = False
+    # Center the curvature statistics: feed (g - EMA mean of g) instead of g into the KL
+    # statistic (diagonal Q/P and the kl-lowrank rank-k sketch). kl_coupled paths only.
+    cw_center_stats: bool = False
     # What fills the two r x r slots (C_B, C_A): "product" = (B^T P B, A Q A^T),
     # "one-sided" = (I, I), "factorwise" = (P_A, Q_B). None inherits the optimizer
     # spec's pinned diag_metric (product where it is True, factorwise where False)
@@ -234,4 +237,5 @@ ALIAS = {
     "ema_beta": "precond_ema_beta",
     "update_proj_gap": "galore_update_proj_gap",
     "scale": "galore_scale",
+    "center_stats": "cw_center_stats",
 }

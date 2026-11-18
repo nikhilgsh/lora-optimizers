@@ -1206,6 +1206,10 @@ def make_parser():
                              "and regenerates the probe columns instead of storing them.")
     parser.add_argument("--lowrank_live_spectrum", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: keep K = diag(Uᵀ R U) live (EMA) between refreshes.")
+    parser.add_argument("--cw_center_stats", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-coupled curvature-whiten family (kl-diag/kl-lowrank-polar-lora): feed "
+                             "(g - EMA mean of g, decay curvature_beta, bias-corrected) instead of g into "
+                             "the curvature statistics (diagonal Q/P and the rank-k sketch). Update direction unchanged.")
     parser.add_argument("--lowrank_refresh_every", type=int, default=200,
                         help="kl-lowrank-polar-lora: steps between re-estimates of U, K.")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
@@ -1981,6 +1985,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         basis_sketch_rows=args.basis_sketch_rows,
         basis_nystrom_cols=args.basis_nystrom_cols,
         basis_nystrom_whiten=args.basis_nystrom_whiten,
+        cw_center_stats=args.cw_center_stats,
         lowrank_rank=args.lowrank_rank,
         lowrank_oversample=args.lowrank_oversample,
         lowrank_refresh_every=args.lowrank_refresh_every,
