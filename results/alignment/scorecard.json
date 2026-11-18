@@ -1,0 +1,3518 @@
+{
+ "rows": [
+  {
+   "row": "1",
+   "name": "tuned final Nystr\u00f6m\u2212polora, B16",
+   "definition": "min_lr L_T(nys) \u2212 min_lr L_T(ref), seed-mean, linear decay to 0",
+   "toy": -0.0252,
+   "llm": -0.0022,
+   "aligned": "NO (toy/LLM = 11)",
+   "note": "toy paired seed gaps [-0.0345, -0.0192, -0.0219]; toy lr* nys 0.3 polora 0.3; LLM lr* nys 0.055 polora 0.055; LLM 1 seed",
+   "src": "cal_a1.jsonl; LLM logs lowrank_linear_llama32_openmath_r256_k256,lowrank_linear_llama32_openmath_r256_k256_lrbracket,rebuttal_lin0_polora_llama32_openmath_r256"
+  },
+  {
+   "row": "1",
+   "name": "tuned final Nystr\u00f6m\u2212dimuon, B16",
+   "definition": "min_lr L_T(nys) \u2212 min_lr L_T(ref), seed-mean, linear decay to 0",
+   "toy": -0.0213,
+   "llm": -0.002,
+   "aligned": "NO (toy/LLM = 11)",
+   "note": "toy paired seed gaps [-0.0187, -0.0161, -0.0291]; toy lr* nys 0.3 dimuon 0.03; LLM lr* nys 0.055 dimuon 0.003; LLM 1 seed",
+   "src": "cal_a1.jsonl; LLM logs lowrank_linear_llama32_openmath_r256_k256,lowrank_linear_llama32_openmath_r256_k256_lrbracket,lin0_dimuon_llama32_openmath_r256"
+  },
+  {
+   "row": "1",
+   "name": "tuned final Nystr\u00f6m\u2212polora, B128",
+   "definition": "min_lr L_T(nys) \u2212 min_lr L_T(ref), seed-mean, linear decay to 0",
+   "toy": -0.0204,
+   "llm": -0.0002,
+   "aligned": "NO (toy/LLM = 1.1e+02)",
+   "note": "toy paired seed gaps [-0.0314, -0.0121, -0.0178]; toy lr* nys 1.0 polora 1.0; LLM lr* nys 0.1 polora 0.1; LLM 1 seed",
+   "src": "cal_a1.jsonl; LLM logs bsz_lowrank_lin0_k256_llama32_openmath_r256_b128,bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext,bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext2,bsz_kldiag_lin0_llama32_openmath_r256_b128,bsz_kldiag_lin0_llama32_openmath_r256_b128_hi"
+  },
+  {
+   "row": "1",
+   "name": "tuned final Nystr\u00f6m\u2212dimuon, B128",
+   "definition": "min_lr L_T(nys) \u2212 min_lr L_T(ref), seed-mean, linear decay to 0",
+   "toy": -0.0075,
+   "llm": 0.0013,
+   "aligned": "NO (sign)",
+   "note": "toy paired seed gaps [-0.0043, -0.0113, -0.007]; toy lr* nys 1.0 dimuon 0.055; LLM lr* nys 0.1 dimuon 0.01; LLM 1 seed",
+   "src": "cal_a1.jsonl; LLM logs bsz_lowrank_lin0_k256_llama32_openmath_r256_b128,bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext,bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext2,bsz_dimuon_lin0_llama32_openmath_r256_b128"
+  },
+  {
+   "row": "1n",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA / total decrease, B16",
+   "definition": "gap / (L(0) \u2212 L_T(PoLoRA))",
+   "toy": -0.0303,
+   "llm": -0.0056,
+   "aligned": "NO (toy/LLM = 5.4)",
+   "note": "toy L = held-out KL; LLM L = held-out CE (L(0) measured)",
+   "src": "toy_probes.jsonl init; llm_L0.json"
+  },
+  {
+   "row": "1n",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA / total decrease, B128",
+   "definition": "gap / (L(0) \u2212 L_T(PoLoRA))",
+   "toy": -0.025,
+   "llm": -0.0005,
+   "aligned": "NO (toy/LLM = 52)",
+   "note": "toy L = held-out KL; LLM L = held-out CE (L(0) measured)",
+   "src": "toy_probes.jsonl init; llm_L0.json"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B16, lr = 0.56\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.0666,
+   "llm": -0.0114,
+   "aligned": "NO (toy/LLM = 5.9)",
+   "note": "toy lr 0.18, LLM lr 0.03",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B16, lr = 0.56\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0163,
+   "llm": -0.0008,
+   "aligned": "NO (toy/LLM = 19)",
+   "note": "toy lr 0.18, LLM lr 0.03",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B16, lr = 0.56\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.2454,
+   "llm": 0.0741,
+   "aligned": "NO (toy/LLM = 3.3)",
+   "note": "toy lr 0.18, LLM lr 0.03",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B16, lr = 1\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.1162,
+   "llm": -0.0164,
+   "aligned": "NO (toy/LLM = 7.1)",
+   "note": "toy lr 0.3, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B16, lr = 1\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0252,
+   "llm": -0.0022,
+   "aligned": "NO (toy/LLM = 11)",
+   "note": "toy lr 0.3, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B16, lr = 1\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.2167,
+   "llm": 0.1359,
+   "aligned": "yes",
+   "note": "toy lr 0.3, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B16, lr = 1.8\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.1589,
+   "llm": -0.0221,
+   "aligned": "NO (toy/LLM = 7.2)",
+   "note": "toy lr 0.55, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B16, lr = 1.8\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0325,
+   "llm": -0.0029,
+   "aligned": "NO (toy/LLM = 11)",
+   "note": "toy lr 0.55, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B16, lr = 1.8\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.2047,
+   "llm": 0.1301,
+   "aligned": "yes",
+   "note": "toy lr 0.55, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B128, lr = 0.56\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.0335,
+   "llm": -0.0033,
+   "aligned": "NO (toy/LLM = 10)",
+   "note": "toy lr 0.55, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B128, lr = 0.56\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0156,
+   "llm": -0.0002,
+   "aligned": "NO (toy/LLM = 94)",
+   "note": "toy lr 0.55, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B128, lr = 0.56\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.4651,
+   "llm": 0.0498,
+   "aligned": "NO (toy/LLM = 9.3)",
+   "note": "toy lr 0.55, LLM lr 0.055",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B128, lr = 1\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.0663,
+   "llm": -0.0057,
+   "aligned": "NO (toy/LLM = 12)",
+   "note": "toy lr 1.0, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B128, lr = 1\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0204,
+   "llm": -0.0002,
+   "aligned": "NO (toy/LLM = 1.1e+02)",
+   "note": "toy lr 1.0, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B128, lr = 1\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.3082,
+   "llm": 0.033,
+   "aligned": "NO (toy/LLM = 9.3)",
+   "note": "toy lr 1.0, LLM lr 0.1",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA mid, B128, lr = 1.8\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at f = 0.25 (LLM B128: 0.222, step 250)",
+   "toy": -0.0988,
+   "llm": -0.0069,
+   "aligned": "NO (toy/LLM = 14)",
+   "note": "toy lr 1.8, LLM lr 0.17",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA end, B128, lr = 1.8\u00b7lr*_nys",
+   "definition": "L(nys) \u2212 L(polora) at T",
+   "toy": -0.0233,
+   "llm": -0.0004,
+   "aligned": "NO (toy/LLM = 54)",
+   "note": "toy lr 1.8, LLM lr 0.17",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2",
+   "name": "equal-lr Nystr\u00f6m\u2212PoLoRA S, B128, lr = 1.8\u00b7lr*_nys",
+   "definition": "gap(T) / gap(mid)",
+   "toy": 0.2359,
+   "llm": 0.0625,
+   "aligned": "NO (toy/LLM = 3.8)",
+   "note": "toy lr 1.8, LLM lr 0.17",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "2fr",
+   "name": "equal-lr Nystr\u00f6m(refresh 2.2% of T)\u2212PoLoRA mid, B128",
+   "definition": "as row 2, nys_fr (toy refresh 11) / _tok (LLM refresh 25)",
+   "toy": -0.119,
+   "llm": -0.0135,
+   "aligned": "NO (toy/LLM = 8.8)",
+   "note": "toy lr 1.0 (schedules_runs, Blackwell), LLM lr 0.1",
+   "src": "schedules_runs.jsonl; logs/bsz_lowrank_lin0_k256_*_b128_tok"
+  },
+  {
+   "row": "2fr",
+   "name": "equal-lr Nystr\u00f6m(refresh 2.2% of T)\u2212PoLoRA end, B128",
+   "definition": "as row 2, nys_fr (toy refresh 11) / _tok (LLM refresh 25)",
+   "toy": -0.0181,
+   "llm": -0.0002,
+   "aligned": "NO (toy/LLM = 79)",
+   "note": "toy lr 1.0 (schedules_runs, Blackwell), LLM lr 0.1",
+   "src": "schedules_runs.jsonl; logs/bsz_lowrank_lin0_k256_*_b128_tok"
+  },
+  {
+   "row": "2fr",
+   "name": "equal-lr Nystr\u00f6m(refresh 2.2% of T)\u2212PoLoRA S, B128",
+   "definition": "as row 2, nys_fr (toy refresh 11) / _tok (LLM refresh 25)",
+   "toy": 0.1521,
+   "llm": 0.0171,
+   "aligned": "NO (toy/LLM = 8.9)",
+   "note": "toy lr 1.0 (schedules_runs, Blackwell), LLM lr 0.1",
+   "src": "schedules_runs.jsonl; logs/bsz_lowrank_lin0_k256_*_b128_tok"
+  },
+  {
+   "row": "3",
+   "name": "lr exponent nys",
+   "definition": "ln(\u03b7*_128/\u03b7*_16)/ln 8, \u03b7* = parabola vertex",
+   "toy": 0.397,
+   "llm": 0.256,
+   "aligned": "yes",
+   "note": "LLM \u03b7* 0.0625/0.106; toy 0.349/0.797",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "3",
+   "name": "lr exponent polora",
+   "definition": "ln(\u03b7*_128/\u03b7*_16)/ln 8, \u03b7* = parabola vertex",
+   "toy": 0.459,
+   "llm": 0.3,
+   "aligned": "yes",
+   "note": "LLM \u03b7* 0.0563/0.105; toy 0.288/0.748",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "3",
+   "name": "lr exponent dimuon",
+   "definition": "ln(\u03b7*_128/\u03b7*_16)/ln 8, \u03b7* = parabola vertex",
+   "toy": 0.423,
+   "llm": 0.505,
+   "aligned": "yes",
+   "note": "LLM \u03b7* 0.00283/0.0081; toy 0.0285/0.0685",
+   "src": "cal_a1.jsonl; LLM logs"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, nys B16",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.1722,
+   "llm": 0.0751,
+   "aligned": "NO (toy/LLM = 2.3)",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), nys B16",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0368,
+   "llm": 0.0862,
+   "aligned": "NO (toy/LLM = 0.43)",
+   "note": "toy with L = excess KL: 0.393",
+   "src": "curves"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, nys B128",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.2508,
+   "llm": 0.0808,
+   "aligned": "NO (toy/LLM = 3.1)",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), nys B128",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0522,
+   "llm": 0.0901,
+   "aligned": "yes",
+   "note": "toy with L = excess KL: 0.533",
+   "src": "curves"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, polora B16",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.2365,
+   "llm": 0.0984,
+   "aligned": "NO (toy/LLM = 2.4)",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), polora B16",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0488,
+   "llm": 0.1115,
+   "aligned": "NO (toy/LLM = 0.44)",
+   "note": "toy with L = excess KL: 0.492",
+   "src": "curves"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, polora B128",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.308,
+   "llm": 0.0918,
+   "aligned": "NO (toy/LLM = 3.4)",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), polora B128",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0622,
+   "llm": 0.1022,
+   "aligned": "yes",
+   "note": "toy with L = excess KL: 0.607",
+   "src": "curves"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, dimuon B16",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.3048,
+   "llm": 0.1331,
+   "aligned": "NO (toy/LLM = 2.3)",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), dimuon B16",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0632,
+   "llm": 0.1511,
+   "aligned": "NO (toy/LLM = 0.42)",
+   "note": "toy with L = excess KL: 0.641",
+   "src": "curves"
+  },
+  {
+   "row": "4a",
+   "name": "late-half share of decrease, dimuon B128",
+   "definition": "(L(T/2) \u2212 L(T)) / (L(0) \u2212 L(T))",
+   "toy": 0.2423,
+   "llm": 0.1538,
+   "aligned": "yes",
+   "note": "tuned lr each; LLM B128 L(T/2) interpolated 500-625",
+   "src": "curves"
+  },
+  {
+   "row": "4b",
+   "name": "late-half drop / L(T), dimuon B128",
+   "definition": "(L(T/2) \u2212 L(T)) / L(T); toy L = CE (KL + teacher entropy) [KL-only in note]",
+   "toy": 0.0499,
+   "llm": 0.1728,
+   "aligned": "NO (toy/LLM = 0.29)",
+   "note": "toy with L = excess KL: 0.501",
+   "src": "curves"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, init (B = 0 adapter)",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.0071,
+   "llm": 1.7624,
+   "aligned": "NO (toy/LLM = 0.004)",
+   "note": "B_noise toy 2253\u00b197 examples (KL 1.231); LLM 9.1\u00b10.2 seqs \u2248 1.33e+04 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, init (B = 0 adapter)",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.05681,
+   "llm": 14.0996,
+   "aligned": "NO (toy/LLM = 0.004)",
+   "note": "B_noise toy 2253\u00b197 examples (KL 1.231); LLM 9.1\u00b10.2 seqs \u2248 1.33e+04 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, nys early: toy f=0.25 / LLM linear trunk f=0.056",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00175,
+   "llm": 0.0409,
+   "aligned": "NO (toy/LLM = 0.043)",
+   "note": "B_noise toy 9129\u00b1207 examples (KL 0.735); LLM 391.4\u00b120.8 seqs \u2248 5.75e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, nys early: toy f=0.25 / LLM linear trunk f=0.056",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.01402,
+   "llm": 0.3271,
+   "aligned": "NO (toy/LLM = 0.043)",
+   "note": "B_noise toy 9129\u00b1207 examples (KL 0.735); LLM 391.4\u00b120.8 seqs \u2248 5.75e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, nys early: toy f=0.25 / LLM linear trunk f=0.111",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00175,
+   "llm": 0.0219,
+   "aligned": "NO (toy/LLM = 0.08)",
+   "note": "B_noise toy 9129\u00b1207 examples (KL 0.735); LLM 730.5\u00b152.2 seqs \u2248 1.07e+06 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, nys early: toy f=0.25 / LLM linear trunk f=0.111",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.01402,
+   "llm": 0.1752,
+   "aligned": "NO (toy/LLM = 0.08)",
+   "note": "B_noise toy 9129\u00b1207 examples (KL 0.735); LLM 730.5\u00b152.2 seqs \u2248 1.07e+06 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, polora early: toy f=0.25 / LLM linear trunk f=0.111",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00771,
+   "llm": 0.0489,
+   "aligned": "NO (toy/LLM = 0.16)",
+   "note": "B_noise toy 2075\u00b157 examples (KL 0.843); LLM 327.2\u00b110.2 seqs \u2248 4.81e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, polora early: toy f=0.25 / LLM linear trunk f=0.111",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.06168,
+   "llm": 0.3912,
+   "aligned": "NO (toy/LLM = 0.16)",
+   "note": "B_noise toy 2075\u00b157 examples (KL 0.843); LLM 327.2\u00b110.2 seqs \u2248 4.81e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, dimuon early: toy f=0.25 / LLM const-lr 1e-3 step 1000",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00974,
+   "llm": 0.0321,
+   "aligned": "NO (toy/LLM = 0.3)",
+   "note": "B_noise toy 1644\u00b140 examples (KL 0.892); LLM 497.8\u00b116.7 seqs \u2248 7.31e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, dimuon early: toy f=0.25 / LLM const-lr 1e-3 step 1000",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.07788,
+   "llm": 0.2571,
+   "aligned": "NO (toy/LLM = 0.3)",
+   "note": "B_noise toy 1644\u00b140 examples (KL 0.892); LLM 497.8\u00b116.7 seqs \u2248 7.31e+05 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=16, nys late: toy f=0.9 / LLM const-lr 0.03 step 9000 (train tail, ~28% seen; see 5c)",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00051,
+   "llm": 0.023,
+   "aligned": "NO (toy/LLM = 0.022)",
+   "note": "B_noise toy 31271\u00b11797 examples (KL 0.386); LLM 694.3\u00b176.8 seqs \u2248 1.02e+06 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5",
+   "name": "B/B_noise at B=128, nys late: toy f=0.9 / LLM const-lr 0.03 step 9000 (train tail, ~28% seen; see 5c)",
+   "definition": "B_noise = tr \u03a3 / \u2016\u1e21\u2016\u00b2 (per example; LLM per packed sequence)",
+   "toy": 0.00409,
+   "llm": 0.1843,
+   "aligned": "NO (toy/LLM = 0.022)",
+   "note": "B_noise toy 31271\u00b11797 examples (KL 0.386); LLM 694.3\u00b176.8 seqs \u2248 1.02e+06 label tokens",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5c",
+   "name": "LLM B_noise growth nys_const3e-2_b16_s9000/base: train-tail seqs vs eval docs",
+   "definition": "B_noise(state)/B_noise(base) with draws from the train tail (packed) vs the never-trained eval split (per document)",
+   "toy": null,
+   "llm": "train 76, eval 177 \u00b1 84",
+   "aligned": "consistency check (LLM only)",
+   "note": "a larger eval ratio means the train-tail value is biased low by rows the run saw",
+   "src": "bnoise_llm.jsonl"
+  },
+  {
+   "row": "5b",
+   "name": "B_noise(nys)/B_noise(polora), B16; toy f=0.25, LLM f=0.111",
+   "definition": "ratio of B_noise at the same step of the two tuned runs",
+   "toy": 4.399,
+   "llm": 2.233,
+   "aligned": "yes",
+   "note": "LLM: branch_decay_b16 trunks (tuned lr 0.055, linear schedule of 9000)",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5b",
+   "name": "B_noise(nys)/B_noise(polora), B16; toy f=0.5, LLM f=0.111",
+   "definition": "ratio of B_noise at the same step of the two tuned runs",
+   "toy": 2.077,
+   "llm": 2.233,
+   "aligned": "yes",
+   "note": "LLM: branch_decay_b16 trunks (tuned lr 0.055, linear schedule of 9000)",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "5b",
+   "name": "B_noise(nys)/B_noise(polora), B16; toy f=0.9, LLM f=0.111",
+   "definition": "ratio of B_noise at the same step of the two tuned runs",
+   "toy": 2.176,
+   "llm": 2.233,
+   "aligned": "yes",
+   "note": "LLM: branch_decay_b16 trunks (tuned lr 0.055, linear schedule of 9000)",
+   "src": "toy_probes.jsonl; bnoise_llm.jsonl"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, dimuon B16, f in (0,0.25]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 1.625,
+   "llm": 0.492,
+   "aligned": "NO (toy/LLM = 3.3)",
+   "note": "frac c<1: toy 2/10, LLM 7/9; toy population-KL c_crit median 1.56",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_0.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, dimuon B16, f in (0.25,0.5]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 3.0,
+   "llm": 0.984,
+   "aligned": "NO (toy/LLM = 3)",
+   "note": "frac c<1: toy 2/10, LLM 5/9; toy population-KL c_crit median 2.69",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_0.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, dimuon B128, f in (0,0.25]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 3.188,
+   "llm": 1.156,
+   "aligned": "NO (toy/LLM = 2.8)",
+   "note": "frac c<1: toy 0/10, LLM 1/5; toy population-KL c_crit median 3",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_1.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, dimuon B128, f in (0.25,0.5]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 1.938,
+   "llm": 0.543,
+   "aligned": "NO (toy/LLM = 3.6)",
+   "note": "frac c<1: toy 2/10, LLM 5/6; toy population-KL c_crit median 1.92",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_1.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, dimuon B128, f in (0.5,1.0]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 4.125,
+   "llm": 1.781,
+   "aligned": "NO (toy/LLM = 2.3)",
+   "note": "frac c<1: toy 2/20, LLM 4/11; toy population-KL c_crit median 3.5",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_1.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, nys B16, f in (0,0.25]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 4.625,
+   "llm": 3.062,
+   "aligned": "yes",
+   "note": "frac c<1: toy 0/10, LLM 3/9; toy population-KL c_crit median 4.25",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_2.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, nys B16, f in (0.25,0.5]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 3.875,
+   "llm": 2.812,
+   "aligned": "yes",
+   "note": "frac c<1: toy 1/10, LLM 3/9; toy population-KL c_crit median 4.88",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_2.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, nys B128, f in (0,0.25]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 1.125,
+   "llm": 1.094,
+   "aligned": "yes",
+   "note": "frac c<1: toy 4/10, LLM 2/5; toy population-KL c_crit median 1.12",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_3.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, nys B128, f in (0.25,0.5]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 2.375,
+   "llm": 0.805,
+   "aligned": "NO (toy/LLM = 3)",
+   "note": "frac c<1: toy 2/10, LLM 3/6; toy population-KL c_crit median 2.44",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_3.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "6",
+   "name": "c_crit median, nys B128, f in (0.5,1.0]",
+   "definition": "smallest c with L_ho(\u03b8+c\u0394) > L_ho(\u03b8), \u0394 = applied step; median over probes",
+   "toy": 5.25,
+   "llm": 3.438,
+   "aligned": "yes",
+   "note": "frac c<1: toy 0/20, LLM 2/11; toy population-KL c_crit median 6",
+   "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_3.out; toy_probes.jsonl (hard = 8192 sampled-label held-out)"
+  },
+  {
+   "row": "7a",
+   "name": "centering final effect, B16",
+   "definition": "L_T(nys_c) \u2212 L_T(nys), same lr",
+   "toy": -0.0013,
+   "llm": 0.0002,
+   "aligned": "both \u2248 0 (within seed \u03c3)",
+   "note": "toy lr 0.3 3 seeds paired; LLM lr 0.055 1 seed",
+   "src": "center_runs.jsonl; LLM logs"
+  },
+  {
+   "row": "7a",
+   "name": "centering final effect, B128",
+   "definition": "L_T(nys_c) \u2212 L_T(nys), same lr",
+   "toy": 0.0006,
+   "llm": 0.0003,
+   "aligned": "both \u2248 0 (within seed \u03c3)",
+   "note": "toy lr 1.0 3 seeds paired; LLM lr 0.1 1 seed",
+   "src": "center_runs.jsonl; LLM logs"
+  },
+  {
+   "row": "7b",
+   "name": "centering in-training d1 ratio, B16",
+   "definition": "d1(nys_c)/d1(nys), d1 = \u2212\u27e8\u1e21,\u0394\u27e9/\u2016\u0394\u2016, pooled after T/8",
+   "toy": 1.024,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "",
+   "src": "center_summary.txt Q2"
+  },
+  {
+   "row": "7b",
+   "name": "centering in-training d1 ratio, B128",
+   "definition": "d1(nys_c)/d1(nys), d1 = \u2212\u27e8\u1e21,\u0394\u27e9/\u2016\u0394\u2016, pooled after T/8",
+   "toy": 1.004,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "",
+   "src": "center_summary.txt Q2"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B16, N=64k (1\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.0248,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 0.3 polora 0.3",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B16, N=128k (2\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.0098,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 0.18 polora 0.18",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B16, N=256k (4\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.0024,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 0.18 polora 0.18",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B128, N=64k (1\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.0194,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 1.0 polora 1.0",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B128, N=128k (2\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.012,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 0.55 polora 0.55",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "8",
+   "name": "tuned Nystr\u00f6m\u2212PoLoRA vs tokens, B128, N=256k (4\u00d7)",
+   "definition": "as row 1 at token budget N (toy horizon runs, Blackwell)",
+   "toy": -0.0042,
+   "llm": null,
+   "aligned": "LLM not measured",
+   "note": "lr* nys 0.3 polora 0.3",
+   "src": "horizon_N*.jsonl"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, polora B16 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.387, -0.210",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.39\u2192-0.21, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0342, -0.0153; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, polora B128 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.469, -0.286",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.47\u2192-0.29, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0416, -0.0199; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, nys B16 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.342, -0.176",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.34\u2192-0.18, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0289, -0.0126; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, nys B128 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.458, -0.252",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.46\u2192-0.25, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0391, -0.0171; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, dimuon B16 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.360, -0.201",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.36\u2192-0.20, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0319, -0.0149; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "9",
+   "name": "loss-vs-tokens slope \u03b1, dimuon B128 (LLM: AdamW B16)",
+   "definition": "\u0394 ln L / \u0394 ln N between budgets, tuned lr each; [1\u00d7\u21922\u00d7, 2\u00d7\u21924\u00d7] toy, [1\u00d7\u21921.5\u00d7, 1.5\u00d7\u21922\u00d7] LLM",
+   "toy": "KL -0.404, -0.275",
+   "llm": "CE -0.101, -0.096",
+   "aligned": "not comparable: LLM CE includes an unidentified floor (row 11); toy KL bends -0.40\u2192-0.27, LLM CE steady",
+   "note": "toy with L = CE (KL + H): -0.0357, -0.0195; LLM tuned AdamW 0.3531/0.3389/0.3297",
+   "src": "horizon_N*.jsonl; logs/rebuttal_lin0_{,ms13500_,ms18000_}adamw_*"
+  },
+  {
+   "row": "10",
+   "name": "token speedup of Nystr\u00f6m over polora, B16",
+   "definition": "exp(ln(L_ref/L_nys)/|\u03b1|), \u03b1 = own-setting horizon slope (toy: ref arm, KL; LLM: AdamW B16 1\u00d7\u21921.5\u00d7)",
+   "toy": 1.183,
+   "llm": 1.065,
+   "aligned": "NO (toy/LLM = 2.8)",
+   "note": "toy \u03b1 -0.387; LLM \u03b1 -0.101",
+   "src": "cal_a1.jsonl, horizon_N*.jsonl; LLM logs"
+  },
+  {
+   "row": "10",
+   "name": "token speedup of Nystr\u00f6m over dimuon, B16",
+   "definition": "exp(ln(L_ref/L_nys)/|\u03b1|), \u03b1 = own-setting horizon slope (toy: ref arm, KL; LLM: AdamW B16 1\u00d7\u21921.5\u00d7)",
+   "toy": 1.166,
+   "llm": 1.059,
+   "aligned": "NO (toy/LLM = 2.8)",
+   "note": "toy \u03b1 -0.360; LLM \u03b1 -0.101",
+   "src": "cal_a1.jsonl, horizon_N*.jsonl; LLM logs"
+  },
+  {
+   "row": "10",
+   "name": "token speedup of Nystr\u00f6m over polora, B128",
+   "definition": "exp(ln(L_ref/L_nys)/|\u03b1|), \u03b1 = own-setting horizon slope (toy: ref arm, KL; LLM: AdamW B16 1\u00d7\u21921.5\u00d7)",
+   "toy": 1.114,
+   "llm": 1.005,
+   "aligned": "NO (toy/LLM = 22)",
+   "note": "toy \u03b1 -0.469; LLM \u03b1 -0.101; LLM \u03b1 from B16 applied at B128",
+   "src": "cal_a1.jsonl, horizon_N*.jsonl; LLM logs"
+  },
+  {
+   "row": "10",
+   "name": "token speedup of Nystr\u00f6m over dimuon, B128",
+   "definition": "exp(ln(L_ref/L_nys)/|\u03b1|), \u03b1 = own-setting horizon slope (toy: ref arm, KL; LLM: AdamW B16 1\u00d7\u21921.5\u00d7)",
+   "toy": 1.048,
+   "llm": 0.964,
+   "aligned": "NO (sign)",
+   "note": "toy \u03b1 -0.404; LLM \u03b1 -0.101; LLM \u03b1 from B16 applied at B128",
+   "src": "cal_a1.jsonl, horizon_N*.jsonl; LLM logs"
+  },
+  {
+   "row": "C1",
+   "name": "calibration m=32: tuned Nystr\u00f6m\u2212PoLoRA, toy B=512 (=16\u00d732) vs LLM B16",
+   "definition": "row 1 with 32\u00d7 examples per step, same step count (1 seed)",
+   "toy": -0.0008,
+   "llm": -0.0022,
+   "aligned": "NO (toy/LLM = 0.37)",
+   "note": "lr* nys 0.3 polora 0.3; grids {0.1: 0.1986, 0.18: 0.1949, 0.3: 0.1934, 0.55: 0.1943, 1.0: 0.1963, 1.8: 0.1986} / {0.1: 0.1985, 0.18: 0.1952, 0.3: 0.1942, 0.55: 0.1955, 1.0: 0.1967, 1.8: 0.1976}; /(L0\u2212L_T): toy -0.0008",
+   "src": "calib_m32.jsonl"
+  },
+  {
+   "row": "C2",
+   "name": "calibration m=32: equal-lr S at nys lr*, toy B=512 vs LLM B16",
+   "definition": "gap(T)/gap(0.25) at the nys lr*",
+   "toy": 0.0387,
+   "llm": 0.1359,
+   "aligned": "NO (toy/LLM = 0.28)",
+   "note": "toy lr 0.3: mid -0.0211, end -0.0008; uncalibrated toy S = 0.2167",
+   "src": "calib_m32.jsonl"
+  },
+  {
+   "row": "C1",
+   "name": "calibration m=32: tuned Nystr\u00f6m\u2212PoLoRA, toy B=4096 (=128\u00d732) vs LLM B128",
+   "definition": "row 1 with 32\u00d7 examples per step, same step count (1 seed)",
+   "toy": -0.0006,
+   "llm": -0.0002,
+   "aligned": "NO (toy/LLM = 3.1)",
+   "note": "lr* nys 0.55 polora 0.55; grids {0.3: 0.1998, 0.55: 0.1975, 1.0: 0.1981, 1.8: 0.2008} / {0.3: 0.2002, 0.55: 0.1981, 1.0: 0.1983, 1.8: 0.2008}; /(L0\u2212L_T): toy -0.0006",
+   "src": "calib_m32.jsonl"
+  },
+  {
+   "row": "C2",
+   "name": "calibration m=32: equal-lr S at nys lr*, toy B=4096 vs LLM B128",
+   "definition": "gap(T)/gap(0.25) at the nys lr*",
+   "toy": 0.0873,
+   "llm": 0.033,
+   "aligned": "NO (toy/LLM = 2.6)",
+   "note": "toy lr 0.55: mid -0.0067, end -0.0006; uncalibrated toy S = 0.3082",
+   "src": "calib_m32.jsonl"
+  },
+  {
+   "row": "11",
+   "name": "LLM AdamW B16 floor L* (fit on eval steps \u2265 0)",
+   "definition": "L = L* + A\u00b7S1^\u2212\u03b3 \u2212 C\u00b7S2 (S1 cumulative lr, S2 annealing area); 95% profile CI",
+   "toy": "\u2014 (toy: KL floor > 0 by construction)",
+   "llm": "L* \u2208 [0.000, 0.037], \u03b3 \u2208 [0.061, 0.066]",
+   "aligned": "L* not identified (preliminary; superseded by the autolr.curve_cells fit)",
+   "note": "best L* 0.001 \u03b3 0.061; rmse 0.0025 on 270 points (vs seed \u03c3 ~0.0004: model misfit, so the CI is optimistic)",
+   "src": "results/alignment/adamw_curve_fit.json"
+  },
+  {
+   "row": "11",
+   "name": "LLM AdamW B16 floor L* (fit on eval steps \u2265 1000)",
+   "definition": "L = L* + A\u00b7S1^\u2212\u03b3 \u2212 C\u00b7S2 (S1 cumulative lr, S2 annealing area); 95% profile CI",
+   "toy": "\u2014 (toy: KL floor > 0 by construction)",
+   "llm": "L* \u2208 [0.000, 0.142], \u03b3 \u2208 [0.063, 0.091]",
+   "aligned": "L* not identified (preliminary; superseded by the autolr.curve_cells fit)",
+   "note": "best L* 0.004 \u03b3 0.063; rmse 0.0026 on 252 points (vs seed \u03c3 ~0.0004: model misfit, so the CI is optimistic)",
+   "src": "results/alignment/adamw_curve_fit.json"
+  },
+  {
+   "row": "11",
+   "name": "LLM AdamW B16 floor L* (fit on eval steps \u2265 2500)",
+   "definition": "L = L* + A\u00b7S1^\u2212\u03b3 \u2212 C\u00b7S2 (S1 cumulative lr, S2 annealing area); 95% profile CI",
+   "toy": "\u2014 (toy: KL floor > 0 by construction)",
+   "llm": "L* \u2208 [0.000, 0.197], \u03b3 \u2208 [0.063, 0.113]",
+   "aligned": "L* not identified (preliminary; superseded by the autolr.curve_cells fit)",
+   "note": "best L* 0.002 \u03b3 0.063; rmse 0.0027 on 216 points (vs seed \u03c3 ~0.0004: model misfit, so the CI is optimistic)",
+   "src": "results/alignment/adamw_curve_fit.json"
+  }
+ ],
+ "extra": {
+  "sigma_llm_seed": {
+   "values": [
+    0.0003521140078933138,
+    0.00035465632825461903
+   ],
+   "src": "logs/e2_seeds_rr_arms_llama32_openmath_r256_gpuxl (PoLoRA constant lr 0.01, B16, 9000 steps, seeds 1-3, two arms)",
+   "project_SIGMA": 0.0017
+  },
+  "tuned_llm": {
+   "nys_B16": {
+    "best": 0.34551106752199623,
+    "lr": 0.055,
+    "eta": 0.062463083843158136,
+    "bracketed": true,
+    "grid": {
+     "0.03": 0.3496,
+     "0.055": 0.3455,
+     "0.1": 0.3471
+    },
+    "n": {
+     "0.03": 1,
+     "0.055": 1,
+     "0.1": 1
+    }
+   },
+   "polora_B16": {
+    "best": 0.34773558931231535,
+    "lr": 0.055,
+    "eta": 0.05630973517911983,
+    "bracketed": true,
+    "grid": {
+     "0.03": 0.3505,
+     "0.055": 0.3477,
+     "0.1": 0.35
+    },
+    "n": {
+     "0.03": 1,
+     "0.055": 1,
+     "0.1": 1
+    }
+   },
+   "dimuon_B16": {
+    "best": 0.3475095474280234,
+    "lr": 0.003,
+    "eta": 0.0028299878062757206,
+    "bracketed": true,
+    "grid": {
+     "0.0017": 0.3532,
+     "0.003": 0.3475,
+     "0.0055": 0.3573
+    },
+    "n": {
+     "0.0017": 1,
+     "0.003": 1,
+     "0.0055": 1
+    }
+   },
+   "nys_B128": {
+    "best": 0.3507698673495493,
+    "lr": 0.1,
+    "eta": 0.10640058251439657,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.3561,
+     "0.1": 0.3508,
+     "0.17": 0.3534,
+     "0.3": 0.3723,
+     "0.55": 0.5669
+    },
+    "n": {
+     "0.055": 1,
+     "0.1": 1,
+     "0.17": 1,
+     "0.3": 1,
+     "0.55": 1
+    }
+   },
+   "nys_fr_B128": {
+    "best": 0.3507262291402565,
+    "lr": 0.1,
+    "eta": 0.1,
+    "bracketed": false,
+    "grid": {
+     "0.1": 0.3507
+    },
+    "n": {
+     "0.1": 1
+    }
+   },
+   "polora_B128": {
+    "best": 0.3509567926105909,
+    "lr": 0.1,
+    "eta": 0.10510777147922074,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.3562,
+     "0.1": 0.351,
+     "0.17": 0.3539,
+     "0.3": 0.373
+    },
+    "n": {
+     "0.055": 1,
+     "0.1": 1,
+     "0.17": 1,
+     "0.3": 1
+    }
+   },
+   "dimuon_B128": {
+    "best": 0.34945672767550506,
+    "lr": 0.01,
+    "eta": 0.008095677083968543,
+    "bracketed": true,
+    "grid": {
+     "0.0055": 0.3529,
+     "0.01": 0.3495,
+     "0.017": 0.3662
+    },
+    "n": {
+     "0.0055": 1,
+     "0.01": 1,
+     "0.017": 1
+    }
+   },
+   "nys_c_B16": {
+    "best": 0.34573039115966125,
+    "lr": 0.055,
+    "eta": 0.055,
+    "bracketed": false,
+    "grid": {
+     "0.055": 0.3457
+    },
+    "n": {
+     "0.055": 1
+    }
+   },
+   "nys_c_B128": {
+    "best": 0.35103824980110876,
+    "lr": 0.1,
+    "eta": 0.1,
+    "bracketed": false,
+    "grid": {
+     "0.1": 0.351,
+     "0.17": 0.3532
+    },
+    "n": {
+     "0.1": 1,
+     "0.17": 1
+    }
+   }
+  },
+  "tuned_toy": {
+   "dimuon_B128": {
+    "best": 0.40155506134033203,
+    "lr": 0.055,
+    "eta": 0.06853883612176989,
+    "bracketed": true,
+    "grid": {
+     "0.01": 0.8193,
+     "0.018": 0.5996,
+     "0.03": 0.4611,
+     "0.055": 0.4016,
+     "0.1": 0.4104,
+     "0.18": 0.4912,
+     "0.3": 0.5983
+    },
+    "n": {
+     "0.01": 3,
+     "0.018": 3,
+     "0.03": 3,
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3
+    }
+   },
+   "muon_B128": {
+    "best": 0.42465511957804364,
+    "lr": 0.03,
+    "eta": 0.03768153378966649,
+    "bracketed": true,
+    "grid": {
+     "0.0055": 0.862,
+     "0.01": 0.6541,
+     "0.018": 0.4843,
+     "0.03": 0.4247,
+     "0.055": 0.4356
+    },
+    "n": {
+     "0.0055": 3,
+     "0.01": 3,
+     "0.018": 3,
+     "0.03": 3,
+     "0.055": 3
+    }
+   },
+   "dimuon_B16": {
+    "best": 0.3964824676513672,
+    "lr": 0.03,
+    "eta": 0.028455734980221373,
+    "bracketed": true,
+    "grid": {
+     "0.01": 0.5003,
+     "0.018": 0.4149,
+     "0.03": 0.3965,
+     "0.055": 0.4349,
+     "0.1": 0.531,
+     "0.18": 0.6587,
+     "0.3": 0.7899
+    },
+    "n": {
+     "0.01": 3,
+     "0.018": 3,
+     "0.03": 3,
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3
+    }
+   },
+   "muon_B16": {
+    "best": 0.3938104311625163,
+    "lr": 0.01,
+    "eta": 0.0127985266231515,
+    "bracketed": true,
+    "grid": {
+     "0.0055": 0.4564,
+     "0.01": 0.3938,
+     "0.018": 0.3991,
+     "0.03": 0.4408,
+     "0.055": 0.5521
+    },
+    "n": {
+     "0.0055": 3,
+     "0.01": 3,
+     "0.018": 3,
+     "0.03": 3,
+     "0.055": 3
+    }
+   },
+   "nys_B128": {
+    "best": 0.3940122922261556,
+    "lr": 1.0,
+    "eta": 0.797337629069818,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.783,
+     "0.1": 0.6392,
+     "0.18": 0.5128,
+     "0.3": 0.4388,
+     "0.55": 0.3995,
+     "1.0": 0.394,
+     "1.8": 0.4327,
+     "3.0": 0.5165
+    },
+    "n": {
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3,
+     "0.55": 3,
+     "1.0": 3,
+     "1.8": 3,
+     "3.0": 3
+    }
+   },
+   "polora_B128": {
+    "best": 0.4144347508748372,
+    "lr": 1.0,
+    "eta": 0.7483039166422326,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.7472,
+     "0.1": 0.6155,
+     "0.18": 0.5093,
+     "0.3": 0.4469,
+     "0.55": 0.4151,
+     "1.0": 0.4144,
+     "1.8": 0.456,
+     "3.0": 0.5382
+    },
+    "n": {
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3,
+     "0.55": 3,
+     "1.0": 3,
+     "1.8": 3,
+     "3.0": 3
+    }
+   },
+   "polora_B16": {
+    "best": 0.40035533905029297,
+    "lr": 0.3,
+    "eta": 0.2882126766935068,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.542,
+     "0.1": 0.4472,
+     "0.18": 0.4081,
+     "0.3": 0.4004,
+     "0.55": 0.4151,
+     "1.0": 0.452,
+     "1.8": 0.4858,
+     "3.0": 0.5117
+    },
+    "n": {
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3,
+     "0.55": 3,
+     "1.0": 3,
+     "1.8": 3,
+     "3.0": 3
+    }
+   },
+   "nys_B16": {
+    "best": 0.3751729329427083,
+    "lr": 0.3,
+    "eta": 0.348930547899772,
+    "bracketed": true,
+    "grid": {
+     "0.055": 0.5636,
+     "0.1": 0.4541,
+     "0.18": 0.3918,
+     "0.3": 0.3752,
+     "0.55": 0.3825,
+     "1.0": 0.4135,
+     "1.8": 0.4527,
+     "3.0": 0.4713
+    },
+    "n": {
+     "0.055": 3,
+     "0.1": 3,
+     "0.18": 3,
+     "0.3": 3,
+     "0.55": 3,
+     "1.0": 3,
+     "1.8": 3,
+     "3.0": 1
+    }
+   }
+  },
+  "bnoise_llm": [
+   {
+    "tag": "base",
+    "loss": 0.7634256300516427,
+    "K": 256,
+    "b": 4,
+    "all": [
+     9.078289868060878,
+     0.16977015458834857
+    ],
+    "L4": [
+     10.33796144157425,
+     0.199731068157605
+    ],
+    "L11": [
+     7.194688845261776,
+     0.1395495102194668
+    ],
+    "sideA": [
+     NaN,
+     NaN
+    ],
+    "sideB": [
+     9.078289868060878,
+     0.16977015458834857
+    ]
+   },
+   {
+    "tag": "nys_lin_b16_s500",
+    "loss": 0.4873107395833358,
+    "K": 256,
+    "b": 4,
+    "all": [
+     391.35727840345294,
+     20.840151660187654
+    ],
+    "L4": [
+     372.68120380975927,
+     27.14100080293985
+    ],
+    "L11": [
+     428.1077965166103,
+     19.15842087472991
+    ],
+    "sideA": [
+     345.62012059693745,
+     19.087727452047403
+    ],
+    "sideB": [
+     920.7927389770667,
+     40.659988758413085
+    ]
+   },
+   {
+    "tag": "dimuon_const1e-3_b16_s1000",
+    "loss": 0.4647037397371605,
+    "K": 256,
+    "b": 4,
+    "all": [
+     497.78131616820866,
+     16.67265150915529
+    ],
+    "L4": [
+     598.9472301601871,
+     31.892060961713877
+    ],
+    "L11": [
+     407.39830272119065,
+     14.65827778662634
+    ],
+    "sideA": [
+     322.96330032071904,
+     14.083393576612357
+    ],
+    "sideB": [
+     585.5993097388958,
+     17.907665530094338
+    ]
+   },
+   {
+    "tag": "nys_const3e-2_b16_s9000",
+    "loss": 0.3526770136668347,
+    "K": 256,
+    "b": 4,
+    "all": [
+     694.3390497437258,
+     76.78645432270851
+    ],
+    "L4": [
+     752.6861477243202,
+     113.23868555508953
+    ],
+    "L11": [
+     604.7834134537725,
+     59.566769292739096
+    ],
+    "sideA": [
+     637.7913611838869,
+     71.48466575514404
+    ],
+    "sideB": [
+     2080.2153829448425,
+     171.3366074229097
+    ]
+   },
+   {
+    "tag": "polora_lin_b16_s1000",
+    "loss": 0.4716706161852926,
+    "K": 256,
+    "b": 4,
+    "all": [
+     327.1691441627378,
+     10.248078923085421
+    ],
+    "L4": [
+     350.95049793987596,
+     17.940344014193617
+    ],
+    "L11": [
+     291.49008863216216,
+     11.751136179682009
+    ],
+    "sideA": [
+     294.0358266228939,
+     9.760144852405059
+    ],
+    "sideB": [
+     721.0583596620768,
+     25.288203318412396
+    ]
+   },
+   {
+    "tag": "nys_lin_b16_s1000",
+    "loss": 0.45066695392597467,
+    "K": 256,
+    "b": 4,
+    "all": [
+     730.5089542059117,
+     52.16436907950127
+    ],
+    "L4": [
+     779.4769033320597,
+     91.08503966971207
+    ],
+    "L11": [
+     655.6137381545547,
+     39.13716843872488
+    ],
+    "sideA": [
+     663.693590844813,
+     49.48414252037107
+    ],
+    "sideB": [
+     1507.803389143999,
+     81.21512700561561
+    ]
+   },
+   {
+    "tag": "base_evaldocs",
+    "loss": 0.7546416493753593,
+    "K": 240,
+    "b": 4,
+    "all": [
+     34.667704591837946,
+     0.909817798151219
+    ],
+    "L4": [
+     39.22319218416749,
+     1.26336287460985
+    ],
+    "L11": [
+     28.04288586492176,
+     0.7775077515199507
+    ],
+    "sideA": [
+     NaN,
+     NaN
+    ],
+    "sideB": [
+     34.667704591837946,
+     0.909817798151219
+    ]
+   },
+   {
+    "tag": "nys_const3e-2_b16_s9000_evaldocs",
+    "loss": 0.36014512727657955,
+    "K": 240,
+    "b": 4,
+    "all": [
+     6139.77933904157,
+     2922.027434270888
+    ],
+    "L4": [
+     8057.271305681258,
+     8139.285628941789
+    ],
+    "L11": [
+     4227.683966753516,
+     1346.2139077307222
+    ],
+    "sideA": [
+     5789.719115856671,
+     2877.837951383286
+    ],
+    "sideB": [
+     11201.846560100035,
+     2269.4012170514634
+    ]
+   }
+  ],
+  "bnoise_toy": [
+   {
+    "opt": "dimuon",
+    "B": 128,
+    "lr": 0.055,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.8360552787780762,
+      2194.4960370918934,
+      49.685945442398456,
+      0.09992775041329413,
+      0.10125973961828552
+     ],
+     [
+      0.5,
+      0.6119513511657715,
+      3759.4634444830376,
+      159.35943184313447,
+      0.06341912438814885,
+      0.06377280097884673
+     ],
+     [
+      0.9,
+      0.4139132499694824,
+      11352.596183250882,
+      591.6604303747495,
+      0.02226437037234046,
+      0.022915868545167552
+     ]
+    ]
+   },
+   {
+    "opt": "polora",
+    "B": 128,
+    "lr": 1.0,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.9558887481689453,
+      1841.464658158752,
+      21.80684323271744,
+      0.1606791030186293,
+      0.15585688092616934
+     ],
+     [
+      0.5,
+      0.6652011871337891,
+      3610.6062480692467,
+      123.0554323283967,
+      0.07760060378646666,
+      0.07761291892812283
+     ],
+     [
+      0.9,
+      0.43970823287963867,
+      10475.178118689413,
+      468.1361655173673,
+      0.025691003172205434,
+      0.025153415913146245
+     ]
+    ]
+   },
+   {
+    "opt": "nys",
+    "B": 128,
+    "lr": 1.0,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.8828186988830566,
+      3475.0509871995855,
+      89.83223415668003,
+      0.08434464705162455,
+      0.08041286634583834
+     ],
+     [
+      0.5,
+      0.603752613067627,
+      6812.992147129483,
+      260.99520652766824,
+      0.042462467079191886,
+      0.04296265297416857
+     ],
+     [
+      0.9,
+      0.40471601486206055,
+      22198.190064862047,
+      913.0566494733034,
+      0.012784083739137366,
+      0.013088172328709867
+     ]
+    ]
+   },
+   {
+    "opt": "dimuon",
+    "B": 16,
+    "lr": 0.03,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.8915677070617676,
+      1643.5448608637978,
+      40.49601013964719,
+      0.14997763287435756,
+      0.15011501440671135
+     ],
+     [
+      0.5,
+      0.6429629325866699,
+      3162.2623882495313,
+      59.612014285644236,
+      0.07291839915293738,
+      0.07512127416769326
+     ],
+     [
+      0.9,
+      0.4216780662536621,
+      8280.139370646155,
+      313.0199393996826,
+      0.02574637769383994,
+      0.02494179473488967
+     ]
+    ]
+   },
+   {
+    "opt": "polora",
+    "B": 16,
+    "lr": 0.3,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.8433704376220703,
+      2075.3677322149283,
+      56.70785615342411,
+      0.14814858310368242,
+      0.14845082173425206
+     ],
+     [
+      0.5,
+      0.5865883827209473,
+      5132.966832646219,
+      141.78249544295136,
+      0.060555766586513016,
+      0.06072010850768595
+     ],
+     [
+      0.9,
+      0.4239182472229004,
+      14368.337792048922,
+      868.1047791128296,
+      0.02000813302650834,
+      0.019839341662871823
+     ]
+    ]
+   },
+   {
+    "opt": "nys",
+    "B": 16,
+    "lr": 0.3,
+    "pts": [
+     [
+      0.0,
+      1.2305855751037598,
+      2253.110813226746,
+      96.82379923693833,
+      0.00474975532755452,
+      0.004907401807508137
+     ],
+     [
+      0.25,
+      0.7352452278137207,
+      9128.962701859631,
+      207.06092898825193,
+      0.03291962333531721,
+      0.0332997710409686
+     ],
+     [
+      0.5,
+      0.5301122665405273,
+      10661.119731850255,
+      568.3223956662785,
+      0.030018941154646817,
+      0.03153645801466659
+     ],
+     [
+      0.9,
+      0.38614511489868164,
+      31270.957195237745,
+      1796.9179342585273,
+      0.009891695477560808,
+      0.010729368151060497
+     ]
+    ]
+   }
+  ],
+  "llm_label_tokens_per_seq": 1469,
+  "ccrit_llm": {
+   "dimuon_B16": {
+    "lr": 0.003,
+    "pts": [
+     [
+      0.027777777777777776,
+      0.000186920166015625,
+      -0.6451031134167913
+     ],
+     [
+      0.05555555555555555,
+      0.4921875,
+      0.21446187473435174
+     ],
+     [
+      0.08333333333333333,
+      0.0361328125,
+      1.0832520581977803
+     ],
+     [
+      0.1111111111111111,
+      0.23828125,
+      1.8032169615732943
+     ],
+     [
+      0.1388888888888889,
+      0.921875,
+      1.5542136445258887
+     ],
+     [
+      0.16666666666666666,
+      0.609375,
+      0.7950181172173478
+     ],
+     [
+      0.19444444444444445,
+      2.9375,
+      3.0115435405300075
+     ],
+     [
+      0.2222222222222222,
+      0.00201416015625,
+      -1.011569159112413
+     ],
+     [
+      0.25,
+      3.3125,
+      3.4210633334558245
+     ],
+     [
+      0.2777777777777778,
+      0.921875,
+      1.924775360457422
+     ],
+     [
+      0.3055555555555556,
+      0.21484375,
+      0.33544217927562137
+     ],
+     [
+      0.3333333333333333,
+      0.3671875,
+      -2.181401585916748
+     ],
+     [
+      0.3611111111111111,
+      5.125,
+      5.113386302550944
+     ],
+     [
+      0.3888888888888889,
+      2.9375,
+      2.3013915040989525
+     ],
+     [
+      0.4166666666666667,
+      3.8125,
+      3.5117583292392327
+     ],
+     [
+      0.4444444444444444,
+      1.53125,
+      1.596871827995397
+     ],
+     [
+      0.4722222222222222,
+      0.984375,
+      6.843745218205489
+     ],
+     [
+      0.5,
+      0.0,
+      -1.9935027343996297
+     ]
+    ],
+    "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_0.out"
+   },
+   "dimuon_B128": {
+    "lr": 0.01,
+    "pts": [
+     [
+      0.044444444444444446,
+      1.15625,
+      1.1529645071912407
+     ],
+     [
+      0.08888888888888889,
+      1.40625,
+      1.492703554605752
+     ],
+     [
+      0.13333333333333333,
+      1.53125,
+      1.5508117657739908
+     ],
+     [
+      0.17777777777777778,
+      1.03125,
+      0.7674771371120607
+     ],
+     [
+      0.2222222222222222,
+      0.734375,
+      0.7854038450344485
+     ],
+     [
+      0.26666666666666666,
+      0.3359375,
+      0.06374674409565825
+     ],
+     [
+      0.3111111111111111,
+      0.890625,
+      0.7036390199080246
+     ],
+     [
+      0.35555555555555557,
+      0.4765625,
+      0.9019446823330809
+     ],
+     [
+      0.4,
+      0.609375,
+      0.42965905417443373
+     ],
+     [
+      0.4444444444444444,
+      2.1875,
+      2.1065676726079663
+     ],
+     [
+      0.4888888888888889,
+      0.0045166015625,
+      0.25213196198412957
+     ],
+     [
+      0.5333333333333333,
+      0.2578125,
+      0.7917401559522839
+     ],
+     [
+      0.5777777777777777,
+      2.5625,
+      2.5913265117625133
+     ],
+     [
+      0.6222222222222222,
+      2.4375,
+      2.343085620234807
+     ],
+     [
+      0.6666666666666666,
+      1.78125,
+      0.9789182829123239
+     ],
+     [
+      0.7111111111111111,
+      1.21875,
+      0.9836405930244978
+     ],
+     [
+      0.7555555555555555,
+      0.4453125,
+      -2.0113826324413338
+     ],
+     [
+      0.8,
+      0.765625,
+      -0.9238700733653643
+     ],
+     [
+      0.8444444444444444,
+      7.125,
+      7.016309460541915
+     ],
+     [
+      0.8888888888888888,
+      0.009033203125,
+      -5.171195280095381
+     ],
+     [
+      0.9333333333333333,
+      3.1875,
+      -1.445225454617536
+     ],
+     [
+      0.9777777777777777,
+      39.0,
+      38.52915283113781
+     ]
+    ],
+    "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_1.out"
+   },
+   "nys_B16": {
+    "lr": 0.055,
+    "pts": [
+     [
+      0.027777777777777776,
+      3.3125,
+      2.8640434669760175
+     ],
+     [
+      0.05555555555555555,
+      4.375,
+      4.0162588601675235
+     ],
+     [
+      0.08333333333333333,
+      2.5625,
+      2.676413305662671
+     ],
+     [
+      0.1111111111111111,
+      0.640625,
+      -2.0862618512633215
+     ],
+     [
+      0.1388888888888889,
+      5.625,
+      4.718190010553621
+     ],
+     [
+      0.16666666666666666,
+      0.859375,
+      2.286983366873327
+     ],
+     [
+      0.19444444444444445,
+      7.875,
+      8.187423199936736
+     ],
+     [
+      0.2222222222222222,
+      0.953125,
+      0.2814089957197923
+     ],
+     [
+      0.25,
+      3.0625,
+      -1.3781737070079962
+     ],
+     [
+      0.2777777777777778,
+      2.8125,
+      1.5242045814489251
+     ],
+     [
+      0.3055555555555556,
+      0.4609375,
+      -3.3368121341564927
+     ],
+     [
+      0.3333333333333333,
+      0.765625,
+      -7.848801048109726
+     ],
+     [
+      0.3611111111111111,
+      5.125,
+      2.5208570587175356
+     ],
+     [
+      0.3888888888888889,
+      1.03125,
+      -8.78338110817992
+     ],
+     [
+      0.4166666666666667,
+      12.75,
+      12.605662653384115
+     ],
+     [
+      0.4444444444444444,
+      11.25,
+      9.427977309333002
+     ],
+     [
+      0.4722222222222222,
+      15.75,
+      16.866988313863633
+     ],
+     [
+      0.5,
+      0.009521484375,
+      -10.054653236875044
+     ]
+    ],
+    "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_2.out"
+   },
+   "nys_B128": {
+    "lr": 0.1,
+    "pts": [
+     [
+      0.044444444444444446,
+      1.09375,
+      1.0038557099495697
+     ],
+     [
+      0.08888888888888889,
+      1.21875,
+      1.2478152848359196
+     ],
+     [
+      0.13333333333333333,
+      1.71875,
+      1.774471282940518
+     ],
+     [
+      0.17777777777777778,
+      0.953125,
+      0.7344515276432393
+     ],
+     [
+      0.2222222222222222,
+      0.4609375,
+      -0.11741367485898402
+     ],
+     [
+      0.26666666666666666,
+      0.3515625,
+      -0.8692848556050409
+     ],
+     [
+      0.3111111111111111,
+      0.515625,
+      -0.06924733502760977
+     ],
+     [
+      0.35555555555555557,
+      1.96875,
+      2.099066761442163
+     ],
+     [
+      0.4,
+      0.12890625,
+      0.9427658872694351
+     ],
+     [
+      0.4444444444444444,
+      1.78125,
+      1.0325201988600528
+     ],
+     [
+      0.4888888888888889,
+      1.09375,
+      0.8728973654243197
+     ],
+     [
+      0.5333333333333333,
+      3.4375,
+      2.984827211298801
+     ],
+     [
+      0.5777777777777777,
+      5.125,
+      5.019943614537503
+     ],
+     [
+      0.6222222222222222,
+      5.375,
+      4.716350486026843
+     ],
+     [
+      0.6666666666666666,
+      1.90625,
+      0.7058479419744873
+     ],
+     [
+      0.7111111111111111,
+      2.4375,
+      -4.444870477585
+     ],
+     [
+      0.7555555555555555,
+      2.1875,
+      5.3295997990589115
+     ],
+     [
+      0.8,
+      10.75,
+      8.239859558732181
+     ],
+     [
+      0.8444444444444444,
+      25.5,
+      24.661594524796413
+     ],
+     [
+      0.8888888888888888,
+      0.0,
+      -9.170505555859824
+     ],
+     [
+      0.9333333333333333,
+      0.3203125,
+      -23.637725813882735
+     ],
+     [
+      0.9777777777777777,
+      63.0,
+      47.223990443278424
+     ]
+    ],
+    "src": "logs/sharpA_llama32_openmath_r256/run_info/logs/log_3.out"
+   }
+  },
+  "ccrit_toy": {
+   "dimuon_B128": {
+    "lr": 0.055,
+    "pts": [
+     [
+      0.012,
+      5.375,
+      5.375
+     ],
+     [
+      0.038,
+      4.125,
+      3.8125
+     ],
+     [
+      0.062,
+      3.3125,
+      3.8125
+     ],
+     [
+      0.088,
+      2.0625,
+      2.4375
+     ],
+     [
+      0.112,
+      2.9375,
+      3.1875
+     ],
+     [
+      0.138,
+      2.9375,
+      3.0625
+     ],
+     [
+      0.162,
+      3.0625,
+      2.6875
+     ],
+     [
+      0.188,
+      3.9375,
+      4.125
+     ],
+     [
+      0.212,
+      2.1875,
+      1.90625
+     ],
+     [
+      0.238,
+      2.9375,
+      3.1875
+     ],
+     [
+      0.262,
+      1.78125,
+      1.78125
+     ],
+     [
+      0.288,
+      2.3125,
+      1.90625
+     ],
+     [
+      0.312,
+      1.65625,
+      1.96875
+     ],
+     [
+      0.338,
+      2.8125,
+      2.5625
+     ],
+     [
+      0.362,
+      1.59375,
+      1.15625
+     ],
+     [
+      0.388,
+      0.765625,
+      0.640625
+     ],
+     [
+      0.412,
+      2.3125,
+      2.3125
+     ],
+     [
+      0.438,
+      2.0625,
+      2.3125
+     ],
+     [
+      0.462,
+      1.34375,
+      0.578125
+     ],
+     [
+      0.488,
+      2.4375,
+      2.5625
+     ],
+     [
+      0.512,
+      3.3125,
+      4.125
+     ],
+     [
+      0.538,
+      2.8125,
+      4.125
+     ],
+     [
+      0.562,
+      3.1875,
+      2.9375
+     ],
+     [
+      0.588,
+      0.953125,
+      0.21484375
+     ],
+     [
+      0.612,
+      0.984375,
+      1.03125
+     ],
+     [
+      0.638,
+      1.59375,
+      1.53125
+     ],
+     [
+      0.662,
+      3.0625,
+      3.9375
+     ],
+     [
+      0.688,
+      3.6875,
+      4.375
+     ],
+     [
+      0.712,
+      3.1875,
+      3.0625
+     ],
+     [
+      0.738,
+      4.875,
+      4.875
+     ],
+     [
+      0.762,
+      2.9375,
+      3.0625
+     ],
+     [
+      0.788,
+      4.875,
+      3.5625
+     ],
+     [
+      0.812,
+      7.125,
+      6.875
+     ],
+     [
+      0.838,
+      0.703125,
+      0.703125
+     ],
+     [
+      0.862,
+      10.25,
+      9.75
+     ],
+     [
+      0.888,
+      12.25,
+      16.5
+     ],
+     [
+      0.912,
+      12.25,
+      12.25
+     ],
+     [
+      0.938,
+      20.5,
+      21.5
+     ],
+     [
+      0.962,
+      35.0,
+      30.5
+     ],
+     [
+      0.988,
+      106.0,
+      102.0
+     ]
+    ]
+   },
+   "polora_B128": {
+    "lr": 1.0,
+    "pts": [
+     [
+      0.012,
+      1.15625,
+      1.15625
+     ],
+     [
+      0.038,
+      1.09375,
+      0.890625
+     ],
+     [
+      0.062,
+      1.21875,
+      1.34375
+     ],
+     [
+      0.088,
+      0.734375,
+      0.703125
+     ],
+     [
+      0.112,
+      1.09375,
+      1.09375
+     ],
+     [
+      0.138,
+      1.03125,
+      0.984375
+     ],
+     [
+      0.162,
+      0.546875,
+      0.3203125
+     ],
+     [
+      0.188,
+      1.53125,
+      1.90625
+     ],
+     [
+      0.212,
+      1.96875,
+      1.90625
+     ],
+     [
+      0.238,
+      2.0625,
+      2.1875
+     ],
+     [
+      0.262,
+      1.34375,
+      1.09375
+     ],
+     [
+      0.288,
+      1.65625,
+      1.28125
+     ],
+     [
+      0.312,
+      0.828125,
+      0.984375
+     ],
+     [
+      0.338,
+      1.65625,
+      1.28125
+     ],
+     [
+      0.362,
+      1.46875,
+      1.71875
+     ],
+     [
+      0.388,
+      1.15625,
+      1.34375
+     ],
+     [
+      0.412,
+      1.15625,
+      0.890625
+     ],
+     [
+      0.438,
+      1.34375,
+      0.984375
+     ],
+     [
+      0.462,
+      0.2578125,
+      0.00041961669921875
+     ],
+     [
+      0.488,
+      1.46875,
+      1.65625
+     ],
+     [
+      0.512,
+      1.59375,
+      2.5625
+     ],
+     [
+      0.538,
+      1.40625,
+      2.1875
+     ],
+     [
+      0.562,
+      3.4375,
+      3.3125
+     ],
+     [
+      0.588,
+      0.000171661376953125,
+      0.000202178955078125
+     ],
+     [
+      0.612,
+      1.78125,
+      2.3125
+     ],
+     [
+      0.638,
+      1.90625,
+      1.59375
+     ],
+     [
+      0.662,
+      2.6875,
+      3.4375
+     ],
+     [
+      0.688,
+      1.84375,
+      1.84375
+     ],
+     [
+      0.712,
+      2.5625,
+      2.0625
+     ],
+     [
+      0.738,
+      4.125,
+      3.9375
+     ],
+     [
+      0.762,
+      2.1875,
+      2.5625
+     ],
+     [
+      0.788,
+      3.0625,
+      2.4375
+     ],
+     [
+      0.812,
+      5.125,
+      4.625
+     ],
+     [
+      0.838,
+      4.125,
+      4.625
+     ],
+     [
+      0.862,
+      6.125,
+      5.625
+     ],
+     [
+      0.888,
+      8.75,
+      10.25
+     ],
+     [
+      0.912,
+      8.25,
+      7.375
+     ],
+     [
+      0.938,
+      14.75,
+      17.5
+     ],
+     [
+      0.962,
+      26.5,
+      21.5
+     ],
+     [
+      0.988,
+      78.0,
+      78.0
+     ]
+    ]
+   },
+   "nys_B128": {
+    "lr": 1.0,
+    "pts": [
+     [
+      0.012,
+      1.15625,
+      1.15625
+     ],
+     [
+      0.038,
+      1.09375,
+      0.890625
+     ],
+     [
+      0.062,
+      1.21875,
+      1.34375
+     ],
+     [
+      0.088,
+      0.734375,
+      0.703125
+     ],
+     [
+      0.112,
+      1.09375,
+      1.09375
+     ],
+     [
+      0.138,
+      1.03125,
+      0.984375
+     ],
+     [
+      0.162,
+      0.546875,
+      0.3203125
+     ],
+     [
+      0.188,
+      3.1875,
+      3.6875
+     ],
+     [
+      0.212,
+      2.3125,
+      2.1875
+     ],
+     [
+      0.238,
+      2.6875,
+      2.5625
+     ],
+     [
+      0.262,
+      1.96875,
+      1.71875
+     ],
+     [
+      0.288,
+      1.34375,
+      0.953125
+     ],
+     [
+      0.312,
+      2.4375,
+      2.6875
+     ],
+     [
+      0.338,
+      2.4375,
+      2.3125
+     ],
+     [
+      0.362,
+      3.1875,
+      3.0625
+     ],
+     [
+      0.388,
+      3.6875,
+      4.375
+     ],
+     [
+      0.412,
+      3.1875,
+      3.4375
+     ],
+     [
+      0.438,
+      1.34375,
+      0.890625
+     ],
+     [
+      0.462,
+      3.3125,
+      2.4375
+     ],
+     [
+      0.488,
+      1.71875,
+      1.53125
+     ],
+     [
+      0.512,
+      3.4375,
+      4.375
+     ],
+     [
+      0.538,
+      3.6875,
+      4.625
+     ],
+     [
+      0.562,
+      3.9375,
+      3.4375
+     ],
+     [
+      0.588,
+      1.90625,
+      1.53125
+     ],
+     [
+      0.612,
+      3.1875,
+      2.9375
+     ],
+     [
+      0.638,
+      5.125,
+      4.375
+     ],
+     [
+      0.662,
+      4.875,
+      5.375
+     ],
+     [
+      0.688,
+      4.375,
+      5.125
+     ],
+     [
+      0.712,
+      6.125,
+      5.125
+     ],
+     [
+      0.738,
+      5.875,
+      4.625
+     ],
+     [
+      0.762,
+      4.625,
+      5.125
+     ],
+     [
+      0.788,
+      6.125,
+      6.125
+     ],
+     [
+      0.812,
+      6.125,
+      5.375
+     ],
+     [
+      0.838,
+      10.75,
+      11.25
+     ],
+     [
+      0.862,
+      13.25,
+      13.75
+     ],
+     [
+      0.888,
+      18.5,
+      17.5
+     ],
+     [
+      0.912,
+      23.5,
+      28.5
+     ],
+     [
+      0.938,
+      35.0,
+      39.0
+     ],
+     [
+      0.962,
+      66.0,
+      51.0
+     ],
+     [
+      0.988,
+      188.0,
+      180.0
+     ]
+    ]
+   },
+   "dimuon_B16": {
+    "lr": 0.03,
+    "pts": [
+     [
+      0.0125,
+      2.0625,
+      2.1875
+     ],
+     [
+      0.0375,
+      1.90625,
+      2.0625
+     ],
+     [
+      0.0625,
+      1.40625,
+      1.59375
+     ],
+     [
+      0.0875,
+      2.3125,
+      3.0625
+     ],
+     [
+      0.1125,
+      2.9375,
+      3.0625
+     ],
+     [
+      0.1375,
+      1.71875,
+      1.65625
+     ],
+     [
+      0.1625,
+      0.3828125,
+      1.46875
+     ],
+     [
+      0.1875,
+      0.00046539306640625,
+      0.0007476806640625
+     ],
+     [
+      0.2125,
+      0.23046875,
+      0.3046875
+     ],
+     [
+      0.2375,
+      0.703125,
+      1.21875
+     ],
+     [
+      0.2625,
+      1.78125,
+      1.15625
+     ],
+     [
+      0.2875,
+      0.0008697509765625,
+      0.001373291015625
+     ],
+     [
+      0.3125,
+      2.8125,
+      3.5625
+     ],
+     [
+      0.3375,
+      4.375,
+      3.9375
+     ],
+     [
+      0.3625,
+      3.1875,
+      3.3125
+     ],
+     [
+      0.3875,
+      4.375,
+      4.375
+     ],
+     [
+      0.4125,
+      2.4375,
+      2.6875
+     ],
+     [
+      0.4375,
+      0.00213623046875,
+      0.890625
+     ],
+     [
+      0.4625,
+      3.0625,
+      1.71875
+     ],
+     [
+      0.4875,
+      2.5625,
+      4.375
+     ],
+     [
+      0.5125,
+      0.0006256103515625,
+      0.0380859375
+     ],
+     [
+      0.5375,
+      7.375,
+      8.25
+     ],
+     [
+      0.5625,
+      3.4375,
+      1.71875
+     ],
+     [
+      0.5875,
+      0.00225830078125,
+      0.00299072265625
+     ],
+     [
+      0.6125,
+      3.6875,
+      2.6875
+     ],
+     [
+      0.6375,
+      5.125,
+      6.125
+     ],
+     [
+      0.6625,
+      0.3515625,
+      0.16015625
+     ],
+     [
+      0.6875,
+      1.03125,
+      1.28125
+     ],
+     [
+      0.7125,
+      0.0040283203125,
+      0.001495361328125
+     ],
+     [
+      0.7375,
+      4.375,
+      6.625
+     ],
+     [
+      0.7625,
+      5.375,
+      4.875
+     ],
+     [
+      0.7875,
+      1.65625,
+      3.0625
+     ],
+     [
+      0.8125,
+      6.875,
+      7.375
+     ],
+     [
+      0.8375,
+      6.125,
+      9.25
+     ],
+     [
+      0.8625,
+      11.75,
+      11.75
+     ],
+     [
+      0.8875,
+      5.875,
+      10.25
+     ],
+     [
+      0.9125,
+      6.625,
+      4.125
+     ],
+     [
+      0.9375,
+      18.5,
+      14.25
+     ],
+     [
+      0.9625,
+      35.0,
+      30.5
+     ],
+     [
+      0.9875,
+      122.0,
+      78.0
+     ]
+    ]
+   },
+   "polora_B16": {
+    "lr": 0.3,
+    "pts": [
+     [
+      0.0125,
+      3.5625,
+      3.1875
+     ],
+     [
+      0.0375,
+      1.59375,
+      1.78125
+     ],
+     [
+      0.0625,
+      0.953125,
+      2.0625
+     ],
+     [
+      0.0875,
+      2.9375,
+      3.5625
+     ],
+     [
+      0.1125,
+      2.4375,
+      2.8125
+     ],
+     [
+      0.1375,
+      2.5625,
+      2.6875
+     ],
+     [
+      0.1625,
+      8.20159912109375e-05,
+      0.001556396484375
+     ],
+     [
+      0.1875,
+      0.000148773193359375,
+      0.00035858154296875
+     ],
+     [
+      0.2125,
+      0.3046875,
+      0.23828125
+     ],
+     [
+      0.2375,
+      0.3671875,
+      0.578125
+     ],
+     [
+      0.2625,
+      1.28125,
+      1.59375
+     ],
+     [
+      0.2875,
+      1.34375,
+      1.15625
+     ],
+     [
+      0.3125,
+      3.1875,
+      3.9375
+     ],
+     [
+      0.3375,
+      0.000125885009765625,
+      0.001495361328125
+     ],
+     [
+      0.3625,
+      3.3125,
+      2.9375
+     ],
+     [
+      0.3875,
+      2.1875,
+      2.6875
+     ],
+     [
+      0.4125,
+      1.65625,
+      1.40625
+     ],
+     [
+      0.4375,
+      2.3125,
+      2.4375
+     ],
+     [
+      0.4625,
+      4.375,
+      3.0625
+     ],
+     [
+      0.4875,
+      3.3125,
+      7.625
+     ],
+     [
+      0.5125,
+      1.15625,
+      1.65625
+     ],
+     [
+      0.5375,
+      9.75,
+      12.25
+     ],
+     [
+      0.5625,
+      6.375,
+      4.875
+     ],
+     [
+      0.5875,
+      0.01806640625,
+      0.064453125
+     ],
+     [
+      0.6125,
+      3.8125,
+      5.125
+     ],
+     [
+      0.6375,
+      7.375,
+      8.75
+     ],
+     [
+      0.6625,
+      3.0625,
+      3.3125
+     ],
+     [
+      0.6875,
+      1.53125,
+      4.375
+     ],
+     [
+      0.7125,
+      0.00238037109375,
+      0.001678466796875
+     ],
+     [
+      0.7375,
+      6.625,
+      9.75
+     ],
+     [
+      0.7625,
+      9.75,
+      8.75
+     ],
+     [
+      0.7875,
+      2.1875,
+      5.875
+     ],
+     [
+      0.8125,
+      5.375,
+      4.375
+     ],
+     [
+      0.8375,
+      1.09375,
+      7.375
+     ],
+     [
+      0.8625,
+      7.375,
+      10.25
+     ],
+     [
+      0.8875,
+      10.25,
+      9.75
+     ],
+     [
+      0.9125,
+      5.375,
+      5.625
+     ],
+     [
+      0.9375,
+      18.5,
+      9.75
+     ],
+     [
+      0.9625,
+      41.0,
+      24.5
+     ],
+     [
+      0.9875,
+      90.0,
+      59.0
+     ]
+    ]
+   },
+   "nys_B16": {
+    "lr": 0.3,
+    "pts": [
+     [
+      0.0125,
+      3.5625,
+      3.1875
+     ],
+     [
+      0.0375,
+      5.375,
+      7.125
+     ],
+     [
+      0.0625,
+      3.9375,
+      5.375
+     ],
+     [
+      0.0875,
+      4.875,
+      5.375
+     ],
+     [
+      0.1125,
+      6.125,
+      5.875
+     ],
+     [
+      0.1375,
+      2.6875,
+      4.625
+     ],
+     [
+      0.1625,
+      1.15625,
+      1.40625
+     ],
+     [
+      0.1875,
+      4.375,
+      4.625
+     ],
+     [
+      0.2125,
+      5.625,
+      2.4375
+     ],
+     [
+      0.2375,
+      4.125,
+      4.125
+     ],
+     [
+      0.2625,
+      3.8125,
+      0.921875
+     ],
+     [
+      0.2875,
+      2.3125,
+      3.8125
+     ],
+     [
+      0.3125,
+      5.875,
+      6.625
+     ],
+     [
+      0.3375,
+      4.125,
+      1.21875
+     ],
+     [
+      0.3625,
+      5.625,
+      3.9375
+     ],
+     [
+      0.3875,
+      3.0625,
+      3.6875
+     ],
+     [
+      0.4125,
+      6.875,
+      6.375
+     ],
+     [
+      0.4375,
+      0.0067138671875,
+      2.9375
+     ],
+     [
+      0.4625,
+      7.875,
+      7.125
+     ],
+     [
+      0.4875,
+      5.875,
+      9.75
+     ],
+     [
+      0.5125,
+      2.5625,
+      0.984375
+     ],
+     [
+      0.5375,
+      5.625,
+      7.625
+     ],
+     [
+      0.5625,
+      6.125,
+      3.1875
+     ],
+     [
+      0.5875,
+      3.0625,
+      0.0439453125
+     ],
+     [
+      0.6125,
+      7.875,
+      9.25
+     ],
+     [
+      0.6375,
+      4.625,
+      5.875
+     ],
+     [
+      0.6625,
+      5.375,
+      8.75
+     ],
+     [
+      0.6875,
+      3.1875,
+      8.25
+     ],
+     [
+      0.7125,
+      0.17578125,
+      0.00025177001953125
+     ],
+     [
+      0.7375,
+      10.75,
+      14.25
+     ],
+     [
+      0.7625,
+      9.25,
+      14.75
+     ],
+     [
+      0.7875,
+      3.5625,
+      5.625
+     ],
+     [
+      0.8125,
+      12.75,
+      12.75
+     ],
+     [
+      0.8375,
+      7.625,
+      9.75
+     ],
+     [
+      0.8625,
+      17.5,
+      22.5
+     ],
+     [
+      0.8875,
+      26.5,
+      35.0
+     ],
+     [
+      0.9125,
+      37.0,
+      49.0
+     ],
+     [
+      0.9375,
+      53.0,
+      31.5
+     ],
+     [
+      0.9625,
+      98.0,
+      132.0
+     ],
+     [
+      0.9875,
+      220.0,
+      140.0
+     ]
+    ]
+   }
+  },
+  "llm_adamw_horizon": {
+   "L": {
+    "9000": 0.3531435720779634,
+    "13500": 0.3389237845076693,
+    "18000": 0.32971599524510925
+   },
+   "slopes": [
+    -0.10136368222189816,
+    -0.09574317218657377
+   ]
+  },
+  "toy_horizon_tuned": {
+   "polora_B16_N64000": 0.40113989512125653,
+   "polora_B16_N128000": 0.30668163299560547,
+   "polora_B16_N256000": 0.26518479983011883,
+   "nys_B16_N64000": 0.3763548533121745,
+   "nys_B16_N128000": 0.29693055152893066,
+   "nys_B16_N256000": 0.262772003809611,
+   "nys_B128_N64000": 0.39480940500895184,
+   "nys_B128_N128000": 0.28733023007710773,
+   "nys_B128_N256000": 0.2412875493367513,
+   "polora_B128_N64000": 0.41423988342285156,
+   "polora_B128_N128000": 0.29933659235636395,
+   "polora_B128_N256000": 0.2455294132232666,
+   "dimuon_B128_N64000": 0.403562068939209,
+   "dimuon_B128_N128000": 0.30503519376118976,
+   "dimuon_B128_N256000": 0.25213177998860675,
+   "dimuon_B16_N64000": 0.39807717005411786,
+   "dimuon_B16_N128000": 0.3101564248402913,
+   "dimuon_B16_N256000": 0.26976720492045086
+  },
+  "calib_m32": {
+   "polora_B512": {
+    "best": 0.19418668746948242,
+    "lr": 0.3,
+    "eta": 0.30617430318448974,
+    "bracketed": true,
+    "grid": {
+     "0.1": 0.1985,
+     "0.18": 0.1952,
+     "0.3": 0.1942,
+     "0.55": 0.1955,
+     "1.0": 0.1967,
+     "1.8": 0.1976
+    },
+    "n": {
+     "0.1": 1,
+     "0.18": 1,
+     "0.3": 1,
+     "0.55": 1,
+     "1.0": 1,
+     "1.8": 1
+    }
+   },
+   "nys_B512": {
+    "best": 0.19337034225463867,
+    "lr": 0.3,
+    "eta": 0.33536649202529784,
+    "bracketed": true,
+    "grid": {
+     "0.1": 0.1986,
+     "0.18": 0.1949,
+     "0.3": 0.1934,
+     "0.55": 0.1943,
+     "1.0": 0.1963,
+     "1.8": 0.1986
+    },
+    "n": {
+     "0.1": 1,
+     "0.18": 1,
+     "0.3": 1,
+     "0.55": 1,
+     "1.0": 1,
+     "1.8": 1
+    }
+   },
+   "polora_B4096": {
+    "best": 0.198073148727417,
+    "lr": 0.55,
+    "eta": 0.7019143596549906,
+    "bracketed": true,
+    "grid": {
+     "0.3": 0.2002,
+     "0.55": 0.1981,
+     "1.0": 0.1983,
+     "1.8": 0.2008
+    },
+    "n": {
+     "0.3": 1,
+     "0.55": 1,
+     "1.0": 1,
+     "1.8": 1
+    }
+   },
+   "nys_B4096": {
+    "best": 0.19748568534851074,
+    "lr": 0.55,
+    "eta": 0.6585970948472162,
+    "bracketed": true,
+    "grid": {
+     "0.3": 0.1998,
+     "0.55": 0.1975,
+     "1.0": 0.1981,
+     "1.8": 0.2008
+    },
+    "n": {
+     "0.3": 1,
+     "0.55": 1,
+     "1.0": 1,
+     "1.8": 1
+    }
+   }
+  }
+ }
+}
