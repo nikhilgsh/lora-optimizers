@@ -242,6 +242,7 @@ class Shadow:
         self.Ro = {}         # oracle: centered by the per-step population gradient ḡ_t (needs track_gbar)
         self.Mema, self.Mlast, self.Cinv = {}, {}, {}
         self.t = {}          # per (pair, side): number of observations so far
+        self.keep_samples, self.samples = False, {}
         self.gbar = None
         self.track_gbar = track_gbar
         optim._lowrank_observe = self.hook
@@ -264,6 +265,8 @@ class Shadow:
                 self.Rc[key] = b * self.Rc.get(key, 0) + (1 - b) * (Gc.T @ (Ci @ Gc) / r)
                 self.m[key] = b * (m_prev if m_prev is not None else 0) + (1 - b) * G
                 self.Cinv[key] = Ci.clone()
+                if self.keep_samples:          # raw g and the C⁻¹ it was whitened with, per step (hybrid rows)
+                    self.samples.setdefault(key, []).append((G.clone(), Ci.clone()))
                 self.t[key] = tk + 1
                 if self.track_gbar:
                     gb = self.gbar[i][0] if side == "A" else self.gbar[i][1].T
@@ -327,6 +330,82 @@ def frozen_rows(st, a, B, out):
             if not cen:
                 row["mean_frac"] = blocks_mean(mean_frac, HA, HB, MA, MB, a.k)
             out[f"{name}_{'c' if cen else 'u'}"] = row
+    return big
+
+
+def opt_damped_diag(optim):
+    """The optimizer's relative-damped diagonals (its _rdinv): pd (d_out), qd (d_in) per pair."""
+    pd, qd = [], []
+    for i in range(NM):
+        S = optim.pair_state[i]
+        Q, P = S["Q"].float()[None], S["P"].float()[None]
+        qd.append(optim._rdinv(Q, partner_trace=P.sum(-1, keepdim=True)).square().reciprocal()[0])
+        pd.append(optim._rdinv(P, partner_trace=Q.sum(-1, keepdim=True)).square().reciprocal()[0])
+    return pd, qd
+
+
+def whitened_H(samples, w, centered):
+    """H = Σ w_k (G_k - μ)ᵀ C_k⁻¹ (G_k - μ) / Σw for samples [(G_k (r x d), C_k⁻¹ (r x r))], μ the weighted mean."""
+    tot = sum(w)
+    mu = sum(wk * G for wk, (G, _) in zip(w, samples)) / tot if centered else 0
+    return sum(wk * (G - mu).T @ (Ci @ (G - mu)) for wk, (G, Ci) in zip(w, samples)) / tot
+
+
+def maps_H_diag(st, HA, HB, pd, qd):
+    lrA = [st.lowrank_part(H) for H in HA]
+    lrB = [st.lowrank_part(H) for H in HB]
+    return st.maps_lr(pd, qd, [u for u, _ in lrA], [k for _, k in lrA], [u for u, _ in lrB], [k for _, k in lrB])
+
+
+def frozen_kl_inverses(st, pv, qv):
+    """C_B⁻¹ (whitens g_A) and C_A⁻¹ (whitens g_B) of the frozen-state KL fit, per module."""
+    CBi = [_damped_pow((st.B0[i].T * maxrel(pv[i])) @ st.B0[i], -1.0) for i in range(NM)]
+    CAi = [_damped_pow((st.A0[i] * maxrel(qv[i])) @ st.A0[i].T, -1.0) for i in range(NM)]
+    return CBi, CAi
+
+
+def hybrid_rows(st, a, Su, optim, big, out):
+    """Swap the whitening C⁻¹ and the diagonal between the frozen-draw and the optimizer-history statistics.
+      d_optCinv  frozen d draws, whitened by the optimizer's current C⁻¹ (last step's), diagonal = diag(H)
+      d_optC     frozen d draws, optimizer's current C⁻¹ AND its damped Q/P diagonal
+      b_win      the optimizer's per-step sample history (raw g_t, its own C_t⁻¹, weights β^(s-t)), diagonal = diag(H):
+                 the control that should reproduce b_unc (centered: own weighted mean, not the lagged one)
+      b_optdiag  b_win with the optimizer's damped Q/P diagonal
+      b_frozenKL the same history whitened by the frozen-state KL fit of the d draws (C⁻¹ and diagonal)
+      b_selfKL   the history with its own weighted KL fit at the frozen state (the swap construction on it)"""
+    b = a.curvature_beta
+    keys = [(i, sd) for i in range(NM) for sd in ("A", "B")]
+    hist = {kk: Su.samples[kk] for kk in keys}
+    n = len(hist[(0, "A")])
+    assert all(len(v) == n for v in hist.values())
+    wh = [b ** (n - 1 - t) for t in range(n)]
+    hist_draws = [[(hist[(i, "A")][t][0], hist[(i, "B")][t][0].T) for i in range(NM)] for t in range(n)]
+    opt_pd, opt_qd = opt_damped_diag(optim)
+    for cen in (False, True):
+        tag = "c" if cen else "u"
+        wd = [1.0] * len(big)
+        # frozen draws with the optimizer's whitening
+        HA = [whitened_H([(d[i][0], Su.Cinv[(i, "A")]) for d in big], wd, cen) for i in range(NM)]
+        HB = [whitened_H([(d[i][1].T, Su.Cinv[(i, "B")]) for d in big], wd, cen) for i in range(NM)]
+        out[f"d_optCinv_{tag}"] = st.onestep(maps_H_diag(st, HA, HB, [maxrel(H.diagonal()) for H in HB],
+                                                         [maxrel(H.diagonal()) for H in HA]))
+        out[f"d_optC_{tag}"] = st.onestep(maps_H_diag(st, HA, HB, opt_pd, opt_qd))
+        # optimizer history, its own per-step whitening
+        HA = [whitened_H(hist[(i, "A")], wh, cen) for i in range(NM)]
+        HB = [whitened_H(hist[(i, "B")], wh, cen) for i in range(NM)]
+        out[f"b_win_{tag}"] = st.onestep(maps_H_diag(st, HA, HB, [maxrel(H.diagonal()) for H in HB],
+                                                     [maxrel(H.diagonal()) for H in HA]))
+        out[f"b_optdiag_{tag}"] = st.onestep(maps_H_diag(st, HA, HB, opt_pd, opt_qd))
+        # optimizer history, frozen-state KL fit of the d draws (fit centered for the centered row, as in the swap)
+        w1 = [1.0 / len(big)] * len(big)
+        mu = [[sum(x * d[i][sd] for x, d in zip(w1, big)) for sd in (0, 1)] for i in range(NM)]
+        pv, qv = st.kl_fit(big, w1, mu if cen else None)
+        CBi, CAi = frozen_kl_inverses(st, pv, qv)
+        HA = [whitened_H([(G, CBi[i]) for G, _ in hist[(i, "A")]], wh, cen) for i in range(NM)]
+        HB = [whitened_H([(G, CAi[i]) for G, _ in hist[(i, "B")]], wh, cen) for i in range(NM)]
+        out[f"b_frozenKL_{tag}"] = st.onestep(maps_H_diag(st, HA, HB, [maxrel(p) for p in pv], [maxrel(q) for q in qv]))
+        pv, qv, HA, HB, _, _ = st.stats_from_draws(hist_draws, wh, cen)
+        out[f"b_selfKL_{tag}"] = st.onestep(st.maps_from_stats(pv, qv, HA, HB)[0])
 
 
 def opt_metric_maps(st, optim):
@@ -349,6 +428,7 @@ def opt_metric_maps(st, optim):
 def run_trajectory(a, pb, dev, B, lr, states, log):
     runs = {o: build_run(o, B, lr, a.seed, a, pb, dev) for o in ("nys", "nys_c")}
     sh = {o: Shadow(runs[o]["optim"], a.curvature_beta, o == "nys") for o in runs}
+    sh["nys"].keep_samples = bool(a.hybrid)
     out = []
     T = runs["nys"]["T"]
     for t in range(T):
@@ -361,7 +441,9 @@ def run_trajectory(a, pb, dev, B, lr, states, log):
         rec = dict(B=B, lr=lr, step=t + 1, T=T, kl={o: ce.evaluate(runs[o]["net"], pb)[0] for o in runs})
         st = State(runs["nys"]["net"], pb, a, B, a.n_apply, 9_000_000 + 101 * (t + 1) + B)
         rows = {}
-        frozen_rows(st, a, B, rows)
+        big = frozen_rows(st, a, B, rows)
+        if a.hybrid:
+            hybrid_rows(st, a, sh["nys"], runs["nys"]["optim"], big, rows)
         k = a.k
         Su, Sc = sh["nys"], sh["nys_c"]
         keys = [(i, sd) for i in range(NM) for sd in ("A", "B")]
@@ -446,6 +528,9 @@ def main():
     ap.add_argument("--b16_states", default="1000,2000,3500")
     ap.add_argument("--swap_lr", type=float, default=0.03)
     ap.add_argument("--parts", default="b128,b16,swap")
+    ap.add_argument("--hybrid", action="store_true",
+                    help="add the C⁻¹/diagonal hybrid rows (frozen draws with the optimizer's whitening; the optimizer's "
+                         "sample history with the frozen-state KL fit)")
     ce.add_args(ap)
     a = ap.parse_args()
     assert a.curvature_beta == float(lt._POLORA[lt._POLORA.index("--curvature_beta") + 1])
