@@ -89,25 +89,81 @@ def run_cell(opt, B, lr, seed, a_):
         "--lora_r", str(a_.r), "--lora_alpha", str(a_.r), "--no-log_basic_diagnostics"]
     args = make_parser().parse_args(argv)
     optim, _ = build_optimizer_from_args(args, net, args.optimizer, None, None)
+    assert bool(getattr(optim, "center_stats", False)) == ("--cw_center_stats" in argv), \
+        f"center_stats not honored: {opt} -> {getattr(optim, 'center_stats', None)}"
     sched = build_scheduler(args, optim)
     g = torch.Generator(device=dev).manual_seed(1_000_000 + seed)
     rec = {int(round(T * f)) for f in a_.rec_fracs}
-    curve = []
+    curve, probes = [], []
+    params = [m.lora_A["default"].weight for m in (net.m1, net.m2)] + \
+        [m.lora_B["default"].weight for m in (net.m1, net.m2)]          # order A1, A2, B1, B2
+    if hasattr(optim, "pairs"):                                         # pair_state index i <-> module m{i+1}
+        assert all(optim.pairs[i][0] is params[i] and optim.pairs[i][1] is params[2 + i] for i in range(2))
+    prec = {s for r_ in rec for s in range(max(1, r_ - a_.probe_window + 1), r_ + 1)}   # window ending at each rec
     for t in range(T):
+        probe = a_.probe_gbar and (t + 1) in prec
+        if probe:   # ḡ at θ_t from its own generator: the training stream g and the optimizer never see it
+            gp = torch.Generator(device=dev).manual_seed(5_000_000 + 7919 * seed + t)
+            gbar_h = [population_grad(net, pb, a_, a_.n_gbar // 2, gp, params) for _ in range(2)]
+            gbar = [(u + v) / 2 for u, v in zip(*gbar_h)]
+            theta0 = [q.detach().clone() for q in params]
         x, p = sample(pb, a_, B, g, dev)
         y = torch.multinomial(p, 1, generator=g).squeeze(1)
         loss = nn.functional.cross_entropy(net.logits(x, pb), y)
         optim.zero_grad(set_to_none=True)
         loss.backward()
+        if probe:
+            gmb = [q.grad.detach().clone() for q in params]
         optim.step()
         sched.step()
+        if probe:
+            probes.append(probe_record(t + 1, optim, params, theta0, gbar, gbar_h, gmb))
         if t + 1 in rec:
             kl, _ = evaluate(net, pb)
             curve.append((t + 1, kl))
             if not math.isfinite(kl):
                 break
     kl, ce = evaluate(net, pb)
-    return dict(opt=opt, B=B, T=T, lr=lr, seed=seed, final=kl if math.isfinite(kl) else None, ce=ce, curve=curve)
+    out = dict(opt=opt, B=B, T=T, lr=lr, seed=seed, final=kl if math.isfinite(kl) else None, ce=ce, curve=curve)
+    if a_.probe_gbar:
+        out["probes"] = probes
+    return out
+
+
+def population_grad(net, pb, a_, n, gp, params, chunk=8192):
+    """∇ of the population train loss E_x E_{y~p*(x)} CE = E_x[-Σ_c p*_c log p_c], soft labels on n fresh x."""
+    acc = [torch.zeros_like(q) for q in params]
+    for s0 in range(0, n, chunk):
+        x, p = sample(pb, a_, min(chunk, n - s0), gp, pb["W1"].device)
+        L = -(p * torch.log_softmax(net.logits(x, pb), -1)).sum(-1).sum() / n
+        for a, gq in zip(acc, torch.autograd.grad(L, params)):
+            a += gq
+    return acc
+
+
+def _dot(u, v):
+    return sum((a * b).sum() for a, b in zip(u, v)).item()
+
+
+def probe_record(step, optim, params, theta0, gbar, gbar_h, gmb):
+    """Realized update Δ = θ_{t+1} - θ_t vs the population gradient ḡ(θ_t); descent d1 = -⟨ḡ, Δ⟩/‖Δ‖."""
+    D = [q.detach() - q0 for q, q0 in zip(params, theta0)]
+    nD, ng = math.sqrt(_dot(D, D)), math.sqrt(_dot(gbar, gbar))
+    gd = _dot(gbar, D)
+    rec = dict(step=step, d1=-gd / nD, cos=-gd / (nD * ng), dnorm=nD, gnorm=ng,
+               cos_halves=_dot(*gbar_h) / math.sqrt(_dot(gbar_h[0], gbar_h[0]) * _dot(gbar_h[1], gbar_h[1])),
+               cos_mb=_dot(gmb, gbar) / (math.sqrt(_dot(gmb, gmb)) * ng))
+    for i, name in enumerate(("m1", "m2")):
+        Di, gi = [D[i], D[2 + i]], [gbar[i], gbar[2 + i]]
+        rec[f"d1_{name}"] = -_dot(gi, Di) / math.sqrt(_dot(Di, Di))
+    st = getattr(optim, "pair_state", None)
+    if st is not None and len(st) and "lrK_A" in st[0]:
+        for i, name in enumerate(("m1", "m2")):
+            for side in ("A", "B"):
+                K = st[i][f"lrK_{side}"].float()
+                rec[f"K_{name}{side}"] = [round(v, 4) for v in torch.sort(K, descending=True).values[:8].tolist()]
+            rec[f"nref_{name}"] = int(st[i]["lrnref_A"].item())
+    return rec
 
 
 def add_args(ap):
@@ -140,6 +196,10 @@ def main():
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--rec_fracs", default="0.125,0.25,0.375,0.5,0.625,0.75,0.875,1.0")
     ap.add_argument("--probe", action="store_true", help="print the initial KL and exit")
+    ap.add_argument("--probe_gbar", action="store_true",
+                    help="at each rec step log the realized update vs the population gradient (and low-rank K)")
+    ap.add_argument("--probe_window", type=int, default=4, help="probe the last w steps up to each rec step")
+    ap.add_argument("--n_gbar", type=int, default=65536, help="fresh examples for the population gradient")
     add_args(ap)
     a_ = ap.parse_args()
     a_.rec_fracs = [float(x) for x in a_.rec_fracs.split(",")]

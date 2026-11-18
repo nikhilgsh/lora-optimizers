@@ -43,6 +43,8 @@ def opt_argv(name, k, oversample, refresh):
                 ["--lowrank_rank", str(k), "--lowrank_oversample", str(oversample), "--lowrank_refresh_every",
                  str(refresh), "--no-lowrank_live_spectrum", "--lowrank_stagger", "1", "--lowrank_innovation", "off",
                  "--lowrank_state", "compact"])
+    if name == "nys_c":                                 # nys with centered curvature statistics
+        return opt_argv("nys", k, oversample, refresh) + ["--cw_center_stats"]
     raise ValueError(name)
 
 
