@@ -9,7 +9,7 @@ extra=("$@")
 for spec in "${specs[@]}"; do
   opt=${spec%%:*}; lrs=${spec#*:}
   for B in 16 128; do
-    srun --jobid="$job" --overlap -n 1 -c 2 bash -c "source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl && cd /mnt/home/nghosh/lora && export PYTHONPATH=/mnt/ceph/users/nghosh/loratoy_src OMP_NUM_THREADS=1 && python scripts/toy/lora_teacher.py --out $out --opts $opt --Bs $B --lrs $lrs --seeds $seeds --N $N ${extra[*]}" > /dev/null 2>&1 &
+    srun --jobid="$job" --overlap -n 1 -c 2 bash -c "source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl && cd /mnt/home/nghosh/lora && export PYTHONPATH=${SRC:-/mnt/ceph/users/nghosh/loratoy_src} OMP_NUM_THREADS=1 && python ${SCRIPT:-scripts/toy/lora_teacher.py} --out $out --opts $opt --Bs $B --lrs $lrs --seeds $seeds --N $N ${extra[*]}" > /dev/null 2>&1 &
   done
 done
 wait
