@@ -1,0 +1,164 @@
+# STATUS (sweep stopped at 18:04 on 2026-11-18 on coordinator request; toy sweeps move to the batched runner).
+# A chain = one (m, a, beta, B): seed-0 tuning -> seed-1 grid -> equal-lr pair -> O6 probe -> N = 128000 (nys, polora).
+# Chains COMPLETE (every phase ran):
+#   both B: m=32 (a, beta) = (0.5,0.05) (1.5,0.05) (1.5,0.15) (1.5,0.5) (2,0.05) (2,0.15) (2,0.5)
+#   B16 only: (0.5,0.15) (0.5,1.0) (1,0.05) (1,0.15);   B128 only: (1.5,1.0) (2,1.0)
+#   seed-spread cells (m=32, a=1, beta=0.15, seeds 0-3): complete
+# Partial chains (rows below use whatever ran; a tuned value may sit on an unfinished grid, and n/a means not run, NOT a
+#   crash): m=32 B128 for (0.5,0.15) (0.5,0.5) (0.5,1.0) (1,0.05) (1,0.15) (1,0.5) (1,1.0); B16 for (0.5,0.5) (1,0.5)
+#   (1,1.0) (1.5,1.0) (2,1.0); m=8 (1,0.15) both B. m=1: not run (the m=1 pass was stopped before any cell finished).
+# No process crashed (abmap_crashes*.jsonl absent), including nys at a=2, B16.
+# O6 B128 nys at a=2 and a=1.5 beta=1: ‖ḡ‖² estimate is at or below 0 (noise-dominated, unresolved); dropped from D.
+# O2 gap(0.25) for cells launched before ~17:05 is linearly interpolated between the evals at 0.24 and 0.26 of T.
+# CE LoRA toy (a, beta, m) map. Toy: scripts/toy/lora_teacher_ce.py, cells run by scripts/toy/lora_teacher_ce_abmap_cell.py
+#   (identical trajectory to lora_teacher_ce.run_cell; checked: same final KL at m = 1), orchestrated by
+#   scripts/toy/lora_teacher_ce_abmap.py. Knobs = cal_a1 except a, beta, m: base_scale 1, delta_scale 0.3, tau_max 2,
+#   zipf 1, k 16, oversample 16, linear decay to 0, no warmup. m = labelled examples per "sequence": a step sees B
+#   sequences = B*m examples; N counts sequences (N = 64000 -> T = 4000 / 500 steps at B16 / B128); Nystrom refresh =
+#   refresh_frac x N/16 steps (89 at N = 64000). lr grid: half-decade G = {1e-3, 3e-3, ..., 10, 30}; seed 0 extended
+#   until its optimum is interior, then seeds 0,1 at the optimum and both neighbours, extended until the 2-seed
+#   optimum is interior. Runs: results/lora_teacher_ce/abmap_runs.jsonl (eval curve every 2% of T with the lr used by
+#   that step), crashes: abmap_crashes.jsonl. Regenerate:
+#   PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_abmap_summary.py > results/lora_teacher_ce/abmap_summary.txt
+# Definitions. KL = held-out KL(p*||p) at the end of training (excess CE over the teacher entropy). L_X = tuned KL of
+#   opt X: 2-seed mean at X's best grid lr (diverged/crashed = +inf). d = nys (Nystrom), p = polora, m = dimuon.
+#   O1 g_B(X-Y) = L_X - L_Y at batch B, N = 64000, mean of the per-seed paired differences [seed0, seed1];
+#      token speedup sp(X over Y) = (L_X/L_Y)^(1/s_B), s_B = mean O3 slope of nys and polora at B (>1: X reaches L_X
+#      with fewer tokens than Y needs, extrapolated along L ∝ N^s).
+#   O2 gap(f) = KL_nys - KL_polora at the same lr (polora's tuned lr; nys's tuned lr in brackets) after a fraction f
+#      of the run, 2-seed mean; S = gap(1.0)/gap(0.25).
+#   O3 s_B(X) = ln(L_X(N = 128000)/L_X(N = 64000))/ln 2, each N at its own tuned lr (2 seeds).
+#   O4 x(X) = ln(eta*_128/eta*_16)/ln 8, eta* = parabola vertex in ln lr through the best grid point and its neighbours.
+#   O5 KL0 = KL at initialization (ΔW = 0; independent of opt and m); final tuned KL per opt in the first table.
+#   O6 B/B_noise at f = 0.25 of the seed-0 run at the opt's tuned lr: B_noise = tr Σ / ‖ḡ‖² per example (K = 1024
+#      gradients of b = 16 fresh examples, McCandlish simple noise scale, estimator of lora_teacher_ce_scorecard.py),
+#      B = examples per step (= sequences / per-sequence B_noise). ± = jackknife se of B_noise, relative.
+#   * = optimum at the edge of its grid (unbracketed); ~ = the two per-seed differences disagree in sign.
+# LLM targets (not re-measured): S16 0.13, S128 0.015 (nys - polora, equal lr); tuned g16(d-p) -0.0022, g16(p-m) +0.0002,
+#   g128(d-p) -0.0002, g128(p-m) +0.0015; x dimuon ~0.5, polora ~0.30, nys ~0.25; Nystrom B/B_noise early 0.02-0.04
+#   (B16), ~0.3 (B128).
+# Distance D = RMS over 11 components of min(|toy - LLM| / tol, 10): S16, S128 (tol 0.1); the four tuned gaps in KL
+#   units (tol 0.001; meaningful at m = 32, where toy gaps are on the LLM's scale); x per opt (tol 0.1);
+#   ln(B/B_noise / target) for Nystrom at B16 (target 0.03) and B128 (0.3) (tol ln 2). Components missing because of
+#   crashes are dropped; n = components used.
+
+## seed spread (cells with > 2 seeds): final KL per seed; paired nys - polora per seed
+m=32 a=1 b=0.15 N=64000 B16 lr=0.3 seeds [0, 1, 2, 3]: nys sd 0.0006  polora sd 0.0005  nys-polora -0.0008 -0.0009 -0.0004 -0.0007  mean -0.0007 sd 0.0002
+m=32 a=1 b=0.15 N=64000 B128 lr=1 seeds [0, 1, 2, 3]: nys sd 0.0012  polora sd 0.0011  nys-polora -0.0002 -0.0001 -0.0008 -0.0001  mean -0.0003 sd 0.0003
+
+## O5 + tuned final KL per opt (lr*), N = 64000
+m=8  a=1    b=0.15  KL0=1.2306  d16 0.2283@0.03  p16 0.2202@0.1  n16 0.2184@0.3  d128 not run  p128 not run  n128 not run
+m=32 a=0.5  b=0.05  KL0=2.6123  d16 0.2494@0.03  p16 0.2477@0.3  n16 0.2478@0.3  d128 0.2532@0.1  p128 0.2539@1  n128 0.2532@1
+m=32 a=0.5  b=0.15  KL0=1.9723  d16 0.2332@0.03  p16 0.2312@0.3  n16 0.2306@0.3  d128 0.2367@0.1  p128 0.2369@1  n128 0.2364@1
+m=32 a=0.5  b=0.5   KL0=0.6073  d16 0.1474@0.03  p16 0.1461@0.3  n16 0.1456@0.3  d128 0.1502@0.1  p128 0.1477@0.3  n128 0.1476@0.3
+m=32 a=0.5  b=1     KL0=0.1911  d16 0.1028@0.01  p16 0.1028@0.1  n16 0.1031@0.1  d128 not run  p128 0.1028@0.3  n128 0.1027@0.3
+m=32 a=1    b=0.05  KL0=1.6786  d16 0.2205@0.03  p16 0.2190@0.3  n16 0.2190@0.3  d128 0.2232@0.1  p128 0.2256@1  n128 0.2253@1
+m=32 a=1    b=0.15  KL0=1.2306  d16 0.1954@0.03  p16 0.1938@0.3  n16 0.1929@0.3  d128 0.1981@0.1*  p128 0.1994@1  n128 0.1992@1
+m=32 a=1    b=0.5   KL0=0.4265  d16 0.1286@0.01  p16 0.1269@0.1  n16 0.1268@0.1  d128 not run  p128 not run  n128 not run
+m=32 a=1    b=1     KL0=0.1932  d16 0.1012@0.01  p16 0.1010@0.1  n16 0.1009@0.1  d128 not run  p128 not run  n128 not run
+m=32 a=1.5  b=0.05  KL0=0.7118  d16 0.1506@0.03  p16 0.1505@0.3  n16 0.1485@0.3  d128 0.1522@0.1  p128 0.1562@1  n128 0.1547@1
+m=32 a=1.5  b=0.15  KL0=0.5433  d16 0.1347@0.03  p16 0.1342@0.3  n16 0.1321@0.3  d128 0.1362@0.1  p128 0.1390@1  n128 0.1379@1
+m=32 a=1.5  b=0.5   KL0=0.2743  d16 0.1058@0.03  p16 0.1055@0.1  n16 0.1033@0.3  d128 0.1068@0.03  p128 0.1066@0.3  n128 0.1052@0.3
+m=32 a=1.5  b=1     KL0=0.1870  d16 0.0913@0.01  p16 0.0917@0.03  n16 0.0912@0.1  d128 0.0914@0.03  p128 0.0919@0.1  n128 0.0916@0.1
+m=32 a=2    b=0.05  KL0=0.3142  d16 0.1057@0.03  p16 0.1087@1  n16 0.1032@1  d128 0.1073@0.1  p128 0.1116@1  n128 0.1112@1
+m=32 a=2    b=0.15  KL0=0.2747  d16 0.0992@0.03  p16 0.1004@0.3  n16 0.0971@0.3  d128 0.1003@0.1  p128 0.1021@1  n128 0.1014@1
+m=32 a=2    b=0.5   KL0=0.2059  d16 0.0847@0.01  p16 0.0850@0.1  n16 0.0842@0.1  d128 0.0848@0.03  p128 0.0851@0.3  n128 0.0846@0.3
+m=32 a=2    b=1     KL0=0.1747  d16 0.0780@0.003  p16 0.0779@0.03  n16 0.0781@0.03  d128 0.0779@0.01  p128 0.0780@0.1  n128 0.0780@0.1
+
+## O1 tuned gaps at N = 64000: mean [seed0, seed1], token speedup
+m=8  a=1    b=0.15  g16(n-p) -0.0018 [-0.0026,-0.0010] sp 1.09  g16(n-d) -0.0099 [-0.0099,-0.0099] sp 1.57  g16(p-d) -0.0081 [-0.0073,-0.0090] sp 1.44  g128(n-p) n/a  g128(n-d) n/a  g128(p-d) n/a
+m=32 a=0.5  b=0.05  g16(n-p) +0.0001~ [+0.0004,-0.0001] sp 0.99  g16(n-d) -0.0016 [-0.0007,-0.0025] sp 1.15  g16(p-d) -0.0017 [-0.0011,-0.0023] sp 1.16  g128(n-p) -0.0007 [-0.0007,-0.0007] sp 1.05  g128(n-d) -0.0000~ [-0.0007,+0.0007] sp 1.00  g128(p-d) +0.0007~ [-0.0000,+0.0014] sp 0.96
+m=32 a=0.5  b=0.15  g16(n-p) -0.0006 [-0.0000,-0.0011] sp 1.06  g16(n-d) -0.0026 [-0.0022,-0.0030] sp 1.29  g16(p-d) -0.0020 [-0.0022,-0.0018] sp 1.22  g128(n-p) -0.0005 [-0.0003,-0.0007] sp 1.04  g128(n-d) -0.0003 [-0.0004,-0.0002] sp 1.02  g128(p-d) +0.0002~ [-0.0000,+0.0005] sp 0.98
+m=32 a=0.5  b=0.5   g16(n-p) -0.0005 [-0.0008,-0.0002] sp 1.06  g16(n-d) -0.0018 [-0.0023,-0.0013] sp 1.22  g16(p-d) -0.0013 [-0.0015,-0.0011] sp 1.15  g128(n-p) -0.0001 [-0.0000,-0.0001] sp   n/a    g128(n-d) -0.0026 [-0.0031,-0.0021] sp   n/a    g128(p-d) -0.0025 [-0.0030,-0.0020] sp   n/a  
+m=32 a=0.5  b=1     g16(n-p) +0.0003 [+0.0001,+0.0005] sp 0.96  g16(n-d) +0.0003 [+0.0001,+0.0006] sp 0.96  g16(p-d) +0.0000~ [-0.0001,+0.0001] sp 1.00  g128(n-p) -0.0001 [-0.0000,-0.0002] sp   n/a    g128(n-d) n/a  g128(p-d) n/a
+m=32 a=1    b=0.05  g16(n-p) -0.0000 [-0.0000,-0.0000] sp 1.00  g16(n-d) -0.0016 [-0.0012,-0.0019] sp 1.17  g16(p-d) -0.0016 [-0.0012,-0.0019] sp 1.16  g128(n-p) -0.0003 [-0.0004,-0.0001] sp   n/a    g128(n-d) +0.0021 [+0.0009,+0.0032] sp   n/a    g128(p-d) +0.0024 [+0.0014,+0.0033] sp   n/a  
+m=32 a=1    b=0.15  g16(n-p) -0.0009 [-0.0008,-0.0009] sp 1.10  g16(n-d) -0.0025 [-0.0024,-0.0025] sp 1.32  g16(p-d) -0.0016 [-0.0016,-0.0016] sp 1.20  g128(n-p) -0.0001 [-0.0002,-0.0001] sp   n/a    g128(n-d) +0.0011~* [-0.0002,+0.0024] sp   n/a    g128(p-d) +0.0013* [+0.0001,+0.0025] sp   n/a  
+m=32 a=1    b=0.5   g16(n-p) -0.0001 [-0.0001,-0.0001] sp   n/a    g16(n-d) -0.0018 [-0.0015,-0.0021] sp   n/a    g16(p-d) -0.0017 [-0.0014,-0.0021] sp   n/a    g128(n-p) n/a  g128(n-d) n/a  g128(p-d) n/a
+m=32 a=1    b=1     g16(n-p) -0.0001 [-0.0001,-0.0001] sp 1.02  g16(n-d) -0.0003 [-0.0004,-0.0001] sp 1.05  g16(p-d) -0.0002 [-0.0003,-0.0000] sp 1.02  g128(n-p) n/a  g128(n-d) n/a  g128(p-d) n/a
+m=32 a=1.5  b=0.05  g16(n-p) -0.0020 [-0.0023,-0.0017] sp 1.29  g16(n-d) -0.0021 [-0.0022,-0.0021] sp 1.31  g16(p-d) -0.0001~ [+0.0002,-0.0004] sp 1.02  g128(n-p) -0.0016 [-0.0017,-0.0014] sp 1.12  g128(n-d) +0.0024 [+0.0017,+0.0032] sp 0.84  g128(p-d) +0.0040 [+0.0033,+0.0047] sp 0.75
+m=32 a=1.5  b=0.15  g16(n-p) -0.0021 [-0.0022,-0.0021] sp 1.31  g16(n-d) -0.0026 [-0.0029,-0.0022] sp 1.39  g16(p-d) -0.0004 [-0.0008,-0.0001] sp 1.06  g128(n-p) -0.0011 [-0.0010,-0.0012] sp 1.09  g128(n-d) +0.0017 [+0.0016,+0.0017] sp 0.88  g128(p-d) +0.0028 [+0.0026,+0.0030] sp 0.80
+m=32 a=1.5  b=0.5   g16(n-p) -0.0022 [-0.0023,-0.0021] sp 1.35  g16(n-d) -0.0025 [-0.0027,-0.0023] sp 1.40  g16(p-d) -0.0003 [-0.0004,-0.0001] sp 1.04  g128(n-p) -0.0014 [-0.0014,-0.0014] sp 1.17  g128(n-d) -0.0016 [-0.0016,-0.0016] sp 1.20  g128(p-d) -0.0002 [-0.0002,-0.0002] sp 1.02
+m=32 a=1.5  b=1     g16(n-p) -0.0006 [-0.0005,-0.0006] sp 1.15  g16(n-d) -0.0001 [-0.0001,-0.0001] sp 1.03  g16(p-d) +0.0004 [+0.0004,+0.0005] sp 0.89  g128(n-p) -0.0003 [-0.0003,-0.0004] sp 1.08  g128(n-d) +0.0002 [+0.0002,+0.0003] sp 0.95  g128(p-d) +0.0006 [+0.0005,+0.0006] sp 0.88
+m=32 a=2    b=0.05  g16(n-p) -0.0055 [-0.0056,-0.0054] sp 1.89  g16(n-d) -0.0026 [-0.0030,-0.0021] sp 1.35  g16(p-d) +0.0029 [+0.0026,+0.0033] sp 0.71  g128(n-p) -0.0005 [-0.0005,-0.0005] sp 1.03  g128(n-d) +0.0039 [+0.0043,+0.0035] sp 0.76  g128(p-d) +0.0044 [+0.0048,+0.0039] sp 0.74
+m=32 a=2    b=0.15  g16(n-p) -0.0033 [-0.0035,-0.0032] sp 1.60  g16(n-d) -0.0021 [-0.0025,-0.0018] sp 1.35  g16(p-d) +0.0012 [+0.0011,+0.0014] sp 0.84  g128(n-p) -0.0007 [-0.0005,-0.0008] sp 1.07  g128(n-d) +0.0011 [+0.0014,+0.0008] sp 0.90  g128(p-d) +0.0018 [+0.0019,+0.0016] sp 0.84
+m=32 a=2    b=0.5   g16(n-p) -0.0008 [-0.0008,-0.0008] sp 1.27  g16(n-d) -0.0005 [-0.0005,-0.0006] sp 1.18  g16(p-d) +0.0002 [+0.0003,+0.0002] sp 0.93  g128(n-p) -0.0005 [-0.0005,-0.0005] sp 1.16  g128(n-d) -0.0003 [-0.0001,-0.0004] sp 1.08  g128(p-d) +0.0002 [+0.0004,+0.0001] sp 0.93
+m=32 a=2    b=1     g16(n-p) +0.0002 [+0.0002,+0.0002] sp 0.88  g16(n-d) +0.0001 [+0.0002,+0.0001] sp 0.93  g16(p-d) -0.0001 [-0.0001,-0.0001] sp 1.06  g128(n-p) -0.0000~ [-0.0001,+0.0000] sp 1.02  g128(n-d) +0.0000~ [-0.0000,+0.0001] sp 0.98  g128(p-d) +0.0001 [+0.0001,+0.0001] sp 0.95
+
+## O2 equal-lr nys - polora: gap(0.25), gap(1.0), S at polora's tuned lr [S at nys's tuned lr]
+m=8  a=1    b=0.15  B16 lr 0.1: -0.0132 -0.0005 S=+0.038 [lr 0.3: S=+0.063]   B128 n/a [n/a]
+m=32 a=0.5  b=0.05  B16 lr 0.3: -0.0215 +0.0001 S=-0.005 [lr 0.3: S=-0.005]   B128 lr 1: -0.0147 -0.0007 S=+0.050 [lr 1: S=+0.050]
+m=32 a=0.5  b=0.15  B16 lr 0.3: -0.0203 -0.0006 S=+0.028 [lr 0.3: S=+0.028]   B128 lr 1: -0.0109 -0.0005 S=+0.047 [lr 1: S=+0.047]
+m=32 a=0.5  b=0.5   B16 lr 0.3: -0.0097 -0.0005 S=+0.055 [lr 0.3: S=+0.055]   B128 lr 0.3: -0.0037 -0.0001 S=+0.016 [lr 0.3: S=+0.016]
+m=32 a=0.5  b=1     B16 lr 0.1: -0.0020 +0.0003 S=-0.155 [lr 0.1: S=-0.155]   B128 lr 0.3: -0.0014 -0.0001 S=+0.083 [lr 0.3: S=+0.083]
+m=32 a=1    b=0.05  B16 lr 0.3: -0.0237 -0.0000 S=+0.001 [lr 0.3: S=+0.001]   B128 lr 1: -0.0099 -0.0003 S=+0.027 [lr 1: S=+0.027]
+m=32 a=1    b=0.15  B16 lr 0.3: -0.0195 -0.0009 S=+0.045 [lr 0.3: S=+0.045]   B128 lr 1: -0.0103 -0.0001 S=+0.014 [lr 1: S=+0.014]
+m=32 a=1    b=0.5   B16 lr 0.1: -0.0087 -0.0001 S=+0.008 [lr 0.1: S=+0.008]   B128 n/a [n/a]
+m=32 a=1    b=1     B16 lr 0.1: -0.0042 -0.0001 S=+0.031 [lr 0.1: S=+0.031]   B128 n/a [n/a]
+m=32 a=1.5  b=0.05  B16 lr 0.3: -0.0202 -0.0020 S=+0.099 [lr 0.3: S=+0.099]   B128 lr 1: -0.0083 -0.0016 S=+0.186 [lr 1: S=+0.186]
+m=32 a=1.5  b=0.15  B16 lr 0.3: -0.0151 -0.0021 S=+0.142 [lr 0.3: S=+0.142]   B128 lr 1: -0.0082 -0.0011 S=+0.139 [lr 1: S=+0.139]
+m=32 a=1.5  b=0.5   B16 lr 0.1: -0.0074 -0.0014 S=+0.184 [lr 0.3: S=+0.247]   B128 lr 0.3: -0.0047 -0.0014 S=+0.301 [lr 0.3: S=+0.301]
+m=32 a=1.5  b=1     B16 lr 0.03: -0.0028 +0.0001 S=-0.042 [lr 0.1: S=+0.129]   B128 lr 0.1: -0.0027 -0.0003 S=+0.120 [lr 0.1: S=+0.120]
+m=32 a=2    b=0.05  B16 lr 1: -0.0163 -0.0055 S=+0.337 [lr 1: S=+0.337]   B128 lr 1: -0.0042 -0.0005 S=+0.113 [lr 1: S=+0.113]
+m=32 a=2    b=0.15  B16 lr 0.3: -0.0083 -0.0033 S=+0.401 [lr 0.3: S=+0.401]   B128 lr 1: -0.0045 -0.0007 S=+0.154 [lr 1: S=+0.154]
+m=32 a=2    b=0.5   B16 lr 0.1: -0.0050 -0.0008 S=+0.155 [lr 0.1: S=+0.155]   B128 lr 0.3: -0.0045 -0.0005 S=+0.117 [lr 0.3: S=+0.117]
+m=32 a=2    b=1     B16 lr 0.03: -0.0014 +0.0002 S=-0.161 [lr 0.03: S=-0.161]   B128 lr 0.1: -0.0021 -0.0000 S=+0.023 [lr 0.1: S=+0.023]
+
+## O3 loss-vs-budget slope s = d ln KL / d ln N (N 64000 -> 128000, tuned); O4 lr exponents
+m=8  a=1    b=0.15  s16(n) -0.095  s16(p) -0.102  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) n/a  x(polora) n/a  x(nys) n/a
+m=32 a=0.5  b=0.05  s16(n) -0.048  s16(p) -0.044  s128(n) -0.063  s128(p) -0.063   |  x(dimuon) +0.49  x(polora) +0.37  x(nys) +0.29
+m=32 a=0.5  b=0.15  s16(n) -0.043  s16(p) -0.043  s128(n) -0.039  s128(p) -0.067   |  x(dimuon) +0.49  x(polora) +0.31  x(nys) +0.32
+m=32 a=0.5  b=0.5   s16(n) -0.060  s16(p) -0.067  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) +0.54  x(polora) +0.52  x(nys) +0.40
+m=32 a=0.5  b=1     s16(n) -0.072  s16(p) -0.069  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) n/a  x(polora) +0.53  x(nys) +0.54
+m=32 a=1    b=0.05  s16(n) -0.048  s16(p) -0.045  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) +0.49  x(polora) +0.24  x(nys) +0.16
+m=32 a=1    b=0.15  s16(n) -0.044  s16(p) -0.047  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) +0.69*  x(polora) +0.29  x(nys) +0.25
+m=32 a=1    b=0.5   s16(n)   n/a    s16(p)   n/a    s128(n)   n/a    s128(p)   n/a     |  x(dimuon) n/a  x(polora) n/a  x(nys) n/a
+m=32 a=1    b=1     s16(n)   n/a    s16(p) -0.064  s128(n)   n/a    s128(p)   n/a     |  x(dimuon) n/a  x(polora) n/a  x(nys) n/a
+m=32 a=1.5  b=0.05  s16(n) -0.047  s16(p) -0.060  s128(n) -0.085  s128(p) -0.093   |  x(dimuon) +0.55  x(polora) +0.39  x(nys) +0.33
+m=32 a=1.5  b=0.15  s16(n) -0.051  s16(p) -0.067  s128(n) -0.091  s128(p) -0.094   |  x(dimuon) +0.54  x(polora) +0.27  x(nys) +0.25
+m=32 a=1.5  b=0.5   s16(n) -0.064  s16(p) -0.078  s128(n) -0.082  s128(p) -0.087   |  x(dimuon) +0.50  x(polora) +0.49  x(nys) +0.32
+m=32 a=1.5  b=1     s16(n) -0.044  s16(p) -0.044  s128(n) -0.049  s128(p) -0.049   |  x(dimuon) +0.53  x(polora) +0.57  x(nys) +0.38
+m=32 a=2    b=0.05  s16(n) -0.072  s16(p) -0.092  s128(n) -0.144  s128(p) -0.121   |  x(dimuon) +0.46  x(polora) +0.25  x(nys) +0.02
+m=32 a=2    b=0.15  s16(n) -0.070  s16(p) -0.074  s128(n) -0.104  s128(p) -0.092   |  x(dimuon) +0.48  x(polora) +0.27  x(nys) +0.06
+m=32 a=2    b=0.5   s16(n) -0.039  s16(p) -0.039  s128(n) -0.041  s128(p) -0.041   |  x(dimuon) +0.53  x(polora) +0.45  x(nys) +0.37
+m=32 a=2    b=1     s16(n)   n/a    s16(p) -0.022  s128(n) -0.027  s128(p) -0.025   |  x(dimuon) +0.56  x(polora) +0.61  x(nys) +0.50
+
+## O6 B/B_noise at f = 0.25 (seed 0, tuned lr): nys, polora; ± relative jackknife se
+m=8  a=1    b=0.15  B16 nys 0.007±10%  B16 polora 0.012±10%  B128 nys n/a  B128 polora n/a
+m=32 a=0.5  b=0.05  B16 nys 0.012±15%  B16 polora 0.021±12%  B128 nys 0.122±10%  B128 polora 0.226±11%
+m=32 a=0.5  b=0.15  B16 nys 0.011±17%  B16 polora 0.023±9%  B128 nys 0.103±11%  B128 polora 0.185±11%
+m=32 a=0.5  b=0.5   B16 nys 0.010±12%  B16 polora 0.017±11%  B128 nys 0.044±23%  B128 polora 0.063±15%
+m=32 a=0.5  b=1     B16 nys 0.004±72%  B16 polora 0.007±30%  B128 nys n/a  B128 polora n/a
+m=32 a=1    b=0.05  B16 nys 0.014±35%  B16 polora 0.066±9%  B128 nys 0.135±34%  B128 polora 0.301±16%
+m=32 a=1    b=0.15  B16 nys 0.016±19%  B16 polora 0.045±11%  B128 nys n/a  B128 polora n/a
+m=32 a=1    b=0.5   B16 nys 0.007±39%  B16 polora 0.019±20%  B128 nys n/a  B128 polora n/a
+m=32 a=1    b=1     B16 nys 0.003±129%  B16 polora 0.012±31%  B128 nys n/a  B128 polora n/a
+m=32 a=1.5  b=0.05  B16 nys 0.018±28%  B16 polora 0.111±19%  B128 nys 0.125±71%  B128 polora 0.437±28%
+m=32 a=1.5  b=0.15  B16 nys 0.015±39%  B16 polora 0.096±18%  B128 nys 0.179±55%  B128 polora 0.491±22%
+m=32 a=1.5  b=0.5   B16 nys 0.011±46%  B16 polora 0.025±32%  B128 nys 0.040±128%  B128 polora 0.184±23%
+m=32 a=1.5  b=1     B16 nys 0.004±81%  B16 polora 0.007±66%  B128 nys -0.002±-3813%  B128 polora 0.105±60%
+m=32 a=2    b=0.05  B16 nys 0.018±81%  B16 polora 0.077±29%  B128 nys -0.022±-8236%  B128 polora 0.119±58%
+m=32 a=2    b=0.15  B16 nys 0.007±93%  B16 polora 0.031±39%  B128 nys -0.012±-100712%  B128 polora 0.215±55%
+m=32 a=2    b=0.5   B16 nys 0.006±106%  B16 polora 0.029±32%  B128 nys 0.004±861%  B128 polora 0.225±38%
+m=32 a=2    b=1     B16 nys 0.002±804%  B16 polora 0.009±87%  B128 nys 0.005±745%  B128 polora 0.214±46%
+
+## crashes (processes that exited nonzero; abmap_crashes.jsonl)
+none
+
+## distance to the LLM targets (lower = closer)
+m=32 a=1.5  b=0.15  D=0.76 (n=11/11)
+m=32 a=1    b=0.15  D=1.01 (n=10/11)
+m=32 a=1    b=0.05  D=1.13 (n=11/11)
+m=32 a=1.5  b=0.05  D=1.16 (n=11/11)
+m=32 a=0.5  b=0.15  D=1.18 (n=11/11)
+m=32 a=0.5  b=0.05  D=1.21 (n=11/11)
+m=32 a=2    b=0.15  D=1.41 (n=10/11)
+m=32 a=1.5  b=0.5   D=1.59 (n=11/11)
+m=32 a=1.5  b=1     D=1.61 (n=10/11)
+m=32 a=1    b=0.5   D=1.87 (n=4/11)
+m=32 a=0.5  b=0.5   D=1.89 (n=11/11)
+m=32 a=2    b=0.05  D=1.96 (n=10/11)
+m=32 a=1    b=1     D=2.08 (n=4/11)
+m=32 a=0.5  b=1     D=2.17 (n=8/11)
+m=32 a=2    b=0.5   D=2.18 (n=11/11)
+m=32 a=2    b=1     D=2.75 (n=11/11)
+m=8  a=1    b=0.15  D=4.31 (n=4/11)

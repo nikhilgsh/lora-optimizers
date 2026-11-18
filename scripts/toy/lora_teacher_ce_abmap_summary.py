@@ -133,7 +133,8 @@ def dist(o):
         terms.append(None if x is None else (x[0] - LLM[f"x_{op}"]) / TOL["x"])
     for B in (16, 128):
         r = o.get(f"bn{B}_nys")
-        terms.append(None if r is None else math.log(r["B_over_Bnoise"] / LLM[f"bn{B}"]) / TOL["bn"])
+        ok = r is not None and r["B_over_Bnoise"] > 0      # ‖ḡ‖² estimate <= 0: noise-dominated, unresolved
+        terms.append(math.log(r["B_over_Bnoise"] / LLM[f"bn{B}"]) / TOL["bn"] if ok else None)
     have = [min(abs(t), CAP) for t in terms if t is not None]
     return (math.sqrt(np.mean(np.square(have))) if have else math.inf), len(have), len(terms)
 
@@ -198,7 +199,7 @@ def main():
             for op in OPTS:
                 t = o["T"].get((op, B, N0))
                 parts.append(f"{op[0]}{B} {t['loss']:.4f}@{t['lr']:g}{'' if t['interior'] else '*'}" if t
-                             else f"{op[0]}{B} crash/none")
+                             else f"{op[0]}{B} not run")
         print(f"{lab(c)} KL0={fmt(init.get(c[1:]), '.4f')}  " + "  ".join(parts))
 
     print("\n## O1 tuned gaps at N = 64000: mean [seed0, seed1], token speedup")
