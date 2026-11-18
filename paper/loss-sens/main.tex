@@ -560,14 +560,15 @@ Consequently, given the directions $\mat{D}_A$ and $\mat{D}_B$, we define the fa
 
 
 \paragraph{Optimizer step.}
-To make the update~\eqref{eq:polora-update} practical for minibatch training, we integrate the following ingredients, resulting in the \methodname{} step summarized in \Cref{alg:ours}:
+\begin{revblock}
+\Cref{alg:ours} makes the update~\eqref{eq:polora-update} practical for minibatch training in three ways:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
-\item \emph{Diagonal curvature.} To reduce overhead, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor} (line~\ref{ln:pqnorm}), and fit them to the second moment of the weight gradient~\eqref{eq:pq-factor} using the factor gradients, by adapting the KL-Shampoo update~\cite{klshampoo} to the diagonal case (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}).
-  \item \emph{Averaging.} We replace each factor gradient with a look-ahead momentum estimate (line~\ref{ln:mom}), and average $p$ and $q$ with an EMA (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). 
-  \item \emph{Normalization.} The Kronecker product in~\eqref{eq:pq-factor} is invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$. To make the EMA updates for $\mat{P}$ and $\mat{Q}$ invariant to this rescaling as well, we normalize each preconditioner so that its largest entry is one (line~\ref{ln:pqnorm}; \Cref{app:matnormal}).
-  \item \emph{Fast numerical subroutines.} We estimate the spectral norms in lines~\ref{ln:rho} and~\ref{ln:spectralnormupdate} by power iteration (\Cref{app:smax}). We use Gram Newton--Schulz iterations~\cite{gram_ns} with PolarExpress coefficients~\cite{polarexpress} to compute the matrix sign and inverse square roots in lines~\ref{ln:Aspectral} and~\ref{ln:Bspectral} (\Cref{app:gramns}).
-  \rev{\item \emph{Initialization and damping.} We start from the standard LoRA initialization $\mat{B}=0$ and damp every inverse by a multiplicative factor of the largest eigenvalue (\Cref{app:damping}).}
+\item \emph{Diagonal curvature.} To keep the overhead small, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor}, fit to the second moment of the weight gradient~\eqref{eq:pq-factor} by a diagonal version of KL-Shampoo~\cite{klshampoo} (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). We normalize each so that its largest entry is one, which makes the EMA invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$ (line~\ref{ln:pqnorm}).
+  \item \emph{Averaging.} We replace each factor gradient with a look-ahead momentum estimate (line~\ref{ln:mom}) and average $p$ and $q$ with an EMA.
+  \item \emph{Initialization.} We start from the standard LoRA initialization $\mat{B}=0$ (\Cref{app:init}).
 \end{itemize}
+\Cref{app:primitives} gives the numerical subroutines: power iteration for the spectral norms, Gram Newton--Schulz iterations~\cite{gram_ns} for the matrix sign and inverse square roots, and damping.
+\end{revblock}
 
 \begin{algorithm}[t]
 \caption{\methodname{} step for one LoRA pair $(\mat{A},\mat{B})$}
