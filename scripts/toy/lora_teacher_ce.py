@@ -89,7 +89,10 @@ def run_cell(opt, B, lr, seed, a_):
     net = Net(a_.d_in, a_.d_h, a_.V, a_.r, seed).to(dev)
     T = a_.N // B
     refresh = max(5, round(a_.refresh_frac * a_.T_ref))
-    argv = lt.opt_argv(opt, a_.k, a_.oversample, refresh) + [
+    base_opt = opt
+    if opt == "nys_fr":                   # nys with the refresh period at the same FRACTION of this run's T
+        base_opt, refresh = "nys", max(5, round(a_.refresh_frac * T))
+    argv = lt.opt_argv(base_opt, a_.k, a_.oversample, refresh) + [
         "--lr", repr(lr), "--max_steps", str(T), "--warmup_steps", "0",
         "--lr_scheduler_type", "linear" if a_.schedule == "linear" else "constant",
         "--lora_r", str(a_.r), "--lora_alpha", str(a_.r), "--no-log_basic_diagnostics"]
@@ -144,6 +147,8 @@ def run_cell(opt, B, lr, seed, a_):
                 break
     kl, ce = evaluate(net, pb)
     out = dict(opt=opt, B=B, T=T, lr=lr, seed=seed)
+    if opt == "nys_fr":
+        out["refresh"] = refresh
     if a_.schedule != "linear":
         out["schedule"] = a_.schedule
     if n_avg:                             # const_avg: the reported model is the averaged one; last iterate kept

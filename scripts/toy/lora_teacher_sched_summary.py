@@ -17,8 +17,8 @@ import math
 
 from lora_teacher_summary import parabola_opt
 
-OPTS = ("dimuon", "polora", "nys")
-GAPS = (("nys", "polora"), ("nys", "dimuon"), ("polora", "dimuon"))
+OPTS = ("dimuon", "polora", "nys", "nys_fr")   # nys_fr: nys with refresh period refresh_frac·T (B128 only)
+GAPS = (("nys", "polora"), ("nys_fr", "polora"), ("nys", "dimuon"), ("polora", "dimuon"))
 
 
 def tune(rows, key):
