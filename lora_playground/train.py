@@ -1632,6 +1632,13 @@ def make_parser():
              "(parent ckpt, L, start lr). Refuses to start without a loadable checkpoint.",
     )
     parser.add_argument(
+        "--resume_parent_grad_accum_steps", type=int, default=None,
+        help="grad_accum_steps of the run that wrote the --resume_from checkpoint, when it differs from "
+             "this run's (e.g. a batch-128 branch from a batch-16 trunk). Sets the "
+             "--resume_replay_original_dataloader skip to ckpt_step x this, so the stream continues at the "
+             "parent's position, and the single-pass slot count. Default: --grad_accum_steps.",
+    )
+    parser.add_argument(
         "--checkpoint_keep_last", type=int, default=2,
         help="Keep this many most-recent checkpoints; delete older. Default 2 "
              "= one as a stable fallback, one in-flight. Set 0 to keep all.",
@@ -1780,6 +1787,13 @@ def load_datasets(args):
     return tokenizer, train_dataset, eval_dataset, docs_per_slot_mean
 
 
+def resume_parent_grad_accum(args) -> int:
+    """Microbatches per step of the run that wrote the resumed checkpoint (--resume_parent_grad_accum_steps,
+    default this run's --grad_accum_steps): the replayed-dataloader skip is parent_step x this."""
+    v = getattr(args, "resume_parent_grad_accum_steps", None)
+    return int(v) if v else int(args.grad_accum_steps)
+
+
 def check_single_pass(args, train_dataset, world_size, docs_per_slot_mean):
     """Raise unless max_steps x batch x accum x world_size fits one epoch (or --allow_multi_epoch)."""
     # Single-pass invariant: all training in this project must be one epoch
@@ -1798,6 +1812,12 @@ def check_single_pass(args, train_dataset, world_size, docs_per_slot_mean):
     units_consumed = (
         args.max_steps * args.batch_size * args.grad_accum_steps * world_size
     )
+    if getattr(args, "branch_decay_steps", None):
+        # A branch replays its parent's stream to the checkpoint step (max_steps - L) at the
+        # parent's accumulation, then takes L steps at its own.
+        parent_steps = args.max_steps - args.branch_decay_steps
+        units_consumed = (parent_steps * resume_parent_grad_accum(args)
+                          + args.branch_decay_steps * args.grad_accum_steps) * args.batch_size * world_size
     unit_name = "slot" if args.data_pipeline_version.startswith("packed_v1") else "sample"
     if units_consumed > len(train_dataset) and not getattr(args, "allow_multi_epoch", False):
         n_units = len(train_dataset)
@@ -2561,7 +2581,7 @@ def main():
                     "event": "resume_replay_original_dataloader",
                     "resumed_from_step": resume_state["step"],
                     "microbatches_to_skip": (
-                        resume_state["step"] * args.grad_accum_steps
+                        resume_state["step"] * resume_parent_grad_accum(args)
                     ),
                 })
             else:
@@ -2572,6 +2592,10 @@ def main():
         raise ValueError(
             "--freeze_factorwise_slots requires --resume_from to resolve to "
             "a usable checkpoint; no checkpoint was loaded.")
+    if (args.resume_parent_grad_accum_steps and args.resume_parent_grad_accum_steps != args.grad_accum_steps
+            and not resume_replay_original_dataloader):
+        raise ValueError("--resume_parent_grad_accum_steps only changes the replayed-dataloader skip; "
+                         "pass --resume_replay_original_dataloader with it")
     if args.branch_decay_steps:
         if resume_state is None:
             raise ValueError(
@@ -2587,6 +2611,9 @@ def main():
             "parent_attempt_id": resume_state.get("attempt_id"),
             "parent_checkpoint_identity": resume_state.get("checkpoint_identity"),
             "parent_lr_scheduler_type": args.lr_scheduler_type,
+            "parent_grad_accum_steps": resume_parent_grad_accum(args),
+            "grad_accum_steps": args.grad_accum_steps,
+            "data_cursor": ("parent_stream" if resume_replay_original_dataloader else "reseeded"),
         })
         log_event(branch_event)
     start_step =(resume_state["step"] + 1) if resume_state else 1
@@ -2604,7 +2631,7 @@ def main():
     train_iter = iter(train_loader)
     heldout_probe_iter = iter(eval_loader) if args.optim_heldout_probe else None
     if resume_state is not None and resume_replay_original_dataloader:
-        microbatches_to_skip = resume_state["step"] * args.grad_accum_steps
+        microbatches_to_skip = resume_state["step"] * resume_parent_grad_accum(args)
         skipped = 0
         for _ in range(microbatches_to_skip):
             try:

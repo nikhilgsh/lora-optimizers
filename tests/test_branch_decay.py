@@ -97,3 +97,26 @@ def test_branch_refuses_wrong_horizon(tmp_path):
     _parent(tmp_path)
     with pytest.raises(ValueError, match="must equal checkpoint step"):
         _branch(tmp_path, max_steps=S0 + L + 1)
+
+
+def _pass_args(**kw):
+    base = dict(max_steps=5062, batch_size=4, grad_accum_steps=32, branch_decay_steps=562,
+                resume_parent_grad_accum_steps=4, data_pipeline_version="packed_v1.1",
+                allow_multi_epoch=False)
+    base.update(kw)
+    return types.SimpleNamespace(**base)
+
+
+def test_parent_accum_sets_replay_skip_and_single_pass_count():
+    """A batch-128 branch (accum 32) from a batch-16 trunk (accum 4) at step 4500: the replayed stream
+    skips 4500 x 4 microbatches, and the single-pass count is 4500*16 + 562*128 slots, not 5062*128."""
+    from lora_playground.train import check_single_pass, resume_parent_grad_accum
+    args = _pass_args()
+    assert resume_parent_grad_accum(args) == 4
+    assert resume_parent_grad_accum(_pass_args(resume_parent_grad_accum_steps=None)) == 32
+    n_slots = 512_440                                   # openmath packed_v1.1 @ seq 2048
+    check_single_pass(args, range(n_slots), 1, None)     # 143,936 slots: passes
+    with pytest.raises(ValueError, match="Multi-epoch"):  # 5062*128 = 647,936 would be rejected
+        check_single_pass(_pass_args(branch_decay_steps=None), range(n_slots), 1, None)
+    with pytest.raises(ValueError, match="Multi-epoch"):
+        check_single_pass(args, range(4500 * 16 + 562 * 128 - 1), 1, None)
