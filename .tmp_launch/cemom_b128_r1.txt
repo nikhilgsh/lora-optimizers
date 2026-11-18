@@ -1,0 +1,16 @@
+dimuon 0.9 128 0.1 0
+dimuon 0.9 128 0.18 0
+dimuon 0.5 128 0.1 0
+dimuon 0.5 128 0.18 0
+dimuon_p2 0.9 128 0.1 0
+dimuon_p2 0.9 128 0.18 0
+dimuon_p2 0.5 128 0.1 0
+dimuon_p2 0.5 128 0.18 0
+polora 0.9 128 1 0
+polora 0.9 128 1.8 0
+polora 0.5 128 1 0
+polora 0.5 128 1.8 0
+nys 0.9 128 1 0
+nys 0.9 128 1.8 0
+nys 0.5 128 1 0
+nys 0.5 128 1.8 0
