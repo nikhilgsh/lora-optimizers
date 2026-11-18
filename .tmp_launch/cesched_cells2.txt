@@ -1,0 +1,15 @@
+nys 16 1.8 0 inv_t
+nys 16 3 0 inv_t
+polora 128 0.18 0 const_avg
+polora 128 0.1 0 const_avg
+nys_fr 128 0.3 0 linear
+nys 16 1.8 1 inv_t
+nys 16 3 1 inv_t
+polora 128 0.18 1 const_avg
+polora 128 0.1 1 const_avg
+nys_fr 128 0.3 1 linear
+nys 16 1.8 2 inv_t
+nys 16 3 2 inv_t
+polora 128 0.18 2 const_avg
+polora 128 0.1 2 const_avg
+nys_fr 128 0.3 2 linear
