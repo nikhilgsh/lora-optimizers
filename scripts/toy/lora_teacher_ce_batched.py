@@ -1,0 +1,557 @@
+"""Batched runner for the CE LoRA toy (scripts/toy/lora_teacher_ce.py): many cells (opt, B, m, lr, seed, problem
+knobs) train as independent LoRA pairs inside ONE process, with ONE real optimizer instance per (optimizer argv
+without lr, LoRA module slot) instead of one process per cell, so a step is one batched kernel chain.
+
+Per cell everything the single-cell path does is kept: the problem (ce.make_problem), the init (ce.Net(seed)), the
+training generator (seed 1_000_000 + seed) and its draw order (ce.sample, then multinomial), the production argv
+(lt.opt_argv), the HF linear-decay schedule (build_scheduler's own lambda, evaluated per cell), and the held-out
+eval (ce.evaluate on the cell's own Net). The loss is the SUM of per-cell mean CEs, so each cell's gradient is its
+own. What is shared is only the kernel launch: the student forward is a bmm over cells with the same examples per
+step, and each optimizer instance stacks the cells' pairs along its batch axis.
+
+Why one instance per module slot (m1 = d_in->d_h, m2 = d_h->V), not per cell: the three optimizers apply their
+update per matrix along a stacked batch axis (CurvatureWhitenLoRA groups pairs by (d_in, d_out), the vendored
+Dimuon by factor shape), so an instance holding one slot of C cells has exactly ONE shape group per factor, ordered
+by cell. The per-cell lr is then a length-C vector aligned with that axis (PerCellLR), applied at the single place
+each class reads the lr:
+  * Dimuon (third_party/dimuon.py:102): target = lr·√r·(r/32)^0.175, then -target·d/‖d‖. PerCellLR does the scalar
+    arithmetic in double per cell and multiplies d by float32(-target_c) -- what the python-float path does.
+  * CurvatureWhitenLoRA (optim.py:3361-3362): rho = lr / (c_A σ(B) + c_B σ(A)). For a python float this is
+    Tensor.__rtruediv__ = reciprocal(x) · float32(lr); PerCellLR reproduces that operation order per cell.
+PerCellLR raises on any other use (float(), bool(), comparisons), so a code path that reads the lr as one scalar
+fails loudly instead of silently using one lr for all cells.
+
+kl-lowrank-polar-lora seeds its Nystrom probe columns by PAIR INDEX (optim.py:4318 _probe_columns(i, ...),
+4354 _gen_columns(i, ...)) and phases staggered refreshes by i (4594 _due). A single-cell run has m1 at i = 0 and
+m2 at i = 1; inside an instance the cell's pair index is its batch position. The builder maps every pair index of
+a slot instance back to the slot index (0 or 1), so each cell sees the probes its single-cell run sees.
+
+beta1 is a per-instance scalar in CurvatureWhitenLoRA (self.beta1), so cells with different --beta1 go to
+different instances (the instance key is the full argv without --lr). B and m enter only through the data.
+
+Cells with different T = N / B may share a batch: a cell past its T gets lr 0 (its params stop moving; its eval
+was recorded at T), so the batch runs to the largest T. The grid driver batches by (opt, T) by default so no cell
+idles. A cell whose minibatch loss turns non-finite is marked diverged (final None, curve ends with a NaN point at
+the next eval step, as in the single-cell path), its parameters are reset to their init and its lr pinned to 0 so
+the NaN never reaches an optimizer factorization shared by the batch.
+
+Curve rows (t, KL, lr_t): KL = held-out KL(p*||p) after t optimizer steps; lr_t = the lr used by step t (for t = 0,
+the lr the first step will use). Eval steps: t = 0 and round(T·f) for f in --rec_fracs (default i/40, i = 1..40).
+
+    python scripts/toy/lora_teacher_ce_batched.py --out results/toy_batched/grid.jsonl --opts dimuon,polora,nys \
+        --Bs 16,128 --ms 1 --seeds 0,1,2 --lrs "dimuon=0.003,0.01,0.03,0.1,0.3;polora=0.03,0.1,0.3,1,3;nys=0.03,0.1,0.3,1,3" \
+        --N 64000 --base_scale 1 --delta_scale 0.3 --procs 6
+"""
+import argparse
+import copy
+import json
+import math
+import os
+import time
+from contextlib import contextmanager
+from unittest import mock
+
+import torch
+import torch.nn as nn
+
+from lora_playground.optim import LowRankCurvatureWhitenLoRA
+from lora_playground.train import build_optimizer_from_args, build_scheduler, make_parser
+
+import lora_teacher as lt
+import lora_teacher_ce as ce
+
+PROBLEM_KNOBS = ("d_in", "d_h", "V", "kstar", "a", "beta", "zipf", "tau_max", "base_scale", "delta_scale",
+                 "n_eval", "problem_seed")
+OPT_KNOBS = ("r", "k", "oversample", "refresh_frac", "T_ref", "N")
+RECORD_KNOBS = ("N", "m", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max", "base_scale",
+                "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval")
+
+
+class PerCellLR:
+    """A vector of per-cell learning rates standing in for the python-float group lr.
+
+    Supports exactly the operations the batched optimizers apply to the lr (see module docstring); `values` are
+    python doubles in batch-axis order. Scalar arithmetic stays in double per cell; an op with a tensor X of
+    leading size C rounds each value to float32 and broadcasts along X's leading axis."""
+
+    def __init__(self, values, device):
+        self.values = [float(v) for v in values]
+        self.device = device
+
+    def _vec(self, X):
+        if X.shape[0] != len(self.values):
+            raise RuntimeError(f"PerCellLR has {len(self.values)} cells but the batch axis is {X.shape[0]}")
+        v = torch.tensor(self.values, dtype=X.dtype, device=X.device)
+        return v.view(-1, *([1] * (X.dim() - 1)))
+
+    def __mul__(self, o):
+        if isinstance(o, torch.Tensor):
+            return self._vec(o) * o                       # = float32(lr_c) * X, as python-float * tensor
+        if isinstance(o, (int, float)):
+            return PerCellLR([v * o for v in self.values], self.device)
+        return NotImplemented
+
+    def __rmul__(self, o):
+        if isinstance(o, (int, float)):
+            return PerCellLR([o * v for v in self.values], self.device)
+        return NotImplemented
+
+    def __neg__(self):
+        return PerCellLR([-v for v in self.values], self.device)
+
+    def __truediv__(self, o):
+        if isinstance(o, torch.Tensor):                   # python float / X == X.reciprocal() * float32(lr)
+            return o.reciprocal() * self._vec(o)
+        if isinstance(o, (int, float)):
+            return PerCellLR([v / o for v in self.values], self.device)
+        return NotImplemented
+
+    def _refuse(self, *a, **k):
+        raise TypeError("PerCellLR used as a single scalar: this optimizer code path is not per-cell safe")
+
+    __float__ = __bool__ = __lt__ = __le__ = __gt__ = __ge__ = __rtruediv__ = __add__ = __radd__ = __sub__ = \
+        __rsub__ = __pow__ = __index__ = __int__ = _refuse
+
+    def __repr__(self):
+        return f"PerCellLR({self.values})"
+
+
+def cell_namespace(base, **over):
+    """A per-cell argparse namespace: the shared knobs of `base` with the cell's own values."""
+    c = copy.copy(base)
+    for k, v in over.items():
+        setattr(c, k, v)
+    if getattr(c, "beta1", None) is None:
+        c.beta1 = None
+    return c
+
+
+def t_ref(c):
+    return c.T_ref if c.T_ref > 0 else c.N // 16
+
+
+def cell_argv(c, lr, T):
+    """The single-cell production argv (lora_teacher_ce.run_cell / abmap_cell.run)."""
+    refresh = max(5, round(c.refresh_frac * t_ref(c)))
+    base = VARIANTS[c.opt][0] if c.opt in VARIANTS else c.opt
+    argv = lt.opt_argv(base, c.k, c.oversample, refresh) + [
+        "--lr", repr(lr), "--max_steps", str(T), "--warmup_steps", "0",
+        "--lr_scheduler_type", "linear" if c.schedule == "linear" else "constant",
+        "--lora_r", str(c.r), "--lora_alpha", str(c.r), "--no-log_basic_diagnostics"]
+    if c.beta1 is not None:
+        argv += ["--beta1", repr(c.beta1)]
+    return argv
+
+
+def instance_key(c):
+    """Cells share an optimizer instance iff their argv agrees except --lr / --max_steps (which the builder does not
+    read: train.py:1975-2100) and the scheduler type (applied here per cell)."""
+    argv = cell_argv(c, 0.0, 1)
+    drop = {"--lr", "--max_steps", "--lr_scheduler_type"}
+    kept, skip = [], False
+    for tok in argv:
+        if skip:
+            skip = False
+            continue
+        if tok in drop:
+            skip = True
+            continue
+        kept.append(tok)
+    return (c.opt,) + tuple(kept)
+
+
+def lr_schedule(c, T):
+    """The lr each step uses: base_lr · λ(t) from build_scheduler's own LambdaLR (what the single-cell path's
+    scheduler sets as the group lr before step t)."""
+    args = make_parser().parse_args(cell_argv(c, c.lr, T))
+    dummy = torch.optim.SGD([torch.zeros(1, requires_grad=True)], lr=c.lr)
+    s = build_scheduler(args, dummy)
+    (lam,), (base,) = s.lr_lambdas, s.base_lrs
+    return [base * lam(t) for t in range(T)]
+
+
+@contextmanager
+def _slot_seeded_lowrank(slot):
+    """Construct kl-lowrank-polar-lora with every pair's probe seeds taken from pair index `slot`."""
+    orig = LowRankCurvatureWhitenLoRA._probe_columns
+    with mock.patch.object(LowRankCurvatureWhitenLoRA, "_probe_columns",
+                           staticmethod(lambda i, side, step, d, p: orig(slot, side, step, d, p))):
+        yield
+
+
+def build_instance(cells, slot_idx):
+    """One real optimizer over module slot `slot_idx` (0 = m1, 1 = m2) of `cells` (same instance key)."""
+    slot = ("m1", "m2")[slot_idx]
+    holder = nn.Module()
+    holder.mods = nn.ModuleList([getattr(c.net, slot) for c in cells])
+    c0 = cells[0]
+    argv = cell_argv(c0, c0.lr, c0.T)
+    args = make_parser().parse_args(argv)
+    lowrank = args.optimizer == "kl-lowrank-polar-lora"
+    if lowrank:
+        with _slot_seeded_lowrank(slot_idx):
+            optim, _ = build_optimizer_from_args(args, holder, args.optimizer, None, None)
+        assert isinstance(optim, LowRankCurvatureWhitenLoRA)
+        orig_probe = LowRankCurvatureWhitenLoRA._probe_columns
+        orig_gen = LowRankCurvatureWhitenLoRA._gen_columns
+        orig_due = LowRankCurvatureWhitenLoRA._due
+        optim._probe_columns = lambda i, side, step, d, p: orig_probe(slot_idx, side, step, d, p)
+        optim._gen_columns = lambda i, side, gstep, d, p, dev: orig_gen(optim, slot_idx, side, gstep, d, p, dev)
+        optim._due = lambda i, step: orig_due(optim, slot_idx, step)
+    else:
+        optim, _ = build_optimizer_from_args(args, holder, args.optimizer, None, None)
+    if c0.beta1 is not None:                          # the later --beta1 wins over opt_argv's; assert it did
+        got = optim.beta1 if hasattr(optim, "beta1") else optim.param_groups[0]["beta1"]
+        assert got == c0.beta1, (got, c0.beta1)
+    if c0.opt in VARIANTS:
+        optim = VARIANTS[c0.opt][1](optim, c0)
+    assert bool(getattr(optim, "center_stats", False)) == ("--cw_center_stats" in argv)
+    A = [getattr(c.net, slot).lora_A["default"].weight for c in cells]
+    Bw = [getattr(c.net, slot).lora_B["default"].weight for c in cells]
+    assert A[0].shape != Bw[0].shape, "A and B share a shape: Dimuon would batch them on one axis"
+    if hasattr(optim, "pairs"):                       # CurvatureWhitenLoRA family: pairs in cell order, one group
+        assert len(optim.pairs) == len(cells)
+        assert all(p[0] is a and p[1] is b for p, a, b in zip(optim.pairs, A, Bw))
+        assert len({(p[0].shape, p[1].shape) for p in optim.pairs}) == 1
+    else:                                             # Dimuon: one group, params [A_0, B_0, A_1, B_1, ...]
+        assert len(optim.param_groups) == 1
+        ps = optim.param_groups[0]["params"]
+        assert len(ps) == 2 * len(cells) and all(ps[2 * j] is A[j] and ps[2 * j + 1] is Bw[j]
+                                                   for j in range(len(cells)))
+        assert getattr(optim, "grad_clip_norm", 0.0) == 0.0, "global grad clipping would couple cells"
+    return optim
+
+
+# Optimizer variants: name -> (production base name for lt.opt_argv, wrap(optim_built_from_base, cell) -> optim).
+# The wrapper must keep the per-cell-safe contract: one shape group per factor in cell order, the lr read only as in
+# the base class (PerCellLR raises otherwise). DiMuon conditioner-power copies come from scripts/toy/ce_momentum.py.
+VARIANTS = {}
+
+
+def register_variant(name, base, wrap):
+    VARIANTS[name] = (base, wrap)
+
+
+def _dimuon_pow(power, cond_ema=None):
+    def wrap(ref, c):
+        import ce_momentum as cm                      # lazy: only cells that use the variant need it
+        assert type(ref).__name__ == "Dimuon"
+        return cm.DimuonPow([p for g in ref.param_groups for p in g["params"]], power=power, cond_ema=cond_ema,
+                            lr=ref.param_groups[0]["lr"], beta1=ref.param_groups[0]["beta1"],
+                            grad_clip_norm=ref.grad_clip_norm, precision=ref.precision, damping=ref.damping,
+                            state_dtype=ref.state_dtype, momentum_dtype=ref.momentum_dtype)
+    return wrap
+
+
+register_variant("dimuon_p2", "dimuon", _dimuon_pow(0.5))
+register_variant("dimuon_ema", "dimuon", _dimuon_pow(0.25, 0.99))
+register_variant("dimuon_ema_p2", "dimuon", _dimuon_pow(0.5, 0.99))
+
+
+class CellFailure(RuntimeError):
+    def __init__(self, cells, cause):
+        super().__init__(f"cells {cells} non-finite at the failing step: {cause!r}")
+        self.cells, self.cause = cells, cause
+
+
+def _bnoise():
+    import lora_teacher_ce_abmap_cell as abc         # per-example B_noise estimator, jackknife over groups
+    return abc.bnoise
+
+
+def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
+    """Train every cell of `cells_spec` (list of namespaces with opt, B, m, lr, seed and the knobs of ce.add_args)
+    in one batch. Returns one record per cell, in input order."""
+    rec_fracs = rec_fracs or [i / 40 for i in range(1, 41)]
+    cells = [copy.copy(c) for c in cells_spec]
+    problems = {}
+    for j, c in enumerate(cells):
+        c.idx = j
+        c.T = c.N // c.B
+        c.n = c.B * c.m
+        pkey = tuple(getattr(c, k) for k in PROBLEM_KNOBS)
+        if pkey not in problems:
+            problems[pkey] = ce.make_problem(c, dev)
+        c.pb, c.pkey = problems[pkey], pkey
+        c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed).to(dev)
+        c.init = [p.detach().clone() for p in c.net.parameters()]
+        c.g = torch.Generator(device=dev).manual_seed(1_000_000 + c.seed)
+        c.lrs = lr_schedule(c, c.T)
+        c.rec = {int(round(c.T * f)) for f in rec_fracs}
+        c.curve, c.dead_at, c.nan_pending, c.done, c.final = [], None, False, False, None
+        c.params = [c.net.m1.lora_A["default"].weight, c.net.m2.lora_A["default"].weight,
+                    c.net.m1.lora_B["default"].weight, c.net.m2.lora_B["default"].weight]   # probe_record order
+        c.bn_steps = {int(round(c.T * f)) for f in (getattr(c, "bn_fracs", None) or [])}
+        w = getattr(c, "probe_window", 1)
+        c.d1_steps = {s for f in (getattr(c, "d1_fracs", None) or [])
+                      for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
+        c.probes = []
+    # optimizer instances: (instance key, slot) -> cells in batch order
+    groups = {}
+    for c in cells:
+        groups.setdefault(instance_key(c), []).append(c)
+    instances = [(build_instance(cs, s), cs) for cs in groups.values() for s in (0, 1)]
+    # forward groups: same examples per step and dimensions -> one bmm chain
+    fwd = {}
+    for c in cells:
+        fwd.setdefault((c.n, c.d_in, c.d_h, c.V, c.r), []).append(c)
+    fwd = [dict(cells=cs, W1=torch.stack([c.pb["W1"] for c in cs]), W2=torch.stack([c.pb["W2"] for c in cs]),
+                b=torch.stack([c.pb["b"] for c in cs]), scale=cs[0].net.m1.scale) for cs in fwd.values()]
+    for f in fwd:
+        assert all(c.net.m1.scale == f["scale"] and c.net.m2.scale == f["scale"] for c in f["cells"])
+
+    def record(c, t):
+        kl = float("nan") if c.nan_pending else ce.evaluate(c.net, c.pb)[0]
+        c.curve.append((t, kl, c.lrs[max(t - 1, 0)]))
+        if not math.isfinite(kl):
+            c.done = True
+
+    for c in cells:
+        record(c, 0)
+    Tmax = max(c.T for c in cells)
+    t0 = time.time()
+    for t in range(Tmax):
+        live = [c for c in cells if t < c.T and not c.done]
+        if not live:
+            break
+        # data: each cell's own generator, in the single-cell draw order (cells past T / diverged draw too, so the
+        # batch shape is fixed; their lr is 0 and their records are closed)
+        losses = []
+        for f in fwd:
+            xs, ys = [], []
+            for c in f["cells"]:
+                x, p = ce.sample(c.pb, c, c.n, c.g, dev)
+                xs.append(x)
+                ys.append(torch.multinomial(p, 1, generator=c.g).squeeze(1))
+            f["X"], f["Y"] = torch.stack(xs), torch.stack(ys)
+        for attempt in range(2):
+            losses = []
+            for f in fwd:
+                cs = f["cells"]
+                A1 = torch.stack([c.net.m1.lora_A["default"].weight for c in cs])
+                B1 = torch.stack([c.net.m1.lora_B["default"].weight for c in cs])
+                A2 = torch.stack([c.net.m2.lora_A["default"].weight for c in cs])
+                B2 = torch.stack([c.net.m2.lora_B["default"].weight for c in cs])
+                h = torch.bmm(f["X"], (f["W1"] + torch.bmm(f["scale"] * B1, A1)).transpose(1, 2))
+                logits = torch.bmm(h, (f["W2"] + torch.bmm(f["scale"] * B2, A2)).transpose(1, 2)) + f["b"][:, None]
+                n, V = logits.shape[1], logits.shape[2]
+                lv = nn.functional.cross_entropy(logits.reshape(-1, V), f["Y"].reshape(-1), reduction="none")
+                losses.append((cs, lv.view(len(cs), n).mean(1)))
+            fin = torch.cat([torch.isfinite(lv) for _, lv in losses]).tolist()
+            order = [c for cs, _ in losses for c in cs]
+            bad = [c for c, ok in zip(order, fin) if not ok]
+            if not bad:
+                break
+            with torch.no_grad():                     # quarantine: reset to init, lr 0 from now on, NaN at next eval
+                for c in bad:
+                    if c.dead_at is None:
+                        c.dead_at, c.nan_pending = t, True
+                    for p, p0 in zip(c.net.parameters(), c.init):
+                        p.copy_(p0)
+        d1_cells = [c for c in cells if (t + 1) in c.d1_steps and c.dead_at is None and t < c.T]
+        for c in d1_cells:                            # ḡ at θ_t on the cell's own probe generator (training untouched)
+            gp = torch.Generator(device=dev).manual_seed(5_000_000 + 7919 * c.seed + t)
+            gh = [ce.population_grad(c.net, c.pb, c, c.n_gbar // 2, gp, c.params) for _ in range(2)]
+            c._gbar = ([(u + v) / 2 for u, v in zip(*gh)], gh, [q.detach().clone() for q in c.params])
+        for optim, _ in instances:
+            optim.zero_grad(set_to_none=True)
+        sum(lv.sum() for _, lv in losses).backward()
+        for c in d1_cells:
+            c._gmb = [q.grad.detach().clone() for q in c.params]
+        for optim, cs in instances:
+            optim.param_groups[0]["lr"] = PerCellLR(
+                [c.lrs[t] if (t < c.T and c.dead_at is None) else 0.0 for c in cs], dev)
+            try:
+                optim.step()
+            except Exception as e:                    # name the cells whose grads/params are non-finite
+                bad = sorted({c.idx for c in cs for p in c.net.parameters()
+                              if not bool(torch.isfinite(p).all()) or
+                              (p.grad is not None and not bool(torch.isfinite(p.grad).all()))})
+                if bad:
+                    raise CellFailure(bad, e) from e
+                raise
+        for c in d1_cells:                            # realized update vs ḡ (lora_teacher_ce.probe_record)
+            gbar, gh, theta0 = c._gbar
+            rec_ = ce.probe_record(t + 1, None, c.params, theta0, gbar, gh, c._gmb)
+            rec_.update(kind="d1", lr_t=c.lrs[t])
+            c.probes.append(rec_)
+            del c._gbar, c._gmb
+        for c in cells:
+            if (t + 1) in c.bn_steps and c.dead_at is None and t < c.T:   # B_noise at θ_{t+1} (abmap_cell.bnoise)
+                gprobe = torch.Generator(device=dev).manual_seed(7_000_000 + c.seed + 7919 * (t + 1))
+                r_ = _bnoise()(c.net, c.pb, c, c.params, c.K, c.b, c.groups, gprobe)
+                r_.update(kind="bnoise", step=t + 1, frac=(t + 1) / c.T, kl=ce.evaluate(c.net, c.pb)[0],
+                          B_over_Bnoise=c.n / r_["B_noise"])
+                c.probes.append(r_)
+        for c in cells:
+            if t + 1 in c.rec and not c.done and t < c.T:
+                record(c, t + 1)
+            if t + 1 == c.T and c.dead_at is None:
+                c.final = ce.evaluate(c.net, c.pb)
+        if log_every and (t + 1) % log_every == 0:
+            print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
+    out = []
+    for c in cells:
+        r = dict(opt=c.opt, B=c.B, m=c.m, B_ex=c.n, T=c.T, lr=c.lr, seed=c.seed)
+        if c.beta1 is not None:
+            r["beta1"] = c.beta1
+        if c.dead_at is not None or (c.curve and not math.isfinite(c.curve[-1][1])):
+            r.update(final=None, ce=None, diverged_at=c.dead_at)
+        else:
+            kl, cel = c.final                         # evaluated right after step T
+            r.update(final=kl if math.isfinite(kl) else None, ce=cel)
+        r["curve"] = c.curve
+        if c.probes:
+            r["probes"] = c.probes
+        r["knobs"] = {k: getattr(c, k) for k in RECORD_KNOBS}
+        r["knobs"]["T_ref"] = t_ref(c)
+        r["knobs"]["schedule"] = c.schedule
+        out.append(r)
+    return out
+
+
+def run_batch_robust(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
+    """run_batch; if an optimizer step raises on cells with non-finite state, rerun the batch without them and
+    record those cells as crashed. The survivors' rerun trajectories are the same up to the fp32 reduction-order
+    differences a different batch layout gives (no quantity couples cells)."""
+    spec = list(cells_spec)
+    crashed = {}
+    while True:
+        try:
+            res = run_batch([spec[i] for i in range(len(spec)) if i not in crashed], dev, rec_fracs, log_every)
+            break
+        except CellFailure as e:
+            keep = [i for i in range(len(spec)) if i not in crashed]
+            for j in e.cells:
+                crashed[keep[j]] = repr(e.cause).splitlines()[0][:300]
+    it = iter(res)
+    out = []
+    for i, c in enumerate(spec):
+        if i in crashed:
+            out.append(dict(opt=c.opt, B=c.B, m=c.m, B_ex=c.B * c.m, T=c.N // c.B, lr=c.lr, seed=c.seed,
+                            final=None, crash=crashed[i], curve=[]))
+        else:
+            out.append(next(it))
+    return out
+
+
+def parse_lrs(s, opts):
+    """'0.1,0.3' (all opts) or 'dimuon=0.01,0.03;nys=0.3,1;nys@128=1,3' (per opt, per opt@B)."""
+    if "=" not in s:
+        v = [float(x) for x in s.split(",")]
+        return {o: v for o in opts}
+    out = {}
+    for part in s.split(";"):
+        o, vals = part.split("=")
+        out[o.strip()] = [float(x) for x in vals.split(",")]
+    return out
+
+
+def _floats(s):
+    return [float(x) for x in s.split(",")]
+
+
+def grid_cells(a_):
+    """Cartesian grid. Each of --as/--betas/--tau_maxs/--zipfs/--beta1s (comma lists; empty = the single scalar
+    knob) adds an axis; every (a, beta, tau_max, zipf) is its own teacher/problem, so mixed configs share a batch.
+    --lrs may be keyed by opt and by '(opt,B)' -- 'nys=0.3,1;nys@128=1,3' -- the most specific key wins."""
+    opts = a_.opts.split(",")
+    lrs = parse_lrs(a_.lrs, opts)
+    axes = dict(a=_floats(a_.as_) if a_.as_ else [a_.a], beta=_floats(a_.betas) if a_.betas else [a_.beta],
+                tau_max=_floats(a_.tau_maxs) if a_.tau_maxs else [a_.tau_max],
+                zipf=_floats(a_.zipfs) if a_.zipfs else [a_.zipf])
+    beta1s = _floats(a_.beta1s) if a_.beta1s else [a_.beta1]
+    probe = dict(bn_fracs=_floats(a_.bn_fracs) if a_.bn_fracs else None,
+                 d1_fracs=_floats(a_.d1_fracs) if a_.d1_fracs else None, probe_window=a_.probe_window,
+                 n_gbar=a_.n_gbar, K=a_.K, b=a_.b, groups=a_.groups)
+    cells = []
+    for opt in opts:
+        for a in axes["a"]:
+            for beta in axes["beta"]:
+                for tau_max in axes["tau_max"]:
+                    for zipf in axes["zipf"]:
+                        for b1 in beta1s:
+                            for m in [int(x) for x in a_.ms.split(",")]:
+                                for B in [int(x) for x in a_.Bs.split(",")]:
+                                    for lr in lrs.get(f"{opt}@{B}", lrs.get(opt, [])):
+                                        for seed in [int(x) for x in a_.seeds.split(",")]:
+                                            cells.append(cell_namespace(
+                                                a_, opt=opt, B=B, m=m, lr=lr, seed=seed, beta1=b1, a=a, beta=beta,
+                                                tau_max=tau_max, zipf=zipf, **probe))
+    return cells
+
+
+def make_batches(cells, by):
+    """Group cells into batches: 'opt_T' (default: one batch per (opt, m, T), so no cell idles past its T),
+    'T' (all opts in one batch per (m, T)), or 'all' (one batch)."""
+    groups = {}
+    for c in cells:
+        key = {"opt_T": (c.opt, c.m, c.N // c.B), "T": (c.m, c.N // c.B), "all": ()}[by]
+        groups.setdefault(key, []).append(c)
+    return list(groups.values())
+
+
+def _worker(args):
+    batch, rec_fracs, out, wid = args
+    torch.backends.cuda.matmul.allow_tf32 = False
+    t0 = time.time()
+    res = run_batch_robust(batch, "cuda", rec_fracs)
+    sec = round(time.time() - t0, 2)
+    with open(out, "a") as fh:
+        for r in res:
+            r.update(batch_sec=sec, batch_size=len(batch), worker=wid)
+            fh.write(json.dumps(r) + "\n")
+    return len(batch), sec
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--opts", default="dimuon,polora,nys")
+    ap.add_argument("--Bs", default="16,128", help="sequences per step")
+    ap.add_argument("--ms", default="1", help="labelled examples per sequence")
+    ap.add_argument("--lrs", default="dimuon=0.003,0.01,0.03,0.1,0.3;polora=0.03,0.1,0.3,1,3;nys=0.03,0.1,0.3,1,3")
+    ap.add_argument("--seeds", default="0,1,2")
+    ap.add_argument("--beta1", type=float, default=None, help="appended as --beta1 to every cell's argv")
+    ap.add_argument("--beta1s", default="", help="comma list of beta1 values (a grid axis; overrides --beta1)")
+    ap.add_argument("--as", dest="as_", default="", help="comma list of capacity exponents a (grid axis)")
+    ap.add_argument("--betas", default="", help="comma list of source exponents beta (grid axis)")
+    ap.add_argument("--tau_maxs", default="", help="comma list of tau_max (grid axis)")
+    ap.add_argument("--zipfs", default="", help="comma list of zipf (grid axis)")
+    ap.add_argument("--bn_fracs", default="", help="B_noise probe at these fractions of T (abmap_cell.bnoise)")
+    ap.add_argument("--d1_fracs", default="", help="d1 / cos probe for the updates in a window ending at these "
+                    "fractions of T (lora_teacher_ce.probe_record)")
+    ap.add_argument("--probe_window", type=int, default=4)
+    ap.add_argument("--n_gbar", type=int, default=65536)
+    ap.add_argument("--K", type=int, default=1024)
+    ap.add_argument("--b", type=int, default=16)
+    ap.add_argument("--groups", type=int, default=16)
+    ap.add_argument("--rec_fracs", default=",".join(f"{i / 40:g}" for i in range(1, 41)))
+    ap.add_argument("--batch_by", default="opt_T", choices=["opt_T", "T", "all"])
+    ap.add_argument("--procs", type=int, default=1, help="worker processes sharing the GPU (one batch each)")
+    ce.add_args(ap)
+    ap.set_defaults(T_ref=0)                          # 0 -> N // 16 (cal_a1 rule; = 4000 at N = 64000)
+    a_ = ap.parse_args()
+    if a_.schedule not in ("linear",):
+        raise SystemExit("batched runner supports --schedule linear only")
+    rec_fracs = [float(x) for x in a_.rec_fracs.split(",")]
+    torch.backends.cuda.matmul.allow_tf32 = False
+    cells = grid_cells(a_)
+    batches = make_batches(cells, a_.batch_by)
+    batches.sort(key=lambda b: -sum(c.N // c.B for c in b) * len(b))
+    os.makedirs(os.path.dirname(os.path.abspath(a_.out)), exist_ok=True)
+    t0 = time.time()
+    jobs = [(b, rec_fracs, a_.out, i) for i, b in enumerate(batches)]
+    if a_.procs <= 1:
+        stats = [_worker(j) for j in jobs]
+    else:
+        ctx = torch.multiprocessing.get_context("spawn")
+        with ctx.Pool(min(a_.procs, len(jobs))) as pool:
+            stats = pool.map(_worker, jobs, chunksize=1)
+    wall = time.time() - t0
+    print(json.dumps(dict(cells=len(cells), batches=len(batches), procs=a_.procs, wall_sec=round(wall, 1),
+                          cells_per_sec=round(len(cells) / wall, 3), batch_secs=[s for _, s in stats])), flush=True)
+
+
+if __name__ == "__main__":
+    main()

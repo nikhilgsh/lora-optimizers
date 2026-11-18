@@ -1,0 +1,163 @@
+"""CPU checks for the batched CE LoRA toy runner (scripts/toy/lora_teacher_ce_batched.py).
+
+1. PerCellLR reproduces, per cell, the exact float32 operation each optimizer applies to a python-float lr.
+2. Equivalence: a cell run alone through the single-cell loop of scripts/toy/lora_teacher_ce.run_cell (re-stated
+   below on CPU, because run_cell hard-codes device "cuda") matches the same cell inside a batch of 8 different
+   cells (other lrs, B, m, seeds and a diverging lr), for dimuon, polora and nys.
+3. No coupling: the target cell's curve is identical in two batches with different companions.
+"""
+import argparse
+import math
+import os
+import sys
+
+import pytest
+import torch
+import torch.nn as nn
+
+TOY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "toy")
+
+
+@pytest.fixture(scope="module")
+def mods():
+    # scripts/toy is a directory of scripts importing each other as siblings (`import lora_teacher as lt`), not
+    # an installable package, so the test puts it on the path the way running a script there does.
+    sys.path.insert(0, TOY)
+    import lora_teacher as lt
+    import lora_teacher_ce as ce
+    import lora_teacher_ce_batched as tb
+    yield lt, ce, tb
+    sys.path.remove(TOY)
+
+
+def tiny_ns(ce, **over):
+    ap = argparse.ArgumentParser()
+    ce.add_args(ap)
+    a_ = ap.parse_args([])
+    a_.__dict__.update(dict(N=400, d_in=16, d_h=16, V=32, r=4, kstar=4, k=4, oversample=4, n_eval=256,
+                            base_scale=1.0, delta_scale=0.3, T_ref=0))
+    a_.__dict__.update(over)
+    return a_
+
+
+def reference(lt, ce, tb, c, rec_fracs):
+    """lora_teacher_ce.run_cell's linear-schedule loop, on CPU, with abmap_cell's m (B·m examples per step)."""
+    from lora_playground.train import build_optimizer_from_args, build_scheduler, make_parser
+    dev = "cpu"
+    pb = ce.make_problem(c, dev)
+    net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed).to(dev)
+    T = c.N // c.B
+    args = make_parser().parse_args(tb.cell_argv(c, c.lr, T))
+    optim, _ = build_optimizer_from_args(args, net, args.optimizer, None, None)
+    sched = build_scheduler(args, optim)
+    g = torch.Generator(device=dev).manual_seed(1_000_000 + c.seed)
+    rec = {int(round(T * f)) for f in rec_fracs}
+    curve = [(0, ce.evaluate(net, pb)[0])]
+    for t in range(T):
+        x, p = ce.sample(pb, c, c.B * c.m, g, dev)
+        y = torch.multinomial(p, 1, generator=g).squeeze(1)
+        loss = nn.functional.cross_entropy(net.logits(x, pb), y)
+        optim.zero_grad(set_to_none=True)
+        loss.backward()
+        optim.step()
+        sched.step()
+        if t + 1 in rec:
+            curve.append((t + 1, ce.evaluate(net, pb)[0]))
+    return curve
+
+
+def test_per_cell_lr_matches_scalar_ops(mods):
+    _, _, tb = mods
+    torch.manual_seed(0)
+    lrs = [0.3, 1e-3, 2.7]
+    x = torch.rand(3) + 0.1                                      # CurvatureWhitenLoRA: rho = lr / (c_A s_B + c_B s_A)
+    got = tb.PerCellLR(lrs, "cpu") / x
+    want = torch.stack([lr / x[j:j + 1] for j, lr in enumerate(lrs)]).flatten()
+    assert torch.equal(got, want)
+    d = torch.randn(3, 4, 5)                                     # Dimuon: -(lr·√r·(r/32)^0.175) · d
+    r = 4
+    got = -(tb.PerCellLR(lrs, "cpu") * math.sqrt(r) * (r / 32) ** 0.175) * d
+    want = torch.stack([-(lr * math.sqrt(r) * (r / 32) ** 0.175) * d[j] for j, lr in enumerate(lrs)])
+    assert torch.equal(got, want)
+    with pytest.raises(TypeError):
+        float(tb.PerCellLR(lrs, "cpu"))
+    with pytest.raises(RuntimeError):
+        tb.PerCellLR(lrs, "cpu") / torch.ones(2)
+
+
+LR = {"dimuon": 0.03, "polora": 0.3, "nys": 0.3}
+
+
+@pytest.mark.parametrize("opt", ["dimuon", "polora", "nys"])
+def test_batched_matches_single_cell_and_is_uncoupled(mods, opt):
+    lt, ce, tb = mods
+    torch.backends.cuda.matmul.allow_tf32 = False
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    lr = LR[opt]
+    target = tiny_ns(ce, opt=opt, B=4, m=1, lr=lr, seed=0, beta1=None)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp_a = [dict(B=4, m=1, lr=lr / 3, seed=1), dict(B=4, m=1, lr=lr * 3, seed=2), dict(B=8, m=1, lr=lr, seed=0),
+              dict(B=4, m=4, lr=lr, seed=3), dict(B=8, m=2, lr=lr * 3, seed=1), dict(B=4, m=1, lr=lr, seed=4),
+              dict(B=4, m=1, lr=1e30, seed=5)]                               # last one must diverge
+    # batch b: the same shapes (batch size, B, m per position) with different companions' lr and seed, so every
+    # kernel sees the same batch layout and the target's curve must be BITWISE equal if no quantity couples cells
+    comp_b = [dict(k, lr=k["lr"] * 1.7 if k["lr"] < 1e3 else lr / 7, seed=k["seed"] + 11) for k in comp_a]
+    batch_a = [target] + [tiny_ns(ce, opt=opt, beta1=None, **k) for k in comp_a]
+    batch_b = [target] + [tiny_ns(ce, opt=opt, beta1=None, **k) for k in comp_b]
+    ra = tb.run_batch_robust(batch_a, "cpu", rec_fracs)
+    rb = tb.run_batch_robust(batch_b, "cpu", rec_fracs)
+    ca, cb = ra[0]["curve"], rb[0]["curve"]
+    assert [t for t, _ in ref] == [t for t, _, _ in ca] == [t for t, _, _ in cb]
+    diff_ref = max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ca))
+    assert all(math.isfinite(k) for _, k in ref)
+    # single-cell path vs inside a batch: fp32 reduction order of bmm vs mm in the forward (and, for Dimuon, of
+    # its fp16 Polar Express at a different batch count), carried through 100 steps; KL ~ 0.3 here
+    assert diff_ref < 1e-4, diff_ref
+    assert ca == cb                                   # different companions, same layout: bitwise, no coupling
+    assert ra[-1]["final"] is None and ra[-1]["diverged_at"] is not None   # lr 1e30 companion: quarantined
+    lrs = [lr_t for _, _, lr_t in ca]
+    assert lrs[0] == lr and lrs[-1] == pytest.approx(lr / (target.N // target.B))
+
+
+def test_variant_beta1_configs_probes(mods):
+    """dimuon_p2 (ce_momentum.DimuonPow at power 1/2) and polora at beta1 0.5, mixed (a, beta, tau_max) teachers and
+    per-cell probes in one batch: the dimuon_p2 cell matches ce_momentum.build's single-cell optimizer, is bitwise
+    independent of its companions, and the probes are recorded."""
+    lt, ce, tb = mods
+    import ce_momentum as cm
+    from lora_playground.train import build_optimizer_from_args, make_parser  # noqa: F401
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="dimuon_p2", B=4, m=1, lr=0.03, seed=0, beta1=0.5, a=2.0, beta=0.5)
+    # reference: lora_teacher_ce.run_cell's loop with ce_momentum.build's optimizer
+    pb = ce.make_problem(target, "cpu")
+    net = ce.Net(target.d_in, target.d_h, target.V, target.r, target.seed)
+    T = target.N // target.B
+    refresh = max(5, round(target.refresh_frac * tb.t_ref(target)))
+    optim, sched = cm.build("dimuon_p2", 0.5, 0.03, T, refresh, net, target)
+    g = torch.Generator().manual_seed(1_000_000 + target.seed)
+    rec = {int(round(T * f)) for f in rec_fracs}
+    ref = [(0, ce.evaluate(net, pb)[0])]
+    for t in range(T):
+        x, p = ce.sample(pb, target, target.B, g, "cpu")
+        y = torch.multinomial(p, 1, generator=g).squeeze(1)
+        loss = nn.functional.cross_entropy(net.logits(x, pb), y)
+        optim.zero_grad(set_to_none=True)
+        loss.backward()
+        optim.step()
+        sched.step()
+        if t + 1 in rec:
+            ref.append((t + 1, ce.evaluate(net, pb)[0]))
+    probe = dict(bn_fracs=[0.5], d1_fracs=[0.5], probe_window=2, n_gbar=512, K=16, b=4, groups=4)
+    comp = lambda s: [dict(opt="dimuon_p2", B=4, m=1, lr=0.01 * s, seed=s, beta1=0.5, a=1.0, beta=0.15),
+                      dict(opt="dimuon", B=4, m=2, lr=0.03, seed=s, beta1=0.9, tau_max=3.0),
+                      dict(opt="polora", B=4, m=1, lr=0.3, seed=s, beta1=0.5),
+                      dict(opt="nys", B=4, m=1, lr=0.3, seed=s, beta1=None, a=2.0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, **k, **probe) for k in comp(1)], "cpu", rec_fracs)
+    rb = tb.run_batch([target] + [tiny_ns(ce, **k, **probe) for k in comp(2)], "cpu", rec_fracs)
+    assert ra[0]["curve"] == rb[0]["curve"]
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    for r in ra[1:]:
+        kinds = [p_["kind"] for p_ in r["probes"]]
+        assert kinds.count("d1") == 2 and kinds.count("bnoise") == 1
+        assert all(math.isfinite(p_["d1"]) for p_ in r["probes"] if p_["kind"] == "d1")
+        assert math.isfinite(next(p_["B_over_Bnoise"] for p_ in r["probes"] if p_["kind"] == "bnoise"))
