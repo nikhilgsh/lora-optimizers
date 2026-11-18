@@ -1,0 +1,26 @@
+{"event": "loaded", "n_pairs": 112, "selected": 14, "sec": 5.9}
+{"event": "eval_draws", "sec": 1069.1}
+{"event": "stat_draws", "K": 64, "sec": 1322.0}
+{"event": "ref_conditioners", "sec": 1332.9}
+{"event": "swap", "geom": "dimuon", "dL": 0.9817920553069716, "dL_sig": 1.0044200798886185, "eta": 1.0228500419019335, "g1": 0.9598592316439496, "h_sig": 0.917275314402596, "h_noise": 0.9646817728913536, "sec": 1351.5}
+{"event": "ref_done", "geom": "dimuon", "B": 16, "sec": 1669.4}
+{"event": "ref_done", "geom": "dimuon", "B": 64, "sec": 1677.6}
+{"event": "ref_done", "geom": "dimuon", "B": 128, "sec": 2064.2}
+{"event": "ruleD_done", "geom": "dimuon", "B": 16, "sec": 2072.5}
+{"event": "ruleD_done", "geom": "dimuon", "B": 64, "sec": 2081.0}
+{"event": "ruleD_done", "geom": "dimuon", "B": 128, "sec": 2467.5}
+{"event": "swap", "geom": "polora", "dL": 0.9948465464942974, "dL_sig": 1.0165941010410207, "eta": 1.0215104184700408, "g1": 0.9738976015382407, "h_sig": 0.9329943359996595, "h_noise": 0.9810322958530525, "sec": 2488.3}
+{"event": "ref_done", "geom": "polora", "B": 16, "sec": 2797.3}
+{"event": "ref_done", "geom": "polora", "B": 64, "sec": 2805.5}
+{"event": "ref_done", "geom": "polora", "B": 128, "sec": 3192.1}
+{"event": "ruleD_done", "geom": "polora", "B": 16, "sec": 3202.0}
+{"event": "ruleD_done", "geom": "polora", "B": 64, "sec": 3211.9}
+{"event": "ruleD_done", "geom": "polora", "B": 128, "sec": 3601.0}
+{"event": "swap", "geom": "nystrom", "dL": 0.7942301530334772, "dL_sig": 1.119551011951547, "eta": 1.0291592608659943, "g1": 0.7717271594730303, "h_sig": 0.5319657633377114, "h_noise": 0.9592159664780516, "sec": 3630.2}
+{"event": "ref_done", "geom": "nystrom", "B": 16, "sec": 3927.0}
+{"event": "ref_done", "geom": "nystrom", "B": 64, "sec": 3935.1}
+{"event": "ref_done", "geom": "nystrom", "B": 128, "sec": 4325.3}
+{"event": "ruleD_done", "geom": "nystrom", "B": 16, "sec": 4339.8}
+{"event": "ruleD_done", "geom": "nystrom", "B": 64, "sec": 4354.3}
+{"event": "ruleD_done", "geom": "nystrom", "B": 128, "sec": 4750.9}
+{"event": "done", "out": "results/noise_geometry/spectral.json", "sec": 4751.0}

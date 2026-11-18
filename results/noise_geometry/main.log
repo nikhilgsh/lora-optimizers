@@ -1,0 +1,53 @@
+{"event": "loaded", "n_pairs": 112, "r": 256, "lora_params": 180355072, "sec": 5.0}
+{"event": "data", "n_rows": 512440, "start": 507056, "total": 5384, "sec": 5.1}
+{"event": "timing_g_batch", "sec_per_16": 3.9857234954833984, "sec": 9.2}
+{"event": "gbar", "N_g": 1024, "sec": 254.8}
+{"event": "eval_draws", "B": 16, "K": 16, "sec": 319.3}
+{"event": "eval_draws", "B": 64, "K": 16, "sec": 571.6}
+{"event": "eval_draws", "B": 128, "K": 16, "sec": 1075.7}
+{"event": "stat_draws", "K": 64, "sec": 1334.6}
+{"event": "data_rows_used", "hi": 512440, "sec": 1334.6}
+{"event": "kl_iter", "it": 0, "sec": 1340.6}
+{"event": "kl_iter", "it": 1, "sec": 1344.1}
+{"event": "kl_iter", "it": 2, "sec": 1347.6}
+{"event": "nystrom_pair", "i": 0, "kl_share_A": 0.4050019085407257, "kl_share_B": 0.4338386356830597, "sec": 1347.7}
+{"event": "nystrom_pair", "i": 1, "kl_share_A": 0.3816443681716919, "kl_share_B": 0.8790239691734314, "sec": 1347.8}
+{"event": "nystrom_pair", "i": 16, "kl_share_A": 0.4776982367038727, "kl_share_B": 0.8921488523483276, "sec": 1353.5}
+{"event": "nystrom_pair", "i": 32, "kl_share_A": 0.4736446440219879, "kl_share_B": 0.18084529042243958, "sec": 1360.1}
+{"event": "nystrom_pair", "i": 48, "kl_share_A": 0.28330934047698975, "kl_share_B": 0.4610799551010132, "sec": 1367.5}
+{"event": "nystrom_pair", "i": 64, "kl_share_A": 0.43711090087890625, "kl_share_B": 0.9102131724357605, "sec": 1373.6}
+{"event": "nystrom_pair", "i": 80, "kl_share_A": 0.46862098574638367, "kl_share_B": 0.4526715874671936, "sec": 1379.6}
+{"event": "nystrom_pair", "i": 96, "kl_share_A": 0.4780650734901428, "kl_share_B": 0.223471537232399, "sec": 1387.4}
+{"event": "euclid", "16": 377.5222843592568, "64": 375.68171960862395, "128": 371.62014994431456, "sec": 1398.6}
+{"event": "geom_built", "geom": "dimuon", "sec": 1401.9, "kernel_ratio_max": 3.730317985173315e-05}
+{"event": "noise_scale", "geom": "dimuon", "B_S1_B16": 619.8036776766511, "B_S1_B64": 618.7995646731039, "B_S1_B128": 615.7125296761805, "B_dir_B16": 488.17300609681797, "B_dir_B64": 505.3581742431269, "B_dir_B128": 507.16202901396736, "sec": 1490.1}
+{"event": "geom_built", "geom": "polora", "sec": 1495.8, "kernel_ratio_max": 3.3753916795831174e-05}
+{"event": "noise_scale", "geom": "polora", "B_S1_B16": 640.221576297497, "B_S1_B64": 638.7163698475362, "B_S1_B128": 636.0943576113661, "B_dir_B16": 511.82219547733496, "B_dir_B64": 529.6019369466803, "B_dir_B128": 531.9211006029232, "sec": 1584.0}
+{"event": "geom_built", "geom": "nystrom", "sec": 1588.9, "kernel_ratio_max": 3.8074926123954356e-05}
+{"event": "noise_scale", "geom": "nystrom", "B_S1_B16": 1038.1437873899567, "B_S1_B64": 1037.3082537957296, "B_S1_B128": 1032.3293426033094, "B_dir_B16": 654.9318065187581, "B_dir_B64": 677.8405715622893, "B_dir_B128": 681.5455230885752, "sec": 1676.9}
+{"event": "stage_B_done", "out": "results/noise_geometry/main.json", "sec": 1677.1}
+{"event": "geom_built", "geom": "dimuon", "sec": 1680.5, "kernel_ratio_max": 3.737963561434299e-05}
+{"event": "timing_product", "geom": "dimuon", "sec": 1707.9}
+{"event": "lanczos", "geom": "dimuon", "msg": "  lanczos_full step 1/48: alpha 0.000875 beta 0.191194 (14.68 s/step)", "sec": 1707.9}
+{"event": "lanczos", "geom": "dimuon", "msg": "  lanczos_full step 2/48: alpha 118.627594 beta 93.282806 (14.65 s/step)", "sec": 1722.5}
+{"event": "lanczos", "geom": "dimuon", "msg": "  lanczos_full step 16/48: alpha 133.343353 beta 64.240150 (14.80 s/step)", "sec": 1930.0}
+{"event": "lanczos", "geom": "dimuon", "msg": "  lanczos_full step 32/48: alpha 101.242661 beta 50.273029 (15.12 s/step)", "sec": 2177.0}
+{"event": "lanczos", "geom": "dimuon", "msg": "  lanczos_full step 48/48: alpha 101.318878 beta 48.311779 (15.43 s/step)", "sec": 2433.8}
+{"event": "modes", "geom": "dimuon", "top": [[355.392484, 75429140.4934], [259.190295, 102435028.3799], [250.003173, 21311691.0446], [238.246722, 8818315.7232], [229.502821, 24379111.7879], [217.265124, 3731058.3648], [208.501341, 10260260.4393], [207.032831, 24697437.5316]], "sec": 2479.0}
+{"event": "geom_built", "geom": "polora", "sec": 2484.7, "kernel_ratio_max": 3.4055155992973596e-05}
+{"event": "timing_product", "geom": "polora", "sec": 2499.4}
+{"event": "lanczos", "geom": "polora", "msg": "  lanczos_full step 1/48: alpha 0.000654 beta 0.139752 (14.70 s/step)", "sec": 2499.5}
+{"event": "lanczos", "geom": "polora", "msg": "  lanczos_full step 2/48: alpha 83.466476 beta 64.838554 (14.72 s/step)", "sec": 2514.2}
+{"event": "lanczos", "geom": "polora", "msg": "  lanczos_full step 16/48: alpha 100.296768 beta 49.447441 (14.84 s/step)", "sec": 2722.1}
+{"event": "lanczos", "geom": "polora", "msg": "  lanczos_full step 32/48: alpha 81.884575 beta 41.989895 (15.13 s/step)", "sec": 2969.1}
+{"event": "lanczos", "geom": "polora", "msg": "  lanczos_full step 48/48: alpha 85.035118 beta 39.694519 (15.44 s/step)", "sec": 3225.8}
+{"event": "modes", "geom": "polora", "top": [[264.756854, 74403910.6496], [198.409946, 108560309.3073], [184.687276, 19146024.6006], [177.676476, 10367093.0654], [170.579292, 21976678.4676], [166.310365, 28106356.7357], [159.598578, 4346244.792], [157.024413, 11829217.6184]], "sec": 3271.2}
+{"event": "geom_built", "geom": "nystrom", "sec": 3276.9, "kernel_ratio_max": 3.815966556430794e-05}
+{"event": "timing_product", "geom": "nystrom", "sec": 3291.6}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 1/48: alpha 0.000289 beta 0.059711 (14.68 s/step)", "sec": 3291.6}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 2/48: alpha 33.898762 beta 26.015156 (14.70 s/step)", "sec": 3306.3}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 16/48: alpha 34.817360 beta 17.513239 (14.81 s/step)", "sec": 3513.9}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 32/48: alpha 37.382675 beta 18.657974 (15.11 s/step)", "sec": 3760.3}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 48/48: alpha 33.871201 beta 15.854892 (15.42 s/step)", "sec": 4017.1}
+{"event": "modes", "geom": "nystrom", "top": [[113.931216, 127583288.0182], [90.856418, 129800031.6622], [80.355014, 32368289.266], [79.451008, 34374398.4105], [73.88002, 33269310.6785], [73.740895, 20589773.9903], [72.846324, 48140526.676], [68.729794, 86839846.0525]], "sec": 4063.3}
+{"event": "done", "out": "results/noise_geometry/main.json", "sec": 4064.3}

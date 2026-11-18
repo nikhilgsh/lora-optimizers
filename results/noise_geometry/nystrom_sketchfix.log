@@ -1,0 +1,33 @@
+{"event": "loaded", "n_pairs": 112, "r": 256, "lora_params": 180355072, "sec": 3.5}
+{"event": "data", "n_rows": 512440, "start": 507056, "total": 5384, "sec": 3.6}
+{"event": "timing_g_batch", "sec_per_16": 3.9452712535858154, "sec": 7.6}
+{"event": "gbar", "N_g": 1024, "sec": 251.9}
+{"event": "eval_draws", "B": 16, "K": 16, "sec": 316.5}
+{"event": "eval_draws", "B": 64, "K": 16, "sec": 568.4}
+{"event": "eval_draws", "B": 128, "K": 16, "sec": 1070.8}
+{"event": "stat_draws", "K": 64, "sec": 1329.1}
+{"event": "data_rows_used", "hi": 512440, "sec": 1329.1}
+{"event": "kl_iter", "it": 0, "sec": 1335.0}
+{"event": "kl_iter", "it": 1, "sec": 1338.8}
+{"event": "kl_iter", "it": 2, "sec": 1342.7}
+{"event": "nystrom_pair", "i": 0, "kl_share_A": 0.26491662859916687, "kl_share_B": 0.23955608904361725, "sec": 1342.8}
+{"event": "nystrom_pair", "i": 1, "kl_share_A": 0.23314368724822998, "kl_share_B": 0.4424174726009369, "sec": 1342.8}
+{"event": "nystrom_pair", "i": 16, "kl_share_A": 0.315735787153244, "kl_share_B": 0.5117427706718445, "sec": 1348.6}
+{"event": "nystrom_pair", "i": 32, "kl_share_A": 0.3427180051803589, "kl_share_B": 0.1778707206249237, "sec": 1355.2}
+{"event": "nystrom_pair", "i": 48, "kl_share_A": 0.27162450551986694, "kl_share_B": 0.37430456280708313, "sec": 1362.7}
+{"event": "nystrom_pair", "i": 64, "kl_share_A": 0.30708423256874084, "kl_share_B": 0.4632180333137512, "sec": 1368.6}
+{"event": "nystrom_pair", "i": 80, "kl_share_A": 0.3123394846916199, "kl_share_B": 0.3589686155319214, "sec": 1374.5}
+{"event": "nystrom_pair", "i": 96, "kl_share_A": 0.34721800684928894, "kl_share_B": 0.22272005677223206, "sec": 1382.0}
+{"event": "euclid", "16": 377.5346079776165, "64": 375.71830651088464, "128": 371.6513870019663, "sec": 1393.1}
+{"event": "geom_built", "geom": "nystrom", "sec": 1397.8, "kernel_ratio_max": 3.42280363838654e-05}
+{"event": "noise_scale", "geom": "nystrom", "B_S1_B16": 740.2604187447109, "B_S1_B64": 739.4260914527631, "B_S1_B128": 738.4369659875546, "B_dir_B16": 669.5545908513849, "B_dir_B64": 694.3765193626879, "B_dir_B128": 698.5136632665033, "sec": 1485.2}
+{"event": "stage_B_done", "out": "results/noise_geometry/nystrom_sketchfix.json", "sec": 1486.3}
+{"event": "geom_built", "geom": "nystrom", "sec": 1491.0, "kernel_ratio_max": 3.4230659366585314e-05}
+{"event": "timing_product", "geom": "nystrom", "sec": 1518.5}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 1/48: alpha 0.000493 beta 0.102154 (14.72 s/step)", "sec": 1518.5}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 2/48: alpha 57.638725 beta 43.048275 (14.69 s/step)", "sec": 1533.1}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 16/48: alpha 67.771599 beta 34.237213 (14.81 s/step)", "sec": 1740.7}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 32/48: alpha 60.165737 beta 30.271002 (15.11 s/step)", "sec": 1987.2}
+{"event": "lanczos", "geom": "nystrom", "msg": "  lanczos_full step 48/48: alpha 54.815025 beta 27.593027 (15.42 s/step)", "sec": 2243.9}
+{"event": "modes", "geom": "nystrom", "top": [[190.866144, 229223331.7538], [154.42149, 228376955.3192], [133.948207, 59381312.843], [131.902601, 52537701.0941], [125.000343, 35430737.436], [123.795097, 55918592.1316], [122.899644, 87092008.676], [115.380471, 85334784.4041]], "sec": 2290.7}
+{"event": "done", "out": "results/noise_geometry/nystrom_sketchfix.json", "sec": 2291.7}
