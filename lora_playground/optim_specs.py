@@ -385,14 +385,15 @@ spec("imuon-lora", build=_build_imuon)
 def _build_dimuon(model, config):
     """Dimuon, run verbatim from the vendored batched reference
     (third_party/dimuon.py). Every LoRA factor A and B is its own matrix; all
-    hyperparameters are the reference defaults (beta1=0.9 plain EMA, no grad
-    clipping, fp16 Polar Express, damping 1e-4, bf16 stored momentum); only lr
-    comes from the run. Per-factor step: ||dW||_F = lr * sqrt(r) * (r/32)^0.175."""
+    hyperparameters are the reference defaults (no grad clipping, fp16 Polar
+    Express, damping 1e-4, bf16 stored momentum); lr and beta1 (plain EMA
+    momentum, reference default 0.9 = the CLI default) come from the run.
+    Per-factor step: ||dW||_F = lr * sqrt(r) * (r/32)^0.175."""
     pairs = _collect_lora_pairs(model)
     if not pairs:
         raise ValueError("No LoRA (A,B) tensors found on model for dimuon-lora.")
     from .third_party.dimuon import Dimuon as _DimuonRef
-    return _DimuonRef([p for A, B in pairs for p in (A, B)], lr=config.lr)
+    return _DimuonRef([p for A, B in pairs for p in (A, B)], lr=config.lr, beta1=config.beta1)
 
 
 spec("dimuon-lora", build=_build_dimuon)
