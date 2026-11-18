@@ -70,8 +70,13 @@ def sample(pb, a_, n, g, dev):
 
 
 @torch.no_grad()
-def evaluate(net, pb):
-    lp = torch.log_softmax(net.logits(pb["x_eval"], pb), -1)
+def evaluate(net, pb, dWs=None):
+    """Held-out KL(p* || p) and CE; dWs = (ΔW1, ΔW2) evaluates those merged adapter deltas instead of net's."""
+    if dWs is None:
+        lp = torch.log_softmax(net.logits(pb["x_eval"], pb), -1)
+    else:
+        h = pb["x_eval"] @ (pb["W1"] + dWs[0]).T
+        lp = torch.log_softmax(h @ (pb["W2"] + dWs[1]).T + pb["b"][None, :], -1)
     p = pb["p_eval"]
     ce = -(p * lp).sum(-1).mean().item()
     ent = -(p * torch.log(p.clamp_min(1e-30))).sum(-1).mean().item()
@@ -85,13 +90,20 @@ def run_cell(opt, B, lr, seed, a_):
     T = a_.N // B
     refresh = max(5, round(a_.refresh_frac * a_.T_ref))
     argv = lt.opt_argv(opt, a_.k, a_.oversample, refresh) + [
-        "--lr", repr(lr), "--max_steps", str(T), "--lr_scheduler_type", "linear", "--warmup_steps", "0",
+        "--lr", repr(lr), "--max_steps", str(T), "--warmup_steps", "0",
+        "--lr_scheduler_type", "linear" if a_.schedule == "linear" else "constant",
         "--lora_r", str(a_.r), "--lora_alpha", str(a_.r), "--no-log_basic_diagnostics"]
     args = make_parser().parse_args(argv)
     optim, _ = build_optimizer_from_args(args, net, args.optimizer, None, None)
     assert bool(getattr(optim, "center_stats", False)) == ("--cw_center_stats" in argv), \
         f"center_stats not honored: {opt} -> {getattr(optim, 'center_stats', None)}"
-    sched = build_scheduler(args, optim)
+    if a_.schedule == "inv_t":            # η_t = η0 / (1 + t / t0), t0 = t0_frac · T
+        t0 = a_.t0_frac * T
+        sched = torch.optim.lr_scheduler.LambdaLR(optim, lambda s_: 1.0 / (1.0 + s_ / t0))
+    else:                                 # linear decay to 0 (default) or constant (const_avg)
+        sched = build_scheduler(args, optim)
+    avg_start = int(round(a_.avg_from * T)) if a_.schedule == "const_avg" else None
+    avg_sum, n_avg, curve_avg = None, 0, []
     g = torch.Generator(device=dev).manual_seed(1_000_000 + seed)
     rec = {int(round(T * f)) for f in a_.rec_fracs}
     curve, probes = [], []
@@ -118,13 +130,26 @@ def run_cell(opt, B, lr, seed, a_):
         sched.step()
         if probe:
             probes.append(probe_record(t + 1, optim, params, theta0, gbar, gbar_h, gmb))
+        if avg_start is not None and t + 1 > avg_start:   # uniform average of the MERGED deltas B·A, not factors
+            with torch.no_grad():
+                cur = (net.m1.dW(), net.m2.dW())
+                avg_sum = [c.clone() for c in cur] if avg_sum is None else [u + c for u, c in zip(avg_sum, cur)]
+                n_avg += 1
         if t + 1 in rec:
             kl, _ = evaluate(net, pb)
             curve.append((t + 1, kl))
+            if n_avg:
+                curve_avg.append((t + 1, evaluate(net, pb, [u / n_avg for u in avg_sum])[0]))
             if not math.isfinite(kl):
                 break
     kl, ce = evaluate(net, pb)
-    out = dict(opt=opt, B=B, T=T, lr=lr, seed=seed, final=kl if math.isfinite(kl) else None, ce=ce, curve=curve)
+    out = dict(opt=opt, B=B, T=T, lr=lr, seed=seed)
+    if a_.schedule != "linear":
+        out["schedule"] = a_.schedule
+    if n_avg:                             # const_avg: the reported model is the averaged one; last iterate kept
+        out.update(final_iter=kl if math.isfinite(kl) else None, curve_avg=curve_avg, n_avg=n_avg)
+        kl, ce = evaluate(net, pb, [u / n_avg for u in avg_sum])
+    out.update(final=kl if math.isfinite(kl) else None, ce=ce, curve=curve)
     if a_.probe_gbar:
         out["probes"] = probes
     return out
@@ -185,6 +210,11 @@ def add_args(ap):
     ap.add_argument("--refresh_frac", type=float, default=200 / 9000)
     ap.add_argument("--T_ref", type=int, default=4000)
     ap.add_argument("--problem_seed", type=int, default=0)
+    ap.add_argument("--schedule", default="linear", choices=["linear", "const_avg", "inv_t"],
+                    help="linear decay to 0 | constant lr, report the uniform average of the merged deltas B·A over "
+                         "steps (avg_from·T, T] (last iterate in final_iter) | η0/(1 + t/(t0_frac·T))")
+    ap.add_argument("--avg_from", type=float, default=0.5)
+    ap.add_argument("--t0_frac", type=float, default=0.1)
 
 
 def main():
@@ -212,7 +242,8 @@ def main():
         print(json.dumps(dict(init_kl=evaluate(net, pb)[0], teacher_entropy=ent, ln_V=math.log(a_.V))))
         return
     knobs = {k: getattr(a_, k) for k in ("N", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max",
-                                         "base_scale", "delta_scale", "k", "oversample")}
+                                         "base_scale", "delta_scale", "k", "oversample", "schedule", "avg_from",
+                                         "t0_frac")}
     for opt in a_.opts.split(","):
         for B in [int(x) for x in a_.Bs.split(",")]:
             for lr in [float(x) for x in a_.lrs.split(",")]:
