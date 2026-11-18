@@ -74,7 +74,9 @@ def test_requires_kl_coupled():
 
 
 def test_constant_gradient_centered_statistic_decays():
-    """Noise-free gradients: the centered statistic sees only g - mean -> 0; uncentered does not."""
+    """Noise-free gradients: after the step-1 warm-up the centered sample g_t - m_{t-1} is 0, so the
+    centered statistic decays to ≈0 (only the uncentered step-1 term remains, × cb^(T-1)); the
+    uncentered statistic does not."""
     const = {}
 
     def g_const(t, k, p):
@@ -83,13 +85,23 @@ def test_constant_gradient_centered_statistic_decays():
             const[k] = torch.randn(p.shape, generator=gen)
         return const[k].clone()
 
-    _, oc = _run(40, g_const, cls=CurvatureWhitenLoRA, center_stats=True)
-    _, ou = _run(40, g_const, cls=CurvatureWhitenLoRA, center_stats=False)
+    _, oc = _run(80, g_const, cls=CurvatureWhitenLoRA, center_stats=True)
+    _, ou = _run(80, g_const, cls=CurvatureWhitenLoRA, center_stats=False)
     qc = oc.pair_state[0]["Q"].abs().max().item()
     qu = ou.pair_state[0]["Q"].abs().max().item()
     assert qc < 1e-3 * qu, (qc, qu)
     gm = oc.pair_state[0]["gmean_A"]
-    torch.testing.assert_close(gm / (1 - 0.9 ** 40), const[0], rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(gm / (1 - 0.9 ** 80), const[0], rtol=1e-4, atol=1e-5)
+
+
+def test_step_one_equals_the_uncentered_statistic():
+    """Lagged centering: m_0 = 0, so step 1 feeds g itself — identical to the flag-off step."""
+    _, oc = _run(1, _noise, cls=CurvatureWhitenLoRA, center_stats=True)
+    _, ou = _run(1, _noise, cls=CurvatureWhitenLoRA, center_stats=False)
+    for k in ("Q", "P"):
+        assert torch.equal(oc.pair_state[0][k], ou.pair_state[0][k]), k
+    for pc, pu in zip(oc.param_groups[0]["params"], ou.param_groups[0]["params"]):
+        assert torch.equal(pc, pu)
 
 
 def test_centering_lowers_top_sketch_eigenvalue_under_a_strong_mean():

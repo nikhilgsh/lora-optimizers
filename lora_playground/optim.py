@@ -3530,11 +3530,19 @@ class CurvatureWhitenLoRA(Optimizer):
             if timer: timer.start("cw_curv_grams")
             if self.kl_coupled:
                 if self.center_stats:
-                    gmA = torch.stack([S[i]['gmean_A'] for i in idxs]).mul_(cb).add_(gA, alpha=1.0 - cb)
-                    gmB = torch.stack([S[i]['gmean_B'] for i in idxs]).mul_(cb).add_(gB, alpha=1.0 - cb)
-                    _bcm = 1.0 - cb ** max(int(t), 1)
-                    gA_st = gA - gmA / _bcm
-                    gB_st = gB - gmB / _bcm
+                    # LAGGED mean: center g_t by m_{t-1} (bias-corrected), then update m_t.
+                    # Step 1 (m_0 = 0) is uncentered; excluding g_t avoids the self-inclusion
+                    # bias E[(g - m_t)^2] < Sigma and the zero statistic at step 1.
+                    gmA_prev = torch.stack([S[i]['gmean_A'] for i in idxs])
+                    gmB_prev = torch.stack([S[i]['gmean_B'] for i in idxs])
+                    if int(t) > 1:
+                        _bcm = 1.0 - cb ** (int(t) - 1)
+                        gA_st = gA - gmA_prev / _bcm
+                        gB_st = gB - gmB_prev / _bcm
+                    else:
+                        gA_st, gB_st = gA, gB
+                    gmA = gmA_prev.mul(cb).add_(gA, alpha=1.0 - cb)
+                    gmB = gmB_prev.mul(cb).add_(gB, alpha=1.0 - cb)
                 else:
                     gA_st, gB_st = gA, gB
                 # Coupled KL fixed point (Prop 4): each Gram whitens g by the
