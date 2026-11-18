@@ -56,6 +56,7 @@ class OptimizerConfig:
     lowrank_refresh_every: int = 200
     lowrank_live_spectrum: bool = False
     lowrank_stagger: int = 1
+    lowrank_refresh_warmup: bool = False
     lowrank_innovation: str = "off"
     lowrank_state: str = "compact"
     basis_rank_k: int = 0

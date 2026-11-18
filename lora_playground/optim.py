@@ -4179,6 +4179,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
+                 lowrank_refresh_warmup=False,
                  dump_stream_dir=None, dump_query_pairs=None, **kwargs):
         super().__init__(model, *args, **kwargs)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
@@ -4215,6 +4216,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # so a refresh's temporary workspace and latency are 1/S of refreshing everything
         # at once. 1 = every pair at the same step (the original schedule).
         self.lowrank_stagger = int(lowrank_stagger)
+        # Refresh warmup: before the first periodic refresh, also refresh every pair at
+        # steps 1, 2, 4, 8, ... (< lowrank_refresh_every), so the rank-k part is active from
+        # the start of the run instead of K = I until step lowrank_refresh_every (18% of a
+        # 1125-step run at the default 200). Off = the original schedule.
+        self.lowrank_refresh_warmup = bool(lowrank_refresh_warmup)
         if self.lowrank_rank < 0 or self.lowrank_refresh_every < 1 or self.lowrank_stagger < 1:
             raise ValueError("lowrank_rank must be >= 0; lowrank_refresh_every, lowrank_stagger >= 1")
         # Innovation: the step's metric is the history plus the newest EMA term exactly,
@@ -4576,6 +4582,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _due(self, i, step):
         """Whether pair i refreshes after this step (staggered phases)."""
         K, S = self.lowrank_refresh_every, self.lowrank_stagger
+        if self.lowrank_refresh_warmup and 1 <= step < K and step & (step - 1) == 0:
+            return True
         return (step - (i % S) * (K // S)) % K == 0
 
     @torch.no_grad()
@@ -14274,6 +14282,7 @@ def build_optimizer(
     lowrank_refresh_every: int = 200,
     lowrank_live_spectrum: bool = False,
     lowrank_stagger: int = 1,
+    lowrank_refresh_warmup: bool = False,
     lowrank_innovation: str = "off",
     lowrank_state: str = "compact",
     basis_rank_k: int = 0,

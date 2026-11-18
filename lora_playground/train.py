@@ -1197,6 +1197,9 @@ def make_parser():
     parser.add_argument("--lowrank_stagger", type=int, default=1,
                         help="kl-lowrank-polar-lora: refresh pairs in this many phases across each refresh "
                              "period (1 = all pairs at once).")
+    parser.add_argument("--lowrank_refresh_warmup", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora: also refresh the rank-k part at steps 1, 2, 4, ... before the "
+                             "first periodic refresh (default off = K = I until step lowrank_refresh_every).")
     parser.add_argument("--lowrank_innovation", choices=["off", "current", "previous"], default="off",
                         help="kl-lowrank-polar-lora: add the newest rank-r EMA sample to the step's metric "
                              "exactly (current), or last step's sample (previous, control). "
@@ -1622,6 +1625,13 @@ def make_parser():
              "(the run is not a clean finish).",
     )
     parser.add_argument(
+        "--branch_decay_steps", type=int, default=None,
+        help="With --resume_from: replace the rest of the parent's lr schedule by a linear decay "
+             "from the lr in effect at the checkpoint step to 0 over this many steps L, keeping the "
+             "optimizer state. --max_steps must be checkpoint_step + L. Logs a branch_decay event "
+             "(parent ckpt, L, start lr). Refuses to start without a loadable checkpoint.",
+    )
+    parser.add_argument(
         "--checkpoint_keep_last", type=int, default=2,
         help="Keep this many most-recent checkpoints; delete older. Default 2 "
              "= one as a stable fallback, one in-flight. Set 0 to keep all.",
@@ -1991,6 +2001,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_refresh_every=args.lowrank_refresh_every,
         lowrank_live_spectrum=args.lowrank_live_spectrum,
         lowrank_stagger=args.lowrank_stagger,
+        lowrank_refresh_warmup=args.lowrank_refresh_warmup,
         lowrank_innovation=args.lowrank_innovation,
         lowrank_state=args.lowrank_state,
         basis_rank_k=args.basis_rank_k,
@@ -2264,6 +2275,40 @@ def override_resumed_lr(optimizer, scheduler, lr):
     return checkpoint_lrs
 
 
+def branch_decay_scheduler(optimizer, scheduler, *, parent_step, decay_steps, max_steps):
+    """--branch_decay_steps: after a resume, replace the remaining lr schedule by a linear decay to 0.
+
+    The decay starts from the lr the parent schedule would use at step parent_step+1 (the restored
+    scheduler's last lr, per param group) and has HF 'linear' semantics over L = decay_steps steps:
+    step parent_step+j (j = 1..L) uses lr0·(L−j+1)/L, and the lr after the last step is 0.
+    Optimizer state is untouched. Returns (new_scheduler, branch_event)."""
+    if decay_steps < 1:
+        raise ValueError(f"--branch_decay_steps must be >= 1, got {decay_steps}")
+    if max_steps != parent_step + decay_steps:
+        raise ValueError(
+            f"--branch_decay_steps {decay_steps}: --max_steps must equal checkpoint step + L = "
+            f"{parent_step} + {decay_steps} = {parent_step + decay_steps}, got {max_steps} "
+            "(a branch resumes only from its parent's checkpoint)")
+    lr0 = [float(x) for x in scheduler.get_last_lr()]
+    if len(lr0) != len(optimizer.param_groups):
+        raise ValueError(f"scheduler has {len(lr0)} lrs, optimizer {len(optimizer.param_groups)} groups")
+    for g, lr in zip(optimizer.param_groups, lr0):
+        g["lr"] = lr
+        g["initial_lr"] = lr                     # LambdaLR's base_lrs come from initial_lr
+    L = int(decay_steps)
+    new_scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda k: max(0.0, (L - k) / L))
+    got = [float(x) for x in new_scheduler.get_last_lr()]
+    if got != lr0:
+        raise AssertionError(f"branch scheduler starts at {got}, expected the parent's {lr0}")
+    return new_scheduler, {
+        "event": "branch_decay",
+        "parent_step": int(parent_step),
+        "decay_steps": L,
+        "max_steps": int(max_steps),
+        "lr_start": lr0,
+    }
+
+
 def make_eval_payload(*, step, start_step, step_loss, step_tokens, eval_loss, total_tokens, start_tokens,
                       train_elapsed, eval_sec, resume_segment, lr, device, mfu_n_params, mfu_peak_tflops,
                       mfu_flops_per_token_per_param):
@@ -2489,7 +2534,8 @@ def main():
             resume_event = _resume_lineage_event(
                 _attempt,
                 resume_state,
-                allow_checkpoint_fork=args.freeze_factorwise_slots or args.resume_override_lr,
+                allow_checkpoint_fork=(args.freeze_factorwise_slots or args.resume_override_lr
+                                       or bool(args.branch_decay_steps)),
             )
             resume_segment = resume_event["resume_segment"]
             log_event(resume_event)
@@ -2526,7 +2572,24 @@ def main():
         raise ValueError(
             "--freeze_factorwise_slots requires --resume_from to resolve to "
             "a usable checkpoint; no checkpoint was loaded.")
-    start_step = (resume_state["step"] + 1) if resume_state else 1
+    if args.branch_decay_steps:
+        if resume_state is None:
+            raise ValueError(
+                "--branch_decay_steps requires --resume_from to resolve to a usable checkpoint; "
+                f"none was loaded from {args.resume_from!r}.")
+        if args.resume_override_lr:
+            raise ValueError("--branch_decay_steps and --resume_override_lr are exclusive")
+        scheduler, branch_event = branch_decay_scheduler(
+            optimizer, scheduler, parent_step=resume_state["step"],
+            decay_steps=args.branch_decay_steps, max_steps=args.max_steps)
+        branch_event.update({
+            "parent_ckpt_path": resume_state["ckpt_path"],
+            "parent_attempt_id": resume_state.get("attempt_id"),
+            "parent_checkpoint_identity": resume_state.get("checkpoint_identity"),
+            "parent_lr_scheduler_type": args.lr_scheduler_type,
+        })
+        log_event(branch_event)
+    start_step =(resume_state["step"] + 1) if resume_state else 1
 
     # Under DDP, set_epoch on the DistributedSampler ensures different shuffle
     # ordering across epochs (only matters if we ever multi-epoch; the project
