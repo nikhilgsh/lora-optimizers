@@ -92,5 +92,25 @@ def main():
             ref["nys_uncentered"]["dL"][0], ref["nys_centered"]["dL"][0]))
 
 
+def hybrid():
+    """centermech_hybrid_b128.json: whitening C⁻¹ / diagonal swapped between frozen draws and the optimizer history."""
+    d = load("hybrid_b128")
+    print("# H1. g1 uncentered | centered (ratio c/u); same state and apply draws within a row")
+    print("#   d_frozenKL = 100 frozen draws, frozen-state KL fit C⁻¹ + diag (swap); d_optCinv = same draws, optimizer's current C⁻¹,")
+    print("#   diag(H); d_optC = optimizer's C⁻¹ + its damped Q/P diag; b = optimizer EMA statistic (dense, own C_t⁻¹, diag(H));")
+    print("#   b_win = the same from the stored per-step history (control, centered on its weighted mean); b_optdiag = b_win + damped Q/P;")
+    print("#   b_frozenKL = history whitened by the d draws' frozen KL fit (C⁻¹ + diag); b_selfKL = history with its own frozen-state KL fit")
+    names = [("d_frozenKL", "d_u", "d_c"), ("d_optCinv", "d_optCinv_u", "d_optCinv_c"), ("d_optC", "d_optC_u", "d_optC_c"),
+             ("b", "b_unc", "b_cs"), ("b_win", "b_win_u", "b_win_c"), ("b_optdiag", "b_optdiag_u", "b_optdiag_c"),
+             ("b_frozenKL", "b_frozenKL_u", "b_frozenKL_c"), ("b_selfKL", "b_selfKL_u", "b_selfKL_c")]
+    for r in d["traj"]:
+        R = r["rows"]
+        print(f"  B={r['B']} lr={r['lr']} step {r['step']}/{r['T']}  (b centered = b_cs, shadow lagged mean)")
+        for n, u, c in names:
+            print(f"    {n:11s} g1 {R[u]['g1']:.5f} | {R[c]['g1']:.5f}  ratio {R[c]['g1'] / R[u]['g1']:.3f}   "
+                  f"dL ratio {R[c]['dL'] / R[u]['dL']:.3f}")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    hybrid() if "--hybrid" in sys.argv else main()
