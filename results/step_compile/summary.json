@@ -1,0 +1,239 @@
+{
+ "step_timing": {
+  "source": "results/step_compile/step_timing_v2.jsonl",
+  "script": ".tmp_launch/stepcompile/time_step.py",
+  "definition": "ms_optim_step = wall ms of both module-slot instances' optimizer.step() per training step (m1 + m2), 200 timed steps after 30 warmup, fixed fake grads, B16 m32 cal_a1 toy shapes, C cells per instance, RTX PRO 6000; first3_steps_sec = wall of the first 3 steps after enabling (cold Inductor cache: compile incl. the one int-step recompile)",
+  "table": {
+   "polora_C1": {
+    "eager": {
+     "ms_optim_step": 34.773,
+     "first3_steps_sec": 0.1
+    },
+    "default": {
+     "ms_optim_step": 12.41,
+     "first3_steps_sec": 48.6,
+     "speedup_vs_eager": 2.8
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 1.854,
+     "first3_steps_sec": 46.0,
+     "speedup_vs_eager": 18.76
+    }
+   },
+   "nys_C1": {
+    "eager": {
+     "ms_optim_step": 87.062,
+     "first3_steps_sec": 0.1
+    },
+    "default": {
+     "ms_optim_step": 48.391,
+     "first3_steps_sec": 69.7,
+     "speedup_vs_eager": 1.8
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 4.625,
+     "first3_steps_sec": 60.2,
+     "speedup_vs_eager": 18.82
+    }
+   },
+   "dimuon_C1": {
+    "eager": {
+     "ms_optim_step": 3.788,
+     "first3_steps_sec": 0.0
+    },
+    "default": {
+     "ms_optim_step": 1.741,
+     "first3_steps_sec": 18.9,
+     "speedup_vs_eager": 2.18
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 0.496,
+     "first3_steps_sec": 17.6,
+     "speedup_vs_eager": 7.64
+    }
+   },
+   "polora_C45": {
+    "eager": {
+     "ms_optim_step": 43.809,
+     "first3_steps_sec": 0.1
+    },
+    "default": {
+     "ms_optim_step": 35.666,
+     "first3_steps_sec": 120.7,
+     "speedup_vs_eager": 1.23
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 4.092,
+     "first3_steps_sec": 118.1,
+     "speedup_vs_eager": 10.71
+    }
+   },
+   "nys_C45": {
+    "eager": {
+     "ms_optim_step": 57.135,
+     "first3_steps_sec": 0.2
+    },
+    "default": {
+     "ms_optim_step": 37.207,
+     "first3_steps_sec": 135.2,
+     "speedup_vs_eager": 1.54
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 13.008,
+     "first3_steps_sec": 143.5,
+     "speedup_vs_eager": 4.39
+    }
+   },
+   "dimuon_C45": {
+    "eager": {
+     "ms_optim_step": 9.697,
+     "first3_steps_sec": 0.0
+    },
+    "default": {
+     "ms_optim_step": 11.763,
+     "first3_steps_sec": 52.3,
+     "speedup_vs_eager": 0.82
+    },
+    "reduce-overhead": {
+     "ms_optim_step": 2.437,
+     "first3_steps_sec": 53.1,
+     "speedup_vs_eager": 3.98
+    }
+   }
+  }
+ },
+ "grid_wall": {
+  "source": "results/step_compile/grid_wall.jsonl",
+  "definition": "90-cell m32 cal_a1 grid (3 opts x B {16,128} x 5 lr x 3 seeds, N 64000), --procs 6 on one RTX PRO 6000; wall_sec = process wall incl. startup and compile",
+  "rows": [
+   {
+    "arm": "no-step_compile",
+    "rc": 0,
+    "wall_sec": 293,
+    "runner_summary": {
+     "cells": 90,
+     "batches": 6,
+     "procs": 6,
+     "wall_sec": 243.4,
+     "cells_per_sec": 0.37,
+     "batch_secs": [
+      88.74,
+      196.95,
+      231.07,
+      33.27,
+      44.81,
+      53.8
+     ]
+    }
+   },
+   {
+    "arm": "step_compile",
+    "rc": 0,
+    "wall_sec": 265,
+    "runner_summary": {
+     "cells": 90,
+     "batches": 6,
+     "procs": 6,
+     "wall_sec": 228.9,
+     "cells_per_sec": 0.393,
+     "batch_secs": [
+      128.04,
+      174.53,
+      194.45,
+      76.82,
+      135.36,
+      156.2
+     ]
+    }
+   },
+   {
+    "arm": "step_compile_warm_cache",
+    "rc": 0,
+    "wall_sec": 169,
+    "runner_summary": {
+     "cells": 90,
+     "batches": 6,
+     "procs": 6,
+     "wall_sec": 115.0,
+     "cells_per_sec": 0.783,
+     "batch_secs": [
+      84.45,
+      90.13,
+      99.88,
+      36.29,
+      49.39,
+      58.67
+     ]
+    }
+   }
+  ]
+ },
+ "equivalence": {
+  "source": "results/step_compile/equivalence.json",
+  "definition": "per cell |final KL compiled - final KL eager| / eager seed sd of the cell's (opt, B, lr)",
+  "per_opt": {
+   "dimuon": {
+    "cells": 30,
+    "compared": 30,
+    "ratio_median": 0.013009141210534139,
+    "ratio_max": 1.0740210565985806,
+    "absdKL_max": 0.0007729530334472656,
+    "diverged_eager": 0,
+    "diverged_compiled": 0
+   },
+   "nys": {
+    "cells": 30,
+    "compared": 30,
+    "ratio_median": 0.0033212209346921307,
+    "ratio_max": 0.16061624030087335,
+    "absdKL_max": 0.00012063980102539062,
+    "diverged_eager": 0,
+    "diverged_compiled": 0
+   },
+   "polora": {
+    "cells": 30,
+    "compared": 30,
+    "ratio_median": 0.0,
+    "ratio_max": 0.006987150407205588,
+    "absdKL_max": 3.5762786865234375e-06,
+    "diverged_eager": 0,
+    "diverged_compiled": 0
+   }
+  },
+  "dimuon_casts_check": "results/step_compile/equivalence_dimuon_emulate_casts.json: a second compiled dimuon build (Inductor emulate_precision_casts on) differs from the first by as much as either differs from eager (up to ~1.6 sd at lr 0.1, B16)"
+ },
+ "offpath_bitwise": {
+  "cpu": {
+   "polora": true,
+   "nys": true,
+   "dimuon": true
+  },
+  "gpu": {
+   "polora": true,
+   "nys": true,
+   "dimuon": true
+  }
+ },
+ "llm": {
+  "source": "results/step_compile/llm_timing.jsonl",
+  "definition": "train_lora.py, flags of logs/rebuttal_lin0_polora_llama32_openmath_r256 task 1 (kl-diag-polar-lora r256 Llama-3.2-1B openmath), 40 steps, no model compile, constant lr, --optim_diagnostics_every 80; s/step = (t(step 40) - t(step 20)) / 20",
+  "rows": [
+   {
+    "arm": "eager",
+    "rc": 0,
+    "t_step10": 99.00585746765137,
+    "t_step20": 119.03725862503052,
+    "t_step40": 159.32283544540405,
+    "s_per_step_20_40": 2.014278841018677
+   },
+   {
+    "arm": "step_compile",
+    "rc": 0,
+    "t_step10": 268.71827268600464,
+    "t_step20": 288.3753008842468,
+    "t_step40": 327.8694820404053,
+    "s_per_step_20_40": 1.9747090578079223
+   }
+  ]
+ }
+}

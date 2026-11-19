@@ -1,0 +1,44 @@
+{
+ "what": "eager (feature off) parameters after 40 steps of 4 batched toy cells (harness.build: B16 m32 cal_a1 shapes, N=3200 so nys refreshes every 5 steps), fake grads seeded per step, PerCellLR decaying schedule; sha256 over all LoRA parameters. 'pre' = lora_playground/optim.py as of 0e98f144 (identical at b589bd16), 'post' = working tree with the step-compile feature (eb9068e2 + 5145cb9a)",
+ "script": ".tmp_launch/stepcompile/offhash.py (+ harness.py)",
+ "cpu": {
+  "pre": {
+   "lora_playground": "/mnt/home/nghosh/lora/.tmp_launch/stepcompile/head/lora_playground/__init__.py",
+   "polora": "e8f952fb7945c9bc079b0c6d3002061b0401db0e15b37a08cf66309cf36ccaed",
+   "nys": "23560f93570210ae3d6c0d6d4498e8735f071470ab377fe3fe7b765b9c8e1939",
+   "dimuon": "8587c431625a195b64da5a53eb5b44501ebc14c7f4b24a3e2beff81bb3806637"
+  },
+  "post": {
+   "lora_playground": "/mnt/home/nghosh/lora/lora_playground/__init__.py",
+   "polora": "e8f952fb7945c9bc079b0c6d3002061b0401db0e15b37a08cf66309cf36ccaed",
+   "nys": "23560f93570210ae3d6c0d6d4498e8735f071470ab377fe3fe7b765b9c8e1939",
+   "dimuon": "8587c431625a195b64da5a53eb5b44501ebc14c7f4b24a3e2beff81bb3806637"
+  },
+  "n_runs": 2,
+  "equal": {
+   "polora": true,
+   "nys": true,
+   "dimuon": true
+  }
+ },
+ "gpu": {
+  "pre": {
+   "lora_playground": "/mnt/home/nghosh/lora/.tmp_launch/stepcompile/head/lora_playground/__init__.py",
+   "polora": "d8ed5c5b1ee376a161566b69a869fd784fd3b54990390c403748a885a95cc1ff",
+   "nys": "a00a8f585d6e1605b4b3ee0ccf477263510c43e508f8463946a4223989a99459",
+   "dimuon": "022237357a9eb2ca923877b17fce053dd1948c282cc10bac311246959b91bc4c"
+  },
+  "post": {
+   "lora_playground": "/mnt/home/nghosh/lora/lora_playground/__init__.py",
+   "polora": "d8ed5c5b1ee376a161566b69a869fd784fd3b54990390c403748a885a95cc1ff",
+   "nys": "a00a8f585d6e1605b4b3ee0ccf477263510c43e508f8463946a4223989a99459",
+   "dimuon": "022237357a9eb2ca923877b17fce053dd1948c282cc10bac311246959b91bc4c"
+  },
+  "n_runs": 4,
+  "equal": {
+   "polora": true,
+   "nys": true,
+   "dimuon": true
+  }
+ }
+}
