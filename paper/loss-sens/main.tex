@@ -563,7 +563,7 @@ Consequently, given the directions $\mat{D}_A$ and $\mat{D}_B$, we define the fa
 \begin{revblock}
 \Cref{alg:ours} makes the update~\eqref{eq:polora-update} practical for minibatch training in three ways:
 \begin{itemize}[leftmargin=1.5em,itemsep=1pt,topsep=2pt]
-\item \emph{Diagonal curvature.} To keep the overhead small, we use diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$, as in Adafactor~\cite{adafactor}, fit to the second moment of the weight gradient~\eqref{eq:pq-factor} by a diagonal version of KL-Shampoo~\cite{klshampoo} (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}). We normalize each so that its largest entry is one, which makes the EMA invariant to the rescaling $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$ (line~\ref{ln:pqnorm}).
+\item \emph{Diagonal curvature.} We fit diagonal preconditioners $\mat{P} = \diag(p)$ and $\mat{Q}=\diag(q)$ to the weight-gradient second moment~\eqref{eq:pq-factor} with a diagonal KL-Shampoo update~\cite{klshampoo} (lines~\ref{ln:qmom} and~\ref{ln:pmom}; \Cref{app:matnormal}), and normalize each to largest entry one so that the EMA is invariant to $(\mat{P},\mat{Q})\mapsto(a\mat{P},a^{-1}\mat{Q})$ (line~\ref{ln:pqnorm}).
   \item \emph{Averaging.} We replace each factor gradient with a look-ahead momentum estimate (line~\ref{ln:mom}) and average $p$ and $q$ with an EMA.
   \item \emph{Initialization.} We start from the standard LoRA initialization $\mat{B}=0$ (\Cref{app:init}).
 \end{itemize}
