@@ -2478,6 +2478,37 @@ class CurvatureWhitenLoRA(Optimizer):
     # small shapes (the CE LoRA toy). The step counter, the eigh refresh, the
     # rebalance, the diagnostics and the low-rank refresh stay eager in step().
     _step_compiled = None
+    # Balance probe capture (lora_playground/balance_probe.py): None = off (the default; nothing below reads or
+    # writes it). Set to a dict before an EAGER step and _cw_apply_grouped fills {pair index: entry} with the
+    # pre-polar matrices zA, zB and the conditioners the step used (_balance_capture_conds). Read-only on the
+    # update: every captured tensor is a clone, so the step is bitwise unchanged.
+    _balance_capture = None
+
+    def _balance_capture_conds(self, idxs, whA, whB, Q_isqrt, P_isqrt, small_side, inn):
+        """Fill the capture with each pair's conditioners: L_A = whA(I_r) (r x r, A's left), R_B = whB(I_r) (r x r,
+        B's right), q = Q^-1/2 (d_in, A's right), p = P^-1/2 (d_out, B's left), and for a low-rank d side
+        (LowRankCurvatureWhitenLoRA) the per-pair (U_A, K_A^-1/2 - 1, U_B, K_B^-1/2 - 1) of N = I + U (K^-1/2 - I) Uᵀ.
+        Paths whose direction is not L Phi(L M R) R with these maps are marked unsupported."""
+        why = ("soap_v" if self.soap_v else "flat_outer" if self.flat_outer else "no polar" if not self.use_polar
+               else "small_side" if small_side else "innovation" if inn is not None
+               else "picard_iters>1" if self.cw_picard_iters > 1 else None)
+        n, r = len(idxs), self.pairs[idxs[0]][0].shape[0]
+        lowrank = self._lowrank_group(idxs) if (self.diag_metric and why is None) else None
+        if why is None:
+            dev = Q_isqrt.device
+            eye = torch.eye(r, dtype=torch.float32, device=dev).expand(n, r, r).contiguous()
+            LA, RB = whA(eye), whB(eye)
+        for j, i in enumerate(idxs):
+            ent = self._balance_capture.setdefault(i, {})
+            if why is not None:
+                ent["unsupported"] = why
+                continue
+            ent.update(L_A=LA[j].detach().clone(), R_B=RB[j].detach().clone(), q=Q_isqrt[j].detach().clone(),
+                       p=P_isqrt[j].detach().clone(), lowrank=None)
+            if lowrank is not None:
+                UA, _, kA = lowrank["A"]
+                UB, _, kB = lowrank["B"]
+                ent["lowrank"] = tuple(x[j].detach().clone() for x in (UA, kA, UB, kB))
 
     def enable_step_compile(self, mode=None, fullgraph=False, backend="inductor", dynamic=None):
         """Compile the per-step numeric body (`_cw_apply_grouped`).
@@ -3555,6 +3586,9 @@ class CurvatureWhitenLoRA(Optimizer):
                     # to be applied to, at Picard iteration 0 only (k>=2 re-forms
                     # zA/zB with the cross-coupling correction).
                     self._maybe_dump_pre_polar(t, idxs, zA, zB)
+                    if not torch.compiler.is_compiling() and self._balance_capture is not None:
+                        for j, i in enumerate(idxs):     # pre-polar matrices (balance_probe.cw_conds)
+                            self._balance_capture[i] = {"zA": zA[j].detach().clone(), "zB": zB[j].detach().clone()}
                 if self.use_polar:
                     if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
                     # Small-side z has a different shape than the r-side z, so its
@@ -3607,6 +3641,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     dA = -(cA * rho / sWA.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WA
                     dB = -self.lora_plus_multiplier * (cB * rho / sWB.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WB
             if timer: timer.stop()
+            if not torch.compiler.is_compiling() and self._balance_capture is not None:
+                self._balance_capture_conds(idxs, _whA, _whB, Q_isqrt, P_isqrt, ss_A or ss_B, _inn)
             if self.cw_solved_rho:
                 # Solved magnitude (see __init__): rescale the final dA, dB by
                 # the positive root c of  c·s_lin + c²·q̄ = η  with
