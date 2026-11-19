@@ -1,0 +1,200 @@
+# Stronger preconditioners at large batch: the batch-128 tie
+
+DRAFT.
+
+## 1. Question
+
+The noisy quadratic model (NQM, Zhang et al., arXiv 1907.04164) predicts that a stronger preconditioner gains more over a weaker one as the batch grows, because preconditioning raises the critical batch. On Llama-3.2-1B LoRA r256 (OpenMathInstruct-2, packed, linear decay to 0, same tokens at both batches), the opposite holds.
+- At batch 16 the tuned eval loss is ordered by preconditioner strength: Nyström PoLoRA (low-rank plus diagonal whitening) beats PoLoRA (diagonal whitening), which beats DiMuon (diagonal momentum-energy conditioner).
+- At batch 128 the three tie, and DiMuon is ahead of Nyström by a few seed spreads.
+
+Tuned final eval loss $L^*$ (one seed per lr, every optimum interior; `results/alignment/llm_batch_penalty.json`):
+
+| optimizer | $L^*$ at B16 (lr) | $L^*$ at B128 (lr) | relative penalty $\mathrm{pen}$ |
+|---|---|---|---|
+| DiMuon | 0.3475 (0.003) | 0.3495 (0.01) | +0.56% |
+| PoLoRA | 0.3477 (0.055) | 0.3510 (0.1) | +0.93% |
+| Nyström | 0.3455 (0.055) | 0.3508 (0.1) | +1.52% |
+
+$$\mathrm{pen} = \frac{L^*(B128) - L^*(B16)}{L^*(B16)}.$$
+
+- The seed spread of the final loss on this workload is $\sigma \approx 0.0004$ (PoLoRA, 3 seeds, `logs/e2_seeds_rr_arms_llama32_openmath_r256_gpuxl`).
+- The batch penalty grows with preconditioner strength, so the batch-16 ordering collapses at batch 128.
+- The best learning rate grows with batch more slowly for the polar optimizers than for DiMuon:
+
+| optimizer | lr exponent $x = \ln(\eta^*_{128}/\eta^*_{16})/\ln 8$ |
+|---|---|
+| DiMuon | 0.51 |
+| PoLoRA | 0.30 |
+| Nyström | 0.26 |
+
+$\eta^*$ is the parabola vertex in $\ln \eta$ through the grid optimum and its neighbours (`results/alignment/scorecard.md` row 3).
+
+## 2. Where the gap goes during training
+
+The final gaps are what remains of larger mid-run leads after the learning-rate decay. Define the equal-lr gap $g(t) = L_{\rm Nys}(t) - L_{\rm PoLoRA}(t)$ and the survival $S = g(T)/g(T/4)$.
+
+| batch | $g(T/4)$ | $g(T)$ | $S$ |
+|---|---|---|---|
+| 16 (lr 0.055) | −0.0164 | −0.0022 | 0.14 |
+| 128 (lr 0.1) | −0.0057 | −0.0002 | 0.03 |
+
+(`results/alignment/scorecard.md` row 2.) The batch effect therefore lives mostly in how much of the mid-run lead survives the decay.
+
+**Short-decay branches (item 6)** (`scripts/diag/branch_decay_run.sh`; logs in `results/branch_decay/`):
+- trunk: the tuned batch-16 run with its full linear schedule, halted at the midpoint;
+- branch: from that checkpoint, a linear decay to 0 over one eighth of the trunk's remaining steps, at batch 16 or batch 128;
+- both trunks reproduce their reference runs at every eval step to within 0.001.
+
+| branch | $g$ at step 4500 | $g$ at end | $S$ | band-model prediction of $S$ |
+|---|---|---|---|---|
+| batch 16 | −0.0103 | −0.0046 | 0.44 | 0.25 |
+| batch 128 | −0.0103 | −0.0010 | 0.10 | 0.20 |
+
+- Decaying at batch 128 keeps less of the lead than decaying at batch 16, so batch size acts through the decay phase.
+- The two branches match in steps, not tokens: the batch-128 branch sees eight times as many tokens during its decay. Its token-matched batch-16 counterpart already exists, because the second half of the full batch-16 reference run is a linear decay from the same lr over the same tokens. Measured from the reference runs' own step-4500 gap (−0.0112), it keeps $S = 0.20$.
+- Batch size and tokens therefore both erase the lead during the decay:
+
+  | decay | tokens in the decay | $S$ |
+  |---|---|---|
+  | batch 16, short branch | 1× | 0.44 |
+  | batch 16, second half of the full run | 8× | 0.20 |
+  | batch 128, branch | 8× | 0.10 |
+- The band model (`results/bandfit/item6_prediction.json`, written before the branches ran) gets the direction right and both sizes wrong, under-predicting the batch-16 survivor and over-predicting the batch-128 one by about a factor of two each.
+- Half of the batch-128 branch's loss of lead happens in its first 50 steps.
+
+## 3. Ruled out
+
+Each entry gives the test and its result.
+
+1. **Centering the curvature statistics.** Same-lr runs with and without centering differ by at most 0.0003 in final loss at both batches, with identical trajectories (scorecard row 7a). In the toy, the in-training descent ratio is 1.00–1.02.
+2. **A stale low-rank refresh at batch 128.** An eight-times-faster refresh restores the batch-128 mid-run lead to near its batch-16 size, but leaves the final gap unchanged (scorecard row 2fr):
+
+   | batch-128 Nyström refresh period | $g(T/4)$ | $g(T)$ |
+   |---|---|---|
+   | 200 steps (default) | −0.0057 | −0.0002 |
+   | 25 steps (`logs/bsz_lowrank_lin0_k256_*_b128_tok`) | −0.0135 | −0.0002 |
+
+   A refresh warmup (`--lowrank_refresh_warmup`) adds refreshes only before the first regular one, so it is not expected to change the final loss either.
+3. **Task saturation in the toy.** The toy's floor, measured by population-objective minimization, is $L_\infty = 0.1787$ (`results/lora_teacher_ce/floor_summary.txt`), well below the tuned losses. The LLM floor is not identified from runs of up to 18000 steps (scorecard row 11).
+4. **Conditioner power, conditioner source and r × r whitening** as causes of the momentum split (§5).
+
+## 4. Toy model
+
+**Setup.** A cross-entropy LoRA teacher-student toy (`scripts/toy/lora_teacher_ce.py`, batched runner `scripts/toy/lora_teacher_ce_batched.py`; migration into `lora_playground/toy/` planned). The optimizers are the project's own classes. Knobs:
+- $a$, the input-spectrum exponent; $\beta$, the source exponent of the teacher;
+- $m$, labelled examples per toy "sequence", so a step at batch $B$ sees $B m$ examples but only $B$ sequences of gradient noise;
+- $N$, sequences per run, so a run at batch $B$ takes $T = N/B$ steps.
+
+**Calibration findings.**
+- With one label per sequence ($m = 1$) the toy was far more noise-dominated per step than the LLM and overstated every gap by an order of magnitude or more (scorecard rows 1 and 5). At $m = 32$ the gaps reach the LLM's scale.
+- The horizon controls the batch penalty: at $N = 64{,}000$ a batch-128 run is less than half as long as the LLM's (table below). The canonical toy horizon is now $N = 144{,}000$, which gives the LLM's step counts at both batches.
+
+Relative batch penalty in the toy ($m = 32$, $a = 1$, $\beta = 0.15$, 3 seeds, every optimum interior; `results/lora_teacher_ce/horizon_m32_summary.txt`):
+
+| $N$ | steps at B16 / B128 | DiMuon | PoLoRA | Nyström |
+|---|---|---|---|---|
+| 64,000 | 4000 / 500 | +1.4% | +2.7% | +2.8% |
+| 128,000 | 8000 / 1000 | +0.26% | +1.8% | +1.8% |
+| 256,000 | 16,000 / 2000 | −0.3% | +0.8% | +0.7% |
+| LLM | 9000 / 1125 | +0.56% | +0.93% | +1.52% |
+
+- At $N = 128{,}000$ the toy reproduces the reversal of the ordering:
+
+  | $N = 128{,}000$ | $L^*$ Nyström | $L^*$ DiMuon |
+  |---|---|---|
+  | batch 16 | 0.1870 | 0.1889 |
+  | batch 128 | 0.1904 | 0.1894 |
+- The toy's penalties are too spread out at that horizon, with DiMuon's too small and PoLoRA's too large against the LLM. At $m = 256$ and $512$ ($N = 144{,}000$) the penalties match the LLM's but Nyström's batch-16 lead disappears (`results/lora_teacher_ce/abmap_m512_summary.txt`).
+- The working setting is $m = 128$, $a = 1.5$, $\beta = 0.15$, $N = 144{,}000$ (sweep G). There Nyström's batch-16 lead over DiMuon is −0.00032 ± 0.00004, smaller than the LLM's, and its batch-128 gap is +0.00089 ± 0.00005, the LLM's sign (`results/lora_teacher_ce/radius_summary.txt`, header).
+- Across the $(a, \beta, m)$ map the distance to the LLM targets is flat (0.86–1.14 over the top twelve settings), so the fit does not single out a setting (`results/lora_teacher_ce/abmap_v2_summary.txt`).
+
+## 5. Momentum sensitivity and the adaptive step radius
+
+**LLM fact.** At batch 128, lowering momentum from $\beta_1 = 0.9$ to 0.5 leaves DiMuon unchanged and costs Nyström 0.0031 (each lr bracketed).
+
+**Toy reproduction** ($m = 32$, $N = 64{,}000$, 4 seeds, every optimum interior). $\Delta = L^*(\beta_1{=}0.5) - L^*(\beta_1{=}0.9)$, paired over seeds (`results/lora_teacher_ce/momentum_v2_summary.txt`, `momentum_v2b_summary.txt`):
+
+| variant | what it removes | $\Delta$ at B128 |
+|---|---|---|
+| DiMuon | — | −0.0026 ± 0.0002 |
+| DiMuon, conditioner power −1/2 | weaker conditioner | −0.0010 ± 0.0003 |
+| DiMuon, conditioner from a β = 0.99 gradient-energy average | momentum-built conditioner | −0.0026 ± 0.0002 |
+| PoLoRA | — | +0.0052 ± 0.0007 |
+| Nyström | — | +0.0056 ± 0.0008 |
+| PoLoRA without Nesterov | Nesterov lookahead | +0.0029 ± 0.0005 |
+| PoLoRA one-sided ($C_A = C_B = I$) | r × r whitening | +0.0045 ± 0.0000 |
+| PoLoRA unpinned | $\sigma_{\max}(W)$ pin and the radius | +0.0026 ± 0.0002 |
+| PoLoRA with flat radius $\rho = \eta$ | adaptive radius only | −0.0003 ± 0.0003 |
+
+- Only removing the adaptive radius $\rho = \eta/(\sigma_{\max}(A) + \sigma_{\max}(B))$ brings $\Delta$ to zero.
+- The unpinned variant also has a flat radius but keeps $\Delta > 0$, so the cause is the radius acting with the pin, not the radius alone.
+- At batch 16 the toy reverses the family split: DiMuon's $\Delta$ is +0.0043. The LLM has no batch-16 momentum runs.
+
+**The radius and the batch penalty (hypothesis).** In the same toy runs the radius also sets the lr exponent and the batch penalty ($\beta_1 = 0.9$):
+
+| arm | $x$ | $L^*(128) - L^*(16)$ |
+|---|---|---|
+| DiMuon | 0.52 | +0.0027 |
+| PoLoRA | 0.33 | +0.0052 |
+| Nyström | 0.27 | +0.0054 |
+| PoLoRA, flat radius | 0.56 | +0.0024 |
+
+**Four-batch scan at the working setting** (sweep G, 3 seeds, batches 16–128, linear decay, every optimum interior; `results/lora_teacher_ce/radius_summary.txt`). Besides the flat radius, two Frobenius magnitude rules were tested:
+- *per-factor Frobenius* (`--cw_fro_magnitude`): $\|dX\|_F = c_X\eta$;
+- *merged Frobenius* (`--cw_merged_fro`): $dA$, $dB$ scaled to unit Frobenius norm, then one scalar per pair so that $\|\tfrac{\alpha}{r}(B\,dA + dB\,A)\|_F = \eta$.
+
+| arm | pen | $x$ |
+|---|---|---|
+| PoLoRA, standard | +1.23% | 0.32 |
+| Nyström, standard | +1.19% | 0.27 |
+| Nyström, flat radius | +0.41% | 0.53 |
+| Nyström, per-factor Frobenius | +0.39% | 0.55 |
+| Nyström, merged Frobenius | +0.49% | 0.52 |
+| DiMuon | +0.20% | 0.53 |
+| DiMuon, merged Frobenius | +0.18% | 0.53 |
+
+- Every rule that drops the standard radius brings the whitening arms' penalty to within 0.3 percentage points of DiMuon's and their lr exponent to DiMuon's. The pre-registered check G1 holds.
+- In the toy none of them makes Nyström beat DiMuon at batch 128: Nyström with the merged rule minus DiMuon with the merged rule is +0.0003 ± 0.0000 (G2 fails).
+
+## 6. The merged rule in the LLM
+
+Nyström at batch 128 with the merged rule (job 7500361, `logs/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128`; every other flag as the standard batch-128 run; one seed per lr):
+
+| lr | final eval loss |
+|---|---|
+| 0.11 | 0.35695 |
+| 0.2 | 0.34944 |
+| 0.34 | 0.34823 |
+
+- The best lr is at the top of the grid, so the tuned loss is at most 0.34823. Lrs 0.6 and 1.0 are running (job 7502184).
+- Against the standard rule (0.35077) the gain is at least 0.0025; against DiMuon at batch 128 (0.3495) at least 0.0013, about three times the seed spread $\sigma$.
+- The toy predicted the penalty reduction but not the win over DiMuon (G2), so here the toy under-predicts.
+- DiMuon has not yet been run with the merged rule in the LLM. For DiMuon the merged rule differs from a median-step schedule only by the spread across pairs, below 5% in its batch-128 run, so the comparison isolates the preconditioner. That run is the matched baseline before any claim that Nyström beats DiMuon at batch 128.
+- Why the merged rule helps is the subject of `lora_effective_schedule.md`: the standard rules realize a different schedule from the one they are given.
+
+## 7. Theory models tested
+
+**NQM** (`scripts/theory/nqm_protocol{,_v2,_v3,_v4}.py`, `results/nqm_protocol/summary{,_v2,_v3,_v4}.txt`). The diagonal NQM run under our protocol (fixed tokens, linear decay, lr tuned per arm and batch), with each of the following added in turn:
+- an estimated EMA conditioner and noise $\propto H^q$;
+- heavy-ball and Nesterov momentum;
+- a normalized step;
+- noise tied to the loss or to the modes.
+
+In no variant does the strong preconditioner's batch-128 gain disappear (at most one borderline cell), and in the momentum variant the sensitivity to $\beta_1$ sits on the weak arm, the opposite of the LLM. The NQM's large-batch gain is bias in the flat modes, which the weak arm cannot reach in the token budget.
+
+**Toy decompositions** (`results/lora_teacher_ce/radius_{I,J,K}_summary.txt`, 3 seeds unless noted):
+- *Schedule (I).* With the merged rule, Nyström minus DiMuon is −0.0016 at both batches under a constant lr and −0.0016 / −0.0019 at the end of a WSD stable phase, but −0.0003 / −0.0002 after the WSD decay and −0.0001 / +0.0003 after the linear decay. The decay removes most of the gain.
+- *Critical batch (I, 2 seeds).* Tokens to reach DiMuon's batch-16 loss at $N = 72{,}000$ double at batch 282 for Nyström and 341 for PoLoRA, but not by batch 512 for DiMuon. The strong preconditioner has the *lower* critical batch in the toy, the reverse of the NQM.
+- *Drain (J).* A constant-lr checkpoint at 90% of the run, then a low-lr drain: the checkpoint gap −0.0016 / −0.0019 (batch 16 / 128) falls to −0.0004 to −0.0009 after the drain. Most of the constant-lr gain is the noise floor, the rest bias.
+- *Exact quadratic (K).* The same optimizers on a quadratic in the merged weights, noise calibrated to the toy: with the standard rules, Nyström minus DiMuon is −10.7% at batch 16 and −2.0% at batch 128. The gain shrinks with batch, which the NQM never produces; it survives at batch 128, which the cross-entropy toy does not. With the merged rule Nyström loses at batch 128 (+33%), unexplained.
+
+## 8. Open
+
+1. The DiMuon merged-rule arm at batch 128 and Nyström's merged-rule lr bracket (both running).
+2. Whether the merged rule helps at batch 16 as well, as the warped-schedule reading predicts (`lora_effective_schedule.md` §5).
+3. Toy decomposition of the merged rule into its schedule part and its A/B-normalization part, and the r × r whitening on/off under each rule (running).
+4. Why a larger batch during the decay erases more of the lead at equal tokens (§2).
+5. Why the merged rule is pathological on the exact quadratic at batch 128 (K).
+6. The toy's noise structure is assumed Fisher-aligned and has not been checked against the Gauss–Newton structure measured in the LLM (`sstar_rank_invariance.md` §9).
+7. The low-rank refresh can fail with an ill-conditioned eigendecomposition; seen, not fixed.

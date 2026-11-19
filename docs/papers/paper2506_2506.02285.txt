@@ -1,0 +1,601 @@
+                                                          Why Gradients Rapidly Increase
+                                                          Near the End of Training
+                                                          Aaron Defazio 1
+                                                          1
+                                                               FAIR at Meta
+
+                                                          During long-duration Large Language Model (LLM) training runs the gradient norm increases rapidly
+                                                          near the end of training. In this short note, we show that this increase is due to an unintended
+                                                          interaction between weight decay, normalization layers, and the learning rate schedule. We propose a
+                                                          simple correction that fixes this behavior while also resulting in lower loss values throughout training.
+arXiv:2506.02285v2 [cs.LG] 9 Jun 2025
+
+
+
+
+                                                          Date: June 14, 2025
+                                                          Correspondence: adefazio@meta.com
+
+
+
+
+                                            1              Introduction
+                                           The health of large-scale training runs is typically monitored by logging key quantities such as the norm of
+                                           weights, gradients, and activations. The behavior observed in practice of these quantities, their magnitude,
+                                           and shift over time, is still not well understood theoretically. In this work, we focus on one particular unusual
+                                           behavior that arises only in longer-duration training runs, and not for all machine learning models, an uptick
+                                           in the norm of the gradient towards the end of training (Figure 1). As far as we are aware, this behavior is
+                                           currently unexplained in the existing literature.
+                                           We show that this behavior is due to an interaction between weight decay and learning-rate schedules that
+                                           occurs only for weight layers that are affected by normalization layers such as LayerNorm (Ba et al., 2016) or
+                                           BatchNorm (Ioffe and Szegedy, 2015). We present the following results:
+                                                         1. We utilize an existing theoretical framework by Van Laarhoven (2017) to show that weight decay controls
+                                                            the ratio of the gradient norm to the weight norm during training.
+                                                         2. We show that a consequence of this result is that changing the learning rate over time also changes the
+                                                            gradient-norm-to-weight-norm ratios, resulting in undesirable increases in the gradient norm.
+                                                         3. We propose a theory-motivated fix to weight decay that eliminates this gradient norm behavior. We
+
+                                                        0.25
+
+
+                                                        0.20
+                                        Gradient Norm
+
+
+
+
+                                                        0.15
+
+
+                                                        0.10
+
+
+                                                        0.05
+
+
+                                                        0.00
+                                                               0         25          50           75            100         125          150           175            200
+                                                                                                             Tokens (B)
+
+                                            Figure 1 A 120M parameter LLM training run on FineWeb-Edu, showing the behavior where the gradient norm more
+                                            than doubles towards the end of training.
+
+
+
+                                                                                                             1
+       show that corrected versions of Adam (AdamC) and SGD (SGDC) improve over the base optimizers.
+
+
+2     Related Work
+The effect of weight decay on the behavior of layers during the course of optimization is the central study
+of our work. Several existing publications touch on this topic. In “Three Mechanisms of Weight Decay
+Regularization”, Zhang et al. (2019) argue that weight decay affects the optimization process through:
+    1. Increasing the effective learning rate
+    2. Regularizing the input-output Jacobian when K-FAC is used.
+    3. Reducing the damping coefficient for second-order optimizers such as K-FAC
+Weight decay accomplishes (1) through its damping effect on weight norms during optimization, as first
+explored by Van Laarhoven (2017). As we show in Section 3, this only tells part of the story, as per-layer
+weights are guided toward an equilibrium with improved cross-layer network conditioning, not just a globally
+increased learning rate. Points (2) and (3) describe previously unexplored interactions between K-FAC and
+weight decay, but as we focus on SGD and Adam, they are outside the scope of this work.
+Xie et al. (2023) describe the phenomenon of increasing gradient norms that arises due to the use of weight
+decay. Their analysis proposes a convergence rate bound that shows a dependence on the weight decay
+constant, but their theory doesn’t provide a concrete explanation for why gradient norms increase over time.
+They also propose to apply a schedule to the weight decay to compensate for this. In contrast, our analysis
+precisely describes why gradient norms increase and is constructive enough to allow us to propose a corrective
+term that exactly counteracts the gradient norm increase.
+Loshchilov and Hutter (2019) introduced the AdamW variant of the Adam method that decouples the weight
+decay application from the rest of the update. This method has been adopted by the community due to its
+overwhelmingly better performance in practice. Recent theoretical justifications for the effectiveness of this
+modification has centered around it’s relation to a partial-proximal step (Zhuang et al., 2022). We provide an
+alternative explanation in Section 4.1.
+Kosson et al. (2024) view weight decay through the lens of maintaining a rotational equilibrium. Through
+this framework, a link between the dynamics of layer/neuron learning rates and weight decay is established.
+The conclusions we draw in our work use a different analysis technique, but we come to many of the same
+conclusions at a high level regarding the effect of weight decay on learning. They also introduce a constrained
+dynamics optimization wrapper, which explicitly constrains the behavior of normalized layers, a complementary
+approach to the small modification to weight decay that we suggest in this work.
+D’Angelo et al. (2024) argue that weight decay’s primary effect is as a loss stabilization mechanism during
+multi-pass training runs. For single pass LLM training, they argue that weight decay results in larger effective
+learning rates and prevents blowup when training in bfloat16.
+Earlier literature on weight decay and training dynamics focuses on problems where overfitting is a major
+concern, and label noise is low. On these problems, the norms of the minibatch gradients shrink during
+optimization as progress is made towards a local minima, often reaching near zero towards the end of
+optimization. This is particularly pronounced on the MNIST and CIFAR-10 datasets, which for a long time
+were the de facto standard for testing optimization methods.
+In more recent work, optimization has focused on larger datasets with fewer training passes (often single-pass),
+where zero-gradient norms are not expected even near the minima due to inherently noisy labels. On these
+problems, the magnitude of ∥gt ∥ is dominated by noise and the overall scaling factor of normalization layers.
+Large Language Model (LLM) training exhibits this behavior for instance. The training behavior of these
+newer problems is very different from classical MNIST / CIFAR behavior, and much of the early theoretical
+and empirical work on weight decay is not valid for modern problems.
+
+
+
+
+                                                       2
+3    The Induced Weight Dynamics of Normalized Layers
+The steady-state dynamics of the weights when using weight decay have been previously studied by
+Van Laarhoven (2017), which we briefly recap. Firstly, we focus on a single layer’s weight in the net-
+work, under the assumption that this layer is immediately followed by a normalization operation (LayerNorm
+or BatchNorm) in the network. We denote the weights for this layer with x and its gradient g. When we need
+to distinguish individual layers numbered l = 0 to L, we use the notation xt,l for the value of the weights x at
+time t for a layer l.
+When using the SGD step, the update at timestep t is:
+
+                                               xt+1 = xt − γgt − γλxt ,
+
+we see that the squared norm of the weights is updated as follows:
+                                 2                         2
+                          ∥xt+1 ∥ = ∥xt − γgt − λγxt ∥
+                                                   2   2                                  2
+                                     = (1 − λγ) ∥xt ∥ − 2 (1 − γλ) γ ⟨gt , xt ⟩ + γ 2 ∥gt ∥ .
+
+Here ⟨·, ·⟩ denotes the inner product. Normalized layers have a key property that allows us to analyze their
+training dynamics in a simplified fashion. Their gradients are orthogonal to their weights, i.e. ⟨gt , xt ⟩ = 0.
+Therefore:
+                                               2               2   2           2
+                                       ∥xt+1 ∥ = (1 − λγ) ∥xt ∥ + γ 2 ∥gt ∥ .                                      (1)
+
+We can solve for the steady state dynamics by considering the behavior when ∥xt+1 ∥ = ∥xt ∥:
+                                         2             2       2         2
+                                     ∥xt ∥ = (1 − λγ) ∥xt ∥ + γ 2 ∥gt ∥
+                                                                   2           2
+                                           = 1 − 2λγ + λ2 γ 2 ∥xt ∥ + γ 2 ∥gt ∥ ,
+                                                             
+
+                                                              2           2
+                                          ∴ 2λγ − λ2 γ 2 ∥xt ∥ = γ 2 ∥gt ∥ .
+                                                        
+
+The second-order term in λ is extremely small for values of λ and γ used in practice, and so we simplify by
+dropping this term, to give:
+                                                            2            2
+                                                  2λγ ∥xt ∥ = γ 2 ∥gt ∥
+                                                                 s
+                                                       ∥gt ∥        2λ
+                                                    ∴         =        .
+                                                      ∥xt ∥          γ
+                                                                                                               
+                                                        2       2        2                                  1/4
+Van Laarhoven (2017) further simplifies with ∥gt ∥ ∝ σ∇           / ∥wt ∥ , concluding that ∥xt ∥ = O (γ/λ)       . We
+take a different approach, instead considering the effect of weight decay as controlling the gradient-to-weight
+ratio ∥gt ∥ / ∥xt ∥, as it plays a central role in controlling the optimization dynamics.
+This argument by Van Laarhoven (2017) relies on the assumption of an existence of a steady-state in what is
+a potentially noisy and non-stationary dynamical system. Nevertheless, our experiments indicate that it is
+highly predictive of the actual behavior of the optimization process.
+Figure 2 shows the actual behavior of these gradient-to-weight ratios during training of a ResNet-50 model
+on the ImageNet dataset when using a flat learning rate with SGD. The value of the ratio predicted by the
+theory is shown in red. Gradient norms were smoothed with an exponential moving average filter to remove
+noise. Initially, each layer starts with a different ratio. These ratios quickly converge towards the steady-state
+predicted by the theory, and continue at that value for the remainder of the optimization process. This
+balancing also occurs at the neuron level within layers, but for the purposes of understanding global gradient
+statistics working at the layer-level is sufficient.
+Xie and Li (2024) also derive a relationship between the infinity norm of the weights and the weight decay
+constant of ∥xt ∥∞ = λ1 . This relationship differs from the one we derive as we are considering normalized
+layers, and we work with a very different set of assumptions.
+
+
+                                                           3
+                      10   1
+|gradient|/|weight|
+
+
+
+
+                      10   2
+
+
+
+                                                                                                Theoretical steady state
+                            0%              20%              40%                  60%          80%                    100%
+                                                                   Run progress
+
+Figure 2 Gradient-to-weight ratios converge towards a steady equilibrium when training without a learning rate schedule.
+A 100-epoch ImageNet training run using a ResNet-50 model is shown, with each line indicating the ratio for a separate
+normalized layer. SGD without momentum was used, with LR 0.1 and weight decay 0.0001.
+
+
+3.1                        Interaction with schedules and momentum
+When using a learning rate schedule, the steady-state becomes a moving target, depending on the current
+learning rate γt .                                    s
+                                              ∥gt ∥     2λ
+                                                    =      .                                        (2)
+                                              ∥xt ∥     γt
+This behavior can be seen in Figure 3, where a cosine learning rate schedule with warmup is used. The
+predicted ratio is shown in dark red. The behavior can be characterized by three stages:
+Burn-in phase Where ratios rapidly approach the steady-state value
+Stationary steady-state Where ratios closely track the steady-state
+Tail blow-up Near the end, both the steady-state prediction and the actual ratios increase rapidly
+The behavior at the end is explained by two factors that counter-act each other; A rapid increase of theoretical
+steady-state value due to the learning rate in Equation 2, which is approaching zero, appearing in the
+denominator; and the slowing of the optimization process by the decreasing learning rate. This lower learning
+rate slows the speed at which the ratios can chase the steady-state (Equation 1), causing them to no longer
+track each other closely.
+When using SGD with momentum, the steady-state prediction must be modified to account for the fact that
+the effective learning rate is modified when momentum is used. The effective learning rate with standard
+SGDM implementations such as in Pytorch and Jax is γ/(1 − β) (Defazio and Gower, 2021), where β is the
+momentum factor. For instance, when using typical values of γ = 0.1 and β = 0.9, the effective learning rate
+is actually 1.0. Alternatively, setting the dampening parameter τ to τ = β keeps the effective step size as γ.
+Figure 3 uses SGD with momentum, illustrating that our theory is still highly predictive even in the presence
+of momentum.
+
+3.2                        Weight decay balances the optimal learning rates of all normalized layers
+Weight decay results in the gradient-to-weight ratios of ALL normalized layers separately converging to the
+same steady state ratio:                                         s
+                                       ∥gt,1 ∥   ∥gt,2 ∥           2λ
+                                               =         = ··· =      .
+                                       ∥xt,1 ∥   ∥xt,2 ∥           γt
+The fact that all normalized layers converge to the same ratio has a critical effect on the optimization process,
+as this ratio controls, in idealized settings, each layers effective rate of learning. This means that we can set
+
+
+                                                                     4
+                      10   1
+|gradient|/|weight|
+
+
+
+
+                      10   2
+
+
+
+                                                                                                  Theoretical steady state
+                           0%             20%                   40%                  60%         80%                    100%
+                                                                      Run progress
+
+Figure 3 When a cosine learning rate schedule is used, the gradient-to-weight ratios are affected by the schedule. A
+100-epoch ImageNet training run using a ResNet-50 model is shown, with each line indicating the ratio for a separate
+normalized layer. SGD with momentum 0.9, learning rate 0.1 and weight decay 0.0001 was used
+
+
+one global learning rate, without having to tune the learning rates on a per-layer basis. We call this behavior
+layer balancing.
+Balancing the rate-of-learning across layers has been explored in prior works. Defazio and Bottou (2022)
+show that for networks with ReLU activations, balancing the gradient-to-weight ratios results in the diagonal
+blocks of the Hessian having the same average singular value. The Fromage optimizer (Bernstein et al., 2020)
+explicitly rescales the step for each layer to control the gradient-to-weight ratio. Kosson et al. (2024) consider
+effective learning rates as the size of the angular update for normalized layers. Through this framework they
+also show that a balancing effect is induced by weight-decay.
+
+
+4                      Weight Decay with AdamW
+We can use the same reasoning as we used to analyze the dynamics of the weights under SGD to consider the
+AdamW case, however now it requires a more approximate argument. We will assume no momentum is used,
+so that m̂t = gt .
+Let us denote Adam’s normalized step direction more formally as multiplication by a diagonal matrix:
+                                                  p          
+                                     A−1
+                                       t = diag 1/      v̂t + ϵ .
+
+Then the step can be written as:
+                                                         xt+1 = xt − γA−1
+                                                                       t gt − γλxt .
+                                                                                                  2
+Now consider the change in the weights in the matrix-weighted Euclidean norm ∥x∥At = xT At x:
+
+                                      2                               2
+                                ∥xt+1 ∥At = xt − γA−1
+                                                   t gt − γλxt        At
+                                                     2      2                                           2
+                                          = (1 − γλ) ∥xt ∥At − 2 (1 − γλ) γ A−1
+                                                                             t gt , At xt + γ
+                                                                                              2
+                                                                                                A−1
+                                                                                                 t gt   At
+                                                     2      2               2
+                                          = (1 − γλ) ∥xt ∥At + γ 2 ∥gt ∥A−1 .
+                                                                                t
+
+
+
+If we further assume that At ≈ At+1 at the steady state, then it follows by the same argument as in the SGD
+case that the steady state is given by:                  s
+                                             ∥gt ∥A−1       2λ
+                                                   t
+                                                      =        .
+                                              ∥xt ∥At        γ
+
+
+
+
+                                                                        5
+4.1   AdamW, not Adam, controls norm ratios
+The argument is not applicable when the weight decay parameter is also normalized by A−1
+                                                                                      t , as in the original
+Adam method:
+                                     xt+1 = xt − γA−1          −1
+                                                    t gt − γλAt xt ,
+
+The change in the norm becomes:
+                                  2                                  2
+                           ∥xt+1 ∥At = xt − γA−1          −1
+                                                t gt − λAt xt At
+                                            2                 2              2
+                                     = ∥xt ∥At − 2λ − λ2 ∥xt ∥A−1 + γ 2 ∥gt ∥A−1 .
+                                                        
+                                                                      t          t
+
+
+Since the two x norm terms use different weighted norms, the same derivation no longer applies, and the
+steady-state dynamics for different layers will no longer converge to the same uniform ratio. We conjecture
+that this lack of balance is a major contributing factor to the performance difference between Adam and
+AdamW. This conclusion complements the result of Kosson et al. (2024), who also consider the differences
+between Adam and AdamW as arising from unbalanced layer-wise effective learning rates. They consider the
+size of angular updates from the two methods, and show that Adam results in unbalanced angular updates
+when the gradient norm varies between layers.
+
+4.2      On the learning rate scaling properties of Adam
+                                                                p
+In practice the quantity ∥gt ∥A−1 is closely approximated by ∥gt ∥1 , as the Adam step approximates a
+                                t
+SignSGD step after an initial burn-in period (Bernstein et al., 2018), since At ≈ diag (|gt |) (considering the
+gradient element-wise with d components):
+                                  v                v            v
+                                  u d              u d          u d
+                                  uX               uX g 2       uX            q
+                                         2   −1          ti
+                       ∥gt ∥A−1 = t     gti Atii ≈ t          =t      |gti | = ∥gt ∥1 .
+                             t
+                                      i              i
+                                                       |gti |      i
+
+The weighted norm of x can also be approximated in a non-rigorous fashion by its upper bound from Hölder’s
+inequality:                                             q
+                                        ∥xt ∥At ≈ ∥xt ∥∞ ∥gt ∥1 ,
+giving
+                                      ∥gt ∥A−1
+                                                        p
+                                                           ∥gt ∥1       1
+                                           t
+                                                 ≈          p      =         .
+                                      ∥xt ∥At        ∥xt ∥∞ ∥gt ∥1   ∥x t ∥∞
+
+So AdamW can be interpreted as balancing the layer-wise infinity norms of the weights:
+                                                     r
+                                                         γ
+                                           ∥xt ∥∞ ≈
+                                                        2λ
+The infinity norm of the weights is a key measure of scaling that determines the correct step size for a layer
+within Adagrad family methods (such as Adam and AdamW) (Duchi et al., 2011; Orabona, 2019; Defazio and
+Mishchenko, 2023), and so balancing this quantity may allow the same global learning rate to be optimal for
+every layer when the AdamW optimizer is used.
+
+
+5     Correcting Weight Decay
+The use of uncoupled weight decay, which a number of works (Loshchilov and Hutter, 2019; Schaipp, 2023)
+investigate, is not sufficient to fix tail blow-up behavior above. Consider the uncoupled step, where the
+learning rate does not multiply the weight decay term:
+
+                                            xt+1 = xt − γt gt − λt xt ,
+
+
+
+
+                                                            6
+Algorithm 1 Adam with Corrected Weight Decay (AdamC)
+ 1: Input: Initial values x1,l for all layers l,
+ 2: Input: learning rate schedule γt , maximum γmax , decay λ, β1 , β2 , ϵ
+ 3: v0,l = m0,l = 0
+ 4: for t = 0 to T do
+ 5:     for layer l = 0 to L do
+ 6:         gt,l ∈ ∂f (xt,l , ζt,l )                                                       ▷ Minibatch gradient
+ 7:         mt,l = β1 mt−1,l + (1 − β1 )gt,l                                          ▷ Standard Adam updates
+ 8:         vt,l = β2 vt−1,l + (1 − β2 ) gt,l ◦ gt,l
+ 9:         m̂t,l = mt,l /(1 − β1t )
+10:         v̂t,l = vt,l /(1 − β2t )
+11:         if Layer l is Normalized then
+                                             p              γt2
+12:               xt,l = xt−1,l − γt m̂t,l /( v̂t,l + ϵ) − γmax λxt−1,l                ▷ Corrected weight decay
+13:        else                             p
+14:            xt,l   = xt−1,l − γt m̂t,l /( v̂t,l + ϵ) − γt λxt−1,l            ▷ Regular AdamW weight decay
+15:        end if
+16:    end for
+17: end for
+18:   Return xT,l
+
+
+then the gradient-to-weight-ratio steady state becomes:
+                                                        √
+                                                ∥gt ∥     2λt
+                                                      =       .
+                                               ∥xt ∥     γt
+
+This quantity still depends on the learning rate and so when a learning rate schedule is used, it will again
+vary over time.
+We propose a correction to apply to the weight decay term to completely decouple the steady-state target
+from the the learning rate schedule. This correction is simply:
+                                                                   γt
+                                                       λ̂t = λ         ,
+                                                                  γmax
+
+where γmax is the maximum learning rate during the schedule, and λ̂ is the corrected weight decay parameter.
+Using this value results in a steady state of:
+                                            s         s           s
+                                                            γt
+                                    ∥gt ∥      2λ̂t     2λ γmax      2λ
+                                          =         =           =        .
+                                    ∥xt ∥       η         γt        γmax
+
+The inclusion of γmax here is to keep the scale of the weight decay consistent with the uncorrected case. We
+call this version of SGD and Adam, with the correction only applied to the normalized layers, SGDC and
+AdamC respectively. We give pseudo-code for the Adam variant in Algorithm 1. The weight decay correction
+is highlighted in yellow.
+
+
+6     Experimental Validation
+We focus our experimental validation on two problems: ImageNet training with a ResNet-50 model, and
+Large-Language Model (LLM) pre-training. These two problems are good exemplars of the phenomenon
+of increasing gradient norms. Many of the test problems used in the optimization literature for evaluating
+new optimization methods do not exhibit this phenomenon at the end of training, either because they lack
+normalized layers, have too short training durations, or suffer from significant overfitting. Defazio et al. (2023)
+give gradient norm plots for a number of common test bench problems, showing this mixed behavior in
+practice.
+
+
+                                                              7
+                2.8                                                                               AdamW (loss 2.461)
+                                                                                                  AdamC (loss 2.457)
+                2.7
+Loss
+
+
+
+
+                2.6
+
+                2.5
+
+                        50000     100000      150000       200000                250000       300000      350000     400000
+                                                            Steps
+
+                      AdamW                                               8000
+                0.2
+                      AdamC
+Gradient Norm
+
+
+
+
+                                                            Weight Norm
+
+
+
+
+                                                                          6000
+                0.1
+                                                                          4000      AdamW
+                                                                                    AdamC
+                0.0                                                       2000
+                      100000    200000     300000      400000                        100000      200000     300000    400000
+                                 Steps                                                            Steps
+    Figure 4 200B token training of a 120M parameter Llama 3 architecture language model trained on FineWeb-Edu
+
+
+
+
+                                                             8
+                    80
+                                  SGDC (77.07% ± 0.10%)
+                                  SGDM (76.95% ± 0.14%)
+                    60
+Test Accuracy (%)
+
+
+
+
+                    40
+
+                    20
+
+
+                             0               20                40                             60             80                100
+                                                                      Epoch
+
+                    6                                                                   250                                    SGDC
+Gradient Norm
+
+
+
+
+                                                                                                                               SGDM
+                    4                                                     Weight Norm   200
+                    2                                         SGDC                      150
+                                                              SGDM
+                    0
+                         0       20    40           60   80     100                           0    20   40           60   80     100
+                                            Epoch                                                            Epoch
+     Figure 5 ImageNet ResNet-50 training
+
+
+
+    Figure 4 shows the losses, gradient norms and weights norms of a 200B token pretraining run for a small 120M
+    parameter language model using the Llama 3 architecture and trained with a cosine schedule on FineWeb-Edu
+    (Penedo et al., 2024). The long 200B training duration is important here as a shorter 10B token duration
+    (often used for optimizer evaluation) is too short to show the gradient blowup behavior.
+     The application of normalization operations in Transformers no longer corresponds to the direct linear-followed-
+     by-norm structure that our theory covers. For the purposes of applying the correction we consider every
+     linear layer as normalized, excluding the output layer of the network. We trained the model using a 256k
+     token batch-size, weight decay 0.05, and we performed a learning rate sweep on a power-of-two grid for both
+     optimizers separately between γ = 0.001 and γ = 0.02.
+     The AdamC correction results in a significant change to the shape of the loss curve, resulting in notably
+     lower loss values. The correction largely removes the increase in the gradient norm during the second half of
+     training. The effect of the correction on the weight norms is particularly clear; AdamW results in rapidly
+     decreasing weight norm whereas AdamC is far more stable.
+     Figure 5 shows the test accuracies, gradient norms and weight norms during training of a standard ResNet-50
+     model (He et al., 2016) on the ILSVRC 2012 ImageNet (Russakovsky et al., 2015) classification dataset using
+     SGD with momentum, together with a cosine learning rate schedule. Following standard practice, we plot the
+     mean of five seeds for both methods. For both methods, we swept the learning rate on a power-of-two grid
+     between γ = 0.01 and γ = 1.0 and the weight decay between λ = 0.00005 and λ = 0.01, and batch-size 256.
+     For ImageNet training, the gradient norm shows an overall linear upward trend over time which is separate
+     from the uptick explained by our theory. When applying SGDC, the rapid increase at the end of training is
+     eliminated, but the slow increase over time remains.
+
+
+
+
+                                                                      9
+Conclusion
+We provide an explanation for a critical part of the behavior of the gradient norm during training. This
+behavior — a consequence of the interaction of weight decay and learning rate schedules – is predicted precisely
+by the theory we develop, furthermore our theory suggests a simple fix which eliminates the gradient norm
+blow-up near the end of training. Our theory only addresses one component of the gradient norm behavior,
+and a number of open questions still remain. Can any remaining drift in the gradient norm be eliminated
+without using stronger corrections such as projection?
+
+
+References
+Ba, J. L., Kiros, J. R., and Hinton, G. E. (2016). Layer normalization. arXiv preprint arXiv:1607.06450.
+Bernstein, J., Vahdat, A., Yue, Y., and Liu, M.-Y. (2020). On the distance between two neural networks and the
+  stability of learning. Advances in Neural Information Processing Systems, 33:21370–21381.
+Bernstein, J., Wang, Y.-X., Azizzadenesheli, K., and Anandkumar, A. (2018). signsgd: Compressed optimisation for
+  non-convex problems. In International Conference on Machine Learning, pages 560–569. PMLR.
+D’Angelo, F., Andriushchenko, M., Varre, A., and Flammarion, N. (2024). Why do we need weight decay in modern
+  deep learning?
+Defazio, A. and Bottou, L. (2022). A scaling calculus for the design and initialization of relu networks. Neural Comput.
+  Appl., 34(17):14807–14821.
+Defazio, A., Cutkosky, A., Mehta, H., and Mishchenko, K. (2023). When, why and how much? adaptive learning rate
+  scheduling by refinement.
+Defazio, A. and Gower, R. M. (2021). The power of factorial powers: New parameter settings for (stochastic)
+  optimization. In Balasubramanian, V. N. and Tsang, I., editors, Proceedings of The 13th Asian Conference on
+  Machine Learning, volume 157 of Proceedings of Machine Learning Research, pages 49–64. PMLR.
+Defazio, A. and Mishchenko, K. (2023). Learning-rate-free learning by D-adaptation. The 40th International Conference
+  on Machine Learning (ICML 2023).
+Duchi, J., Hazan, E., and Singer, Y. (2011). Adaptive subgradient methods for online learning and stochastic
+  optimization. Journal of Machine Learning Research, 12(61).
+He, K., Zhang, X., Ren, S., and Sun, J. (2016). Deep residual learning for image recognition. In Proceedings of the
+  IEEE conference on computer vision and pattern recognition.
+Ioffe, S. and Szegedy, C. (2015). Batch normalization: Accelerating deep network training by reducing internal covariate
+   shift. In International conference on machine learning, pages 448–456. pmlr.
+Kosson, A., Messmer, B., and Jaggi, M. (2024). Rotational equilibrium: How weight decay balances learning across
+  neural networks.
+Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. In International Conference on Learning
+  Representations.
+Orabona, F. (2019). A modern introduction to online learning. arXiv preprint arXiv:1912.13213.
+Penedo, G., Kydlíček, H., allal, L. B., Lozhkov, A., Mitchell, M., Raffel, C., Werra, L. V., and Wolf, T. (2024). The
+  fineweb datasets: Decanting the web for the finest text data at scale.
+Russakovsky, O., Deng, J., Su, H., Krause, J., Satheesh, S., Ma, S., Huang, Z., Karpathy, A., Khosla, A., Bernstein,
+  M., Berg, A. C., and Fei-Fei, L. (2015). ImageNet Large Scale Visual Recognition Challenge. International Journal
+ of Computer Vision (IJCV), 115(3).
+Schaipp, F. (2023). Decay no more. In ICLR Blogposts 2023. https://iclr-blogposts.github.io/2023/blog/2023/adamw/.
+Van Laarhoven, T. (2017). L2 regularization versus batch and weight normalization. arXiv preprint arXiv:1706.05350.
+Xie, S. and Li, Z. (2024). Implicit bias of adamw: ℓ∞ norm constrained optimization. arXiv preprint arXiv:2404.04454.
+
+
+
+
+                                                          10
+Xie, Z., zhiqiang xu, Zhang, J., Sato, I., and Sugiyama, M. (2023). On the overlooked pitfalls of weight decay and how
+  to mitigate them: A gradient-norm perspective. In Thirty-seventh Conference on Neural Information Processing
+  Systems.
+Zhang, G., Wang, C., Xu, B., and Grosse, R. (2019). Three mechanisms of weight decay regularization. In International
+  Conference on Learning Representations.
+Zhuang, Z., Liu, M., Cutkosky, A., and Orabona, F. (2022). Understanding adamw through proximal methods and
+  scale-freeness. Transactions on Machine Learning Research. Expert Certification.
+
+
+
+
+                                                         11
+
