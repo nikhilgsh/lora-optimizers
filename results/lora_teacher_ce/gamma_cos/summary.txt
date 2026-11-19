@@ -4,8 +4,10 @@
 # Mean +- paired SE over 3 seeds (SE = sd(diffs)/sqrt(3)); FIT = seeds 100-102, UNSEEN = 200-202. Units 1e-4.
 
 # fingerprint(s): ['NVIDIA RTX PRO 6000 Blackwell Server Edition x_eval 418.321441 p_eval 590.187863 x -3752.169022 y 1432653']
-# sanity B16 T60: pass=True gamma base maxdiff 0.0 cos base maxdiff 0.0
-# sanity B128 T60: pass=True gamma base maxdiff 0.0 cos base maxdiff 0.0
+# sanity B16 T60: pass=True gamma_base_maxdiff 0.0 cos_base_maxdiff 0.0
+# sanity B128 T60: pass=True gamma_base_maxdiff 0.0 cos_base_maxdiff 0.0
+# sanity B16 T60: pass=True bracket_base_maxdiff 0.0
+# sanity B128 T60: pass=True bracket_base_maxdiff 0.0
 
 ## TEST 1: kdir, delta = 0, gamma(t) linear gamma_0 -> gamma_1 (both branches)
    B   config        value  KL base FIT          Delta FIT       Delta UNSEEN   per-seed FIT | UNSEEN
@@ -42,6 +44,51 @@
   16 hlin1.15   hlin x1.15     0.123240    +4.55 +-  0.51    +5.33 +-  0.11   +4.74 +3.58 +5.32 | +5.18 +5.53 +5.26
   16 hlin1.30   hlin x1.30     0.123240    +6.93 +-  0.37    +7.36 +-  0.12   +7.57 +6.28 +6.93 | +7.13 +7.53 +7.41
      batch: 60 cells, 177 s
+
+## TEST 2b: peak bracket for cos and hsq, hsq hold fraction h (name hsq<mult>_h<h>; h = 0 is pure (1-t/T)^2), vs linear at tuned peak; one batch per B
+   B   config        value  KL base FIT          Delta FIT       Delta UNSEEN   per-seed FIT | UNSEEN
+ 128  cos0.70    cos x0.70     0.123486    +0.94 +-  0.05    -0.43 +-  0.92   +0.90 +1.03 +0.90 | -1.47 +1.41 -1.22
+ 128  cos0.85    cos x0.85     0.123486    -2.25 +-  0.57    -3.04 +-  0.84   -1.12 -2.78 -2.86 | -4.14 -1.38 -3.60
+ 128  cos1.00    cos x1.00     0.123486    -4.15 +-  0.19    -4.21 +-  0.32   -4.43 -4.24 -3.79 | -4.84 -3.94 -3.84
+ 128  cos1.15    cos x1.15     0.123486    -4.02 +-  0.42    -3.89 +-  0.53   -4.63 -4.19 -3.23 | -4.95 -3.36 -3.34
+ 128 hsq0.70_h0.25 hsq x0.70 h0.25     0.123486    +0.34 +-  0.20    -1.47 +-  0.67   +0.67 +0.38 -0.02 | -2.39 -0.18 -1.85
+ 128 hsq0.85_h0.25 hsq x0.85 h0.25     0.123486    -3.48 +-  0.19    -4.52 +-  0.50   -3.10 -3.73 -3.60 | -5.38 -3.65 -4.53
+ 128 hsq1.00_h0.25 hsq x1.00 h0.25     0.123486    -4.98 +-  0.18    -5.30 +-  0.17   -5.20 -5.11 -4.63 | -5.61 -5.23 -5.05
+ 128 hsq1.15_h0.25 hsq x1.15 h0.25     0.123486    -4.88 +-  0.51    -5.02 +-  0.32   -5.15 -5.59 -3.90 | -5.66 -4.68 -4.73
+ 128 hsq0.70_h0.125 hsq x0.70 h0.125     0.123486    +2.80 +-  0.09    +0.87 +-  0.61   +2.98 +2.74 +2.70 | -0.05 +2.03 +0.62
+ 128 hsq0.85_h0.125 hsq x0.85 h0.125     0.123486    -1.34 +-  0.41    -2.59 +-  0.78   -0.63 -1.34 -2.04 | -3.62 -1.05 -3.10
+ 128 hsq1.00_h0.125 hsq x1.00 h0.125     0.123486    -4.63 +-  0.22    -5.18 +-  0.34   -4.59 -4.28 -5.04 | -5.76 -5.23 -4.57
+ 128 hsq1.15_h0.125 hsq x1.15 h0.125     0.123486    -5.54 +-  0.47    -5.70 +-  0.51   -6.48 -4.99 -5.14 | -6.34 -6.06 -4.70
+ 128 hsq0.70_h0 hsq x0.70 h0     0.123486    +6.52 +-  0.25    +5.01 +-  0.78   +6.03 +6.73 +6.80 | +3.89 +6.51 +4.63
+ 128 hsq0.85_h0 hsq x0.85 h0     0.123486    +2.03 +-  0.27    +1.17 +-  0.56   +2.29 +2.31 +1.48 | +0.29 +2.20 +1.01
+ 128 hsq1.00_h0 hsq x1.00 h0     0.123486    -1.20 +-  0.33    -1.93 +-  0.53   -1.24 -0.62 -1.75 | -2.57 -2.36 -0.88
+ 128 hsq1.15_h0 hsq x1.15 h0     0.123486    -3.44 +-  0.54    -3.65 +-  0.52   -4.45 -2.63 -3.23 | -3.46 -4.64 -2.86
+     batch: 102 cells, 145 s
+     bracket cos: UNSEEN best x1.00 (-4.21) bracketed; FIT best x1.00 (-4.15) bracketed
+     bracket hsq h0.25: UNSEEN best x1.00 (-5.30) bracketed; FIT best x1.00 (-4.98) bracketed
+     bracket hsq h0.125: UNSEEN best x1.15 (-5.70) edge-high; FIT best x1.15 (-5.54) edge-high
+     bracket hsq h0: UNSEEN best x1.15 (-3.65) edge-high; FIT best x1.15 (-3.44) edge-high
+  16  cos0.70    cos x0.70     0.123240    +1.84 +-  0.26    +1.22 +-  0.84   +2.02 +1.33 +2.17 | +0.07 +0.73 +2.85
+  16  cos0.85    cos x0.85     0.123240    -2.25 +-  0.25    -1.45 +-  0.64   -1.86 -2.70 -2.18 | -1.90 -2.26 -0.19
+  16  cos1.00    cos x1.00     0.123240    -3.10 +-  0.42    -2.64 +-  0.72   -2.50 -3.91 -2.89 | -3.48 -3.24 -1.22
+  16  cos1.15    cos x1.15     0.123240    -2.43 +-  0.92    -1.78 +-  0.70   -1.79 -4.24 -1.26 | -2.56 -2.41 -0.38
+  16 hsq0.70_h0.25 hsq x0.70 h0.25     0.123240    +0.86 +-  0.27    +0.24 +-  0.83   +1.02 +0.32 +1.23 | -0.91 -0.21 +1.85
+  16 hsq0.85_h0.25 hsq x0.85 h0.25     0.123240    -3.14 +-  0.27    -2.65 +-  0.72   -2.70 -3.63 -3.09 | -3.50 -3.23 -1.22
+  16 hsq1.00_h0.25 hsq x1.00 h0.25     0.123240    -4.08 +-  0.52    -3.51 +-  0.74   -3.39 -5.11 -3.75 | -4.47 -4.00 -2.05
+  16 hsq1.15_h0.25 hsq x1.15 h0.25     0.123240    -3.21 +-  0.82    -2.57 +-  0.82   -2.54 -4.84 -2.25 | -3.64 -3.11 -0.96
+  16 hsq0.70_h0.125 hsq x0.70 h0.125     0.123240    +3.73 +-  0.26    +2.80 +-  0.68   +4.24 +3.36 +3.59 | +1.79 +2.51 +4.08
+  16 hsq0.85_h0.125 hsq x0.85 h0.125     0.123240    -1.34 +-  0.40    -1.01 +-  0.76   -0.65 -2.05 -1.33 | -1.88 -1.66 +0.51
+  16 hsq1.00_h0.125 hsq x1.00 h0.125     0.123240    -3.95 +-  0.30    -3.63 +-  0.96   -3.44 -4.49 -3.91 | -5.02 -4.08 -1.77
+  16 hsq1.15_h0.125 hsq x1.15 h0.125     0.123240    -4.58 +-  0.49    -3.80 +-  0.80   -4.04 -5.56 -4.13 | -4.90 -4.26 -2.25
+  16 hsq0.70_h0 hsq x0.70 h0     0.123240    +8.01 +-  0.45    +6.98 +-  0.56   +8.85 +7.86 +7.33 | +6.12 +6.80 +8.02
+  16 hsq0.85_h0 hsq x0.85 h0     0.123240    +3.45 +-  0.86    +3.18 +-  0.58   +5.17 +2.54 +2.63 | +2.78 +2.44 +4.32
+  16 hsq1.00_h0 hsq x1.00 h0     0.123240    -0.12 +-  0.88    -0.57 +-  0.94   +1.55 -1.44 -0.47 | -1.91 -1.04 +1.24
+  16 hsq1.15_h0 hsq x1.15 h0     0.123240    -3.25 +-  0.49    -2.57 +-  0.89   -2.60 -4.22 -2.94 | -4.32 -1.96 -1.44
+     batch: 102 cells, 283 s
+     bracket cos: UNSEEN best x1.00 (-2.64) bracketed; FIT best x1.00 (-3.10) bracketed
+     bracket hsq h0.25: UNSEEN best x1.00 (-3.51) bracketed; FIT best x1.00 (-4.08) bracketed
+     bracket hsq h0.125: UNSEEN best x1.15 (-3.80) edge-high; FIT best x1.15 (-4.58) edge-high
+     bracket hsq h0: UNSEEN best x1.15 (-2.57) edge-high; FIT best x1.15 (-3.25) edge-high
 
 ## sigma spread of W = s B A (LoRA product), base cells, B128 T1125: rho = sigma_max / sigma_min (16th), median over the 2 pairs per seed, then median [min, max] over the 6 seeds;
 ## step-ratio rho^gamma = largest-to-smallest gain ratio a gamma induces (gains k_i ∝ (S_i / mean S)^gamma)
