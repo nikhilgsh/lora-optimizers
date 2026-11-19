@@ -33,7 +33,7 @@ $$\rho_t \le s\,k\,\bigl(\sigma_{\max}(A_t) + \sigma_{\max}(B_t)\bigr),$$
   so the warp grows with the factor norms. This is the normalized-layer mechanism.
 - **Standard polar rule** (PoLoRA, Nyström). $\sigma_{\max}(dA) = c_A\rho$ and $\sigma_{\max}(dB) = c_B\rho$ with $\rho = \eta/(c_A\sigma_{\max}(B) + c_B\sigma_{\max}(A))$, so $\|U_t\|_2 \le s\,\eta_t$ and
 $$\rho_t \le s\,\sqrt{\operatorname{srank}(U_t)}, \qquad \operatorname{srank}(U) = \|U\|_F^2/\|U\|_2^2 .$$
-  The factor norms cancel. The warp is set by the shape of the step, its stable rank and the slack in the bound, not by its scale.
+  The factor norms cancel. Writing $\rho_t = u_t\sqrt{\operatorname{srank}(U_t)}$ with $u_t = \|U_t\|_2/\eta_t \le s$, the warp is set by the shape of the step, not its scale. In the CE toy the bound is slack by 2–5× ($u_t$ = 0.17–0.29 for PoLoRA), and $u_t$, not the stable rank, sets the warp's level (`results/lora_teacher_ce/rside_2x2_summary.txt`).
 - **Merged rule.** $\rho_t = 1$.
 
 ## 4. Measurements (Llama-3.2-1B r256, OpenMathInstruct-2, linear decay, tuned lr)
@@ -86,4 +86,11 @@ Change in tuned final loss from the measured shape, relative to a flat warp, for
 2. **Toy decomposition** (running). A Nyström arm that fixes only the warp ($\|U_t\|_F = \eta_t$ per pair with the standard rule's A/B split) against the full merged rule separates the warp from the A/B normalization.
 3. **A better theory model.** The NQM lacks the factor dynamics that set $\rho_t$. The candidate is a quadratic loss in the merged weights with $W = BA$, the real magnitude rules, and gradient noise aligned with the Gauss–Newton matrix, which is the setting of the CE toy's sweep K. It is the only model so far that reproduces the shrinking of the strong preconditioner's gain with batch (from −10.7% to −2.0%). The next derivation is $\rho_t$ in closed form for that model under each rule and its dependence on batch size.
 4. **Gradient-norm monitoring.** Defazio's signature of a warped effective schedule is a rise of the gradient norm near the end of training. The LLM runs log the adapter norm (`param_l2`) but not the gradient norm; the toy decomposition logs both.
-5. **Strength of the r-side preconditioner.** The r × r whitening ($C_A$, $C_B$) changes how the step spreads over the $r$ units and so its stable rank, which sets the polar warp (§3). A benefit of stronger r-side whitening could therefore be hidden by the warp it induces. The test is the same comparison under the merged rule, where $\rho_t = 1$.
+5. **Strength of the r-side preconditioner.** Tested in the CE toy (sweep G setting, 3 seeds; `results/lora_teacher_ce/rside_2x2_summary.txt`) as r × r whitening on or off crossed with the standard and merged rules. $w$ is the tuned final loss with whitening minus without, paired over seeds (negative: whitening helps):
+
+   | batch | $w$, standard rule | $w$, merged rule |
+   |---|---|---|
+   | 16 | −0.00027 ± 0.00005 | +0.00015 ± 0.00004 |
+   | 128 | −0.00009 ± 0.00023 | −0.00025 ± 0.00009 |
+
+   The merged rule does not uncover a hidden r-side benefit at batch 16, and the batch-128 interaction is under 1 SE, so in the toy the r-side result is not a schedule-warp artefact. Only the whitened arm's warp falls over training (to 0.77×); without r × r whitening it is flat.
