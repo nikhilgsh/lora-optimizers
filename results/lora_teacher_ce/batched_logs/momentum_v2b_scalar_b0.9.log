@@ -1,2 +1,4 @@
 /mnt/ceph/users/nghosh/toysweep_src2/scripts/toy/lora_teacher_ce_batched.py
 lora_playground /mnt/ceph/users/nghosh/toysweep_src2/lora_playground/__init__.py gpu NVIDIA RTX PRO 6000 Blackwell Server Edition
+{"cells": 112, "batches": 4, "procs": 4, "wall_sec": 1092.0, "cells_per_sec": 0.103, "batch_secs": [1020.62, 1082.88, 216.81, 263.7]}
+SWEEPDONE
