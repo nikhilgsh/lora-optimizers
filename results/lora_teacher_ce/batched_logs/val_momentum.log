@@ -1,2 +1,36 @@
 /mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched.py
 lora_playground /mnt/ceph/users/nghosh/toysweep_src/lora_playground/__init__.py gpu NVIDIA RTX PRO 6000 Blackwell Server Edition
+multiprocessing.pool.RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 125, in worker
+    result = (True, func(*args, **kwds))
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 48, in mapstar
+    return list(map(*args))
+  File "/mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched.py", line 510, in _worker
+    res = run_batch_robust(batch, "cuda", rec_fracs)
+  File "/mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched.py", line 433, in run_batch_robust
+    res = run_batch([spec[i] for i in range(len(spec)) if i not in crashed], dev, rec_fracs, log_every)
+  File "/mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched.py", line 370, in run_batch
+    sum(lv.sum() for _, lv in losses).backward()
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_tensor.py", line 648, in backward
+    torch.autograd.backward(
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/__init__.py", line 353, in backward
+    _engine_run_backward(
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/graph.py", line 824, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.50 GiB. GPU 0 has a total capacity of 95.06 GiB of which 1.06 GiB is free. Process 302820 has 1.96 GiB memory in use. Process 302814 has 3.95 GiB memory in use. Process 302808 has 2.04 GiB memory in use. Process 302810 has 1.96 GiB memory in use. Process 302811 has 1.96 GiB memory in use. Process 302818 has 24.05 GiB memory in use. Process 302807 has 4.05 GiB memory in use. Process 302824 has 2.04 GiB memory in use. Process 302809 has 24.04 GiB memory in use. Process 302812 has 1.31 GiB memory in use. Process 302815 has 1.96 GiB memory in use. Including non-PyTorch memory, this process has 20.60 GiB memory in use. Process 302817 has 2.04 GiB memory in use. Process 302813 has 1.96 GiB memory in use. Of the allocated memory 16.07 GiB is allocated by PyTorch, and 3.77 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched_list.py", line 67, in <module>
+    main()
+  File "/mnt/ceph/users/nghosh/toysweep_src/scripts/toy/lora_teacher_ce_batched_list.py", line 60, in main
+    stats = pool.map(tb._worker, jobs, chunksize=1)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 367, in map
+    return self._map_async(func, iterable, mapstar, chunksize).get()
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 774, in get
+    raise self._value
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.50 GiB. GPU 0 has a total capacity of 95.06 GiB of which 1.06 GiB is free. Process 302820 has 1.96 GiB memory in use. Process 302814 has 3.95 GiB memory in use. Process 302808 has 2.04 GiB memory in use. Process 302810 has 1.96 GiB memory in use. Process 302811 has 1.96 GiB memory in use. Process 302818 has 24.05 GiB memory in use. Process 302807 has 4.05 GiB memory in use. Process 302824 has 2.04 GiB memory in use. Process 302809 has 24.04 GiB memory in use. Process 302812 has 1.31 GiB memory in use. Process 302815 has 1.96 GiB memory in use. Including non-PyTorch memory, this process has 20.60 GiB memory in use. Process 302817 has 2.04 GiB memory in use. Process 302813 has 1.96 GiB memory in use. Of the allocated memory 16.07 GiB is allocated by PyTorch, and 3.77 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)

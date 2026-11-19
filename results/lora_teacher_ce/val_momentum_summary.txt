@@ -1,0 +1,83 @@
+# Validation momentum test at the 3 abmap_v2 points nearest the LLM (D), N=64000, batched runner (snapshot b1ecfed9). Runs: val_momentum_runs.jsonl (896 cells) + val_momentum_runs_rerun.jsonl (112 cells lost to a CUDA OOM, rerun alone). The pre-registered readings block below is momentum_v2's (it does not apply here). Regenerate: PYTHONPATH=scripts/toy python scripts/toy/ce_momentum_v2_summary.py '<gpu>' val results/lora_teacher_ce/val_momentum_runs.jsonl results/lora_teacher_ce/val_momentum_runs_rerun.jsonl
+# CE LoRA toy momentum test v2 (batched runner scripts/toy/lora_teacher_ce_batched.py, code snapshot of b1ecfed9), GPU NVIDIA RTX PRO 6000 Blackwell Server Edition.
+# Cells: opts x beta1 {0.5,0.9} x B {16,128} x seeds 0-3 x lr grid, linear decay, base_scale 1, delta_scale 0.3, d1 probe window 4 at T/2.
+# Runs: results/lora_teacher_ce/val_momentum_runs.jsonl results/lora_teacher_ce/val_momentum_runs_rerun.jsonl
+# Pre-registered readings (written before any v2 result; commit of this script precedes the runs it reads):
+#   R1 conditioner SOURCE is the cause    => dimuon_ema and dimuon_ema_p2 (DiMuon conditioner from a lagged β-EMA of
+#      gradient energies, β1-independent like CW's metric) show Δ(0.5−0.9) > 0 like polora / nys.
+#   R2 Nesterov is the cause              => polora_nonest shows Δ ≈ 0 (|Δ| < 2 SE) or Δ < 0.
+#   R3 neither (ema arms Δ <= 0 and polora_nonest Δ > 0) => the remaining candidate is the r×r whitening itself.
+#   Consistency: v2 dimuon / polora / nys B128 Δ at cal_a1 m=32 agree with momentum_summary.json (old runner) within
+#   ~2 combined SE.
+# Definitions are those of scripts/toy/ce_momentum_summary.py (its tune() is reused unchanged): per (opt, β1, B) the
+# seed-mean final KL per lr; lr* = argmin of the seed mean; bracketed = lr* not at a grid edge; η* = parabola vertex in
+# ln lr through lr* and its neighbours. Δ(0.5−0.9) = L*(β1=0.5) − L*(β1=0.9), each at its own lr*; paired per seed
+# (same init and data stream), SE = sd of the per-seed differences / √n. d1 = −⟨ḡ, Δθ⟩/‖Δθ‖ (realized update against
+# the population gradient, lora_teacher_ce.probe_record), mean over the 4-step window ending at T/2 and over seeds, at
+# lr*.
+
+## config m=32 a=1.5 beta=0.15 N=64000
+# tuned final KL (seed mean) per (opt, beta1, B); * = lr* at grid edge; d1 at lr*
+dimuon         b1=0.5 B=  16  L* 0.1379 ± 0.0003 @ 0.055  eta*~0.0647  d1 0.00720  | 0.0055:0.2314(n4)  0.01:0.1842(n4)  0.018:0.1546(n4)  0.03:0.1422(n4)  0.055:0.1379(n4)  0.1:0.1392(n4)  0.18:0.1425(n4)
+dimuon         b1=0.5 B= 128  L* 0.1345 ± 0.0001 @ 0.18  eta*~0.163  d1 0.03367  | 0.018:0.2203(n4)  0.03:0.1751(n4)  0.055:0.1447(n4)  0.1:0.1358(n4)  0.18:0.1345(n4)  0.3:0.1365(n4)  0.55:0.1417(n4)
+dimuon         b1=0.9 B=  16  L* 0.1344 ± 0.0002 @ 0.018  eta*~0.0224  d1 0.00530  | 0.0055:0.1583(n4)  0.01:0.1392(n4)  0.018:0.1344(n4)  0.03:0.1347(n4)  0.055:0.1380(n4)  0.1:0.1434(n4)  0.18:0.1514(n4)
+dimuon         b1=0.9 B= 128  L* 0.1351 ± 0.0002 @ 0.055  eta*~0.0674  d1 0.01328  | 0.018:0.1645(n4)  0.03:0.1413(n4)  0.055:0.1351(n4)  0.1:0.1363(n4)  0.18:0.1405(n4)  0.3:0.1473(n4)  0.55:0.1611(n4)
+nys            b1=0.5 B=  16  L* 0.1330 ± 0.0002 @ 1  eta*~0.852  d1 0.00153  | 0.055:0.2237(n4)  0.1:0.1866(n4)  0.18:0.1538(n4)  0.3:0.1383(n4)  0.55:0.1333(n4)  1:0.1330(n4)  1.8:0.1341(n4)
+nys            b1=0.5 B= 128  L* 0.1462 ± 0.0006 @ 1.8  eta*~1.6  d1 0.00897  | 0.18:0.2067(n4)  0.3:0.1747(n4)  0.55:0.1543(n4)  1:0.1482(n4)  1.8:0.1462(n4)  3:0.1499(n4)  5.5:0.1590(n4)
+nys            b1=0.9 B=  16  L* 0.1322 ± 0.0001 @ 0.3  eta*~0.336  d1 0.00056  | 0.055:0.1667(n4)  0.1:0.1405(n4)  0.18:0.1330(n4)  0.3:0.1322(n4)  0.55:0.1327(n4)  1:0.1337(n4)  1.8:0.1345(n4)
+nys            b1=0.9 B= 128  L* 0.1375 ± 0.0003 @ 0.55  eta*~0.729  d1 0.00222  | 0.18:0.1527(n4)  0.3:0.1404(n4)  0.55:0.1375(n4)  1:0.1376(n4)  1.8:0.1396(n4)  3:0.1440(n4)  5.5:0.1543(n4)
+polora         b1=0.5 B=  16  L* 0.1349 ± 0.0003 @ 1  eta*~1.04  d1 0.00797  | 0.055:0.2152(n4)  0.1:0.1746(n4)  0.18:0.1484(n4)  0.3:0.1389(n4)  0.55:0.1357(n4)  1:0.1349(n4)  1.8:0.1355(n4)
+polora         b1=0.5 B= 128  L* 0.1482 ± 0.0002 @ 1.8  eta*~1.58  d1 0.03703  | 0.18:0.2036(n4)  0.3:0.1742(n4)  0.55:0.1556(n4)  1:0.1501(n4)  1.8:0.1482(n4)  3:0.1520(n4)  5.5:0.1597(n4)
+polora         b1=0.9 B=  16  L* 0.1344 ± 0.0003 @ 0.3  eta*~0.356  d1 0.00182  | 0.055:0.1533(n4)  0.1:0.1392(n4)  0.18:0.1350(n4)  0.3:0.1344(n4)  0.55:0.1346(n4)  1:0.1355(n4)  1.8:0.1361(n4)
+polora         b1=0.9 B= 128  L* 0.1391 ± 0.0003 @ 1  eta*~0.867  d1 0.01125  | 0.18:0.1525(n4)  0.3:0.1419(n4)  0.55:0.1395(n4)  1:0.1391(n4)  1.8:0.1401(n4)  3:0.1434(n4)  5.5:0.1540(n4)
+# Delta(0.5-0.9), paired over seeds; [UNBRACKETED] = an arm's lr* at a grid edge (then Delta is a bound)
+dimuon         B=  16  Delta +0.0035 ± 0.0001 (SE, n=4)  Delta/SE +37.1  lr* 0.055 vs 0.018  d1(0.5)/d1(0.9) 1.359
+dimuon         B= 128  Delta -0.0006 ± 0.0002 (SE, n=4)  Delta/SE -3.2  lr* 0.18 vs 0.055  d1(0.5)/d1(0.9) 2.536
+nys            B=  16  Delta +0.0007 ± 0.0002 (SE, n=4)  Delta/SE +4.5  lr* 1 vs 0.3  d1(0.5)/d1(0.9) 2.728
+nys            B= 128  Delta +0.0087 ± 0.0004 (SE, n=4)  Delta/SE +19.3  lr* 1.8 vs 0.55  d1(0.5)/d1(0.9) 4.046
+polora         B=  16  Delta +0.0005 ± 0.0001 (SE, n=4)  Delta/SE +5.3  lr* 1 vs 0.3  d1(0.5)/d1(0.9) 4.384
+polora         B= 128  Delta +0.0091 ± 0.0004 (SE, n=4)  Delta/SE +22.2  lr* 1.8 vs 1  d1(0.5)/d1(0.9) 3.291
+
+## config m=128 a=1.5 beta=0.5 N=64000
+# tuned final KL (seed mean) per (opt, beta1, B); * = lr* at grid edge; d1 at lr*
+dimuon         b1=0.5 B=  16  L* 0.0975 ± 0.0001 @ 0.055  eta*~0.0495  d1 0.00466  | 0.0055:0.1136(n4)  0.01:0.1054(n4)  0.018:0.1001(n4)  0.03:0.0980(n4)  0.055:0.0975(n4)  0.1:0.0984(n4)  0.18:0.1001(n4)
+dimuon         b1=0.5 B= 128  L* 0.0973 ± 0.0001 @ 0.1  eta*~0.131  d1 0.01105  | 0.018:0.1121(n4)  0.03:0.1046(n4)  0.055:0.0992(n4)  0.1:0.0973(n4)  0.18:0.0974(n4)  0.3:0.0987(n4)  0.55:0.1010(n4)
+dimuon         b1=0.9 B=  16  L* 0.0968 ± 0.0001 @ 0.018  eta*~0.0193  d1 0.00100  | 0.0055:0.1014(n4)  0.01:0.0978(n4)  0.018:0.0968(n4)  0.03:0.0973(n4)  0.055:0.0988(n4)  0.1:0.1010(n4)  0.18:0.1040(n4)
+dimuon         b1=0.9 B= 128  L* 0.0973 ± 0.0001 @ 0.055  eta*~0.0567  d1 0.00426  | 0.018:0.1023(n4)  0.03:0.0984(n4)  0.055:0.0973(n4)  0.1:0.0982(n4)  0.18:0.1005(n4)  0.3:0.1032(n4)  0.55:0.1079(n4)
+nys            b1=0.5 B=  16  L* 0.0967 ± 0.0000 @ 0.55  eta*~0.621  d1 0.00050  | 0.055:0.1095(n4)  0.1:0.1034(n4)  0.18:0.0990(n4)  0.3:0.0971(n4)  0.55:0.0967(n4)  1:0.0969(n4)  1.8:0.0975(n4)
+nys            b1=0.5 B= 128  L* 0.1008 ± 0.0001 @ 1  eta*~0.909  d1 0.00288  | 0.055:0.1269(n4)  0.1:0.1157(n4)  0.18:0.1075(n4)  0.3:0.1032(n4)  0.55:0.1013(n4)  1:0.1008(n4)  1.8:0.1017(n4)
+nys            b1=0.9 B=  16  L* 0.0965 ± 0.0000 @ 0.18  eta*~0.221  d1 0.00022  | 0.055:0.0999(n4)  0.1:0.0972(n4)  0.18:0.0965(n4)  0.3:0.0965(n4)  0.55:0.0968(n4)  1:0.0974(n4)  1.8:0.0982(n4)
+nys            b1=0.9 B= 128  L* 0.0981 ± 0.0002 @ 0.55  eta*~0.443  d1 0.00086  | 0.055:0.1135(n4)  0.1:0.1040(n4)  0.18:0.0994(n4)  0.3:0.0982(n4)  0.55:0.0981(n4)  1:0.0988(n4)  1.8:0.1003(n4)
+polora         b1=0.5 B=  16  L* 0.0972 ± 0.0000 @ 0.55  eta*~0.602  d1 0.00332  | 0.055:0.1079(n4)  0.1:0.1022(n4)  0.18:0.0988(n4)  0.3:0.0975(n4)  0.55:0.0972(n4)  1:0.0974(n4)  1.8:0.0980(n4)
+polora         b1=0.5 B= 128  L* 0.1009 ± 0.0001 @ 1  eta*~0.927  d1 0.01043  | 0.055:0.1248(n4)  0.1:0.1150(n4)  0.18:0.1074(n4)  0.3:0.1032(n4)  0.55:0.1014(n4)  1:0.1009(n4)  1.8:0.1017(n4)
+polora         b1=0.9 B=  16  L* 0.0970 ± 0.0001 @ 0.18  eta*~0.224  d1 0.00071  | 0.055:0.0991(n4)  0.1:0.0975(n4)  0.18:0.0970(n4)  0.3:0.0970(n4)  0.55:0.0973(n4)  1:0.0982(n4)  1.8:0.0991(n4)
+polora         b1=0.9 B= 128  L* 0.0984 ± 0.0002 @ 0.55  eta*~0.471  d1 0.00365  | 0.055:0.1120(n4)  0.1:0.1038(n4)  0.18:0.0998(n4)  0.3:0.0986(n4)  0.55:0.0984(n4)  1:0.0990(n4)  1.8:0.0999(n4)
+# Delta(0.5-0.9), paired over seeds; [UNBRACKETED] = an arm's lr* at a grid edge (then Delta is a bound)
+dimuon         B=  16  Delta +0.0007 ± 0.0001 (SE, n=4)  Delta/SE +7.2  lr* 0.055 vs 0.018  d1(0.5)/d1(0.9) 4.642
+dimuon         B= 128  Delta +0.0000 ± 0.0000 (SE, n=4)  Delta/SE +0.2  lr* 0.1 vs 0.055  d1(0.5)/d1(0.9) 2.592
+nys            B=  16  Delta +0.0002 ± 0.0000 (SE, n=4)  Delta/SE +6.4  lr* 0.55 vs 0.18  d1(0.5)/d1(0.9) 2.273
+nys            B= 128  Delta +0.0027 ± 0.0001 (SE, n=4)  Delta/SE +28.7  lr* 1 vs 0.55  d1(0.5)/d1(0.9) 3.331
+polora         B=  16  Delta +0.0002 ± 0.0001 (SE, n=4)  Delta/SE +2.9  lr* 0.55 vs 0.18  d1(0.5)/d1(0.9) 4.670
+polora         B= 128  Delta +0.0025 ± 0.0001 (SE, n=4)  Delta/SE +22.7  lr* 1 vs 0.55  d1(0.5)/d1(0.9) 2.858
+
+## config m=128 a=2 beta=0.5 N=64000
+# tuned final KL (seed mean) per (opt, beta1, B); * = lr* at grid edge; d1 at lr*
+dimuon         b1=0.5 B=  16  L* 0.0809 ± 0.0000 @ 0.03  eta*~0.0405  d1 0.00224  | 0.0018:0.0893(n4)  0.003:0.0866(n4)  0.0055:0.0843(n4)  0.01:0.0827(n4)  0.018:0.0815(n4)  0.03:0.0809(n4)  0.055:0.0809(n4)
+dimuon         b1=0.5 B= 128  L* 0.0807 ± 0.0000 @ 0.1  eta*~0.103  d1 0.00629  | 0.0055:0.0905(n4)  0.01:0.0862(n4)  0.018:0.0838(n4)  0.03:0.0824(n4)  0.055:0.0812(n4)  0.1:0.0807(n4)  0.18:0.0811(n4)
+dimuon         b1=0.9 B=  16  L* 0.0805 ± 0.0000 @ 0.018  eta*~0.0168  d1 0.00085  | 0.0018:0.0849(n4)  0.003:0.0832(n4)  0.0055:0.0817(n4)  0.01:0.0808(n4)  0.018:0.0805(n4)  0.03:0.0809(n4)  0.055:0.0819(n4)
+dimuon         b1=0.9 B= 128  L* 0.0808 ± 0.0000 @ 0.055  eta*~0.0448  d1 0.00317  | 0.0055:0.0872(n4)  0.01:0.0837(n4)  0.018:0.0819(n4)  0.03:0.0810(n4)  0.055:0.0808(n4)  0.1:0.0816(n4)  0.18:0.0832(n4)
+nys            b1=0.5 B=  16  L* 0.0803 ± 0.0000 @ 0.55  eta*~0.548  d1 0.00021  | 0.055:0.0830(n4)  0.1:0.0818(n4)  0.18:0.0809(n4)  0.3:0.0804(n4)  0.55:0.0803(n4)  1:0.0804(n4)  1.8:0.0808(n4)
+nys            b1=0.5 B= 128  L* 0.0819 ± 0.0001 @ 0.55  eta*~0.661  d1 0.00067  | 0.055:0.0880(n4)  0.1:0.0846(n4)  0.18:0.0829(n4)  0.3:0.0821(n4)  0.55:0.0819(n4)  1:0.0819(n4)  1.8:0.0825(n4)
+nys            b1=0.9 B=  16  L* 0.0803 ± 0.0000 @ 0.18  eta*~0.194  d1 0.00014  | 0.055:0.0812(n4)  0.1:0.0804(n4)  0.18:0.0803(n4)  0.3:0.0804(n4)  0.55:0.0806(n4)  1:0.0809(n4)  1.8:0.0814(n4)
+nys            b1=0.9 B= 128  L* 0.0810 ± 0.0000 @ 0.3  eta*~0.325  d1 0.00028  | 0.055:0.0842(n4)  0.1:0.0823(n4)  0.18:0.0813(n4)  0.3:0.0810(n4)  0.55:0.0812(n4)  1:0.0816(n4)  1.8:0.0824(n4)
+polora         b1=0.5 B=  16  L* 0.0808 ± 0.0000 @ 0.3  eta*~0.38  d1 0.00130  | 0.018:0.0857(n4)  0.03:0.0842(n4)  0.055:0.0828(n4)  0.1:0.0817(n4)  0.18:0.0811(n4)  0.3:0.0809(n4)  0.55:0.0809(n4)
+polora         b1=0.5 B= 128  L* 0.0819 ± 0.0001 @ 0.55  eta*~0.669  d1 0.00365  | 0.055:0.0865(n4)  0.1:0.0842(n4)  0.18:0.0828(n4)  0.3:0.0821(n4)  0.55:0.0819(n4)  1:0.0819(n4)  1.8:0.0825(n4)
+polora         b1=0.9 B=  16  L* 0.0809 ± 0.0000 @ 0.18  eta*~0.172  d1 0.00046  | 0.018:0.0828(n4)  0.03:0.0820(n4)  0.055:0.0813(n4)  0.1:0.0809(n4)  0.18:0.0809(n4)  0.3:0.0809(n4)  0.55:0.0812(n4)
+polora         b1=0.9 B= 128  L* 0.0813 ± 0.0000 @ 0.3  eta*~0.334  d1 0.00137  | 0.055:0.0837(n4)  0.1:0.0822(n4)  0.18:0.0814(n4)  0.3:0.0813(n4)  0.55:0.0814(n4)  1:0.0817(n4)  1.8:0.0822(n4)
+# Delta(0.5-0.9), paired over seeds; [UNBRACKETED] = an arm's lr* at a grid edge (then Delta is a bound)
+dimuon         B=  16  Delta +0.0004 ± 0.0000 (SE, n=4)  Delta/SE +10.3  lr* 0.03 vs 0.018  d1(0.5)/d1(0.9) 2.650
+dimuon         B= 128  Delta -0.0001 ± 0.0000 (SE, n=4)  Delta/SE -2.7  lr* 0.1 vs 0.055  d1(0.5)/d1(0.9) 1.984
+nys            B=  16  Delta +0.0001 ± 0.0000 (SE, n=4)  Delta/SE +6.7  lr* 0.55 vs 0.18  d1(0.5)/d1(0.9) 1.570
+nys            B= 128  Delta +0.0008 ± 0.0001 (SE, n=4)  Delta/SE +15.4  lr* 0.55 vs 0.3  d1(0.5)/d1(0.9) 2.389
+polora         B=  16  Delta -0.0000 ± 0.0000 (SE, n=4)  Delta/SE -0.7  lr* 0.3 vs 0.18  d1(0.5)/d1(0.9) 2.809
+polora         B= 128  Delta +0.0006 ± 0.0001 (SE, n=4)  Delta/SE +11.8  lr* 0.55 vs 0.3  d1(0.5)/d1(0.9) 2.663
