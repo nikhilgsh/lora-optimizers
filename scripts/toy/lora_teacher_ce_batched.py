@@ -228,6 +228,7 @@ def build_instance(cells, slot_idx):
         assert got == c0.beta1, (got, c0.beta1)
     if c0.opt in VARIANTS:
         optim = VARIANTS[c0.opt][1](optim, c0)
+    optim.toy_slot = slot_idx                         # KFR_VARIANTS: which module's (inputs, dL/dy) the step reads
     assert bool(getattr(optim, "center_stats", False)) == ("--cw_center_stats" in argv)
     A = [getattr(c.net, slot).lora_A["default"].weight for c in cells]
     Bw = [getattr(c.net, slot).lora_B["default"].weight for c in cells]
@@ -347,11 +348,24 @@ register_variant("nys_mspec", "nys", _assert_attrs_lowrank(cw_merged_fro=True, c
                                                           cw_fro_magnitude=False), ["--cw_merged_fro", "--cw_merged_keep_split"])
 
 
-def _dimuon_mfro(ref, c):
+KFR_EMA = 0.95             # EMA decay over steps of the KFAC rank-side factors C_A, C_B (dimuon_kfr*_mfro_*)
+KFR_DAMP = 1e-3            # trace-relative damping: (C + KFR_DAMP * tr(C)/r * I)^-p
+# name -> (power p, Fisher): "emp" = delta from the minibatch's data labels, "true" = labels sampled from the model
+KFR_VARIANTS = {"dimuon_kfr_mfro_p2": (0.5, "emp"), "dimuon_kfr_mfro_p4": (0.25, "emp"),
+                "dimuon_kfrt_mfro_p2": (0.5, "true"), "dimuon_kfrt_mfro_p4": (0.25, "true")}
+
+
+def _dimuon_mfro(ref, c, kfr_power=None):
     """DiMuon (conditioner power 1/4, conditioners from the old momentum: the vendored step's direction) with the
     merged Frobenius magnitude rule in place of its per-factor rank-scaled target. Built from the vendored Dimuon
-    instance's hyperparameters; params [A_0, B_0, A_1, B_1, ...] (build_instance asserts that order)."""
+    instance's hyperparameters; params [A_0, B_0, A_1, B_1, ...] (build_instance asserts that order).
+
+    kfr_power p (KFR_VARIANTS): before the merged rule the DiMuon directions are conditioned on the rank side,
+    D_A <- C_A^-p D_A, D_B <- D_B C_B^-p, with C_A = E[hdot hdotᵀ], C_B = E[h hᵀ] (lora_playground.kfac_rside; mean
+    over the step's B*m labelled examples, EMA KFR_EMA over steps, damping KFR_DAMP tr/r). The runner sets
+    `kfr_batch` = (layer inputs (cells, n, d_in), per-example dL/dy (cells, n, d_out)) before every step."""
     import ce_momentum as cm
+    from lora_playground.kfac_rside import damped_inv_power, rside_factors
     from lora_playground.optim import merged_fro_step
     from lora_playground.third_party import dimuon as dm
     assert type(ref).__name__ == "Dimuon" and ref.grad_clip_norm == 0
@@ -381,9 +395,20 @@ def _dimuon_mfro(ref, c):
                 for i, p in enumerate(plist):
                     dirs[p] = d[i]
             As, Bs = ps[0::2], ps[1::2]
-            dA, dB, _, hit = merged_fro_step(torch.stack([p.detach() for p in As]), torch.stack([p.detach() for p in Bs]),
-                                             torch.stack([dirs[p] for p in As]), torch.stack([dirs[p] for p in Bs]),
-                                             lr, self.mfro_scale)
+            A_, B_ = torch.stack([p.detach() for p in As]), torch.stack([p.detach() for p in Bs])
+            WA, WB = torch.stack([dirs[p] for p in As]), torch.stack([dirs[p] for p in Bs])
+            if self.kfr_power is not None:
+                X, D = self.kfr_batch
+                self.kfr_batch = None                 # consumed: a stale batch must never condition a later step
+                CA, CB = rside_factors(A_, B_, X, D, self.mfro_scale)
+                if self.kfr_CA is None:
+                    self.kfr_CA, self.kfr_CB = CA, CB
+                else:
+                    self.kfr_CA = KFR_EMA * self.kfr_CA + (1 - KFR_EMA) * CA
+                    self.kfr_CB = KFR_EMA * self.kfr_CB + (1 - KFR_EMA) * CB
+                WA = damped_inv_power(self.kfr_CA, self.kfr_power, KFR_DAMP) @ WA.float()
+                WB = WB.float() @ damped_inv_power(self.kfr_CB, self.kfr_power, KFR_DAMP)
+            dA, dB, _, hit = merged_fro_step(A_, B_, WA, WB, lr, self.mfro_scale)
             for i, (a, b) in enumerate(zip(As, Bs)):
                 a.add_(dA[i].to(a.dtype))
                 b.add_(dB[i].to(b.dtype))
@@ -400,12 +425,47 @@ def _dimuon_mfro(ref, c):
                      momentum_dtype=ref.momentum_dtype)
     opt.mfro_scale = float(c.net.m1.scale)            # the forward's merged-weight scale alpha / r
     opt.merged_fro_floor_hits = opt.merged_fro_steps = None
+    opt.kfr_power, opt.kfr_batch, opt.kfr_CA, opt.kfr_CB = kfr_power, None, None, None
     return opt
 
 
 register_variant("dimuon_mfro", "dimuon", _dimuon_mfro)
+for _name, (_p, _) in KFR_VARIANTS.items():
+    register_variant(_name, "dimuon", lambda ref, c, _p=_p: _dimuon_mfro(ref, c, kfr_power=_p))
 register_variant("polora_noradius", "polora", _assert_attrs(cw_no_radius=True, cw_unpinned=False, precond="product"),
                  ["--cw_no_radius"], scalar_lr=True)
+
+
+@torch.no_grad()
+def kfr_acts(X, h, logits, M2, Y, cells):
+    """Per-example (layer input, dL/dy) of both LoRA modules of the KFR_VARIANTS cells, for one minibatch: X (c, n, d_in)
+    inputs, h = X M1ᵀ (c, n, d_h) hidden, logits z = h M2ᵀ + b (c, n, V), M2 (c, V, d_h) merged second-layer weight,
+    Y (c, n) data labels. With E = softmax(z) - onehot(label), the gradient of the per-example CE (not divided by n):
+    module m2 (input h, output z) has dL/dz = E; module m1 (input x, output h) has dL/dh = E M2. label = Y (empirical
+    Fisher) or a draw from softmax(z) on the cell's own generator c.g_kfr (true Fisher; the training draws are
+    untouched). Returns [((x, dL/dh), (h, dL/dz)) per cell]."""
+    P = torch.softmax(logits.float(), -1)
+    lab = torch.stack([torch.multinomial(P[j], 1, generator=c.g_kfr).squeeze(1) if KFR_VARIANTS[c.opt][1] == "true"
+                       else Y[j] for j, c in enumerate(cells)])
+    E = P.scatter_add(-1, lab[..., None], -torch.ones_like(P[..., :1]))
+    D1 = torch.bmm(E, M2.float())
+    return [((X[j], D1[j]), (h[j], E[j])) for j in range(len(cells))]
+
+
+def kfr_record(optim, j, step, frac, slot):
+    """Condition numbers of the KFR cell j's EMA rank-side factors in one module slot after a step: kappa of C and of
+    the damped C + KFR_DAMP tr(C)/r I that the inverse power uses, and tr C."""
+    from lora_playground.kfac_rside import psd_condition
+    out = dict(kind="kfr", step=step, frac=frac, slot=slot)
+    for nm, C in (("CA", optim.kfr_CA[j]), ("CB", optim.kfr_CB[j])):
+        C = C.double()
+        r = C.shape[-1]
+        tr = torch.trace(C)
+        out[f"kappa_{nm}"] = float(psd_condition(C))
+        out[f"kappa_{nm}_damped"] = float(psd_condition(C + KFR_DAMP * tr / r * torch.eye(r, dtype=C.dtype,
+                                                                                         device=C.device)))
+        out[f"tr_{nm}"] = float(tr)
+    return out
 
 
 class CellFailure(RuntimeError):
@@ -555,6 +615,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                       for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
         c.probes = []
         c.sharp_steps = {int(round(c.T * f)) for f in (getattr(c, "sharp_fracs", None) or [])}
+        if c.opt in KFR_VARIANTS and KFR_VARIANTS[c.opt][1] == "true":   # sampled labels: own generator
+            c.g_kfr = torch.Generator(device=dev).manual_seed(3_000_000 + c.seed)
     # optimizer instances: (instance key, slot) -> cells in batch order
     groups = {}
     for c in cells:
@@ -652,6 +714,12 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 n, V = logits.shape[1], logits.shape[2]
                 lv = nn.functional.cross_entropy(logits.reshape(-1, V), f["Y"].reshape(-1), reduction="none")
                 losses.append((cs, lv.view(len(cs), n).mean(1)))
+                kidx = [j for j, c in enumerate(cs) if c.opt in KFR_VARIANTS]
+                if kidx:                              # KFAC rank-side variants: per-example inputs and dL/dy
+                    acts = kfr_acts(f["X"][kidx], h[kidx].detach(), logits[kidx].detach(), M2[kidx].detach(),
+                                    f["Y"][kidx], [cs[j] for j in kidx])
+                    for j, a_ in zip(kidx, acts):
+                        cs[j]._acts = a_
                 if f["gn"]:
                     f["lv"] = losses[-1][1]
             fin = torch.cat([torch.isfinite(lv) for _, lv in losses]).tolist()
@@ -696,6 +764,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             else:
                 optim.param_groups[0]["lr"] = PerCellLR(
                     [c.lrs[t] if (t < c.T and c.dead_at is None) else 0.0 for c in cs], dev)
+            if cs[0].opt in KFR_VARIANTS:             # this module slot's (inputs, dL/dy), cell order
+                sl = optim.toy_slot
+                optim.kfr_batch = (torch.stack([c._acts[sl][0] for c in cs]), torch.stack([c._acts[sl][1] for c in cs]))
             try:
                 optim.step()
             except Exception as e:                    # name the cells whose grads/params are non-finite
@@ -710,6 +781,11 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 if c.opt in SCALAR_LR and c.dead_at is not None:
                     for p_, p0 in zip(c.net.parameters(), c.init):
                         p_.copy_(p0)
+        for optim, cs in instances:
+            if cs[0].opt in KFR_VARIANTS:
+                for j, c in enumerate(cs):
+                    if (t + 1) in c.rec and c.dead_at is None and t < c.T:
+                        c.probes.append(kfr_record(optim, j, t + 1, (t + 1) / c.T, ("m1", "m2")[optim.toy_slot]))
         for c in h1_cells:
             c.probes.append(h1_record(c, t + 1, c.lrs[t]))
             del c._h1
@@ -772,6 +848,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         r["knobs"] = {k: getattr(c, k) for k in RECORD_KNOBS}
         r["knobs"]["T_ref"] = t_ref(c)
         r["knobs"]["schedule"] = c.schedule
+        if c.opt in KFR_VARIANTS:
+            r["knobs"].update(kfr_power=KFR_VARIANTS[c.opt][0], kfr_fisher=KFR_VARIANTS[c.opt][1], kfr_ema=KFR_EMA,
+                              kfr_damp=KFR_DAMP)
         if c.quad:
             r["knobs"].update(loss_kind="quad", quad_sigma=float(getattr(c, "quad_sigma", 0.0)))
         if c.schedule == "wsd":
