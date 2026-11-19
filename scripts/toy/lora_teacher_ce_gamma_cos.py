@@ -7,8 +7,9 @@ TEST 1 (gamma): ce_mgd arm kdir with delta_A = delta_B = 0 and gamma_A(t) = gamm
   Per singular direction i of W = s B A the branch step gains are k_i ∝ (S_i / mean S)^gamma, rescaled so each
   branch's merged step keeps its Frobenius norm (shape only). Configs: base (0 -> 0), a (-0.5 -> 0), b (0 -> 0.5),
   c (-0.5 -> 0.5), d (-1 -> 1).
-TEST 2 (cos): lr(t) = eta_p (1 + cos(pi t / T)) / 2, eta_p in {1.0, 1.15, 1.3} x the tuned peak, against linear decay
-  at the tuned peak. Implemented as the ce_mgd c1 arm with one keypoint per step (K = T): ln c_t = ln(lr_cos(t) /
+TEST 2 (cos): lr shapes at eta_p in {1.0, 1.15, 1.3} x the tuned peak, against linear decay at the tuned peak:
+  cosine eta_p (1 + cos(pi t / T)) / 2; hsq = hold eta_p for t < T/4 then eta_p (1 - u)^2, u = (t - T/4) / (3T/4)
+  (WSD-style hold then convex decay); hlin = the same hold then eta_p (1 - u). Implemented as the ce_mgd c1 arm with one keypoint per step (K = T): ln c_t = ln(lr_cos(t) /
   lr_lin(t)), so interp returns ln c_t at step t and the merged step is multiplied by c_t (merged rule is linear in
   lr). The linear config has ln c = 0, i.e. c = 1 exactly (= base).
 
@@ -41,7 +42,8 @@ T_FULL = {128: 1125, 16: 9000}                         # N = 144000 examples-bat
 FIT, UNSEEN = (100, 101, 102), (200, 201, 202)
 SEEDS = FIT + UNSEEN
 GAMMA_CFGS = {"base": (0.0, 0.0), "a": (-0.5, 0.0), "b": (0.0, 0.5), "c": (-0.5, 0.5), "d": (-1.0, 1.0)}
-COS_CFGS = {"lin": None, "cos1.00": 1.0, "cos1.15": 1.15, "cos1.30": 1.3}
+# (shape, eta_p / tuned peak); "lin" = the base (linear decay at the tuned peak)
+COS_CFGS = {"lin": None, **{f"{k}{m:.2f}": (k, m) for k in ("cos", "hsq", "hlin") for m in (1.0, 1.15, 1.3)}}
 FRACS = (0.01, 0.1, 0.25, 0.5, 1.0)
 FP = None
 
@@ -75,14 +77,28 @@ def gamma_theta(g0, g1):
     return th
 
 
-def cos_lnc(eta_mult, lin):
-    """ln(lr_cos(t) / lr_lin(t)) for t < T; lin = the Toy's linear-decay lrs (lr* (T - t) / T)."""
+def target_lr(cfg, t, T, peak):
+    """Schedule shapes of TEST 2 at step t < T (peak = tuned lr*, eta_p = mult x peak):
+    cos   eta_p (1 + cos(pi t / T)) / 2
+    hsq   eta_p for t < T/4, then eta_p (1 - u)^2, u = (t - T/4) / (3T/4)   (hold, then convex decay)
+    hlin  eta_p for t < T/4, then eta_p (1 - u)                            (hold, then linear decay)
+    None  peak (T - t) / T (the base's HF linear decay)."""
+    if cfg is None:
+        return peak * (T - t) / T
+    kind, mult = cfg
+    eta = mult * peak
+    if kind == "cos":
+        return eta * (1 + math.cos(math.pi * t / T)) / 2
+    u = max(0.0, (t - T / 4) / (3 * T / 4))
+    return eta * ((1 - u) ** 2 if kind == "hsq" else (1 - u))
+
+
+def cos_lnc(cfg, lin):
+    """ln(lr_target(t) / lr_lin(t)) for t < T; lin = the Toy's linear-decay lrs (lr* (T - t) / T). 0 for the base."""
     T = len(lin)
-    if eta_mult is None:
+    if cfg is None:
         return torch.zeros(T, dtype=torch.float64)
-    eta = eta_mult * lin[0]
-    return torch.tensor([math.log(eta * (1 + math.cos(math.pi * t / T)) / 2 / lin[t]) for t in range(T)],
-                        dtype=torch.float64)
+    return torch.tensor([math.log(target_lr(cfg, t, T, lin[0]) / lin[t]) for t in range(T)], dtype=torch.float64)
 
 
 def build(test, B, T, arm_override=None):
@@ -145,8 +161,7 @@ def cmd_sanity(B, T_short):
     for n in names:
         i = names.index(n) * len(SEEDS)
         rows[n] = {t: dict(lr=tt.lrs[t] * math.exp(mg.interp(meta[0], t, T)[i].item()),
-                           target=(COS_CFGS[n] * tt.lrs[0] * (1 + math.cos(math.pi * t / T)) / 2
-                                   if COS_CFGS[n] else tt.lrs[t])) for t in steps}
+                           target=target_lr(COS_CFGS[n], t, T, tt.lrs[0])) for t in steps}
     res["lr_realized"] = rows
     log(os.path.join(OUT, "sanity.jsonl"), res)
     if not res["pass"]:
@@ -197,7 +212,8 @@ def cmd_summary():
     out.append("")
     for test, title, base in (("gamma", "TEST 1: kdir, delta = 0, gamma(t) linear gamma_0 -> gamma_1 (both branches)",
                                "base"),
-                              ("cos", "TEST 2: cosine decay at eta_p = mult x tuned peak vs linear at tuned peak",
+                              ("cos", "TEST 2: lr shapes at eta_p = mult x tuned peak vs linear at tuned peak (cos = cosine decay; hsq = hold T/4 then "
+                               "(1-u)^2; hlin = hold T/4 then (1-u))",
                                "lin")):
         out.append(f"## {title}")
         out.append(f"{'B':>4} {'config':>8} {'value':>12} {'KL base FIT':>12} {'Delta FIT':>18} {'Delta UNSEEN':>18}"
@@ -215,7 +231,7 @@ def cmd_summary():
                 mf, sf, df = paired(k[:3], kb[:3])
                 mu, su, du = paired(k[3:], kb[3:])
                 val = r["cfg_values"][n]
-                vs = f"{val[0]:+.1f}->{val[1]:+.1f}" if isinstance(val, list) else f"x{val:.2f}"
+                vs = f"{val[0]:+.1f}->{val[1]:+.1f}" if test == "gamma" else f"{val[0]} x{val[1]:.2f}"
                 out.append(f"{B:>4} {n:>8} {vs:>12} {sum(kb[:3]) / 3:12.6f} {mf * 1e4:+8.2f} +- {sf * 1e4:5.2f}"
                            f" {mu * 1e4:+8.2f} +- {su * 1e4:5.2f}   "
                            + " ".join(f"{x * 1e4:+.2f}" for x in df) + " | " + " ".join(f"{x * 1e4:+.2f}" for x in du))
