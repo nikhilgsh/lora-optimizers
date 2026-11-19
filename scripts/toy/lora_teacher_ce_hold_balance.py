@@ -56,15 +56,18 @@ FP = None
 
 RED_LIN, RED_NOHOLD = (0.85, 1.0, 1.15), (1.3, 1.5, 1.75)
 RED_TREATS = ("T0", "T1", "T1s", "T2", "T2s")
+SCALE_C, PISSA_C = (0.01, 0.03, 0.1, 0.3, 1.0), (0.1, 0.3, 1.0)
+SCALE_TREATS = ("T0",) + tuple(f"T2c{c:g}" for c in SCALE_C) + tuple(f"PIc{c:g}" for c in PISSA_C)
 
 
 def layout(B, premise=False, kind="main"):
     """[(name, treatment, sched)], sched None (linear at lr*) or ('hsq', mult, h). T0-lin first.
     kind='reduced': treatments RED_TREATS (+ PERIODIC_T at B16) x {linear at RED_LIN x lr* (x1.00 = None, others
     ('hlin', mult, 0) = mult x linear), no-hold (1-t/T)^2 at RED_NOHOLD x lr*}."""
-    if kind == "reduced":
+    if kind in ("reduced", "scale"):
         out = []
-        for t in RED_TREATS + (PERIODIC_T if B == 16 else ()):
+        treats = SCALE_TREATS if kind == "scale" else RED_TREATS + (PERIODIC_T if B == 16 else ())
+        for t in treats:
             for m in RED_LIN:
                 out.append((f"{t}_lin", t, None) if m == 1.0 else (f"{t}_lin{m:.2f}", t, ("hlin", m, 0.0)))
             for m in RED_NOHOLD:
@@ -119,6 +122,34 @@ class HBToy(mg.Toy):
         return torch.stack(out)
 
 
+def init_factors(tt, tr, seed, k, A_std):
+    """(A0, B0) in float64 for pair k of a shifted-base init treatment, or None for B = 0 inits (T0, T1*).
+    T2 / T2c<c>: B = Q diag(S) U^T for A_std = U diag(S) V^T (Q random orthonormal d_out x r), so B^T B = A A^T;
+      both factors then multiplied by c (offset s B0 A0 scales as c^2). T2 == T2c1.
+    T2s: B iid Gaussian with ||B||_F = ||A_std||_F, A = A_std.
+    PIc<c> (PiSSA-style): base W0 = U S V^T, B0 = sqrt(c / s) U_r S_r^1/2, A0 = sqrt(c / s) S_r^1/2 V_r^T, so
+      s B0 A0 = c x (top-r part of W0); same for every seed (W0 is shared)."""
+    r = A_std.shape[0]
+    if tr.startswith("PIc"):
+        c = float(tr[3:])
+        W0 = (tt.pb["W1"] if k == 0 else tt.pb["W2"]).double()
+        U, S, Vh = torch.linalg.svd(W0, full_matrices=False)
+        f = math.sqrt(c / tt.scale)
+        sh = S[:r].sqrt()
+        return f * sh[:, None] * Vh[:r], f * U[:, :r] * sh
+    if not (tr in ("T2", "T2s") or tr.startswith("T2c")):
+        return None
+    d_out = tt.a_.d_h if k == 0 else tt.a_.V
+    g = torch.Generator().manual_seed(40_000 + 2 * seed + k)
+    Z = torch.randn(d_out, r, generator=g, dtype=torch.float64).to(A_std.device)
+    if tr == "T2s":
+        return A_std, Z * (A_std.norm() / Z.norm())
+    c = float(tr[3:]) if tr.startswith("T2c") else 1.0
+    U, S, Vh = torch.linalg.svd(A_std, full_matrices=False)
+    Q, _ = torch.linalg.qr(Z)
+    return c * A_std, c * ((Q * S) @ U.T)
+
+
 def build(B, T, cells_layout, arm="c1"):
     names = [c[0] for c in cells_layout]
     seeds = [s for _ in names for s in SEEDS]
@@ -127,22 +158,15 @@ def build(B, T, cells_layout, arm="c1"):
     tt.W1 = tt.W1.contiguous().clone()
     tt.W2 = tt.W2.contiguous().clone()
     treat = [c[1] for c in cells_layout for _ in SEEDS]
-    dims_out = [tt.a_.d_h, tt.a_.V]
     for j, (tr, seed) in enumerate(zip(treat, seeds)):
-        if tr not in ("T2", "T2s"):
-            continue
         for k in range(2):
-            A = tt.init[k][j].double()
-            g = torch.Generator().manual_seed(40_000 + 2 * seed + k)
-            Z = torch.randn(dims_out[k], A.shape[0], generator=g, dtype=torch.float64).to(A.device)
-            if tr == "T2":
-                U, S, Vh = torch.linalg.svd(A, full_matrices=False)
-                Q, _ = torch.linalg.qr(Z)
-                Bm = (Q * S) @ U.T
-            else:
-                Bm = Z * (A.norm() / Z.norm())
+            f = init_factors(tt, tr, seed, k, tt.init[k][j].double())
+            if f is None:
+                continue
+            A, Bm = f
             W = tt.W1 if k == 0 else tt.W2
             W[j] = (W[j].double() - tt.scale * Bm @ A).to(W.dtype)
+            tt.init[k][j] = A.to(tt.init[k].dtype)
             tt.init[2 + k][j] = Bm.to(tt.init[2 + k].dtype)
     # schedules: full horizon lrs define the shape; T may be shorter (sanity), the shape is cut at T
     lin = tt.lrs
@@ -282,6 +306,64 @@ def cmd_sanity(B, T_short, kind="main"):
     print("SANITY PASS" if res["pass"] else "SANITY FAIL", flush=True)
     if not res["pass"]:
         raise SystemExit(1)
+
+
+@torch.no_grad()
+def merged_kl(tt, M1, M2):
+    """Held-out KL(p* || p) of a model with merged weights M1, M2 (as HBToy.kl)."""
+    x, p = tt.pb["x_eval"].double(), tt.pb["p_eval"].double()
+    ent = -(p * torch.log(p.clamp_min(1e-30))).sum(-1).mean()
+    lp = torch.log_softmax((x @ M1.T) @ M2.T + tt.pb["b"].double()[None, :], -1)
+    return (-(p * lp).sum(-1).mean() - ent).item()
+
+
+@torch.no_grad()
+def cmd_rankcheck():
+    """Rank-floor check for the shifted-base inits. With the shifted base W0' = W0 - O (O = s B0 A0), the adapter must
+    reach W* - W0' = DeltaW* + O, DeltaW* = teacher - W0 (rank kstar). Per treatment, seed and layer: Frobenius residual
+    of the best rank-r fit, ||M - trunc_r(M)||_F / ||DeltaW*||_F for M = DeltaW* + O, and the held-out KL of the
+    feasible model W0' + trunc_r(DeltaW* + O) minus the KL of the teacher weights (= W0 + DeltaW*, T0's rank-r optimum
+    since rank DeltaW* = kstar <= r). The truncation is a feasible point, so its KL excess bounds the rank floor from
+    above (an input-weighted fit can only do better)."""
+    lay = [(f"{t}_lin", t, None) for t in SCALE_TREATS]
+    tt, _, names, treat = build(128, 2, lay)
+    r = tt.a_.r
+    dW = [(tt.pb["T1"] - tt.pb["W1"]).double(), (tt.pb["T2"] - tt.pb["W2"]).double()]
+    kl_teacher = merged_kl(tt, tt.pb["T1"].double(), tt.pb["T2"].double())
+    Vx, sq = tt.pb["Vx"].double(), tt.pb["sq"].double()
+    Cx = (Vx * sq ** 2) @ Vx.T
+    Chid = tt.pb["T1"].double() @ Cx @ tt.pb["T1"].double().T
+
+    def psd_pow(C, pw):
+        w, V = torch.linalg.eigh(C)
+        return (V * w.clamp_min(1e-12 * w.max()) ** pw) @ V.T
+    Ch = [psd_pow(Cx, 0.5), psd_pow(Chid, 0.5)]
+    Chi = [psd_pow(Cx, -0.5), psd_pow(Chid, -0.5)]
+    out = dict(kl_teacher=kl_teacher, r=r, kstar=tt.a_.kstar,
+               dW_fro=[d.norm().item() for d in dW], dW_rank_sv=[torch.linalg.svdvals(d)[r - 1:r + 2].tolist() for d in dW],
+               rows={})
+    seeds = [s for _ in names for s in SEEDS]
+    for j, (tr, seed) in enumerate(zip(treat, seeds)):
+        Ms, Mw, res, resw, offs = [], [], [], [], []
+        for k in range(2):
+            A0, B0 = tt.init[k][j].double(), tt.init[2 + k][j].double()
+            O = tt.scale * B0 @ A0
+            M = dW[k] + O
+            U, S, Vh = torch.linalg.svd(M, full_matrices=False)
+            Mr = (U[:, :r] * S[:r]) @ Vh[:r]
+            # input-weighted fit: trunc_r(M C^1/2) C^-1/2, C = input covariance of the layer (teacher hidden for m2)
+            Uw, Sw, Vw = torch.linalg.svd(M @ Ch[k], full_matrices=False)
+            Mrw = ((Uw[:, :r] * Sw[:r]) @ Vw[:r]) @ Chi[k]
+            Wp = (tt.W1 if k == 0 else tt.W2)[j].double()
+            Ms.append(Wp + Mr)
+            Mw.append(Wp + Mrw)
+            res.append(((M - Mr).norm() / dW[k].norm()).item())
+            resw.append(((M - Mrw) @ Ch[k]).norm().item() / (dW[k] @ Ch[k]).norm().item())
+            offs.append(O.norm().item())
+        out["rows"].setdefault(tr, []).append(dict(seed=seed, offset_fro=offs, resid_rel=res, resid_w_rel=resw,
+                                                   kl_excess=merged_kl(tt, *Ms) - kl_teacher,
+                                                   kl_excess_w=merged_kl(tt, *Mw) - kl_teacher))
+    log(os.path.join(OUT, "rankcheck.jsonl"), out)
 
 
 def cmd_run(B, kind="main"):
@@ -472,7 +554,7 @@ def summary_reduced(r, out):
     out.append("#### (d) matrix vs scalar (and periodic): KL(first) - KL(second), each at its own ALL6-best peak; "
                "and at the same peak (lin x1.00, no-hold x1.50); ALL6, 1e-4 (< 0 = first better)")
     for a_, b_ in (("T1", "T1s"), ("T2", "T2s"), ("T1p", "T1sp"), ("T1p", "T1"), ("T1sp", "T1s"), ("T2", "T1"),
-                   ("T2s", "T1s")):
+                   ("T2s", "T1s"), ("PIc1", "T2c1"), ("PIc0.3", "T2c0.3"), ("PIc0.1", "T2c0.1")):
         if a_ not in treats or b_ not in treats:
             continue
         row = []
@@ -509,21 +591,21 @@ def summary_reduced(r, out):
     out.append("")
 
 
-def cmd_summary_reduced():
+def cmd_summary_reduced(kind="reduced"):
     out = ["# Balance treatments x {linear, no-hold (1-t/T)^2}, CE toy sweep G, dimuon_mfro, prod arithmetic; driver "
-           "scripts/toy/lora_teacher_ce_hold_balance.py (layout kind 'reduced')",
-           "# records results/lora_teacher_ce/hold_balance/{sanity,run_reduced_B*}.jsonl; differences in 1e-4, mean +- "
+           "scripts/toy/lora_teacher_ce_hold_balance.py (layout kind '" + kind + "')",
+           "# records results/lora_teacher_ce/hold_balance/{sanity,run_" + kind + "_B*}.jsonl; differences in 1e-4, mean +- "
            "paired SE over seeds (SE = sd/sqrt(n)); FIT 100-102, UNSEEN 200-202; one batch per B, all comparisons "
            "paired inside it.", ""]
     fps = set()
     for B in (128, 16):
-        p = os.path.join(OUT, f"run_reduced_B{B}.jsonl")
+        p = os.path.join(OUT, f"run_{kind}_B{B}.jsonl")
         if os.path.exists(p):
             fps |= {json.loads(l)["fingerprint"] for l in open(p)}
     out.append(f"# fingerprint(s): {sorted(fps)}")
     for l in open(os.path.join(OUT, "sanity.jsonl")):
         s = json.loads(l)
-        if s.get("kind") != "reduced":
+        if s.get("kind") != kind:
             continue
         out.append(f"# sanity B{s['B']} T{s['T']} cells {s['cells']}: pass={s['pass']} T0lin_vs_base_maxdiff "
                    f"{s['T0lin_vs_base_maxdiff']} init_kl_maxdiff " + json.dumps(
@@ -531,12 +613,36 @@ def cmd_summary_reduced():
                    + f" rebalance_rel_err {json.dumps(s['rebalance_rel_err_BA'])} peak {s['peak_mem_gb']:.1f} GB")
     out.append("")
     for B in (128, 16):
-        r = _last(os.path.join(OUT, f"run_reduced_B{B}.jsonl"))
+        r = _last(os.path.join(OUT, f"run_{kind}_B{B}.jsonl"))
         if r is None:
             out.append(f"## B{B}: missing")
             continue
         out.append(f"## B{B}")
         summary_reduced(r, out)
+    print("\n".join(out))
+
+
+def summary_rankcheck():
+    r = _last(os.path.join(OUT, "rankcheck.jsonl"))
+    if r is None:
+        return
+    out = ["## RANK CHECK (cmd_rankcheck docstring): offset O = s B0 A0, M = DeltaW* + O; resid = ||M - trunc_r(M)||_F / "
+           "||DeltaW*||_F per layer [m1, m2]; KL excess = KL(W0' + trunc_r(M)) - KL(teacher), 1e-4; mean [min, max] "
+           "over the 6 seeds",
+           f"# r {r['r']}, kstar {r['kstar']}, ||DeltaW*||_F {[round(x, 3) for x in r['dW_fro']]}, sigma_r..r+2(DeltaW*) "
+           f"{[[float(f'{v:.1e}') for v in x] for x in r['dW_rank_sv']]}, KL(teacher) {r['kl_teacher']:.6f}",
+           f"{'treat':>8} {'||O||_F m1':>11} {'||O||_F m2':>11} {'resid m1':>9} {'resid m2':>9} {'KL excess':>24}"
+           f" {'residW m1':>9} {'residW m2':>9} {'KL excess W':>24}   (W = input-weighted fit; resid relative to "
+           "||DeltaW* C^1/2||_F)"]
+    for tr, rows in r["rows"].items():
+        mean = lambda xs: sum(xs) / len(xs)
+        ke = [x["kl_excess"] * 1e4 for x in rows]
+        kw = [x["kl_excess_w"] * 1e4 for x in rows]
+        out.append(f"{tr:>8} {mean([x['offset_fro'][0] for x in rows]):11.4f} {mean([x['offset_fro'][1] for x in rows]):11.4f}"
+                   f" {mean([x['resid_rel'][0] for x in rows]):9.4f} {mean([x['resid_rel'][1] for x in rows]):9.4f} "
+                   f"{mean(ke):8.2f} [{min(ke):.2f}, {max(ke):.2f}]"
+                   f" {mean([x['resid_w_rel'][0] for x in rows]):9.4f} {mean([x['resid_w_rel'][1] for x in rows]):9.4f} "
+                   f"{mean(kw):8.2f} [{min(kw):.2f}, {max(kw):.2f}]")
     print("\n".join(out))
 
 
@@ -605,4 +711,5 @@ if __name__ == "__main__":
     if not cmd.startswith("summary"):
         setup()
     {"premise": cmd_premise, "sanity": cmd_sanity, "run": cmd_run, "summary": cmd_summary,
-     "summary_reduced": cmd_summary_reduced}[cmd](*sys.argv[2:])
+     "summary_reduced": cmd_summary_reduced, "rankcheck": cmd_rankcheck,
+     "summary_scale": lambda: (cmd_summary_reduced("scale"), summary_rankcheck())}[cmd](*sys.argv[2:])
