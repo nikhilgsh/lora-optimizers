@@ -1,0 +1,163 @@
+# Sweep MS (merged-rule decomposition) at m=128 a=1.5 beta=0.15 N=144000 (T = 9000 / 1125 at B16 / B128), linear decay to 0, all eager, beta1 0.9, seeds 0-2, GPU NVIDIA RTX PRO 6000 Blackwell Server Edition.
+# Runs: new arms + probe reruns results/lora_teacher_ce/mspec_runs_*.jsonl; reused tuned finals results/lora_teacher_ce/radius_runs_G.jsonl. Code: scripts/toy/lora_teacher_ce_mspec.py, scripts/toy/lora_teacher_ce_batched.py (nys_mspec, h1_record, gn_record), lora_playground/optim.py merged_fro_step(factor_norm='keep') / --cw_merged_keep_split.
+# Regenerate: PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_mspec.py summary "<gpu>"
+# Pre-registered reading (written before any MS run):
+#   (MS1) decomposition at B in {16, 128}: with d_X = L*(X) - L*(nys) paired per seed,
+#         nys_mspec ~ nys_mfro (|d_mspec - d_mfro| < 2 SE and d_mfro resolved) -> the time profile (i) carries the
+#         merged rule's effect; nys_mspec ~ nys -> the A/B split (ii) carries it; in between -> both.
+# Definitions. L*(arm, B) = 3-seed-mean final held-out KL at the arm's best grid lr (ms.tune); +- = seed SE. d = paired-per-seed difference of finals, each arm at its own lr*, +- = SE of the paired differences. bracketed = lr* strictly inside the arm's grid. Arms in sweep G are tuned from radius_runs_G.jsonl only.
+
+## Nystrom decomposition: L*(B) +- seed SE @ lr* [grid lo..hi, bracketed?] | d vs nys (paired)
+nys                   B16 0.12300+-0.00002 @0.3 [0.055..1.8,ok] d +0.00000+-0.00000   B128 0.12446+-0.00004 @0.55 [0.18..5.5,ok] d +0.00000+-0.00000
+nys_mspec             B16 0.12318+-0.00001 @0.3 [0.03..3,ok] d +0.00018+-0.00001   B128 0.12386+-0.00009 @1 [0.1..10,ok] d -0.00060+-0.00010
+nys_mfro              B16 0.12319+-0.00002 @0.3 [0.018..1.8,ok] d +0.00019+-0.00001   B128 0.12379+-0.00007 @1 [0.1..10,ok] d -0.00067+-0.00006
+dimuon                B16 0.12332+-0.00004 @0.018 [0.0055..0.18,ok] d +0.00032+-0.00004   B128 0.12358+-0.00006 @0.055 [0.018..0.55,ok] d -0.00089+-0.00005
+dimuon_mfro           B16 0.12331+-0.00004 @0.18 [0.018..1.8,ok] d +0.00031+-0.00006   B128 0.12353+-0.00004 @0.55 [0.1..10,ok] d -0.00093+-0.00006
+
+## MS1 decomposition: d_mspec, d_mfro vs nys and d_mspec - d_mfro (paired per seed)
+B16: d_mspec +0.00018+-0.00001  d_mfro +0.00019+-0.00001  mspec-mfro -0.00001+-0.00002  share of the mfro effect carried by the time profile d_mspec/d_mfro = +0.96
+B128: d_mspec -0.00060+-0.00010  d_mfro -0.00067+-0.00006  mspec-mfro +0.00007+-0.00005  share of the mfro effect carried by the time profile d_mspec/d_mfro = +0.89
+
+## Reproduction of reused sweep-G finals by the probe reruns (same cell, different batch layout): max |final_rerun - final_G| over seeds, per (arm, B, lr)
+dimuon         B16   lr 0.01   max|diff| 1.91e-06 (n 3)
+dimuon         B16   lr 0.018  max|diff| 9.54e-07 (n 3)
+dimuon         B16   lr 0.03   max|diff| 3.48e-05 (n 3)
+dimuon         B128  lr 0.03   max|diff| 1.24e-05 (n 3)
+dimuon         B128  lr 0.055  max|diff| 1.96e-05 (n 3)
+dimuon         B128  lr 0.1    max|diff| 4.24e-05 (n 3)
+dimuon_mfro    B16   lr 0.1    max|diff| 3.34e-06 (n 3)
+dimuon_mfro    B16   lr 0.18   max|diff| 2.86e-06 (n 3)
+dimuon_mfro    B16   lr 0.3    max|diff| 4.20e-05 (n 3)
+dimuon_mfro    B128  lr 0.3    max|diff| 1.91e-06 (n 3)
+dimuon_mfro    B128  lr 0.55   max|diff| 1.81e-05 (n 3)
+dimuon_mfro    B128  lr 1      max|diff| 1.70e-04 (n 3)
+nys            B16   lr 0.18   max|diff| 1.43e-06 (n 3)
+nys            B16   lr 0.3    max|diff| 9.06e-06 (n 3)
+nys            B16   lr 0.55   max|diff| 1.91e-06 (n 3)
+nys            B128  lr 0.3    max|diff| 1.43e-06 (n 3)
+nys            B128  lr 0.55   max|diff| 1.43e-06 (n 3)
+nys            B128  lr 1      max|diff| 1.43e-06 (n 3)
+nys_mfro       B16   lr 0.18   max|diff| 4.77e-06 (n 3)
+nys_mfro       B16   lr 0.3    max|diff| 1.91e-05 (n 3)
+nys_mfro       B16   lr 0.55   max|diff| 6.63e-05 (n 3)
+nys_mfro       B128  lr 0.55   max|diff| 9.54e-07 (n 3)
+nys_mfro       B128  lr 1      max|diff| 1.91e-06 (n 3)
+nys_mfro       B128  lr 1.8    max|diff| 1.05e-05 (n 3)
+# worst 1.70e-04
+
+## Probe traces at each arm's tuned lr (3-seed mean; per pair = median over m1, m2). frac = step / T (first eval 0.025). ratio = ||scale (B dA + dB A)||_F / lr_t of that step; |A|,|B| = Frobenius norms; sA, sB = sigma_max; imb = (|A|^2 - |B|^2) / (|A|^2 + |B|^2); sr_U = ||U||_F^2 / sigma_max(U)^2 of the merged step U; l2 = sqrt(sum over m1, m2 of |A|^2 + |B|^2) (the toy's param_l2).
+# LLM reference (coordinator's numbers, not re-read here): realized merged step / lr drifts to 0.6x (B16) and 0.8x (B128) for Nystrom standard, 1.5-2x for DiMuon; final adapter param_l2 Nystrom B16 271, B128 standard 238, B128 merged 284, DiMuon B16 198, B128 218.
+nys                   B16   lr* 0.3
+   frac 0.025: ratio 0.913  |A| 7.674 |B| 7.717  sA 3.015 sB 2.949  imb +0.007  sr_U 12.81  l2 15.518
+   frac 0.500: ratio 0.770  |A| 9.918 |B| 10.097  sA 4.064 sB 3.968  imb -0.007  sr_U 14.19  l2 20.689
+   frac 1.000: ratio 0.758  |A| 9.978 |B| 10.094  sA 4.102 sB 4.004  imb -0.000  sr_U 15.04  l2 20.827
+   ratio last/first 0.831  time-mean ratio 0.801  time-mean sr_U 14.49
+   grad norm (window mean, m1 / m2) frac 0.025: 0.3811/0.3878  frac 0.500: 0.3697/0.4185  frac 1.000: 0.3676/0.4207
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.29
+nys                   B128  lr* 0.55
+   frac 0.025: ratio 0.940  |A| 5.386 |B| 7.402  sA 2.097 sB 2.736  imb -0.307  sr_U 10.55  l2 12.955
+   frac 0.500: ratio 0.798  |A| 8.342 |B| 11.137  sA 3.334 sB 4.543  imb -0.261  sr_U 11.32  l2 19.876
+   frac 1.000: ratio 0.790  |A| 8.492 |B| 11.190  sA 3.427 sB 4.611  imb -0.248  sr_U 11.69  l2 20.103
+   ratio last/first 0.840  time-mean ratio 0.810  time-mean sr_U 11.33
+   grad norm (window mean, m1 / m2) frac 0.025: 0.2356/0.2143  frac 0.500: 0.1474/0.1342  frac 1.000: 0.1428/0.1338
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.87
+nys_mspec             B16   lr* 0.3
+   frac 0.025: ratio 1.000  |A| 8.145 |B| 7.380  sA 3.259 sB 2.840  imb +0.110  sr_U 13.27  l2 15.670
+   frac 0.500: ratio 1.000  |A| 9.902 |B| 10.686  sA 4.146 sB 4.693  imb -0.074  sr_U 13.95  l2 21.171
+   frac 1.000: ratio 1.001  |A| 9.934 |B| 10.838  sA 4.185 sB 4.908  imb -0.090  sr_U 14.88  l2 21.419
+   ratio last/first 1.001  time-mean ratio 1.000  time-mean sr_U 14.17
+   grad norm (window mean, m1 / m2) frac 0.025: 0.3805/0.3858  frac 0.500: 0.3667/0.4266  frac 1.000: 0.3634/0.4297
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.30
+nys_mspec             B128  lr* 1
+   frac 0.025: ratio 1.000  |A| 6.795 |B| 8.397  sA 2.723 sB 3.377  imb -0.208  sr_U 11.20  l2 15.285
+   frac 0.500: ratio 1.000  |A| 10.423 |B| 11.650  sA 4.679 sB 5.195  imb -0.098  sr_U 14.03  l2 22.280
+   frac 1.000: ratio 1.000  |A| 10.549 |B| 11.773  sA 4.844 sB 5.325  imb -0.094  sr_U 14.81  l2 22.600
+   ratio last/first 1.000  time-mean ratio 1.000  time-mean sr_U 13.58
+   grad norm (window mean, m1 / m2) frac 0.025: 0.2434/0.2166  frac 0.500: 0.1489/0.1428  frac 1.000: 0.1401/0.1421
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.92
+nys_mfro              B16   lr* 0.3
+   frac 0.025: ratio 1.000  |A| 7.988 |B| 7.493  sA 3.178 sB 2.870  imb +0.073  sr_U 13.12  l2 15.570
+   frac 0.500: ratio 1.000  |A| 10.031 |B| 10.520  sA 4.184 sB 4.644  imb -0.059  sr_U 14.04  l2 21.135
+   frac 1.000: ratio 1.001  |A| 10.101 |B| 10.619  sA 4.245 sB 4.781  imb -0.065  sr_U 14.76  l2 21.375
+   ratio last/first 1.001  time-mean ratio 1.000  time-mean sr_U 14.11
+   grad norm (window mean, m1 / m2) frac 0.025: 0.3802/0.3857  frac 0.500: 0.3661/0.4269  frac 1.000: 0.3628/0.4299
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.31
+nys_mfro              B128  lr* 1
+   frac 0.025: ratio 1.000  |A| 7.176 |B| 8.114  sA 2.927 sB 3.345  imb -0.123  sr_U 11.49  l2 15.328
+   frac 0.500: ratio 1.000  |A| 10.936 |B| 11.537  sA 5.014 sB 5.219  imb -0.045  sr_U 13.55  l2 22.621
+   frac 1.000: ratio 1.000  |A| 11.155 |B| 11.580  sA 5.264 sB 5.321  imb -0.028  sr_U 14.98  l2 22.946
+   ratio last/first 1.000  time-mean ratio 1.000  time-mean sr_U 13.51
+   grad norm (window mean, m1 / m2) frac 0.025: 0.2413/0.2146  frac 0.500: 0.1484/0.1441  frac 1.000: 0.1396/0.1433
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.73
+dimuon                B16   lr* 0.018
+   frac 0.025: ratio 7.178  |A| 5.995 |B| 5.060  sA 1.900 sB 1.729  imb +0.172  sr_U 10.94  l2 11.124
+   frac 0.500: ratio 11.353  |A| 9.826 |B| 8.077  sA 2.975 sB 2.629  imb +0.162  sr_U 14.30  l2 18.911
+   frac 1.000: ratio 11.474  |A| 10.041 |B| 7.975  sA 3.036 sB 2.612  imb +0.198  sr_U 13.86  l2 19.240
+   ratio last/first 1.599  time-mean ratio 11.017  time-mean sr_U 13.96
+   grad norm (window mean, m1 / m2) frac 0.025: 0.3954/0.3826  frac 0.500: 0.3691/0.4214  frac 1.000: 0.3570/0.4239
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.37
+dimuon                B128  lr* 0.055
+   frac 0.025: ratio 5.464  |A| 4.340 |B| 3.502  sA 1.356 sB 1.170  imb +0.209  sr_U 9.28  l2 7.896
+   frac 0.500: ratio 11.640  |A| 9.943 |B| 8.344  sA 3.097 sB 2.745  imb +0.129  sr_U 13.09  l2 19.063
+   frac 1.000: ratio 11.742  |A| 10.172 |B| 8.265  sA 3.153 sB 2.771  imb +0.154  sr_U 13.33  l2 19.419
+   ratio last/first 2.149  time-mean ratio 11.167  time-mean sr_U 13.44
+   grad norm (window mean, m1 / m2) frac 0.025: 0.2420/0.2207  frac 0.500: 0.1591/0.1605  frac 1.000: 0.1290/0.1464
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.77
+dimuon_mfro           B16   lr* 0.18
+   frac 0.025: ratio 1.000  |A| 6.660 |B| 6.464  sA 2.147 sB 2.156  imb +0.031  sr_U 12.21  l2 13.157
+   frac 0.500: ratio 1.000  |A| 9.299 |B| 8.436  sA 2.895 sB 2.783  imb +0.080  sr_U 13.95  l2 18.622
+   frac 1.000: ratio 1.001  |A| 9.440 |B| 8.392  sA 2.934 sB 2.778  imb +0.106  sr_U 13.88  l2 18.901
+   ratio last/first 1.001  time-mean ratio 1.000  time-mean sr_U 13.78
+   grad norm (window mean, m1 / m2) frac 0.025: 0.3966/0.3808  frac 0.500: 0.3671/0.4227  frac 1.000: 0.3570/0.4262
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.35
+dimuon_mfro           B128  lr* 0.55
+   frac 0.025: ratio 1.000  |A| 5.760 |B| 5.819  sA 1.838 sB 1.873  imb -0.010  sr_U 10.06  l2 11.581
+   frac 0.500: ratio 1.000  |A| 9.485 |B| 8.601  sA 3.032 sB 2.834  imb +0.068  sr_U 13.58  l2 18.759
+   frac 1.000: ratio 1.000  |A| 9.599 |B| 8.572  sA 3.055 sB 2.855  imb +0.081  sr_U 14.10  l2 19.005
+   ratio last/first 1.000  time-mean ratio 1.000  time-mean sr_U 13.58
+   grad norm (window mean, m1 / m2) frac 0.025: 0.2483/0.2215  frac 0.500: 0.1544/0.1585  frac 1.000: 0.1285/0.1469
+   spikes over 3 seeds: grad-norm ratio>3: 0, loss>5 running sd: 0, max step-to-step gn ratio 1.59
+
+## Spike counts over every probed cell (arm, B, lr): grad-norm ratio > 3 | loss > 5 running sd | max gn ratio
+dimuon                B16   lr 0.01      0 |    0 | 1.36
+dimuon                B16   lr 0.018     0 |    0 | 1.37
+dimuon                B16   lr 0.03      0 |    0 | 1.35
+dimuon                B128  lr 0.03      0 |    0 | 1.42
+dimuon                B128  lr 0.055     0 |    0 | 1.77
+dimuon                B128  lr 0.1       0 |    0 | 1.67
+dimuon_mfro           B16   lr 0.1       0 |    0 | 1.34
+dimuon_mfro           B16   lr 0.18      0 |    0 | 1.35
+dimuon_mfro           B16   lr 0.3       0 |    0 | 1.38
+dimuon_mfro           B128  lr 0.3       0 |    0 | 1.66
+dimuon_mfro           B128  lr 0.55      0 |    0 | 1.59
+dimuon_mfro           B128  lr 1         6 |    0 | 5.53
+nys                   B16   lr 0.18      0 |    0 | 1.30
+nys                   B16   lr 0.3       0 |    0 | 1.29
+nys                   B16   lr 0.55      0 |    0 | 1.53
+nys                   B128  lr 0.3       0 |    0 | 1.42
+nys                   B128  lr 0.55      0 |    0 | 1.87
+nys                   B128  lr 1         6 |    0 | 4.49
+nys_mfro              B16   lr 0.18      0 |    0 | 1.28
+nys_mfro              B16   lr 0.3       0 |    0 | 1.31
+nys_mfro              B16   lr 0.55      0 |    0 | 1.32
+nys_mfro              B128  lr 0.55      0 |    0 | 1.45
+nys_mfro              B128  lr 1         0 |    0 | 1.73
+nys_mfro              B128  lr 1.8       0 |    0 | 2.63
+nys_mspec             B16   lr 0.03      0 |    0 | 1.30
+nys_mspec             B16   lr 0.055     0 |    0 | 1.29
+nys_mspec             B16   lr 0.1       0 |    0 | 1.30
+nys_mspec             B16   lr 0.18      0 |    0 | 1.29
+nys_mspec             B16   lr 0.3       0 |    0 | 1.30
+nys_mspec             B16   lr 0.55      0 |    0 | 1.32
+nys_mspec             B16   lr 1         0 |    0 | 2.09
+nys_mspec             B16   lr 1.8       0 |    0 | 2.65
+nys_mspec             B16   lr 3         4 |    0 | 4.30
+nys_mspec             B128  lr 0.1       0 |    0 | 1.30
+nys_mspec             B128  lr 0.18      0 |    0 | 1.32
+nys_mspec             B128  lr 0.3       0 |    0 | 1.34
+nys_mspec             B128  lr 0.55      0 |    0 | 1.46
+nys_mspec             B128  lr 1         0 |    0 | 1.92
+nys_mspec             B128  lr 1.8       0 |    0 | 2.63
+nys_mspec             B128  lr 3         6 |    0 | 5.23
+nys_mspec             B128  lr 5.5       6 |    0 | 9.66
+nys_mspec             B128  lr 10        6 |    0 | 17.64
