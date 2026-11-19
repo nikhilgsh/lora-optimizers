@@ -161,3 +161,50 @@ def test_variant_beta1_configs_probes(mods):
         assert kinds.count("d1") == 2 and kinds.count("bnoise") == 1
         assert all(math.isfinite(p_["d1"]) for p_ in r["probes"] if p_["kind"] == "d1")
         assert math.isfinite(next(p_["B_over_Bnoise"] for p_ in r["probes"] if p_["kind"] == "bnoise"))
+
+
+def test_polora_nonest_matches_ce_momentum(mods):
+    """polora_nonest (kl-diag-polar-lora + --no-cw_nesterov) builds with cw_nesterov False and, inside a batch with
+    companions (incl. Nesterov polora at the same beta1), matches ce_momentum.build's single-cell optimizer."""
+    lt, ce, tb = mods
+    import ce_momentum as cm
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="polora_nonest", B=4, m=1, lr=0.3, seed=0, beta1=0.5)
+    argv = tb.cell_argv(target, 0.3, 100)
+    assert argv.index("--no-cw_nesterov") > argv.index("--cw_nesterov")
+    pb = ce.make_problem(target, "cpu")
+    net = ce.Net(target.d_in, target.d_h, target.V, target.r, target.seed)
+    T = target.N // target.B
+    refresh = max(5, round(target.refresh_frac * tb.t_ref(target)))
+    optim, sched = cm.build("polora_nonest", 0.5, 0.3, T, refresh, net, target)
+    assert optim.cw_nesterov is False
+    g = torch.Generator().manual_seed(1_000_000 + target.seed)
+    rec = {int(round(T * f)) for f in rec_fracs}
+    ref = [(0, ce.evaluate(net, pb)[0])]
+    for t in range(T):
+        x, p = ce.sample(pb, target, target.B, g, "cpu")
+        y = torch.multinomial(p, 1, generator=g).squeeze(1)
+        loss = nn.functional.cross_entropy(net.logits(x, pb), y)
+        optim.zero_grad(set_to_none=True)
+        loss.backward()
+        optim.step()
+        sched.step()
+        if t + 1 in rec:
+            ref.append((t + 1, ce.evaluate(net, pb)[0]))
+    built = tb.build_instance(_prepared(ce, tb, target), 0)
+    assert built.cw_nesterov is False
+    comp = [dict(opt="polora_nonest", B=4, m=1, lr=0.1, seed=1, beta1=0.5),
+            dict(opt="polora", B=4, m=1, lr=0.3, seed=0, beta1=0.5)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, **k) for k in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    # the Nesterov companion at the same (lr, seed, beta1) is a different trajectory: the flag reached the optimizer
+    assert ra[2]["curve"] != ra[0]["curve"]
+
+
+def _prepared(ce, tb, c):
+    """One cell with the attributes build_instance reads (net, lr, T)."""
+    import copy
+    c = copy.copy(c)
+    c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed)
+    c.T = c.N // c.B
+    return [c]

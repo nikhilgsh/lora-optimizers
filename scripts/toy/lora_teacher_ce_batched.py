@@ -134,7 +134,7 @@ def cell_argv(c, lr, T):
     """The single-cell production argv (lora_teacher_ce.run_cell / abmap_cell.run)."""
     refresh = max(5, round(c.refresh_frac * t_ref(c)))
     base = VARIANTS[c.opt][0] if c.opt in VARIANTS else c.opt
-    argv = lt.opt_argv(base, c.k, c.oversample, refresh) + [
+    argv = lt.opt_argv(base, c.k, c.oversample, refresh) + VARIANT_ARGV.get(c.opt, []) + [
         "--lr", repr(lr), "--max_steps", str(T), "--warmup_steps", "0",
         "--lr_scheduler_type", "linear" if c.schedule == "linear" else "constant",
         "--lora_r", str(c.r), "--lora_alpha", str(c.r), "--no-log_basic_diagnostics"]
@@ -226,10 +226,13 @@ def build_instance(cells, slot_idx):
 # The wrapper must keep the per-cell-safe contract: one shape group per factor in cell order, the lr read only as in
 # the base class (PerCellLR raises otherwise). DiMuon conditioner-power copies come from scripts/toy/ce_momentum.py.
 VARIANTS = {}
+VARIANT_ARGV = {}          # name -> extra production flags appended after lt.opt_argv(base) (before --lr / --beta1)
 
 
-def register_variant(name, base, wrap):
+def register_variant(name, base, wrap, extra_argv=()):
     VARIANTS[name] = (base, wrap)
+    if extra_argv:
+        VARIANT_ARGV[name] = list(extra_argv)
 
 
 def _dimuon_pow(power, cond_ema=None):
@@ -246,6 +249,15 @@ def _dimuon_pow(power, cond_ema=None):
 register_variant("dimuon_p2", "dimuon", _dimuon_pow(0.5))
 register_variant("dimuon_ema", "dimuon", _dimuon_pow(0.25, 0.99))
 register_variant("dimuon_ema_p2", "dimuon", _dimuon_pow(0.5, 0.99))
+
+
+def _assert_no_nesterov(optim, c):
+    """polora_nonest: kl-diag-polar-lora built with --no-cw_nesterov (ce_momentum.build's '_nonest' arm)."""
+    assert type(optim).__name__ == "CurvatureWhitenLoRA" and optim.cw_nesterov is False, type(optim)
+    return optim
+
+
+register_variant("polora_nonest", "polora", _assert_no_nesterov, ["--no-cw_nesterov"])
 
 
 class CellFailure(RuntimeError):
