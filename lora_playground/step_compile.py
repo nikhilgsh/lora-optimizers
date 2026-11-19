@@ -36,7 +36,9 @@ def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", d
 
 
 def supports_step_compile(optim):
-    return isinstance(optim, CurvatureWhitenLoRA) or type(optim) is _dm.Dimuon
+    # cw_merged_fro is not traced here: an optimizer with it on runs the eager step
+    return (isinstance(optim, CurvatureWhitenLoRA) and not getattr(optim, "cw_merged_fro", False)) \
+        or type(optim) is _dm.Dimuon
 
 
 # ── Dimuon ──────────────────────────────────────────────────────────────────

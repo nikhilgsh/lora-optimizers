@@ -1527,6 +1527,38 @@ class AdamLinLoRA(Optimizer):
             if step_count % self.diagnostics_every == 0:
                 _emit_optim_diagnostics(step_count, diag_records)
 
+MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
+
+
+def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC):
+    """Merged Frobenius magnitude rule for stacked LoRA pairs A (n, r, d_in), B (n, d_out, r) and pre-magnitude
+    directions WA (n, r, d_in), WB (n, d_out, r):
+        dA = WA / ||WA||_F,   dB = lora_plus * WB / ||WB||_F,
+        s  = lr / max(||scale (B dA + dB A)||_F, floor_frac * scale (||B dA||_F + ||dB A||_F)),
+    returned as (-s dA, -s dB, s, floor_bound). The merged norm comes from r x r Grams, never the d_out x d_in matrix:
+        ||B dA + dB A||_F^2 = <BᵀB, dA dAᵀ> + <dBᵀdB, A Aᵀ> + 2 <Bᵀ dB, dA Aᵀ>.
+    The relative floor stops cancellation between the two terms from blowing s up; at B = 0 the update is dB A
+    alone and the floor is inactive. A pair with both terms zero takes no step (s = 0). `lr` may be a python float
+    or a per-pair object supporting `lr / tensor` (the toy runner's PerCellLR)."""
+    tiny = torch.finfo(torch.float32).tiny
+    WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
+    dA = WA / torch.linalg.vector_norm(WA, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+    dB = lora_plus * WB / torch.linalg.vector_norm(WB, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+    BtB = B.transpose(-2, -1) @ B                      # (n, r, r)
+    AAt = A @ A.transpose(-2, -1)
+    t1 = (BtB * (dA @ dA.transpose(-2, -1))).sum((-2, -1))        # ||B dA||^2
+    t2 = ((dB.transpose(-2, -1) @ dB) * AAt).sum((-2, -1))        # ||dB A||^2
+    t3 = ((B.transpose(-2, -1) @ dB) * (dA @ A.transpose(-2, -1))).sum((-2, -1))   # <B dA, dB A>
+    sq = (t1 + t2 + 2 * t3).clamp_min(0)
+    nrm = scale * sq.sqrt()
+    floor = floor_frac * scale * (t1.clamp_min(0).sqrt() + t2.clamp_min(0).sqrt())
+    hit = nrm < floor
+    den = torch.maximum(nrm, floor)
+    live = den > 0
+    s = torch.where(live, lr / den.clamp_min(tiny), torch.zeros_like(den))
+    return -s.view(-1, 1, 1) * dA, -s.view(-1, 1, 1) * dB, s, hit
+
+
 class CurvatureWhitenLoRA(Optimizer):
     """SOAP-on-momentum in the affordable S⊗D curvature basis.
 
@@ -1649,7 +1681,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  precond_refresh_every=10, kl_coupled=False, soap_v=True,
                  diag_metric=False, cw_picard_iters=1, flat_outer=False,
                  cw_nesterov=None, cw_no_radius=False, cw_no_diag_curv=False,
-                 cw_unpinned=False, cw_solved_rho=False, cw_fro_magnitude=False, cw_rebalance_every=0, cw_step_schedule=None,
+                 cw_unpinned=False, cw_solved_rho=False, cw_fro_magnitude=False, cw_merged_fro=False, cw_merged_lora_scale=1.0, cw_rebalance_every=0, cw_step_schedule=None,
                  precond=None, freeze_factorwise_slots=False, msign="full",
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
@@ -1967,6 +1999,18 @@ class CurvatureWhitenLoRA(Optimizer):
         if self.cw_fro_magnitude and (self.cw_unpinned or self.cw_no_radius or self.cw_solved_rho):
             raise ValueError("cw_fro_magnitude replaces the magnitude rule; incompatible with "
                              "cw_unpinned/cw_no_radius/cw_solved_rho.")
+        # ABLATION (merged Frobenius rule, merged_fro_step): the pre-magnitude directions W_A, W_B (whitened
+        # polar) are normalized to unit Frobenius norm, the LoRA+ multiplier is applied to the B direction, and one
+        # per-pair scalar s = eta / ||scale (B dA + dB A)||_F (scale = lora_alpha / r, dB dA excluded) multiplies
+        # both. Replaces the radius, the sigma_max(W) pin and any rank factor as the magnitude rule.
+        self.cw_merged_fro = bool(cw_merged_fro)
+        self.cw_merged_lora_scale = float(cw_merged_lora_scale)
+        self.merged_fro_floor_hits = None   # per pair: steps where the cancellation floor bound (tensor, no sync)
+        self.merged_fro_steps = None
+        if self.cw_merged_fro and (self.cw_unpinned or self.cw_no_radius or self.cw_fro_magnitude
+                                   or self.cw_solved_rho or cw_step_schedule is not None):
+            raise ValueError("cw_merged_fro is incompatible with cw_unpinned/cw_no_radius/cw_fro_magnitude/"
+                             "cw_solved_rho/cw_step_schedule.")
         # Gauge rebalancing (0 = off). Every K steps, after the update, re-factor each
         # pair so B'A' = BA and B'ᵀB' = A'A'ᵀ (utils.balance_lora_pair), transporting
         # m_A, m_B as the factor gradients transform. P, Q describe the weight
@@ -2798,6 +2842,7 @@ class CurvatureWhitenLoRA(Optimizer):
             "cw_unpinned=False": not self.cw_unpinned,
             "cw_solved_rho=False": not self.cw_solved_rho,
             "cw_fro_magnitude=False": not self.cw_fro_magnitude,
+            "cw_merged_fro=False": not self.cw_merged_fro,
             "cw_no_radius=False": not self.cw_no_radius,
             "cw_rebalance_every=0": not self.cw_rebalance_every,
             "cw_no_diag_curv=False": not self.cw_no_diag_curv,
@@ -3572,6 +3617,18 @@ class CurvatureWhitenLoRA(Optimizer):
                 dB = dB * c_sc.view(-1, 1, 1)
                 rho = rho * c_sc  # diagnostics record the solved ρ
                 if timer: timer.stop()
+            if self.cw_merged_fro:
+                # merged Frobenius rule (see __init__ and merged_fro_step): unit-Frobenius directions W_A, W_B
+                # (LoRA+ multiplier on B before s), one per-pair s = lr / ||scale (B dA + dB A)||_F
+                dA, dB, s_m, hit = merged_fro_step(Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale,
+                                                   self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC)
+                if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
+                    self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
+                    self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
+                ix = torch.as_tensor(idxs, device=hit.device)
+                self.merged_fro_floor_hits.index_add_(0, ix, hit.float())
+                self.merged_fro_steps.index_add_(0, ix, torch.ones_like(hit, dtype=torch.float32))
+                rho = s_m  # diagnostics record the per-pair scale
             if shadow_due:
                 shadow_stats, shadow_directions = self._cw_shadow_factorwise_records(
                         t=t,
@@ -14428,6 +14485,8 @@ def build_optimizer(
     cw_unpinned: bool = False,
     cw_solved_rho: bool = False,
     cw_fro_magnitude: bool = False,
+    cw_merged_fro: bool = False,
+    cw_merged_lora_scale: float = 1.0,
     cw_rebalance_every: int = 0,
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,

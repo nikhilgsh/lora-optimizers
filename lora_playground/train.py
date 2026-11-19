@@ -1408,6 +1408,11 @@ def make_parser():
                              "rescaled to ||dX||_F = c_X*lr (DiMuon-style per-factor rule), replacing the "
                              "spectral-norm rule rho/sigma_max(W) with rho=lr/(sigma_max(A)+sigma_max(B)). "
                              "Direction unchanged. Incompatible with --cw_unpinned/--cw_no_radius/--cw_solved_rho.")
+    parser.add_argument("--cw_merged_fro", action=argparse.BooleanOptionalAction, default=False,
+                        help="Merged Frobenius magnitude rule (CurvatureWhitenLoRA): rescale each pair's dA, dB by one "
+                             "scalar so ||(lora_alpha/r)(B dA + dB A)||_F = lr (dB dA excluded); no radius, no "
+                             "sigma_max(W) pin, no rank factor. Incompatible with --cw_unpinned/--cw_no_radius/"
+                             "--cw_fro_magnitude/--cw_solved_rho/--cw_step_schedule. Forces the eager optimizer step.")
     parser.add_argument("--cw_solved_rho", action="store_true",
                         help="SOLVED magnitude rule (GPT-opt polora_attn solved_rho port): "
                              "size ρ by the positive root of ρ·t+ρ²=η with t=‖B·U_A+U_B·A‖₂ "
@@ -2059,6 +2064,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_unpinned=args.cw_unpinned,
         cw_solved_rho=args.cw_solved_rho,
         cw_fro_magnitude=args.cw_fro_magnitude,
+        cw_merged_fro=args.cw_merged_fro,
+        cw_merged_lora_scale=args.lora_alpha / args.lora_r,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_step_schedule=args.cw_step_schedule,
         cw_factor_a=args.cw_factor_a,
@@ -2214,6 +2221,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_unpinned": getattr(optimizer, "cw_unpinned", args.cw_unpinned),
             "cw_solved_rho": getattr(optimizer, "cw_solved_rho", args.cw_solved_rho),
             "cw_fro_magnitude": getattr(optimizer, "cw_fro_magnitude", args.cw_fro_magnitude),
+            "cw_merged_fro": getattr(optimizer, "cw_merged_fro", args.cw_merged_fro),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_step_schedule": getattr(optimizer, "cw_step_schedule", args.cw_step_schedule),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
