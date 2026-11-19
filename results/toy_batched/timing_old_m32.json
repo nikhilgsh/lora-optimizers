@@ -1,0 +1,11 @@
+{
+ "runner": "lora_teacher_ce_abmap_cell.py, one process per cell",
+ "m": 32,
+ "slots": 16,
+ "cells": 90,
+ "finished": 90,
+ "wall_sec": 900.0,
+ "cells_per_sec": 0.1,
+ "sum_cell_sec": 13335.1,
+ "runs": "/mnt/ceph/users/nghosh/toy_batched_bench/old_m32_runs.jsonl"
+}

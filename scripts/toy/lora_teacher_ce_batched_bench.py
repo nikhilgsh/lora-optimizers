@@ -214,17 +214,45 @@ def couple(a):
         json.dump(out, fh, indent=1)
 
 
+def collect(a):
+    """Merge results/toy_batched/timing_*.json + coupling_gpu.json into one timing.json with the old/new table and
+    the per-seed spread of final KL on the new grid (yardstick for the equivalence diffs)."""
+    R = os.path.dirname(os.path.abspath(a.out))
+    ld = lambda f: json.load(open(os.path.join(R, f))) if os.path.exists(os.path.join(R, f)) else None
+    out = dict(hardware=torch.cuda.get_device_name(0) if torch.cuda.is_available() else a.hardware,
+               grid="3 opts x B {16,128} x 5 lr x 3 seeds = 90 cells, cal_a1 (base_scale 1, delta_scale 0.3), N 64000",
+               table=[], coupling_gpu=ld("coupling_gpu.json"), scale=ld("timing_scale.json"))
+    for m in (1, 32):
+        o, n = ld(f"timing_old_m{m}.json"), ld(f"timing_new_m{m}.json")
+        row = dict(m=m, old=o, new=n)
+        if o and n:
+            row["speedup_wall"] = round(o["wall_sec"] / n["wall_sec"], 2)
+        out["table"].append(row)
+        if n:                                          # seed spread of final KL per (opt, B, lr), new grid
+            recs = [json.loads(l) for l in open(n["runs"])]
+            by = {}
+            for r in recs:
+                if r["final"] is not None:
+                    by.setdefault((r["opt"], r["B"], r["lr"]), []).append(r["final"])
+            sds = [float(torch.tensor(v).std()) for v in by.values() if len(v) >= 3]
+            row["seed_sd_final_kl_median"] = float(torch.tensor(sds).median()) if sds else None
+    with open(a.out, "w") as fh:
+        json.dump(out, fh, indent=1)
+    print(json.dumps(out["table"], indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["equiv", "old", "new", "scale", "couple"])
+    ap.add_argument("mode", choices=["equiv", "old", "new", "scale", "couple", "collect"])
     ap.add_argument("--procs", type=int, default=6)
     ap.add_argument("--out", required=True)
     ap.add_argument("--m", type=int, default=1)
     ap.add_argument("--N", type=int, default=16000)
+    ap.add_argument("--hardware", default="NVIDIA RTX PRO 6000 Blackwell Server Edition")
     ap.add_argument("--slots", type=int, default=16)
     ap.add_argument("--logdir", default="/mnt/ceph/users/nghosh/toy_batched_bench")
     a = ap.parse_args()
-    {"equiv": equiv, "old": old, "new": new, "scale": scale, "couple": couple}[a.mode](a)
+    {"equiv": equiv, "old": old, "new": new, "scale": scale, "couple": couple, "collect": collect}[a.mode](a)
 
 
 if __name__ == "__main__":

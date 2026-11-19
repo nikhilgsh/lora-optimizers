@@ -1,0 +1,86 @@
+{
+ "dimuon_C1": {
+  "opt": "dimuon",
+  "C": 1,
+  "m": 1,
+  "ms_per_step": -0.34,
+  "ms_per_cell_step": -0.344
+ },
+ "dimuon_C15": {
+  "opt": "dimuon",
+  "C": 15,
+  "m": 1,
+  "ms_per_step": 10.66,
+  "ms_per_cell_step": 0.711
+ },
+ "dimuon_C45": {
+  "opt": "dimuon",
+  "C": 45,
+  "m": 1,
+  "ms_per_step": 20.84,
+  "ms_per_cell_step": 0.463
+ },
+ "dimuon_C135": {
+  "opt": "dimuon",
+  "C": 135,
+  "m": 1,
+  "ms_per_step": 50.69,
+  "ms_per_cell_step": 0.376
+ },
+ "polora_C1": {
+  "opt": "polora",
+  "C": 1,
+  "m": 1,
+  "ms_per_step": 32.27,
+  "ms_per_cell_step": 32.27
+ },
+ "polora_C15": {
+  "opt": "polora",
+  "C": 15,
+  "m": 1,
+  "ms_per_step": 38.89,
+  "ms_per_cell_step": 2.593
+ },
+ "polora_C45": {
+  "opt": "polora",
+  "C": 45,
+  "m": 1,
+  "ms_per_step": 51.26,
+  "ms_per_cell_step": 1.139
+ },
+ "polora_C135": {
+  "opt": "polora",
+  "C": 135,
+  "m": 1,
+  "ms_per_step": 88.7,
+  "ms_per_cell_step": 0.657
+ },
+ "nys_C1": {
+  "opt": "nys",
+  "C": 1,
+  "m": 1,
+  "ms_per_step": 35.05,
+  "ms_per_cell_step": 35.053
+ },
+ "nys_C15": {
+  "opt": "nys",
+  "C": 15,
+  "m": 1,
+  "ms_per_step": 40.49,
+  "ms_per_cell_step": 2.7
+ },
+ "nys_C45": {
+  "opt": "nys",
+  "C": 45,
+  "m": 1,
+  "ms_per_step": 52.46,
+  "ms_per_cell_step": 1.166
+ },
+ "nys_C135": {
+  "opt": "nys",
+  "C": 135,
+  "m": 1,
+  "ms_per_step": 104.91,
+  "ms_per_cell_step": 0.777
+ }
+}

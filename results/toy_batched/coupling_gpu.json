@@ -1,0 +1,23 @@
+{
+ "dimuon": {
+  "N": 16000,
+  "cells": 8,
+  "bitwise": true,
+  "max_abs_diff": 0.0,
+  "points": 41
+ },
+ "polora": {
+  "N": 16000,
+  "cells": 8,
+  "bitwise": true,
+  "max_abs_diff": 0.0,
+  "points": 41
+ },
+ "nys": {
+  "N": 16000,
+  "cells": 8,
+  "bitwise": true,
+  "max_abs_diff": 0.0,
+  "points": 41
+ }
+}
