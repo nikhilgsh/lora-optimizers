@@ -340,6 +340,32 @@ def summary(gpu):
                     parts.append(f"[{f:g}] fro_imb {mean['fro_m1']:+.3f}/{mean['fro_m2']:+.3f} tr_d1 "
                                  f"{mean['trd_m1']:+.3f}/{mean['trd_m2']:+.3f}{rat} lr_t {mean['lr']:.4g}")
                 print(f"{op:12s} B{B:<4d} {fam:4s} (w {wr[0]:g} r0 {wr[1]:g} c {t['c']:g})  " + "  ".join(parts))
+    matched_peak(by, res, fin)
+
+
+def matched_peak(rows_by, res, fin):
+    """At the ramp-family best's c*, the same peak under lin (w 0), hold (same w, r0 1) and the ramp (r0 0.3): 3-seed
+    mean final and fro_imb (m1 / m2) at frac 0.01 and 1.0. Separates the start from the peak."""
+    print("\n## 5. Same peak eta_p = c* eta_lin (c* of the ramp family's best), lin vs hold vs ramp start: final and "
+          "fro_imb m1/m2 at frac 0.01 -> 1.0 (3-seed mean)")
+    for (op, B), d in sorted(res.items()):
+        w, _ = d["wr"]
+        c = d["tr"]["c"]
+        w = w if w > 0 else 0.05
+        parts = []
+        for lab, (ww, r0) in (("lin", (0.0, 1.0)), ("hold", (w, 1.0)), ("ramp", (w, 0.3))):
+            rs = [rows_by.get((op, B, ww, r0, c, s)) for s in SEEDS]
+            if any(r is None for r in rs):
+                continue
+            fi = float(np.mean([r["final"] for r in rs]))
+            imb = {}
+            for f in (0.01, 1.0):
+                v = [[p[m]["fro_imb"] for m in ("m1", "m2")] for r in rs for p in r.get("probes", [])
+                     if p["kind"] == "balance" and abs(p["frac"] - f) < 0.6 / r["T"] + 1e-9]
+                imb[f] = np.mean(v, 0) if v else [float("nan")] * 2
+            parts.append(f"{lab} {fi:.5f} imb {imb[0.01][0]:+.2f}/{imb[0.01][1]:+.2f}->{imb[1.0][0]:+.2f}/"
+                         f"{imb[1.0][1]:+.2f}")
+        print(f"{op:12s} B{B:<4d} c {c:g} w {w:g}: " + "   ".join(parts))
 
 
 def main():
