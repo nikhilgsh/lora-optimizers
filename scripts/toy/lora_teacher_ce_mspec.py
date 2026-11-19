@@ -6,9 +6,8 @@ split (unit-Frobenius factor directions instead of c_X W_X / sigma_max(W_X)). ny
 changes (i) only: the standard rule's dA, dB times one per-pair scalar.
 
 Phase 1: nys_mspec on a 9-point quarter-decade grid around nys_mfro's G lr*, plus probe reruns of nys, nys_mfro,
-dimuon, dimuon_mfro at their G lr* and +-1 grid neighbour. Phase 2: r x r whitening under each rule: polora_onesided
-(7-point grid around polora's lr*), polora_onesided_mfro (9-point grid around polora_mfro's lr*), probe reruns of
-polora, polora_mfro. Every new cell carries the h1 probe (realized step at each eval step: eff = ||U||_F / lr_t,
+dimuon, dimuon_mfro at their G lr* and +-1 grid neighbour. (A phase 2, the r x r whitening 2x2, was dropped: run
+elsewhere.) Every new cell carries the h1 probe (realized step at each eval step: eff = ||U||_F / lr_t,
 factor norms, sigma_max, sr_U) and the gn probe (per-step merged-weight gradient norm and minibatch loss -> window
 means and spike flags); lora_teacher_ce_batched.h1_record / gn_record.
 
@@ -37,11 +36,9 @@ m_, a_, b_ = 128, 1.5, 0.15
 N = 144000
 SEEDS = (0, 1, 2)
 BS = (16, 128)
-NEW_GRID = {1: dict(nys_mspec=("nys_mfro", 4)),
-            2: dict(polora_onesided=("polora", 3), polora_onesided_mfro=("polora_mfro", 4))}
-RERUN = {1: ("nys", "nys_mfro", "dimuon", "dimuon_mfro"), 2: ("polora", "polora_mfro")}
+NEW_GRID = {1: dict(nys_mspec=("nys_mfro", 4))}
+RERUN = {1: ("nys", "nys_mfro", "dimuon", "dimuon_mfro")}
 NYS_ARMS = ("nys", "nys_mspec", "nys_mfro", "dimuon", "dimuon_mfro")
-WH_ARMS = ("polora", "polora_onesided", "polora_mfro", "polora_onesided_mfro")
 LLM = ("LLM reference (coordinator's numbers, not re-read here): realized merged step / lr drifts to 0.6x (B16) and "
        "0.8x (B128) for Nystrom standard, 1.5-2x for DiMuon; final adapter param_l2 Nystrom B16 271, B128 standard 238, "
        "B128 merged 284, DiMuon B16 198, B128 218.")
@@ -49,9 +46,7 @@ LLM = ("LLM reference (coordinator's numbers, not re-read here): realized merged
 PREREG = """# Pre-registered reading (written before any MS run):
 #   (MS1) decomposition at B in {16, 128}: with d_X = L*(X) - L*(nys) paired per seed,
 #         nys_mspec ~ nys_mfro (|d_mspec - d_mfro| < 2 SE and d_mfro resolved) -> the time profile (i) carries the
-#         merged rule's effect; nys_mspec ~ nys -> the A/B split (ii) carries it; in between -> both.
-#   (MS2) whitening 2x2: w_rule(B) = L*(polora_rule) - L*(polora_onesided_rule); the hypothesis 'r x r whitening helps
-#         only under the merged rule' predicts w_mfro < 0 resolved and w_standard ~ 0 at both B."""
+#         merged rule's effect; nys_mspec ~ nys -> the A/B split (ii) carries it; in between -> both."""
 
 
 def g_rows():
@@ -144,10 +139,10 @@ def probe_traces(rows):
 def summary(gpu):
     G, M = g_rows(), ms_rows()
     new_arms = {op for ph in NEW_GRID.values() for op in ph}
-    print(f"# Sweep MS (merged-rule decomposition + r x r whitening 2x2) at m={m_} a={a_} beta={b_} N={N} "
+    print(f"# Sweep MS (merged-rule decomposition) at m={m_} a={a_} beta={b_} N={N} "
           f"(T = 9000 / 1125 at B16 / B128), linear decay to 0, all eager, beta1 0.9, seeds 0-2, GPU {gpu}.")
     print(f"# Runs: new arms + probe reruns {MS_GLOB}; reused tuned finals {G_RUNS}. Code: "
-          "scripts/toy/lora_teacher_ce_mspec.py, scripts/toy/lora_teacher_ce_batched.py (nys_mspec, polora_onesided_mfro,"
+          "scripts/toy/lora_teacher_ce_mspec.py, scripts/toy/lora_teacher_ce_batched.py (nys_mspec,"
           " h1_record, gn_record), lora_playground/optim.py merged_fro_step(factor_norm='keep') / --cw_merged_keep_split.")
     print("# Regenerate: PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_mspec.py summary \"<gpu>\"")
     print(PREREG)
@@ -169,7 +164,7 @@ def summary(gpu):
         d = [a[s] - b[s] for s in SEEDS]
         return float(np.mean(d)), se(d)
 
-    for title, arms, ref in (("Nystrom decomposition", NYS_ARMS, "nys"), ("r x r whitening 2x2", WH_ARMS, "polora")):
+    for title, arms, ref in (("Nystrom decomposition", NYS_ARMS, "nys"),):
         print(f"\n## {title}: L*(B) +- seed SE @ lr* [grid lo..hi, bracketed?] | d vs {ref} (paired)")
         for op in arms:
             parts = []
@@ -192,14 +187,6 @@ def summary(gpu):
         frac = dms / dmf if abs(dmf) > 0 else float("nan")
         print(f"B{B}: d_mspec {dms:+.5f}+-{sms:.5f}  d_mfro {dmf:+.5f}+-{smf:.5f}  mspec-mfro {dd:+.5f}+-{sd_:.5f}  "
               f"share of the mfro effect carried by the time profile d_mspec/d_mfro = {frac:+.2f}")
-    print("\n## MS2 whitening effect w_rule = L*(polora_rule) - L*(polora_onesided_rule), paired per seed")
-    for B in BS:
-        try:
-            ws, ss = paired("polora", "polora_onesided", B)
-            wm, sm = paired("polora_mfro", "polora_onesided_mfro", B)
-            print(f"B{B}: w_standard {ws:+.5f}+-{ss:.5f}  w_mfro {wm:+.5f}+-{sm:.5f}")
-        except KeyError:
-            print(f"B{B}: n/a (phase 2 not run)")
 
     print("\n## Reproduction of reused sweep-G finals by the probe reruns (same cell, different batch layout): "
           "max |final_rerun - final_G| over seeds, per (arm, B, lr)")
@@ -219,7 +206,7 @@ def summary(gpu):
           "step U; l2 = sqrt(sum over m1, m2 of |A|^2 + |B|^2) (the toy's param_l2).")
     print("# " + LLM)
     allrows = G + M
-    for arms in (NYS_ARMS, WH_ARMS):
+    for arms in (NYS_ARMS,):
         for op in arms:
             for B in BS:
                 t = tt.get((op, 0.9, B))
