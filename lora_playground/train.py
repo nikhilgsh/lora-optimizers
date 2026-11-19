@@ -907,6 +907,12 @@ def make_parser():
                         help="Every N steps, log per-LoRA-pair ||B dA + dB A||_F / lr of the applied "
                              "step (event merged_step), measured from parameter deltas so it works "
                              "for any optimizer and includes any post-step rescale. 0 disables.")
+    parser.add_argument("--balance_diagnostics_every", type=int, default=0,
+                        help="Every N steps, log event `balance`: per-pair factor balance (Delta_1 = (AA^T)^1/2 - "
+                             "(B^TB)^1/2), Gram alignment, per-direction step gains vs the optimizer's conditioners "
+                             "(DiMuon / DimuonSplit / CurvatureWhitenLoRA family) and their rotation, summarized as "
+                             "quantiles over pairs, medians per module type and a few named pairs "
+                             "(lora_playground/balance_probe.py). 0 (default) disables; off-path untouched.")
     parser.add_argument("--factor_geom_log", action=argparse.BooleanOptionalAction, default=False,
                         help="With --merged_step_every, also log event factor_geom: per-pair stable rank of A and B, "
                              "balance residual, and the share of each factor step's energy in the factor's bottom r/2 "
@@ -2962,6 +2968,7 @@ def main():
     loss_probe_factors = None
     freeze_A_params = None
     sharp_ctx = None
+    bal_probe = None
     if args.sharpness_every > 0:
         from lora_playground import precond_sharpness
         if world_size > 1:
@@ -3008,6 +3015,20 @@ def main():
                 _h["cap"] = precond_sharpness.capture(optimizer)
             sharp_cap = sharp_holder
 
+        bal_due = None
+        if args.balance_diagnostics_every > 0 and step % args.balance_diagnostics_every == 0:
+            if bal_probe is None:
+                from lora_playground.balance_probe import TrainerBalanceProbe
+                bal_probe = TrainerBalanceProbe(bare_model, args.lora_alpha / args.lora_r)
+            bal_due = bal_probe
+            bal_lr = scheduler.get_last_lr()[0]
+            _prev_bal = pre_step_callback
+
+            def pre_step_callback(_prev=_prev_bal, _b=bal_due):
+                if _prev is not None:
+                    _prev()
+                _b.pre(optimizer)
+
         merged_pre = None
         if args.merged_step_every > 0 and step % args.merged_step_every == 0:
             if merged_pairs is None:
@@ -3052,6 +3073,8 @@ def main():
             freeze_A_snap = None
         if gauge_rec is not None:
             gauge_rec.post(gauge_pairs, step)
+        if bal_due is not None:
+            log_event({"event": "balance", "step": step, **bal_due.post(optimizer, bal_lr)})
         if sharp_cap is not None and "cap" in sharp_cap:
             cap = sharp_cap.pop("cap")
             _core = getattr(bare_model, "_orig_mod", bare_model)
