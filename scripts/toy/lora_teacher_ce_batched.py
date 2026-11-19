@@ -181,6 +181,9 @@ def instance_key(c):
 def lr_schedule(c, T):
     """The lr each step uses: base_lr · λ(t) from build_scheduler's own LambdaLR (what the single-cell path's
     scheduler sets as the group lr before step t)."""
+    if c.schedule == "wsd":                           # constant, then linear to 0 over the last wsd_frac of T
+        n_dec = max(1, int(round(getattr(c, "wsd_frac", 0.1) * T)))
+        return [c.lr * min(1.0, (T - t) / n_dec) for t in range(T)]
     args = make_parser().parse_args(cell_argv(c, c.lr, T))
     dummy = torch.optim.SGD([torch.zeros(1, requires_grad=True)], lr=c.lr)
     s = build_scheduler(args, dummy)
@@ -436,6 +439,37 @@ def h1_record(c, step, lr_t):
     return out
 
 
+def sharp_record(c, step, lr_t, theta0):
+    """Sharpness along the applied step D = theta_{t+1} - theta_t (params in probe_record order), on the held-out
+    population KL L(c) = KL(theta_t + c D): c_crit = smallest c with L(c) > L(0)
+    (lora_playground.precond_sharpness.critical_multiplier, as the alignment scorecard's toy_probes), and a quadratic
+    fit L(c) ~ L0 + g c + h c^2 / 2 by least squares at c in {0, 0.5, 1, 1.5, 2}: h = curvature along the step
+    (preconditioned: D is the optimizer's step), c_opt = -g / h, edge = 2 / c_opt (= 1 at the quadratic stability edge
+    for the applied step c = 1). Restores theta_{t+1}."""
+    from lora_playground.precond_sharpness import critical_multiplier
+    theta1 = [q.detach().clone() for q in c.params]
+    D = [u - v for u, v in zip(theta1, theta0)]
+
+    @torch.no_grad()
+    def L(cc):
+        for q, q0, d in zip(c.params, theta0, D):
+            q.copy_(q0 + cc * d)
+        return ce.evaluate(c.net, c.pb)[0]
+    cc_, _, L0 = critical_multiplier(L)
+    cs = [0.0, 0.5, 1.0, 1.5, 2.0]
+    ys = [L(x) for x in cs]
+    X = torch.tensor([[1.0, x, 0.5 * x * x] for x in cs], dtype=torch.float64)
+    coef = torch.linalg.lstsq(X, torch.tensor(ys, dtype=torch.float64).unsqueeze(1)).solution.squeeze(1).tolist()
+    _, g, h = coef
+    with torch.no_grad():
+        for q, q1 in zip(c.params, theta1):
+            q.copy_(q1)
+    c_opt = -g / h if h > 0 else float("inf")
+    return dict(kind="sharp", step=step, frac=step / c.T, lr_t=lr_t, c_crit=cc_, L0=L0, g=g, h=h, c_opt=c_opt,
+                edge=2.0 / c_opt if c_opt not in (0.0, float("inf")) else 0.0,
+                dnorm2=float(sum((d.double() ** 2).sum() for d in D)))
+
+
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     """Train every cell of `cells_spec` (list of namespaces with opt, B, m, lr, seed and the knobs of ce.add_args)
     in one batch. Returns one record per cell, in input order."""
@@ -463,6 +497,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         c.d1_steps = {s for f in (getattr(c, "d1_fracs", None) or [])
                       for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
         c.probes = []
+        c.sharp_steps = {int(round(c.T * f)) for f in (getattr(c, "sharp_fracs", None) or [])}
     # optimizer instances: (instance key, slot) -> cells in batch order
     groups = {}
     for c in cells:
@@ -544,6 +579,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         sum(lv.sum() for _, lv in losses).backward()
         for c in d1_cells:
             c._gmb = [q.grad.detach().clone() for q in c.params]
+        sharp_cells = [c for c in cells if (t + 1) in c.sharp_steps and c.dead_at is None and t < c.T]
+        for c in sharp_cells:
+            c._sh = [q.detach().clone() for q in c.params]
         h1_cells = [c for c in cells if getattr(c, "h1_diag", False) and (t + 1) in c.rec and c.dead_at is None
                     and t < c.T]
         for c in h1_cells:                            # H1: factors before the step (realized dA, dB after it)
@@ -574,6 +612,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in h1_cells:
             c.probes.append(h1_record(c, t + 1, c.lrs[t]))
             del c._h1
+        for c in sharp_cells:
+            c.probes.append(sharp_record(c, t + 1, c.lrs[t], c._sh))
+            del c._sh
         for c in d1_cells:                            # realized update vs ḡ (lora_teacher_ce.probe_record)
             gbar, gh, theta0 = c._gbar
             rec_ = ce.probe_record(t + 1, None, c.params, theta0, gbar, gh, c._gmb)
@@ -622,6 +663,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         r["knobs"] = {k: getattr(c, k) for k in RECORD_KNOBS}
         r["knobs"]["T_ref"] = t_ref(c)
         r["knobs"]["schedule"] = c.schedule
+        if c.schedule == "wsd":
+            r["knobs"]["wsd_frac"] = getattr(c, "wsd_frac", 0.1)
         out.append(r)
     return out
 

@@ -366,3 +366,61 @@ def test_h1_probe_matches_each_magnitude_rule(mods):
                 else:
                     assert q["eff"] == pytest.approx(1.0, rel=1e-4)
                 assert 1.0 <= q["sr_A"] <= 4.0 + 1e-6 and 1.0 <= q["sr_B"] <= 4.0 + 1e-6   # r = 4
+
+
+def test_wsd_and_constant_schedules(mods):
+    lt, ce, tb = mods
+    c = tiny_ns(ce, opt="polora_mfro", B=4, m=1, lr=0.2, seed=0, beta1=0.9, schedule="wsd", wsd_frac=0.1)
+    lrs = tb.lr_schedule(c, 100)
+    assert lrs[:90] == [0.2] * 90 and lrs[90] == pytest.approx(0.2) and lrs[95] == pytest.approx(0.1)
+    assert lrs[99] == pytest.approx(0.02)
+    c2 = tiny_ns(ce, opt="polora_mfro", B=4, m=1, lr=0.2, seed=0, beta1=0.9, schedule="constant")
+    assert tb.lr_schedule(c2, 50) == [0.2] * 50
+
+
+def test_wsd_cell_matches_hand_scheduled_single_cell(mods):
+    """A WSD cell inside a batch (with a linear and a constant companion) equals the single-cell loop that sets the
+    group lr to lr_schedule[t] by hand before every step."""
+    lt, ce, tb = mods
+    from lora_playground.train import build_optimizer_from_args, make_parser
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="polora_mfro", B=4, m=1, lr=0.05, seed=0, beta1=0.9, schedule="wsd", wsd_frac=0.2)
+    pb = ce.make_problem(target, "cpu")
+    net = ce.Net(target.d_in, target.d_h, target.V, target.r, target.seed)
+    T = target.N // target.B
+    args = make_parser().parse_args(tb.cell_argv(target, target.lr, T))
+    optim, _ = build_optimizer_from_args(args, net, args.optimizer, None, None)
+    lrs = tb.lr_schedule(target, T)
+    g = torch.Generator().manual_seed(1_000_000 + target.seed)
+    rec = {int(round(T * f)) for f in rec_fracs}
+    ref = [(0, ce.evaluate(net, pb)[0])]
+    for t in range(T):
+        x, p = ce.sample(pb, target, target.B, g, "cpu")
+        y = torch.multinomial(p, 1, generator=g).squeeze(1)
+        loss = nn.functional.cross_entropy(net.logits(x, pb), y)
+        optim.zero_grad(set_to_none=True)
+        loss.backward()
+        optim.param_groups[0]["lr"] = lrs[t]
+        optim.step()
+        if t + 1 in rec:
+            ref.append((t + 1, ce.evaluate(net, pb)[0]))
+    comp = [dict(lr=0.05, seed=1, schedule="linear"), dict(lr=0.03, seed=2, schedule="constant")]
+    ra = tb.run_batch([target] + [tiny_ns(ce, opt="polora_mfro", B=4, m=1, beta1=0.9, **d) for d in comp], "cpu",
+                      rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[0]["knobs"]["schedule"] == "wsd" and ra[0]["knobs"]["wsd_frac"] == 0.2
+
+
+@pytest.mark.parametrize("opt", ["nys_mfro", "dimuon_mfro"])
+def test_sharp_probe_leaves_training_unchanged(mods, opt):
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    plain = tiny_ns(ce, opt=opt, B=4, m=1, lr=0.05, seed=0, beta1=0.9)
+    probed = tiny_ns(ce, opt=opt, B=4, m=1, lr=0.05, seed=0, beta1=0.9, sharp_fracs=[0.25, 0.5, 1.0])
+    ra = tb.run_batch([plain], "cpu", rec_fracs)
+    rb = tb.run_batch([probed], "cpu", rec_fracs)
+    assert ra[0]["curve"] == rb[0]["curve"]
+    sh = [p_ for p_ in rb[0]["probes"] if p_["kind"] == "sharp"]
+    assert [p_["frac"] for p_ in sh] == [0.25, 0.5, 1.0]
+    for p_ in sh:
+        assert 0 < p_["c_crit"] < float("inf") and p_["dnorm2"] > 0 and math.isfinite(p_["h"])

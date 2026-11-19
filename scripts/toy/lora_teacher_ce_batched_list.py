@@ -38,7 +38,7 @@ def main():
     ap.set_defaults(T_ref=0)
     a_ = ap.parse_args()
     if a_.schedule != "linear":
-        raise SystemExit("batched runner supports --schedule linear only")
+        raise SystemExit("set non-linear schedules per cell ('schedule': 'constant' | 'wsd' with 'wsd_frac')")
     rec_fracs = [float(x) for x in a_.rec_fracs.split(",")]
     torch.backends.cuda.matmul.allow_tf32 = False
     probe = dict(bn_fracs=None, d1_fracs=None, probe_window=a_.probe_window, n_gbar=a_.n_gbar, K=a_.K, b=a_.b,
@@ -46,7 +46,8 @@ def main():
     cells = []
     for line in open(a_.cells):
         over = json.loads(line)
-        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile", "h1_diag"}
+        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile", "h1_diag",
+                                                                   "wsd_frac", "sharp_fracs"}
         if unknown:
             raise SystemExit(f"unknown cell keys {unknown}")
         cells.append(tb.cell_namespace(a_, **{**probe, "beta1": a_.beta1, **over}))
