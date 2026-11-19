@@ -23,7 +23,16 @@ import lora_teacher_ce_abmap_v2_summary as v2
 RES = base.RES
 RUNS = os.path.join(RES, "radius_runs.jsonl")
 SETTINGS = ((32, 1.0, 0.15), (128, 2.0, 0.5), (128, 1.5, 0.5), (32, 1.5, 0.15))
-ARMS = ("polora", "polora_noradius", "nys", "nys_noradius", "dimuon")
+ARMS = ("polora", "polora_noradius", "nys", "nys_noradius", "dimuon",
+        "polora_fro", "nys_fro", "polora_mfro", "nys_mfro", "dimuon_mfro")
+FRO_ARMS = ("polora_fro", "nys_fro", "polora_mfro", "nys_mfro", "dimuon_mfro")
+STANDARD = dict(polora_fro="polora", nys_fro="nys", polora_mfro="polora", nys_mfro="nys", dimuon_mfro="dimuon")
+# sweep F settings (N = 144000): cal_a1, the sweep-M MATCH setting, the validation setting where noradius helped least
+F_SETTINGS = ((32, 1.0, 0.15), (256, 2.0, 0.15), (128, 2.0, 0.5))
+# fro / mfro lr centres at cal_a1 (T/10 probes at B16 / B128, shifted down for the 10x longer run), scaled per setting
+# by the polora tuned-lr ratio to cal_a1 at N = 144000 (radius / abmap_m512 tables)
+F_CENTRE = {16: 0.2, 128: 0.8}
+F_SETTING_RATIO = {(32, 1.0, 0.15): 1.0, (256, 2.0, 0.15): 1.0, (128, 2.0, 0.5): 1 / 3}
 BS = (16, 32, 64, 128)
 SEEDS = (0, 1, 2)
 # noradius / polora tuned-lr ratio at cal_a1 m=32 beta1 0.9 (momentum_v2b_summary.txt: 0.055/0.3 at B16, 0.18/0.55
@@ -38,6 +47,11 @@ PREREG = """# Pre-registered readings (written and committed before any radius r
 #         g_nr = L_nys_noradius - L_polora_noradius: if the Nystrom gain no longer vanishes with batch without the radius
 #         (r_nr clearly above r, e.g. r_nr >= 2 r with g_nr(128) resolved by its paired SE), the radius is part of the
 #         batch mystery; r_nr ~ r means it is not."""
+
+PREREG_F = """# Pre-registered reading, sweep F (fro / mfro arms; written and committed before any fro / mfro run):
+#   a Frobenius rule (polora_fro / nys_fro: per-factor ||dX||_F = c_X eta, no radius, no pin; polora_mfro / nys_mfro /
+#   dimuon_mfro: one per-pair s with ||(alpha/r)(B dA + dB A)||_F = eta on unit-Frobenius directions) that gives
+#   pen <= pen_dimuon while keeping L*(B16) <= L*(polora, B16) at a setting is a candidate fix to test in the LLM."""
 
 DEFS = """# Definitions. L*(arm, B) = 3-seed-mean final held-out KL at the arm's best grid lr (diverged = +inf; tune() of
 #   scripts/toy/ce_momentum_summary.py); ± = seed SE. eta* = parabola vertex in ln lr through lr* and its neighbours.
@@ -80,6 +94,41 @@ def cells(N=64000, settings=SETTINGS):
                 for l in grid(centre[op]):
                     for s in SEEDS:
                         out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=N))
+    return out
+
+
+def f_cells():
+    """Sweep F cells at N = 144000: fro arms (7-point grid, scalar-lr) and mfro arms (9-point grid) x B x seeds at
+    F_SETTINGS; the five standard R arms at the m = 256 setting (no R rows there); beta1 0.5 at B128 for polora_fro and
+    polora (momentum reference) at cal_a1."""
+    out = []
+    N = 144000
+    for st in F_SETTINGS:
+        m, a, b = st
+        for B in BS:
+            c = interp(F_CENTRE[16], F_CENTRE[128], B) * F_SETTING_RATIO[st]
+            for op in FRO_ARMS:
+                for l in grid(c, half=3 if op.endswith("_fro") else 4):
+                    for s in SEEDS:
+                        out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=N))
+    import lora_teacher_ce_abmap_v2_summary as v2m                    # m = 256 standard arms: centres from sweep M
+    R, _, _ = v2m.load()
+    m, a, b = F_SETTINGS[1]
+    lr = {op: {B: base.tune(R[(m, a, b, N, op, B)])["lr"] for B in (16, 128)} for op in ("polora", "dimuon")}
+    for B in BS:
+        cp = interp(lr["polora"][16], lr["polora"][128], B)
+        cnr = cp * interp(NR_RATIO[16], NR_RATIO[128], B)
+        cd = interp(lr["dimuon"][16], lr["dimuon"][128], B)
+        centre = dict(polora=cp, nys=cp, polora_noradius=cnr, nys_noradius=cnr, dimuon=cd)
+        for op in ARMS[:5]:
+            for l in grid(centre[op]):
+                for s in SEEDS:
+                    out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=N))
+    m, a, b = F_SETTINGS[0]
+    for op, c in (("polora_fro", F_CENTRE[128]), ("polora", 0.55)):
+        for l in grid(c * 1.8):                                     # beta1 0.5 optima sit ~2x higher (momentum_v2)
+            for s in SEEDS:
+                out.append(dict(opt=op, B=128, m=m, a=a, beta=b, lr=l, seed=s, N=N, beta1=0.5))
     return out
 
 
@@ -134,6 +183,7 @@ def summary(gpu):
           f"delta_scale 0.3, linear decay. Runs: {RES}/radius_runs*.jsonl.\n# Regenerate: PYTHONPATH=scripts/toy python "
           f"scripts/toy/lora_teacher_ce_radius.py summary \"<gpu>\"")
     print(PREREG)
+    print(PREREG_F)
     print(DEFS)
     order = lambda kv: (-kv[0][3], SETTINGS.index(kv[0][:3]) if kv[0][:3] in SETTINGS else 99)
     for (m, a, b, N), rs in sorted(load().items(), key=order):
@@ -170,6 +220,37 @@ def summary(gpu):
             br = all(t["bracketed"] for t in ts)
             xs[op] = (x, se, br)
             print(f"{op:16s} x {x:+.3f} ± {se:.3f}{'' if br else '  * (an lr* at a grid edge: bound only)'}")
+        fro_here = [op for op in FRO_ARMS if any((op, 0.9, B) in tt for B in BS)]
+        if fro_here:
+            print("# fro / mfro arms: tuned gap vs dimuon and vs the standard arm (polora / nys / dimuon) per B, paired"
+                  " per seed: X - dimuon | X - standard; MATCH-F = pen_X <= pen_dimuon and L*(X, B16) <= L*(polora, B16)")
+            for op in fro_here:
+                parts = []
+                for B in BS:
+                    tx, td, ts = (tt.get((o, 0.9, B)) for o in (op, "dimuon", STANDARD[op]))
+                    if not (tx and td and ts):
+                        parts.append(f"B{B} n/a")
+                        continue
+                    def pg(t1, t2):
+                        d = [t1["per_seed"][s] - t2["per_seed"][s] for s in SEEDS
+                             if s in t1["per_seed"] and s in t2["per_seed"]]
+                        return f"{np.mean(d):+.4f}±{ms.sd(d) / math.sqrt(len(d)):.4f}"
+                    parts.append(f"B{B} {pg(tx, td)} | {pg(tx, ts)}")
+                t16, t128 = tt.get((op, 0.9, 16)), tt.get((op, 0.9, 128))
+                d16, d128, p16 = (tt.get(k) for k in (("dimuon", 0.9, 16), ("dimuon", 0.9, 128), ("polora", 0.9, 16)))
+                flag = ""
+                if all((t16, t128, d16, d128, p16)):
+                    pen_x = (t128["best"] - t16["best"]) / t16["best"]
+                    pen_d = (d128["best"] - d16["best"]) / d16["best"]
+                    if pen_x <= pen_d and t16["best"] <= p16["best"]:
+                        flag = "  MATCH-F"
+                print(f"{op:12s} " + "  ".join(parts) + flag)
+        for op in ("polora_fro", "polora"):
+            x, y = tt.get((op, 0.5, 128)), tt.get((op, 0.9, 128))
+            if x and y:
+                d = [x["per_seed"][s] - y["per_seed"][s] for s in SEEDS if s in x["per_seed"] and s in y["per_seed"]]
+                print(f"# momentum Delta(0.5-0.9) {op} B128: {np.mean(d):+.4f} ± {ms.sd(d) / math.sqrt(len(d)):.4f} "
+                      f"(lr* {x['lr']:g} vs {y['lr']:g}){'' if x['bracketed'] and y['bracketed'] else ' [UNBRACKETED]'}")
         print("# tuned Nystrom gain per B, paired per seed: g = L*(nys) - L*(polora), g_nr = L*(nys_noradius) - "
               "L*(polora_noradius)")
         gains = {}
@@ -210,6 +291,13 @@ def summary(gpu):
 
 def main():
     mode = sys.argv[1]
+    if mode == "fcells":
+        cs = f_cells()
+        with open(sys.argv[2], "w") as f:
+            for c in cs:
+                f.write(json.dumps(c) + "\n")
+        print(f"fcells: {len(cs)} cells")
+        return
     if mode in ("cells", "edge"):
         N = int(sys.argv[3]) if len(sys.argv) > 3 else base.N0
         sets = SETTINGS if len(sys.argv) <= 4 else [tuple(float(x) if i else int(x) for i, x in enumerate(p.split(",")))
