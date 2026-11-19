@@ -313,6 +313,78 @@ register_variant("polora_unpinned", "polora", _assert_attrs(cw_unpinned=True, cw
                  ["--cw_unpinned"], scalar_lr=True)
 register_variant("nys_noradius", "nys", _assert_attrs_lowrank(cw_no_radius=True, cw_unpinned=False),
                  ["--cw_no_radius"], scalar_lr=True)
+# --cw_fro_magnitude: dX = -c_X eta W_X / ||W_X||_F per factor (DiMuon's Frobenius rule: no radius, no sigma_max(W) pin;
+# optim.py:1960, applied at 3533 via rho = full_like(sB, float(lr)) -> scalar-lr instances)
+register_variant("polora_fro", "polora", _assert_attrs(cw_fro_magnitude=True, cw_no_radius=False, cw_unpinned=False,
+                                                       precond="product"), ["--cw_fro_magnitude"], scalar_lr=True)
+register_variant("nys_fro", "nys", _assert_attrs_lowrank(cw_fro_magnitude=True, cw_no_radius=False, cw_unpinned=False),
+                 ["--cw_fro_magnitude"], scalar_lr=True)
+# Merged Frobenius rule (optim.merged_fro_step): unit-Frobenius factor directions, one per-pair s with
+# ||(alpha/r)(B dA + dB A)||_F = lr. PoLoRA / Nystrom through --cw_merged_fro (s = lr / tensor: PerCellLR-safe);
+# DiMuon through _dimuon_mfro below (directions left . polar . right of the vendored step).
+register_variant("polora_mfro", "polora", _assert_attrs(cw_merged_fro=True, cw_fro_magnitude=False, precond="product"),
+                 ["--cw_merged_fro"])
+register_variant("nys_mfro", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_fro_magnitude=False),
+                 ["--cw_merged_fro"])
+
+
+def _dimuon_mfro(ref, c):
+    """DiMuon (conditioner power 1/4, conditioners from the old momentum: the vendored step's direction) with the
+    merged Frobenius magnitude rule in place of its per-factor rank-scaled target. Built from the vendored Dimuon
+    instance's hyperparameters; params [A_0, B_0, A_1, B_1, ...] (build_instance asserts that order)."""
+    import ce_momentum as cm
+    from lora_playground.optim import merged_fro_step
+    from lora_playground.third_party import dimuon as dm
+    assert type(ref).__name__ == "Dimuon" and ref.grad_clip_norm == 0
+
+    class DimuonMfro(cm.DimuonPow):
+        @torch.no_grad()
+        def step(self, closure=None):
+            assert closure is None
+            group = self.param_groups[0]
+            lr, beta1 = group["lr"], group["beta1"]
+            ps = group["params"]
+            dirs, shapes = {}, {}
+            for p in ps:
+                shapes.setdefault(tuple(p.shape), []).append(p)
+            for plist in shapes.values():
+                states = [self.state[p] for p in plist]
+                gs = torch.stack([p.grad.to(self.state_dtype) for p in plist])
+                olds = torch.stack([torch.zeros_like(gs[i]) if "momentum" not in st
+                                    else st["momentum"].to(self.state_dtype) for i, st in enumerate(states)])
+                left, right = self._cond(olds, -1), self._cond(olds, -2)
+                m_new = beta1 * olds + (1.0 - beta1) * gs
+                stored = m_new.to(self.momentum_dtype)
+                for i, st in enumerate(states):
+                    st["momentum"] = stored[i].clone()
+                inner = left[..., :, None] * m_new * right[..., None, :]
+                d = left[..., :, None] * dm._polar_express(inner, self.precision) * right[..., None, :]
+                for i, p in enumerate(plist):
+                    dirs[p] = d[i]
+            As, Bs = ps[0::2], ps[1::2]
+            dA, dB, _, hit = merged_fro_step(torch.stack([p.detach() for p in As]), torch.stack([p.detach() for p in Bs]),
+                                             torch.stack([dirs[p] for p in As]), torch.stack([dirs[p] for p in Bs]),
+                                             lr, self.mfro_scale)
+            for i, (a, b) in enumerate(zip(As, Bs)):
+                a.add_(dA[i].to(a.dtype))
+                b.add_(dB[i].to(b.dtype))
+            if self.merged_fro_floor_hits is None:
+                self.merged_fro_floor_hits = torch.zeros(len(As), device=hit.device)
+                self.merged_fro_steps = torch.zeros(len(As), device=hit.device)
+            self.merged_fro_floor_hits += hit.float()
+            self.merged_fro_steps += 1
+            return None
+
+    opt = DimuonMfro([p for g in ref.param_groups for p in g["params"]], power=0.25, cond_ema=None,
+                     lr=ref.param_groups[0]["lr"], beta1=ref.param_groups[0]["beta1"], grad_clip_norm=ref.grad_clip_norm,
+                     precision=ref.precision, damping=ref.damping, state_dtype=ref.state_dtype,
+                     momentum_dtype=ref.momentum_dtype)
+    opt.mfro_scale = float(c.net.m1.scale)            # the forward's merged-weight scale alpha / r
+    opt.merged_fro_floor_hits = opt.merged_fro_steps = None
+    return opt
+
+
+register_variant("dimuon_mfro", "dimuon", _dimuon_mfro)
 register_variant("polora_noradius", "polora", _assert_attrs(cw_no_radius=True, cw_unpinned=False, precond="product"),
                  ["--cw_no_radius"], scalar_lr=True)
 
@@ -478,6 +550,16 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 c.final = ce.evaluate(c.net, c.pb)
         if log_every and (t + 1) % log_every == 0:
             print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
+    mfro = {}                                         # cell idx -> [floor hits, steps] summed over the two slots
+    for optim, cs in instances:
+        if getattr(optim, "merged_fro_floor_hits", None) is not None:
+            if hasattr(optim, "cw_merged_lora_scale"):
+                assert optim.cw_merged_lora_scale == float(cs[0].net.m1.scale), "merged scale != forward alpha/r"
+            h, n = optim.merged_fro_floor_hits.tolist(), optim.merged_fro_steps.tolist()
+            for j, c in enumerate(cs):
+                acc = mfro.setdefault(c.idx, [0.0, 0.0])
+                acc[0] += h[j]
+                acc[1] += n[j]
     out = []
     for c in cells:
         r = dict(opt=c.opt, B=c.B, m=c.m, B_ex=c.n, T=c.T, lr=c.lr, seed=c.seed, step_compiled=c.step_compiled)
@@ -488,6 +570,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         else:
             kl, cel = c.final                         # evaluated right after step T
             r.update(final=kl if math.isfinite(kl) else None, ce=cel)
+        if c.idx in mfro:
+            r["mfro_floor_hits"], r["mfro_steps"] = mfro[c.idx]
         r["curve"] = c.curve
         if c.probes:
             r["probes"] = c.probes

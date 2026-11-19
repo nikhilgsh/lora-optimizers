@@ -263,3 +263,69 @@ def test_nys_noradius_builds_and_matches_single_cell(mods):
     ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
     assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
     assert ra[2]["curve"] != ra[0]["curve"]
+
+
+@pytest.mark.parametrize("opt,cls", [("polora_fro", "CurvatureWhitenLoRA"), ("nys_fro", "LowRankCurvatureWhitenLoRA")])
+def test_fro_variants_build_and_match_single_cell(mods, opt, cls):
+    """polora_fro / nys_fro (--cw_fro_magnitude) build with cw_fro_magnitude True, match the single-cell loop inside a
+    batch, and change the trajectory against the radius-rule arm at the same lr / seed (the flag is honoured)."""
+    lt, ce, tb = mods
+    built = tb.build_instance(_prepared(ce, tb, tiny_ns(ce, opt=opt, B=4, m=1, lr=0.03, seed=0, beta1=0.9)), 0)
+    assert type(built).__name__ == cls and built.cw_fro_magnitude is True and opt in tb.SCALAR_LR
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt=opt, B=4, m=1, lr=0.03, seed=0, beta1=0.9)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    std = opt.replace("_fro", "")
+    comp = [dict(opt=opt, lr=0.1, seed=1), dict(opt=std, lr=0.03, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[2]["curve"] != ra[0]["curve"]
+
+
+@pytest.mark.parametrize("opt", ["polora_mfro", "nys_mfro", "dimuon_mfro"])
+def test_mfro_variants_set_merged_norm_per_cell(mods, opt):
+    """One step of a 3-cell instance with per-cell lrs: every cell's merged first-order update
+    ||scale (B dA + dB A)||_F equals its own lr (B != 0 after a few steps, and at the B = 0 start)."""
+    lt, ce, tb = mods
+    torch.manual_seed(0)
+    lrs = [0.01, 0.03, 0.002]
+    cells = []
+    for j, lr in enumerate(lrs):
+        c = tiny_ns(ce, opt=opt, B=4, m=1, lr=lr, seed=j, beta1=0.9)
+        c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed)
+        c.T = 100
+        cells.append(c)
+    optim = tb.build_instance(cells, 1)
+    if opt != "dimuon_mfro":
+        assert optim.cw_merged_fro is True and optim.cw_merged_lora_scale == cells[0].net.m2.scale
+    scale = cells[0].net.m2.scale
+    mods_ = [c.net.m2 for c in cells]
+    g = torch.Generator().manual_seed(3)
+    for step in range(4):
+        A0 = [m.lora_A["default"].weight.detach().clone() for m in mods_]
+        B0 = [m.lora_B["default"].weight.detach().clone() for m in mods_]
+        for m in mods_:
+            for w in (m.lora_A["default"].weight, m.lora_B["default"].weight):
+                w.grad = torch.randn(w.shape, generator=g)
+        optim.param_groups[0]["lr"] = tb.PerCellLR(lrs, "cpu")
+        optim.step()
+        for j, m in enumerate(mods_):
+            dA = m.lora_A["default"].weight.detach() - A0[j]
+            dB = m.lora_B["default"].weight.detach() - B0[j]
+            merged = scale * (B0[j] @ dA + dB @ A0[j])
+            torch.testing.assert_close(merged.norm(), torch.tensor(lrs[j]), rtol=1e-4, atol=0)
+        if step == 0:
+            assert all(float(b.abs().max()) == 0 for b in B0)          # the B = 0 start
+    assert float(optim.merged_fro_floor_hits.sum()) == 0 and float(optim.merged_fro_steps.min()) == 4
+
+
+def test_polora_mfro_matches_single_cell(mods):
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="polora_mfro", B=4, m=1, lr=0.03, seed=0, beta1=0.9)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp = [dict(opt="polora_mfro", lr=0.1, seed=1), dict(opt="polora", lr=0.03, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[2]["curve"] != ra[0]["curve"]
+    assert ra[0]["mfro_steps"] == 2 * (target.N // target.B)          # both slots, every step
