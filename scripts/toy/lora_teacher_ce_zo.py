@@ -82,7 +82,15 @@ PREREG = """# Pre-registered reading (written in the driver before the main ES r
 #   - Gate (b) failed only its written criterion (mean ln c <= start / 2): linear decay at the tuned peak is not the
 #     optimal C1 schedule at T225, so ES moved past the base instead of back to it (FIT f 0.131400 -> 0.130570 against
 #     base 0.131142; UNSEEN learned - base -7.9e-4 +- 2.1e-4). Accepted as a machinery pass on the objective. KDIR is
-#     read against the moving (learned) C1, as the reading above already states."""
+#     read against the moving (learned) C1, as the reading above already states.
+# ADDENDUM 2026-11-19 (correction of the reading, before any main-run result was read; supersedes R-value / R-out):
+#   KDIR keeps each branch's merged size (and the pair's at lr_t), so it changes only the r-side shape, not the
+#   schedule; the r-side question is KDIR vs BASE.
+#   (R-value)   g_KDIR = KL(KDIR) - KL(base) < -2 SE (UNSEEN, paired, same batch).
+#   (R-out)     g_KDIR >= -2 SE AND the C1 positive control has power: g_C1 < -2 SE at T1125 (C1 at its FIT-chosen
+#               sigma; KDIR's sigmas are 0.3 / 1.0 because 0.03 / 0.1 were below SNR 3, so 'same sigma' is not possible).
+#   (No-power)  g_KDIR >= -2 SE and g_C1 >= -2 SE.
+#   KDIR - C1 (paired) is reported as a secondary number, and the learned C1 schedule shape at T1125 is reported."""
 
 
 def setup():
@@ -522,10 +530,14 @@ def cmd_summary():
             P_(f"  sigma for {arm}: MISSING (no finished init=base run with SNR >= 3)")
     if "c1" in pick and "kdir" in pick:
         rk, rc = runs[pick["kdir"]][1]["unseen"], runs[pick["c1"]][1]["unseen"]
+        kv = rk["diff"] < -2 * rk["se"]
+        cp = rc["diff"] < -2 * rc["se"]
+        verdict = "R-value" if kv else ("R-out" if cp else "No-power")
+        P_(f"  READING (addendum 3): g_KDIR = {pick['kdir']} - base {rk['diff']:+.6f} ± {rk['se']:.6f}; "
+           f"g_C1 = {pick['c1']} - base {rc['diff']:+.6f} ± {rc['se']:.6f} -> {verdict}")
         m, se, d = paired(rk["kl"], rc["kl"])
-        verdict = "R-value" if m < -2 * se else "R-out"
-        P_(f"  READING: {pick['kdir']} - {pick['c1']} (UNSEEN, paired): {m:+.6f} ± {se:.6f} (per seed " +
-           " ".join(f"{x:+.6f}" for x in d) + f") -> {verdict}")
+        P_(f"  secondary: {pick['kdir']} - {pick['c1']} (UNSEEN, paired): {m:+.6f} ± {se:.6f} (per seed " +
+           " ".join(f"{x:+.6f}" for x in d) + ")")
     else:
         P_("  READING: MISSING (needs a chosen sigma for both c1 and kdir)")
     P_("\n## Learned schedules (last iterate), per keypoint k = 0..4 at t / (T - 1) = k / 4")
