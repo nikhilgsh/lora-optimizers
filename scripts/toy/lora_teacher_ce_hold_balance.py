@@ -54,8 +54,23 @@ PERIODIC_T = ("T1p", "T1sp")                       # B16 only: 552 cells at B128
 FP = None
 
 
-def layout(B, premise=False):
-    """[(name, treatment, sched)], sched None (linear at lr*) or ('hsq', mult, h). T0-lin first."""
+RED_LIN, RED_NOHOLD = (0.85, 1.0, 1.15), (1.3, 1.5, 1.75)
+RED_TREATS = ("T0", "T1", "T1s", "T2", "T2s")
+
+
+def layout(B, premise=False, kind="main"):
+    """[(name, treatment, sched)], sched None (linear at lr*) or ('hsq', mult, h). T0-lin first.
+    kind='reduced': treatments RED_TREATS (+ PERIODIC_T at B16) x {linear at RED_LIN x lr* (x1.00 = None, others
+    ('hlin', mult, 0) = mult x linear), no-hold (1-t/T)^2 at RED_NOHOLD x lr*}."""
+    if kind == "reduced":
+        out = []
+        for t in RED_TREATS + (PERIODIC_T if B == 16 else ()):
+            for m in RED_LIN:
+                out.append((f"{t}_lin", t, None) if m == 1.0 else (f"{t}_lin{m:.2f}", t, ("hlin", m, 0.0)))
+            for m in RED_NOHOLD:
+                out.append((f"{t}_hsq{m:.2f}_h0", t, ("hsq", m, 0.0)))
+        return out
+
     def scheds(hs):
         return [None] + [("hsq", m, h) for h in hs for m in MULTS]
     treats = [("T0", (0.25, 0.125, 0.0))] if premise else \
@@ -232,11 +247,11 @@ def cmd_premise(B, ext=""):
                                                       sec=time.time() - t0, cells=tt.C))
 
 
-def cmd_sanity(B, T_short):
+def cmd_sanity(B, T_short, kind="main"):
     """(i) T0-lin cells == an arm='base' ce_mgd.Toy in the same cell count, bit for bit, at T_short; (ii) step-0 KL of
     T2 / T2s equals T0's (float precision); (iii) imbalance and rebalance product error; (iv) peak memory."""
     B, T_short = int(B), int(T_short)
-    lay = layout(B)
+    lay = layout(B, kind=kind)
     tt, meta, names, treat = build(B, T_short, lay)
     kl0 = tt.kl(tt.init).view(len(names), -1)
     kl, trace, errs = run_hb(tt, meta, treat, [0, REBAL_STEP, T_short])
@@ -246,7 +261,7 @@ def cmd_sanity(B, T_short):
     st_b, _, _ = tb.run([])
     klb = tb.kl(st_b).view(len(names), -1)
     i0 = names.index("T0_lin")
-    res = dict(B=B, T=T_short, cells=tt.C, peak_mem_gb=torch.cuda.max_memory_allocated() / 1e9,
+    res = dict(B=B, T=T_short, kind=kind, cells=tt.C, peak_mem_gb=torch.cuda.max_memory_allocated() / 1e9,
                T0lin_vs_base_maxdiff=(kl[i0] - klb[i0]).abs().max().item(),
                init_kl_T0=kl0[i0].tolist(),
                init_kl_maxdiff={tr: (kl0[names.index(f"{tr}_lin")] - kl0[i0]).abs().max().item()
@@ -269,10 +284,10 @@ def cmd_sanity(B, T_short):
         raise SystemExit(1)
 
 
-def cmd_run(B):
+def cmd_run(B, kind="main"):
     B = int(B)
     T = T_FULL[B]
-    lay = layout(B)
+    lay = layout(B, kind=kind)
     tt, meta, names, treat = build(B, T, lay)
     rs = rec_steps_for(T)
     torch.cuda.synchronize()
@@ -280,7 +295,7 @@ def cmd_run(B):
     kl, trace, errs = run_hb(tt, meta, treat, rs)
     torch.cuda.synchronize()
     kl = kl.view(len(names), len(SEEDS)).tolist()
-    log(os.path.join(OUT, f"run_B{B}.jsonl"),
+    log(os.path.join(OUT, f"run_B{B}.jsonl" if kind == "main" else f"run_{kind}_B{B}.jsonl"),
         dict(B=B, T=T, lr=LR_STAR[B], seeds=list(SEEDS), configs=names, layout=lay, kl=dict(zip(names, kl)),
              trace={str(k): v for k, v in trace.items()}, rebalance_rel_err_BA={str(k): v for k, v in errs.items()},
              sec=time.time() - t0, cells=tt.C, peak_mem_gb=torch.cuda.max_memory_allocated() / 1e9))
@@ -410,6 +425,121 @@ def summary_B(r, out):
     return adv
 
 
+def summary_reduced(r, out):
+    """Reduced sweep: treatments x {linear, no-hold (1-t/T)^2} x 3 peaks each; KL differences paired per seed."""
+    k = r["kl"]
+    base = k["T0_lin"]
+    fams = {}
+    for nm, tr, s in r["layout"]:
+        sch = "lin" if (s is None or s[0] == "hlin") else "nohold"
+        m = 1.0 if s is None else s[1]
+        fams.setdefault((tr, sch), []).append((m, nm))
+    for v in fams.values():
+        v.sort()
+    treats = list(dict.fromkeys(tr for tr, _ in fams))
+    out.append(f"### B{r['B']} T{r['T']} lr* {r['lr']}: {r['cells']} cells, {r['sec']:.0f} s, peak "
+               f"{r['peak_mem_gb']:.1f} GB")
+    out.append("#### (a) every cell: Delta = KL - KL(T0 linear x1.00), paired per seed, 1e-4 (< 0 = better)")
+    out.append(f"{'config':>18} {'Delta FIT':>16} {'Delta UNSEEN':>16} {'Delta ALL6':>16}")
+    for nm in r["configs"]:
+        cols = [fmt(*paired(k[nm][SL[w]], base[SL[w]])[:2]) for w in ("FIT", "UNSEEN", "ALL")]
+        out.append(f"{nm:>18} " + " ".join(f"{c:>16}" for c in cols))
+    out.append("")
+    out.append("#### (b) tuned final per treatment x schedule: best peak selected on FIT (read UNSEEN) and on ALL6 "
+               "(read ALL6); Delta vs T0's tuned final for the SAME schedule (T0 at its own best), paired, 1e-4")
+    sel = {}
+    for (tr, sch), items in fams.items():
+        (mF, nF), stF = best(r, items, SL["FIT"], None)
+        (mA, nA), stA = best(r, items, SL["ALL"], None)
+        sel[(tr, sch)] = (nF, nA, mF, mA, stF, stA)
+    for sch in ("lin", "nohold"):
+        for tr in treats:
+            nF, nA, mF, mA, stF, stA = sel[(tr, sch)]
+            t0F, t0A = sel[("T0", sch)][:2]
+            dU = paired(k[nF][SL["UNSEEN"]], k[t0F][SL["UNSEEN"]])
+            dA = paired(k[nA], k[t0A])
+            vsl = paired(k[nA], base)
+            out.append(f"  {sch:>6} {tr:>5}: FIT-best x{mF:.2f} ({stF:>9}) vs T0 UNSEEN {fmt(*dU[:2])} | ALL6-best "
+                       f"x{mA:.2f} ({stA:>9}) vs T0 ALL6 {fmt(*dA[:2])}  per-seed " +
+                       " ".join(f"{x * 1e4:+.2f}" for x in dA[2]) + f" | vs T0-lin x1 ALL6 {fmt(*vsl[:2])}")
+    out.append("")
+    out.append("#### (c) same peak, treatment vs T0 (no peak selection): linear x1.00 and no-hold x1.50, ALL6, 1e-4")
+    for tr in treats[1:]:
+        a = paired(k[f"{tr}_lin"], k["T0_lin"])
+        b = paired(k[f"{tr}_hsq1.50_h0"], k["T0_hsq1.50_h0"])
+        out.append(f"  {tr:>5}: lin x1.00 {fmt(*a[:2])} | no-hold x1.50 {fmt(*b[:2])}")
+    out.append("")
+    out.append("#### (d) matrix vs scalar (and periodic): KL(first) - KL(second), each at its own ALL6-best peak; "
+               "and at the same peak (lin x1.00, no-hold x1.50); ALL6, 1e-4 (< 0 = first better)")
+    for a_, b_ in (("T1", "T1s"), ("T2", "T2s"), ("T1p", "T1sp"), ("T1p", "T1"), ("T1sp", "T1s"), ("T2", "T1"),
+                   ("T2s", "T1s")):
+        if a_ not in treats or b_ not in treats:
+            continue
+        row = []
+        for sch in ("lin", "nohold"):
+            row.append(f"{sch} tuned {fmt(*paired(k[sel[(a_, sch)][1]], k[sel[(b_, sch)][1]])[:2])}")
+        row.append(f"lin x1 {fmt(*paired(k[f'{a_}_lin'], k[f'{b_}_lin'])[:2])}")
+        row.append(f"no-hold x1.5 {fmt(*paired(k[f'{a_}_hsq1.50_h0'], k[f'{b_}_hsq1.50_h0'])[:2])}")
+        out.append(f"  {a_:>5} - {b_:<5}: " + " | ".join(row))
+    out.append("")
+    out.append("#### (e) imbalance traces: median over 6 seeds of [pair m1, pair m2]; scalar = (||A||^2-||B||^2)/"
+               "(||A||^2+||B||^2), gram = ||AA^T-B^TB||_F/(||AA^T||_F+||B^TB||_F), sqrtgram = ||(AA^T)^1/2-"
+               "(B^TB)^1/2||_F/(||A||_F+||B||_F); step 10 = after the step-10 rebalance")
+    tr_ = r["trace"]
+    steps = sorted(int(s) for s in tr_)
+    for cell in ("lin", "hsq1.50_h0"):
+        out.append(f"  cells {cell} ({'linear x1.00' if cell == 'lin' else 'no-hold x1.50'})")
+        out.append(f"{'treat':>6} {'step':>6} {'t/T':>6} {'scalar':>16} {'gram':>14} {'sqrtgram':>14} {'||A||_F':>14} "
+                   f"{'||B||_F':>14}")
+        for tr in treats:
+            j0 = r["configs"].index(f"{tr}_{cell}") * len(SEEDS)
+            for s in steps:
+                im = tr_[str(s)]
+                cols = []
+                for key in ("scalar", "gram", "sqrtgram", "nA", "nB"):
+                    v = []
+                    for p in range(2):
+                        xs = sorted(im[p][key][j0:j0 + len(SEEDS)])
+                        v.append((xs[2] + xs[3]) / 2)
+                    cols.append(f"[{v[0]:+.3f},{v[1]:+.3f}]" if key == "scalar" else f"[{v[0]:.3f},{v[1]:.3f}]")
+                out.append(f"{tr:>6} {s:6d} {s / r['T']:6.3f} {cols[0]:>16} " + " ".join(f"{c:>14}" for c in cols[1:]))
+    errs = r["rebalance_rel_err_BA"]
+    out.append(f"  rebalance max rel err of BA over {len(errs)} rebalance steps: "
+               f"{max(errs.values()) if errs else float('nan'):.1e}")
+    out.append("")
+
+
+def cmd_summary_reduced():
+    out = ["# Balance treatments x {linear, no-hold (1-t/T)^2}, CE toy sweep G, dimuon_mfro, prod arithmetic; driver "
+           "scripts/toy/lora_teacher_ce_hold_balance.py (layout kind 'reduced')",
+           "# records results/lora_teacher_ce/hold_balance/{sanity,run_reduced_B*}.jsonl; differences in 1e-4, mean +- "
+           "paired SE over seeds (SE = sd/sqrt(n)); FIT 100-102, UNSEEN 200-202; one batch per B, all comparisons "
+           "paired inside it.", ""]
+    fps = set()
+    for B in (128, 16):
+        p = os.path.join(OUT, f"run_reduced_B{B}.jsonl")
+        if os.path.exists(p):
+            fps |= {json.loads(l)["fingerprint"] for l in open(p)}
+    out.append(f"# fingerprint(s): {sorted(fps)}")
+    for l in open(os.path.join(OUT, "sanity.jsonl")):
+        s = json.loads(l)
+        if s.get("kind") != "reduced":
+            continue
+        out.append(f"# sanity B{s['B']} T{s['T']} cells {s['cells']}: pass={s['pass']} T0lin_vs_base_maxdiff "
+                   f"{s['T0lin_vs_base_maxdiff']} init_kl_maxdiff " + json.dumps(
+                       {k_: float(f'{v:.1e}') for k_, v in s['init_kl_maxdiff'].items()})
+                   + f" rebalance_rel_err {json.dumps(s['rebalance_rel_err_BA'])} peak {s['peak_mem_gb']:.1f} GB")
+    out.append("")
+    for B in (128, 16):
+        r = _last(os.path.join(OUT, f"run_reduced_B{B}.jsonl"))
+        if r is None:
+            out.append(f"## B{B}: missing")
+            continue
+        out.append(f"## B{B}")
+        summary_reduced(r, out)
+    print("\n".join(out))
+
+
 def cmd_summary():
     out = ["# Hold vs balance, CE toy sweep G, dimuon_mfro, prod arithmetic; driver scripts/toy/lora_teacher_ce_hold_balance.py",
            "# records results/lora_teacher_ce/hold_balance/{premise_B*,sanity,run_B*}.jsonl; Delta and diffs in 1e-4, "
@@ -472,6 +602,7 @@ def cmd_summary():
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
-    if cmd != "summary":
+    if not cmd.startswith("summary"):
         setup()
-    {"premise": cmd_premise, "sanity": cmd_sanity, "run": cmd_run, "summary": cmd_summary}[cmd](*sys.argv[2:])
+    {"premise": cmd_premise, "sanity": cmd_sanity, "run": cmd_run, "summary": cmd_summary,
+     "summary_reduced": cmd_summary_reduced}[cmd](*sys.argv[2:])
