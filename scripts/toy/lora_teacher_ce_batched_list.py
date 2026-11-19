@@ -31,6 +31,9 @@ def main():
     ap.add_argument("--rec_fracs", default=",".join(f"{i / 40:g}" for i in range(1, 41)))
     ap.add_argument("--batch_by", default="opt_T", choices=["opt_T", "T", "all"])
     ap.add_argument("--procs", type=int, default=1)
+    ap.add_argument("--step_compile", action=argparse.BooleanOptionalAction, default=None,
+                    help="per-cell step_compile for every cell (the runner's --step_compile semantics; unset = its "
+                         "default opts); a cell's own 'step_compile' key overrides")
     ce.add_args(ap)
     ap.set_defaults(T_ref=0)
     a_ = ap.parse_args()
@@ -43,7 +46,7 @@ def main():
     cells = []
     for line in open(a_.cells):
         over = json.loads(line)
-        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed"}
+        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile"}
         if unknown:
             raise SystemExit(f"unknown cell keys {unknown}")
         cells.append(tb.cell_namespace(a_, **{**probe, "beta1": a_.beta1, **over}))

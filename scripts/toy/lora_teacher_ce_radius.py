@@ -53,6 +53,17 @@ PREREG_F = """# Pre-registered reading, sweep F (fro / mfro arms; written and co
 #   dimuon_mfro: one per-pair s with ||(alpha/r)(B dA + dB A)||_F = eta on unit-Frobenius directions) that gives
 #   pen <= pen_dimuon while keeping L*(B16) <= L*(polora, B16) at a setting is a candidate fix to test in the LLM."""
 
+G_SETTING = (128, 1.5, 0.15, 144000)
+PREREG_G = """# Pre-registered readings, sweep G (m=128 a=1.5 beta=0.15 N=144000, all arms eager; written and committed before
+#   any G run):
+#   (G1) fro / mfro cut the whitening penalty to within 0.3 pp of dimuon's: |pen_X - pen_dimuon| <= 0.3 pp for
+#        X in polora_fro, nys_fro, polora_mfro, nys_mfro.
+#   (G2) under mfro, nys - dimuon < 0 at B128: L*(nys_mfro, 128) - L*(dimuon_mfro, 128) < 0 (paired; same magnitude
+#        rule, only the direction differs; nys_mfro - dimuon also printed) -> the preconditioner's direction helps at
+#        large batch.
+#   (G3) the standard rule's B16 advantage over mfro is <= 0.0005: L*(X_mfro, 16) - L*(X, 16) <= 0.0005 for
+#        X in polora, nys."""
+
 DEFS = """# Definitions. L*(arm, B) = 3-seed-mean final held-out KL at the arm's best grid lr (diverged = +inf; tune() of
 #   scripts/toy/ce_momentum_summary.py); ± = seed SE. eta* = parabola vertex in ln lr through lr* and its neighbours.
 #   x = OLS slope of ln eta* on ln B over B in {16, 32, 64, 128}; ± = OLS SE (2 dof). * = some B's lr* at a grid edge.
@@ -90,7 +101,7 @@ def cells(N=64000, settings=SETTINGS):
             cnr = cp * interp(NR_RATIO[16], NR_RATIO[128], B)
             cd = interp(lr["dimuon"][16], lr["dimuon"][128], B) * shift
             centre = dict(polora=cp, nys=cp, polora_noradius=cnr, nys_noradius=cnr, dimuon=cd)
-            for op in ARMS:
+            for op in ARMS[:5]:                       # the five sweep-R arms (fro / mfro cells: f_cells)
                 for l in grid(centre[op]):
                     for s in SEEDS:
                         out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=N))
@@ -184,6 +195,7 @@ def summary(gpu):
           f"scripts/toy/lora_teacher_ce_radius.py summary \"<gpu>\"")
     print(PREREG)
     print(PREREG_F)
+    print(PREREG_G)
     print(DEFS)
     order = lambda kv: (-kv[0][3], SETTINGS.index(kv[0][:3]) if kv[0][:3] in SETTINGS else 99)
     for (m, a, b, N), rs in sorted(load().items(), key=order):
@@ -245,12 +257,46 @@ def summary(gpu):
                     if pen_x <= pen_d and t16["best"] <= p16["best"]:
                         flag = "  MATCH-F"
                 print(f"{op:12s} " + "  ".join(parts) + flag)
-        for op in ("polora_fro", "polora"):
+        def paired(o1, o2, B):
+            t1, t2 = tt.get((o1, 0.9, B)), tt.get((o2, 0.9, B))
+            if not (t1 and t2):
+                return None
+            d = [t1["per_seed"][s] - t2["per_seed"][s] for s in SEEDS if s in t1["per_seed"] and s in t2["per_seed"]]
+            return float(np.mean(d)), ms.sd(d) / math.sqrt(len(d))
+        rules = (("standard", "nys", "polora"), ("noradius", "nys_noradius", "polora_noradius"),
+                 ("fro", "nys_fro", "polora_fro"), ("mfro", "nys_mfro", "polora_mfro"))
+        if any(paired(n, p_, 16) for _, n, p_ in rules[2:]):
+            print("# nys - polora within each magnitude rule (tuned, paired per seed), B16 | B128")
+            for name, n, p_ in rules:
+                a16, a128 = paired(n, p_, 16), paired(n, p_, 128)
+                if a16 and a128:
+                    print(f"{name:9s} B16 {a16[0]:+.4f}±{a16[1]:.4f}  B128 {a128[0]:+.4f}±{a128[1]:.4f}")
+        for op in ("polora_fro", "polora", "nys", "nys_fro", "nys_mfro"):
             x, y = tt.get((op, 0.5, 128)), tt.get((op, 0.9, 128))
             if x and y:
                 d = [x["per_seed"][s] - y["per_seed"][s] for s in SEEDS if s in x["per_seed"] and s in y["per_seed"]]
                 print(f"# momentum Delta(0.5-0.9) {op} B128: {np.mean(d):+.4f} ± {ms.sd(d) / math.sqrt(len(d)):.4f} "
                       f"(lr* {x['lr']:g} vs {y['lr']:g}){'' if x['bracketed'] and y['bracketed'] else ' [UNBRACKETED]'}")
+        if (m, a, b, N) == G_SETTING:
+            def pen_of(op):
+                t16, t128 = tt.get((op, 0.9, 16)), tt.get((op, 0.9, 128))
+                return None if not (t16 and t128) else (t128["best"] - t16["best"]) / t16["best"]
+            pd = pen_of("dimuon")
+            print("# sweep G pre-registered checks")
+            for op in ("polora_fro", "nys_fro", "polora_mfro", "nys_mfro"):
+                px = pen_of(op)
+                if px is not None and pd is not None:
+                    print(f"G1 {op:12s} pen {100 * px:+.2f}% vs dimuon {100 * pd:+.2f}%: |diff| {100 * abs(px - pd):.2f} pp "
+                          f"-> {'HOLDS' if abs(px - pd) <= 0.003 else 'FAILS'}")
+            for ref in ("dimuon_mfro", "dimuon"):
+                g = paired("nys_mfro", ref, 128)
+                if g:
+                    print(f"G2 nys_mfro - {ref} at B128: {g[0]:+.4f} ± {g[1]:.4f} -> "
+                          f"{'HOLDS' if g[0] < 0 else 'FAILS'}{' (pre-registered comparison)' if ref == 'dimuon_mfro' else ''}")
+            for op in ("polora", "nys"):
+                g = paired(op + "_mfro", op, 16)
+                if g:
+                    print(f"G3 {op}_mfro - {op} at B16: {g[0]:+.4f} ± {g[1]:.4f} -> {'HOLDS' if g[0] <= 0.0005 else 'FAILS'}")
         print("# tuned Nystrom gain per B, paired per seed: g = L*(nys) - L*(polora), g_nr = L*(nys_noradius) - "
               "L*(polora_noradius)")
         gains = {}
