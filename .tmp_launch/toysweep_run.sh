@@ -4,7 +4,7 @@
 # usage: toysweep_run.sh <log> <runner args...>
 set -eo pipefail
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
-SRC=/mnt/ceph/users/nghosh/toysweep_src
+SRC=${SRC:-/mnt/ceph/users/nghosh/toysweep_src}
 cd $SRC
 export PYTHONPATH=$SRC OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 log=$1; shift
