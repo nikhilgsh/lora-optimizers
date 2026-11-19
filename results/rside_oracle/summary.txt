@@ -1,0 +1,94 @@
+contexts: 256 x 2048-token packed slots of the eval split (all but the last), 440326 positions, 367246 target tokens; halves = even / odd contexts
+
+=== dimuon_b16_s1000: dimuon-lora step 1000  (/mnt/ceph/users/nghosh/lora_ckpt/e15_cbs2_dimuon/r256_lr1e-3/ckpt_step1000)
+  step-direction check: {"cos_D_vs_vendored_from_momentum_first8": [0.9999999999469058, 0.9999994616657609, 0.9999999999488105, 0.9999999999956719, 0.9999994483805019, 0.9999999999960133, 0.9999999999434062, 0.9999993286469581]}
+  fp32 rounding bound on D: max 5.63e-05
+  -- cos(G, D) vs held-out contexts (G = true-label gradient on the first n contexts; D = the optimizer's step direction, step = -c D; > 0 = descent)
+    n=  16: cos_A -0.002464 [-0.006002, 0.0005407] (>0: 0.29)   cos_B -0.002807 [-0.005578, -7.284e-05] (>0: 0.23)   cos_AB -0.002869 [-0.005106, -9.79e-05] (>0: 0.24)
+    n=  64: cos_A -0.005598 [-0.008548, -0.003445] (>0: 0.08)   cos_B -0.004957 [-0.007025, -0.002915] (>0: 0.09)   cos_AB -0.004779 [-0.006334, -0.002688] (>0: 0.07)
+    n= 256: cos_A -0.005667 [-0.008868, -0.003028] (>0: 0.12)   cos_B -0.005272 [-0.008365, -0.002562] (>0: 0.10)   cos_AB -0.005015 [-0.007346, -0.002782] (>0: 0.08)
+    cos_halves_A (cos of the two half-gradients): 0.266 [0.2009, 0.3333]
+    cos_halves_B (cos of the two half-gradients): 0.1768 [0.131, 0.2375]
+  -- HELD-OUT, unregularised (fit one half, score the other; mean of both directions) [PRIMARY]
+    dec_a (scalar) 7.726e-06 [-6.839e-06, 3.678e-05]  (> 0 in 0.69 of matrices; gains use only those)
+    dec_b (r-side X,Y) -0.6095 [-0.7202, -0.4649] (> 0: 0.00)   dec_c (d-diag) -0.01828 [-0.04655, -0.008448] (> 0: 0.03)   dec_ck (d-diag+rank32) -0.0267 [-0.05339, -0.01308] (> 0: 0.01)
+    gain_r -3.208e+04 [-1.191e+05, -9946]   gain_d -767 [-3237, -334.8]   gain_dk -954.3 [-4870, -488.4]   median gain_r / median gain_d = 41.82
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 31.54 [12.74, 79.92];  dec_b > dec_c in 0.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q -6.61e+04 / -1.86e+03 / -2.67e+03 / 33 | k -8.53e+04 / -782 / -1.51e+03 / 112 | v -1.19e+05 / -286 / -694 / 319 | o -1.28e+04 / -335 / -496 / 38.1 | gate -1.43e+04 / -1.57e+03 / -1.74e+03 / 9.23 | up -1.03e+04 / -791 / -931 / 12.6 | down -1.67e+04 / -1.19e+03 / -1.39e+03 / 14.9
+  -- HELD-OUT, regularised (ridge rho on the fit half and step length t >= 0 on the scored half, best rho; added after the smoke showed the unregularised fits overfit)
+    dec_a (scalar) 2.305e-05 [2.467e-06, 6.038e-05]  (> 0 in 0.83 of matrices; gains use only those)
+    dec_b (r-side X,Y) 0.005255 [0.003001, 0.009927] (> 0: 1.00)   dec_c (d-diag) 0.0007329 [0.0002787, 0.002083] (> 0: 1.00)   dec_ck (d-diag+rank32) 0.001153 [0.0004536, 0.002541] (> 0: 1.00)
+    gain_r 150.5 [71.67, 409.6]   gain_d 21.22 [8.6, 74.67]   gain_dk 32.12 [12.34, 88.57]   median gain_r / median gain_d = 7.093
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 6.491 [4.133, 9.504];  dec_b > dec_c in 0.99 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 111 / 19.5 / 28.1 / 6.37 | k 279 / 29.4 / 38.5 / 10.9 | v 752 / 53.9 / 70.9 / 23.4 | o 106 / 14.6 / 23.3 / 8.66 | gate 84.3 / 31.7 / 37 / 3.47 | up 87.9 / 19.2 / 26.6 / 4.61 | down 133 / 21 / 31.2 / 6.31
+  -- IN-SAMPLE (fit = score = all contexts; optimistic)
+    dec_a (scalar) 1.931e-05 [5.036e-06, 5.814e-05]  (> 0 in 1.00 of matrices; gains use only those)
+    dec_b (r-side X,Y) 0.3188 [0.2677, 0.3917] (> 0: 1.00)   dec_c (d-diag) 0.01365 [0.006447, 0.03803] (> 0: 1.00)   dec_ck (d-diag+rank32) 0.02029 [0.01071, 0.04391] (> 0: 1.00)
+    gain_r 1.524e+04 [6133, 5.121e+04]   gain_d 753.4 [351, 1984]   gain_dk 955.8 [472.9, 2629]   median gain_r / median gain_d = 20.23
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 25.28 [10.41, 38.12];  dec_b > dec_c in 1.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 2.92e+04 / 1.1e+03 / 1.56e+03 / 26.3 | k 8.88e+04 / 1.45e+03 / 2.48e+03 / 55.7 | v 2.7e+04 / 417 / 576 / 73.4 | o 1.56e+04 / 606 / 900 / 26.2 | gate 6.47e+03 / 915 / 1.03e+03 / 7.22 | up 5.34e+03 / 538 / 648 / 10.2 | down 8.34e+03 / 697 / 859 / 11.8
+  CG: max iters 566, max rel residual 1.0e-09; in-sample dec_b >= dec_a in 1.00, dec_c >= dec_a in 1.00; X, Y off-identity share (in-sample) 1 [1, 1] / 1 [1, 1]
+
+=== mfro_dimuon_b128_s375: dimuon-split-lora step 375  (/mnt/ceph/users/nghosh/lora_ckpt/_rside_probe/b128_mfro_ckpt_step375)
+  step-direction check: {"cos_D_vs_vendored_from_momentum_first8": [0.9999999999969866, 0.9999994832000645, 0.999999999997875, 0.9999999999985615, 0.9999999999981081, 0.999999999999149, 0.9999999999975397, 0.9999994668970411]}
+  fp32 rounding bound on D: max 1.64e-05
+  -- cos(G, D) vs held-out contexts (G = true-label gradient on the first n contexts; D = the optimizer's step direction, step = -c D; > 0 = descent)
+    n=  16: cos_A -0.002623 [-0.005236, -0.0007957] (>0: 0.16)   cos_B -0.00271 [-0.004376, -0.0004501] (>0: 0.21)   cos_AB -0.002442 [-0.004506, -0.001142] (>0: 0.15)
+    n=  64: cos_A -0.009022 [-0.01271, -0.004458] (>0: 0.05)   cos_B -0.008453 [-0.01069, -0.004753] (>0: 0.06)   cos_AB -0.008463 [-0.01128, -0.004851] (>0: 0.05)
+    n= 256: cos_A -0.01571 [-0.02179, -0.01111] (>0: 0.00)   cos_B -0.01484 [-0.01978, -0.01126] (>0: 0.02)   cos_AB -0.01459 [-0.01941, -0.009565] (>0: 0.00)
+    cos_halves_A (cos of the two half-gradients): 0.1687 [0.14, 0.2263]
+    cos_halves_B (cos of the two half-gradients): 0.1231 [0.1072, 0.179]
+  -- HELD-OUT, unregularised (fit one half, score the other; mean of both directions) [PRIMARY]
+    dec_a (scalar) 0.000285 [3.674e-05, 0.0006642]  (> 0 in 0.96 of matrices; gains use only those)
+    dec_b (r-side X,Y) -0.6369 [-0.7654, -0.5121] (> 0: 0.00)   dec_c (d-diag) -0.01929 [-0.04458, -0.008332] (> 0: 0.05)   dec_ck (d-diag+rank32) -0.02809 [-0.05007, -0.01237] (> 0: 0.04)
+    gain_r -2342 [-1.691e+04, -858.3]   gain_d -75.14 [-160.8, -45.04]   gain_dk -108.8 [-231.6, -58.96]   median gain_r / median gain_d = 31.17
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 30.12 [12.93, 41.21];  dec_b > dec_c in 0.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q -1.37e+04 / -427 / -615 / 32.2 | k -1.66e+04 / -146 / -262 / 137 | v -9.94e+04 / -16.9 / -76.9 / 296 | o -2.25e+03 / -60.6 / -88.6 / 36 | gate -689 / -58.8 / -68.8 / 11.4 | up -798 / -69.9 / -81.4 / 12.9 | down -856 / -63 / -73.7 / 13.8
+  -- HELD-OUT, regularised (ridge rho on the fit half and step length t >= 0 on the scored half, best rho; added after the smoke showed the unregularised fits overfit)
+    dec_a (scalar) 0.0002949 [4.61e-05, 0.000696]  (> 0 in 0.97 of matrices; gains use only those)
+    dec_b (r-side X,Y) 0.004166 [0.001873, 0.007] (> 0: 1.00)   dec_c (d-diag) 0.0006539 [0.0002158, 0.001329] (> 0: 1.00)   dec_ck (d-diag+rank32) 0.0008483 [0.0003207, 0.001505] (> 0: 1.00)
+    gain_r 12.98 [8.178, 31.69]   gain_d 0.8996 [0.376, 3.237]   gain_dk 1.923 [0.8882, 5.569]   median gain_r / median gain_d = 14.42
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 10.25 [4.588, 23.34];  dec_b > dec_c in 0.96 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 20.3 / 2 / 2.86 / 8.78 | k 32.8 / 4.44 / 11.7 / 9.37 | v 396 / 97.9 / 80.2 / 5.57 | o 13.9 / 0.725 / 1.37 / 14.9 | gate 5.22 / 0.704 / 0.924 / 8.35 | up 7.8 / 0.689 / 1.1 / 11.3 | down 10.2 / 0.214 / 0.849 / 36.3
+  -- IN-SAMPLE (fit = score = all contexts; optimistic)
+    dec_a (scalar) 0.0002937 [4.286e-05, 0.0006901]  (> 0 in 1.00 of matrices; gains use only those)
+    dec_b (r-side X,Y) 0.3303 [0.2778, 0.377] (> 0: 1.00)   dec_c (d-diag) 0.01371 [0.007648, 0.03283] (> 0: 1.00)   dec_ck (d-diag+rank32) 0.02004 [0.01023, 0.03826] (> 0: 1.00)
+    gain_r 1434 [540.2, 6590]   gain_d 72.76 [40.1, 211.8]   gain_dk 88.93 [49.59, 293.8]   median gain_r / median gain_d = 19.71
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 26.25 [11.71, 29.8];  dec_b > dec_c in 1.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 6.71e+03 / 238 / 345 / 27.5 | k 7.73e+03 / 165 / 243 / 57.3 | v 1.06e+04 / 275 / 329 / 56 | o 1.25e+03 / 45.1 / 66.3 / 28.5 | gate 405 / 42.7 / 49.2 / 9.47 | up 476 / 45.5 / 54 / 11.5 | down 530 / 43 / 52.1 / 12.4
+  CG: max iters 753, max rel residual 1.0e-09; in-sample dec_b >= dec_a in 1.00, dec_c >= dec_a in 1.00; X, Y off-identity share (in-sample) 0.9999 [0.9998, 1] / 0.9999 [0.9993, 1]
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  (/mnt/ceph/users/nghosh/lora_ckpt/lowrank_llama32_openmath_r256_9k_k2048_ref200_compact/task_0/ckpt_step9000)
+  fp32 rounding bound on D: max 1.53e-04
+  -- cos(G, D) vs held-out contexts (G = true-label gradient on the first n contexts; D = the optimizer's step direction, step = -c D; > 0 = descent)
+    n=  16: cos_A -0.0002092 [-0.0005656, 8.879e-05] (>0: 0.32)   cos_B -0.0002622 [-0.0009844, 0.0001342] (>0: 0.35)   cos_AB -0.0002473 [-0.0004761, 3.79e-05] (>0: 0.27)
+    n=  64: cos_A -0.0003635 [-0.0007714, -7.343e-05] (>0: 0.19)   cos_B -0.0004234 [-0.001142, -0.0001396] (>0: 0.20)   cos_AB -0.0003548 [-0.0006294, -9.232e-05] (>0: 0.14)
+    n= 256: cos_A -0.0006641 [-0.001212, -0.0003683] (>0: 0.05)   cos_B -0.001138 [-0.001802, -0.000538] (>0: 0.08)   cos_AB -0.0007191 [-0.0009639, -0.0003984] (>0: 0.08)
+    cos_halves_A (cos of the two half-gradients): 0.04796 [0.0312, 0.07]
+    cos_halves_B (cos of the two half-gradients): 0.03304 [0.02418, 0.06189]
+  -- HELD-OUT, unregularised (fit one half, score the other; mean of both directions) [PRIMARY]
+    dec_a (scalar) 2.924e-06 [-1.458e-06, 1.715e-05]  (> 0 in 0.65 of matrices; gains use only those)
+    dec_b (r-side X,Y) -0.5185 [-0.6096, -0.4701] (> 0: 0.00)   dec_c (d-diag) -0.01973 [-0.04369, -0.009708] (> 0: 0.01)   dec_ck (d-diag+rank32) -0.02912 [-0.05161, -0.01366] (> 0: 0.01)
+    gain_r -4.798e+04 [-1.812e+05, -2.186e+04]   gain_d -2170 [-4189, -1254]   gain_dk -2826 [-5379, -1568]   median gain_r / median gain_d = 22.11
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 30.45 [12.1, 50.27];  dec_b > dec_c in 0.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q -1.25e+05 / -3.79e+03 / -5.38e+03 / 33 | k -2.42e+05 / -4.4e+03 / -6.89e+03 / 79.1 | v -4.29e+05 / -2.75e+03 / -4.26e+03 / 138 | o -6.3e+04 / -1.99e+03 / -2.83e+03 / 32 | gate -2.39e+04 / -2.21e+03 / -2.55e+03 / 11.5 | up -1.88e+04 / -1.56e+03 / -1.89e+03 / 12.4 | down -2.19e+04 / -1.85e+03 / -2.15e+03 / 12.1
+  -- HELD-OUT, regularised (ridge rho on the fit half and step length t >= 0 on the scored half, best rho; added after the smoke showed the unregularised fits overfit)
+    dec_a (scalar) 1.243e-05 [1.189e-06, 3.396e-05]  (> 0 in 0.82 of matrices; gains use only those)
+    dec_b (r-side X,Y) 7.084e-05 [3.737e-05, 0.0001067] (> 0: 0.99)   dec_c (d-diag) 2.988e-05 [6.275e-06, 5.737e-05] (> 0: 0.99)   dec_ck (d-diag+rank32) 4.677e-05 [1.797e-05, 8.364e-05] (> 0: 0.99)
+    gain_r 3.3 [1.146, 8.463]   gain_d 0.1208 [-0.558, 2.826]   gain_dk 0.8312 [0.01584, 4.502]   median gain_r / median gain_d = 27.33
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 0.8961 [-1.434, 4.117];  dec_b > dec_c in 0.83 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 7.73 / -0.0876 / 0.395 / 1.75 | k 3.53 / -0.047 / 0.108 / 1.01 | v 20.9 / 121 / 119 / 0.317 | o 4.13 / -0.0515 / 0.472 / 0.709 | gate 1.05 / -0.157 / 0.142 / -0.531 | up 1.52 / 0.0161 / 0.654 / 1.63 | down 5.16 / 1.05 / 2.14 / 2.15
+  -- IN-SAMPLE (fit = score = all contexts; optimistic)
+    dec_a (scalar) 1.172e-05 [2.391e-06, 3.029e-05]  (> 0 in 1.00 of matrices; gains use only those)
+    dec_b (r-side X,Y) 0.2377 [0.1598, 0.3017] (> 0: 1.00)   dec_c (d-diag) 0.01047 [0.004619, 0.02297] (> 0: 1.00)   dec_ck (d-diag+rank32) 0.01514 [0.006143, 0.02739] (> 0: 1.00)
+    gain_r 1.979e+04 [9087, 6.972e+04]   gain_d 968.7 [610, 3243]   gain_dk 1265 [782.6, 4059]   median gain_r / median gain_d = 20.43
+    rho = (dec_b - dec_a)/(dec_c - dec_a) 23.59 [11.21, 31.24];  dec_b > dec_c in 1.00 of matrices
+    by type (median gain_r / gain_d / gain_dk / rho):  q 1.2e+05 / 3.96e+03 / 5.81e+03 / 30.3 | k 7.68e+04 / 1.6e+03 / 2.7e+03 / 51.7 | v 6.06e+04 / 3.71e+03 / 4.59e+03 / 23.6 | o 1.84e+04 / 619 / 909 / 29.2 | gate 8.22e+03 / 762 / 896 / 11.1 | up 7.3e+03 / 681 / 818 / 11.7 | down 1.18e+04 / 1.06e+03 / 1.27e+03 / 11.1
+  CG: max iters 114, max rel residual 1.0e-09; in-sample dec_b >= dec_a in 1.00, dec_c >= dec_a in 1.00; X, Y off-identity share (in-sample) 1 [1, 1] / 1 [1, 1]
+
+RULE (pre-registered, predictions.txt): ruled out iff median gain_r < 0.1 median gain_d (held-out, d-diag) at every checkpoint
+  dimuon_b16_s1000: unregularised median gain_r -3.208e+04, gain_d -767, fires: True  |  regularised gain_r 150.5, gain_d 21.22, fires: False
+  mfro_dimuon_b128_s375: unregularised median gain_r -2342, gain_d -75.14, fires: True  |  regularised gain_r 12.98, gain_d 0.8996, fires: False
+  nystrom_k2048_b16_s9000: unregularised median gain_r -4.798e+04, gain_d -2170, fires: True  |  regularised gain_r 3.3, gain_d 0.1208, fires: False
+  VERDICT (pre-registered, unregularised held-out): r-side RULED OUT
+  VERDICT (same rule on the regularised held-out variant): r-side NOT ruled out

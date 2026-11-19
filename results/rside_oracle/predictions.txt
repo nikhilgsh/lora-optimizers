@@ -1,0 +1,32 @@
+Pre-registration (written 2026-11-19 before any oracle number was computed; script scripts/diag/rside_oracle.py)
+
+Question: upper bound, on Llama-3.2-1B r256 (OpenMathInstruct-2), on the one-step loss decrease any r-side transform of the
+optimizer's own factor step can buy, against a d-side diagonal control.
+
+Per matrix (K-FAC model of the merged-weight curvature, Sx (x) H; sampled-label H; true-label held-out gradient):
+  step U = s (B dA + dB A),  dec(U) = -<g_W, U> - 1/2 tr(H U Sx U^T)   (mean CE per target token)
+  (a) dA = -c D_A, dB = -c D_B, best scalar c (either sign)
+  (b) dA = -X D_A, dB = -D_B Y, X, Y general r x r, best (X, Y) jointly (PCG, 2 r^2 unknowns)
+  (c) dA = -D_A diag(x), dB = -diag(y) D_B, best (x, y) (dense Cholesky);
+      (c+) same plus rank-k terms D_A Ea Z Ea^T, Eb Z' Eb^T D_B (Ea/Eb top-32 eigvecs of Sx/H), k = 32
+  gain_r = (dec_b - dec_a)/dec_a,  gain_d = (dec_c - dec_a)/dec_a,  per matrix; medians over 112 matrices.
+
+PRIMARY reading: held-out (X, Y, x, y, c fitted on one half of the eval contexts, scored on the other half; both
+directions, averaged per matrix), d-side = diagonal (c).
+RULE (fixed before computing): the r-side transform is RULED OUT as a source of one-step gain if
+  median gain_r < 0.1 * median gain_d  at EVERY one of the three checkpoints.
+Secondary (reported, not used by the rule): in-sample (fit = score = all contexts) and the rank-32 + diagonal d-side.
+
+Predictions (my priors, written before the numbers):
+  P1 gradient noise vs overshoot: the median cos(G_A, D_A) moves toward a positive value as contexts grow
+     16 -> 64 -> all (noise); probability 0.6. If it stays negative at all counts: overshoot.
+  P2 in-sample: gain_r > gain_d (the r-side family has 2 r^2 = 131k parameters vs d_in + d_out <= 10k), probability 0.7.
+  P3 held-out: gain_r shrinks much more than gain_d from in-sample to held-out; the rule fires (r-side ruled out) with
+     probability 0.45.
+
+ADDENDUM (written after the 8-context / 7-matrix SMOKE, before the full run; the rule above is unchanged):
+the smoke's unregularised held-out fits overfit badly (r-side dec_b ~ -100 vs d-diag dec_c ~ -2 per matrix on 4-context
+halves), so the unregularised held-out comparison partly measures parameter count (2 r^2 = 131k vs <= 10k). A second
+held-out reading is added and reported next to the primary one: ridge rho * mean diag(K) on the fit half,
+rho in {0, 1e-6 .. 1e2}, the fitted direction's length re-chosen (t >= 0) on the scored half, best rho per matrix.
+Both choices use the scored half and favour every family equally (scalar family: length only).
