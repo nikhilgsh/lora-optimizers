@@ -246,3 +246,20 @@ def test_a2_variant_matches_single_cell(mods, opt):
     if opt not in tb.SCALAR_LR:                       # PerCellLR: same layout -> bitwise
         assert ra[0]["curve"] == rb[0]["curve"]
     assert ra[-1]["final"] is None
+
+
+def test_nys_noradius_builds_and_matches_single_cell(mods):
+    """nys_noradius: kl-lowrank-polar-lora with --cw_no_radius builds as LowRankCurvatureWhitenLoRA with
+    cw_no_radius True, matches the single-cell loop inside a batch, and differs from nys at the same lr / seed."""
+    lt, ce, tb = mods
+    c = _prepared(ce, tb, tiny_ns(ce, opt="nys_noradius", B=4, m=1, lr=0.03, seed=0, beta1=0.9))
+    built = tb.build_instance(c, 0)
+    assert type(built).__name__ == "LowRankCurvatureWhitenLoRA" and built.cw_no_radius is True
+    assert "nys_noradius" in tb.SCALAR_LR
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="nys_noradius", B=4, m=1, lr=0.03, seed=0, beta1=0.9)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp = [dict(opt="nys_noradius", lr=0.1, seed=1), dict(opt="nys", lr=0.03, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[2]["curve"] != ra[0]["curve"]

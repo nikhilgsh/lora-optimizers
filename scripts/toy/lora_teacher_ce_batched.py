@@ -55,6 +55,7 @@ import torch
 import torch.nn as nn
 
 from lora_playground.optim import LowRankCurvatureWhitenLoRA
+from lora_playground.step_compile import enable_step_compile, supports_step_compile
 from lora_playground.train import build_optimizer_from_args, build_scheduler, make_parser
 
 import lora_teacher as lt
@@ -63,6 +64,11 @@ import lora_teacher_ce as ce
 PROBLEM_KNOBS = ("d_in", "d_h", "V", "kstar", "a", "beta", "zipf", "tau_max", "base_scale", "delta_scale",
                  "n_eval", "problem_seed")
 OPT_KNOBS = ("r", "k", "oversample", "refresh_frac", "T_ref", "N")
+# Compiled optimizer step (lora_playground.step_compile) on CUDA for the optimizers that have one (dimuon, polora,
+# nys and their CurvatureWhitenLoRA variants; the DimuonPow variants stay eager). A cell's `step_compile` attribute
+# (--step_compile / --no-step_compile) overrides the default; the record's `step_compiled` says what ran.
+STEP_COMPILE_DEFAULT = False
+STEP_COMPILE_MODE = None
 RECORD_KNOBS = ("N", "m", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max", "base_scale",
                 "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval")
 
@@ -105,6 +111,10 @@ class PerCellLR:
         if isinstance(o, (int, float)):
             return PerCellLR([v / o for v in self.values], self.device)
         return NotImplemented
+
+    def as_tensor(self, device):
+        """float32(lr_c) per cell: the lr of a compiled step (lora_playground.step_compile)."""
+        return torch.tensor(self.values, dtype=torch.float32, device=device)
 
     def _refuse(self, *a, **k):
         raise TypeError("PerCellLR used as a single scalar: this optimizer code path is not per-cell safe")
@@ -276,6 +286,17 @@ def _assert_attrs(**want):
     return wrap
 
 
+def _assert_attrs_lowrank(**want):
+    """Wrapper asserting the built kl-lowrank-polar-lora (LowRankCurvatureWhitenLoRA, whose step() is
+    CurvatureWhitenLoRA.step: the rho rule at optim.py:3361 reads self.cw_no_radius) carries the attributes."""
+    def wrap(optim, c):
+        assert type(optim).__name__ == "LowRankCurvatureWhitenLoRA", type(optim)
+        got = {k: getattr(optim, k) for k in want}
+        assert got == want, (got, want)
+        return optim
+    return wrap
+
+
 # PoLoRA ablations (sweep A2). --precond one-sided: C_B = C_A = I in the p,q fit and the direction (train.py --precond);
 # --cw_unpinned: no operator-norm magnitude rule, dX = -eta W raw (reads float(lr): scalar-lr instances);
 # --cw_no_radius: rho = lr flat, sigma_max(W) pin kept (reads float(lr): scalar-lr instances).
@@ -285,6 +306,8 @@ register_variant("polora_onesided_nonest", "polora", _assert_attrs(precond="one-
                  ["--precond", "one-sided", "--no-cw_nesterov"])
 register_variant("polora_unpinned", "polora", _assert_attrs(cw_unpinned=True, cw_no_radius=False, precond="product"),
                  ["--cw_unpinned"], scalar_lr=True)
+register_variant("nys_noradius", "nys", _assert_attrs_lowrank(cw_no_radius=True, cw_unpinned=False),
+                 ["--cw_no_radius"], scalar_lr=True)
 register_variant("polora_noradius", "polora", _assert_attrs(cw_no_radius=True, cw_unpinned=False, precond="product"),
                  ["--cw_no_radius"], scalar_lr=True)
 
@@ -332,6 +355,13 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     for c in cells:
         groups.setdefault(instance_key(c), []).append(c)
     instances = [(build_instance(cs, s), cs) for cs in groups.values() for s in (0, 1)]
+    for optim, cs in instances:
+        want = getattr(cs[0], "step_compile", STEP_COMPILE_DEFAULT)
+        compiled = bool(want) and torch.device(dev).type == "cuda" and supports_step_compile(optim)
+        if compiled:
+            enable_step_compile(optim, mode=STEP_COMPILE_MODE)
+        for c in cs:
+            c.step_compiled = compiled
     # forward groups: same examples per step and dimensions -> one bmm chain
     fwd = {}
     for c in cells:
@@ -443,7 +473,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
     out = []
     for c in cells:
-        r = dict(opt=c.opt, B=c.B, m=c.m, B_ex=c.n, T=c.T, lr=c.lr, seed=c.seed)
+        r = dict(opt=c.opt, B=c.B, m=c.m, B_ex=c.n, T=c.T, lr=c.lr, seed=c.seed, step_compiled=c.step_compiled)
         if c.beta1 is not None:
             r["beta1"] = c.beta1
         if c.dead_at is not None or (c.curve and not math.isfinite(c.curve[-1][1])):
@@ -580,6 +610,8 @@ def main():
     ap.add_argument("--rec_fracs", default=",".join(f"{i / 40:g}" for i in range(1, 41)))
     ap.add_argument("--batch_by", default="opt_T", choices=["opt_T", "T", "all"])
     ap.add_argument("--procs", type=int, default=1, help="worker processes sharing the GPU (one batch each)")
+    ap.add_argument("--step_compile", action=argparse.BooleanOptionalAction, default=STEP_COMPILE_DEFAULT,
+                    help="torch.compile the optimizer step (lora_playground.step_compile; CUDA only)")
     ce.add_args(ap)
     ap.set_defaults(T_ref=0)                          # 0 -> N // 16 (cal_a1 rule; = 4000 at N = 64000)
     a_ = ap.parse_args()
