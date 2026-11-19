@@ -272,7 +272,8 @@ def summary(gpu):
         print("# survival S = gap(1.0)/gap(0.25) at the polora arm's tuned lr (gap = nys arm - polora arm, 3-seed mean)")
         byk = collections.defaultdict(dict)
         for r in rs:
-            byk[(r["opt"], r["B"], r["lr"])][r["seed"]] = r
+            if r.get("beta1", 0.9) == 0.9:            # survival is a beta1 0.9 (default) quantity
+                byk[(r["opt"], r["B"], r["lr"])][r["seed"]] = r
         for n, p in (("nys", "polora"), ("nys_noradius", "polora_noradius")):
             parts = []
             for B in (16, 128):
