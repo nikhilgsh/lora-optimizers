@@ -1,0 +1,29 @@
+r-side conditioning probe: predictions written BEFORE any computation (2026-11-19).
+
+Per adapted matrix (112 pairs, Llama-3.2-1B, r = alpha = 256, s = 1), A: r x d_in, B: d_out x r, BA = U Sigma V^T.
+  H  = E[delta delta^T] over positions (delta = dLoss/d module output), Sx = E[x x^T] (module input).
+  C_A = B^T H B, C_B = A Sx A^T                       (actual gauge, r x r)
+  C~_A = Sigma^1/2 R_A Sigma^1/2, R_A = U^T H U       (balanced gauge B~ = U Sigma^1/2)
+  C~_B = Sigma^1/2 R_B Sigma^1/2, R_B = V^T Sx V
+  spread(X) = std_i ln lambda_i(X); kappa = lambda_max / lambda_min.
+
+H2 (near balance the r-side curvature is mostly Sigma, which polar already equalizes) is SUPPORTED if, per checkpoint:
+  (P1) median spread(R_A) < 0.5 * median spread(C~_A)   (and the same on the B side), and
+  (P2) median R^2 of sorted ln eig(C~_A) on sorted ln sigma > 0.7 (and B side).
+H1 (gauge) is SUPPORTED if:
+  (P3) gap = spread(C_A) - spread(C~_A) increases with |imb| across matrices (Spearman rho > 0 with p < 0.05),
+       and gap is near 0 for the most balanced matrices.
+Step effect (d): cos(polar(M), polar(C^-p M)) near 1 (median > 0.95 at p = 1/4) means the r-side conditioner barely
+  changes the polar step.
+
+My priors before computing (to be scored against the output):
+  - P1: likely FALSE for H. U^T H U on the top-r output subspace of a trained adapter is not near-identity: H's own
+    spectrum in d_out spans decades, and an r = 256 subspace inherits a good part of it. I expect spread(R_A)
+    comparable to spread(Sigma), i.e. R_A carries >= half of the spread of C~_A. For Sx (B side) likewise; the input
+    covariance of LLM activations is very anisotropic (massive-activation directions), so spread(R_B) is likely large.
+  - P2: R^2 moderate (0.3-0.8); higher on the side where Sigma's spread is larger than R's.
+  - P3: DiMuon/merged-rule checkpoints are expected to be near balance (|imb| small), so the gap should be small and its
+    correlation with |imb| weak for lack of range; the Nystrom/PoLoRA run (different gauge dynamics) may give the range.
+  - (d): cos at p = 1/4 high (> 0.9) because polar(C^-p M) = O polar(M) with O = polar(C^-p P), and the momentum Gram
+    P = (M M^T)^1/2 is itself strongly aligned with C (C and M M^T share the dominant directions), which makes O close to
+    the identity only if C^-p and P commute approximately; at p = 1/2 lower (0.8-0.9).
