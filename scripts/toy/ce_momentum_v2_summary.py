@@ -8,8 +8,10 @@ ln lr through lr* and its neighbours. Δ(0.5−0.9) = L*(β1=0.5) − L*(β1=0.9
 the population gradient, lora_teacher_ce.probe_record), mean over the 4-step window ending at T/2 and over seeds, at
 lr*.
 
-    PYTHONPATH=scripts/toy python scripts/toy/ce_momentum_v2_summary.py "<gpu>" results/lora_teacher_ce/momentum_v2_runs*.jsonl \
+    PYTHONPATH=scripts/toy python scripts/toy/ce_momentum_v2_summary.py "<gpu>" v2 results/lora_teacher_ce/momentum_v2_runs.jsonl \
         > results/lora_teacher_ce/momentum_v2_summary.txt
+    PYTHONPATH=scripts/toy python scripts/toy/ce_momentum_v2_summary.py "<gpu>" v2b results/lora_teacher_ce/momentum_v2_runs.jsonl \
+        results/lora_teacher_ce/momentum_v2b_runs.jsonl > results/lora_teacher_ce/momentum_v2b_summary.txt
 """
 import collections
 import json
@@ -18,6 +20,14 @@ import os
 import sys
 
 import ce_momentum_summary as base
+
+PREREG_V2B = """# Pre-registered readings, sweep A2 / momentum_v2b (written before any v2b run; this commit precedes the runs):
+#   P1 a variant whose B128 |Δ(0.5−0.9)| < 2 SE has lost the momentum sensitivity => the component it removes carries
+#      it (polora_onesided: the partner-Gram rank-side slots C_B = BᵀPB, C_A = AQAᵀ; polora_onesided_nonest: those
+#      slots and Nesterov; polora_unpinned: the operator-norm magnitude rule; polora_noradius: the adaptive radius
+#      ρ = lr/(σmax(A)+σmax(B))).
+#   P2 if polora_onesided_nonest still has Δ > 0 (> 2 SE) at B128, the diagonal KL whitening itself (P, Q) is the cause.
+#   Reference rows: polora, polora_nonest, nys from momentum_v2_runs.jsonl (same config, same seeds)."""
 
 PREREG = """# Pre-registered readings (written before any v2 result; commit of this script precedes the runs it reads):
 #   R1 conditioner SOURCE is the cause    => dimuon_ema and dimuon_ema_p2 (DiMuon conditioner from a lagged β-EMA of
@@ -34,13 +44,17 @@ def cfg_of(r):
 
 
 def main():
-    gpu, paths = sys.argv[1], sys.argv[2:]
+    gpu, tag, paths = sys.argv[1], sys.argv[2], sys.argv[3:]
+    keep = None
+    if tag == "v2b":                                  # A2: variants + reference rows from v2
+        keep = {"polora", "polora_nonest", "nys", "polora_onesided", "polora_onesided_nonest", "polora_unpinned",
+                "polora_noradius"}
     rows = [json.loads(l) for p in paths for l in open(p)]
-    rows = [r for r in rows if "beta1" in r and "knobs" in r]
+    rows = [r for r in rows if "beta1" in r and "knobs" in r and (keep is None or r["opt"] in keep)]
     print(f"# CE LoRA toy momentum test v2 (batched runner scripts/toy/lora_teacher_ce_batched.py, code snapshot of "
           f"b1ecfed9), GPU {gpu}.\n# Cells: opts x beta1 {{0.5,0.9}} x B {{16,128}} x seeds 0-3 x lr grid, linear decay, "
           f"base_scale 1, delta_scale 0.3, d1 probe window 4 at T/2.\n# Runs: {' '.join(paths)}")
-    print(PREREG)
+    print(PREREG_V2B if tag == "v2b" else PREREG)
     print("# " + __doc__.split("\n\n")[1].replace("\n", "\n# "))
     old = json.load(open(os.path.join(base.R, "momentum_summary.json")))["delta"]
     by_cfg = collections.defaultdict(list)
@@ -92,7 +106,7 @@ def main():
             js[f"m{m}_a{a:g}_b{b:g}_N{N}_{opt}_B{B}"] = dict(delta=pm, se=se, n=len(diffs), bracketed=br,
                                                               lr05=x["lr"], lr09=y["lr"], L05=x["best"], L09=y["best"],
                                                               d1_ratio=d1r)
-    out = os.path.join(base.R, "momentum_v2_summary.json")
+    out = os.path.join(base.R, f"momentum_{tag}_summary.json")
     json.dump(js, open(out, "w"), indent=1)
 
 

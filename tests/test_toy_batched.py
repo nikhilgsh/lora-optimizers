@@ -208,3 +208,41 @@ def _prepared(ce, tb, c):
     c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed)
     c.T = c.N // c.B
     return [c]
+
+
+A2_VARIANTS = {"polora_onesided": dict(precond="one-sided", cw_nesterov=True),
+               "polora_onesided_nonest": dict(precond="one-sided", cw_nesterov=False),
+               "polora_unpinned": dict(cw_unpinned=True, cw_no_radius=False, precond="product"),
+               "polora_noradius": dict(cw_no_radius=True, cw_unpinned=False, precond="product")}
+
+
+@pytest.mark.parametrize("opt", sorted(A2_VARIANTS))
+def test_a2_variant_builds(mods, opt):
+    """Each sweep-A2 PoLoRA variant builds (through the runner's build_instance) with the attributes its flag sets."""
+    lt, ce, tb = mods
+    c = _prepared(ce, tb, tiny_ns(ce, opt=opt, B=4, m=1, lr=0.3, seed=0, beta1=0.5))
+    built = tb.build_instance(c, 0)
+    for k, v in A2_VARIANTS[opt].items():
+        assert getattr(built, k) == v, (k, getattr(built, k), v)
+    assert built.beta1 == 0.5
+    assert (opt in tb.SCALAR_LR) == (opt in ("polora_unpinned", "polora_noradius"))
+
+
+@pytest.mark.parametrize("opt", ["polora_noradius", "polora_onesided_nonest"])
+def test_a2_variant_matches_single_cell(mods, opt):
+    """A scalar-lr variant (one instance per base lr) and a PerCellLR variant, each inside a batch with companions at
+    other lrs / seeds and a diverging companion, match the single-cell loop and are bitwise companion-independent."""
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt=opt, B=4, m=1, lr=0.03, seed=0, beta1=0.5)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp = lambda k: [dict(lr=0.03, seed=1 + k), dict(lr=0.01 * (k + 1), seed=2), dict(lr=0.1, seed=3 + k),
+                      dict(lr=1e30, seed=5)]
+    ra = tb.run_batch_robust([target] + [tiny_ns(ce, opt=opt, B=4, m=1, beta1=0.5, **d) for d in comp(0)], "cpu",
+                             rec_fracs)
+    rb = tb.run_batch_robust([target] + [tiny_ns(ce, opt=opt, B=4, m=1, beta1=0.5, **d) for d in comp(1)], "cpu",
+                             rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    if opt not in tb.SCALAR_LR:                       # PerCellLR: same layout -> bitwise
+        assert ra[0]["curve"] == rb[0]["curve"]
+    assert ra[-1]["final"] is None

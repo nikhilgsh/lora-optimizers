@@ -157,7 +157,10 @@ def instance_key(c):
             skip = True
             continue
         kept.append(tok)
-    return (c.opt,) + tuple(kept)
+    key = (c.opt,) + tuple(kept)
+    if c.opt in SCALAR_LR:                            # one instance per (base lr, T): a python-float lr per step
+        key += ("scalar_lr", repr(c.lr), c.N // c.B)
+    return key
 
 
 def lr_schedule(c, T):
@@ -226,13 +229,16 @@ def build_instance(cells, slot_idx):
 # The wrapper must keep the per-cell-safe contract: one shape group per factor in cell order, the lr read only as in
 # the base class (PerCellLR raises otherwise). DiMuon conditioner-power copies come from scripts/toy/ce_momentum.py.
 VARIANTS = {}
+SCALAR_LR = set()          # variants whose class reads the lr as float(lr) (optim.py:3361 / 3444): no PerCellLR
 VARIANT_ARGV = {}          # name -> extra production flags appended after lt.opt_argv(base) (before --lr / --beta1)
 
 
-def register_variant(name, base, wrap, extra_argv=()):
+def register_variant(name, base, wrap, extra_argv=(), scalar_lr=False):
     VARIANTS[name] = (base, wrap)
     if extra_argv:
         VARIANT_ARGV[name] = list(extra_argv)
+    if scalar_lr:
+        SCALAR_LR.add(name)
 
 
 def _dimuon_pow(power, cond_ema=None):
@@ -258,6 +264,29 @@ def _assert_no_nesterov(optim, c):
 
 
 register_variant("polora_nonest", "polora", _assert_no_nesterov, ["--no-cw_nesterov"])
+
+
+def _assert_attrs(**want):
+    """Wrapper asserting the built kl-diag-polar-lora carries the variant's resolved attributes."""
+    def wrap(optim, c):
+        assert type(optim).__name__ == "CurvatureWhitenLoRA", type(optim)
+        got = {k: getattr(optim, k) for k in want}
+        assert got == want, (got, want)
+        return optim
+    return wrap
+
+
+# PoLoRA ablations (sweep A2). --precond one-sided: C_B = C_A = I in the p,q fit and the direction (train.py --precond);
+# --cw_unpinned: no operator-norm magnitude rule, dX = -eta W raw (reads float(lr): scalar-lr instances);
+# --cw_no_radius: rho = lr flat, sigma_max(W) pin kept (reads float(lr): scalar-lr instances).
+register_variant("polora_onesided", "polora", _assert_attrs(precond="one-sided", cw_nesterov=True),
+                 ["--precond", "one-sided"])
+register_variant("polora_onesided_nonest", "polora", _assert_attrs(precond="one-sided", cw_nesterov=False),
+                 ["--precond", "one-sided", "--no-cw_nesterov"])
+register_variant("polora_unpinned", "polora", _assert_attrs(cw_unpinned=True, cw_no_radius=False, precond="product"),
+                 ["--cw_unpinned"], scalar_lr=True)
+register_variant("polora_noradius", "polora", _assert_attrs(cw_no_radius=True, cw_unpinned=False, precond="product"),
+                 ["--cw_no_radius"], scalar_lr=True)
 
 
 class CellFailure(RuntimeError):
@@ -371,8 +400,13 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in d1_cells:
             c._gmb = [q.grad.detach().clone() for q in c.params]
         for optim, cs in instances:
-            optim.param_groups[0]["lr"] = PerCellLR(
-                [c.lrs[t] if (t < c.T and c.dead_at is None) else 0.0 for c in cs], dev)
+            if cs[0].opt in SCALAR_LR:                # same base lr and T for every cell: one python float
+                live_lr = {c.lrs[t] for c in cs if t < c.T and c.dead_at is None}
+                assert len(live_lr) <= 1, live_lr
+                optim.param_groups[0]["lr"] = live_lr.pop() if live_lr else 0.0
+            else:
+                optim.param_groups[0]["lr"] = PerCellLR(
+                    [c.lrs[t] if (t < c.T and c.dead_at is None) else 0.0 for c in cs], dev)
             try:
                 optim.step()
             except Exception as e:                    # name the cells whose grads/params are non-finite
@@ -382,6 +416,11 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 if bad:
                     raise CellFailure(bad, e) from e
                 raise
+        with torch.no_grad():                         # scalar-lr instances cannot pin a dead cell's lr to 0:
+            for c in cells:                           # hold its params at init instead (its record is closed)
+                if c.opt in SCALAR_LR and c.dead_at is not None:
+                    for p_, p0 in zip(c.net.parameters(), c.init):
+                        p_.copy_(p0)
         for c in d1_cells:                            # realized update vs ḡ (lora_teacher_ce.probe_record)
             gbar, gh, theta0 = c._gbar
             rec_ = ce.probe_record(t + 1, None, c.params, theta0, gbar, gh, c._gmb)
