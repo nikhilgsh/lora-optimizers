@@ -131,7 +131,11 @@ def summary(gpu):
            "constant": [r for r in I if r["knobs"].get("schedule") == "constant" and r["knobs"]["N"] == N0],
            "wsd": [r for r in I if r["knobs"].get("schedule") == "wsd" and r["knobs"]["N"] == N0]}
     tts = {k: ms.tune(v) for k, v in sch.items()}
-    tts["wsd pre-decay (0.9 T)"] = tune_on(sch["wsd"], lambda r: kl_at(r, 0.9))
+    # up to 0.9 T a WSD run IS the constant-lr run at the same lr (identical lr sequence), so the pre-decay point is
+    # tuned on the union of WSD rows and constant rows (WSD row kept where both exist at the same (opt, B, lr, seed))
+    have = {(r["opt"], r["B"], r["lr"], r["seed"]) for r in sch["wsd"]}
+    pre = sch["wsd"] + [r for r in sch["constant"] if (r["opt"], r["B"], r["lr"], r["seed"]) not in have]
+    tts["wsd pre-decay (0.9 T)"] = tune_on(pre, lambda r: kl_at(r, 0.9))
     for name, tt in tts.items():
         parts = []
         for B in (16, 128):
@@ -218,8 +222,38 @@ def summary(gpu):
                 for f in (0.1, 0.3, 0.5, 0.7, 0.85, 0.95, 1.0) if f in by))
 
 
+def edge_cells(out_path):
+    """One more quarter-decade lr past the edge for every (opt, B, N, schedule) group whose seed-mean optimum sits at a
+    grid edge (all seeds of that group), for the I rows."""
+    I = load(os.path.join(RES, "radius_I_runs*.jsonl"))
+    groups = collections.defaultdict(list)
+    for r in I:
+        groups[(r["opt"], r["B"], r["knobs"]["N"], r["knobs"].get("schedule", "linear"))].append(r)
+    out = []
+    for (op, B, N, sc), rows in groups.items():
+        if any(any(p["kind"] == "sharp" for p in r.get("probes", [])) for r in rows):
+            continue                                   # I-sharp cells are single-lr by design
+        t = ms.tune(rows).get((op, 0.9, B))
+        if t is None or t["bracketed"]:
+            continue
+        lrs = sorted(t["grid"])
+        k = round(4 * math.log10(t["lr"])) + (-1 if t["lr"] == lrs[0] else 1)
+        new = rd.snap(10 ** (k / 4))
+        for sd in sorted({r["seed"] for r in rows}):
+            c = dict(opt=op, B=B, m=m_, a=a_, beta=b_, lr=new, seed=sd, N=N)
+            if sc != "linear":
+                c.update(schedule=sc, wsd_frac=0.1)
+            out.append(c)
+    with open(out_path, "w") as f:
+        for c in out:
+            f.write(json.dumps(c) + "\n")
+    print(f"edge: {len(out)} cells")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "cells":
         cells(sys.argv[2])
+    elif sys.argv[1] == "edge":
+        edge_cells(sys.argv[2])
     else:
         summary(sys.argv[2])
