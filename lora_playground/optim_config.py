@@ -152,6 +152,8 @@ class OptimizerConfig:
     # Merged Frobenius rule: one per-pair scalar s with ||scale (B dA + dB A)||_F = lr (scale = lora_alpha / r).
     cw_merged_fro: bool = False
     cw_merged_lora_scale: float = 1.0
+    # Merged rule on the standard rule's dA, dB (A/B split kept; only the time profile changes). Needs cw_merged_fro.
+    cw_merged_keep_split: bool = False
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0

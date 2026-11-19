@@ -1530,10 +1530,12 @@ class AdamLinLoRA(Optimizer):
 MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
 
 
-def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC):
+def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC, factor_norm="fro"):
     """Merged Frobenius magnitude rule for stacked LoRA pairs A (n, r, d_in), B (n, d_out, r) and pre-magnitude
     directions WA (n, r, d_in), WB (n, d_out, r):
-        dA = WA / ||WA||_F,   dB = lora_plus * WB / ||WB||_F,
+        dA = WA / ||WA||_F,   dB = lora_plus * WB / ||WB||_F,          (factor_norm="fro")
+        dA = WA,              dB = lora_plus * WB                      (factor_norm="keep": the given relative
+                                                                        magnitudes of WA, WB are kept; one common s)
         s  = lr / max(||scale (B dA + dB A)||_F, floor_frac * scale (||B dA||_F + ||dB A||_F)),
     returned as (-s dA, -s dB, s, floor_bound). The merged norm comes from r x r Grams, never the d_out x d_in matrix:
         ||B dA + dB A||_F^2 = <BᵀB, dA dAᵀ> + <dBᵀdB, A Aᵀ> + 2 <Bᵀ dB, dA Aᵀ>.
@@ -1542,8 +1544,13 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
     or a per-pair object supporting `lr / tensor` (the toy runner's PerCellLR)."""
     tiny = torch.finfo(torch.float32).tiny
     WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
-    dA = WA / torch.linalg.vector_norm(WA, dim=(-2, -1), keepdim=True).clamp_min(tiny)
-    dB = lora_plus * WB / torch.linalg.vector_norm(WB, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+    if factor_norm == "fro":
+        dA = WA / torch.linalg.vector_norm(WA, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+        dB = lora_plus * WB / torch.linalg.vector_norm(WB, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+    elif factor_norm == "keep":
+        dA, dB = WA, lora_plus * WB
+    else:
+        raise ValueError(f"factor_norm must be 'fro' or 'keep', got {factor_norm!r}")
     BtB = B.transpose(-2, -1) @ B                      # (n, r, r)
     AAt = A @ A.transpose(-2, -1)
     t1 = (BtB * (dA @ dA.transpose(-2, -1))).sum((-2, -1))        # ||B dA||^2
@@ -1681,7 +1688,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  precond_refresh_every=10, kl_coupled=False, soap_v=True,
                  diag_metric=False, cw_picard_iters=1, flat_outer=False,
                  cw_nesterov=None, cw_no_radius=False, cw_no_diag_curv=False,
-                 cw_unpinned=False, cw_solved_rho=False, cw_fro_magnitude=False, cw_merged_fro=False, cw_merged_lora_scale=1.0, cw_rebalance_every=0, cw_step_schedule=None,
+                 cw_unpinned=False, cw_solved_rho=False, cw_fro_magnitude=False, cw_merged_fro=False, cw_merged_lora_scale=1.0, cw_merged_keep_split=False, cw_rebalance_every=0, cw_step_schedule=None,
                  precond=None, freeze_factorwise_slots=False, msign="full",
                  cw_factor_a=0.0, cw_factor_b=0.0,
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
@@ -2011,6 +2018,13 @@ class CurvatureWhitenLoRA(Optimizer):
                                    or self.cw_solved_rho or cw_step_schedule is not None):
             raise ValueError("cw_merged_fro is incompatible with cw_unpinned/cw_no_radius/cw_fro_magnitude/"
                              "cw_solved_rho/cw_step_schedule.")
+        # ABLATION of the merged rule's A/B split (requires cw_merged_fro): feed merged_fro_step the STANDARD rule's
+        # dA = c_A rho W_A / sigma_max(W_A), dB = lora_plus c_B rho W_B / sigma_max(W_B) with factor_norm="keep", so
+        # the standard rule's dA : dB magnitude ratio is kept and only the per-pair time profile changes
+        # (||scale (B dA + dB A)||_F = lr exactly).
+        self.cw_merged_keep_split = bool(cw_merged_keep_split)
+        if self.cw_merged_keep_split and not self.cw_merged_fro:
+            raise ValueError("cw_merged_keep_split requires cw_merged_fro.")
         # Gauge rebalancing (0 = off). Every K steps, after the update, re-factor each
         # pair so B'A' = BA and B'ᵀB' = A'A'ᵀ (utils.balance_lora_pair), transporting
         # m_A, m_B as the factor gradients transform. P, Q describe the weight
@@ -3620,8 +3634,12 @@ class CurvatureWhitenLoRA(Optimizer):
             if self.cw_merged_fro:
                 # merged Frobenius rule (see __init__ and merged_fro_step): unit-Frobenius directions W_A, W_B
                 # (LoRA+ multiplier on B before s), one per-pair s = lr / ||scale (B dA + dB A)||_F
-                dA, dB, s_m, hit = merged_fro_step(Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale,
-                                                   self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC)
+                if self.cw_merged_keep_split:   # the standard rule's dA, dB (LoRA+ already in dB), one common s
+                    dA, dB, s_m, hit = merged_fro_step(Aw, Bw, -dA, -dB, lr, self.cw_merged_lora_scale,
+                                                       1.0, MERGED_FRO_FLOOR_FRAC, factor_norm="keep")
+                else:
+                    dA, dB, s_m, hit = merged_fro_step(Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale,
+                                                       self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC)
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
@@ -14487,6 +14505,7 @@ def build_optimizer(
     cw_fro_magnitude: bool = False,
     cw_merged_fro: bool = False,
     cw_merged_lora_scale: float = 1.0,
+    cw_merged_keep_split: bool = False,
     cw_rebalance_every: int = 0,
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,

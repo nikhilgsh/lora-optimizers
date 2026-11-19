@@ -97,3 +97,56 @@ def test_gram_norm_matches_dense_and_floor_binds_on_cancellation():
 def test_rejects_other_magnitude_rules(kw):
     with pytest.raises(ValueError):
         _opt(_Model(), cw_merged_fro=True, **kw)
+
+
+# ---- cw_merged_keep_split: the merged rule's per-pair scalar on the STANDARD rule's dA, dB (A/B split kept)
+
+def test_keep_split_requires_merged_fro():
+    with pytest.raises(ValueError):
+        _opt(_Model(), cw_merged_keep_split=True)
+
+
+def test_keep_split_off_is_unchanged():
+    """cw_merged_keep_split=False is bitwise the merged rule (and the standard rule when cw_merged_fro is off)."""
+    for kw in ({}, {"cw_merged_fro": True}):
+        a, _ = _steps(**kw)
+        b, _ = _steps(cw_merged_keep_split=False, **kw)
+        for sa, sb in zip(a, b):
+            for (_, _, a1, b1), (_, _, a2, b2) in zip(sa, sb):
+                assert torch.equal(a1, a2) and torch.equal(b1, b2)
+
+
+@pytest.mark.parametrize("lora_plus", [1.0, 4.0])
+@pytest.mark.parametrize("zero_b,scale", [(False, 1.0), (True, 1.0), (False, 2.0)])
+def test_keep_split_merged_norm_and_standard_ratio(zero_b, scale, lora_plus):
+    """||scale (B dA + dB A)||_F = lr every step, and at step 1 (same state as the standard rule) dA, dB are the
+    standard rule's dA, dB times ONE common positive per-pair scalar (so ||dA|| / ||dB|| is the standard rule's)."""
+    lr = 1e-2
+    std, _ = _steps(zero_b=zero_b, cw_merged_lora_scale=scale, lora_plus_multiplier=lora_plus)
+    keep, opt = _steps(zero_b=zero_b, cw_merged_fro=True, cw_merged_keep_split=True, cw_merged_lora_scale=scale,
+                       lora_plus_multiplier=lora_plus)
+    for step in keep:
+        for A0, B0, dA, dB in step:
+            torch.testing.assert_close((scale * (B0 @ dA + dB @ A0)).norm(), torch.tensor(lr), rtol=1e-5, atol=0)
+    eps = torch.finfo(torch.float32).eps
+    for (A0, B0, dAs, dBs), (_, _, dAk, dBk) in zip(std[0], keep[0]):
+        c = dAk.norm() / dAs.norm()
+        assert float(c) > 0
+        # dX is measured as X_after - X_before: exact up to the fp32 rounding of the parameter itself
+        torch.testing.assert_close(dAk, c * dAs, rtol=1e-5, atol=4 * eps * float(A0.abs().max()))
+        torch.testing.assert_close(dBk, c * dBs, rtol=1e-5, atol=4 * eps * float(B0.abs().max()) + 1e-12)
+        torch.testing.assert_close(dAk.norm() / dBk.norm(), dAs.norm() / dBs.norm(), rtol=1e-3, atol=0)
+    assert float(opt.merged_fro_floor_hits.sum()) == 0
+
+
+def test_merged_fro_step_keep_mode():
+    torch.manual_seed(0)
+    A, B = torch.randn(3, 4, 32), torch.randn(3, 16, 4)
+    WA, WB = torch.randn(3, 4, 32), 5.0 * torch.randn(3, 16, 4)
+    dA, dB, s, hit = merged_fro_step(A, B, WA, WB, 0.5, scale=1.5, factor_norm="keep")
+    torch.testing.assert_close(torch.linalg.vector_norm(1.5 * (B @ dA + dB @ A), dim=(-2, -1)), torch.full((3,), 0.5),
+                               rtol=1e-5, atol=0)
+    torch.testing.assert_close(dA, -s.view(-1, 1, 1) * WA)
+    torch.testing.assert_close(dB, -s.view(-1, 1, 1) * WB)
+    with pytest.raises(ValueError):
+        merged_fro_step(A, B, WA, WB, 0.5, factor_norm="spectral")
