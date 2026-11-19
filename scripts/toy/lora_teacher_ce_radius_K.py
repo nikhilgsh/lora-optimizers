@@ -80,7 +80,7 @@ def calibrate():
     pb["Dq1"], pb["Dq2"] = pb["T1"] - pb["W1"], pb["T2"] - pb["W2"]
     out = dict(setting=dict(m=m_, a=a_, beta=b_), seeds=[0, 1, 2])
     ce_bn, q_bn = [], collections.defaultdict(list)
-    sigmas = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0]
+    sigmas = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 5.0, 10.0]
     for seed in (0, 1, 2):
         net = ce.Net(a.d_in, a.d_h, a.V, a.r, seed).to(dev)
         params = [mm.lora_A["default"].weight for mm in (net.m1, net.m2)] + \
