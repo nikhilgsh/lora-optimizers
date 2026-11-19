@@ -93,4 +93,37 @@ Change in tuned final loss from the measured shape, relative to a flat warp, for
    | 16 | −0.00027 ± 0.00005 | +0.00015 ± 0.00004 |
    | 128 | −0.00009 ± 0.00023 | −0.00025 ± 0.00009 |
 
-   The merged rule does not uncover a hidden r-side benefit at batch 16, and the batch-128 interaction is under 1 SE, so in the toy the r-side result is not a schedule-warp artefact. Only the whitened arm's warp falls over training (to 0.77×); without r × r whitening it is flat.
+   The merged rule does not uncover a hidden r-side benefit at batch 16, and the batch-128 interaction is under 1 SE, so in the toy the r-side result is not a schedule-warp artefact. Only the whitened arm's warp falls over training (to 0.77×); without r × r whitening it is flat. Why an r-side conditioner changes a polar step so little is §7.
+
+## 7. The r-side conditioner under a polar step
+
+**Setup.** One LoRA pair with $A \in \mathbb R^{r\times d}$ ($r < d$), $B \in \mathbb R^{D\times r}$ and merged weight $W = sBA$. Let $M \in \mathbb R^{r\times d}$ be $A$'s momentum, of full row rank, with polar decomposition
+$$M = PQ, \qquad P = (MM^\top)^{1/2} \succ 0, \qquad Q = \operatorname{polar}(M) = P^{-1}M,\quad QQ^\top = I_r .$$
+An r-side conditioner is an invertible $X \in \mathbb R^{r\times r}$ applied before the polar map: DiMuon's diagonal $L$, or a curvature power $C^{-p}$ with $C = s^2B^\top HB$, $H = \mathbb E[\delta\delta^\top]$ the output-gradient second moment.
+
+**Lemma.** $\operatorname{polar}(XM) = \operatorname{polar}(XP)\,Q$.
+
+*Proof.* Write $XP = OS$ with $O \in O(r)$ orthogonal and $S \succ 0$. Then $XM = OSQ$, $(XM)(XM)^\top = OS^2O^\top$, and $\operatorname{polar}(XM) = OS^{-1}O^\top\cdot OSQ = OQ$. $\square$
+
+**Consequences.**
+1. A polar step conditioned on the r side is always $OQ$ with $O = \operatorname{polar}(XP) \in O(r)$. Its row space (the $d$-side directions) and its singular values (all 1) are those of the unconditioned step $Q$. The conditioner chooses only the rotation $O$.
+2. $O = I$ exactly when $XP$ is symmetric positive definite; for symmetric positive definite $X$, exactly when $X$ commutes with $P$. The overlap with the unconditioned step is
+$$\cos\bigl(\operatorname{polar}(XM), Q\bigr) = \operatorname{tr}(O)/r .$$
+3. In the merged weights the step $dA = -\eta\,OQ$ moves $W$ by $-\eta s\,BOQ$: column $j$ of $BO$, a combination of $B$'s columns fixed by $O$, carries the step's row $q_j$. The question for the r side is therefore which rotation to apply, not which r-side metric.
+
+**Best rotation.** With $G_A = sB^\top G_W$ the factor gradient, the first-order decrease of the step $-\eta\,OQ$ is
+$$\eta\,\langle G_A, OQ\rangle = \eta\,\operatorname{tr}(ON^\top), \qquad N = G_AQ^\top \in \mathbb R^{r\times r},$$
+maximized over $O(r)$ by the orthogonal Procrustes solution $O_1 = \operatorname{polar}(N)$, with value $\|N\|_*$ against $\operatorname{tr}(N)$ at $O = I$. If the momentum is the current gradient ($M = G_A$), then $N = P \succ 0$ and $O_1 = I$: the unrotated step is already first-order optimal, and a rotation gains only where momentum and gradient disagree. Under the K-FAC model ($\nabla^2_W \approx \Sigma_x\otimes H$), the second-order term is
+$$\tfrac{\eta^2}{2}\operatorname{tr}\bigl(O^\top C O K\bigr), \qquad K = Q\Sigma_xQ^\top,$$
+which depends on $O$ only when $C$ and $K$ do not commute. By von Neumann's trace inequality its minimum over $O(r)$ is $\sum_i \lambda_i^{\downarrow}(C)\,\lambda_i^{\uparrow}(K)$, reached by pairing the high-curvature directions of $C$ with the low-input-energy directions of $K$.
+
+**Related work.** ARO (Gong et al., arXiv 2602.09006, §3.2) selects a rotation by the same Procrustes argument, but uses it to change the coordinates in which a base optimizer acts, and notes (Remark 5) that this has no effect when the base map is rotation-equivariant, as the polar map is. The rotation here acts after the polar map, inside LoRA's $r$-dimensional gauge. Pion (Shi et al., arXiv 2605.12492) rotates the weight matrix itself, preserving its singular values.
+
+**Measurements** (Llama-3.2-1B r256; `results/rside_conditioning/summary.txt`, medians over 112 matrices; $\mathrm{spread}$ = standard deviation of $\ln$ eigenvalues; $U\Sigma V^\top$ the SVD of $BA$; $R = U^\top HU$):
+
+| | DiMuon, batch 16 | DiMuon, merged rule, batch 128 | Nyström, batch 16 |
+|---|---|---|---|
+| spread of $C$ in the balanced gauge / of $\Sigma$ / of $R$ | 0.89 / 0.35 / 0.74 | 0.80 / 0.36 / 0.65 | 0.58 / 0.34 / 0.53 |
+| $\cos$ at $p = 1/4$ / $1/2$ | 0.997 / 0.988 | 0.998 / 0.993 | 0.998 / 0.989 |
+
+The r-side curvature is far from isotropic (most of its spread is in $R$, not $\Sigma$), yet the conditioned polar step stays within $\cos \ge 0.988$ of the unconditioned one; the lowest values are in the key and value projections (0.93–0.95 at $p = 1/2$). The commutator of $C^{-p}$ with $P$ and the gain of the best rotation are being measured.
