@@ -1,0 +1,167 @@
+{
+ "source": "scripts/toy/llm_batch_penalty.py",
+ "tuned": {
+  "dimuon_B16": {
+   "L": 0.3475095474280234,
+   "lr": 0.003,
+   "interior": true,
+   "grid": {
+    "0.0017": [
+     0.35323,
+     1
+    ],
+    "0.003": [
+     0.34751,
+     1
+    ],
+    "0.0055": [
+     0.35729,
+     1
+    ]
+   },
+   "groups": [
+    "lin0_dimuon_llama32_openmath_r256"
+   ]
+  },
+  "dimuon_B128": {
+   "L": 0.34945672767550506,
+   "lr": 0.01,
+   "interior": true,
+   "grid": {
+    "0.0055": [
+     0.35292,
+     1
+    ],
+    "0.01": [
+     0.34946,
+     1
+    ],
+    "0.017": [
+     0.36617,
+     1
+    ]
+   },
+   "groups": [
+    "bsz_dimuon_lin0_llama32_openmath_r256_b128"
+   ]
+  },
+  "nys_B16": {
+   "L": 0.34551106752199623,
+   "lr": 0.055,
+   "interior": true,
+   "grid": {
+    "0.03": [
+     0.34961,
+     1
+    ],
+    "0.055": [
+     0.34551,
+     1
+    ],
+    "0.1": [
+     0.34712,
+     1
+    ]
+   },
+   "groups": [
+    "lowrank_linear_llama32_openmath_r256_k256",
+    "lowrank_linear_llama32_openmath_r256_k256_lrbracket"
+   ]
+  },
+  "nys_B128": {
+   "L": 0.3507698673495493,
+   "lr": 0.1,
+   "interior": true,
+   "grid": {
+    "0.055": [
+     0.35608,
+     1
+    ],
+    "0.1": [
+     0.35077,
+     1
+    ],
+    "0.17": [
+     0.35342,
+     1
+    ],
+    "0.3": [
+     0.37231,
+     1
+    ],
+    "0.55": [
+     0.56687,
+     1
+    ]
+   },
+   "groups": [
+    "bsz_lowrank_lin0_k256_llama32_openmath_r256_b128",
+    "bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext",
+    "bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext2"
+   ]
+  },
+  "polora_B16": {
+   "L": 0.34773558931231535,
+   "lr": 0.055,
+   "interior": true,
+   "grid": {
+    "0.03": [
+     0.35046,
+     1
+    ],
+    "0.055": [
+     0.34774,
+     1
+    ],
+    "0.1": [
+     0.35,
+     1
+    ]
+   },
+   "groups": [
+    "rebuttal_lin0_polora_llama32_openmath_r256"
+   ]
+  },
+  "polora_B128": {
+   "L": 0.3509567926105909,
+   "lr": 0.1,
+   "interior": true,
+   "grid": {
+    "0.055": [
+     0.35625,
+     1
+    ],
+    "0.1": [
+     0.35096,
+     1
+    ],
+    "0.17": [
+     0.35386,
+     1
+    ],
+    "0.3": [
+     0.37295,
+     1
+    ]
+   },
+   "groups": [
+    "bsz_kldiag_lin0_llama32_openmath_r256_b128",
+    "bsz_kldiag_lin0_llama32_openmath_r256_b128_hi"
+   ]
+  }
+ },
+ "pen": {
+  "dimuon": {
+   "pen": 0.005603242448712697,
+   "bracketed": true
+  },
+  "nys": {
+   "pen": 0.015220351305297253,
+   "bracketed": true
+  },
+  "polora": {
+   "pen": 0.009263369632788516,
+   "bracketed": true
+  }
+ }
+}

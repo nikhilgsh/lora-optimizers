@@ -8,6 +8,7 @@ nys, nys_noradius, dimuon; beta1 0.9 (default); B in {16, 32, 64, 128}; seeds 0-
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius.py summary "<gpu>" > results/lora_teacher_ce/radius_summary.txt
 """
 import collections
+import glob
 import json
 import math
 import os
@@ -84,7 +85,7 @@ def cells(N=64000, settings=SETTINGS):
 
 def load():
     by = collections.defaultdict(list)
-    for line in open(RUNS):
+    for line in (l for p in sorted(glob.glob(os.path.join(RES, "radius_runs*.jsonl"))) for l in open(p)):
         r = json.loads(line)
         if "knobs" not in r:
             continue
@@ -130,7 +131,7 @@ def summary(gpu):
     print(f"# CE LoRA toy sweep R (adaptive radius vs lr batch exponent), batched runner scripts/toy/lora_teacher_ce_batched.py "
           f"(code snapshot /mnt/ceph/users/nghosh/toysweep_src3 = c95b2406 without the uncommitted step_compile lines another session left in lora_teacher_ce_batched.py; the optimizer step is eager either way), GPU {gpu}.\n# Arms {', '.join(ARMS)}; beta1 0.9; B {BS}; "
           f"seeds {SEEDS}; N = 64000 and 144000 (= LLM step counts 9000 / 1125 at B16 / B128); 7+ quarter-decade lrs per (setting, arm, B), extended until interior; base_scale 1, "
-          f"delta_scale 0.3, linear decay. Runs: {RUNS}.\n# Regenerate: PYTHONPATH=scripts/toy python "
+          f"delta_scale 0.3, linear decay. Runs: {RES}/radius_runs*.jsonl.\n# Regenerate: PYTHONPATH=scripts/toy python "
           f"scripts/toy/lora_teacher_ce_radius.py summary \"<gpu>\"")
     print(PREREG)
     print(DEFS)
