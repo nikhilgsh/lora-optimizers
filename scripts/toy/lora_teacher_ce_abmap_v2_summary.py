@@ -5,11 +5,14 @@ phase-change scan over adjacent grid points, and the configs nearest the LLM tar
 
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_abmap_v2_summary.py "<gpu name>" \
         > results/lora_teacher_ce/abmap_v2_summary.txt
+    ABMAP_TAG=abmap_m512 ABMAP_N0=144000 PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_abmap_v2_summary.py \
+        "<gpu name>" > results/lora_teacher_ce/abmap_m512_summary.txt
 """
 import collections
 import glob
 import json
 import math
+import os
 import sys
 
 import numpy as np
@@ -17,6 +20,13 @@ import numpy as np
 import lora_teacher_ce_abmap_summary as base
 
 RES = base.RES
+TAG = os.environ.get("ABMAP_TAG", "abmap_v2")      # run files {TAG}_runs*.jsonl, {TAG}_bn*.jsonl
+if os.environ.get("ABMAP_N0"):                    # tuning horizon (N1 = 2 N0 for the O3 slope)
+    base.N0 = int(os.environ["ABMAP_N0"])
+    base.N1 = 2 * base.N0
+PEN_TOL = 0.003                                   # D tolerance of the relative batch penalty components
+LLM_PEN = {k: v["pen"] for k, v in json.load(open(os.path.join(os.path.dirname(RES), "alignment",
+                                                               "llm_batch_penalty.json")))["pen"].items()}
 GAP_FLOOR = 0.0005            # phase scan: a gap counts as an ordering only above this (paired seed sd 0.0002-0.0003)
 OLD_LOAD = base.load          # the old runner's loader (abmap_runs*.jsonl); main() replaces base.load with load()
 
@@ -26,7 +36,7 @@ def load():
     N = 64000, --bn_fracs 0.25) from abmap_v2_bn*.jsonl; KL0 = the t = 0 point of any curve (ΔW = 0)."""
     R = collections.defaultdict(lambda: collections.defaultdict(dict))
     BN, init = {}, {}
-    for path in sorted(glob.glob(f"{RES}/abmap_v2_runs*.jsonl")):
+    for path in sorted(glob.glob(f"{RES}/{TAG}_runs*.jsonl")):
         for line in open(path):
             d = json.loads(line)
             d["error"], d["crash"] = d.get("crash"), bool(d.get("crash"))
@@ -37,7 +47,7 @@ def load():
             R[key][d["lr"]][d["seed"]] = d
             if d["curve"]:
                 init[(kn["a"], kn["beta"])] = d["curve"][0][1]
-    for path in sorted(glob.glob(f"{RES}/abmap_v2_bn*.jsonl")):
+    for path in sorted(glob.glob(f"{RES}/{TAG}_bn*.jsonl")):
         for line in open(path):
             d = json.loads(line)
             kn = d.get("knobs")
@@ -125,6 +135,44 @@ def main():
                     print(f"m={m} ({a:g},{b:g}) -> ({c2[1]:g},{c2[2]:g}) {key}: {s1[1]}  ->  {s2[1]}")
     if not nflip:
         print("none")
+
+    def pen(o, op):
+        t16, t128 = o["T"].get((op, 16, base.N0)), o["T"].get((op, 128, base.N0))
+        if not (t16 and t128) or not (math.isfinite(t16["loss"]) and math.isfinite(t128["loss"])):
+            return None
+        return (t128["loss"] - t16["loss"]) / t16["loss"], t16["interior"] and t128["interior"]
+
+    def d13(o):
+        D, n, nt = base.dist(o)
+        terms = []
+        for op in ("dimuon", "nys"):
+            p_ = pen(o, op)
+            if p_ is not None:
+                terms.append(min(abs(p_[0] - LLM_PEN[op]) / PEN_TOL, base.CAP))
+        if not math.isfinite(D):
+            return math.inf, len(terms), nt + 2
+        tot = D * D * n + sum(t * t for t in terms)
+        return math.sqrt(tot / (n + len(terms))), n + len(terms), nt + 2
+
+    print(f"\n## relative batch penalty pen = (L*_128 - L*_16) / L*_16 per arm (same tokens, N = {base.N0}); * = an lr* at"
+          f" a grid edge. LLM (results/alignment/llm_batch_penalty.json, full eval CE): "
+          + ", ".join(f"{k} {100 * v:+.2f}%" for k, v in LLM_PEN.items()))
+    print("#   MATCH = pen_dimuon < 0.2% AND pen_nys > pen_dimuon + 1% AND g16(n-d) < 0 (nys beats dimuon at B16)")
+    for c in cfgs:
+        o = obs[c]
+        ps = {op: pen(o, op) for op in ("dimuon", "polora", "nys")}
+        g = o.get("g16_nd")
+        ok = (ps["dimuon"] and ps["nys"] and g is not None and ps["dimuon"][0] < 0.002
+              and ps["nys"][0] > ps["dimuon"][0] + 0.01 and g["m"] < 0)
+        print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} " + "  ".join(
+            f"pen_{op} {'n/a' if v is None else format(100 * v[0], '+.2f') + '%' + ('' if v[1] else '*')}"
+            for op, v in ps.items()) + f"  g16(n-d) {'n/a' if g is None else format(g['m'], '+.4f')}"
+            + ("  MATCH" if ok else ""))
+
+    print(f"\n## D13 = D with pen_dimuon, pen_nys added as components (tol {PEN_TOL}; LLM targets above); the 11-component"
+          " D (abmap_summary definition) in brackets; nearest first")
+    for (D, n, nt), c in sorted(((d13(o), c) for c, o in obs.items()), key=lambda t: t[0][0]):
+        print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} D13={D:.2f} (n={n}/{nt})  [D={base.dist(obs[c])[0]:.2f}]")
 
     print("\n## LLM facts per config: [d128 S < d16 S] (Nystrom survival lower at B128), and D; nearest first")
     for (D, n, nt), c in sorted(((base.dist(o), c) for c, o in obs.items()), key=lambda t: t[0][0])[:8]:
