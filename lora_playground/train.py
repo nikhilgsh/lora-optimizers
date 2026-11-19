@@ -3119,6 +3119,12 @@ def main():
                     "dBA_share_median": sorted(x[0] / max(x[0] + x[1], 1e-30) for x in sp)[len(sp) // 2] if sp else None,
                     "adapter_norm": (an := adapter_norms(merged_pairs)),
                     "adapter_norm_median": sorted(an)[len(an) // 2] if len(an) % 2 else 0.5 * (sorted(an)[len(an) // 2 - 1] + sorted(an)[len(an) // 2]),
+                    # cw_merged_fro: cumulative per-pair count of steps where the cancellation floor bound
+                    # (optim.merged_fro_step), summed over pairs, and the pair-steps it was taken over
+                    **({"merged_fro_floor_hits": getattr(optimizer, "merged_fro_floor_hits").sum().item(),
+                        "merged_fro_pair_steps": getattr(optimizer, "merged_fro_steps").sum().item(),
+                        "merged_fro_floor_hit_pairs": int((getattr(optimizer, "merged_fro_floor_hits") > 0).sum().item())}
+                       if getattr(optimizer, "merged_fro_floor_hits", None) is not None else {}),
                 })
             if args.factor_geom_log:
                 geo = factor_update_geometry(merged_pairs, merged_pre_for_spectrum)

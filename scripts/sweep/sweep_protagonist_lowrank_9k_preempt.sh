@@ -27,6 +27,9 @@
 #      sweep scales it as 0.99^(B/16) to keep its half-life in samples)
 #  26: precond_refresh_every (OPTIONAL — default 10; read only on the precond_method=eigh path)
 #  27: center_stats (OPTIONAL — default 0; 1 = --cw_center_stats, 0 = --no-cw_center_stats, always explicit)
+#  28: merged_fro (OPTIONAL — default 0; 1 = --cw_merged_fro (merged Frobenius magnitude rule:
+#      ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
+# Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -64,6 +67,14 @@ case "$center_stats" in
     0) center_args=(--no-cw_center_stats) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: center_stats must be 0 or 1, got '$center_stats'" >&2; exit 2 ;;
 esac
+merged_fro=${28:-0}
+case "$merged_fro" in
+    1) mfro_args=(--cw_merged_fro) ;;
+    0) mfro_args=(--no-cw_merged_fro) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: merged_fro must be 0 or 1, got '$merged_fro'" >&2; exit 2 ;;
+esac
+mstep_args=()
+[ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
@@ -138,5 +149,7 @@ python train_lora.py \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
     "${center_args[@]}" \
+    "${mfro_args[@]}" \
+    "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
     "${keep_args[@]}"
