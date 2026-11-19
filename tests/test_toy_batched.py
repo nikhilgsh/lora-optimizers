@@ -282,7 +282,7 @@ def test_fro_variants_build_and_match_single_cell(mods, opt, cls):
     assert ra[2]["curve"] != ra[0]["curve"]
 
 
-@pytest.mark.parametrize("opt", ["polora_mfro", "nys_mfro", "dimuon_mfro"])
+@pytest.mark.parametrize("opt", ["polora_mfro", "nys_mfro", "dimuon_mfro", "polora_fw_mfro"])
 def test_mfro_variants_set_merged_norm_per_cell(mods, opt):
     """One step of a 3-cell instance with per-cell lrs: every cell's merged first-order update
     ||scale (B dA + dB A)||_F equals its own lr (B != 0 after a few steps, and at the B = 0 start)."""
@@ -329,3 +329,40 @@ def test_polora_mfro_matches_single_cell(mods):
     assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
     assert ra[2]["curve"] != ra[0]["curve"]
     assert ra[0]["mfro_steps"] == 2 * (target.N // target.B)          # both slots, every step
+
+
+def test_polora_fw_builds_and_matches_single_cell(mods):
+    lt, ce, tb = mods
+    built = tb.build_instance(_prepared(ce, tb, tiny_ns(ce, opt="polora_fw", B=4, m=1, lr=0.03, seed=0, beta1=0.9)), 0)
+    assert built.precond == "factorwise" and built.cw_merged_fro is False
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="polora_fw", B=4, m=1, lr=0.3, seed=0, beta1=0.9)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp = [dict(opt="polora_fw", lr=0.1, seed=1), dict(opt="polora", lr=0.3, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[2]["curve"] != ra[0]["curve"]
+
+
+def test_h1_probe_matches_each_magnitude_rule(mods):
+    """H1 probe from realized steps: polora's radius rho_A = sigma_max(dA) equals lr / (sigma_max(A) + sigma_max(B))
+    on the pre-step factors (to the power-iteration tolerance); noradius's equals lr_t; mfro's effective step
+    ||B dA + dB A||_F / lr_t is 1."""
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    cells = [tiny_ns(ce, opt=o, B=4, m=1, lr=lr, seed=0, beta1=0.9, h1_diag=True)
+             for o, lr in (("polora", 0.1), ("polora_noradius", 0.03), ("polora_mfro", 0.03))]
+    res = tb.run_batch(cells, "cpu", rec_fracs)
+    for r in res:
+        pr = [p_ for p_ in r["probes"] if p_["kind"] == "h1"]
+        assert len(pr) == len(rec_fracs)
+        for p_ in pr[1:]:                             # step 1 starts at B = 0 (sigma_max(B) = 0 is fine too)
+            for s_ in ("m1", "m2"):
+                q = p_[s_]
+                if r["opt"] == "polora":
+                    assert q["rho_A"] == pytest.approx(q["rho_hat"], rel=2e-2)
+                elif r["opt"] == "polora_noradius":
+                    assert q["rho_A"] == pytest.approx(p_["lr_t"], rel=2e-2)
+                else:
+                    assert q["eff"] == pytest.approx(1.0, rel=1e-4)
+                assert 1.0 <= q["sr_A"] <= 4.0 + 1e-6 and 1.0 <= q["sr_B"] <= 4.0 + 1e-6   # r = 4

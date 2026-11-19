@@ -46,7 +46,7 @@ def main():
     cells = []
     for line in open(a_.cells):
         over = json.loads(line)
-        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile"}
+        unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile", "h1_diag"}
         if unknown:
             raise SystemExit(f"unknown cell keys {unknown}")
         cells.append(tb.cell_namespace(a_, **{**probe, "beta1": a_.beta1, **over}))

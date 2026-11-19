@@ -319,6 +319,13 @@ register_variant("polora_fro", "polora", _assert_attrs(cw_fro_magnitude=True, cw
                                                        precond="product"), ["--cw_fro_magnitude"], scalar_lr=True)
 register_variant("nys_fro", "nys", _assert_attrs_lowrank(cw_fro_magnitude=True, cw_no_radius=False, cw_unpinned=False),
                  ["--cw_fro_magnitude"], scalar_lr=True)
+# Rank-side preconditioner ablation (sweep H2): --precond factorwise = the full r x r fitted EMAs P_A, Q_B in the two
+# rank-side slots (train.py --precond), alone and with the merged Frobenius magnitude rule.
+register_variant("polora_fw", "polora", _assert_attrs(precond="factorwise", cw_merged_fro=False),
+                 ["--precond", "factorwise"])
+register_variant("polora_fw_mfro", "polora", _assert_attrs(precond="factorwise", cw_merged_fro=True),
+                 ["--precond", "factorwise", "--cw_merged_fro"])
+
 # Merged Frobenius rule (optim.merged_fro_step): unit-Frobenius factor directions, one per-pair s with
 # ||(alpha/r)(B dA + dB A)||_F = lr. PoLoRA / Nystrom through --cw_merged_fro (s = lr / tensor: PerCellLR-safe);
 # DiMuon through _dimuon_mfro below (directions left . polar . right of the vendored step).
@@ -398,6 +405,35 @@ class CellFailure(RuntimeError):
 def _bnoise():
     import lora_teacher_ce_abmap_cell as abc         # per-example B_noise estimator, jackknife over groups
     return abc.bnoise
+
+
+def _smax(M):
+    from nlalib.power import sigma_max_power_iter_batched
+    return float(sigma_max_power_iter_batched(M.float().unsqueeze(0), n_iters=30)[0][0])
+
+
+def h1_record(c, step, lr_t):
+    """H1 magnitude-rule probe from the realized step of one optimizer step (no optimizer state read): per LoRA module
+    (m1, m2), with A, B the factors before the step and dA, dB the realized changes. Every magnitude rule scales the
+    same whitened polar direction W_X by a scalar, so sigma_max(dX) / ||dX||_F = sigma_max(W_X) / ||W_X||_F and
+    sr_X = (||dX||_F / sigma_max(dX))^2 is the direction's stable rank. rho_A = sigma_max(dA) / c_A is the radius the
+    spectral rule used (c_A = c_B = 1 at the production (a, b) = (0, 0)); rho_hat = lr / (sigma_max(B) + sigma_max(A))
+    is the radius formula on the pre-step factors (equal to rho_A for polora / nys, = lr for noradius by construction
+    not by this formula). eff = ||scale (B dA + dB A)||_F / lr_t (first order, dB dA excluded)."""
+    out = dict(kind="h1", step=step, frac=step / c.T, lr_t=lr_t)
+    for s_, (A0, B0) in zip(("m1", "m2"), c._h1):
+        mod = getattr(c.net, s_)
+        dA = mod.lora_A["default"].weight.detach() - A0
+        dB = mod.lora_B["default"].weight.detach() - B0
+        sA, sB = _smax(A0), _smax(B0)
+        sdA, sdB = _smax(dA), _smax(dB)
+        fdA, fdB = float(dA.norm()), float(dB.norm())
+        eff = float((mod.scale * (B0 @ dA + dB @ A0)).norm()) / lr_t if lr_t > 0 else float("nan")
+        out[s_] = dict(sig_A=sA, sig_B=sB, fro_A=float(A0.norm()), fro_B=float(B0.norm()), sig_dA=sdA, sig_dB=sdB,
+                       fro_dA=fdA, fro_dB=fdB, ratio_A=sdA / max(fdA, 1e-30), ratio_B=sdB / max(fdB, 1e-30),
+                       sr_A=(fdA / max(sdA, 1e-30)) ** 2, sr_B=(fdB / max(sdB, 1e-30)) ** 2,
+                       rho_A=sdA, rho_hat=lr_t / max(sA + sB, 1e-30), eff=eff)
+    return out
 
 
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
@@ -508,6 +544,11 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         sum(lv.sum() for _, lv in losses).backward()
         for c in d1_cells:
             c._gmb = [q.grad.detach().clone() for q in c.params]
+        h1_cells = [c for c in cells if getattr(c, "h1_diag", False) and (t + 1) in c.rec and c.dead_at is None
+                    and t < c.T]
+        for c in h1_cells:                            # H1: factors before the step (realized dA, dB after it)
+            c._h1 = [(getattr(c.net, s_).lora_A["default"].weight.detach().clone(),
+                      getattr(c.net, s_).lora_B["default"].weight.detach().clone()) for s_ in ("m1", "m2")]
         for optim, cs in instances:
             if cs[0].opt in SCALAR_LR:                # same base lr and T for every cell: one python float
                 live_lr = {c.lrs[t] for c in cs if t < c.T and c.dead_at is None}
@@ -530,6 +571,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 if c.opt in SCALAR_LR and c.dead_at is not None:
                     for p_, p0 in zip(c.net.parameters(), c.init):
                         p_.copy_(p0)
+        for c in h1_cells:
+            c.probes.append(h1_record(c, t + 1, c.lrs[t]))
+            del c._h1
         for c in d1_cells:                            # realized update vs ḡ (lora_teacher_ce.probe_record)
             gbar, gh, theta0 = c._gbar
             rec_ = ce.probe_record(t + 1, None, c.params, theta0, gbar, gh, c._gmb)
