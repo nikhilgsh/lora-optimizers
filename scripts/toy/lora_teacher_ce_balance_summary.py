@@ -41,7 +41,10 @@ DEFS = """# Definitions (lora_playground/balance_probe.py module docstring; per 
 #   (ln rho_{A,i} - ln l_{B,i}) [d side]; *_mean = mean over i, *_sd = sd over i, *_share = cov(part, m)/var(m).
 #   Drift: d tr Delta_1 per step: drift_fo = <polar A, dA> - <polar B, dB> (exact first order), drift_pred =
 #   sum_i (pred_A,i - pred_B,i). Realized change over an interval between probes vs the trapezoid integral of the
-#   per-step drift sampled at the probes (one step per probe; minibatch noise not averaged)."""
+#   per-step drift sampled at the probes (one step per probe; minibatch noise not averaged). int sum g_A / g_B =
+#   integrated sum_i g_{A,i} / g_{B,i} (A's / B's per-direction growth in the aligned basis); c pred = polar_align_i x
+#   pred_i, the derivation's rate with its alignment assumption replaced by the measured polar alignment (equals g_i
+#   exactly when the conditioners are diagonal in the aligned basis)."""
 
 
 def load():
@@ -112,13 +115,26 @@ def main():
             ifo = 0.5 * (fo[1:] + fo[:-1]) * dt
             ipd = 0.5 * (pd[1:] + pd[:-1]) * dt
             c = lambda a, b: float(np.corrcoef(a, b)[0, 1]) if np.std(a) > 0 and np.std(b) > 0 else float("nan")
+            dd = [p[s_]["dir"] for p in pr]
+            sgA = np.array([np.sum(d["g_A"]) for d in dd])
+            sgB = np.array([np.sum(d["g_B"]) for d in dd])
+            cpd = np.array([np.sum(np.array(d["align_A"]) * d["pred_A"]) - np.sum(np.array(d["align_B"]) * d["pred_B"])
+                            for d in dd])
+            trap = lambda x: float((0.5 * (x[1:] + x[:-1]) * dt).sum())
+            gall = np.concatenate([np.array(d["g_A"]) for d in dd] + [np.array(d["g_B"]) for d in dd])
+            call = np.concatenate([np.array(d["align_A"]) * d["pred_A"] for d in dd] +
+                                  [np.array(d["align_B"]) * d["pred_B"] for d in dd])
+            extra = (f"\n{'':19s}int sum g_A {trap(sgA):+.4g} int sum g_B {trap(sgB):+.4g} | int sum(c pred) diff "
+                     f"{trap(cpd):+.4g} | corr(g, c*pred) over all dirs x probes {c(gall, call):+.3f} | "
+                     f"median polar_align A {np.median([p[s_]['polar_align_A_median'] for p in pr]):+.3f} "
+                     f"B {np.median([p[s_]['polar_align_B_median'] for p in pr]):+.3f}")
             m = lambda k: float(np.nanmean([p[s_][k] for p in pr]))
             print(f"{opt:12s} B{B:<4d} {s_}  trD1 first {tr[0]:+.4g} last {tr[-1]:+.4g}  tot_real {real.sum():+.4g} "
                   f"tot_fo {ifo.sum():+.4g} tot_pred {ipd.sum():+.4g}  corr_fo {c(real, ifo):+.3f} "
                   f"corr_pred {c(real, ipd):+.3f} | share r {m('mis_r_share'):+.2f} d {m('mis_d_share'):+.2f} | "
                   f"level scalar {m('mis_scalar'):+.3f} r {m('mis_r_mean'):+.3f} d {m('mis_d_mean'):+.3f} | "
                   f"sd ln l_A {m('sd_lnl_A'):.3f} rho_A {m('sd_lnrho_A'):.3f} l_B {m('sd_lnl_B'):.3f} "
-                  f"rho_B {m('sd_lnrho_B'):.3f}")
+                  f"rho_B {m('sd_lnrho_B'):.3f}" + extra)
 
 
 if __name__ == "__main__":
