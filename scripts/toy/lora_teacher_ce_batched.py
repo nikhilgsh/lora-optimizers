@@ -64,11 +64,16 @@ import lora_teacher_ce as ce
 PROBLEM_KNOBS = ("d_in", "d_h", "V", "kstar", "a", "beta", "zipf", "tau_max", "base_scale", "delta_scale",
                  "n_eval", "problem_seed")
 OPT_KNOBS = ("r", "k", "oversample", "refresh_frac", "T_ref", "N")
-# Compiled optimizer step (lora_playground.step_compile) on CUDA for the optimizers that have one (dimuon, polora,
-# nys and their CurvatureWhitenLoRA variants; the DimuonPow variants stay eager). A cell's `step_compile` attribute
-# (--step_compile / --no-step_compile) overrides the default; the record's `step_compiled` says what ran.
-STEP_COMPILE_DEFAULT = False
-STEP_COMPILE_MODE = None
+# Compiled optimizer step (lora_playground.step_compile, CUDA only). A cell's `step_compile` (--step_compile /
+# --no-step_compile; None when unset) picks it: None -> the opts in STEP_COMPILE_DEFAULT_OPTS, True -> every opt in
+# STEP_COMPILE_OPTS, False -> none. Every other opt and variant stays eager until its compiled final KL is checked
+# against eager (results/step_compile/equivalence.json: polora and nys within 0.17 seed sd on all 30 m32 cells each;
+# dimuon above its tuned lr moves by up to ~1-2 seed sd, as much as two compiled builds differ from each other, so
+# it is opt-in). The record's `step_compiled` is the compile mode that ran (False = eager).
+STEP_COMPILE_DEFAULT = None
+STEP_COMPILE_OPTS = ("dimuon", "polora", "nys")
+STEP_COMPILE_DEFAULT_OPTS = ("polora", "nys")
+STEP_COMPILE_MODE = "reduce-overhead"
 RECORD_KNOBS = ("N", "m", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max", "base_scale",
                 "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval")
 
@@ -357,11 +362,13 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     instances = [(build_instance(cs, s), cs) for cs in groups.values() for s in (0, 1)]
     for optim, cs in instances:
         want = getattr(cs[0], "step_compile", STEP_COMPILE_DEFAULT)
-        compiled = bool(want) and torch.device(dev).type == "cuda" and supports_step_compile(optim)
+        opts = STEP_COMPILE_DEFAULT_OPTS if want is None else STEP_COMPILE_OPTS if want else ()
+        compiled = torch.device(dev).type == "cuda" and cs[0].opt in opts and supports_step_compile(optim)
+        mode = getattr(cs[0], "step_compile_mode", STEP_COMPILE_MODE)
         if compiled:
-            enable_step_compile(optim, mode=STEP_COMPILE_MODE)
+            enable_step_compile(optim, mode=mode)
         for c in cs:
-            c.step_compiled = compiled
+            c.step_compiled = (mode or "default") if compiled else False
     # forward groups: same examples per step and dimensions -> one bmm chain
     fwd = {}
     for c in cells:
@@ -611,7 +618,10 @@ def main():
     ap.add_argument("--batch_by", default="opt_T", choices=["opt_T", "T", "all"])
     ap.add_argument("--procs", type=int, default=1, help="worker processes sharing the GPU (one batch each)")
     ap.add_argument("--step_compile", action=argparse.BooleanOptionalAction, default=STEP_COMPILE_DEFAULT,
-                    help="torch.compile the optimizer step (lora_playground.step_compile; CUDA only)")
+                    help="torch.compile the optimizer step (lora_playground.step_compile; CUDA only). Unset: "
+                         "polora and nys; --step_compile: also dimuon; --no-step_compile: none")
+    ap.add_argument("--step_compile_mode", default=STEP_COMPILE_MODE,
+                    help="torch.compile mode of the step: 'reduce-overhead' (CUDA graphs) or 'default'")
     ce.add_args(ap)
     ap.set_defaults(T_ref=0)                          # 0 -> N // 16 (cal_a1 rule; = 4000 at N = 64000)
     a_ = ap.parse_args()
