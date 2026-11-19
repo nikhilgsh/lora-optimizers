@@ -1,0 +1,22 @@
+argv: --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 1.1e-1 --lr_scheduler_type linear --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128/task_0 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128/task_0 --checkpoint_keep_last 2 --checkpoint_every 125
+
+key | reference | new
+branch_decay_steps | '<absent>' | None
+checkpoint_dir | '/mnt/ceph/users/nghosh/lora_ckpt/bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext/task_0' | '/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128/task_0'
+checkpoint_extra_steps | '<absent>' | ''
+cw_center_stats | '<absent>' | False
+cw_fro_magnitude | '<absent>' | False
+cw_merged_fro | '<absent>' | True
+factor_geom_log | '<absent>' | False
+halt_after_step | '<absent>' | None
+lowrank_refresh_warmup | '<absent>' | False
+lr | 0.1 | 0.11
+resume_from | '/mnt/ceph/users/nghosh/lora_ckpt/bsz_lowrank_lin0_k256_llama32_openmath_r256_b128_ext/task_0' | '/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128/task_0'
+resume_parent_grad_accum_steps | '<absent>' | None
+sharpness_ctx | '<absent>' | 4
+sharpness_damping | '<absent>' | 0.001
+sharpness_every | '<absent>' | 0
+sharpness_jvp_factors | '<absent>' | 8
+sharpness_lanczos | '<absent>' | 20
+sharpness_topk | '<absent>' | 4
+step_compile | '<absent>' | False

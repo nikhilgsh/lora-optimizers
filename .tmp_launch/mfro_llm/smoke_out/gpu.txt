@@ -1,0 +1,3 @@
+index, name, memory.used [MiB]
+0, NVIDIA H100, 0 MiB
+1, NVIDIA H100, 0 MiB

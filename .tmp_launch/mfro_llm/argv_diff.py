@@ -19,7 +19,7 @@ ref = next(json.loads(l) for l in open(ref_log) if l.startswith("{") and '"event
 
 line = [l for l in open(tasks_file) if l.strip()][idx]
 # drop the log-rotation prefix and the redirects; keep the env assignments and the wrapper call
-cmd = line.split("; ", 1)[1] if line.startswith("for f in") else line
+cmd = line.split("fi; done; ", 1)[1] if line.startswith("for f in") else line
 cmd = re.sub(r"\s>\s.*$", "", cmd.strip())
 with tempfile.TemporaryDirectory() as d:
     shim = os.path.join(d, "python")

@@ -1,0 +1,5 @@
+ref exit 0
+mfro exit 0
+ls: cannot access '/mnt/ceph/users/nghosh/lora_ckpt/mfro_smoke/ref': No such file or directory
+ls: cannot access '/mnt/ceph/users/nghosh/lora_ckpt/mfro_smoke/mfro': No such file or directory
+SMOKE_DONE
