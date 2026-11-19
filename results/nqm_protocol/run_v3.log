@@ -1,0 +1,25 @@
+a=1.0 beta=0.15 B0=1024.0 q=0.5 norm=False done 22.0s
+a=1.0 beta=0.15 B0=1024.0 q=1.0 norm=False done 43.4s
+a=1.0 beta=0.15 B0=1024.0 q=1.0 norm=True done 63.2s
+a=1.0 beta=0.5 B0=1024.0 q=0.5 norm=False done 84.4s
+a=1.0 beta=0.5 B0=1024.0 q=1.0 norm=False done 106.6s
+a=1.0 beta=0.5 B0=1024.0 q=1.0 norm=True done 127.2s
+a=1.5 beta=0.15 B0=128.0 q=0.5 norm=False done 147.9s
+a=1.5 beta=0.15 B0=128.0 q=1.0 norm=False done 167.6s
+a=1.5 beta=0.15 B0=128.0 q=1.0 norm=True done 186.6s
+a=1.5 beta=0.5 B0=128.0 q=0.5 norm=False done 206.6s
+a=1.5 beta=0.5 B0=128.0 q=1.0 norm=False done 226.9s
+a=1.5 beta=0.5 B0=128.0 q=1.0 norm=True done 245.3s
+a=2.0 beta=0.15 B0=128.0 q=0.5 norm=False done 264.7s
+a=2.0 beta=0.15 B0=128.0 q=1.0 norm=False done 283.7s
+a=2.0 beta=0.15 B0=128.0 q=1.0 norm=True done 301.8s
+a=2.0 beta=0.15 B0=32.0 q=0.5 norm=False done 322.1s
+a=2.0 beta=0.15 B0=32.0 q=1.0 norm=False done 341.7s
+a=2.0 beta=0.15 B0=32.0 q=1.0 norm=True done 360.6s
+a=1.0 beta=0.15 B0=16384.0 q=0.5 norm=False done 379.5s
+a=1.0 beta=0.15 B0=16384.0 q=1.0 norm=False done 399.0s
+a=1.0 beta=0.15 B0=16384.0 q=1.0 norm=True done 416.2s
+a=1.5 beta=0.15 B0=1024.0 q=0.5 norm=False done 435.9s
+a=1.5 beta=0.15 B0=1024.0 q=1.0 norm=False done 455.7s
+a=1.5 beta=0.15 B0=1024.0 q=1.0 norm=True done 473.7s
+total 473.9s

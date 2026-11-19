@@ -1,0 +1,224 @@
+{
+ "q=0.5 norm=False oracle none": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False oracle hb0.5": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False oracle hb0.9": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False realistic none": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False realistic hb0.5": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False realistic hb0.9": {
+  "cells": 16,
+  "ahead16": 2,
+  "shrink": 3,
+  "erased": 0,
+  "smallerBc": 2
+ },
+ "q=0.5 norm=False realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 3,
+  "shrink": 3,
+  "erased": 1,
+  "smallerBc": 0
+ },
+ "q=1 norm=False oracle none": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False oracle hb0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False oracle hb0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 1
+ },
+ "q=1 norm=False realistic none": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False realistic hb0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False realistic hb0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 2,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=False realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 2,
+  "erased": 0,
+  "smallerBc": 2
+ },
+ "q=1 norm=True oracle none": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True oracle hb0.5": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True oracle hb0.9": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True oracle nag0.5": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True oracle nag0.9": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True realistic none": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True realistic hb0.5": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True realistic hb0.9": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True realistic nag0.5": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=1 norm=True realistic nag0.9": {
+  "cells": 8,
+  "ahead16": 8,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "q=0.5 norm=False oracle hb llm_pattern": 0,
+ "q=0.5 norm=False oracle nag llm_pattern": 0,
+ "q=0.5 norm=False realistic hb llm_pattern": 0,
+ "q=0.5 norm=False realistic nag llm_pattern": 0,
+ "q=1 norm=False oracle hb llm_pattern": 0,
+ "q=1 norm=False oracle nag llm_pattern": 0,
+ "q=1 norm=False realistic hb llm_pattern": 0,
+ "q=1 norm=False realistic nag llm_pattern": 0,
+ "q=1 norm=True oracle hb llm_pattern": 0,
+ "q=1 norm=True oracle nag llm_pattern": 0,
+ "q=1 norm=True realistic hb llm_pattern": 0,
+ "q=1 norm=True realistic nag llm_pattern": 0
+}

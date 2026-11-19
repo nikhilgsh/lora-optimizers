@@ -1,0 +1,218 @@
+NQM v3 (follow-up): momentum in the step, protocol A -- takeaways
+Script: scripts/theory/nqm_protocol_v3.py -> results_v3.json (exact 2x2 per-mode moment recurrence; estimated
+conditioners mean-field in v as in v2); tables: scripts/theory/nqm_protocol_v3_summary.py.
+Arms: H25/H5 oracle P = H^p; g5 = EMA_{0.99}(g^2)^-1/2 (whitening); m25 = EMA_{0.99}(m_hat^2)^-1/4 with m the
+step's own momentum buffer (DiMuon). Momentum: none, heavy ball (hb) and Nesterov/NAdam (nag), beta1 in {0.5, 0.9}.
+16 cells (8 x T16 in {1000, 3000}) x q in {0.5, 1}; normalized step (mean-field, An-style) for q=1, T16=3000.
+rel = (L*(strong) - L*(weak)) / L*(weak); D(x) = (L*(x, b1=0.5) - L*(x, b1=0.9)) / L*(x, b1=0.9).
+
+1. Momentum does not break the NQM prediction. Neither LLM fact is reproduced.
+   a. Gain erased at B128: 0 cells for the oracle pair under every momentum variant, and 1 borderline cell for the
+      realistic pair (q=0.5, a=1 beta=0.15 B0=16384 T16=3000, nag0.9: rel -0.010 -> +0.000, a 1% gain).
+      Momentum 0.9 does produce a partial shrink of the realistic pair's gain in 2 (q=1) and 3 (q=0.5) of 16 cells,
+      e.g. a=1 beta=0.5 B0=1024 q=1 T16=1000, nag0.9: rel -0.060 -> -0.040 (pen g5 +6.8%, m25 +4.7%), and
+      a=1 beta=0.15 B0=16384 q=1 T16=1000: -0.066 -> -0.051. No shrink at beta1 = 0.5, none for the oracle pair,
+      none with the normalized step (0/8).
+      In the cells where the gain is large (curvature-limited weak arm), momentum 0.9 cuts the B128 gain but it still
+      exceeds the B16 gain: a=1 beta=0.15 B0=1024 q=1 T16=3000 realistic: -0.127 (B16) -> -0.262 (B128), against
+      -0.639 at B128 without momentum (v2).
+   b. Momentum sensitivity at B128 has the OPPOSITE sign pattern to the LLM. LLM pattern (D(strong) > +0.005 and
+      D(weak) <= +0.005) holds in 0 cells for every q / pair / momentum type / normalization.
+      Instead, the WEAK arm is the momentum-sensitive one, and only at B128 where it is curvature-limited:
+      nag, a=1 beta=0.15 B0=1024 q=1 T16=3000: D(m25) = -0.011 (B16) / +1.43 (B128), D(H25) +0.72 at B128,
+      while D(g5) = -0.003 / -0.005 and D(H5) = -0.003 / -0.017. Across all cells D(strong at B128) lies in
+      [-0.084, +0.112] and is > +0.005 only where D(weak) of the same pair is larger still (checked over hb and nag, both pairs, all cells).
+   NQM reason: momentum raises the effective step for the low-curvature modes (lr/(1-beta1)), which helps the arm
+   whose lr is capped (the weak one); the strong arm is noise-limited and prefers less momentum.
+2. Mode split of the gain (realistic pair, nag0.9):
+   a=1 beta=0.15 B0=1024 q=1 T16=3000: B16 bias -4.3e-3 (all in h < 1e-3), variance -3.5e-3 (spread over
+     h in (1e-3, 0.1]); B128 bias -1.95e-2 (h < 1e-3), variance +0.4e-3. The large-B gain is again flat-mode bias.
+   a=1 beta=0.5 B0=1024 q=1 T16=1000 (a shrink cell): B16 bias -5.9e-2 / var +2.9e-2; B128 bias -7.2e-2 / var
+     +5.1e-2. The shrink comes from whitening's extra flat-mode VARIANCE growing faster than its bias gain
+     (h < 1e-3: var +5.2e-2 -> +7.4e-2), i.e. with momentum 0.9 whitening pays more noise in the flat modes at B128.
+     This is the only structure in the NQM pointing in the LLM's direction, and it is small (one third of the gain).
+3. [INFERENCE] Remaining candidates outside the diagonal NQM: the step-norm radius coupled to the factor norms
+   (the toy, mystery note section 5, ties both x and the momentum sensitivity to it), and the bilinear B A geometry
+   / non-eigenbasis conditioner. A mean-field fixed-norm step (tested here) is not enough.
+
+Summarize results/nqm_protocol/results_v3.json (scripts/theory/nqm_protocol_v3.py) into summary_v3.txt.
+
+Pairs (strong, weak): oracle (H5, H25), realistic (g5 whitening, m25 DiMuon). For each momentum variant:
+  rel(B) = (L*(strong,B) - L*(weak,B)) / L*(weak,B);  shrink = rel(128) > rel(16) + 0.01;
+  erased = rel(16) < -0.01 and rel(128) > rel(16)/4;  Bc(x) = smallest B with L*(x,B) >= 1.1 L*(x,16);
+  smallerBc = Bc(strong) < Bc(weak).
+Momentum sensitivity (LLM/toy section 5 fact): D(x,B) = (L*(x, beta1=0.5) - L*(x, beta1=0.9)) / L*(x, beta1=0.9),
+same momentum type (hb or nag). LLM pattern at B128 = D(strong,128) > +0.005 and D(weak,128) <= +0.005.
+
+== 1. Gain vs batch: counts over cells ==
+q=0.5  norm=False oracle    none    cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False oracle    hb0.5   cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False oracle    hb0.9   cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False oracle    nag0.5  cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False oracle    nag0.9  cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False realistic none    cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False realistic hb0.5   cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False realistic hb0.9   cells=16  ahead16=2  shrink=3  erased=0  smallerBc=2
+q=0.5  norm=False realistic nag0.5  cells=16  ahead16=3  shrink=0  erased=0  smallerBc=0
+q=0.5  norm=False realistic nag0.9  cells=16  ahead16=3  shrink=3  erased=1  smallerBc=0
+q=1    norm=False oracle    none    cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False oracle    hb0.5   cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False oracle    hb0.9   cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False oracle    nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False oracle    nag0.9  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=1
+q=1    norm=False realistic none    cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False realistic hb0.5   cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False realistic hb0.9   cells=16  ahead16=16  shrink=2  erased=0  smallerBc=0
+q=1    norm=False realistic nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+q=1    norm=False realistic nag0.9  cells=16  ahead16=16  shrink=2  erased=0  smallerBc=2
+q=1    norm=True  oracle    none    cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  oracle    hb0.5   cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  oracle    hb0.9   cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  oracle    nag0.5  cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  oracle    nag0.9  cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  realistic none    cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  realistic hb0.5   cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  realistic hb0.9   cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  realistic nag0.5  cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+q=1    norm=True  realistic nag0.9  cells=8  ahead16=8  shrink=0  erased=0  smallerBc=0
+
+== 2. Momentum sensitivity D = (L*(b1=0.5) - L*(b1=0.9)) / L*(b1=0.9), at B16 / B128 ==
+counts of the LLM pattern at B128 (D(strong) > +0.005 and D(weak) <= +0.005):
+   q=0.5  norm=False oracle    hb : 0/16
+   q=0.5  norm=False oracle    nag: 0/16
+   q=0.5  norm=False realistic hb : 0/16
+   q=0.5  norm=False realistic nag: 0/16
+   q=1    norm=False oracle    hb : 0/16
+   q=1    norm=False oracle    nag: 0/16
+   q=1    norm=False realistic hb : 0/16
+   q=1    norm=False realistic nag: 0/16
+   q=1    norm=True  oracle    hb : 0/8
+   q=1    norm=True  oracle    nag: 0/8
+   q=1    norm=True  realistic hb : 0/8
+   q=1    norm=True  realistic nag: 0/8
+
+per cell (nag): D(arm) at B16 / B128 for H25 H5 g5 m25
+a=1 beta=0.15 B0=1024 q=0.5 T16=1000 norm=False            H25 -0.011/+0.208  H5 -0.009/-0.076  g5 -0.011/+0.112  m25 +0.006/+0.297
+a=1 beta=0.15 B0=1024 q=0.5 T16=3000 norm=False            H25 -0.003/+0.452  H5 -0.002/-0.016  g5 -0.003/+0.023  m25 -0.006/+0.851
+a=1 beta=0.15 B0=1024 q=1 T16=1000 norm=False              H25 -0.010/+0.276  H5 -0.007/-0.057  g5 -0.008/-0.058  m25 -0.024/+0.554
+a=1 beta=0.15 B0=1024 q=1 T16=3000 norm=False              H25 -0.003/+0.724  H5 -0.003/-0.017  g5 -0.003/-0.005  m25 -0.011/+1.427
+a=1 beta=0.15 B0=1024 q=1 T16=3000 norm=True               H25 -0.016/+1.783  H5 +0.003/-0.030  g5 +0.005/-0.036  m25 -0.017/+1.671
+a=1 beta=0.5 B0=1024 q=0.5 T16=1000 norm=False             H25 -0.007/-0.046  H5 -0.008/-0.046  g5 -0.006/-0.045  m25 -0.002/-0.022
+a=1 beta=0.5 B0=1024 q=0.5 T16=3000 norm=False             H25 -0.003/-0.023  H5 -0.003/-0.024  g5 -0.003/-0.025  m25 -0.001/-0.011
+a=1 beta=0.5 B0=1024 q=1 T16=1000 norm=False               H25 -0.009/+0.000  H5 -0.011/-0.073  g5 -0.011/-0.072  m25 -0.007/-0.035
+a=1 beta=0.5 B0=1024 q=1 T16=3000 norm=False               H25 -0.005/+0.037  H5 -0.004/-0.029  g5 -0.004/-0.027  m25 -0.005/-0.034
+a=1 beta=0.5 B0=1024 q=1 T16=3000 norm=True                H25 +0.000/-0.018  H5 +0.002/-0.017  g5 -0.003/-0.020  m25 +0.000/-0.032
+a=1.5 beta=0.15 B0=128 q=0.5 T16=1000 norm=False           H25 -0.003/+0.022  H5 -0.003/-0.021  g5 -0.004/-0.018  m25 -0.001/+0.035
+a=1.5 beta=0.15 B0=128 q=0.5 T16=3000 norm=False           H25 -0.002/+0.032  H5 -0.002/-0.014  g5 -0.002/-0.012  m25 -0.000/+0.082
+a=1.5 beta=0.15 B0=128 q=1 T16=1000 norm=False             H25 +0.075/+0.055  H5 -0.012/+0.021  g5 -0.010/-0.061  m25 +0.095/+0.100
+a=1.5 beta=0.15 B0=128 q=1 T16=3000 norm=False             H25 +0.165/+0.095  H5 -0.005/+0.038  g5 -0.004/-0.033  m25 +0.238/+0.225
+a=1.5 beta=0.15 B0=128 q=1 T16=3000 norm=True              H25 +0.279/+0.491  H5 +0.001/-0.018  g5 -0.008/-0.023  m25 +0.253/+0.511
+a=1.5 beta=0.5 B0=128 q=0.5 T16=1000 norm=False            H25 -0.003/-0.019  H5 -0.003/-0.019  g5 -0.003/-0.019  m25 -0.001/-0.009
+a=1.5 beta=0.5 B0=128 q=0.5 T16=3000 norm=False            H25 -0.001/-0.009  H5 -0.001/-0.009  g5 -0.001/-0.011  m25 -0.000/-0.004
+a=1.5 beta=0.5 B0=128 q=1 T16=1000 norm=False              H25 -0.006/-0.013  H5 -0.005/-0.036  g5 -0.006/-0.038  m25 -0.007/-0.032
+a=1.5 beta=0.5 B0=128 q=1 T16=3000 norm=False              H25 -0.004/+0.020  H5 -0.002/-0.018  g5 -0.003/-0.018  m25 -0.003/-0.023
+a=1.5 beta=0.5 B0=128 q=1 T16=3000 norm=True               H25 -0.002/-0.005  H5 -0.003/-0.009  g5 -0.001/-0.012  m25 -0.003/-0.020
+a=2 beta=0.15 B0=128 q=0.5 T16=1000 norm=False             H25 -0.003/-0.017  H5 -0.002/-0.017  g5 -0.003/-0.017  m25 -0.002/-0.011
+a=2 beta=0.15 B0=128 q=0.5 T16=3000 norm=False             H25 -0.001/-0.008  H5 -0.001/-0.008  g5 -0.001/-0.008  m25 -0.001/-0.005
+a=2 beta=0.15 B0=128 q=1 T16=1000 norm=False               H25 -0.008/-0.010  H5 -0.005/-0.034  g5 -0.006/-0.034  m25 -0.009/-0.038
+a=2 beta=0.15 B0=128 q=1 T16=3000 norm=False               H25 -0.005/+0.020  H5 -0.002/-0.015  g5 -0.002/-0.015  m25 -0.006/-0.020
+a=2 beta=0.15 B0=128 q=1 T16=3000 norm=True                H25 -0.004/+0.005  H5 -0.003/-0.013  g5 -0.001/-0.012  m25 -0.004/-0.011
+a=2 beta=0.15 B0=32 q=0.5 T16=1000 norm=False              H25 -0.003/-0.016  H5 -0.004/-0.020  g5 -0.003/-0.020  m25 -0.002/-0.012
+a=2 beta=0.15 B0=32 q=0.5 T16=3000 norm=False              H25 -0.001/-0.008  H5 -0.001/-0.008  g5 -0.001/-0.007  m25 -0.001/-0.006
+a=2 beta=0.15 B0=32 q=1 T16=1000 norm=False                H25 -0.006/+0.065  H5 -0.007/-0.041  g5 -0.007/-0.042  m25 -0.016/+0.064
+a=2 beta=0.15 B0=32 q=1 T16=3000 norm=False                H25 +0.018/+0.079  H5 -0.003/-0.022  g5 -0.003/-0.021  m25 -0.008/+0.108
+a=2 beta=0.15 B0=32 q=1 T16=3000 norm=True                 H25 +0.007/+0.217  H5 -0.001/-0.016  g5 -0.004/-0.016  m25 -0.002/+0.161
+a=1 beta=0.15 B0=16384 q=0.5 T16=1000 norm=False           H25 -0.005/-0.024  H5 -0.004/-0.026  g5 -0.005/-0.024  m25 -0.000/-0.012
+a=1 beta=0.15 B0=16384 q=0.5 T16=3000 norm=False           H25 -0.003/-0.021  H5 -0.003/-0.022  g5 -0.003/-0.018  m25 -0.001/-0.006
+a=1 beta=0.15 B0=16384 q=1 T16=1000 norm=False             H25 -0.007/-0.042  H5 -0.008/-0.049  g5 -0.008/-0.049  m25 -0.004/-0.030
+a=1 beta=0.15 B0=16384 q=1 T16=3000 norm=False             H25 -0.004/-0.030  H5 -0.004/-0.029  g5 -0.004/-0.029  m25 -0.004/-0.025
+a=1 beta=0.15 B0=16384 q=1 T16=3000 norm=True              H25 -0.001/-0.023  H5 -0.000/-0.018  g5 -0.000/-0.018  m25 -0.001/-0.024
+a=1.5 beta=0.15 B0=1024 q=0.5 T16=1000 norm=False          H25 -0.002/-0.010  H5 -0.002/-0.010  g5 -0.001/-0.010  m25 -0.000/-0.006
+a=1.5 beta=0.15 B0=1024 q=0.5 T16=3000 norm=False          H25 -0.001/-0.005  H5 -0.001/-0.005  g5 -0.001/-0.005  m25 -0.000/-0.002
+a=1.5 beta=0.15 B0=1024 q=1 T16=1000 norm=False            H25 -0.004/-0.016  H5 -0.004/-0.028  g5 -0.004/-0.028  m25 -0.004/-0.021
+a=1.5 beta=0.15 B0=1024 q=1 T16=3000 norm=False            H25 -0.003/+0.024  H5 -0.003/-0.020  g5 -0.003/-0.017  m25 -0.003/+0.008
+a=1.5 beta=0.15 B0=1024 q=1 T16=3000 norm=True             H25 -0.003/+0.018  H5 +0.000/-0.011  g5 +0.001/-0.012  m25 -0.003/+0.012
+
+== 3. Realistic and oracle pair per cell, nag0.9 (production momentum): rel16 rel128 | L* at B16, B128 ==
+a=1 beta=0.15 B0=1024 q=0.5 T16=1000 norm=False            oracle -0.031 -0.290 (H5 0.3091->0.3316, H25 0.3190->0.4670) | realistic -0.023 -0.299 (g5 0.3189->0.3469, m25 0.3263->0.4949)
+a=1 beta=0.15 B0=1024 q=0.5 T16=3000 norm=False            oracle -0.053 -0.260 (H5 0.1334->0.1356, H25 0.1409->0.1832) | realistic -0.034 -0.262 (g5 0.1408->0.1431, m25 0.1457->0.1939)
+a=1 beta=0.15 B0=1024 q=1 T16=1000 norm=False              oracle -0.121 -0.664 (H5 0.1380->0.1455, H25 0.1570->0.4328) | realistic -0.131 -0.535 (g5 0.1380->0.1458, m25 0.1587->0.3132)
+a=1 beta=0.15 B0=1024 q=1 T16=3000 norm=False              oracle -0.125 -0.618 (H5 0.0531->0.0538, H25 0.0607->0.1409) | realistic -0.127 -0.262 (g5 0.0532->0.0538, m25 0.0610->0.0729)
+a=1 beta=0.15 B0=1024 q=1 T16=3000 norm=True               oracle -0.132 -0.140 (H5 0.0532->0.0551, H25 0.0612->0.0641) | realistic -0.132 -0.145 (g5 0.0532->0.0553, m25 0.0613->0.0647)
+a=1 beta=0.5 B0=1024 q=0.5 T16=1000 norm=False             oracle +0.029 +0.027 (H5 0.6347->0.6603, H25 0.6166->0.6430) | realistic +0.004 +0.024 (g5 0.6173->0.6420, m25 0.6148->0.6268)
+a=1 beta=0.5 B0=1024 q=0.5 T16=3000 norm=False             oracle +0.007 +0.009 (H5 0.4261->0.4365, H25 0.4231->0.4328) | realistic -0.005 +0.005 (g5 0.4244->0.4325, m25 0.4266->0.4302)
+a=1 beta=0.5 B0=1024 q=1 T16=1000 norm=False               oracle -0.065 -0.056 (H5 0.4701->0.5032, H25 0.5026->0.5332) | realistic -0.060 -0.040 (g5 0.4705->0.5026, m25 0.5004->0.5237)
+a=1 beta=0.5 B0=1024 q=1 T16=3000 norm=False               oracle -0.085 -0.090 (H5 0.2432->0.2491, H25 0.2659->0.2737) | realistic -0.086 -0.096 (g5 0.2439->0.2485, m25 0.2668->0.2748)
+a=1 beta=0.5 B0=1024 q=1 T16=3000 norm=True                oracle -0.087 -0.094 (H5 0.2425->0.2469, H25 0.2654->0.2725) | realistic -0.085 -0.100 (g5 0.2429->0.2468, m25 0.2656->0.2741)
+a=1.5 beta=0.15 B0=128 q=0.5 T16=1000 norm=False           oracle +0.042 +0.040 (H5 0.7519->0.7659, H25 0.7216->0.7366) | realistic +0.001 +0.004 (g5 0.7217->0.7329, m25 0.7213->0.7299)
+a=1.5 beta=0.15 B0=128 q=0.5 T16=3000 norm=False           oracle +0.038 +0.036 (H5 0.6464->0.6540, H25 0.6225->0.6312) | realistic -0.003 +0.002 (g5 0.6226->0.6290, m25 0.6247->0.6280)
+a=1.5 beta=0.15 B0=128 q=1 T16=1000 norm=False             oracle -0.209 -0.395 (H5 0.4000->0.4250, H25 0.5059->0.7027) | realistic -0.150 -0.335 (g5 0.3994->0.4240, m25 0.4698->0.6372)
+a=1.5 beta=0.15 B0=128 q=1 T16=3000 norm=False             oracle -0.317 -0.623 (H5 0.2090->0.2151, H25 0.3059->0.5700) | realistic -0.190 -0.533 (g5 0.2088->0.2154, m25 0.2577->0.4607)
+a=1.5 beta=0.15 B0=128 q=1 T16=3000 norm=True              oracle -0.184 -0.459 (H5 0.2085->0.2139, H25 0.2557->0.3958) | realistic -0.184 -0.426 (g5 0.2092->0.2139, m25 0.2563->0.3725)
+a=1.5 beta=0.5 B0=128 q=0.5 T16=1000 norm=False            oracle +0.144 +0.145 (H5 0.5640->0.5733, H25 0.4928->0.5006) | realistic +0.016 +0.025 (g5 0.4922->0.5009, m25 0.4843->0.4886)
+a=1.5 beta=0.5 B0=128 q=0.5 T16=3000 norm=False            oracle +0.136 +0.137 (H5 0.4834->0.4878, H25 0.4255->0.4291) | realistic +0.015 +0.020 (g5 0.4260->0.4299, m25 0.4195->0.4213)
+a=1.5 beta=0.5 B0=128 q=1 T16=1000 norm=False              oracle -0.054 -0.054 (H5 0.4120->0.4253, H25 0.4355->0.4497) | realistic -0.056 -0.052 (g5 0.4113->0.4257, m25 0.4357->0.4489)
+a=1.5 beta=0.5 B0=128 q=1 T16=3000 norm=False              oracle -0.077 -0.081 (H5 0.3015->0.3065, H25 0.3267->0.3335) | realistic -0.079 -0.085 (g5 0.3008->0.3060, m25 0.3267->0.3343)
+a=1.5 beta=0.5 B0=128 q=1 T16=3000 norm=True               oracle -0.078 -0.088 (H5 0.3011->0.3036, H25 0.3264->0.3328) | realistic -0.080 -0.088 (g5 0.3005->0.3038, m25 0.3267->0.3333)
+a=2 beta=0.15 B0=128 q=0.5 T16=1000 norm=False             oracle +0.144 +0.142 (H5 0.5265->0.5338, H25 0.4603->0.4676) | realistic +0.004 +0.009 (g5 0.4605->0.4674, m25 0.4588->0.4635)
+a=2 beta=0.15 B0=128 q=0.5 T16=3000 norm=False             oracle +0.138 +0.138 (H5 0.4591->0.4624, H25 0.4034->0.4062) | realistic +0.002 +0.005 (g5 0.4035->0.4061, m25 0.4026->0.4042)
+a=2 beta=0.15 B0=128 q=1 T16=1000 norm=False               oracle -0.099 -0.097 (H5 0.3555->0.3668, H25 0.3944->0.4064) | realistic -0.099 -0.106 (g5 0.3560->0.3665, m25 0.3952->0.4100)
+a=2 beta=0.15 B0=128 q=1 T16=3000 norm=False               oracle -0.122 -0.134 (H5 0.2693->0.2732, H25 0.3065->0.3155) | realistic -0.124 -0.138 (g5 0.2691->0.2731, m25 0.3071->0.3168)
+a=2 beta=0.15 B0=128 q=1 T16=3000 norm=True                oracle -0.121 -0.130 (H5 0.2694->0.2726, H25 0.3064->0.3135) | realistic -0.123 -0.135 (g5 0.2690->0.2722, m25 0.3066->0.3146)
+a=2 beta=0.15 B0=32 q=0.5 T16=1000 norm=False              oracle +0.139 +0.138 (H5 0.4450->0.4515, H25 0.3907->0.3969) | realistic +0.003 +0.009 (g5 0.3902->0.3969, m25 0.3891->0.3935)
+a=2 beta=0.15 B0=32 q=0.5 T16=3000 norm=False              oracle +0.133 +0.134 (H5 0.3836->0.3866, H25 0.3385->0.3410) | realistic +0.003 +0.004 (g5 0.3389->0.3411, m25 0.3379->0.3398)
+a=2 beta=0.15 B0=32 q=1 T16=1000 norm=False                oracle -0.133 -0.240 (H5 0.2499->0.2597, H25 0.2883->0.3418) | realistic -0.137 -0.162 (g5 0.2498->0.2593, m25 0.2896->0.3096)
+a=2 beta=0.15 B0=32 q=1 T16=3000 norm=False                oracle -0.163 -0.334 (H5 0.1776->0.1812, H25 0.2123->0.2720) | realistic -0.165 -0.228 (g5 0.1776->0.1808, m25 0.2127->0.2341)
+a=2 beta=0.15 B0=32 q=1 T16=3000 norm=True                 oracle -0.164 -0.196 (H5 0.1773->0.1801, H25 0.2120->0.2240) | realistic -0.164 -0.189 (g5 0.1775->0.1801, m25 0.2124->0.2220)
+a=1 beta=0.15 B0=16384 q=0.5 T16=1000 norm=False           oracle -0.003 -0.000 (H5 0.8567->0.8769, H25 0.8593->0.8772) | realistic -0.005 +0.005 (g5 0.8596->0.8778, m25 0.8634->0.8732)
+a=1 beta=0.15 B0=16384 q=0.5 T16=3000 norm=False           oracle -0.011 -0.010 (H5 0.6811->0.6947, H25 0.6888->0.7017) | realistic -0.010 +0.000 (g5 0.6892->0.7004, m25 0.6963->0.7002)
+a=1 beta=0.15 B0=16384 q=1 T16=1000 norm=False             oracle -0.070 -0.064 (H5 0.7509->0.7851, H25 0.8071->0.8387) | realistic -0.066 -0.051 (g5 0.7509->0.7849, m25 0.8043->0.8275)
+a=1 beta=0.15 B0=16384 q=1 T16=3000 norm=False             oracle -0.089 -0.090 (H5 0.4672->0.4797, H25 0.5126->0.5271) | realistic -0.090 -0.085 (g5 0.4672->0.4796, m25 0.5134->0.5244)
+a=1 beta=0.15 B0=16384 q=1 T16=3000 norm=True              oracle -0.089 -0.093 (H5 0.4663->0.4744, H25 0.5119->0.5233) | realistic -0.089 -0.095 (g5 0.4663->0.4743, m25 0.5119->0.5240)
+a=1.5 beta=0.15 B0=1024 q=0.5 T16=1000 norm=False          oracle +0.041 +0.040 (H5 0.8821->0.8897, H25 0.8477->0.8554) | realistic +0.002 +0.005 (g5 0.8479->0.8553, m25 0.8464->0.8509)
+a=1.5 beta=0.15 B0=1024 q=0.5 T16=3000 norm=False          oracle +0.043 +0.043 (H5 0.8217->0.8260, H25 0.7878->0.7916) | realistic +0.000 +0.003 (g5 0.7881->0.7915, m25 0.7879->0.7891)
+a=1.5 beta=0.15 B0=1024 q=1 T16=1000 norm=False            oracle -0.068 -0.063 (H5 0.7513->0.7702, H25 0.8059->0.8218) | realistic -0.068 -0.063 (g5 0.7512->0.7700, m25 0.8059->0.8217)
+a=1.5 beta=0.15 B0=1024 q=1 T16=3000 norm=False            oracle -0.105 -0.116 (H5 0.5801->0.5907, H25 0.6484->0.6685) | realistic -0.105 -0.109 (g5 0.5803->0.5898, m25 0.6483->0.6623)
+a=1.5 beta=0.15 B0=1024 q=1 T16=3000 norm=True             oracle -0.107 -0.112 (H5 0.5791->0.5852, H25 0.6484->0.6592) | realistic -0.107 -0.113 (g5 0.5791->0.5860, m25 0.6485->0.6603)
+
+== 4. Bias / variance split of L*(strong) - L*(weak), nag0.9, by curvature band, q=1, T16=3000, unnormalized ==
+a=1 beta=0.15 B0=1024 oracle    B= 16 h(0.1,1]: bias +2.25e-88 var -3.55e-04  h(0.01,0.1]: bias +1.39e-23 var -9.91e-04  h(0.001,0.01]: bias +2.59e-08 var -2.22e-03  h(0,0.001]: bias -5.43e-03 var +1.41e-03
+a=1 beta=0.15 B0=1024 oracle    B=128 h(0.1,1]: bias +9.01e-25 var -1.63e-04  h(0.01,0.1]: bias +1.28e-19 var -1.67e-04  h(0.001,0.01]: bias -6.07e-06 var +1.35e-03  h(0,0.001]: bias -1.09e-01 var +2.06e-02
+a=1 beta=0.15 B0=1024 realistic B= 16 h(0.1,1]: bias +3.17e-89 var -3.75e-04  h(0.01,0.1]: bias +7.95e-24 var -1.06e-03  h(0.001,0.01]: bias +2.17e-08 var -2.47e-03  h(0,0.001]: bias -4.29e-03 var +4.52e-04
+a=1 beta=0.15 B0=1024 realistic B=128 h(0.1,1]: bias +3.45e-23 var -4.73e-04  h(0.01,0.1]: bias +2.56e-18 var -1.16e-03  h(0.001,0.01]: bias +1.17e-08 var -2.30e-03  h(0,0.001]: bias -1.95e-02 var +4.32e-03
+a=1 beta=0.5 B0=1024 oracle    B= 16 h(0.1,1]: bias +1.08e-30 var -1.51e-03  h(0.01,0.1]: bias +1.87e-10 var -4.29e-03  h(0.001,0.01]: bias +2.15e-04 var -9.76e-03  h(0,0.001]: bias -1.55e-02 var +8.18e-03
+a=1 beta=0.5 B0=1024 oracle    B=128 h(0.1,1]: bias +8.36e-20 var -1.88e-03  h(0.01,0.1]: bias +7.29e-13 var -4.91e-03  h(0.001,0.01]: bias +1.65e-04 var -1.04e-02  h(0,0.001]: bias -1.61e-02 var +8.53e-03
+a=1 beta=0.5 B0=1024 realistic B= 16 h(0.1,1]: bias +1.65e-31 var -1.30e-03  h(0.01,0.1]: bias +1.11e-10 var -3.44e-03  h(0.001,0.01]: bias +1.32e-04 var -6.13e-03  h(0,0.001]: bias -4.53e-02 var +3.31e-02
+a=1 beta=0.5 B0=1024 realistic B=128 h(0.1,1]: bias +1.45e-19 var -1.89e-03  h(0.01,0.1]: bias +1.57e-12 var -4.63e-03  h(0.001,0.01]: bias +1.77e-04 var -8.87e-03  h(0,0.001]: bias -4.13e-02 var +3.01e-02
+a=1.5 beta=0.15 B0=128 oracle    B= 16 h(0.1,1]: bias +1.46e-133 var -1.85e-03  h(0.01,0.1]: bias +1.69e-88 var -2.02e-03  h(0.001,0.01]: bias +5.35e-23 var -2.11e-03  h(0,0.001]: bias -1.68e-01 var +7.72e-02
+a=1.5 beta=0.15 B0=128 oracle    B=128 h(0.1,1]: bias -6.78e-27 var +1.75e-04  h(0.01,0.1]: bias -9.77e-19 var +1.11e-03  h(0.001,0.01]: bias -2.29e-06 var +3.73e-03  h(0,0.001]: bias -4.97e-01 var +1.37e-01
+a=1.5 beta=0.15 B0=128 realistic B= 16 h(0.1,1]: bias +1.69e-129 var -3.63e-03  h(0.01,0.1]: bias +9.81e-83 var -4.50e-03  h(0.001,0.01]: bias +3.16e-20 var -6.69e-03  h(0,0.001]: bias -3.63e-02 var +2.20e-03
+a=1.5 beta=0.15 B0=128 realistic B=128 h(0.1,1]: bias +1.35e-27 var -1.04e-03  h(0.01,0.1]: bias -3.75e-22 var -5.21e-04  h(0.001,0.01]: bias -9.16e-14 var +9.08e-04  h(0,0.001]: bias -3.48e-01 var +1.04e-01
+a=1.5 beta=0.5 B0=128 oracle    B= 16 h(0.1,1]: bias +1.01e-24 var -4.83e-03  h(0.01,0.1]: bias +1.05e-08 var -6.13e-03  h(0.001,0.01]: bias +3.96e-04 var -8.53e-03  h(0,0.001]: bias -8.98e-03 var +2.87e-03
+a=1.5 beta=0.5 B0=128 oracle    B=128 h(0.1,1]: bias +5.27e-18 var -5.06e-03  h(0.01,0.1]: bias +1.61e-11 var -5.64e-03  h(0.001,0.01]: bias +3.33e-04 var -6.64e-03  h(0,0.001]: bias -2.79e-02 var +1.80e-02
+a=1.5 beta=0.5 B0=128 realistic B= 16 h(0.1,1]: bias +1.48e-27 var -4.30e-03  h(0.01,0.1]: bias +1.87e-09 var -5.22e-03  h(0.001,0.01]: bias +2.19e-04 var -6.59e-03  h(0,0.001]: bias -3.31e-02 var +2.31e-02
+a=1.5 beta=0.5 B0=128 realistic B=128 h(0.1,1]: bias +2.81e-18 var -5.75e-03  h(0.01,0.1]: bias +2.86e-12 var -6.06e-03  h(0.001,0.01]: bias +2.08e-04 var -6.91e-03  h(0,0.001]: bias -3.91e-02 var +2.93e-02
+a=2 beta=0.15 B0=128 oracle    B= 16 h(0.1,1]: bias +6.06e-38 var -9.55e-03  h(0.01,0.1]: bias +5.35e-13 var -5.39e-03  h(0.001,0.01]: bias +2.76e-05 var -5.92e-03  h(0,0.001]: bias -3.00e-02 var +1.35e-02
+a=2 beta=0.15 B0=128 oracle    B=128 h(0.1,1]: bias +9.57e-20 var -8.15e-03  h(0.01,0.1]: bias +6.70e-15 var -3.67e-03  h(0.001,0.01]: bias +1.07e-05 var -2.47e-03  h(0,0.001]: bias -5.42e-02 var +2.62e-02
+a=2 beta=0.15 B0=128 realistic B= 16 h(0.1,1]: bias +1.02e-41 var -8.38e-03  h(0.01,0.1]: bias +6.66e-14 var -4.48e-03  h(0.001,0.01]: bias +1.44e-05 var -4.30e-03  h(0,0.001]: bias -4.37e-02 var +2.29e-02
+a=2 beta=0.15 B0=128 realistic B=128 h(0.1,1]: bias +5.47e-19 var -1.14e-02  h(0.01,0.1]: bias +1.69e-14 var -5.33e-03  h(0.001,0.01]: bias +1.90e-05 var -4.77e-03  h(0,0.001]: bias -4.42e-02 var +2.21e-02
+a=2 beta=0.15 B0=32 oracle    B= 16 h(0.1,1]: bias +1.50e-118 var -6.04e-03  h(0.01,0.1]: bias +1.00e-56 var -3.43e-03  h(0.001,0.01]: bias +1.99e-14 var -4.05e-03  h(0,0.001]: bias -4.23e-02 var +2.11e-02
+a=2 beta=0.15 B0=32 oracle    B=128 h(0.1,1]: bias +6.19e-24 var -7.81e-04  h(0.01,0.1]: bias -2.74e-18 var +2.85e-04  h(0.001,0.01]: bias -5.90e-06 var +1.88e-03  h(0,0.001]: bias -1.31e-01 var +3.89e-02
+a=2 beta=0.15 B0=32 realistic B= 16 h(0.1,1]: bias +5.41e-111 var -7.33e-03  h(0.01,0.1]: bias +7.64e-42 var -4.31e-03  h(0.001,0.01]: bias +2.93e-12 var -5.60e-03  h(0,0.001]: bias -2.34e-02 var +5.57e-03
+a=2 beta=0.15 B0=32 realistic B=128 h(0.1,1]: bias +1.14e-23 var -4.59e-03  h(0.01,0.1]: bias +3.23e-20 var -2.02e-03  h(0.001,0.01]: bias +1.96e-14 var -1.35e-03  h(0,0.001]: bias -7.63e-02 var +3.09e-02
+a=1 beta=0.15 B0=16384 oracle    B= 16 h(0.1,1]: bias +1.20e-20 var -2.75e-03  h(0.01,0.1]: bias +5.48e-08 var -7.86e-03  h(0.001,0.01]: bias +1.26e-03 var -1.91e-02  h(0,0.001]: bias -2.66e-02 var +9.63e-03
+a=1 beta=0.15 B0=16384 oracle    B=128 h(0.1,1]: bias +8.13e-19 var -3.36e-03  h(0.01,0.1]: bias +6.15e-09 var -8.79e-03  h(0.001,0.01]: bias +1.21e-03 var -1.97e-02  h(0,0.001]: bias -2.69e-02 var +1.01e-02
+a=1 beta=0.15 B0=16384 realistic B= 16 h(0.1,1]: bias +1.26e-20 var -2.89e-03  h(0.01,0.1]: bias +5.47e-08 var -8.39e-03  h(0.001,0.01]: bias +1.30e-03 var -2.13e-02  h(0,0.001]: bias -1.63e-02 var +1.34e-03
+a=1 beta=0.15 B0=16384 realistic B=128 h(0.1,1]: bias +8.83e-19 var -3.70e-03  h(0.01,0.1]: bias +6.06e-09 var -9.44e-03  h(0.001,0.01]: bias +1.12e-03 var -2.06e-02  h(0,0.001]: bias -4.31e-02 var +3.08e-02
+a=1.5 beta=0.15 B0=1024 oracle    B= 16 h(0.1,1]: bias +8.74e-42 var -6.60e-03  h(0.01,0.1]: bias +6.04e-13 var -7.96e-03  h(0.001,0.01]: bias +1.52e-05 var -9.92e-03  h(0,0.001]: bias -9.74e-02 var +5.36e-02
+a=1.5 beta=0.15 B0=1024 oracle    B=128 h(0.1,1]: bias +1.23e-20 var -5.61e-03  h(0.01,0.1]: bias +7.82e-15 var -5.42e-03  h(0.001,0.01]: bias +6.23e-06 var -4.05e-03  h(0,0.001]: bias -1.61e-01 var +9.82e-02
+a=1.5 beta=0.15 B0=1024 realistic B= 16 h(0.1,1]: bias +3.12e-42 var -6.93e-03  h(0.01,0.1]: bias +4.52e-13 var -8.42e-03  h(0.001,0.01]: bias +1.38e-05 var -1.08e-02  h(0,0.001]: bias -9.31e-02 var +5.12e-02
+a=1.5 beta=0.15 B0=1024 realistic B=128 h(0.1,1]: bias +3.86e-20 var -1.02e-02  h(0.01,0.1]: bias +7.08e-15 var -1.12e-02  h(0.001,0.01]: bias +2.69e-05 var -1.39e-02  h(0,0.001]: bias -6.97e-02 var +3.25e-02
+
+== 5. Band split for the shrink cells (computed ad hoc from results_v3.json, same definitions as section 4) ==
+realistic nag0.9 a=1 beta=0.15 B0=1024 q=1 T16=3000 B=16: total bias -4.29e-03 var -3.46e-03 | h(0.1,1]: bias +3.17e-89 var -3.75e-04  h(0.01,0.1]: bias +7.95e-24 var -1.06e-03  h(0.001,0.01]: bias +2.17e-08 var -2.47e-03  h(0,0.001]: bias -4.29e-03 var +4.52e-04
+realistic nag0.9 a=1 beta=0.15 B0=1024 q=1 T16=3000 B=128: total bias -1.95e-02 var +3.86e-04 | h(0.1,1]: bias +3.45e-23 var -4.73e-04  h(0.01,0.1]: bias +2.56e-18 var -1.16e-03  h(0.001,0.01]: bias +1.17e-08 var -2.30e-03  h(0,0.001]: bias -1.95e-02 var +4.32e-03
+realistic nag0.9 a=1 beta=0.5 B0=1024 q=1 T16=1000 B=16: total bias -5.90e-02 var +2.91e-02 | h(0.1,1]: bias +9.62e-16 var -2.65e-03  h(0.01,0.1]: bias +6.31e-06 var -6.86e-03  h(0.001,0.01]: bias +3.70e-03 var -1.30e-02  h(0,0.001]: bias -6.27e-02 var +5.16e-02
+realistic nag0.9 a=1 beta=0.5 B0=1024 q=1 T16=1000 B=128: total bias -7.18e-02 var +5.07e-02 | h(0.1,1]: bias +6.00e-09 var -3.80e-03  h(0.01,0.1]: bias +9.02e-07 var -9.02e-03  h(0.001,0.01]: bias +3.06e-03 var -1.05e-02  h(0,0.001]: bias -7.49e-02 var +7.40e-02
+realistic nag0.9 a=1 beta=0.15 B0=16384 q=1 T16=1000 B=16: total bias -5.36e-02 var +1.82e-04 | h(0.1,1]: bias +1.45e-09 var -4.23e-03  h(0.01,0.1]: bias +1.56e-04 var -1.15e-02  h(0.001,0.01]: bias +7.94e-03 var -2.50e-02  h(0,0.001]: bias -6.17e-02 var +4.09e-02
+realistic nag0.9 a=1 beta=0.15 B0=16384 q=1 T16=1000 B=128: total bias -3.57e-02 var -6.88e-03 | h(0.1,1]: bias +2.07e-08 var -5.76e-03  h(0.01,0.1]: bias +2.63e-04 var -1.37e-02  h(0.001,0.01]: bias +1.11e-02 var -2.35e-02  h(0,0.001]: bias -4.71e-02 var +3.61e-02
