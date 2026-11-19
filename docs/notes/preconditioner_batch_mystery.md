@@ -83,7 +83,11 @@ Each entry gives the test and its result.
    - *One-step prediction* at a step-1000 DiMuon checkpoint (`results/dimuon_cond/onestep_dimuon_r256_s1000.json`, line-search predicted decrease): $2.54\times10^{-5}$ with both conditioners and $2.54\times10^{-5}$ with the d-side one only. It predicted the null the ablation then measured.
    - *Toy, full r × r* (sweep G setting, 3 seeds, every optimum interior): r × r whitening on or off changes the tuned loss by at most 0.0003 under either magnitude rule (`results/lora_teacher_ce/rside_2x2_summary.txt`); a K-FAC r-side factor $C_A = B^\top\mathbb E[\delta\delta^\top]B$, $C_B = A\Sigma_xA^\top$ on DiMuon under the merged rule ties at power $-1/4$ and loses about 0.0006 at power $-1/2$ (`results/lora_teacher_ce/kfac_rside_summary.txt`).
    
-   The LLM ablation covers DiMuon's diagonal r side only; the full r × r case rests on the toy.
+   - *Toy, training-level search* over per-singular-direction step sizes $k_i \propto \sigma_i^{\gamma(t)} h_i^{\delta(t)}$ on top of DiMuon with the merged rule, and explicit schedules $\gamma(t)$ from $-1 \to +1$: every effect on the final KL is at most $0.5\times10^{-4}$, against at least $5\times10^{-4}$ from the shape of the lr schedule in the same runs (`results/lora_teacher_ce/gamma_cos/summary.txt`).
+   - *Why it is small.* Under a polar step an r-side factor inside the polar map only rotates the step, and outside it only rescales the $r$ singular directions of $W$, whose spread $\sigma_{\max}/\sigma_{\min}$ is 3–4 in the toy (`lora_effective_schedule.md` §7).
+   - *Signal is not ordered by $\sigma$.* In the toy the per-direction signal-to-noise ratio is not correlated with $\sigma_i$ after early training (Spearman 0.0–0.35), and it falls far below 1 in every direction late (`results/lora_teacher_ce/snrfilter_probe.jsonl`).
+
+   The LLM ablation covers DiMuon's diagonal r side only; the full r × r case rests on the toy. Decision: the r side is not pursued as a lever; optimizers use the cheapest r side that does not lose performance.
 
 ## 4. Toy model
 
