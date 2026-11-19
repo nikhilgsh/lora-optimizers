@@ -5,6 +5,7 @@
 1. `docs/experimental_protocol.md`, `docs/model_dataset_selection.md` before changing model, data, metrics or smoke settings; dated pipeline history and σ anchors in `docs/experiment_log.md`.
 2. `docs/low_rank_peft_convention.md` (factor orientation), `docs/notes/glossary.md`.
 3. Paper prose and Overleaf sync rules: `paper/CLAUDE.md` (loads when working under `paper/`).
+4. Toy-model work: before designing, calibrating or interpreting a toy, read `docs/notes/toy_models.md` (real-model targets, knob → behaviour map, families F1–F21, open contradictions). When a toy family is added or a knob's effect is measured, update that note in the same pass: setting, files, outcome and verdict.
 
 ## Project
 
