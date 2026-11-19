@@ -1,0 +1,47 @@
+{
+ "polora": {
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "cell": "B16 m32 cal_a1 lr 0.3, single cell, steps 200-320",
+  "wall_ms_unprofiled": 35.01,
+  "profiled_cpu_ms_per_step": 62.95,
+  "gpu_kernel_ms_per_step": 4.61,
+  "gpu_busy_frac_of_wall": 0.132,
+  "kernels_per_step": 3421.0,
+  "optim_step_frac_of_cpu": 0.943,
+  "fwd_bwd_frac": 0.031,
+  "data_frac": 0.015,
+  "launch_frac": 0.276,
+  "sync_frac": 0.014,
+  "python_dispatch_frac": 0.71,
+  "item_calls_per_step": 4.0,
+  "sync_api_calls_per_step": 72.1,
+  "est_unprofiled_ms": {
+   "launch": 9.7,
+   "sync": 0.5,
+   "python_dispatch": 24.9
+  }
+ },
+ "nys": {
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "cell": "B16 m32 cal_a1 lr 0.3, single cell, steps 200-320",
+  "wall_ms_unprofiled": 38.3,
+  "profiled_cpu_ms_per_step": 67.7,
+  "gpu_kernel_ms_per_step": 5.11,
+  "gpu_busy_frac_of_wall": 0.134,
+  "kernels_per_step": 3661.0,
+  "optim_step_frac_of_cpu": 0.948,
+  "fwd_bwd_frac": 0.029,
+  "data_frac": 0.012,
+  "launch_frac": 0.27,
+  "sync_frac": 0.016,
+  "python_dispatch_frac": 0.714,
+  "item_calls_per_step": 8.0,
+  "sync_api_calls_per_step": 96.1,
+  "est_unprofiled_ms": {
+   "launch": 10.3,
+   "sync": 0.6,
+   "python_dispatch": 27.3
+  }
+ },
+ "note": "Fractions are of the profiled CPU time per step (profiler inflates CPU ~1.8x); est_unprofiled_ms scales them to the unprofiled wall, assuming the inflation is uniform. GPU kernels overlap the CPU work (launch-bound). Script: scripts/toy/prof_ce_step.py <opt> <lr> <out.json> (run with PYTHONPATH = code snapshot of b1ecfed9)."
+}
