@@ -1,0 +1,1 @@
+NVIDIA RTX PRO 6000 Blackwell Server Edition x_eval 418.321441 p_eval 590.187863 x -3752.169022 y 1432653

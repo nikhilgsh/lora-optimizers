@@ -1,0 +1,171 @@
+# Sweep RAMP (ramp-then-decay vs linear decay from the tuned peak) at m=128 a=1.5 beta=0.15 N=144000 (T = 9000 / 1125 at B16 / B128), all eager, beta1 0.9, seeds 0-2.
+# GPU fingerprint (scripts/toy/ce_rng_device_check.py): NVIDIA RTX PRO 6000 Blackwell Server Edition x_eval 418.321441 p_eval 590.187863 x -3752.169022 y 1432653
+# Runs: results/lora_teacher_ce/ramp_ext_runs_nys_B128.jsonl, results/lora_teacher_ce/ramp_ext_runs_nys_mfro_B128.jsonl, results/lora_teacher_ce/ramp_ext_runs_nys_mfro_B16.jsonl, results/lora_teacher_ce/ramp_runs_dimuon_mfro_B128.jsonl, results/lora_teacher_ce/ramp_runs_dimuon_mfro_B16.jsonl, results/lora_teacher_ce/ramp_runs_nys_B16.jsonl (756 rows). eta_lin from results/lora_teacher_ce/radius_runs_G.jsonl (ms.tune): dimuon_mfro B16 0.18, dimuon_mfro B128 0.55, nys B16 0.3, nys B128 0.55, nys_mfro B16 0.3, nys_mfro B128 1
+# Code: scripts/toy/lora_teacher_ce_ramp.py (cells / sanity / summary), scripts/toy/lora_teacher_ce_batched.py lr_schedule 'ramp', scripts/toy/lora_teacher_ce_batched_list.py; sanity record results/lora_teacher_ce/ramp_sanity.json.
+# Batch layout read per (arm, B) (one batch each): dimuon_mfro B16: ramp_runs_dimuon_mfro_B16.jsonl; dimuon_mfro B128: ramp_runs_dimuon_mfro_B128.jsonl; nys B16: ramp_runs_nys_B16.jsonl; nys B128: ramp_ext_runs_nys_B128.jsonl; nys_mfro B16: ramp_ext_runs_nys_mfro_B16.jsonl; nys_mfro B128: ramp_ext_runs_nys_mfro_B128.jsonl
+# Regenerate: PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py summary "<fingerprint>"
+# Schedule (lora_teacher_ce_batched.lr_schedule 'ramp'): with n_w = round(w T),
+#     lr(t) = eta_0 + (eta_p - eta_0) t / n_w        for t < n_w,
+#     lr(t) = eta_p (T - t) / (T - n_w)              for t >= n_w (0 at T),
+# eta_0 = r0 eta_p. w = 0 is the linear decay from eta_p bit for bit (tests/test_toy_batched.py).
+# Grid per (arm, B): eta_p = c eta_lin with eta_lin = the arm's tuned linear-decay grid lr in
+# results/lora_teacher_ce/radius_runs_G.jsonl and c in C_GRID; (w, r0) in {0} u ({0.05, 0.1, 0.25} x {0.3, 1.0}).
+# r0 = 1 with w > 0 is a constant hold at eta_p, then linear decay: it separates "ramp up" from "hold the peak".
+# Every cell of one (arm, B) is in ONE batch (84 cells) with its w = 0 reference, so all comparisons inside an (arm, B)
+# are paired at identical batch composition. Probes: h1 at every eval step (ratio_t = ||U||_F / lr_t), balance probe at
+# frac 0.01 / 0.05 / 0.25 / 1.0 (fro_imb, tr_delta1_rel; lora_playground/balance_probe.py).
+# Pre-registered reading (written before any ramp run):
+#   Per (arm, B), family F in {lin (w = 0), ramp (w > 0, any r0)}: each (w, r0) config is tuned over eta_p (3-seed mean
+#   final at its best c in C_GRID); L*(F) = the best config of the family. diff(arm, B) = per-seed final of the best
+#   ramp config at its c* minus per-seed final of lin at its c*, paired by seed (same batch); +- = SE over 3 seeds.
+#   A tuned value whose c* sits at a grid edge is reported as a bound (EDGE), not as a result.
+#   (ramp helps) diff(arm, B) < -2 SE.
+#   (batch-specific) gain(B128) - gain(B16) > 2 SE, gain = -diff, paired by seed index (different batches).
+#   (arm-specific) gain(nys or nys_mfro, B) - gain(dimuon_mfro, B) > 2 SE, paired by seed index (different batches).
+#   Best-of-6 configs favours ramp (winner's curse, ~1 seed SE); each (w, r0) config's own tuned diff is also listed,
+#   and the ZO-motivated config (w 0.25, r0 0.3) is read as the single pre-specified contrast.
+#   Imbalance: fro_imb, tr_delta1_rel at frac 0.01 / 0.05, best ramp config vs lin at their c*, 3-seed mean.
+#   Prediction: ramp helps at B128 for all three arms by 1e-4 to 4e-4 (ZO gave 7.9e-4 at T = 225; the gain should
+#   shrink as T grows from 225 to 1125), credence 0.6; at B16 (T = 9000) |diff| < 1e-4, credence 0.6; batch-specific
+#   holds for at least one arm, credence 0.5; nys gains more than dimuon_mfro at B128, credence 0.4 (the ZO arm was c1
+#   on DiMuon-family directions, so the lever is not Nystrom-specific). Hold (r0 = 1) gains at least as much as the
+#   r0 = 0.3 ramp, credence 0.55 (if the ZO gain is extra lr mass early, not the ramp shape).
+# Definitions. final = held-out KL(p*||p) after step T. L* = 3-seed mean final at the best c = eta_p/eta_lin in (0.71, 1.0, 1.41, 2.0) (extended layouts: (0.35, 0.5, 0.71, 1.0, 1.41, 2.0, 2.83, 4.0)); +- = seed SE. ok = c* strictly inside the grid, EDGE = at an edge (the value is an upper bound on the tuned loss). diff = paired per-seed difference (same batch), +- = SE over the 3 seeds. gain = -diff.
+
+## 1. Tuned finals per (arm, B, family): L* +- SE @ c* [bracket] (config)
+dimuon_mfro  B16   lin 0.12332+-0.00004 @c1 [ok]   ramp 0.12333+-0.00004 @c1 [ok] (w 0.05, r0 1)   diff +0.000010+-0.000002 (+4.1 SE) -> ramp hurts
+dimuon_mfro  B128  lin 0.12354+-0.00004 @c1 [ok]   ramp 0.12353+-0.00005 @c1 [ok] (w 0.05, r0 1)   diff -0.000009+-0.000018 (-0.5 SE) -> no resolved difference
+nys          B16   lin 0.12300+-0.00002 @c1 [ok]   ramp 0.12299+-0.00006 @c1.41 [ok] (w 0.05, r0 0.3)   diff -0.000009+-0.000051 (-0.2 SE) -> no resolved difference
+nys          B128  lin 0.12446+-0.00004 @c1 [ok]   ramp 0.12347+-0.00004 @c2 [ok] (w 0.05, r0 0.3)   diff -0.000990+-0.000047 (-21.2 SE) -> RAMP HELPS
+nys_mfro     B16   lin 0.12318+-0.00001 @c1 [ok]   ramp 0.12315+-0.00000 @c0.71 [ok] (w 0.1, r0 1)   diff -0.000030+-0.000010 (-3.0 SE) -> RAMP HELPS
+nys_mfro     B128  lin 0.12373+-0.00009 @c0.71 [ok]   ramp 0.12363+-0.00006 @c1 [ok] (w 0.05, r0 0.3)   diff -0.000104+-0.000086 (-1.2 SE) -> no resolved difference
+
+## 2. Every config tuned over eta_p: L* @ c* [bracket], diff vs lin (paired, same batch)
+dimuon_mfro  B16   w 0    r0 1   L* 0.12332 @c1 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.71:0.12363  1:0.12332  1.41:0.12365  2:0.12428
+dimuon_mfro  B16   w 0.05 r0 0.3 L* 0.12336 @c1 [ok  ] diff +0.000042+-0.000027 (+1.5 SE)   ladder 0.71:0.12364  1:0.12336  1.41:0.12373  2:0.12433
+dimuon_mfro  B16   w 0.05 r0 1   L* 0.12333 @c1 [ok  ] diff +0.000010+-0.000002 (+4.1 SE)   ladder 0.71:0.12356  1:0.12333  1.41:0.12375  2:0.12438
+dimuon_mfro  B16   w 0.1  r0 0.3 L* 0.12341 @c1 [ok  ] diff +0.000096+-0.000027 (+3.6 SE)   ladder 0.71:0.12368  1:0.12341  1.41:0.12384  2:0.12447
+dimuon_mfro  B16   w 0.1  r0 1   L* 0.12338 @c1 [ok  ] diff +0.000062+-0.000020 (+3.1 SE)   ladder 0.71:0.12351  1:0.12338  1.41:0.12383  2:0.12446
+dimuon_mfro  B16   w 0.25 r0 0.3 L* 0.12362 @c1 [ok  ] diff +0.000305+-0.000035 (+8.7 SE)   ladder 0.71:0.12383  1:0.12362  1.41:0.12411  2:0.12484
+dimuon_mfro  B16   w 0.25 r0 1   L* 0.12344 @c0.71 [EDGE] diff +0.000128+-0.000040 (+3.2 SE)   ladder 0.71:0.12344  1:0.12357  1.41:0.12418  2:0.12484
+dimuon_mfro  B128  w 0    r0 1   L* 0.12354 @c1 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.71:0.12387  1:0.12354  1.41:0.12383  2:0.12457
+dimuon_mfro  B128  w 0.05 r0 0.3 L* 0.12356 @c1 [ok  ] diff +0.000022+-0.000038 (+0.6 SE)   ladder 0.71:0.12391  1:0.12356  1.41:0.12394  2:0.12466
+dimuon_mfro  B128  w 0.05 r0 1   L* 0.12353 @c1 [ok  ] diff -0.000009+-0.000018 (-0.5 SE)   ladder 0.71:0.12382  1:0.12353  1.41:0.12392  2:0.12467
+dimuon_mfro  B128  w 0.1  r0 0.3 L* 0.12361 @c1 [ok  ] diff +0.000076+-0.000010 (+7.3 SE)   ladder 0.71:0.12394  1:0.12361  1.41:0.12403  2:0.12486
+dimuon_mfro  B128  w 0.1  r0 1   L* 0.12354 @c1 [ok  ] diff +0.000001+-0.000025 (+0.0 SE)   ladder 0.71:0.12378  1:0.12354  1.41:0.12402  2:0.12483
+dimuon_mfro  B128  w 0.25 r0 0.3 L* 0.12382 @c1 [ok  ] diff +0.000287+-0.000029 (+9.8 SE)   ladder 0.71:0.12408  1:0.12382  1.41:0.12441  2:0.12526
+dimuon_mfro  B128  w 0.25 r0 1   L* 0.12373 @c1 [ok  ] diff +0.000197+-0.000022 (+9.1 SE)   ladder 0.71:0.12374  1:0.12373  1.41:0.12446  2:0.12536
+nys          B16   w 0    r0 1   L* 0.12300 @c1 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.71:0.12321  1:0.12300  1.41:0.12303  2:0.12317
+nys          B16   w 0.05 r0 0.3 L* 0.12299 @c1.41 [ok  ] diff -0.000009+-0.000051 (-0.2 SE)   ladder 0.71:0.12350  1:0.12304  1.41:0.12299  2:0.12316
+nys          B16   w 0.05 r0 1   L* 0.12300 @c1 [ok  ] diff -0.000005+-0.000008 (-0.7 SE)   ladder 0.71:0.12315  1:0.12300  1.41:0.12305  2:0.12317
+nys          B16   w 0.1  r0 0.3 L* 0.12305 @c1.41 [ok  ] diff +0.000044+-0.000044 (+1.0 SE)   ladder 0.71:0.12366  1:0.12316  1.41:0.12305  2:0.12326
+nys          B16   w 0.1  r0 1   L* 0.12300 @c1 [ok  ] diff -0.000002+-0.000011 (-0.2 SE)   ladder 0.71:0.12311  1:0.12300  1.41:0.12306  2:0.12319
+nys          B16   w 0.25 r0 0.3 L* 0.12320 @c1.41 [ok  ] diff +0.000203+-0.000029 (+7.1 SE)   ladder 0.71:0.12386  1:0.12334  1.41:0.12320  2:0.12341
+nys          B16   w 0.25 r0 1   L* 0.12303 @c1 [ok  ] diff +0.000031+-0.000027 (+1.2 SE)   ladder 0.71:0.12309  1:0.12303  1.41:0.12313  2:0.12329
+nys          B128  w 0    r0 1   L* 0.12446 @c1 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.35:0.12618  0.5:0.12505  0.71:0.12448  1:0.12446  1.41:0.12452  2:0.12480  2.83:0.12506  4:0.12574
+nys          B128  w 0.05 r0 0.3 L* 0.12347 @c2 [ok  ] diff -0.000990+-0.000047 (-21.2 SE)   ladder 0.35:0.12640  0.5:0.12512  0.71:0.12435  1:0.12391  1.41:0.12363  2:0.12347  2.83:0.12370  4:0.12390
+nys          B128  w 0.05 r0 1   L* 0.12440 @c1 [ok  ] diff -0.000060+-0.000007 (-8.5 SE)   ladder 0.35:0.12599  0.5:0.12493  0.71:0.12441  1:0.12440  1.41:0.12448  2:0.12475  2.83:0.12504  4:0.12565
+nys          B128  w 0.1  r0 0.3 L* 0.12352 @c2 [ok  ] diff -0.000942+-0.000044 (-21.5 SE)   ladder 0.35:0.12634  0.5:0.12508  0.71:0.12432  1:0.12391  1.41:0.12360  2:0.12352  2.83:0.12374  4:0.12397
+nys          B128  w 0.1  r0 1   L* 0.12434 @c0.71 [ok  ] diff -0.000117+-0.000065 (-1.8 SE)   ladder 0.35:0.12583  0.5:0.12482  0.71:0.12434  1:0.12435  1.41:0.12444  2:0.12471  2.83:0.12500  4:0.12559
+nys          B128  w 0.25 r0 0.3 L* 0.12365 @c2 [ok  ] diff -0.000816+-0.000034 (-24.1 SE)   ladder 0.35:0.12631  0.5:0.12508  0.71:0.12436  1:0.12395  1.41:0.12369  2:0.12365  2.83:0.12390  4:0.12418
+nys          B128  w 0.25 r0 1   L* 0.12418 @c0.71 [ok  ] diff -0.000281+-0.000053 (-5.3 SE)   ladder 0.35:0.12547  0.5:0.12459  0.71:0.12418  1:0.12425  1.41:0.12437  2:0.12463  2.83:0.12493  4:0.12549
+nys_mfro     B16   w 0    r0 1   L* 0.12318 @c1 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.35:0.12439  0.5:0.12378  0.71:0.12322  1:0.12318  1.41:0.12362  2:0.12424  2.83:0.12498  4:0.12623
+nys_mfro     B16   w 0.05 r0 0.3 L* 0.12328 @c1 [ok  ] diff +0.000097+-0.000032 (+3.1 SE)   ladder 0.35:0.12448  0.5:0.12384  0.71:0.12335  1:0.12328  1.41:0.12370  2:0.12429  2.83:0.12504  4:0.12597
+nys_mfro     B16   w 0.05 r0 1   L* 0.12317 @c0.71 [ok  ] diff -0.000011+-0.000006 (-2.0 SE)   ladder 0.35:0.12430  0.5:0.12372  0.71:0.12317  1:0.12324  1.41:0.12372  2:0.12433  2.83:0.12518  4:0.12638
+nys_mfro     B16   w 0.1  r0 0.3 L* 0.12335 @c1 [ok  ] diff +0.000174+-0.000034 (+5.1 SE)   ladder 0.35:0.12450  0.5:0.12390  0.71:0.12342  1:0.12335  1.41:0.12377  2:0.12436  2.83:0.12517  4:0.12616
+nys_mfro     B16   w 0.1  r0 1   L* 0.12315 @c0.71 [ok  ] diff -0.000030+-0.000010 (-3.0 SE)   ladder 0.35:0.12422  0.5:0.12367  0.71:0.12315  1:0.12331  1.41:0.12380  2:0.12441  2.83:0.12527  4:0.12653
+nys_mfro     B16   w 0.25 r0 0.3 L* 0.12358 @c0.71 [ok  ] diff +0.000401+-0.000019 (+20.7 SE)   ladder 0.35:0.12462  0.5:0.12403  0.71:0.12358  1:0.12361  1.41:0.12409  2:0.12474  2.83:0.12563  4:0.12664
+nys_mfro     B16   w 0.25 r0 1   L* 0.12321 @c0.71 [ok  ] diff +0.000028+-0.000009 (+3.1 SE)   ladder 0.35:0.12407  0.5:0.12358  0.71:0.12321  1:0.12355  1.41:0.12409  2:0.12482  2.83:0.12588  4:0.12718
+nys_mfro     B128  w 0    r0 1   L* 0.12373 @c0.71 [ok  ] diff +0.000000+-0.000000 (+0.0 SE)   ladder 0.35:0.12449  0.5:0.12401  0.71:0.12373  1:0.12379  1.41:0.12427  2:0.12482  2.83:0.12561  4:0.12675
+nys_mfro     B128  w 0.05 r0 0.3 L* 0.12363 @c1 [ok  ] diff -0.000104+-0.000086 (-1.2 SE)   ladder 0.35:0.12481  0.5:0.12410  0.71:0.12363  1:0.12363  1.41:0.12413  2:0.12478  2.83:0.12555  4:0.12662
+nys_mfro     B128  w 0.05 r0 1   L* 0.12371 @c0.71 [ok  ] diff -0.000024+-0.000003 (-7.2 SE)   ladder 0.35:0.12442  0.5:0.12396  0.71:0.12371  1:0.12382  1.41:0.12432  2:0.12492  2.83:0.12581  4:0.12680
+nys_mfro     B128  w 0.1  r0 0.3 L* 0.12366 @c0.71 [ok  ] diff -0.000076+-0.000098 (-0.8 SE)   ladder 0.35:0.12478  0.5:0.12409  0.71:0.12366  1:0.12368  1.41:0.12420  2:0.12493  2.83:0.12573  4:0.12682
+nys_mfro     B128  w 0.1  r0 1   L* 0.12369 @c0.71 [ok  ] diff -0.000044+-0.000014 (-3.2 SE)   ladder 0.35:0.12435  0.5:0.12392  0.71:0.12369  1:0.12386  1.41:0.12438  2:0.12504  2.83:0.12602  4:0.12711
+nys_mfro     B128  w 0.25 r0 0.3 L* 0.12375 @c0.71 [ok  ] diff +0.000021+-0.000086 (+0.2 SE)   ladder 0.35:0.12476  0.5:0.12413  0.71:0.12375  1:0.12395  1.41:0.12452  2:0.12531  2.83:0.12624  4:0.12752
+nys_mfro     B128  w 0.25 r0 1   L* 0.12373 @c0.71 [ok  ] diff -0.000002+-0.000038 (-0.1 SE)   ladder 0.35:0.12420  0.5:0.12385  0.71:0.12373  1:0.12406  1.41:0.12466  2:0.12544  2.83:0.12643  4:0.12754
+
+## 3. Batch-specific and arm-specific contrasts (gain = -diff; paired by seed index across batches)
+dimuon_mfro  gain(B128) - gain(B16) = +0.000020+-0.000019 (+1.1 SE) -> not batch-specific
+nys          gain(B128) - gain(B16) = +0.000981+-0.000083 (+11.8 SE) -> BATCH-SPECIFIC
+nys_mfro     gain(B128) - gain(B16) = +0.000074+-0.000093 (+0.8 SE) -> not batch-specific
+nys          B16   gain - gain(dimuon_mfro) = +0.000020+-0.000052 (+0.4 SE) -> not arm-specific
+nys          B128  gain - gain(dimuon_mfro) = +0.000981+-0.000050 (+19.7 SE) -> ARM-SPECIFIC
+nys_mfro     B16   gain - gain(dimuon_mfro) = +0.000040+-0.000008 (+4.9 SE) -> ARM-SPECIFIC
+nys_mfro     B128  gain - gain(dimuon_mfro) = +0.000095+-0.000079 (+1.2 SE) -> not arm-specific
+# The batch-128 tie (preconditioner_batch_mystery.md): L*(nys arm) - L*(dimuon_mfro), each family's best, paired by seed index (different batches; composition differs by arm).
+nys          B16   lin -0.000314+-0.000053   ramp -0.000334+-0.000083
+nys          B128  lin +0.000927+-0.000059   ramp -0.000054+-0.000011
+nys_mfro     B16   lin -0.000134+-0.000049   ramp -0.000175+-0.000043
+nys_mfro     B128  lin +0.000196+-0.000054   ramp +0.000101+-0.000035
+
+## 3b. Pre-specified ZO-like config (w 0.25, r0 0.3), tuned over eta_p, diff vs lin
+dimuon_mfro  B16   diff +0.000305+-0.000035 (+8.7 SE) @c1 [ok]
+dimuon_mfro  B128  diff +0.000287+-0.000029 (+9.8 SE) @c1 [ok]
+nys          B16   diff +0.000203+-0.000029 (+7.1 SE) @c1.41 [ok]
+nys          B128  diff -0.000816+-0.000034 (-24.1 SE) @c2 [ok]
+nys_mfro     B16   diff +0.000401+-0.000019 (+20.7 SE) @c0.71 [ok]
+nys_mfro     B128  diff +0.000021+-0.000086 (+0.2 SE) @c0.71 [ok]
+
+## 4. Early imbalance at each family's best config and c* (3-seed mean; m1 / m2). balance probe: fro_imb = (|A|_F^2-|B|_F^2)/(|A|_F^2+|B|_F^2), tr_delta1_rel = (|A|_*-|B|_*)/(|A|_*+|B|_*); h1: ratio_t = ||U||_F / lr_t, U = (alpha/r)(B dA + dB A). lr_t = the step's lr.
+dimuon_mfro  B16   lin  (w 0 r0 1 c 1)  [0.01] fro_imb +0.049/+0.130 tr_d1 +0.028/+0.057 ratio 1.000/1.000 lr_t 0.1782  [0.05] fro_imb +0.022/-0.017 tr_d1 +0.014/-0.017 ratio 1.000/1.000 lr_t 0.171  [0.25] fro_imb +0.103/-0.026 tr_d1 +0.055/-0.021 ratio 1.000/1.000 lr_t 0.135  [1] fro_imb +0.138/+0.072 tr_d1 +0.072/+0.033 ratio 1.002/1.000 lr_t 2e-05
+dimuon_mfro  B16   ramp (w 0.05 r0 1 c 1)  [0.01] fro_imb +0.048/+0.128 tr_d1 +0.028/+0.056 ratio 1.000/1.000 lr_t 0.18  [0.05] fro_imb +0.027/-0.024 tr_d1 +0.017/-0.021 ratio 1.000/1.000 lr_t 0.18  [0.25] fro_imb +0.115/-0.022 tr_d1 +0.061/-0.018 ratio 1.000/1.000 lr_t 0.1421  [1] fro_imb +0.155/+0.065 tr_d1 +0.081/+0.029 ratio 1.001/1.000 lr_t 2.105e-05
+dimuon_mfro  B128  lin  (w 0 r0 1 c 1)  [0.01] fro_imb +0.072/+0.110 tr_d1 +0.043/+0.054 ratio 1.000/1.000 lr_t 0.5451  [0.05] fro_imb -0.034/-0.057 tr_d1 -0.016/-0.036 ratio 1.000/1.000 lr_t 0.5231  [0.25] fro_imb +0.129/-0.083 tr_d1 +0.068/-0.050 ratio 1.000/1.000 lr_t 0.4131  [1] fro_imb +0.185/-0.025 tr_d1 +0.096/-0.014 ratio 1.000/1.000 lr_t 0.0004889
+dimuon_mfro  B128  ramp (w 0.05 r0 1 c 1)  [0.01] fro_imb +0.071/+0.109 tr_d1 +0.043/+0.054 ratio 1.000/1.000 lr_t 0.55  [0.05] fro_imb -0.029/-0.059 tr_d1 -0.013/-0.037 ratio 1.000/1.000 lr_t 0.55  [0.25] fro_imb +0.146/-0.074 tr_d1 +0.077/-0.044 ratio 1.000/1.000 lr_t 0.4348  [1] fro_imb +0.203/-0.024 tr_d1 +0.105/-0.013 ratio 1.000/1.000 lr_t 0.0005145
+nys          B16   lin  (w 0 r0 1 c 1)  [0.01] fro_imb -0.120/+0.048 tr_d1 -0.059/+0.011 ratio 1.014/0.878 lr_t 0.297  [0.05] fro_imb -0.131/+0.118 tr_d1 -0.063/+0.047 ratio 1.124/0.773 lr_t 0.285  [0.25] fro_imb -0.081/+0.068 tr_d1 -0.037/+0.016 ratio 1.056/0.613 lr_t 0.225  [1] fro_imb -0.043/+0.046 tr_d1 -0.016/+0.005 ratio 1.006/0.508 lr_t 3.333e-05
+nys          B16   ramp (w 0.05 r0 0.3 c 1.41)  [0.01] fro_imb -0.064/+0.349 tr_d1 -0.031/+0.168 ratio 1.100/0.994 lr_t 0.1855  [0.05] fro_imb -0.105/+0.259 tr_d1 -0.053/+0.124 ratio 1.063/0.814 lr_t 0.4223  [0.25] fro_imb -0.013/+0.106 tr_d1 -0.000/+0.033 ratio 0.931/0.523 lr_t 0.334  [1] fro_imb +0.052/+0.034 tr_d1 +0.036/+0.002 ratio 0.875/0.406 lr_t 4.947e-05
+nys          B128  lin  (w 0 r0 1 c 1)  [0.01] fro_imb -0.176/-0.355 tr_d1 -0.085/-0.199 ratio 1.318/1.084 lr_t 0.5451  [0.05] fro_imb -0.368/-0.266 tr_d1 -0.190/-0.162 ratio 0.974/0.800 lr_t 0.5231  [0.25] fro_imb -0.426/-0.135 tr_d1 -0.219/-0.090 ratio 0.982/0.659 lr_t 0.4131  [1] fro_imb -0.385/-0.109 tr_d1 -0.193/-0.076 ratio 0.942/0.643 lr_t 0.0004889
+nys          B128  ramp (w 0.05 r0 0.3 c 2)  [0.01] fro_imb -0.075/-0.080 tr_d1 -0.033/-0.051 ratio 1.333/1.145 lr_t 0.4675  [0.05] fro_imb -0.230/+0.011 tr_d1 -0.116/-0.011 ratio 1.152/0.749 lr_t 1.086  [0.25] fro_imb -0.188/+0.124 tr_d1 -0.088/+0.046 ratio 1.014/0.563 lr_t 0.8695  [1] fro_imb -0.149/+0.132 tr_d1 -0.067/+0.047 ratio 0.980/0.486 lr_t 0.001029
+nys_mfro     B16   lin  (w 0 r0 1 c 1)  [0.01] fro_imb -0.014/+0.212 tr_d1 -0.009/+0.093 ratio 1.000/1.000 lr_t 0.297  [0.05] fro_imb -0.061/+0.125 tr_d1 -0.031/+0.046 ratio 1.000/1.000 lr_t 0.285  [0.25] fro_imb -0.033/-0.007 tr_d1 -0.014/-0.028 ratio 1.000/1.000 lr_t 0.225  [1] fro_imb -0.005/-0.126 tr_d1 +0.004/-0.073 ratio 1.001/1.000 lr_t 3.333e-05
+nys_mfro     B16   ramp (w 0.1 r0 1 c 0.71)  [0.01] fro_imb +0.008/+0.337 tr_d1 +0.005/+0.160 ratio 1.000/1.000 lr_t 0.213  [0.05] fro_imb -0.074/+0.303 tr_d1 -0.036/+0.142 ratio 1.000/1.000 lr_t 0.213  [0.25] fro_imb -0.069/+0.081 tr_d1 -0.033/+0.018 ratio 1.000/1.000 lr_t 0.1775  [1] fro_imb -0.061/+0.057 tr_d1 -0.026/+0.010 ratio 1.001/1.000 lr_t 2.63e-05
+nys_mfro     B128  lin  (w 0 r0 1 c 0.71)  [0.01] fro_imb +0.024/+0.090 tr_d1 +0.016/+0.030 ratio 1.000/1.000 lr_t 0.7037  [0.05] fro_imb -0.186/+0.111 tr_d1 -0.093/+0.039 ratio 1.000/1.000 lr_t 0.6753  [0.25] fro_imb -0.215/+0.102 tr_d1 -0.105/+0.035 ratio 1.000/1.000 lr_t 0.5333  [1] fro_imb -0.179/+0.101 tr_d1 -0.085/+0.029 ratio 1.000/1.000 lr_t 0.0006311
+nys_mfro     B128  ramp (w 0.05 r0 0.3 c 1)  [0.01] fro_imb +0.225/+0.409 tr_d1 +0.119/+0.207 ratio 1.000/1.000 lr_t 0.425  [0.05] fro_imb -0.167/+0.190 tr_d1 -0.082/+0.084 ratio 1.000/1.000 lr_t 0.9875  [0.25] fro_imb -0.173/-0.024 tr_d1 -0.082/-0.015 ratio 1.000/1.000 lr_t 0.7905  [1] fro_imb -0.128/-0.174 tr_d1 -0.057/-0.080 ratio 1.000/1.000 lr_t 0.0009355
+
+## 5. Same peak eta_p = c* eta_lin (c* of the ramp family's best), lin vs hold vs ramp start: final and fro_imb m1/m2 at frac 0.01 -> 1.0 (3-seed mean)
+dimuon_mfro  B16   c 1 w 0.05: lin 0.12332 imb +0.05/+0.13->+0.14/+0.07   hold 0.12333 imb +0.05/+0.13->+0.15/+0.06   ramp 0.12336 imb +0.23/+0.44->+0.15/+0.07
+dimuon_mfro  B128  c 1 w 0.05: lin 0.12354 imb +0.07/+0.11->+0.19/-0.02   hold 0.12353 imb +0.07/+0.11->+0.20/-0.02   ramp 0.12356 imb +0.41/+0.50->+0.20/-0.03
+nys          B16   c 1.41 w 0.05: lin 0.12303 imb -0.16/-0.12->-0.02/-0.05   hold 0.12305 imb -0.16/-0.12->-0.01/-0.07   ramp 0.12299 imb -0.06/+0.35->+0.05/+0.03
+nys          B128  c 2 w 0.05: lin 0.12480 imb -0.33/-0.67->-0.26/-0.63   hold 0.12475 imb -0.33/-0.67->-0.24/-0.63   ramp 0.12347 imb -0.08/-0.08->-0.15/+0.13
+nys_mfro     B16   c 0.71 w 0.1: lin 0.12322 imb +0.01/+0.34->-0.08/+0.10   hold 0.12315 imb +0.01/+0.34->-0.06/+0.06   ramp 0.12342 imb +0.18/+0.60->-0.04/+0.08
+nys_mfro     B128  c 1 w 0.05: lin 0.12379 imb -0.03/-0.09->-0.10/+0.04   hold 0.12382 imb -0.03/-0.09->-0.09/+0.02   ramp 0.12363 imb +0.22/+0.41->-0.13/-0.17
+
+## Read-out (written after the runs; numbers from sections 1-5 above)
+# 1. The ramp helps one arm only: nys (standard radius rule) at B128, diff -9.9e-4 +- 0.5e-4 (21 SE; best config w 0.05,
+#    r0 0.3, c* 2, interior on the extended grid). Every other (arm, B) is within ~1e-4 of lin: dimuon_mfro +1.0e-5
+#    (B16, ramp hurts by 4 SE) and -0.9e-5 +- 1.8e-5 (B128); nys B16 -0.9e-5 +- 5.1e-5; nys_mfro B16 -3.0e-5 +- 1.0e-5
+#    (3 SE, a hold config, not a ramp) and B128 -1.0e-4 +- 0.9e-4.
+# 2. Batch-specific for nys (+9.8e-4 +- 0.8e-4, 12 SE), not for dimuon_mfro or nys_mfro. Nys-specific at B128 against
+#    dimuon_mfro (+9.8e-4, 20 SE). With the ramp, nys B128 minus dimuon_mfro B128 goes from +9.3e-4 (lin) to
+#    -0.5e-4 +- 0.1e-4: the toy's B128 ordering reversal disappears for the standard-rule Nystrom arm (cross-batch
+#    comparison; composition effect ~1e-5 measured: in-batch w0 c1 dimuon_mfro B128 finals vs radius_runs_G differ by
+#    -0.6e-5..+1.4e-5).
+# 3. It is the low START, not the peak or extra lr mass: at the same peak c=2 for nys B128, lin 0.12480, hold (r0 1)
+#    0.12475, ramp (r0 0.3) 0.12347. The shortest warmup wins (w 0.05 = 56 steps at B128; w 0.25 loses ~1.3e-4 of it).
+# 4. Imbalance: for nys B128 the low start removes the early factor imbalance that the standard rule locks in at a
+#    high initial lr: at c 2, fro_imb (m1/m2) at frac 0.01 is -0.33/-0.67 (lin) vs -0.08/-0.08 (ramp), and at the end
+#    -0.26/-0.63 vs -0.15/+0.13. At lin's own c* 1: -0.18/-0.36 at 0.01, -0.39/-0.11 at the end. For dimuon_mfro and
+#    nys_mfro (merged rule) the low start RAISES early |fro_imb| (e.g. nys_mfro B128 +0.22/+0.41 vs -0.03/-0.09) and
+#    does not help.
+# 5. Pre-registered predictions: "ramp helps at B128 for all three arms" FAILED (one arm); "B16 |diff| < 1e-4" held;
+#    "batch-specific for >= 1 arm" held (nys); "nys gains more than dimuon_mfro at B128" held (credence was 0.4);
+#    "hold >= ramp" failed for nys B128 (ramp >> hold). The ZO motivation (dimuon-family c1 lever, T 225) does not
+#    transfer to dimuon_mfro at T 1125: the w 0.25 r0 0.3 config costs +2.9e-4 there.
+# 6. Caveats: best-of-6-configs selection favours the ramp by ~1 seed SE (irrelevant for the 21-SE nys effect, relevant
+#    for the 2-3 SE nys_mfro B16 hold gain). One non-best config is unbracketed (dimuon_mfro B16 w 0.25 r0 1 at c 0.71).
+
+## Proposed docs/notes/toy_models.md entry (not applied)
+# **F22. Warmup-then-decay schedules in the CE LoRA toy (sweep G)** (`scripts/toy/lora_teacher_ce_ramp.py`, schedule
+# `ramp` in `scripts/toy/lora_teacher_ce_batched.py`; runs `results/lora_teacher_ce/ramp_runs_*.jsonl`,
+# `ramp_ext_runs_*.jsonl`; read-out `results/lora_teacher_ce/ramp_summary.txt`; RTX PRO 6000 Blackwell).
+# - Setting: m=128, a=1.5, beta=0.15, N=144000 (T 9000 / 1125 at B16 / B128), beta1 0.9, eager, 3 seeds. lr rises
+#   linearly from r0 eta_p to eta_p over w T steps, then decays linearly to 0; w in {0, 0.05, 0.1, 0.25}, r0 in
+#   {0.3, 1}, eta_p = c x the arm's tuned linear-decay lr, c in 0.71..2 (0.35..4 where edges appeared). All cells of
+#   one (arm, B) in one batch, so differences are paired at identical batch composition.
+# - Result: a short warmup (w 0.05, r0 0.3) at twice the tuned peak gains 9.9e-4 +- 0.5e-4 for Nystrom with the
+#   standard radius rule at B128 and nothing (|diff| <= 1e-4) for DiMuon or Nystrom under the merged Frobenius rule,
+#   or for any arm at B16. The gain closes the B128 Nystrom-vs-DiMuon gap (+9.3e-4 -> -0.5e-4).
+# - Mechanism clue: the gain comes from the low start (hold at the same peak gains nothing), and the low start keeps
+#   the factors balanced (fro_imb at 1% of T: -0.08/-0.08 vs -0.33/-0.67 under linear decay at the same peak); under
+#   the standard rule the imbalance set in the first steps persists to T. Under the merged rule the factors stay
+#   balanced without a warmup, which matches the merged rule's B128 gain (F-entry for sweep G).
+# - Knob row: lr warmup -> helps only where an early high lr unbalances the factors (standard radius rule, large
+#   batch); neutral or harmful for DiMuon and merged-rule arms.
