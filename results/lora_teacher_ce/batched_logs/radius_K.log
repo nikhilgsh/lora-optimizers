@@ -1,0 +1,30 @@
+/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched.py
+lora_playground /mnt/ceph/users/nghosh/toysweep_src10/lora_playground/__init__.py gpu NVIDIA RTX PRO 6000 Blackwell Server Edition
+multiprocessing.pool.RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 125, in worker
+    result = (True, func(*args, **kwds))
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 48, in mapstar
+    return list(map(*args))
+  File "/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched.py", line 804, in _worker
+    res = run_batch_robust(batch, "cuda", rec_fracs)
+  File "/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched.py", line 727, in run_batch_robust
+    res = run_batch([spec[i] for i in range(len(spec)) if i not in crashed], dev, rec_fracs, log_every)
+  File "/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched.py", line 570, in run_batch
+    xs.append((z * c.pb["sq"][None, :]) @ c.pb["Vx"].T)
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 16.00 MiB. GPU 0 has a total capacity of 95.06 GiB of which 2.94 MiB is free. Process 205875 has 3.15 GiB memory in use. Process 205874 has 3.08 GiB memory in use. Process 205871 has 3.08 GiB memory in use. Process 205873 has 3.15 GiB memory in use. Process 205869 has 20.35 GiB memory in use. Process 205872 has 3.07 GiB memory in use. Process 205870 has 20.28 GiB memory in use. Process 205876 has 20.28 GiB memory in use. Process 206582 has 2.49 GiB memory in use. Process 206580 has 2.65 GiB memory in use. Process 206581 has 2.64 GiB memory in use. Process 206585 has 2.49 GiB memory in use. Process 206583 has 2.42 GiB memory in use. Including non-PyTorch memory, this process has 4.11 GiB memory in use. Process 206586 has 920.00 MiB memory in use. Process 206584 has 844.00 MiB memory in use. Of the allocated memory 3.41 GiB is allocated by PyTorch, and 12.92 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched_list.py", line 72, in <module>
+    main()
+  File "/mnt/ceph/users/nghosh/toysweep_src10/scripts/toy/lora_teacher_ce_batched_list.py", line 65, in main
+    stats = pool.map(tb._worker, jobs, chunksize=1)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 367, in map
+    return self._map_async(func, iterable, mapstar, chunksize).get()
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/multiprocessing/pool.py", line 774, in get
+    raise self._value
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 16.00 MiB. GPU 0 has a total capacity of 95.06 GiB of which 2.94 MiB is free. Process 205875 has 3.15 GiB memory in use. Process 205874 has 3.08 GiB memory in use. Process 205871 has 3.08 GiB memory in use. Process 205873 has 3.15 GiB memory in use. Process 205869 has 20.35 GiB memory in use. Process 205872 has 3.07 GiB memory in use. Process 205870 has 20.28 GiB memory in use. Process 205876 has 20.28 GiB memory in use. Process 206582 has 2.49 GiB memory in use. Process 206580 has 2.65 GiB memory in use. Process 206581 has 2.64 GiB memory in use. Process 206585 has 2.49 GiB memory in use. Process 206583 has 2.42 GiB memory in use. Including non-PyTorch memory, this process has 4.11 GiB memory in use. Process 206586 has 920.00 MiB memory in use. Process 206584 has 844.00 MiB memory in use. Of the allocated memory 3.41 GiB is allocated by PyTorch, and 12.92 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)

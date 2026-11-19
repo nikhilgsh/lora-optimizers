@@ -193,8 +193,40 @@ def summary(gpu):
             print(f"# gap {o1} - {o2}: " + "  ".join(parts))
 
 
+def edge(path):
+    """One more quarter-decade lr past the edge for each (opt, B, schedule) whose 3-seed optimum is at a grid edge."""
+    sg = sigma()
+    rows = []
+    for p in sorted(glob.glob(os.path.join(RES, "radius_K_runs*.jsonl"))):
+        for line in open(p):
+            d = json.loads(line)
+            if d.get("knobs", {}).get("N") == N0:
+                d.setdefault("beta1", 0.9)
+                rows.append(d)
+    out = []
+    for sc in SCHED:
+        tt = ms.tune([r for r in rows if r["knobs"]["schedule"] == sc])
+        for (op, _, B), t in tt.items():
+            if t["bracketed"]:
+                continue
+            lrs = sorted(t["grid"])
+            k = round(4 * math.log10(t["lr"])) + (-1 if t["lr"] == lrs[0] else 1)
+            for kk in (k, k - 1 if t["lr"] == lrs[0] else k + 1):          # two points past the edge
+                l = rd.snap(10 ** (kk / 4))
+                for s in (0, 1, 2):
+                    out.append(dict(opt=op, B=B, m=m_, a=a_, beta=b_, lr=l, seed=s, N=N0, T_ref=N0 // 16,
+                                    loss_kind="quad", quad_sigma=sg, schedule=sc))
+    with open(path, "w") as f:
+        for c in out:
+            f.write(json.dumps(c) + "\n")
+    print(f"edge: {len(out)} cells")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
+    if mode == "edge":
+        edge(sys.argv[2])
+        sys.exit()
     if mode == "calibrate":
         calibrate()
     elif mode == "probe":

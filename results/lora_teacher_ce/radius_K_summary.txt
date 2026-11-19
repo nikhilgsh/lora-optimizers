@@ -1,0 +1,30 @@
+# Note: the first full K launch died with CUDA OOM (B128 quadratic batches ~40 GB each sharing the GPU); B16 and B128 were rerun as separate invocations (B128 one batch at a time) and the dimuon_mfro B16 batch, lost to the same OOM, was rerun per seed (radius_K_runs_dm16_s*.jsonl). No cell is missing (540 + 12 edge cells).
+# CE toy sweep K: real optimizers on an exact quadratic in the merged weights at m=128 a=1.5 beta=0.15, N=144000, eager, 3 seeds, GPU NVIDIA RTX PRO 6000 Blackwell Server Edition.
+# Calibration (results/lora_teacher_ce/radius_K_calibration.json): CE per-example B_noise at init 865.4; quadratic B_noise(sigma) {'0.0': 18.91925323401367, '0.01': 18.926317520028743, '0.03': 18.978261491120506, '0.1': 19.55718872206811, '0.3': 24.61668518239635, '1.0': 82.11091110604468, '3.0': 588.6410615028345, '5.0': 1604.4047948855994, '10.0': 6376.944653631694}; sigma = 3.892.
+# Runs: results/lora_teacher_ce/radius_K_runs*.jsonl. Loss = population excess quadratic loss (exact). Regenerate: PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius_K.py summary "<gpu>"
+# Pre-registered readings (written and committed before any K run):
+#   gap = L*(nys_mfro) - L*(dimuon_mfro) (and nys - dimuon), tuned per (arm, B, schedule), paired over seeds.
+#   If nys wins at B128 after the linear decay on the quadratic (gap < 0 beyond 2 SE), the CE / curvature dynamics of
+#   the toy cause the violation (the NQM prediction holds on its own loss).
+#   If it still ties (|gap| within 2 SE or <= 0.0003 relative to L), the cause is LoRA's factor dynamics or the
+#   optimizer's estimated conditioner, not the CE loss.
+
+## schedule linear: L*(B) (3-seed mean at the tuned lr; * = lr* at a grid edge), pen = (L*128 - L*16)/L*16
+nys_mfro     B16 0.04095@0.055  B128 0.06516@0.55  pen +59.11%
+polora_mfro  B16 0.04893@0.055  B128 0.05568@0.3  pen +13.80%
+dimuon_mfro  B16 0.04198@0.055  B128 0.04887@0.18  pen +16.39%
+nys          B16 0.04215@0.055  B128 0.05137@0.3  pen +21.89%
+dimuon       B16 0.04722@0.0055  B128 0.05242@0.018  pen +11.02%
+# gap nys_mfro - dimuon_mfro: B16 -0.00103±0.00006 (-2.46%)  B128 +0.01629±0.00025 (+33.34%)
+# gap nys - dimuon: B16 -0.00507±0.00012 (-10.74%)  B128 -0.00105±0.00028 (-2.00%)
+# gap polora_mfro - dimuon_mfro: B16 +0.00695±0.00029 (+16.55%)  B128 +0.00682±0.00008 (+13.95%)
+
+## schedule constant: L*(B) (3-seed mean at the tuned lr; * = lr* at a grid edge), pen = (L*128 - L*16)/L*16
+nys_mfro     B16 0.23410@0.03  B128 0.44985@0.18  pen +92.16%
+polora_mfro  B16 0.26657@0.018  B128 0.33974@0.1  pen +27.45%
+dimuon_mfro  B16 0.24388@0.018  B128 0.42764@0.1  pen +75.35%
+nys          B16 0.21857@0.03  B128 0.42642@0.18  pen +95.10%
+dimuon       B16 0.24823@0.0018  B128 0.44652@0.01  pen +79.89%
+# gap nys_mfro - dimuon_mfro: B16 -0.00978±0.00166 (-4.01%)  B128 +0.02221±0.01285 (+5.19%)
+# gap nys - dimuon: B16 -0.02966±0.00605 (-11.95%)  B128 -0.02010±0.01353 (-4.50%)
+# gap polora_mfro - dimuon_mfro: B16 +0.02269±0.00205 (+9.30%)  B128 -0.08790±0.00326 (-20.55%)
