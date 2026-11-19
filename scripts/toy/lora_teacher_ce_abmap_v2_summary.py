@@ -7,6 +7,8 @@ phase-change scan over adjacent grid points, and the configs nearest the LLM tar
         > results/lora_teacher_ce/abmap_v2_summary.txt
     ABMAP_TAG=abmap_m512 ABMAP_N0=144000 PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_abmap_v2_summary.py \
         "<gpu name>" > results/lora_teacher_ce/abmap_m512_summary.txt
+    ABMAP_TAG=abmap_m2 ABMAP_N0=144000 ABMAP_EXTRA=radius_runs_144k_cal.jsonl PYTHONPATH=scripts/toy \
+        python scripts/toy/lora_teacher_ce_abmap_v2_summary.py "<gpu name>" > results/lora_teacher_ce/abmap_m2_summary.txt
 """
 import collections
 import glob
@@ -37,9 +39,12 @@ def load():
     N = 64000, --bn_fracs 0.25) from abmap_v2_bn*.jsonl; KL0 = the t = 0 point of any curve (ΔW = 0)."""
     R = collections.defaultdict(lambda: collections.defaultdict(dict))
     BN, init = {}, {}
-    for path in sorted(glob.glob(f"{RES}/{TAG}_runs*.jsonl")):
+    extra = [p_ for g_ in os.environ.get("ABMAP_EXTRA", "").split(",") if g_ for p_ in sorted(glob.glob(f"{RES}/{g_}"))]
+    for path in sorted(glob.glob(f"{RES}/{TAG}_runs*.jsonl")) + extra:
         for line in open(path):
             d = json.loads(line)
+            if path in extra and (d.get("opt") not in base.OPTS or d.get("beta1", 0.9) != 0.9):
+                continue                              # extra sources (e.g. sweep R rows): standard arms, beta1 0.9
             d["error"], d["crash"] = d.get("crash"), bool(d.get("crash"))
             kn = d.get("knobs")
             if kn is None:                       # crashed rows carry no knobs: recover from the launch file name
@@ -176,6 +181,27 @@ def main():
           f" {base.CAP:g}; LLM targets above); the 11-component D (abmap_summary definition) in brackets; nearest first")
     for (D, n, nt), c in sorted(((d14(o), c) for c, o in obs.items()), key=lambda t: t[0][0]):
         print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} D14={D:.2f} (n={n}/{nt})  [D={base.dist(obs[c])[0]:.2f}]")
+
+    print("\n## selection (sweep M2 rule): rel16 = g16(n-d) / L_d16, rel128 = g128(n-d) / L_d128 (tuned, paired 2-seed"
+          " mean); PASS = rel16 <= -0.3% (nys ahead at B16) AND g128(n-d) >= 0 (reversal at B128); passing configs ranked"
+          f" by Dpen = RMS over dimuon / polora / nys of (pen - pen_LLM) / {PEN_TOL} (LLM rel16 = -0.58%, g128(n-d) ="
+          " +0.0013 on full CE)")
+    rows = []
+    for c in cfgs:
+        o = obs[c]
+        g16, g128 = o.get("g16_nd"), o.get("g128_nd")
+        t16, t128 = o["T"].get(("dimuon", 16, base.N0)), o["T"].get(("dimuon", 128, base.N0))
+        ps = {op: pen(o, op) for op in PEN_OPTS}
+        if g16 is None or g128 is None or not (t16 and t128) or any(v is None for v in ps.values()):
+            continue
+        rel16, rel128 = g16["m"] / t16["loss"], g128["m"] / t128["loss"]
+        ok = rel16 <= -0.003 and g128["m"] >= 0
+        dpen = math.sqrt(np.mean([((ps[op][0] - LLM_PEN[op]) / PEN_TOL) ** 2 for op in PEN_OPTS]))
+        rows.append((not ok, dpen, c, rel16, rel128, g128["m"], ps, d14(o)[0], ok))
+    for _, dpen, c, rel16, rel128, g128m, ps, D, ok in sorted(rows, key=lambda r: (r[0], r[1])):
+        print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} rel16 {100 * rel16:+.2f}%  rel128 {100 * rel128:+.2f}% "
+              f"(g128 {g128m:+.4f})  " + "  ".join(f"pen_{op} {100 * ps[op][0]:+.2f}%" for op in PEN_OPTS)
+              + f"  Dpen {dpen:.2f}  D14 {D:.2f}" + ("  PASS" if ok else ""))
 
     print("\n## LLM facts per config: [d128 S < d16 S] (Nystrom survival lower at B128), and D; nearest first")
     for (D, n, nt), c in sorted(((base.dist(o), c) for c, o in obs.items()), key=lambda t: t[0][0])[:8]:
