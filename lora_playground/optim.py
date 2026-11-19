@@ -2335,7 +2335,10 @@ class CurvatureWhitenLoRA(Optimizer):
         self._last_cw_heldout_directions = {}
         _timer = getattr(self, "_step_timer", None)
         if _timer: _timer.start("cw_pairstep")
-        self._cw_apply_grouped(lr, cb, b1, eps)
+        if self._step_compiled is not None:
+            self._cw_apply_grouped_compiled(lr, cb, b1, eps)
+        else:
+            self._cw_apply_grouped(lr, cb, b1, eps)
         if _timer: _timer.stop()
         if self._step_schedule is not None:
             self._apply_step_schedule()
@@ -2409,6 +2412,66 @@ class CurvatureWhitenLoRA(Optimizer):
                 },
                 sum_keys=heldout_keys,
             )
+
+    # ── Opt-in compiled step ────────────────────────────────────────────────
+    # None = the eager step (the default; nothing below runs). enable_step_compile
+    # sets it to torch.compile(self._cw_apply_grouped): one traced graph for the
+    # whole per-group update, removing the per-op Python dispatch that dominates
+    # small shapes (the CE LoRA toy). The step counter, the eigh refresh, the
+    # rebalance, the diagnostics and the low-rank refresh stay eager in step().
+    _step_compiled = None
+
+    def enable_step_compile(self, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+        """Compile the per-step numeric body (`_cw_apply_grouped`).
+
+        Differences from the eager step, all confined to the compiled path:
+          * the lr enters as a float32 tensor (a python float, or a per-pair vector
+            from an object with `as_tensor(device)`), so a changing schedule does
+            not recompile;
+          * the non-finite polar fallback is branch-free (`_polar_ns_guarded`);
+          * eager prefill of anything the trace cannot hold (`_compile_prefill`).
+        Inductor fuses elementwise chains, so results agree with the eager step to
+        float rounding, not bitwise. Off by default; call once after construction
+        (and after any checkpoint load)."""
+        self._step_compiled = torch.compile(self._cw_apply_grouped, mode=mode, fullgraph=fullgraph,
+                                            backend=backend, dynamic=dynamic)
+        self._compile_reset()
+        if mode in ("reduce-overhead", "max-autotune"):
+            # CUDA graphs replay only when every tensor the graph mutates has a fixed
+            # address: the factors and the optimizer state are updated in place, so mark
+            # them static (the grads, new every step, are zeroed outside the graph).
+            for A, B in self.pairs:
+                torch._dynamo.mark_static_address(A)
+                torch._dynamo.mark_static_address(B)
+            for st in self.pair_state.values() if isinstance(self.pair_state, dict) else self.pair_state:
+                for v in st.values():
+                    if isinstance(v, torch.Tensor):
+                        torch._dynamo.mark_static_address(v)
+            for store in getattr(self, "_lr_store", {}).values():
+                for v in store.values():
+                    if isinstance(v, torch.Tensor):
+                        torch._dynamo.mark_static_address(v)
+        return self
+
+    def _compile_reset(self):
+        """Drop eager caches held for the compiled step (LowRankCurvatureWhitenLoRA)."""
+        return None
+
+    def _compile_prefill(self):
+        """Eager work done before each compiled step (LowRankCurvatureWhitenLoRA)."""
+        return None
+
+    def _cw_apply_grouped_compiled(self, lr, cb, b1, eps):
+        dev = self.pairs[0][0].device
+        if isinstance(lr, torch.Tensor):
+            lr_t = lr
+        elif hasattr(lr, "as_tensor"):
+            lr_t = lr.as_tensor(dev)
+        else:
+            lr_t = torch.tensor(float(lr), dtype=torch.float32, device=dev)
+        self._compile_prefill()
+        self._step_compiled(lr_t, cb, b1, eps)
+        torch._foreach_zero_([p.grad for A, B in self.pairs for p in (A, B)])
 
     def _factor_scales(self, r, d_in, d_out):
         """Per-factor shape coefficients (c_A, c_B) from the (a, b) exponents.
@@ -2677,6 +2740,17 @@ class CurvatureWhitenLoRA(Optimizer):
         Xn = Z / (s.view(-1, 1, 1) + eps)
         out = self._polar_poly_batched(Xn)
         bad = ~torch.isfinite(out.flatten(1)).all(dim=1)             # (N,) per-matrix
+        if self._step_compiled is not None:
+            # Compiled step (enable_step_compile): the same fallback without the
+            # host sync `bool(bad.any())`, which would split the graph. Under
+            # polar_express s IS the Frobenius norm, so the fallback input equals
+            # Xn and its output equals `out`: nothing to recompute. Otherwise the
+            # Frobenius-normalized polar is formed for every matrix and selected
+            # where the first pass was non-finite.
+            if self.polar_method == "polar_express":
+                return out
+            fro = Z.flatten(1).norm(dim=1).view(-1, 1, 1)
+            return torch.where(bad.view(-1, 1, 1), self._polar_poly_batched(Z / (fro + eps)), out)
         if bool(bad.any()):
             fro = Z[bad].flatten(1).norm(dim=1).view(-1, 1, 1)
             Xf = Z[bad] / (fro + eps)                                # σ_max ≤ 1 guaranteed
@@ -3682,7 +3756,8 @@ class CurvatureWhitenLoRA(Optimizer):
                 if self.kl_coupled and self.center_stats:
                     S[i]['gmean_A'].copy_(gmA[j]); S[i]['gmean_B'].copy_(gmB[j])
                 S[i]['Q'].copy_(Q[j]); S[i]['P'].copy_(P[j])
-                A_.grad.zero_(); B_.grad.zero_()
+                if not (self._step_compiled is not None and torch.compiler.is_compiling()):
+                    A_.grad.zero_(); B_.grad.zero_()     # compiled: zeroed after the graph
 
 
 
@@ -4328,6 +4403,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         dequantization, cached until the next write."""
         if not self._compact:
             return s["U"]
+        if self._step_compiled is not None and torch.compiler.is_compiling():
+            return self._dq8(s["Uq"], s["Us"], s["Ny"].shape[1])    # traced: no id()-keyed cache
         key = ("U", id(s))
         U = self._lr_cache.get(key)
         if U is None:
@@ -4364,6 +4441,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         fp32-state checkpoint (a plain lrG_<side> entry) is used until that pair's next refresh."""
         if not self._compact:
             return s["G"]
+        if self._step_compiled is not None and torch.compiler.is_compiling():
+            return self._G_hold[s["_ckey"]]                          # built eagerly by _compile_prefill
         key = ("G", id(s))
         G = self._lr_cache.get(key)
         if G is None:
@@ -4378,6 +4457,23 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             else self._gen_columns(i, side, steps[j], d, p, dev))
             G = self._cache_put(key, torch.stack(cols))
         return G
+
+    def _compile_reset(self):
+        self._G_hold = {}
+        for (gkey, side), s in self._lr_store.items():
+            s["_ckey"] = (gkey, side)        # a traceable store key (the eager caches key on id(s))
+
+    def _compile_prefill(self):
+        """Compiled step only: the compact probe columns G come from per-pair
+        torch.Generators and a host read of `gstep`, neither of which a trace can
+        hold. Build them eagerly here into `_G_hold`, which the traced `_G` reads. They are kept between steps because G
+        changes only at a refresh, which drops the held copy (`_refresh_members`)."""
+        if self.lowrank_rank == 0 or not self._compact:
+            return
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                if (gkey, side) not in self._G_hold:
+                    self._G_hold[(gkey, side)] = self._G(self._lr_store[(gkey, side)], list(idxs), side)
 
     def _migrate_to_compact(self):
         """A checkpoint written with fp32 state restores lrU_<side> as plain entries (there is
@@ -4655,6 +4751,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._set_U(s, js, U)
         if self._compact:          # the probe must be built from the U the step will read
             self._lr_cache.pop(("G", id(s)), None)
+            if self._step_compiled is not None:
+                self._G_hold.pop(s["_ckey"], None)
             U = self._U(s).index_select(0, jt)
         for t, j in enumerate(js):
             i = idxs[j]

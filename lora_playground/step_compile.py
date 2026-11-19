@@ -1,0 +1,131 @@
+"""Opt-in torch.compile of a whole optimizer step.
+
+`enable_step_compile(optim)` compiles the per-step numeric body of
+  * CurvatureWhitenLoRA and its subclasses (kl-diag-polar-lora = PoLoRA,
+    kl-lowrank-polar-lora = Nystrom): `CurvatureWhitenLoRA.enable_step_compile`;
+  * the vendored Dimuon (third_party/dimuon.py, dimuon-lora): `_install_dimuon` below.
+
+Why: at small shapes (the CE LoRA toy) the eager step is Python-dispatch bound
+(thousands of tiny kernels, each launched from Python); one traced graph removes
+that dispatch and Inductor fuses the elementwise chains. Off unless called; the
+eager step is untouched. Results agree with the eager step to float rounding
+(fusion changes the order of operations), not bitwise.
+
+The learning rate enters the compiled body as a float32 tensor, so a schedule
+does not recompile. Besides a python float, `lr` may be an object with an
+`as_tensor(device)` method returning a per-pair (CurvatureWhitenLoRA, pair order)
+or per-matrix (Dimuon, stacked shape-group order) vector; that is how the toy's
+per-cell lr (scripts/toy/lora_teacher_ce_batched.PerCellLR) enters.
+"""
+import math
+
+import torch
+
+from .optim import CurvatureWhitenLoRA
+from .third_party import dimuon as _dm
+
+
+def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+    """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
+    optimizer without a compiled path (so a caller cannot silently run eager)."""
+    if isinstance(optim, CurvatureWhitenLoRA):
+        return optim.enable_step_compile(mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
+    if type(optim) is _dm.Dimuon:
+        return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
+    raise TypeError(f"no compiled step for {type(optim).__name__}")
+
+
+def supports_step_compile(optim):
+    return isinstance(optim, CurvatureWhitenLoRA) or type(optim) is _dm.Dimuon
+
+
+# ── Dimuon ──────────────────────────────────────────────────────────────────
+def _dimuon_group(ps, gs, moms, neg_target, *, beta1, damping, precision, state_dtype, momentum_dtype):
+    """One shape group of `third_party.dimuon.Dimuon.step` for 2-D factors with
+    stored momentum, no grad clipping (scale = 1) and every grad present: the same
+    operations, calling the vendored `_conditioner` / `_polar_express`. Writes the
+    rounded momentum into `moms` and the step into `ps` in place. The reference's
+    `if not live.any(): continue` host sync is dropped: its `torch.where` already
+    zeroes the step of every matrix whose conditioned momentum is zero, so
+    skipping the group and adding a zero step leave the same parameters."""
+    g3 = torch.stack([g.to(state_dtype) for g in gs])
+    old3 = torch.stack([m.to(state_dtype) for m in moms])
+    left = _dm._conditioner(old3, -1, damping)
+    right = _dm._conditioner(old3, -2, damping)
+    m_new = beta1 * old3 + (1.0 - beta1) * 1.0 * g3
+    if momentum_dtype == torch.bfloat16 and m_new.dtype == torch.float64:
+        stored = m_new.to(torch.float32).to(momentum_dtype)
+    else:
+        stored = m_new.to(momentum_dtype)
+    for i, m in enumerate(moms):
+        m.copy_(stored[i])
+    inner = left[..., :, None] * m_new * right[..., None, :]
+    live = torch.linalg.vector_norm(inner, dim=(-2, -1)) > 0
+    polar = _dm._polar_express(inner, precision)
+    d = left[..., :, None] * polar * right[..., None, :]
+    dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
+    delta = torch.where(live[:, None, None], neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny),
+                        torch.zeros_like(d))
+    for i, p in enumerate(ps):
+        p.add_(delta[i].to(p.dtype))
+
+
+def _neg_target(lr, rank, n, device):
+    """-lr·√rank·(rank/32)^0.175 as float32: 0-d for a python lr, (n, 1, 1) for a
+    per-matrix lr. Formed in double per matrix and rounded once, as the eager
+    step's python-float (or PerCellLR) arithmetic does."""
+    c1, c2 = math.sqrt(rank), (rank / 32) ** 0.175
+    if hasattr(lr, "as_tensor"):          # per-matrix lr (PerCellLR): python doubles in .values
+        vals = [-(v * c1 * c2) for v in lr.values]
+        if len(vals) != n:
+            raise RuntimeError(f"per-matrix lr has {len(vals)} entries, shape group has {n}")
+        return torch.tensor(vals, dtype=torch.float32, device=device).view(n, 1, 1)
+    return torch.tensor(-(float(lr) * c1 * c2), dtype=torch.float32, device=device)
+
+
+def _install_dimuon(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+    if optim.grad_clip_norm > 0:
+        raise ValueError("compiled Dimuon step supports grad_clip_norm = 0 only")
+    eager_step = type(optim).step
+    fns = {}
+    static = set()          # CUDA graphs (reduce-overhead): params and momenta are mutated in place
+    cudagraphs = mode in ("reduce-overhead", "max-autotune")
+
+    def fn_for(beta1):
+        f = fns.get(beta1)
+        if f is None:
+            def body(ps, gs, moms, neg_target):
+                _dimuon_group(ps, gs, moms, neg_target, beta1=beta1, damping=optim.damping,
+                              precision=optim.precision, state_dtype=optim.state_dtype,
+                              momentum_dtype=optim.momentum_dtype)
+            f = fns[beta1] = torch.compile(body, mode=mode, fullgraph=fullgraph, backend=backend,
+                                           dynamic=dynamic)
+        return f
+
+    @torch.no_grad()
+    def step(closure=None):
+        ps_all = [p for g in optim.param_groups for p in g["params"]]
+        # first step (no momentum yet), a closure, a missing grad or a non-2-D
+        # factor: the vendored eager step
+        if (closure is not None or any(p.grad is None or p.dim() != 2 or "momentum" not in optim.state[p]
+                                       for p in ps_all)):
+            return eager_step(optim, closure)
+        for group in optim.param_groups:
+            lr, beta1 = group["lr"], group["beta1"]
+            groups = {}
+            for p in group["params"]:
+                groups.setdefault((tuple(p.shape), p.device, p.dtype), []).append(p)
+            for (shape, dev, _), ps in groups.items():
+                if cudagraphs:
+                    for p in ps:
+                        for t in (p, optim.state[p]["momentum"]):
+                            if id(t) not in static:
+                                torch._dynamo.mark_static_address(t)
+                                static.add(id(t))
+                fn_for(beta1)(ps, [p.grad for p in ps], [optim.state[p]["momentum"] for p in ps],
+                              _neg_target(lr, min(shape), len(ps), dev))
+        return None
+
+    optim.step = step
+    optim._step_compiled = True
+    return optim

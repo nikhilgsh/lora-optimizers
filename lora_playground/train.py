@@ -803,6 +803,9 @@ def make_parser():
     parser.add_argument("--bf16", action="store_true")
     parser.add_argument("--compile", action="store_true")
     parser.add_argument("--compile_mode", default="default")
+    parser.add_argument("--step_compile", action="store_true",
+                        help="torch.compile the whole optimizer step (lora_playground.step_compile: "
+                             "kl-diag-polar-lora, kl-lowrank-polar-lora, dimuon-lora); default off")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2536,6 +2539,9 @@ def main():
         )
         profiler.start()
 
+    if args.step_compile:
+        from lora_playground.step_compile import enable_step_compile
+        enable_step_compile(optimizer)
     # Resume from checkpoint if requested. Idempotent: missing path / empty
     # dir returns None, so the same launch command works on first submission
     # and on resubmission after wall-timeout. Resume MUST happen after
