@@ -2436,22 +2436,25 @@ class CurvatureWhitenLoRA(Optimizer):
         self._step_compiled = torch.compile(self._cw_apply_grouped, mode=mode, fullgraph=fullgraph,
                                             backend=backend, dynamic=dynamic)
         self._compile_reset()
-        if mode in ("reduce-overhead", "max-autotune"):
-            # CUDA graphs replay only when every tensor the graph mutates has a fixed
-            # address: the factors and the optimizer state are updated in place, so mark
-            # them static (the grads, new every step, are zeroed outside the graph).
-            for A, B in self.pairs:
-                torch._dynamo.mark_static_address(A)
-                torch._dynamo.mark_static_address(B)
-            for st in self.pair_state.values() if isinstance(self.pair_state, dict) else self.pair_state:
-                for v in st.values():
-                    if isinstance(v, torch.Tensor):
-                        torch._dynamo.mark_static_address(v)
-            for store in getattr(self, "_lr_store", {}).values():
-                for v in store.values():
-                    if isinstance(v, torch.Tensor):
-                        torch._dynamo.mark_static_address(v)
+        self._compile_warm = False
+        self._compile_mode = mode
         return self
+
+    def _mark_static(self):
+        """CUDA graphs replay only when every tensor the graph mutates has a fixed
+        address: the factors and the optimizer state are updated in place, so mark
+        them static (the grads, new every step, are zeroed outside the graph)."""
+        for A, B in self.pairs:
+            torch._dynamo.mark_static_address(A)
+            torch._dynamo.mark_static_address(B)
+        for st in self.pair_state.values():
+            for v in st.values():
+                if isinstance(v, torch.Tensor):
+                    torch._dynamo.mark_static_address(v)
+        for store in getattr(self, "_lr_store", {}).values():
+            for v in store.values():
+                if isinstance(v, torch.Tensor):
+                    torch._dynamo.mark_static_address(v)
 
     def _compile_reset(self):
         """Drop eager caches held for the compiled step (LowRankCurvatureWhitenLoRA)."""
@@ -2470,6 +2473,14 @@ class CurvatureWhitenLoRA(Optimizer):
         else:
             lr_t = torch.tensor(float(lr), dtype=torch.float32, device=dev)
         self._compile_prefill()
+        if not self._compile_warm:
+            # First step eager (same branch-free math): it creates the lazily-keyed state
+            # (warm-start vectors) as ordinary tensors, which the graph then updates in place.
+            self._cw_apply_grouped(lr_t, cb, b1, eps)
+            self._compile_warm = True
+            if self._compile_mode in ("reduce-overhead", "max-autotune"):
+                self._mark_static()
+            return
         self._step_compiled(lr_t, cb, b1, eps)
         torch._foreach_zero_([p.grad for A, B in self.pairs for p in (A, B)])
 
@@ -2506,8 +2517,14 @@ class CurvatureWhitenLoRA(Optimizer):
         # worst on the polar arm, whose orthogonalized WA has a flat spectrum that
         # single-vector power iteration tracks poorly.
         s, v = _smax_b(M, v_init=vi, n_iters=int(os.environ.get("LORA_SMAX_NITERS", "8")))
-        for j, st in enumerate(states):
-            st[key] = v[j].detach()
+        if vi is not None and self._step_compiled is not None and torch.compiler.is_compiling():
+            # compiled step: write in place, so the cache never holds a graph output
+            # (a CUDA-graph replay overwrites those)
+            for j, st in enumerate(states):
+                st[key].copy_(v[j])
+        else:
+            for j, st in enumerate(states):
+                st[key] = v[j].detach()
         if os.environ.get("LORA_SMAX_DEBUG") == "1":
             # Diagnostic only: compare the warm estimate against the true σ_max
             # (full SVD) and flag gross under-estimates per call site, to locate
