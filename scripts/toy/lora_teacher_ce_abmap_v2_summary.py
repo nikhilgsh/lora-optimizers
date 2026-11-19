@@ -17,6 +17,7 @@ import numpy as np
 import lora_teacher_ce_abmap_summary as base
 
 RES = base.RES
+GAP_FLOOR = 0.0005            # phase scan: a gap counts as an ordering only above this (paired seed sd 0.0002-0.0003)
 OLD_LOAD = base.load          # the old runner's loader (abmap_runs*.jsonl); main() replaces base.load with load()
 
 
@@ -87,16 +88,25 @@ def main():
               f"max |v2-old| {abs(d).max():.5f}")
 
     print("\n## phase-change scan: sign flips of an ordering between adjacent grid points (same m, one of a / beta"
-          " one step apart). Orderings: g16(d-p), g128(d-p), g16(p-m), g128(p-m), and [S128 < S16].")
+          " one step apart). Orderings: g16(d-p), g128(d-p), g16(p-m), g128(p-m) (sign of the tuned gap), and [S128 < S16]."
+          " A flip is listed only when the ordering is resolved at BOTH points: both seeds' paired gaps share a sign and"
+          f" |gap| >= {GAP_FLOOR} (~2x the paired seed sd in the seed-spread rows);"
+          " |S128 - S16| >= 0.05.")
     A = sorted({c[1] for c in cfgs})
     Bt = sorted({c[2] for c in cfgs})
 
-    def sgn(o, key):
+    def sgn(o, key, resolved=False):
+        """(ordering, text); with resolved=True None unless the ordering is resolved: both seeds' paired gaps share
+        a sign (gaps), or |S128 - S16| >= 0.05 (survival)."""
         if key == "S":
             e16, e128 = o.get("eq16_polora"), o.get("eq128_polora")
-            return None if not (e16 and e128) else (e128["S"] < e16["S"], f"S16 {e16['S']:+.3f} S128 {e128['S']:+.3f}")
+            if not (e16 and e128) or (resolved and abs(e128["S"] - e16["S"]) < 0.05):
+                return None
+            return (e128["S"] < e16["S"], f"S16 {e16['S']:+.3f} S128 {e128['S']:+.3f}")
         g = o.get(key)
-        return None if g is None else (g["m"] > 0, f"{g['m']:+.4f} [{g['d'][0]:+.4f},{g['d'][1]:+.4f}]")
+        if g is None or (resolved and (np.sign(g["d"][0]) != np.sign(g["d"][1]) or abs(g["m"]) < GAP_FLOOR)):
+            return None
+        return (g["m"] > 0, f"{g['m']:+.4f} [{g['d'][0]:+.4f},{g['d'][1]:+.4f}]")
     nflip = 0
     for c in cfgs:
         m, a, b = c
@@ -109,7 +119,7 @@ def main():
             if c2 not in obs:
                 continue
             for key in ("g16_np", "g128_np", "g16_pd", "g128_pd", "S"):
-                s1, s2 = sgn(obs[c], key), sgn(obs[c2], key)
+                s1, s2 = sgn(obs[c], key, True), sgn(obs[c2], key, True)
                 if s1 and s2 and s1[0] != s2[0]:
                     nflip += 1
                     print(f"m={m} ({a:g},{b:g}) -> ({c2[1]:g},{c2[2]:g}) {key}: {s1[1]}  ->  {s2[1]}")
