@@ -1,0 +1,65 @@
+{
+ "A": {
+  "cells": 54,
+  "whitening_ahead_B16": 35,
+  "shrink": 0,
+  "pen_order": 16,
+  "x_order": 15,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "C": {
+  "cells": 54,
+  "whitening_ahead_B16": 44,
+  "shrink": 0,
+  "pen_order": 13,
+  "x_order": 16,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "D": {
+  "cells": 18,
+  "whitening_ahead_B16": 12,
+  "shrink": 0,
+  "pen_order": 0,
+  "x_order": 15,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "E": {
+  "cells": 54,
+  "whitening_ahead_B16": 44,
+  "shrink": 0,
+  "pen_order": 0,
+  "x_order": 52,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "An": {
+  "cells": 54,
+  "whitening_ahead_B16": 35,
+  "shrink": 0,
+  "pen_order": 18,
+  "x_order": 16,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "Ae": {
+  "cells": 54,
+  "whitening_ahead_B16": 35,
+  "shrink": 0,
+  "pen_order": 17,
+  "x_order": 22,
+  "low_edge": 0,
+  "shrink_cells": []
+ },
+ "Ce": {
+  "cells": 54,
+  "whitening_ahead_B16": 44,
+  "shrink": 0,
+  "pen_order": 19,
+  "x_order": 22,
+  "low_edge": 0,
+  "shrink_cells": []
+ }
+}
