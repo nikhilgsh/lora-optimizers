@@ -1,0 +1,429 @@
+NVIDIA H100 PCIe, 81559 MiB, 0 MiB
+{"event": "model", "pairs": 112, "sec": 33.855440616607666}
+{"event": "contexts", "n_ctx": 16, "docs": 64, "positions": 28380, "target_tokens": 23119}
+{"event": "eval", "ckpt": "dimuon_b16_s1000", "eval_loss": 0.45794703641276135, "adapter_dtype": "torch.float32", "sec": 75.46409606933594}
+{"event": "passes", "ckpt": "dimuon_b16_s1000", "sec_per_ctx": 0.9292424023151398, "peak_mem_gb": 18.728902339935303}
+{"event": "one_matrix", "sec": 0.5902416706085205}
+{"event": "ckpt_done", "ckpt": "dimuon_b16_s1000", "sec": 158.05638337135315}
+{"event": "eval", "ckpt": "mfro_dimuon_b128_s375", "eval_loss": 0.44853219643364023, "adapter_dtype": "torch.float32", "sec": 75.22800612449646}
+{"event": "passes", "ckpt": "mfro_dimuon_b128_s375", "sec_per_ctx": 0.919241800904274, "peak_mem_gb": 18.73431921005249}
+{"event": "one_matrix", "sec": 0.38740015029907227}
+{"event": "ckpt_done", "ckpt": "mfro_dimuon_b128_s375", "sec": 156.94462060928345}
+{"event": "eval", "ckpt": "nystrom_k2048_b16_s9000", "eval_loss": 0.3556998014973708, "adapter_dtype": "torch.float32", "sec": 75.17633128166199}
+{"event": "passes", "ckpt": "nystrom_k2048_b16_s9000", "sec_per_ctx": 0.9233527630567551, "peak_mem_gb": 18.73431921005249}
+{"event": "one_matrix", "sec": 0.3872952461242676}
+{"event": "ckpt_done", "ckpt": "nystrom_k2048_b16_s9000", "sec": 168.06473112106323}
+contexts: 16 x 2048-token packed slots of eval-split documents [0, 64], 28380 positions, 23119 target tokens
+
+=== dimuon_b16_s1000: dimuon-lora step 1000  (/mnt/ceph/users/nghosh/lora_ckpt/e15_cbs2_dimuon/r256_lr1e-3/ckpt_step1000)
+eval_loss recomputed 0.457947; momentum: pytorch_state momentum (params ordered A0,B0,A1,...)
+imb median +0.8028 [IQR +0.7947, +0.8195], |imb| median 0.8028, imb_gram median 0.8059
+imb median by type: q +0.795, k +0.807, v +0.830, o +0.805, gate +0.797, up +0.795, down +0.797
+--- side A_true  (median [q25, q75] over 112 matrices)
+  spread_C               0.995 [0.836, 1.656]   by type: q 1.484 | k 1.786 | v 1.841 | o 0.864 | gate 0.712 | up 0.854 | down 0.876
+  spread_Ct              0.891 [0.755, 1.478]   by type: q 1.409 | k 1.592 | v 1.646 | o 0.766 | gate 0.719 | up 0.823 | down 0.747
+  spread_Sigma           0.354 [0.282, 0.566]   by type: q 0.394 | k 0.625 | v 0.576 | o 0.353 | gate 0.262 | up 0.283 | down 0.281
+  spread_R               0.742 [0.612, 1.336]   by type: q 1.255 | k 1.471 | v 1.513 | o 0.587 | gate 0.615 | up 0.686 | down 0.585
+  kappa_C                85.7 [50.5, 2.02e+03]   by type: q 554 | k 3.18e+03 | v 4.08e+03 | o 55.1 | gate 31.4 | up 58.9 | down 64.3
+  kappa_Ct               70.8 [38.2, 800]   by type: q 433 | k 1.56e+03 | v 1.47e+03 | o 35.3 | gate 29.7 | up 52.8 | down 41.3
+  kappa_Sigma            4.27 [3.07, 9.93]   by type: q 4.94 | k 12.9 | v 10.3 | o 4.19 | gate 2.92 | up 3.13 | down 3.06
+  kappa_R                45.1 [23.8, 499]   by type: q 291 | k 1.05e+03 | v 682 | o 18.1 | gate 20.6 | up 34.9 | down 26.1
+  R2_Ct_on_Sigma         0.952 [0.914, 0.974]   by type: q 0.945 | k 0.920 | v 0.851 | o 0.976 | gate 0.955 | up 0.963 | down 0.970
+  slope_Ct_on_Sigma      2.655 [2.402, 2.986]   by type: q 3.465 | k 2.477 | v 2.659 | o 2.158 | gate 2.676 | up 2.849 | down 2.532
+  varshare_Sigma         0.128 [0.106, 0.163]   by type: q 0.079 | k 0.151 | v 0.121 | o 0.207 | gate 0.134 | up 0.117 | down 0.152
+  R2_diagCt_on_Sigma     0.954 [0.890, 0.976]   by type: q 0.910 | k 0.767 | v 0.866 | o 0.981 | gate 0.966 | up 0.967 | down 0.975
+  varshare_Sigma_diag    0.409 [0.337, 0.826]   by type: q 0.339 | k 1.378 | v 0.910 | o 0.430 | gate 0.455 | up 0.311 | down 0.341
+  offdiag_frac_R         0.519 [0.388, 0.851]   by type: q 0.822 | k 0.892 | v 0.859 | o 0.331 | gate 0.391 | up 0.484 | down 0.392
+  gap                    0.101 [0.034, 0.188]   by type: q 0.075 | k 0.211 | v 0.196 | o 0.099 | gate -0.001 | up 0.026 | down 0.129
+  cos_actual_p0.25       0.997 [0.992, 0.998]   by type: q 0.995 | k 0.990 | v 0.984 | o 0.997 | gate 0.999 | up 0.998 | down 0.999
+  cos_actual_p0.5        0.988 [0.963, 0.993]   by type: q 0.974 | k 0.955 | v 0.948 | o 0.989 | gate 0.995 | up 0.992 | down 0.994
+  cos_balanced_p0.25     0.998 [0.993, 0.998]   by type: q 0.995 | k 0.991 | v 0.988 | o 0.998 | gate 0.999 | up 0.998 | down 0.999
+  cos_balanced_p0.5      0.990 [0.971, 0.993]   by type: q 0.976 | k 0.961 | v 0.962 | o 0.991 | gate 0.994 | up 0.992 | down 0.996
+  cos_literal_p0.25      0.996 [0.986, 0.998]   by type: q 0.987 | k 0.981 | v 0.984 | o 0.997 | gate 0.998 | up 0.997 | down 0.998
+  cos_literal_p0.5       0.986 [0.957, 0.991]   by type: q 0.961 | k 0.945 | v 0.954 | o 0.989 | gate 0.993 | up 0.989 | down 0.993
+  H1: Spearman(gap, |imb|) = +0.432 (p = 2e-06); gap median 10 most / least balanced = 0.104 / 0.208
+  H2: median spread(R)/spread(C~) per matrix = 0.863; P1 False, P2 True
+--- side A_sampled  (median [q25, q75] over 112 matrices)
+  spread_C               0.991 [0.828, 1.644]   by type: q 1.483 | k 1.778 | v 1.818 | o 0.859 | gate 0.704 | up 0.848 | down 0.864
+  spread_Ct              0.883 [0.749, 1.473]   by type: q 1.408 | k 1.582 | v 1.626 | o 0.761 | gate 0.713 | up 0.818 | down 0.734
+  spread_Sigma           0.354 [0.282, 0.566]   by type: q 0.394 | k 0.625 | v 0.576 | o 0.353 | gate 0.262 | up 0.283 | down 0.281
+  spread_R               0.736 [0.606, 1.324]   by type: q 1.252 | k 1.455 | v 1.490 | o 0.578 | gate 0.607 | up 0.678 | down 0.572
+  kappa_C                81.6 [50, 2.04e+03]   by type: q 543 | k 3.24e+03 | v 3.71e+03 | o 52.3 | gate 33.7 | up 56.2 | down 59.7
+  kappa_Ct               72.8 [36.9, 822]   by type: q 446 | k 1.57e+03 | v 1.35e+03 | o 34.9 | gate 31.2 | up 50.8 | down 38.8
+  kappa_Sigma            4.27 [3.07, 9.93]   by type: q 4.94 | k 12.9 | v 10.3 | o 4.19 | gate 2.92 | up 3.13 | down 3.06
+  kappa_R                45 [23.3, 482]   by type: q 292 | k 953 | v 649 | o 17.3 | gate 21 | up 33.2 | down 26.2
+  R2_Ct_on_Sigma         0.952 [0.917, 0.974]   by type: q 0.944 | k 0.923 | v 0.854 | o 0.977 | gate 0.954 | up 0.963 | down 0.972
+  slope_Ct_on_Sigma      2.636 [2.372, 2.958]   by type: q 3.442 | k 2.461 | v 2.636 | o 2.144 | gate 2.651 | up 2.809 | down 2.494
+  varshare_Sigma         0.130 [0.108, 0.167]   by type: q 0.079 | k 0.153 | v 0.125 | o 0.212 | gate 0.137 | up 0.120 | down 0.156
+  R2_diagCt_on_Sigma     0.954 [0.888, 0.976]   by type: q 0.909 | k 0.772 | v 0.882 | o 0.982 | gate 0.967 | up 0.968 | down 0.976
+  varshare_Sigma_diag    0.409 [0.338, 0.847]   by type: q 0.340 | k 1.383 | v 0.917 | o 0.437 | gate 0.466 | up 0.314 | down 0.353
+  offdiag_frac_R         0.503 [0.388, 0.849]   by type: q 0.821 | k 0.892 | v 0.849 | o 0.321 | gate 0.390 | up 0.472 | down 0.379
+  gap                    0.101 [0.034, 0.188]   by type: q 0.075 | k 0.211 | v 0.199 | o 0.099 | gate -0.001 | up 0.026 | down 0.130
+  cos_actual_p0.25       0.997 [0.992, 0.998]   by type: q 0.995 | k 0.990 | v 0.985 | o 0.997 | gate 0.999 | up 0.998 | down 0.999
+  cos_actual_p0.5        0.988 [0.963, 0.993]   by type: q 0.974 | k 0.955 | v 0.950 | o 0.989 | gate 0.995 | up 0.992 | down 0.994
+  cos_balanced_p0.25     0.998 [0.993, 0.998]   by type: q 0.995 | k 0.992 | v 0.988 | o 0.998 | gate 0.999 | up 0.998 | down 0.999
+  cos_balanced_p0.5      0.990 [0.971, 0.993]   by type: q 0.976 | k 0.962 | v 0.963 | o 0.992 | gate 0.995 | up 0.993 | down 0.996
+  cos_literal_p0.25      0.996 [0.986, 0.998]   by type: q 0.987 | k 0.982 | v 0.985 | o 0.997 | gate 0.998 | up 0.997 | down 0.998
+  cos_literal_p0.5       0.986 [0.958, 0.991]   by type: q 0.961 | k 0.945 | v 0.956 | o 0.989 | gate 0.993 | up 0.990 | down 0.993
+  H1: Spearman(gap, |imb|) = +0.431 (p = 2.1e-06); gap median 10 most / least balanced = 0.104 / 0.211
+  H2: median spread(R)/spread(C~) per matrix = 0.862; P1 False, P2 True
+--- side B  (median [q25, q75] over 112 matrices)
+  spread_C               1.016 [0.903, 1.078]   by type: q 1.091 | k 1.114 | v 1.026 | o 1.064 | gate 0.928 | up 0.859 | down 0.736
+  spread_Ct              1.073 [0.875, 1.194]   by type: q 1.129 | k 1.326 | v 1.194 | o 1.085 | gate 0.890 | up 0.834 | down 0.820
+  spread_Sigma           0.354 [0.282, 0.566]   by type: q 0.394 | k 0.625 | v 0.576 | o 0.353 | gate 0.262 | up 0.283 | down 0.281
+  spread_R               0.904 [0.802, 0.982]   by type: q 0.979 | k 0.980 | v 0.912 | o 0.974 | gate 0.826 | up 0.758 | down 0.688
+  kappa_C                209 [115, 433]   by type: q 408 | k 493 | v 272 | o 188 | gate 129 | up 84.8 | down 26.5
+  kappa_Ct               212 [99.2, 524]   by type: q 360 | k 1.03e+03 | v 361 | o 177 | gate 102 | up 65.5 | down 37.2
+  kappa_Sigma            4.27 [3.07, 9.93]   by type: q 4.94 | k 12.9 | v 10.3 | o 4.19 | gate 2.92 | up 3.13 | down 3.06
+  kappa_R                150 [88.2, 275]   by type: q 255 | k 289 | v 179 | o 139 | gate 102 | up 62.7 | down 22.4
+  R2_Ct_on_Sigma         0.954 [0.945, 0.966]   by type: q 0.951 | k 0.947 | v 0.957 | o 0.969 | gate 0.944 | up 0.960 | down 0.974
+  slope_Ct_on_Sigma      2.871 [2.162, 3.007]   by type: q 2.795 | k 2.060 | v 2.017 | o 2.996 | gate 3.322 | up 2.892 | down 2.916
+  varshare_Sigma         0.117 [0.105, 0.203]   by type: q 0.122 | k 0.224 | v 0.236 | o 0.108 | gate 0.086 | up 0.116 | down 0.114
+  R2_diagCt_on_Sigma     0.882 [0.798, 0.929]   by type: q 0.844 | k 0.944 | v 0.912 | o 0.855 | gate 0.722 | up 0.824 | down 0.974
+  varshare_Sigma_diag    0.614 [0.456, 0.727]   by type: q 0.478 | k 0.454 | v 0.710 | o 0.689 | gate 0.703 | up 0.783 | down 0.361
+  offdiag_frac_R         0.748 [0.647, 0.845]   by type: q 0.853 | k 0.871 | v 0.801 | o 0.720 | gate 0.685 | up 0.577 | down 0.386
+  gap                    -0.043 [-0.155, 0.026]   by type: q -0.043 | k -0.217 | v -0.161 | o -0.020 | gate 0.038 | up 0.028 | down -0.079
+  cos_actual_p0.25       0.998 [0.996, 0.999]   by type: q 0.995 | k 0.994 | v 0.997 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.992 [0.981, 0.996]   by type: q 0.980 | k 0.973 | v 0.985 | o 0.992 | gate 0.995 | up 0.996 | down 0.997
+  cos_balanced_p0.25     0.998 [0.995, 0.999]   by type: q 0.995 | k 0.992 | v 0.996 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_balanced_p0.5      0.991 [0.979, 0.996]   by type: q 0.979 | k 0.965 | v 0.981 | o 0.992 | gate 0.995 | up 0.996 | down 0.996
+  cos_literal_p0.25      0.995 [0.992, 0.998]   by type: q 0.992 | k 0.987 | v 0.991 | o 0.995 | gate 0.997 | up 0.998 | down 0.998
+  cos_literal_p0.5       0.984 [0.972, 0.991]   by type: q 0.974 | k 0.958 | v 0.971 | o 0.984 | gate 0.990 | up 0.992 | down 0.993
+  H1: Spearman(gap, |imb|) = -0.383 (p = 3e-05); gap median 10 most / least balanced = -0.055 / -0.179
+  H2: median spread(R)/spread(C~) per matrix = 0.870; P1 False, P2 True
+timing: eval 75 s, 0.93 s per context (true + sampled backward), 383 ms per matrix stats, 158 s total
+
+=== mfro_dimuon_b128_s375: dimuon-split-lora step 375  (/mnt/ceph/users/nghosh/lora_ckpt/_rside_probe/b128_mfro_ckpt_step375)
+eval_loss recomputed 0.448532; momentum: pytorch_state momentum (params ordered A0,B0,A1,...)
+imb median +0.0957 [IQR -0.0104, +0.2398], |imb| median 0.1270, imb_gram median 0.2025
+imb median by type: q +0.051, k +0.195, v +0.405, o +0.096, gate -0.040, up -0.119, down +0.259
+--- side A_true  (median [q25, q75] over 112 matrices)
+  spread_C               0.800 [0.640, 1.551]   by type: q 1.083 | k 1.658 | v 2.126 | o 0.711 | gate 0.515 | up 0.555 | down 0.739
+  spread_Ct              0.788 [0.632, 1.377]   by type: q 1.092 | k 1.489 | v 1.957 | o 0.696 | gate 0.591 | up 0.616 | down 0.659
+  spread_Sigma           0.373 [0.307, 0.640]   by type: q 0.424 | k 0.750 | v 0.670 | o 0.373 | gate 0.306 | up 0.301 | down 0.306
+  spread_R               0.612 [0.476, 1.207]   by type: q 0.912 | k 1.328 | v 1.807 | o 0.507 | gate 0.447 | up 0.466 | down 0.510
+  kappa_C                50.7 [19.1, 964]   by type: q 103 | k 1.84e+03 | v 7.15e+03 | o 26 | gate 11.6 | up 15.1 | down 39.4
+  kappa_Ct               45.2 [19, 453]   by type: q 102 | k 868 | v 2.88e+03 | o 24.3 | gate 14.5 | up 17.4 | down 27.5
+  kappa_Sigma            4.47 [3.35, 12.9]   by type: q 5.47 | k 20 | v 14.4 | o 4.4 | gate 3.35 | up 3.29 | down 3.34
+  kappa_R                25.2 [11.1, 205]   by type: q 57.7 | k 427 | v 1.31e+03 | o 12 | gate 8.62 | up 10.8 | down 16.7
+  R2_Ct_on_Sigma         0.975 [0.954, 0.985]   by type: q 0.976 | k 0.954 | v 0.821 | o 0.983 | gate 0.989 | up 0.985 | down 0.977
+  slope_Ct_on_Sigma      2.077 [1.928, 2.354]   by type: q 2.494 | k 1.936 | v 2.722 | o 1.853 | gate 1.947 | up 2.028 | down 2.106
+  varshare_Sigma         0.228 [0.169, 0.261]   by type: q 0.157 | k 0.253 | v 0.110 | o 0.287 | gate 0.262 | up 0.238 | down 0.220
+  R2_diagCt_on_Sigma     0.976 [0.939, 0.987]   by type: q 0.965 | k 0.898 | v 0.907 | o 0.987 | gate 0.989 | up 0.988 | down 0.977
+  varshare_Sigma_diag    0.573 [0.517, 0.774]   by type: q 0.522 | k 1.564 | v 0.849 | o 0.580 | gate 0.569 | up 0.509 | down 0.511
+  offdiag_frac_R         0.345 [0.235, 0.742]   by type: q 0.572 | k 0.785 | v 0.861 | o 0.252 | gate 0.188 | up 0.221 | down 0.287
+  gap                    0.018 [-0.056, 0.154]   by type: q -0.004 | k 0.175 | v 0.172 | o 0.018 | gate -0.076 | up -0.063 | down 0.080
+  cos_actual_p0.25       0.998 [0.993, 0.999]   by type: q 0.997 | k 0.991 | v 0.982 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.993 [0.967, 0.997]   by type: q 0.986 | k 0.963 | v 0.945 | o 0.994 | gate 0.998 | up 0.997 | down 0.997
+  cos_balanced_p0.25     0.998 [0.993, 0.999]   by type: q 0.997 | k 0.992 | v 0.985 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_balanced_p0.5      0.994 [0.975, 0.997]   by type: q 0.986 | k 0.969 | v 0.958 | o 0.994 | gate 0.997 | up 0.996 | down 0.998
+  cos_literal_p0.25      0.998 [0.989, 0.999]   by type: q 0.994 | k 0.986 | v 0.982 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_literal_p0.5       0.992 [0.967, 0.996]   by type: q 0.981 | k 0.956 | v 0.950 | o 0.993 | gate 0.997 | up 0.996 | down 0.996
+  H1: Spearman(gap, |imb|) = +0.754 (p = 8e-22); gap median 10 most / least balanced = -0.071 / 0.173
+  H2: median spread(R)/spread(C~) per matrix = 0.793; P1 False, P2 True
+--- side A_sampled  (median [q25, q75] over 112 matrices)
+  spread_C               0.797 [0.645, 1.540]   by type: q 1.082 | k 1.652 | v 2.117 | o 0.696 | gate 0.510 | up 0.542 | down 0.722
+  spread_Ct              0.779 [0.618, 1.367]   by type: q 1.087 | k 1.480 | v 1.945 | o 0.681 | gate 0.585 | up 0.606 | down 0.641
+  spread_Sigma           0.373 [0.307, 0.640]   by type: q 0.424 | k 0.750 | v 0.670 | o 0.373 | gate 0.306 | up 0.301 | down 0.306
+  spread_R               0.606 [0.459, 1.187]   by type: q 0.898 | k 1.313 | v 1.791 | o 0.489 | gate 0.441 | up 0.451 | down 0.493
+  kappa_C                46.2 [18, 934]   by type: q 105 | k 1.6e+03 | v 7.06e+03 | o 20.6 | gate 9.08 | up 14 | down 34.8
+  kappa_Ct               40.8 [17.2, 470]   by type: q 104 | k 732 | v 2.74e+03 | o 19.3 | gate 11.6 | up 16.1 | down 24
+  kappa_Sigma            4.47 [3.35, 12.9]   by type: q 5.47 | k 20 | v 14.4 | o 4.4 | gate 3.35 | up 3.29 | down 3.34
+  kappa_R                22.5 [9.4, 211]   by type: q 57.6 | k 419 | v 1.21e+03 | o 9.23 | gate 7.33 | up 9.48 | down 14.3
+  R2_Ct_on_Sigma         0.978 [0.954, 0.986]   by type: q 0.976 | k 0.954 | v 0.825 | o 0.985 | gate 0.990 | up 0.986 | down 0.979
+  slope_Ct_on_Sigma      2.037 [1.901, 2.340]   by type: q 2.445 | k 1.924 | v 2.692 | o 1.822 | gate 1.918 | up 1.977 | down 2.047
+  varshare_Sigma         0.236 [0.174, 0.268]   by type: q 0.163 | k 0.257 | v 0.113 | o 0.298 | gate 0.267 | up 0.251 | down 0.233
+  R2_diagCt_on_Sigma     0.978 [0.939, 0.988]   by type: q 0.966 | k 0.914 | v 0.906 | o 0.988 | gate 0.990 | up 0.988 | down 0.979
+  varshare_Sigma_diag    0.586 [0.520, 0.775]   by type: q 0.520 | k 1.537 | v 0.833 | o 0.596 | gate 0.581 | up 0.516 | down 0.522
+  offdiag_frac_R         0.332 [0.208, 0.729]   by type: q 0.553 | k 0.771 | v 0.856 | o 0.224 | gate 0.178 | up 0.203 | down 0.243
+  gap                    0.018 [-0.055, 0.155]   by type: q -0.003 | k 0.179 | v 0.172 | o 0.018 | gate -0.078 | up -0.063 | down 0.081
+  cos_actual_p0.25       0.999 [0.993, 0.999]   by type: q 0.997 | k 0.991 | v 0.982 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.994 [0.968, 0.997]   by type: q 0.986 | k 0.963 | v 0.946 | o 0.994 | gate 0.998 | up 0.997 | down 0.997
+  cos_balanced_p0.25     0.999 [0.993, 0.999]   by type: q 0.997 | k 0.992 | v 0.985 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_balanced_p0.5      0.994 [0.975, 0.997]   by type: q 0.986 | k 0.970 | v 0.958 | o 0.995 | gate 0.997 | up 0.997 | down 0.998
+  cos_literal_p0.25      0.998 [0.989, 0.999]   by type: q 0.994 | k 0.986 | v 0.982 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_literal_p0.5       0.993 [0.967, 0.996]   by type: q 0.981 | k 0.957 | v 0.950 | o 0.993 | gate 0.997 | up 0.996 | down 0.996
+  H1: Spearman(gap, |imb|) = +0.751 (p = 1.5e-21); gap median 10 most / least balanced = -0.071 / 0.173
+  H2: median spread(R)/spread(C~) per matrix = 0.794; P1 False, P2 True
+--- side B  (median [q25, q75] over 112 matrices)
+  spread_C               0.949 [0.851, 1.048]   by type: q 1.051 | k 1.108 | v 0.931 | o 0.917 | gate 0.960 | up 0.868 | down 0.623
+  spread_Ct              0.998 [0.856, 1.165]   by type: q 1.068 | k 1.344 | v 1.161 | o 0.950 | gate 0.891 | up 0.808 | down 0.709
+  spread_Sigma           0.373 [0.307, 0.640]   by type: q 0.424 | k 0.750 | v 0.670 | o 0.373 | gate 0.306 | up 0.301 | down 0.306
+  spread_R               0.776 [0.693, 0.842]   by type: q 0.861 | k 0.869 | v 0.723 | o 0.792 | gate 0.758 | up 0.682 | down 0.544
+  kappa_C                162 [86.7, 487]   by type: q 489 | k 780 | v 75 | o 119 | gate 166 | up 130 | down 49
+  kappa_Ct               200 [112, 641]   by type: q 595 | k 2.5e+03 | v 176 | o 140 | gate 140 | up 114 | down 74.7
+  kappa_Sigma            4.47 [3.35, 12.9]   by type: q 5.47 | k 20 | v 14.4 | o 4.4 | gate 3.35 | up 3.29 | down 3.34
+  kappa_R                101 [51.9, 236]   by type: q 258 | k 329 | v 33.5 | o 79.4 | gate 96.7 | up 75 | down 36.7
+  R2_Ct_on_Sigma         0.955 [0.948, 0.964]   by type: q 0.948 | k 0.956 | v 0.981 | o 0.966 | gate 0.952 | up 0.948 | down 0.952
+  slope_Ct_on_Sigma      2.405 [1.893, 2.640]   by type: q 2.454 | k 1.757 | v 1.657 | o 2.393 | gate 2.944 | up 2.632 | down 2.290
+  varshare_Sigma         0.167 [0.137, 0.269]   by type: q 0.156 | k 0.309 | v 0.357 | o 0.169 | gate 0.110 | up 0.138 | down 0.182
+  R2_diagCt_on_Sigma     0.952 [0.927, 0.968]   by type: q 0.929 | k 0.962 | v 0.991 | o 0.951 | gate 0.934 | up 0.929 | down 0.966
+  varshare_Sigma_diag    0.394 [0.332, 0.471]   by type: q 0.329 | k 0.431 | v 0.582 | o 0.526 | gate 0.330 | up 0.409 | down 0.348
+  offdiag_frac_R         0.661 [0.523, 0.839]   by type: q 0.854 | k 0.876 | v 0.438 | o 0.595 | gate 0.651 | up 0.647 | down 0.414
+  gap                    -0.032 [-0.209, 0.046]   by type: q -0.018 | k -0.236 | v -0.221 | o -0.032 | gate 0.073 | up 0.056 | down -0.081
+  cos_actual_p0.25       0.998 [0.996, 0.999]   by type: q 0.997 | k 0.993 | v 0.997 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.993 [0.985, 0.996]   by type: q 0.986 | k 0.972 | v 0.987 | o 0.994 | gate 0.996 | up 0.996 | down 0.998
+  cos_balanced_p0.25     0.998 [0.996, 0.999]   by type: q 0.997 | k 0.992 | v 0.996 | o 0.999 | gate 0.999 | up 0.999 | down 0.999
+  cos_balanced_p0.5      0.993 [0.980, 0.996]   by type: q 0.985 | k 0.963 | v 0.981 | o 0.994 | gate 0.996 | up 0.997 | down 0.997
+  cos_literal_p0.25      0.997 [0.993, 0.998]   by type: q 0.994 | k 0.987 | v 0.993 | o 0.997 | gate 0.997 | up 0.998 | down 0.999
+  cos_literal_p0.5       0.989 [0.975, 0.992]   by type: q 0.980 | k 0.957 | v 0.976 | o 0.990 | gate 0.991 | up 0.994 | down 0.996
+  H1: Spearman(gap, |imb|) = -0.752 (p = 1.3e-21); gap median 10 most / least balanced = 0.070 / -0.220
+  H2: median spread(R)/spread(C~) per matrix = 0.806; P1 False, P2 True
+timing: eval 75 s, 0.92 s per context (true + sampled backward), 379 ms per matrix stats, 157 s total
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  (/mnt/ceph/users/nghosh/lora_ckpt/lowrank_llama32_openmath_r256_9k_k2048_ref200_compact/task_0/ckpt_step9000)
+eval_loss recomputed 0.355700; momentum: pair_state m_A/m_B
+imb median -0.3749 [IQR -0.5560, -0.2289], |imb| median 0.3804, imb_gram median 0.6294
+imb median by type: q -0.143, k -0.215, v -0.329, o -0.374, gate -0.416, up -0.609, down -0.599
+--- side A_true  (median [q25, q75] over 112 matrices)
+  spread_C               0.906 [0.730, 1.680]   by type: q 1.087 | k 1.760 | v 2.330 | o 0.891 | gate 0.708 | up 0.753 | down 0.706
+  spread_Ct              0.580 [0.464, 1.153]   by type: q 0.764 | k 1.250 | v 1.816 | o 0.542 | gate 0.389 | up 0.450 | down 0.476
+  spread_Sigma           0.337 [0.235, 0.559]   by type: q 0.401 | k 0.703 | v 0.584 | o 0.336 | gate 0.240 | up 0.229 | down 0.228
+  spread_R               0.528 [0.414, 1.183]   by type: q 0.855 | k 1.290 | v 1.728 | o 0.430 | gate 0.398 | up 0.429 | down 0.430
+  kappa_C                115 [61.9, 2.17e+03]   by type: q 155 | k 3.68e+03 | v 7.48e+04 | o 75.1 | gate 51.3 | up 84.2 | down 96.3
+  kappa_Ct               12.5 [7.98, 247]   by type: q 37 | k 355 | v 2.38e+03 | o 10.7 | gate 5.75 | up 7.99 | down 8.42
+  kappa_Sigma            4.56 [3.31, 11.1]   by type: q 6.64 | k 19.6 | v 11.6 | o 4 | gate 3.22 | up 3.39 | down 2.62
+  kappa_R                13.3 [7.77, 329]   by type: q 78.7 | k 507 | v 1.61e+03 | o 8.44 | gate 6.04 | up 10.6 | down 9.07
+  R2_Ct_on_Sigma         0.979 [0.947, 0.990]   by type: q 0.972 | k 0.935 | v 0.762 | o 0.996 | gate 0.991 | up 0.977 | down 0.987
+  slope_Ct_on_Sigma      1.866 [1.676, 2.154]   by type: q 1.784 | k 1.707 | v 2.747 | o 1.643 | gate 1.598 | up 1.928 | down 2.105
+  varshare_Sigma         0.278 [0.210, 0.343]   by type: q 0.301 | k 0.319 | v 0.100 | o 0.369 | gate 0.386 | up 0.264 | down 0.219
+  R2_diagCt_on_Sigma     0.869 [0.601, 0.918]   by type: q 0.075 | k 0.538 | v 0.877 | o 0.977 | gate 0.906 | up 0.805 | down 0.880
+  varshare_Sigma_diag    1.954 [1.258, 4.834]   by type: q 8.717 | k 5.465 | v 0.872 | o 1.191 | gate 2.763 | up 1.778 | down 1.481
+  offdiag_frac_R         0.221 [0.170, 0.695]   by type: q 0.371 | k 0.739 | v 0.871 | o 0.193 | gate 0.123 | up 0.173 | down 0.187
+  gap                    0.328 [0.264, 0.434]   by type: q 0.319 | k 0.535 | v 0.452 | o 0.348 | gate 0.312 | up 0.299 | down 0.233
+  cos_actual_p0.25       0.998 [0.991, 0.999]   by type: q 0.997 | k 0.991 | v 0.979 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.989 [0.963, 0.995]   by type: q 0.985 | k 0.958 | v 0.933 | o 0.989 | gate 0.995 | up 0.994 | down 0.996
+  cos_balanced_p0.25     0.999 [0.995, 0.999]   by type: q 0.998 | k 0.994 | v 0.987 | o 0.999 | gate 1.000 | up 0.999 | down 1.000
+  cos_balanced_p0.5      0.996 [0.981, 0.998]   by type: q 0.992 | k 0.978 | v 0.963 | o 0.996 | gate 0.999 | up 0.998 | down 0.998
+  cos_literal_p0.25      0.998 [0.990, 0.999]   by type: q 0.997 | k 0.989 | v 0.978 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_literal_p0.5       0.994 [0.968, 0.997]   by type: q 0.988 | k 0.963 | v 0.940 | o 0.994 | gate 0.998 | up 0.997 | down 0.997
+  H1: Spearman(gap, |imb|) = -0.454 (p = 5.1e-07); gap median 10 most / least balanced = 0.363 / 0.311
+  H2: median spread(R)/spread(C~) per matrix = 0.957; P1 False, P2 True
+--- side A_sampled  (median [q25, q75] over 112 matrices)
+  spread_C               0.905 [0.737, 1.674]   by type: q 1.081 | k 1.762 | v 2.337 | o 0.892 | gate 0.715 | up 0.751 | down 0.703
+  spread_Ct              0.587 [0.468, 1.145]   by type: q 0.766 | k 1.242 | v 1.823 | o 0.537 | gate 0.387 | up 0.442 | down 0.473
+  spread_Sigma           0.337 [0.235, 0.559]   by type: q 0.401 | k 0.703 | v 0.584 | o 0.336 | gate 0.240 | up 0.229 | down 0.228
+  spread_R               0.530 [0.409, 1.178]   by type: q 0.857 | k 1.276 | v 1.734 | o 0.435 | gate 0.397 | up 0.421 | down 0.421
+  kappa_C                119 [67.4, 2.1e+03]   by type: q 168 | k 3.39e+03 | v 7.59e+04 | o 78 | gate 52.8 | up 92.1 | down 100
+  kappa_Ct               13.8 [8.65, 217]   by type: q 32.5 | k 324 | v 2.06e+03 | o 11.8 | gate 6.92 | up 9.36 | down 8.88
+  kappa_Sigma            4.56 [3.31, 11.1]   by type: q 6.64 | k 19.6 | v 11.6 | o 4 | gate 3.22 | up 3.39 | down 2.62
+  kappa_R                13.4 [8.56, 360]   by type: q 82.5 | k 442 | v 1.37e+03 | o 9.01 | gate 6.75 | up 11.7 | down 9.07
+  R2_Ct_on_Sigma         0.976 [0.946, 0.989]   by type: q 0.970 | k 0.934 | v 0.764 | o 0.996 | gate 0.987 | up 0.976 | down 0.988
+  slope_Ct_on_Sigma      1.860 [1.668, 2.165]   by type: q 1.788 | k 1.701 | v 2.758 | o 1.634 | gate 1.615 | up 1.907 | down 2.091
+  varshare_Sigma         0.280 [0.208, 0.345]   by type: q 0.303 | k 0.320 | v 0.100 | o 0.374 | gate 0.379 | up 0.270 | down 0.225
+  R2_diagCt_on_Sigma     0.861 [0.612, 0.920]   by type: q 0.071 | k 0.565 | v 0.879 | o 0.976 | gate 0.893 | up 0.814 | down 0.879
+  varshare_Sigma_diag    1.912 [1.252, 4.720]   by type: q 8.259 | k 5.315 | v 0.855 | o 1.192 | gate 2.716 | up 1.752 | down 1.461
+  offdiag_frac_R         0.238 [0.174, 0.685]   by type: q 0.371 | k 0.720 | v 0.861 | o 0.192 | gate 0.123 | up 0.181 | down 0.189
+  gap                    0.332 [0.263, 0.436]   by type: q 0.323 | k 0.538 | v 0.453 | o 0.353 | gate 0.310 | up 0.301 | down 0.233
+  cos_actual_p0.25       0.998 [0.992, 0.999]   by type: q 0.997 | k 0.991 | v 0.979 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_actual_p0.5        0.990 [0.963, 0.995]   by type: q 0.986 | k 0.958 | v 0.932 | o 0.989 | gate 0.995 | up 0.994 | down 0.996
+  cos_balanced_p0.25     0.999 [0.995, 0.999]   by type: q 0.998 | k 0.994 | v 0.986 | o 0.999 | gate 1.000 | up 0.999 | down 1.000
+  cos_balanced_p0.5      0.996 [0.982, 0.998]   by type: q 0.992 | k 0.978 | v 0.963 | o 0.996 | gate 0.999 | up 0.998 | down 0.998
+  cos_literal_p0.25      0.998 [0.990, 0.999]   by type: q 0.997 | k 0.989 | v 0.978 | o 0.998 | gate 0.999 | up 0.999 | down 0.999
+  cos_literal_p0.5       0.994 [0.968, 0.997]   by type: q 0.988 | k 0.963 | v 0.939 | o 0.994 | gate 0.998 | up 0.997 | down 0.997
+  H1: Spearman(gap, |imb|) = -0.457 (p = 4.1e-07); gap median 10 most / least balanced = 0.370 / 0.312
+  H2: median spread(R)/spread(C~) per matrix = 0.957; P1 False, P2 True
+--- side B  (median [q25, q75] over 112 matrices)
+  spread_C               0.978 [0.881, 1.058]   by type: q 1.030 | k 1.107 | v 1.058 | o 0.971 | gate 0.901 | up 0.873 | down 0.576
+  spread_Ct              0.706 [0.574, 0.883]   by type: q 0.715 | k 1.023 | v 0.910 | o 0.721 | gate 0.575 | up 0.563 | down 0.467
+  spread_Sigma           0.337 [0.235, 0.559]   by type: q 0.401 | k 0.703 | v 0.584 | o 0.336 | gate 0.240 | up 0.229 | down 0.228
+  spread_R               0.665 [0.565, 0.737]   by type: q 0.714 | k 0.726 | v 0.711 | o 0.775 | gate 0.578 | up 0.554 | down 0.425
+  kappa_C                190 [93.4, 438]   by type: q 324 | k 591 | v 334 | o 182 | gate 92.5 | up 95.4 | down 35.6
+  kappa_Ct               53.9 [19.2, 123]   by type: q 78.2 | k 335 | v 108 | o 59.1 | gate 19.3 | up 18.5 | down 11.9
+  kappa_Sigma            4.56 [3.31, 11.1]   by type: q 6.64 | k 19.6 | v 11.6 | o 4 | gate 3.22 | up 3.39 | down 2.62
+  kappa_R                64.7 [25.3, 136]   by type: q 162 | k 154 | v 58.9 | o 103 | gate 27.8 | up 30.7 | down 12
+  R2_Ct_on_Sigma         0.975 [0.964, 0.981]   by type: q 0.959 | k 0.983 | v 0.981 | o 0.980 | gate 0.972 | up 0.969 | down 0.973
+  slope_Ct_on_Sigma      2.014 [1.599, 2.330]   by type: q 1.768 | k 1.428 | v 1.522 | o 2.180 | gate 2.387 | up 2.392 | down 2.034
+  varshare_Sigma         0.241 [0.178, 0.382]   by type: q 0.305 | k 0.480 | v 0.425 | o 0.206 | gate 0.171 | up 0.168 | down 0.232
+  R2_diagCt_on_Sigma     0.526 [0.283, 0.876]   by type: q 0.306 | k 0.888 | v 0.937 | o 0.237 | gate 0.457 | up 0.458 | down 0.824
+  varshare_Sigma_diag    2.242 [1.428, 2.919]   by type: q 2.389 | k 1.423 | v 1.346 | o 5.680 | gate 3.192 | up 2.403 | down 1.272
+  offdiag_frac_R         0.403 [0.290, 0.602]   by type: q 0.384 | k 0.822 | v 0.572 | o 0.514 | gate 0.310 | up 0.286 | down 0.205
+  gap                    0.244 [0.120, 0.306]   by type: q 0.308 | k 0.066 | v 0.183 | o 0.244 | gate 0.324 | up 0.302 | down 0.094
+  cos_actual_p0.25       0.998 [0.996, 0.999]   by type: q 0.996 | k 0.994 | v 0.997 | o 0.999 | gate 0.999 | up 0.999 | down 1.000
+  cos_actual_p0.5        0.993 [0.983, 0.996]   by type: q 0.982 | k 0.973 | v 0.985 | o 0.994 | gate 0.996 | up 0.996 | down 0.998
+  cos_balanced_p0.25     0.999 [0.997, 1.000]   by type: q 0.998 | k 0.994 | v 0.997 | o 0.999 | gate 1.000 | up 1.000 | down 1.000
+  cos_balanced_p0.5      0.996 [0.989, 0.998]   by type: q 0.991 | k 0.976 | v 0.988 | o 0.996 | gate 0.998 | up 0.998 | down 0.999
+  cos_literal_p0.25      0.998 [0.995, 0.999]   by type: q 0.997 | k 0.991 | v 0.995 | o 0.998 | gate 0.999 | up 0.999 | down 1.000
+  cos_literal_p0.5       0.993 [0.984, 0.996]   by type: q 0.988 | k 0.970 | v 0.982 | o 0.993 | gate 0.996 | up 0.996 | down 0.998
+  H1: Spearman(gap, |imb|) = +0.124 (p = 0.19); gap median 10 most / least balanced = 0.243 / 0.302
+  H2: median spread(R)/spread(C~) per matrix = 0.979; P1 False, P2 True
+timing: eval 75 s, 0.92 s per context (true + sampled backward), 384 ms per matrix stats, 168 s total
+
+
+######## Follow-up: commutation identity for the r-side conditioner's effect on the polar step
+source: results/rside_conditioning/commute/per_matrix.json (same 16 contexts; the merged-rule B128 checkpoint is the step listed below, since step 125 had rolled off)
+identity: M = Q P, P = (M Mᵀ)^½ (A) / (MᵀM)^½ (B); cos(polar(XM), polar(M)) = tr(polar(XP))/r;
+comm = ||XP - PX||_F / ||XP||_F; eigoverlap_k = mean over P's top-k eigvecs of max_j |<p_i, c_j>| over C's eigvecs
+(reference for a random basis ≈ sqrt(2 ln r / r) = 0.208); X = C^-p (actual gauge, damp 1e-4) or DiMuon's _conditioner diagonal (A: left, B: right, damping 1e-4) from the stored momentum.
+second order: Q = polar(M); step dA = -t O Q (dB = -t Q_B O); decrease(t, O) = t <L, O> - t²/2 tr(Oᵀ X O Y)/N with
+(notation of docs/notes/lora_effective_schedule.md §7: N = L, C = X, K = Y; O1 = polar(N), gain = ||N||_*/tr N)
+A: L = G_A Qᵀ, X = C_A (sampled-label H), Y = K = Q Sx Qᵀ; B: L = Q_Bᵀ G_B, X = Q_Bᵀ H Q_B, Y = C_B; G = sum-CE gradient
+(true labels) over the 16 contexts. O1 = polar(L) (maximises the linear term; sign convention: step is -O Q, so
+lin_ratio_O1 = <L,O1>/<L,I> >= 1 when <L,I> > 0); Okfac = polar(C_A^-½ P) (A) / polar(P C_B^-½) (B), the rotation
+polar(C^-½ M) applies; O2 = eigvecs of X (descending) onto eigvecs of Y (ascending), signs chosen to maximise <L,O>;
+dec_ratio_O = max_t decrease(O) / max_t decrease(I); comm_XY = ||XY - YX|| / ||XY||.
+
+=== dimuon_b16_s1000: dimuon-lora step 1000  eval_loss recomputed 0.457947
+--- side A_true  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 5.44e-14  median 3.49e-14
+  cosid_absdiff_p0.5     max 4.92e-14  median 3.44e-14
+  cosid_absdiff_dimuon   max 5.92e-14  median 3.53e-14
+  cos_actual_p0.25       0.9971 [0.9918, 0.9983]   by type: q 0.9948 | k 0.9901 | v 0.9842 | o 0.9974 | gate 0.9987 | up 0.9981 | down 0.9986
+  cos_actual_p0.5        0.9879 [0.9626, 0.9927]   by type: q 0.9745 | k 0.9552 | v 0.9482 | o 0.989 | gate 0.9946 | up 0.9919 | down 0.9941
+  comm_p0.25             0.2226 [0.1816, 0.3493]   by type: q 0.3309 | k 0.3504 | v 0.4203 | o 0.2098 | gate 0.1548 | up 0.1916 | down 0.1631
+  comm_p0.5              0.4327 [0.3549, 0.6765]   by type: q 0.6469 | k 0.6818 | v 0.7327 | o 0.414 | gate 0.2984 | up 0.3747 | down 0.3218
+  eigoverlap_P_C_k8      0.3808 [0.3212, 0.4834]   by type: q 0.4914 | k 0.5458 | v 0.2438 | o 0.3263 | gate 0.3582 | up 0.4141 | down 0.3783
+  eigoverlap_P_C_k32     0.3325 [0.2995, 0.3746]   by type: q 0.4377 | k 0.3842 | v 0.2448 | o 0.3044 | gate 0.3143 | up 0.3412 | down 0.3357
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9993 [0.9986, 0.9996]   by type: q 0.9987 | k 0.9989 | v 0.9982 | o 0.9993 | gate 0.9996 | up 0.9995 | down 0.9998
+  comm_dimuon_rcond      0.09521 [0.07575, 0.1244]   by type: q 0.119 | k 0.1022 | v 0.142 | o 0.09109 | gate 0.0735 | up 0.08491 | down 0.05418
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.961 (p = 1.6e-63)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.961 (p = 3e-63)
+  Spearman(comm, 1 - cos) X = dimuon: +0.980 (p = 1.7e-78)
+--- side B  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 4.25e-14  median 3.45e-14
+  cosid_absdiff_p0.5     max 4.80e-14  median 3.42e-14
+  cosid_absdiff_dimuon   max 4.42e-14  median 3.47e-14
+  cos_actual_p0.25       0.9981 [0.9958, 0.999]   by type: q 0.9954 | k 0.9938 | v 0.9967 | o 0.9982 | gate 0.9989 | up 0.9991 | down 0.9992
+  cos_actual_p0.5        0.9916 [0.9814, 0.9956]   by type: q 0.9801 | k 0.9731 | v 0.9852 | o 0.9919 | gate 0.9951 | up 0.9959 | down 0.9967
+  comm_p0.25             0.1462 [0.1083, 0.274]   by type: q 0.2976 | k 0.348 | v 0.2208 | o 0.1332 | gate 0.1119 | up 0.1038 | down 0.0871
+  comm_p0.5              0.2719 [0.2073, 0.5197]   by type: q 0.5624 | k 0.6332 | v 0.423 | o 0.2587 | gate 0.2115 | up 0.2 | down 0.1699
+  eigoverlap_P_C_k8      0.4581 [0.4108, 0.5172]   by type: q 0.4328 | k 0.3416 | v 0.539 | o 0.5235 | gate 0.5053 | up 0.4597 | down 0.415
+  eigoverlap_P_C_k32     0.3583 [0.3391, 0.384]   by type: q 0.3394 | k 0.3204 | v 0.3844 | o 0.3857 | gate 0.3859 | up 0.3642 | down 0.3387
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9998 [0.9989, 0.9999]   by type: q 0.9991 | k 0.9985 | v 0.9992 | o 0.9999 | gate 0.9999 | up 0.9999 | down 1
+  comm_dimuon_rcond      0.05073 [0.02927, 0.1087]   by type: q 0.1069 | k 0.1211 | v 0.094 | o 0.03217 | gate 0.03301 | up 0.0265 | down 0.01782
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.987 (p = 1.7e-89)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.985 (p = 2.3e-86)
+  Spearman(comm, 1 - cos) X = dimuon: +0.996 (p = 3.9e-117)
+--- second order so_A (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.312
+  cos_O1                 -0.003546 [-0.006177, 0.001113]   by type: q 0.0007932 | k -0.001628 | v -0.001988 | o -0.005134 | gate -0.003304 | up -0.005023 | down -0.004554
+  lin_ratio_O1           -41.78 [-93.17, 59.79]   by type: q -51.71 | k 43.87 | v -26.86 | o -61.24 | gate -41.36 | up -40.23 | down -44.36
+  comm_XY                0.966 [0.8793, 1.091]   by type: q 0.9795 | k 1.136 | v 1.241 | o 0.8844 | gate 0.8565 | up 0.9181 | down 0.8987
+  cos_Okfac              0.988 [0.9626, 0.9927]   by type: q 0.9745 | k 0.955 | v 0.9496 | o 0.9894 | gate 0.9947 | up 0.9921 | down 0.9943
+  cos_O2                 -0.0001417 [-0.003038, 0.001787]   by type: q -0.0004514 | k 0.0009287 | v -0.0006948 | o -0.001322 | gate -0.0006053 | up -0.0001272 | down 0.001279
+  dec_ratio_O1           1.827e+04 [4158, 1.077e+05]   by type: q 4832 | k 7238 | v 3.397e+04 | o 1.515e+04 | gate 1.682e+05 | up 2.938e+05 | down 6.539e+04
+  dec_ratio_Okfac        1.066 [0.107, 1.569]   by type: q 2.496 | k 1.141 | v 0.5894 | o 1.299 | gate 1.181 | up 0.03588 | down 1.02
+  dec_ratio_O2           660.1 [153.7, 2763]   by type: q 132.9 | k 937.9 | v 1668 | o 135.4 | gate 1482 | up 2763 | down 468.4
+--- second order so_B (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.161
+  cos_O1                 -0.004545 [-0.009659, -0.0003219]   by type: q -0.0003507 | k -0.002811 | v -0.004515 | o -0.004986 | gate -0.006992 | up -0.006691 | down -0.004639
+  lin_ratio_O1           -52.09 [-129.4, -25.59]   by type: q -75.21 | k -28.57 | v -48.21 | o -97.72 | gate -40.26 | up -30.17 | down -82.55
+  comm_XY                1.043 [0.9276, 1.124]   by type: q 1.091 | k 1.154 | v 1.176 | o 0.8907 | gate 0.9866 | up 0.9839 | down 0.7876
+  cos_Okfac              0.9916 [0.9814, 0.9956]   by type: q 0.9801 | k 0.9731 | v 0.9852 | o 0.9919 | gate 0.9951 | up 0.9959 | down 0.9967
+  cos_O2                 -0.0002893 [-0.002546, 0.001823]   by type: q 0.0004789 | k -0.0023 | v 0.0005101 | o -0.0004858 | gate -0.001356 | up -0.0003974 | down 0.0009686
+  dec_ratio_O1           2.391e+04 [4243, 4.743e+04]   by type: q 2.616e+04 | k 2993 | v 2.893e+04 | o 4.165e+05 | gate 2524 | up 3.407e+04
+  dec_ratio_Okfac        0.9554 [0.6315, 1.56]   by type: q 2.477 | k 0.713 | v 0.632 | o 2.192 | gate 0.9789 | up 1.523
+  dec_ratio_O2           407.7 [178.4, 534]   by type: q 441.6 | k 230.6 | v 484 | o 2269 | gate 19.73 | up 214
+
+=== mfro_dimuon_b128_s375: dimuon-split-lora step 375  eval_loss recomputed 0.448532
+--- side A_true  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 1.27e-13  median 3.47e-14
+  cosid_absdiff_p0.5     max 5.82e-13  median 3.41e-14
+  cosid_absdiff_dimuon   max 1.18e-13  median 3.47e-14
+  cos_actual_p0.25       0.9984 [0.9929, 0.9993]   by type: q 0.9967 | k 0.9913 | v 0.9816 | o 0.9985 | gate 0.9994 | up 0.9993 | down 0.9992
+  cos_actual_p0.5        0.9934 [0.967, 0.997]   by type: q 0.986 | k 0.9629 | v 0.9449 | o 0.994 | gate 0.9977 | up 0.9972 | down 0.9969
+  comm_p0.25             0.1617 [0.1027, 0.2834]   by type: q 0.2159 | k 0.2959 | v 0.4965 | o 0.148 | gate 0.08725 | up 0.09771 | down 0.1088
+  comm_p0.5              0.3192 [0.204, 0.5654]   by type: q 0.4288 | k 0.5922 | v 0.7721 | o 0.2935 | gate 0.1717 | up 0.1931 | down 0.2151
+  eigoverlap_P_C_k8      0.2986 [0.2454, 0.3677]   by type: q 0.3735 | k 0.34 | v 0.2425 | o 0.265 | gate 0.2449 | up 0.2629 | down 0.3754
+  eigoverlap_P_C_k32     0.2759 [0.2475, 0.3147]   by type: q 0.3315 | k 0.3006 | v 0.2409 | o 0.267 | gate 0.237 | up 0.2552 | down 0.3236
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9997 [0.999, 0.9999]   by type: q 0.9995 | k 0.9994 | v 0.9981 | o 0.9997 | gate 0.9999 | up 0.9999 | down 0.9999
+  comm_dimuon_rcond      0.05575 [0.03805, 0.1043]   by type: q 0.08013 | k 0.0761 | v 0.159 | o 0.05688 | gate 0.03669 | up 0.04231 | down 0.03298
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.979 (p = 1.3e-77)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.980 (p = 1.9e-78)
+  Spearman(comm, 1 - cos) X = dimuon: +0.991 (p = 7.3e-97)
+--- side B  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 3.87e-14  median 3.45e-14
+  cosid_absdiff_p0.5     max 3.66e-14  median 3.41e-14
+  cosid_absdiff_dimuon   max 4.13e-14  median 3.47e-14
+  cos_actual_p0.25       0.9983 [0.9964, 0.9991]   by type: q 0.9967 | k 0.9934 | v 0.997 | o 0.9987 | gate 0.999 | up 0.9992 | down 0.9994
+  cos_actual_p0.5        0.9925 [0.9845, 0.996]   by type: q 0.9855 | k 0.9716 | v 0.987 | o 0.9943 | gate 0.9955 | up 0.9964 | down 0.9976
+  comm_p0.25             0.1367 [0.09911, 0.2339]   by type: q 0.2646 | k 0.3137 | v 0.156 | o 0.1148 | gate 0.1041 | up 0.09739 | down 0.07816
+  comm_p0.5              0.259 [0.1912, 0.4476]   by type: q 0.4927 | k 0.5831 | v 0.3146 | o 0.2201 | gate 0.2009 | up 0.1874 | down 0.1482
+  eigoverlap_P_C_k8      0.4354 [0.3815, 0.4793]   by type: q 0.4034 | k 0.3369 | v 0.3811 | o 0.475 | gate 0.4758 | up 0.4706 | down 0.4461
+  eigoverlap_P_C_k32     0.333 [0.3102, 0.3641]   by type: q 0.3262 | k 0.3077 | v 0.3047 | o 0.3436 | gate 0.3839 | up 0.3663 | down 0.3236
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9999 [0.9994, 0.9999]   by type: q 0.9993 | k 0.9985 | v 0.9999 | o 0.9999 | gate 0.9999 | up 0.9999 | down 1
+  comm_dimuon_rcond      0.03352 [0.02261, 0.08451]   by type: q 0.09665 | k 0.1279 | v 0.02964 | o 0.02322 | gate 0.02869 | up 0.02652 | down 0.01749
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.972 (p = 2.6e-71)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.981 (p = 2.3e-80)
+  Spearman(comm, 1 - cos) X = dimuon: +0.992 (p = 2.9e-99)
+--- second order so_A (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.143
+  cos_O1                 -0.003042 [-0.005808, 0.001192]   by type: q -0.00193 | k -0.002781 | v -0.0003263 | o -0.004549 | gate -0.00339 | up -0.003029 | down -0.004204
+  lin_ratio_O1           -68.03 [-136.3, -40.67]   by type: q -78.09 | k -52.71 | v -43.56 | o -105.7 | gate -85.19 | up -94.99 | down -65.04
+  comm_XY                0.8788 [0.7415, 1.071]   by type: q 0.9215 | k 1.105 | v 1.249 | o 0.7673 | gate 0.6049 | up 0.6661 | down 0.8517
+  cos_Okfac              0.9938 [0.9675, 0.9972]   by type: q 0.9864 | k 0.9634 | v 0.9455 | o 0.9942 | gate 0.9977 | up 0.9972 | down 0.9971
+  cos_O2                 -0.0002172 [-0.002224, 0.001747]   by type: q 0.0005101 | k -0.000187 | v -0.0002013 | o 0.0007342 | gate 0.0008601 | up -0.001586 | down -0.001984
+  dec_ratio_O1           2.311e+04 [9820, 1.333e+05]   by type: q 8568 | k 2.37e+04 | v 6.876e+04 | o 1.74e+05 | gate 1.576e+04 | down 4.866e+04
+  dec_ratio_Okfac        0.8818 [0.3813, 1.697]   by type: q 1.304 | k 0.8812 | v 0 | o 2.168 | gate 0.8825 | down 0.5593
+  dec_ratio_O2           1751 [173.8, 6306]   by type: q 162.5 | k 2159 | v 4671 | o 1343 | gate 88.06 | down 426.8
+--- second order so_B (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.214
+  cos_O1                 -0.004204 [-0.007638, -0.0004475]   by type: q -0.002044 | k -0.002371 | v -0.00124 | o -0.003706 | gate -0.007049 | up -0.007536 | down -0.00694
+  lin_ratio_O1           -70.4 [-121.1, -38.47]   by type: q -69.27 | k -42.63 | v -105.9 | o -94.8 | gate -69.73 | up -64.61 | down -79.57
+  comm_XY                1.006 [0.9031, 1.137]   by type: q 1.11 | k 1.2 | v 0.9384 | o 0.8282 | gate 0.9926 | up 1.007 | down 0.8874
+  cos_Okfac              0.9925 [0.9845, 0.996]   by type: q 0.9855 | k 0.9716 | v 0.987 | o 0.9943 | gate 0.9955 | up 0.9964 | down 0.9976
+  cos_O2                 -0.0001656 [-0.002401, 0.001945]   by type: q -6.143e-06 | k -0.00145 | v -0.0001729 | o -0.0004781 | gate 0.0009683 | up 0.0002861 | down -0.001102
+  dec_ratio_O1           2.288e+04 [7118, 4.665e+04]   by type: q 5932 | k 8350 | v 4.79e+04 | o 3.901e+04 | gate 1.429e+06 | up 1.957e+04 | down 2.339e+04
+  dec_ratio_Okfac        1.032 [0.6674, 1.899]   by type: q 0.4667 | k 0.9576 | v 1.06 | o 1.136 | gate 0 | up 1.654 | down 0.9017
+  dec_ratio_O2           361.5 [179, 1029]   by type: q 191.6 | k 382.1 | v 923.6 | o 465.8 | gate 2.19e+04 | up 219.5 | down 144
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  eval_loss recomputed 0.355700
+--- side A_true  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 7.05e-14  median 3.43e-14
+  cosid_absdiff_p0.5     max 2.02e-13  median 3.43e-14
+  cosid_absdiff_dimuon   max 5.72e-14  median 3.47e-14
+  cos_actual_p0.25       0.9976 [0.9914, 0.9988]   by type: q 0.9966 | k 0.9906 | v 0.9789 | o 0.9975 | gate 0.9989 | up 0.9987 | down 0.9992
+  cos_actual_p0.5        0.9894 [0.9632, 0.9948]   by type: q 0.985 | k 0.9581 | v 0.9331 | o 0.9892 | gate 0.9952 | up 0.9945 | down 0.9964
+  comm_p0.25             0.1946 [0.1332, 0.2913]   by type: q 0.2228 | k 0.3131 | v 0.5004 | o 0.1911 | gate 0.1291 | up 0.1354 | down 0.117
+  comm_p0.5              0.4053 [0.2744, 0.5953]   by type: q 0.4531 | k 0.6344 | v 0.7862 | o 0.3959 | gate 0.2676 | up 0.2836 | down 0.241
+  eigoverlap_P_C_k8      0.2542 [0.2416, 0.275]   by type: q 0.3329 | k 0.2718 | v 0.2441 | o 0.2554 | gate 0.2395 | up 0.2567 | down 0.2504
+  eigoverlap_P_C_k32     0.261 [0.248, 0.2737]   by type: q 0.301 | k 0.2712 | v 0.2449 | o 0.2629 | gate 0.249 | up 0.2587 | down 0.2626
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9995 [0.9992, 0.9998]   by type: q 0.9993 | k 0.9993 | v 0.998 | o 0.9994 | gate 0.9998 | up 0.9998 | down 0.9998
+  comm_dimuon_rcond      0.07389 [0.05762, 0.09944]   by type: q 0.08902 | k 0.07627 | v 0.15 | o 0.08099 | gate 0.05507 | up 0.05811 | down 0.05104
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.965 (p = 7.2e-66)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.964 (p = 2.3e-65)
+  Spearman(comm, 1 - cos) X = dimuon: +0.977 (p = 1.1e-75)
+--- side B  (median [q25, q75]; by-type medians)
+  cosid_absdiff_p0.25    max 4.17e-14  median 3.46e-14
+  cosid_absdiff_p0.5     max 4.43e-14  median 3.43e-14
+  cosid_absdiff_dimuon   max 4.36e-14  median 3.47e-14
+  cos_actual_p0.25       0.9985 [0.9961, 0.9992]   by type: q 0.9959 | k 0.9937 | v 0.9968 | o 0.9987 | gate 0.9991 | up 0.9992 | down 0.9996
+  cos_actual_p0.5        0.9933 [0.9831, 0.9963]   by type: q 0.9825 | k 0.9728 | v 0.985 | o 0.9942 | gate 0.996 | up 0.9963 | down 0.9982
+  comm_p0.25             0.1357 [0.09764, 0.2526]   by type: q 0.2707 | k 0.3247 | v 0.2001 | o 0.1121 | gate 0.09939 | up 0.1008 | down 0.06667
+  comm_p0.5              0.2586 [0.187, 0.4866]   by type: q 0.5137 | k 0.6033 | v 0.3845 | o 0.2198 | gate 0.1966 | up 0.1996 | down 0.1274
+  eigoverlap_P_C_k8      0.5074 [0.3809, 0.5776]   by type: q 0.3735 | k 0.3421 | v 0.6223 | o 0.5638 | gate 0.501 | up 0.5335 | down 0.5077
+  eigoverlap_P_C_k32     0.3609 [0.3311, 0.4146]   by type: q 0.3168 | k 0.3306 | v 0.4305 | o 0.3913 | gate 0.3791 | up 0.3979 | down 0.345
+  rank_P                 256 [256, 256]   by type: q 256 | k 256 | v 256 | o 256 | gate 256 | up 256 | down 256
+  cos_dimuon_rcond       0.9999 [0.999, 1]   by type: q 0.9992 | k 0.9986 | v 0.9993 | o 0.9999 | gate 1 | up 1 | down 1
+  comm_dimuon_rcond      0.03889 [0.02112, 0.1013]   by type: q 0.09436 | k 0.1221 | v 0.08874 | o 0.02941 | gate 0.01978 | up 0.02227 | down 0.01521
+  Spearman(comm, 1 - cos) X = C^-1/4: +0.988 (p = 3.6e-91)
+  Spearman(comm, 1 - cos) X = C^-1/2: +0.988 (p = 3.3e-91)
+  Spearman(comm, 1 - cos) X = dimuon: +0.998 (p = 2.9e-130)
+--- second order so_A (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.339
+  cos_O1                 -0.002055 [-0.005615, 0.00213]   by type: q 0.0006563 | k -0.0007617 | v -0.003489 | o -0.001505 | gate -0.004673 | up -0.001569 | down -0.0007679
+  lin_ratio_O1           -69.62 [-126.3, 77.27]   by type: q 7.217 | k -66.53 | v -63.64 | o -87.48 | gate -82.08 | up -86.86 | down -30.08
+  comm_XY                0.7785 [0.697, 1.071]   by type: q 0.8652 | k 1.117 | v 1.244 | o 0.7431 | gate 0.6915 | up 0.7129 | down 0.6962
+  cos_Okfac              0.9895 [0.9634, 0.9947]   by type: q 0.9856 | k 0.9582 | v 0.9318 | o 0.9893 | gate 0.9953 | up 0.9944 | down 0.9964
+  cos_O2                 -0.0001823 [-0.00224, 0.00256]   by type: q 0.0007525 | k -0.001366 | v -0.0008665 | o 0.00116 | gate 0.0002951 | up -9.703e-05 | down -6.654e-05
+  dec_ratio_O1           1.756e+04 [5754, 9.517e+04]   by type: q 3.132e+04 | k 4574 | v 5635 | o 1.552e+05 | gate 5.47e+04 | up 6960 | down 1.137e+05
+  dec_ratio_Okfac        1.154 [0.7647, 1.397]   by type: q 1.16 | k 1.407 | v 0.97 | o 1.315 | gate 0.9308 | up 1.154 | down 0.7913
+  dec_ratio_O2           254.3 [94.65, 1319]   by type: q 400.6 | k 169.5 | v 779.6 | o 1525 | gate 508.9 | up 67.61 | down 1255
+--- second order so_B (step -t O Q; K-FAC quadratic, sampled-label H; median [q25, q75]; by type)
+  fraction of matrices with <G, Q> > 0 (momentum polar is a descent direction): 0.330
+  cos_O1                 -0.001549 [-0.005139, 0.000882]   by type: q 0.0002783 | k -0.0006616 | v -0.0004921 | o -0.0006774 | gate -0.004749 | up -0.003235 | down -0.003304
+  lin_ratio_O1           -68.95 [-176.5, 86.61]   by type: q -50.18 | k -24.71 | v -87.22 | o -128.1 | gate -79.75 | up -92.89 | down -58.73
+  comm_XY                1.04 [0.9238, 1.14]   by type: q 1.106 | k 1.15 | v 1.168 | o 0.8557 | gate 0.9351 | up 0.9707 | down 0.9165
+  cos_Okfac              0.9933 [0.9831, 0.9963]   by type: q 0.9825 | k 0.9728 | v 0.985 | o 0.9942 | gate 0.996 | up 0.9963 | down 0.9982
+  cos_O2                 0.0006961 [-0.002059, 0.002377]   by type: q -0.0006994 | k 0.001606 | v 0.0002718 | o 0.001204 | gate -0.0004145 | up 0.0003316 | down 0.0001147
+  dec_ratio_O1           2.601e+04 [9227, 1.449e+05]   by type: q 3.59e+04 | k 2170 | v 1.943e+04 | o 4.036e+04 | gate 6.029e+04 | up 8.087e+05 | down 7.583e+04
+  dec_ratio_Okfac        0.8655 [0.1864, 1.031]   by type: q 0.1497 | k 0.7229 | v 0.5617 | o 0.925 | gate 1.392 | up 0.4328 | down 0.9853
+  dec_ratio_O2           467.2 [176.7, 961.4]   by type: q 578.7 | k 135.4 | v 455.1 | o 228.2 | gate 547.2 | up 5961 | down 412.1
+
+{"event": "done", "sec": 517.5844023227692}
+EXIT 0
