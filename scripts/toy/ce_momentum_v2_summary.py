@@ -86,7 +86,8 @@ def main():
             o = old.get(f"{opt}_B{B}")
             if o and (m, a, b, N) == (32, 1.0, 0.15, 64000):
                 comb = math.sqrt(se ** 2 + o["paired_se"] ** 2)
-                line += f"  | old {o['paired_mean']:+.4f} ± {o['paired_se']:.4f}: (v2-old)/SE {(pm - o['paired_mean']) / comb:+.1f}"
+                line += f"  | old {o['paired_mean']:+.4f} ± {o['paired_se']:.4f}: (v2-old)/SE {(pm - o['paired_mean']) / comb:+.1f}" + (
+                    "" if o.get("bracketed", True) else " (old UNBRACKETED: not a comparison)")
             print(line)
             js[f"m{m}_a{a:g}_b{b:g}_N{N}_{opt}_B{B}"] = dict(delta=pm, se=se, n=len(diffs), bracketed=br,
                                                               lr05=x["lr"], lr09=y["lr"], L05=x["best"], L09=y["best"],
