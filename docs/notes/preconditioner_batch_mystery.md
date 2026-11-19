@@ -78,6 +78,12 @@ Each entry gives the test and its result.
    A refresh warmup (`--lowrank_refresh_warmup`) adds refreshes only before the first regular one, so it is not expected to change the final loss either.
 3. **Task saturation in the toy.** The toy's floor, measured by population-objective minimization, is $L_\infty = 0.1787$ (`results/lora_teacher_ce/floor_summary.txt`), well below the tuned losses. The LLM floor is not identified from runs of up to 18000 steps (scorecard row 11).
 4. **Conditioner power, conditioner source and r × r whitening** as causes of the momentum split (§5).
+5. **A stronger r-side (rank-side) preconditioner as a missing lever.** Expected effect at most about 0.001, from three independent checks:
+   - *LLM ablation.* DiMuon with its r-side diagonal conditioner set to identity (`logs/lin0_dimuon_dside_llama32_openmath_r256`, batch 16, linear decay) ends at 0.34752 at the tuned lr 0.003, against 0.34751 with it.
+   - *One-step prediction* at a step-1000 DiMuon checkpoint (`results/dimuon_cond/onestep_dimuon_r256_s1000.json`, line-search predicted decrease): $2.54\times10^{-5}$ with both conditioners and $2.54\times10^{-5}$ with the d-side one only. It predicted the null the ablation then measured.
+   - *Toy, full r × r* (sweep G setting, 3 seeds, every optimum interior): r × r whitening on or off changes the tuned loss by at most 0.0003 under either magnitude rule (`results/lora_teacher_ce/rside_2x2_summary.txt`); a K-FAC r-side factor $C_A = B^\top\mathbb E[\delta\delta^\top]B$, $C_B = A\Sigma_xA^\top$ on DiMuon under the merged rule ties at power $-1/4$ and loses about 0.0006 at power $-1/2$ (`results/lora_teacher_ce/kfac_rside_summary.txt`).
+   
+   The LLM ablation covers DiMuon's diagonal r side only; the full r × r case rests on the toy.
 
 ## 4. Toy model
 
