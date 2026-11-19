@@ -443,3 +443,56 @@ def test_drain_checkpoint_matches_constant_run(mods):
     kb = {t: k for t, k, _ in rb[0]["curve"]}
     assert t0 in kb and kb[t0] == ka[t0]
     assert rb[0]["knobs"]["drain_t0"] == t0 and rb[0]["final"] is not None
+
+
+def test_quad_loss_path(mods):
+    """Sweep K quadratic: quad_eval equals the Monte-Carlo noise-free loss, and a quad cell inside a batch (with a CE
+    companion) matches a hand-written single-cell loop with the same draw order (z, eps1, eps2)."""
+    lt, ce, tb = mods
+    from lora_playground.train import build_optimizer_from_args, make_parser
+    torch.manual_seed(0)
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.05, seed=0, beta1=0.9, loss_kind="quad", quad_sigma=0.3)
+    pb = ce.make_problem(target, "cpu")
+    pb["Dq1"], pb["Dq2"] = pb["T1"] - pb["W1"], pb["T2"] - pb["W2"]
+    net = ce.Net(target.d_in, target.d_h, target.V, target.r, target.seed)
+    with torch.no_grad():                              # Monte-Carlo check of quad_eval at a random adapter
+        for mm in (net.m1, net.m2):
+            mm.lora_B["default"].weight.normal_()
+        c0 = tb.cell_namespace(target)
+        c0.net, c0.pb = net, pb
+        z = torch.randn(200000, target.d_in)
+        x = (z * pb["sq"][None, :]) @ pb["Vx"].T
+        E1 = net.m1.dW() - pb["Dq1"]
+        E2 = net.m2.dW() - pb["Dq2"]
+        mc = 0.5 * (x @ E1.T).pow(2).sum(1).mean() + 0.5 * ((x @ pb["W1"].T) @ E2.T).pow(2).sum(1).mean()
+        assert tb.quad_eval(c0) == pytest.approx(float(mc), rel=2e-2)
+    net = ce.Net(target.d_in, target.d_h, target.V, target.r, target.seed)
+    T = target.N // target.B
+    args = make_parser().parse_args(tb.cell_argv(target, target.lr, T))
+    optim, _ = build_optimizer_from_args(args, net, args.optimizer, None, None)
+    lrs = tb.lr_schedule(target, T)
+    g = torch.Generator().manual_seed(1_000_000 + target.seed)
+    rec = {int(round(T * f)) for f in rec_fracs}
+    c0 = tb.cell_namespace(target)
+    c0.net, c0.pb = net, pb
+    ref = [(0, tb.quad_eval(c0))]
+    for t in range(T):
+        z = torch.randn(target.B, target.d_in, generator=g)
+        x = (z * pb["sq"][None, :]) @ pb["Vx"].T
+        e1 = torch.randn(target.B, target.d_h, generator=g)
+        e2 = torch.randn(target.B, target.V, generator=g)
+        y1 = x @ pb["Dq1"].T + 0.3 * e1
+        h0 = x @ pb["W1"].T
+        y2 = h0 @ pb["Dq2"].T + 0.3 * e2
+        loss = 0.5 * (x @ net.m1.dW().T - y1).pow(2).sum(1).mean() + 0.5 * (h0 @ net.m2.dW().T - y2).pow(2).sum(1).mean()
+        optim.zero_grad(set_to_none=True)
+        loss.backward()
+        optim.param_groups[0]["lr"] = lrs[t]
+        optim.step()
+        if t + 1 in rec:
+            ref.append((t + 1, tb.quad_eval(c0)))
+    comp = [dict(opt="nys_mfro", lr=0.03, seed=1, loss_kind="quad", quad_sigma=0.3), dict(opt="nys_mfro", lr=0.05, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4 * max(1.0, ref[0][1])
+    assert ra[0]["knobs"]["loss_kind"] == "quad" and ra[0]["final"] < ref[0][1]

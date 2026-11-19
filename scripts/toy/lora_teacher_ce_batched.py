@@ -472,6 +472,16 @@ def sharp_record(c, step, lr_t, theta0):
                 dnorm2=float(sum((d.double() ** 2).sum() for d in D)))
 
 
+@torch.no_grad()
+def quad_eval(c):
+    """Population excess loss of the quadratic (sweep K): 1/2 tr(E1 Sigma_x E1^T) + 1/2 tr(E2 Sigma_h E2^T),
+    E_k = dW_k - Dq_k, Sigma_x = Vx diag(sq^2) Vx^T, Sigma_h = W1 Sigma_x W1^T (the frozen base layer's hidden)."""
+    L = c.pb["Vx"] * c.pb["sq"][None, :]                       # Sigma_x = L L^T
+    E1 = c.net.m1.dW() - c.pb["Dq1"]
+    E2 = c.net.m2.dW() - c.pb["Dq2"]
+    return float(0.5 * (E1 @ L).pow(2).sum() + 0.5 * (E2 @ (c.pb["W1"] @ L)).pow(2).sum())
+
+
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     """Train every cell of `cells_spec` (list of namespaces with opt, B, m, lr, seed and the knobs of ce.add_args)
     in one batch. Returns one record per cell, in input order."""
@@ -519,14 +529,24 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     # forward groups: same examples per step and dimensions -> one bmm chain
     fwd = {}
     for c in cells:
-        fwd.setdefault((c.n, c.d_in, c.d_h, c.V, c.r), []).append(c)
-    fwd = [dict(cells=cs, W1=torch.stack([c.pb["W1"] for c in cs]), W2=torch.stack([c.pb["W2"] for c in cs]),
-                b=torch.stack([c.pb["b"] for c in cs]), scale=cs[0].net.m1.scale) for cs in fwd.values()]
+        c.quad = getattr(c, "loss_kind", "ce") == "quad"
+        if c.quad:
+            assert not (c.bn_steps or c.d1_steps), "B_noise / d1 probes are CE-only"
+            c.pb.setdefault("Dq1", c.pb["T1"] - c.pb["W1"])      # teacher deltas delta_scale * D1, D2
+            c.pb.setdefault("Dq2", c.pb["T2"] - c.pb["W2"])
+        fwd.setdefault((c.quad, c.n, c.d_in, c.d_h, c.V, c.r), []).append(c)
+    fwd = [dict(cells=cs, quad=cs[0].quad, W1=torch.stack([c.pb["W1"] for c in cs]),
+                W2=torch.stack([c.pb["W2"] for c in cs]), b=torch.stack([c.pb["b"] for c in cs]),
+                scale=cs[0].net.m1.scale,
+                Dq1=torch.stack([c.pb["Dq1"] for c in cs]) if cs[0].quad else None,
+                Dq2=torch.stack([c.pb["Dq2"] for c in cs]) if cs[0].quad else None,
+                sig=torch.tensor([float(getattr(c, "quad_sigma", 0.0)) for c in cs], device=dev).view(-1, 1, 1))
+           for cs in fwd.values()]
     for f in fwd:
         assert all(c.net.m1.scale == f["scale"] and c.net.m2.scale == f["scale"] for c in f["cells"])
 
     def record(c, t):
-        kl = float("nan") if c.nan_pending else ce.evaluate(c.net, c.pb)[0]
+        kl = float("nan") if c.nan_pending else (quad_eval(c) if c.quad else ce.evaluate(c.net, c.pb)[0])
         c.curve.append((t, kl, c.lrs[max(t - 1, 0)]))
         if not math.isfinite(kl):
             c.done = True
@@ -543,6 +563,19 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         # batch shape is fixed; their lr is 0 and their records are closed)
         losses = []
         for f in fwd:
+            if f["quad"]:                             # x ~ N(0, Sigma_x); label noise on both layers' targets
+                xs, e1, e2 = [], [], []
+                for c in f["cells"]:
+                    z = torch.randn(c.n, c.d_in, device=dev, generator=c.g)
+                    xs.append((z * c.pb["sq"][None, :]) @ c.pb["Vx"].T)
+                    e1.append(torch.randn(c.n, c.d_h, device=dev, generator=c.g))
+                    e2.append(torch.randn(c.n, c.V, device=dev, generator=c.g))
+                X = torch.stack(xs)
+                H0 = torch.bmm(X, f["W1"].transpose(1, 2))
+                f["X"], f["H0"] = X, H0
+                f["Y1"] = torch.bmm(X, f["Dq1"].transpose(1, 2)) + f["sig"] * torch.stack(e1)
+                f["Y2"] = torch.bmm(H0, f["Dq2"].transpose(1, 2)) + f["sig"] * torch.stack(e2)
+                continue
             xs, ys = [], []
             for c in f["cells"]:
                 x, p = ce.sample(c.pb, c, c.n, c.g, dev)
@@ -557,6 +590,11 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 B1 = torch.stack([c.net.m1.lora_B["default"].weight for c in cs])
                 A2 = torch.stack([c.net.m2.lora_A["default"].weight for c in cs])
                 B2 = torch.stack([c.net.m2.lora_B["default"].weight for c in cs])
+                if f["quad"]:                         # 1/2 ||x dW1^T - y1||^2 + 1/2 ||h0 dW2^T - y2||^2, batch mean
+                    r1 = torch.bmm(f["X"], torch.bmm(f["scale"] * B1, A1).transpose(1, 2)) - f["Y1"]
+                    r2 = torch.bmm(f["H0"], torch.bmm(f["scale"] * B2, A2).transpose(1, 2)) - f["Y2"]
+                    losses.append((cs, 0.5 * (r1 * r1).sum(-1).mean(1) + 0.5 * (r2 * r2).sum(-1).mean(1)))
+                    continue
                 h = torch.bmm(f["X"], (f["W1"] + torch.bmm(f["scale"] * B1, A1)).transpose(1, 2))
                 logits = torch.bmm(h, (f["W2"] + torch.bmm(f["scale"] * B2, A2)).transpose(1, 2)) + f["b"][:, None]
                 n, V = logits.shape[1], logits.shape[2]
@@ -636,7 +674,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             if t + 1 in c.rec and not c.done and t < c.T:
                 record(c, t + 1)
             if t + 1 == c.T and c.dead_at is None:
-                c.final = ce.evaluate(c.net, c.pb)
+                c.final = (quad_eval(c),) * 2 if c.quad else ce.evaluate(c.net, c.pb)
         if log_every and (t + 1) % log_every == 0:
             print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
     mfro = {}                                         # cell idx -> [floor hits, steps] summed over the two slots
@@ -667,6 +705,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         r["knobs"] = {k: getattr(c, k) for k in RECORD_KNOBS}
         r["knobs"]["T_ref"] = t_ref(c)
         r["knobs"]["schedule"] = c.schedule
+        if c.quad:
+            r["knobs"].update(loss_kind="quad", quad_sigma=float(getattr(c, "quad_sigma", 0.0)))
         if c.schedule == "wsd":
             r["knobs"]["wsd_frac"] = getattr(c, "wsd_frac", 0.1)
         if c.schedule == "drain":
