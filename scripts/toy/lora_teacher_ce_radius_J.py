@@ -114,9 +114,10 @@ def summary(gpu):
 
     def pg(a, b, i):
         s_ = sorted(set(a) & set(b))
-        d = [a[s][i] - b[s][i] for s in s_]
-        if i == 2:
+        if i == 2:                                     # F = L_ckpt - L_dr
             d = [(a[s][0] - a[s][1]) - (b[s][0] - b[s][1]) for s in s_]
+        else:
+            d = [a[s][i] - b[s][i] for s in s_]
         return float(np.mean(d)), (ms.sd(d) / math.sqrt(len(d)) if len(d) > 1 else float("nan"))
     for o1, o2, Bs in PAIRS:
         for B in Bs:
