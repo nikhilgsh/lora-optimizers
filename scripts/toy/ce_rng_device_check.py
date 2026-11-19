@@ -9,10 +9,18 @@ import torch
 import ce_mgd as mg
 import lora_teacher_ce as ce
 
-a_ = mg.g_namespace()
-pb = ce.make_problem(a_, "cuda")
-g = torch.Generator(device="cuda").manual_seed(1_000_100)
-x, p = ce.sample(pb, a_, 16384, g, "cuda")
-y = torch.multinomial(p, 1, generator=g)
-print(torch.cuda.get_device_name(0), "x_eval %.6f p_eval %.6f x %.6f y %d" % (
-    pb["x_eval"].double().sum().item(), (pb["p_eval"].double() ** 2).sum().item(), x.double().sum().item(), y.sum().item()))
+
+def fingerprint():
+    """The line printed by this script: '<GPU name> x_eval .. p_eval .. x .. y ..'."""
+    a_ = mg.g_namespace()
+    pb = ce.make_problem(a_, "cuda")
+    g = torch.Generator(device="cuda").manual_seed(1_000_100)
+    x, p = ce.sample(pb, a_, 16384, g, "cuda")
+    y = torch.multinomial(p, 1, generator=g)
+    return torch.cuda.get_device_name(0) + " x_eval %.6f p_eval %.6f x %.6f y %d" % (
+        pb["x_eval"].double().sum().item(), (pb["p_eval"].double() ** 2).sum().item(), x.double().sum().item(),
+        y.sum().item())
+
+
+if __name__ == "__main__":
+    print(fingerprint())

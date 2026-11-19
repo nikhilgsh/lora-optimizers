@@ -49,7 +49,7 @@ def test_init_equals_base(mods, mode):
     a_ = tiny(mg)
     base = mg.Toy([0, 1], 4, 0.3, mode=mode, dev="cpu", a_=a_)
     ref = base.kl(base.run([])[0]).tolist()
-    for arm in ("rside", "dside", "scalar", "svd"):
+    for arm in ("rside", "dside", "scalar", "svd", "c1", "kdir"):
         t = mg.Toy([0, 1], 4, 0.3, arm=arm, mode=mode, dev="cpu", a_=a_)
         assert t.kl(t.run(mg.init_meta(arm, 4, a_.r, t.dims, "cpu", t.dt))[0]).tolist() == ref, arm
 
@@ -111,3 +111,44 @@ def test_metasmoothness(mods):
     th = torch.randn(50)
     assert mg.metasmoothness(th, th + 0.1, th + 0.2, 0.1) == pytest.approx(1.0)
     assert mg.metasmoothness(th, th + 0.1, th + 0.05, 0.1) == pytest.approx(-1.0)
+
+
+def test_kdir_gains_and_gn(mods):
+    """kdir_gains is exactly 1 at (gamma, delta) = 0 and keeps sum k^2 e = sum e; gn_rank1 equals the GN quadratic form
+    of the minibatch CE along the rank-1 direction computed by brute force (Jacobian-vector product of the logits)."""
+    mg, _ = mods
+    g = torch.Generator().manual_seed(5)
+    S, h, e = (torch.rand(3, 4, generator=g, dtype=torch.float64) + 0.1 for _ in range(3))
+    z = torch.zeros(3, dtype=torch.float64)
+    assert torch.equal(mg.kdir_gains(S, h, e, z, z), torch.ones(3, 4, dtype=torch.float64))
+    k = mg.kdir_gains(S, h, e, torch.tensor([0.5, -1.0, 2.0], dtype=torch.float64), torch.tensor([0.3, 0.0, -0.7], dtype=torch.float64))
+    assert torch.allclose((k * k * e).sum(-1), e.sum(-1))
+    n, d_in, d_out, V, r = 7, 5, 6, 9, 3
+    x = torch.randn(2, n, d_in, generator=g, dtype=torch.float64)
+    M1 = torch.randn(2, d_out, d_in, generator=g, dtype=torch.float64)
+    M2 = torch.randn(2, V, d_out, generator=g, dtype=torch.float64)
+    a = torch.randn(2, d_out, r, generator=g, dtype=torch.float64)
+    b = torch.randn(2, d_in, r, generator=g, dtype=torch.float64)
+    p = torch.softmax(torch.bmm(torch.bmm(x, M1.mT), M2.mT), -1)
+    got = mg.gn_rank1(x, M2, p, a, b)
+    for c in range(2):
+        for i in range(r):
+            D = torch.outer(a[c, :, i] / a[c, :, i].norm(), b[c, :, i] / b[c, :, i].norm())
+            dz = (x[c] @ D.T) @ M2[c].T                                       # (n, V)
+            Hs = torch.diag_embed(p[c]) - p[c][:, :, None] * p[c][:, None, :]
+            ref = torch.einsum("nv,nvw,nw->n", dz, Hs, dz).mean()
+            assert torch.allclose(got[c, i], ref)
+
+
+def test_trunc_metagrad(mods):
+    """Truncated metagradient: one segment covering the run equals the exact one; for c1 and kdir it is finite."""
+    mg, _ = mods
+    a_ = tiny(mg)
+    for arm in ("c1", "kdir"):
+        t = mg.Toy([0, 1], 4, 0.3, arm=arm, mode="fp64", dev="cpu", a_=a_)
+        z = [m + 0.05 for m in mg.init_meta(arm, 4, a_.r, t.dims, "cpu", t.dt)]
+        _, _, g = t.metagrad(z, seg=12)
+        _, _, gt = t.metagrad(z, seg=12, trunc=True)
+        _, _, g3 = t.metagrad(z, seg=3, trunc=True)
+        assert torch.allclose(g[0], gt[0], rtol=1e-12, atol=1e-15) and torch.isfinite(g3[0]).all()
+        assert not torch.allclose(g3[0], g[0])
