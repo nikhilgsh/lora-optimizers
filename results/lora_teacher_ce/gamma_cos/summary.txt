@@ -1,0 +1,54 @@
+# CE toy, sweep G, dimuon_mfro base at tuned lr (B128 0.55 T1125, B16 0.18 T9000), prod arithmetic.
+# Driver: scripts/toy/lora_teacher_ce_gamma_cos.py; records: results/lora_teacher_ce/gamma_cos/*.jsonl.
+# Delta = KL_final(config) - KL_final(base), paired per seed in ONE batch per (test, B) (base copy inside).
+# Mean +- paired SE over 3 seeds (SE = sd(diffs)/sqrt(3)); FIT = seeds 100-102, UNSEEN = 200-202. Units 1e-4.
+
+# fingerprint(s): ['NVIDIA RTX PRO 6000 Blackwell Server Edition x_eval 418.321441 p_eval 590.187863 x -3752.169022 y 1432653']
+# sanity B16 T60: pass=True gamma base maxdiff 0.0 cos base maxdiff 0.0
+# sanity B128 T60: pass=True gamma base maxdiff 0.0 cos base maxdiff 0.0
+
+## TEST 1: kdir, delta = 0, gamma(t) linear gamma_0 -> gamma_1 (both branches)
+   B   config        value  KL base FIT          Delta FIT       Delta UNSEEN   per-seed FIT | UNSEEN
+ 128        a   -0.5->+0.0     0.123486    +0.23 +-  0.11    +0.30 +-  0.36   +0.42 +0.04 +0.21 | -0.27 +0.97 +0.19
+ 128        b   +0.0->+0.5     0.123486    -0.25 +-  0.06    -0.17 +-  0.08   -0.25 -0.35 -0.13 | -0.11 -0.09 -0.33
+ 128        c   -0.5->+0.5     0.123486    -0.46 +-  0.12    -0.28 +-  0.19   -0.61 -0.53 -0.23 | -0.62 -0.26 +0.03
+ 128        d   -1.0->+1.0     0.123486    -0.13 +-  0.56    -0.06 +-  0.07   -0.44 -0.92 +0.96 | -0.09 -0.17 +0.06
+     batch: 30 cells, 62 s
+  16        a   -0.5->+0.0     0.123240    -0.01 +-  0.15    +0.51 +-  0.36   +0.22 -0.30 +0.04 | +1.21 +0.30 +0.03
+  16        b   +0.0->+0.5     0.123240    -0.16 +-  0.03    -0.11 +-  0.01   -0.21 -0.13 -0.12 | -0.12 -0.08 -0.11
+  16        c   -0.5->+0.5     0.123240    -0.32 +-  0.18    +0.16 +-  0.46   -0.04 -0.66 -0.26 | +1.08 -0.20 -0.40
+  16        d   -1.0->+1.0     0.123240    +0.07 +-  0.11    +0.18 +-  0.29   +0.16 +0.20 -0.14 | -0.11 -0.10 +0.77
+     batch: 30 cells, 184 s
+
+## TEST 2: lr shapes at eta_p = mult x tuned peak vs linear at tuned peak (cos = cosine decay; hsq = hold T/4 then (1-u)^2; hlin = hold T/4 then (1-u))
+   B   config        value  KL base FIT          Delta FIT       Delta UNSEEN   per-seed FIT | UNSEEN
+ 128  cos1.00    cos x1.00     0.123486    -4.15 +-  0.19    -4.21 +-  0.32   -4.43 -4.24 -3.79 | -4.84 -3.94 -3.84
+ 128  cos1.15    cos x1.15     0.123486    -4.02 +-  0.42    -3.89 +-  0.53   -4.63 -4.19 -3.23 | -4.95 -3.36 -3.34
+ 128  cos1.30    cos x1.30     0.123486    -3.23 +-  0.62    -2.88 +-  0.51   -3.36 -4.24 -2.09 | -3.89 -2.47 -2.27
+ 128  hsq1.00    hsq x1.00     0.123486    -4.98 +-  0.18    -5.30 +-  0.17   -5.20 -5.11 -4.63 | -5.61 -5.23 -5.05
+ 128  hsq1.15    hsq x1.15     0.123486    -4.88 +-  0.51    -5.02 +-  0.32   -5.15 -5.59 -3.90 | -5.66 -4.68 -4.73
+ 128  hsq1.30    hsq x1.30     0.123486    -4.28 +-  0.53    -3.94 +-  0.55   -4.38 -5.15 -3.31 | -5.02 -3.52 -3.27
+ 128 hlin1.00   hlin x1.00     0.123486    +2.22 +-  0.18    +2.54 +-  0.29   +1.99 +2.09 +2.57 | +2.97 +2.65 +1.99
+ 128 hlin1.15   hlin x1.15     0.123486    +4.60 +-  0.44    +4.87 +-  0.42   +3.81 +4.68 +5.32 | +5.12 +5.45 +4.05
+ 128 hlin1.30   hlin x1.30     0.123486    +7.49 +-  0.42    +7.44 +-  0.51   +6.77 +8.23 +7.49 | +8.15 +7.71 +6.46
+     batch: 60 cells, 89 s
+  16  cos1.00    cos x1.00     0.123240    -3.10 +-  0.42    -2.64 +-  0.72   -2.50 -3.91 -2.89 | -3.48 -3.24 -1.22
+  16  cos1.15    cos x1.15     0.123240    -2.43 +-  0.92    -1.78 +-  0.70   -1.79 -4.24 -1.26 | -2.56 -2.41 -0.38
+  16  cos1.30    cos x1.30     0.123240    -1.50 +-  0.87    -0.77 +-  0.47   -1.36 -3.07 -0.07 | -1.09 -1.37 +0.16
+  16  hsq1.00    hsq x1.00     0.123240    -4.08 +-  0.52    -3.51 +-  0.74   -3.39 -5.11 -3.75 | -4.47 -4.00 -2.05
+  16  hsq1.15    hsq x1.15     0.123240    -3.21 +-  0.82    -2.57 +-  0.82   -2.54 -4.84 -2.25 | -3.64 -3.11 -0.96
+  16  hsq1.30    hsq x1.30     0.123240    -2.39 +-  0.81    -1.56 +-  0.97   -1.86 -3.98 -1.33 | -2.68 -2.37 +0.37
+  16 hlin1.00   hlin x1.00     0.123240    +2.35 +-  0.39    +2.73 +-  0.12   +2.63 +1.59 +2.84 | +2.85 +2.86 +2.49
+  16 hlin1.15   hlin x1.15     0.123240    +4.55 +-  0.51    +5.33 +-  0.11   +4.74 +3.58 +5.32 | +5.18 +5.53 +5.26
+  16 hlin1.30   hlin x1.30     0.123240    +6.93 +-  0.37    +7.36 +-  0.12   +7.57 +6.28 +6.93 | +7.13 +7.53 +7.41
+     batch: 60 cells, 177 s
+
+## sigma spread of W = s B A (LoRA product), base cells, B128 T1125: rho = sigma_max / sigma_min (16th), median over the 2 pairs per seed, then median [min, max] over the 6 seeds;
+## step-ratio rho^gamma = largest-to-smallest gain ratio a gamma induces (gains k_i ∝ (S_i / mean S)^gamma)
+   t/T   step   rho median               [min, max]  rho^0.25   rho^0.5     rho^1
+  0.01     11          3.4             [3.04, 3.55]      1.36      1.84       3.4
+  0.10    112         4.37             [2.93, 8.04]      1.45      2.09      4.37
+  0.25    281         3.63              [2.9, 5.13]      1.38      1.91      3.63
+  0.50    562         3.35             [2.79, 4.42]      1.35      1.83      3.35
+  1.00   1125         3.21             [2.68, 4.02]      1.34      1.79      3.21
+
