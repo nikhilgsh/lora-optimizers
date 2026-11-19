@@ -3,7 +3,7 @@ batch exponent and part of its large-batch penalty? Arms polora, polora_noradius
 nys, nys_noradius, dimuon; beta1 0.9 (default); B in {16, 32, 64, 128}; seeds 0-2; N = 64000; settings cal_a1
 (m=32, a=1, beta=0.15) and the three validation points (m=128 a=2 beta=0.5; m=128 a=1.5 beta=0.5; m=32 a=1.5 beta=0.15).
 
-    PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius.py cells <cells.jsonl>
+    PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius.py cells <cells.jsonl> [N] [m,a,beta ...]
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius.py edge <cells.jsonl>      # one more lr past each edge
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_radius.py summary "<gpu>" > results/lora_teacher_ce/radius_summary.txt
 """
@@ -62,20 +62,23 @@ def interp(v16, v128, B):
     return math.exp((1 - t) * math.log(v16) + t * math.log(v128))
 
 
-def cells():
+def cells(N=64000, settings=SETTINGS):
+    """lr centres from the N = 64000 map, shifted by (N/64000)^-0.35 (cal_a1 m=32 lr* falls ~0.6-0.8x per doubling
+    of N, horizon_m32_summary.txt)."""
     R, _, _ = v2.load()
     out = []
-    for m, a, b in SETTINGS:
+    shift = (N / base.N0) ** -0.35
+    for m, a, b in settings:
         lr = {op: {B: base.tune(R[(m, a, b, base.N0, op, B)])["lr"] for B in (16, 128)} for op in ("polora", "dimuon")}
         for B in BS:
-            cp = interp(lr["polora"][16], lr["polora"][128], B)
+            cp = interp(lr["polora"][16], lr["polora"][128], B) * shift
             cnr = cp * interp(NR_RATIO[16], NR_RATIO[128], B)
-            cd = interp(lr["dimuon"][16], lr["dimuon"][128], B)
+            cd = interp(lr["dimuon"][16], lr["dimuon"][128], B) * shift
             centre = dict(polora=cp, nys=cp, polora_noradius=cnr, nys_noradius=cnr, dimuon=cd)
             for op in ARMS:
                 for l in grid(centre[op]):
                     for s in SEEDS:
-                        out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=base.N0))
+                        out.append(dict(opt=op, B=B, m=m, a=a, beta=b, lr=l, seed=s, N=N))
     return out
 
 
@@ -86,7 +89,7 @@ def load():
         if "knobs" not in r:
             continue
         r.setdefault("beta1", 0.9)
-        by[(r["m"], r["knobs"]["a"], r["knobs"]["beta"])].append(r)
+        by[(r["m"], r["knobs"]["a"], r["knobs"]["beta"], r["knobs"]["N"])].append(r)
     return by
 
 
@@ -95,7 +98,7 @@ def edge_cells():
     pair arm the partner gets the same lr (S needs both arms at the polora arm's lr)."""
     out = []
     partner = dict(polora="nys", nys="polora", polora_noradius="nys_noradius", nys_noradius="polora_noradius")
-    for (m, a, b), rs in load().items():
+    for (m, a, b, N), rs in load().items():
         tt = ms.tune(rs)
         have = {(r["opt"], r["B"], r["lr"], r["seed"]) for r in rs}
         for (op, _, B), t in tt.items():
@@ -105,7 +108,7 @@ def edge_cells():
             k = round(4 * math.log10(t["lr"])) + (-1 if t["lr"] == lrs[0] else 1)
             new = snap(10 ** (k / 4))
             for o in {op, partner.get(op, op)}:
-                out += [dict(opt=o, B=B, m=m, a=a, beta=b, lr=new, seed=s, N=base.N0) for s in SEEDS
+                out += [dict(opt=o, B=B, m=m, a=a, beta=b, lr=new, seed=s, N=N) for s in SEEDS
                         if (o, B, new, s) not in have]
     return out
 
@@ -125,15 +128,17 @@ def at(row, frac):
 
 def summary(gpu):
     print(f"# CE LoRA toy sweep R (adaptive radius vs lr batch exponent), batched runner scripts/toy/lora_teacher_ce_batched.py "
-          f"(code snapshot of the commit that added nys_noradius), GPU {gpu}.\n# Arms {', '.join(ARMS)}; beta1 0.9; B {BS}; "
-          f"seeds {SEEDS}; N = 64000; 7+ quarter-decade lrs per (setting, arm, B), extended until interior; base_scale 1, "
+          f"(code snapshot /mnt/ceph/users/nghosh/toysweep_src3 = c95b2406 without the uncommitted step_compile lines another session left in lora_teacher_ce_batched.py; the optimizer step is eager either way), GPU {gpu}.\n# Arms {', '.join(ARMS)}; beta1 0.9; B {BS}; "
+          f"seeds {SEEDS}; N = 64000 and 144000 (= LLM step counts 9000 / 1125 at B16 / B128); 7+ quarter-decade lrs per (setting, arm, B), extended until interior; base_scale 1, "
           f"delta_scale 0.3, linear decay. Runs: {RUNS}.\n# Regenerate: PYTHONPATH=scripts/toy python "
           f"scripts/toy/lora_teacher_ce_radius.py summary \"<gpu>\"")
     print(PREREG)
     print(DEFS)
-    for (m, a, b), rs in sorted(load().items(), key=lambda kv: SETTINGS.index(kv[0]) if kv[0] in SETTINGS else 99):
+    order = lambda kv: (-kv[0][3], SETTINGS.index(kv[0][:3]) if kv[0][:3] in SETTINGS else 99)
+    for (m, a, b, N), rs in sorted(load().items(), key=order):
         tt = ms.tune(rs)
-        print(f"\n## setting m={m} a={a:g} beta={b:g}" + ("  (cal_a1)" if (m, a, b) == SETTINGS[0] else ""))
+        print(f"\n## setting m={m} a={a:g} beta={b:g} N={N} (T = {N // 16} / {N // 128} at B16 / B128)"
+              + ("  (cal_a1)" if (m, a, b) == SETTINGS[0] else ""))
         print("# L*(B) ± seed SE @ lr* (eta*), * = lr* at a grid edge")
         for op in ARMS:
             parts = []
@@ -147,6 +152,12 @@ def summary(gpu):
                 parts.append(f"B{B} {t['best']:.4f}±{se:.4f}@{t['lr']:g}{'' if t['bracketed'] else '*'}"
                              f"({t['eta_star']:.3g})")
             print(f"{op:16s} " + "  ".join(parts))
+        print("# pen = (L*(128) - L*(16)) / L*(16) per arm (same tokens N); * = an lr* at a grid edge")
+        for op in ARMS:
+            t16, t128 = tt.get((op, 0.9, 16)), tt.get((op, 0.9, 128))
+            if t16 and t128:
+                print(f"{op:16s} pen {100 * (t128['best'] - t16['best']) / t16['best']:+.2f}%"
+                      f"{'' if t16['bracketed'] and t128['bracketed'] else ' *'}")
         print("# x = d ln eta* / d ln B (OLS over the 4 B) ± SE")
         xs = {}
         for op in ARMS:
@@ -199,7 +210,10 @@ def summary(gpu):
 def main():
     mode = sys.argv[1]
     if mode in ("cells", "edge"):
-        cs = cells() if mode == "cells" else edge_cells()
+        N = int(sys.argv[3]) if len(sys.argv) > 3 else base.N0
+        sets = SETTINGS if len(sys.argv) <= 4 else [tuple(float(x) if i else int(x) for i, x in enumerate(p.split(",")))
+                                                     for p in sys.argv[4:]]
+        cs = cells(N, sets) if mode == "cells" else edge_cells()
         with open(sys.argv[2], "w") as f:
             for c in cs:
                 f.write(json.dumps(c) + "\n")
