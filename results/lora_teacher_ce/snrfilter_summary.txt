@@ -1,0 +1,54 @@
+# sigma_i vs exact SNR_i per singular direction of W_k = s B_k A_k (CE toy, sweep G: m=128 a=1.5 beta=0.15 N=144000)
+# Run: dimuon_mfro (mg.Toy prod mode), seed 0, tuned lr 0.18 (B16, T9000) / 0.55 (B128, T1125), linear decay,
+#   RTX PRO 6000 Blackwell. Code: scripts/toy/lora_teacher_ce_snrfilter.py probe; data: snrfilter_probe.jsonl.
+# signal_i^L = <u_i^T g1, u_i^T g2>, g1, g2 = soft-label population gradients w.r.t. merged W on two independent
+#   65536-example halves (unbiased for |u_i^T gbar|^2); noise_i^L = mean over 32 independent minibatches (the run's
+#   batch, B*128 examples) of |u_i^T (G_k - gbar)|^2; SNR_i^L = signal/noise. Right side: G v_i.
+# rho_L / rho_R = Spearman(sigma_i, SNR_i) over r = 16 directions (null SE ~0.26).
+# The SNR-filter arms (balance only, white-c filter, lag-1 c filter, oracle filter) were NOT run: the line was
+#   parked by decision after this probe.
+# Finals: B16 0.123272, B128 0.123426 (dimuon_mfro G reference 0.123256 / 0.123442).
+
+## 1. Per probe: B, t/T, pair, rho_L, rho_R, median SNR_L, median SNR_R, SNR_L p90/p10, sigma_1/sigma_16
+B16   0.01 m1  rho_L +0.34  rho_R -0.17  medSNR_L 0.33  medSNR_R 0.115  p90/p10_L 10.6  s1/s16 5.4
+B16   0.01 m2  rho_L +0.33  rho_R -0.54  medSNR_L 0.456  medSNR_R 0.0929  p90/p10_L 4.8  s1/s16 2.7
+B16   0.05 m1  rho_L +0.86  rho_R -0.40  medSNR_L 0.367  medSNR_R 0.0816  p90/p10_L 6.7  s1/s16 2.9
+B16   0.05 m2  rho_L +0.22  rho_R -0.84  medSNR_L 0.233  medSNR_R 0.0475  p90/p10_L 7.6  s1/s16 3.0
+B16   0.25 m1  rho_L -0.17  rho_R -0.06  medSNR_L 0.204  medSNR_R 0.0368  p90/p10_L 13.3  s1/s16 2.1
+B16   0.25 m2  rho_L +0.60  rho_R -0.19  medSNR_L 0.0732  medSNR_R 0.034  p90/p10_L 13.4  s1/s16 3.1
+B16   0.50 m1  rho_L +0.11  rho_R -0.14  medSNR_L 0.0895  medSNR_R 0.0251  p90/p10_L 7.3  s1/s16 2.0
+B16   0.50 m2  rho_L +0.09  rho_R -0.13  medSNR_L 0.0641  medSNR_R 0.0234  p90/p10_L 5.7  s1/s16 2.9
+B16   0.75 m1  rho_L +0.12  rho_R +0.06  medSNR_L 0.0359  medSNR_R 0.0131  p90/p10_L 6.5  s1/s16 2.0
+B16   0.75 m2  rho_L +0.52  rho_R -0.01  medSNR_L 0.044  medSNR_R 0.0124  p90/p10_L 5.7  s1/s16 3.1
+B16   1.00 m1  rho_L -0.07  rho_R +0.27  medSNR_L 0.00243  medSNR_R 0.00105  p90/p10_L 7.9  s1/s16 2.0
+B16   1.00 m2  rho_L +0.08  rho_R -0.11  medSNR_L 0.00224  medSNR_R 0.000816  p90/p10_L 3.9  s1/s16 2.9
+B128  0.01 m1  rho_L +0.12  rho_R +0.11  medSNR_L 2.87  medSNR_R 0.864  p90/p10_L 5.7  s1/s16 4.0
+B128  0.01 m2  rho_L +0.36  rho_R -0.18  medSNR_L 2.57  medSNR_R 0.982  p90/p10_L 4.6  s1/s16 2.7
+B128  0.05 m1  rho_L +0.51  rho_R +0.16  medSNR_L 2.31  medSNR_R 0.683  p90/p10_L 11.0  s1/s16 4.1
+B128  0.05 m2  rho_L +0.03  rho_R -0.68  medSNR_L 1.66  medSNR_R 0.487  p90/p10_L 7.7  s1/s16 3.2
+B128  0.25 m1  rho_L +0.61  rho_R -0.43  medSNR_L 2.08  medSNR_R 0.373  p90/p10_L 11.1  s1/s16 2.3
+B128  0.25 m2  rho_L +0.65  rho_R +0.03  medSNR_L 1.1  medSNR_R 0.308  p90/p10_L 5.4  s1/s16 3.8
+B128  0.50 m1  rho_L +0.09  rho_R +0.25  medSNR_L 0.65  medSNR_R 0.203  p90/p10_L 4.2  s1/s16 2.0
+B128  0.50 m2  rho_L +0.06  rho_R -0.17  medSNR_L 0.458  medSNR_R 0.194  p90/p10_L 5.7  s1/s16 3.7
+B128  0.75 m1  rho_L +0.11  rho_R -0.10  medSNR_L 0.308  medSNR_R 0.0926  p90/p10_L 9.9  s1/s16 2.0
+B128  0.75 m2  rho_L +0.16  rho_R +0.13  medSNR_L 0.232  medSNR_R 0.09  p90/p10_L 4.5  s1/s16 3.0
+B128  1.00 m1  rho_L -0.35  rho_R +0.50  medSNR_L 0.0287  medSNR_R 0.012  p90/p10_L 4.9  s1/s16 2.0
+B128  1.00 m2  rho_L +0.17  rho_R -0.33  medSNR_L 0.0269  medSNR_R 0.0133  p90/p10_L 5.1  s1/s16 3.0
+
+## 2. Phase means (early t/T 0.01,0.05; mid 0.25,0.5; late 0.75,1.0; 4 values = 2 pairs x 2 times)
+B16   early mean rho_L +0.44  mean rho_R -0.49  median SNR_L 0.348
+B16   mid   mean rho_L +0.15  mean rho_R -0.13  median SNR_L 0.0814
+B16   late  mean rho_L +0.16  mean rho_R +0.05  median SNR_L 0.0192
+B128  early mean rho_L +0.26  mean rho_R -0.15  median SNR_L 2.44
+B128  mid   mean rho_L +0.35  mean rho_R -0.08  median SNR_L 0.876
+B128  late  mean rho_L +0.02  mean rho_R +0.05  median SNR_L 0.13
+
+## 3. Reading
+# - Large sigma is not reliably high SNR: output side (u_i) weakly positive (phase means +0.02..+0.44), input side
+#   (v_i) weakly negative early (-0.49 at B16) and ~0 late; most single values are within 2 null SE of 0.
+# - SNR falls over training far more than it varies across directions: median SNR_L 0.35 -> 0.08 -> 0.019 (B16;
+#   0.002 at t=T) and 2.4 -> 0.9 -> 0.13 (B128; 0.03 at t=T); across directions p90/p10 is 5-10x (L), 2.5-4x (R),
+#   not ordered by sigma. Late SNR << 1 everywhere, so a signal-fraction filter ~ SNR * I up to scale, which the
+#   merged rule removes; only the unordered cross-direction spread could act.
+# - No negative signal estimate in 768 direction cells: the probe resolves the signal through the end of training.
+# - The ZO oracle's late skew toward large sigma (results/lora_teacher_ce/zo/) is not explained by sigma ~ SNR here.
