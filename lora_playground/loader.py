@@ -398,6 +398,8 @@ def derive_schedule(cfg: dict) -> str | None:
         shape = "lin0"
     elif name == "cosine":
         shape = "cos"
+    elif name == "hold_power":
+        shape = f"hold{float(cfg.get('hold_frac')):g}_pow{float(cfg.get('decay_power')):g}"
     elif name == "warmup_stable_decay":
         frac = float(decay_frac)
         short = _DECAY_SHORT.get(str(decay_type), str(decay_type))

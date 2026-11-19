@@ -771,7 +771,14 @@ def make_parser():
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--weight_decay", type=float, default=0.0)
     parser.add_argument("--warmup_steps", type=int, default=0)
-    parser.add_argument("--lr_scheduler_type", default="constant")
+    parser.add_argument("--lr_scheduler_type", default="constant",
+                        help="An HF scheduler name (constant, linear, cosine, ...) or 'hold_power': "
+                             "lr = peak for t < H = hold_frac*max_steps, then peak*(1-u)^decay_power, "
+                             "u = (t-H)/(max_steps-H) (requires --hold_frac, --decay_power, warmup 0).")
+    parser.add_argument("--hold_frac", type=float, default=None,
+                        help="hold_power schedule only: fraction of max_steps held at the peak lr.")
+    parser.add_argument("--decay_power", type=float, default=None,
+                        help="hold_power schedule only: exponent p of the (1-u)^p decay after the hold.")
     parser.add_argument("--lora_r", type=int, default=16)
     parser.add_argument("--svd_rank", type=int, default=None)
     parser.add_argument("--svd_niter", type=int, default=4,
@@ -2120,8 +2127,41 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
     return optimizer, svd_niter
 
 
+def hold_power_lambda(step, *, max_steps, hold_frac, decay_power):
+    """lr multiplier of the hold_power schedule at scheduler step `step` (0-indexed, the
+    step whose update uses it): 1 for step < H = hold_frac * max_steps, then
+    (1 - u)^decay_power with u = (step - H) / (max_steps - H); 0 at and after max_steps."""
+    H = hold_frac * max_steps
+    if step < H:
+        return 1.0
+    u = (step - H) / max(max_steps - H, 1e-12)
+    return max(0.0, 1.0 - u) ** decay_power
+
+
+def validate_schedule_args(args):
+    """hold_frac / decay_power belong to lr_scheduler_type=hold_power only, and it needs both."""
+    hp = args.lr_scheduler_type == "hold_power"
+    given = [n for n in ("hold_frac", "decay_power") if getattr(args, n, None) is not None]
+    if hp:
+        missing = [n for n in ("hold_frac", "decay_power") if getattr(args, n, None) is None]
+        if missing:
+            raise ValueError(f"--lr_scheduler_type hold_power requires --{' --'.join(missing)}")
+        if not 0.0 <= args.hold_frac < 1.0 or args.decay_power <= 0:
+            raise ValueError("hold_power needs 0 <= hold_frac < 1 and decay_power > 0")
+        if args.warmup_steps:
+            raise ValueError("hold_power does not take warmup (--warmup_steps 0)")
+    elif given:
+        raise ValueError(f"--{' --'.join(given)} only apply to --lr_scheduler_type hold_power")
+
+
 def build_scheduler(args, optimizer):
     """LR scheduler over args.max_steps."""
+    validate_schedule_args(args)
+    if args.lr_scheduler_type == "hold_power":
+        import functools
+        return torch.optim.lr_scheduler.LambdaLR(optimizer, functools.partial(
+            hold_power_lambda, max_steps=args.max_steps, hold_frac=args.hold_frac,
+            decay_power=args.decay_power))
     return get_scheduler(
         name=args.lr_scheduler_type,
         optimizer=optimizer,
@@ -2411,6 +2451,7 @@ def main():
         args.lowrank_rank = args.lora_r
     if args.freeze_factorwise_slots and args.resume_from is None:
         raise ValueError("--freeze_factorwise_slots requires --resume_from.")
+    validate_schedule_args(args)         # fail before the model load, not at build_scheduler
     resume_replay_original_dataloader = _resume_replays_original_dataloader(args)
     resume_restore_rng_state = _resume_restores_rng_state(args)
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")

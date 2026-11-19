@@ -29,6 +29,10 @@
 #  27: center_stats (OPTIONAL — default 0; 1 = --cw_center_stats, 0 = --no-cw_center_stats, always explicit)
 #  28: merged_fro (OPTIONAL — default 0; 1 = --cw_merged_fro (merged Frobenius magnitude rule:
 #      ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
+#  29: precond (OPTIONAL — default product; product | one-sided (C_B = C_A = I_r, the d-side
+#      diag + rank-k metric unchanged); always passed explicitly as --precond)
+#  30: hold_frac  31: decay_power (OPTIONAL — default "none"; required, and only accepted, with
+#      lr_scheduler=hold_power: lr = peak for t < hold_frac*max_steps, then peak*(1-u)^decay_power)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
@@ -73,6 +77,22 @@ case "$merged_fro" in
     0) mfro_args=(--no-cw_merged_fro) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: merged_fro must be 0 or 1, got '$merged_fro'" >&2; exit 2 ;;
 esac
+precond=${29:-product}
+case "$precond" in
+    product|one-sided) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: precond must be product or one-sided, got '$precond'" >&2; exit 2 ;;
+esac
+hold_frac=${30:-none}
+decay_power=${31:-none}
+sched_args=()
+if [ "$lr_scheduler" = "hold_power" ]; then
+    if [ "$hold_frac" = "none" ] || [ "$decay_power" = "none" ]; then
+        echo "sweep_protagonist_lowrank_9k_preempt: lr_scheduler=hold_power needs hold_frac (30) and decay_power (31)" >&2; exit 2
+    fi
+    sched_args=(--hold_frac "$hold_frac" --decay_power "$decay_power")
+elif [ "$hold_frac" != "none" ] || [ "$decay_power" != "none" ]; then
+    echo "sweep_protagonist_lowrank_9k_preempt: hold_frac/decay_power apply to lr_scheduler=hold_power only" >&2; exit 2
+fi
 mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
 
@@ -123,6 +143,7 @@ python train_lora.py \
     --eval_every "$eval_every" \
     --lr "$lr" \
     --lr_scheduler_type "$lr_scheduler" \
+    "${sched_args[@]}" \
     --warmup_steps "$warmup_steps" \
     --optimizer "$optimizer" \
     --seed "$seed" \
@@ -150,6 +171,7 @@ python train_lora.py \
     --lowrank_state "$lowrank_state" \
     "${center_args[@]}" \
     "${mfro_args[@]}" \
+    --precond "$precond" \
     "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
     "${keep_args[@]}"

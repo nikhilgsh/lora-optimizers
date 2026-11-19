@@ -143,7 +143,7 @@ _EXTRA_ALGORITHM: frozenset[str] = frozenset({
     "optimizer", "requested_optimizer", "training_mode",
     "rank_constraint", "svd_projection", "max_grad_norm",
     "lora_init_b", "lora_dropout",
-    "lr_scheduler_type", "warmup_steps",
+    "lr_scheduler_type", "warmup_steps", "hold_frac", "decay_power",
     "effective_inner_polar", "effective_picard_iters",
     "effective_polar_pre_norm",
 })

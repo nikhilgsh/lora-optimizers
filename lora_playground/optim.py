@@ -3792,6 +3792,9 @@ class CurvatureWhitenLoRA(Optimizer):
                     # non-coupled branch below, for the same reason.
                     Q.mul_(cb).add_((gA_st * gA_st).sum(dim=1), alpha=(1.0 - cb) / r)
                     P.mul_(cb).add_((gB_st * gB_st).sum(dim=2), alpha=(1.0 - cb) / r)
+                    # Low-rank d-side sketch (LowRankCurvatureWhitenLoRA; a no-op here):
+                    # PAinv/QBinv are the pinned identities.
+                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb)
                 elif self.rr_diagonal:
                     PAinv_diag = PAinv.diagonal(dim1=-2, dim2=-1)
                     QBinv_diag = QBinv.diagonal(dim1=-2, dim2=-1)
@@ -4398,8 +4401,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._stream_pairs = ({int(x) for x in str(dump_query_pairs).split(",")}
                               if dump_query_pairs else None)
         self._stream = None
-        if self.rr_identity or self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
-            raise ValueError("LowRankCurvatureWhitenLoRA requires precond='product', cw_picard_iters=1.")
+        # precond: "product" (PoLoRA's C_B = BᵀQ̂-side Gram, C_A = A Q̂ Aᵀ) or "one-sided"
+        # (C_B = C_A = I_r everywhere: the r x r whitening and the estimator's C⁻¹ both become
+        # the identity, so the sketch observes Z_A = g_A / √r, Z_B = g_Bᵀ / √r). The d-side
+        # diag + rank-k metric is unchanged on both branches.
+        if self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
+            raise ValueError("LowRankCurvatureWhitenLoRA requires precond in {'product', 'one-sided'}, "
+                             "cw_picard_iters=1.")
         # Default k = r (the LoRA rank): with the compact state the rank-k part then costs
         # ~(3.06 k + 128)/r bytes per LoRA parameter, so PoLoRA's total state is ~AdamW's.
         if lowrank_rank is None:
@@ -4450,9 +4458,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lr_cache = {}
         if self.lowrank_innovation != "off" and (
                 self.precond_method != "gram_ns" or self.cw_unpinned or self.rdinv_variant != "A"
-                or self.cw_no_diag_curv):
+                or self.cw_no_diag_curv or self.rr_identity):
             raise ValueError("lowrank_innovation requires precond_method='gram_ns', rdinv_variant='A', "
-                             "and the pinned, curvature-on step")
+                             "precond='product', and the pinned, curvature-on step")
         if self.lowrank_stagger > self.lowrank_refresh_every:
             raise ValueError("lowrank_stagger must not exceed lowrank_refresh_every")
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
@@ -4671,10 +4679,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_rank == 0:
             return
         r = gA.shape[1]
-        KA = torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1)))
-        KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
-        Zs = {"A": KA.transpose(-2, -1) @ gA / r ** 0.5,                  # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
-              "B": KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5} # n x r x d_out
+        if self.rr_identity:
+            # precond="one-sided": C_B⁻¹ = C_A⁻¹ = I exactly, so Z = g / √r. Skipping the
+            # Cholesky and the identity matmul keeps it exact (a TF32 matmul by I would
+            # round g).
+            Zs = {"A": gA / r ** 0.5, "B": gB.transpose(-2, -1) / r ** 0.5}
+        else:
+            KA = torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1)))
+            KB = torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1)))
+            Zs = {"A": KA.transpose(-2, -1) @ gA / r ** 0.5,                  # n x r x d_in, ZᵀZ = gAᵀ C_B⁻¹ gA / r
+                  "B": KB.transpose(-2, -1) @ gB.transpose(-2, -1) / r ** 0.5} # n x r x d_out
         for side, Z in Zs.items():
             s = self._store(idxs, side)
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
