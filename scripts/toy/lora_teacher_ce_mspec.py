@@ -54,8 +54,8 @@ def g_rows():
     for line in open(G_RUNS):
         d = json.loads(line)
         k = d["knobs"]
-        if (d["m"], k["a"], k["beta"], k["N"]) == (m_, a_, b_, N):
-            d.setdefault("beta1", 0.9)
+        d.setdefault("beta1", 0.9)
+        if (d["m"], k["a"], k["beta"], k["N"]) == (m_, a_, b_, N) and d["beta1"] == 0.9:   # G also has beta1 0.5 rows
             out.append(d)
     return out
 
