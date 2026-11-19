@@ -16,6 +16,7 @@ Motivation: the zeroth-order schedule search at T = 225, B128 (results/lora_teac
 learned lr ~0.87x base peak at t = 0, ~1.3x at ~25% of T, then decay; unseen-seed gain -7.9e-4 +- 2.1e-4.
 
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py cells <dir>          # cells_<arm>_B<B>.jsonl
+    PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py cells_ext <dir> nys:128,...  # C_EXT layouts
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py sanity <out.json>    # GPU checks (1) and (2)
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py summary "<fingerprint>" \
         > results/lora_teacher_ce/ramp_summary.txt
@@ -36,10 +37,14 @@ import lora_teacher_ce_rebal as rb
 RES = rb.RES
 G_RUNS = rb.G_RUNS
 RUN_GLOB = os.path.join(RES, "ramp_runs_*.jsonl")
+EXT_GLOB = os.path.join(RES, "ramp_ext_runs_*.jsonl")
 ARMS = ("dimuon_mfro", "nys", "nys_mfro")
 BS = (16, 128)
 SEEDS = (0, 1, 2)
 C_GRID = (0.71, 1.0, 1.41, 2.0)            # eta_p / eta_lin
+# Extended layout (added after the first read showed edge optima: nys B128 ramp r0 0.3 at c 2, nys_mfro B128 lin at
+# c 0.71): the whole (arm, B) batch rerun with this grid, so the extension stays paired with its own w = 0 reference.
+C_EXT = (0.35, 0.5, 0.71, 1.0, 1.41, 2.0, 2.83, 4.0)
 WS = (0.05, 0.1, 0.25)
 R0S = (0.3, 1.0)
 BAL_FRACS = [0.01, 0.05, 0.25, 1.0]
@@ -82,18 +87,20 @@ def cell(op, B, lin_lr, c, w, r0, seed, **over):
     return d
 
 
-def cells(out_dir):
+def cells(out_dir, ext=None):
+    """ext = None: the primary layout (C_GRID) for every (arm, B); ext = [(arm, B), ...]: the C_EXT layout for those."""
     tg = g_tuned()
     os.makedirs(out_dir, exist_ok=True)
-    for op in ARMS:
-        for B in BS:
-            out = [cell(op, B, tg[(op, B)], c, w, r0, s) for (w, r0) in configs() for c in C_GRID for s in SEEDS]
-            path = os.path.join(out_dir, f"cells_{op}_B{B}.jsonl")
-            with open(path, "w") as f:
-                for d in out:
-                    d = {k: v for k, v in d.items() if k != "c_mult"}
-                    f.write(json.dumps(d) + "\n")
-            print(f"{len(out)} cells ({op}, B{B}, eta_lin {tg[(op, B)]:g}) -> {path}")
+    todo = [(op, B) for op in ARMS for B in BS] if ext is None else ext
+    for op, B in todo:
+        grid = C_GRID if ext is None else C_EXT
+        out = [cell(op, B, tg[(op, B)], c, w, r0, s) for (w, r0) in configs() for c in grid for s in SEEDS]
+        path = os.path.join(out_dir, f"cells_{'ext_' if ext else ''}{op}_B{B}.jsonl")
+        with open(path, "w") as f:
+            for d in out:
+                d = {k: v for k, v in d.items() if k != "c_mult"}
+                f.write(json.dumps(d) + "\n")
+        print(f"{len(out)} cells ({op}, B{B}, eta_lin {tg[(op, B)]:g}) -> {path}")
 
 
 def sanity(out_path):
@@ -162,8 +169,12 @@ def se(v):
 
 
 def load():
+    """Rows of ONE batch layout per (arm, B): the extended layout where it exists, else the primary."""
+    ext = {os.path.basename(p)[len("ramp_ext_runs_"):-len(".jsonl")]: p for p in glob.glob(EXT_GLOB)}
+    prim = {os.path.basename(p)[len("ramp_runs_"):-len(".jsonl")]: p for p in glob.glob(RUN_GLOB)}
     rows = []
-    for p in sorted(glob.glob(RUN_GLOB)):
+    for k in sorted(set(ext) | set(prim)):
+        p = ext.get(k, prim.get(k))
         for line in open(p):
             d = json.loads(line)
             if d.get("knobs", {}).get("schedule") == "ramp":
@@ -188,7 +199,7 @@ def summary(gpu):
 
     def tuned(op, B, w, r0):
         """best c by 3-seed mean; (c*, mean, per-seed dict, bracketed, ladder)."""
-        lad = {c: fin[(op, B, w, r0, c)] for c in C_GRID if (op, B, w, r0, c) in fin}
+        lad = {c: fin[(op, B, w, r0, c)] for c in C_EXT + C_GRID if (op, B, w, r0, c) in fin}
         if not lad:
             return None
         mean = {c: float(np.mean([lad[c][s] for s in SEEDS])) for c in lad if all(s in lad[c] for s in SEEDS)}
@@ -217,11 +228,16 @@ def summary(gpu):
     print("# Code: scripts/toy/lora_teacher_ce_ramp.py (cells / sanity / summary), scripts/toy/lora_teacher_ce_batched.py "
           "lr_schedule 'ramp', scripts/toy/lora_teacher_ce_batched_list.py; sanity record "
           "results/lora_teacher_ce/ramp_sanity.json.")
+    lay = collections.defaultdict(set)
+    for r in rows:
+        lay[(r["opt"], r["B"])].add(r["_file"])
+    print("# Batch layout read per (arm, B) (one batch each): " + "; ".join(
+        f"{op} B{B}: {', '.join(sorted(lay[(op, B)]))}" for op in ARMS for B in BS if (op, B) in lay))
     print("# Regenerate: PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_ramp.py summary \"<fingerprint>\"")
     print(__doc__.split("\n\n")[1].replace("\n", "\n# ").join(["# ", ""]))
     print(PREREG)
     print("# Definitions. final = held-out KL(p*||p) after step T. L* = 3-seed mean final at the best c = eta_p/eta_lin "
-          f"in {C_GRID}; +- = seed SE. ok = c* strictly inside the grid, EDGE = at an edge (the value is an upper "
+          f"in {C_GRID} (extended layouts: {C_EXT}); +- = seed SE. ok = c* strictly inside the grid, EDGE = at an edge (the value is an upper "
           "bound on the tuned loss). diff = paired per-seed difference (same batch), +- = SE over the 3 seeds. "
           "gain = -diff.")
 
@@ -329,6 +345,8 @@ def summary(gpu):
 def main():
     if sys.argv[1] == "cells":
         cells(sys.argv[2])
+    elif sys.argv[1] == "cells_ext":                 # cells_ext <dir> nys:128,nys_mfro:128
+        cells(sys.argv[2], [(a.split(":")[0], int(a.split(":")[1])) for a in sys.argv[3].split(",")])
     elif sys.argv[1] == "sanity":
         sanity(sys.argv[2])
     else:
