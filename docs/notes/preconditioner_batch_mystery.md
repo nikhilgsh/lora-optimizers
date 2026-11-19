@@ -87,7 +87,15 @@ Each entry gives the test and its result.
    - *Why it is small.* Under a polar step an r-side factor inside the polar map only rotates the step, and outside it only rescales the $r$ singular directions of $W$, whose spread $\sigma_{\max}/\sigma_{\min}$ is 3–4 in the toy (`lora_effective_schedule.md` §7).
    - *Signal is not ordered by $\sigma$.* In the toy the per-direction signal-to-noise ratio is not correlated with $\sigma_i$ after early training (Spearman 0.0–0.35), and it falls far below 1 in every direction late (`results/lora_teacher_ce/snrfilter_probe.jsonl`).
 
-   The LLM ablation covers DiMuon's diagonal r side only; the full r × r case rests on the toy. Decision: the r side is not pursued as a lever; optimizers use the cheapest r side that does not lose performance.
+   The LLM ablation covers DiMuon's diagonal r side only; the full r × r case rests on the toy. Decision: the r side is not pursued as a curvature lever. Its job is to facilitate factor balance with the simplest mild conditioning; serious preconditioning belongs on the d side.
+
+   **Factor balance recurs across the evidence.** Imbalance is $(\|A\|_F^2 - \|B\|_F^2)/(\|A\|_F^2 + \|B\|_F^2)$.
+   - LLM, DiMuon, batch 16 (`ab_split_theory.md` §7): splits that leave the factors imbalanced lose, in the order of their final imbalance.
+   - LLM, Nyström, batch 128: the merged rule keeps the factors near balance (+0.02, against −0.22 at batch 128 and −0.41 at batch 16 under the standard rule) and produces the batch-128 gain (§6).
+   - Toy: forced rebalancing recovers 0.8–1.0 of the merged rule's batch-128 gain (`results/lora_teacher_ce/rebal_summary.txt`), and fixing only the merged rule's time profile also restores factor growth and balance (`results/lora_teacher_ce/mspec_summary.txt`).
+   - Toy, standard-rule Nyström at batch 128: a short low-start warmup (5% of training from 0.3 × peak) removes the batch-128 penalty, 0.12446 → 0.12347 (21 SE), by preventing the imbalance that full-lr first steps create from $B = 0$ (−0.33 / −0.67 at 1% of training under linear decay, −0.08 / −0.08 with the warmup); it does nothing for the merged-rule arms (`results/lora_teacher_ce/ramp_summary.txt`).
+
+   In these runs balance comes mainly from the magnitude rule (equal factor-step norms) and from the first steps of the schedule, not from the r-side conditioner. The imbalance pattern differs between the toy (batch-128 specific) and the LLM (larger at batch 16), so the early-phase mechanism is established in the toy only.
 
 ## 4. Toy model
 
