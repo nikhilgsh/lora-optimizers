@@ -229,6 +229,29 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 - Cross/self gradient coupling is higher at r256 in 12 of 12 cells (`xp_D4_*`).
 - Verdict: joint training of several pairs is the ingredient that gives ratio $<1$ and its early rise [inferred chain via $q$]. Round-robin per seed at T500 / 1000 / 2000: [0.52 0.83 0.75 0.58 0.79], [0.36 0.58 0.38 1.04 0.79], [0.72 1.45 0.96 0.84 0.85]. The late-$T$ approach to 1 is not reproduced.
 
+**F21. Rank dependence of the constant of the floor relation, $c=F/(\tfrac S4N)$** (`results/toy_cslope/deltas.json`, sensitivity `deltas_offset{-2,-1,1}.json`; readout `python scripts/toy/toy.py cslope`, `lora_playground/toy/experiments/cslope.py`; runs `scripts/toy/cslope_runs.sh` on top of `results/toy/rank_floor/`).
+- Setting: the F14 toy (`rank_noise`, $d=256$, `teacher_k` 2, $x_\alpha=1.5$, $\sigma_n=1$, isotropic label noise, $\beta_1=0.9$, `frob` merged step held at $S$, 25 values of $S$), $r\in\{4,\dots,64\}$, 10 seeds per configuration.
+- $F=L_T-L_{\rm drain}$, with the drain running 1000 steps at $S/10$. $N=\mathbb E\langle\xi,u-\bar u\rangle$ is measured at the drained state with the buffer resampled.
+- $S_1$ is the grid point at the shared $S^*$ (the geometric mean over ranks), and $S_2=1.468\,S_1$, against Llama's $0.051/0.036=1.417$.
+- The c-slope is $s_c=\Delta\ln c/\Delta\ln S$. The gap is $\delta=s_c(64)-s_c(4)$, a rank ratio of 16, and its SE is the standard error over seeds. Calibration requires $F,N>0$ and $\nu\in(0.5,2)$ in every cell.
+
+| configuration | $\delta\pm$SE | $c$ at r4 → r64 (at $S_1$) | calibration |
+|---|---|---|---|
+| polar, T4000, b16 | +0.31 ± 0.11 | 1.85 → 0.70 | pass |
+| polar, T4000, b16, $x_\alpha=1.0$ | +0.11 ± 0.07 | 1.90 → 1.09 | pass |
+| polar, T4000, b16, $d=512$ | +0.23 ± 0.09 | 1.47 → 0.42 | 1 cell ($\nu=2.04$) |
+| polar, T4000, b1024 | +0.12 ± 0.11 | 3.91 → 1.73 | pass |
+| polar, T1000, b16 | +0.14 ± 0.08 | 2.64 → 1.25 | pass |
+| polar, $\beta_1=0$, T1000, b16 | −0.23 ± 0.05 | 0.62 → 0.28 | 1 cell ($\nu=0.46$) |
+| normalised SGD on factors, T4000, b16 | −0.47 ± 0.15 | 1.93 → 1.15 | fails: r64 $\nu$ 0.0–0.46 in 9 of 10 seeds |
+| normalised SGD on factors, T1000, b16 | −0.26 ± 0.06 | 2.94 → 1.99 | fails at r32–64 |
+
+- Moving $S_1$ by −2 to +1 grid points changes the polar T4000 b16 $\delta$ to +0.09 to +0.31, and the $x_\alpha=1.0$ $\delta$ to +0.11 to +0.15. The sign is stable and the size is not.
+- $c$ falls with rank in every configuration, as on Llama (2.04 → 1.48, r16 → r256). The polar step with momentum gives $\delta>0$, while $\beta_1=0$ and normalised SGD give $\delta<0$.
+- Normalised SGD does not restore a rank-free $c$ here. Its r64 floor is nearly flat in $S$ at every placement tried, and why is not established.
+
+Verdict: with momentum, the polar toy gives $\delta$ of +0.1 to +0.3, against Llama's $0.06\pm0.19$. The configurations scatter by about 0.2, comparable to their SEs, and the sign depends on the step map.
+
 ## 5. Open and contradictory
 
 1. **No toy meets all targets.**
@@ -250,3 +273,4 @@ Verdict: $p<2$ comes only from erosion of $A$'s rows.
 13. **SGD-m (R5)** is unresolved. V7 gives 1.04 / 1.34 and H3's SGD-m arms are at the grid edge, against the real 1.57.
 14. **rank_lr exact-gradient side.** $e_r(S_x^*)$ of −0.06±0.05 rests on seeds +0.023 / −0.043 / −0.144, so "$S_x$ rank-free without noise" is weaker than the noisy-batch result (F14).
 15. **Deep-toy seed scatter.** The log sd at D4 is 0.25–0.35, and D2 and D6–D12 are single-seed (F20). The heavy-tailed noise model (N2) has no result (F19).
+16. **Normalised SGD and (3).** `sstar_rank_invariance.md` open question 1 says normalised SGD restores (3) in the toys. In F21 its $c$ still falls with rank (1.93 → 1.15), and its r64 floor fails $F\propto S^\nu$ at the shared $S$. The restoration claim is not reproduced in this toy (F21).
