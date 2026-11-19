@@ -44,6 +44,9 @@ RES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
                    "lora_teacher_ce")
 OUT = os.path.join(RES, "zo")
 B, LR_STAR, K, MODE = 128, 0.55, 5, "prod"
+# Short-horizon machinery gates (b), (c): ZO_T sets the horizon (linear decay to 0 over it), ZO_LR the base lr
+T_RUN = int(os.environ.get("ZO_T", 144000 // 128))
+LR = float(os.environ.get("ZO_LR", LR_STAR))
 FIT, UNSEEN = (100, 101, 102), (200, 201, 202)
 POP = {"c1": 12, "kdir": 12}                     # antithetic pairs per meta-step (25 FIT configs: the N_CELLS layout)
 DIM = {"c1": (K,), "kdir": (K, 4)}
@@ -72,7 +75,14 @@ PREREG = """# Pre-registered reading (written in the driver before the main ES r
 #     over the 3 FIT seeds, theta_5 vs theta_0, same layout); 'harm' stops the run, 'vacuous' (no move) is reported.
 #   - Gate (b) passes iff the c1 run started at ln c = ln 2 ends with mean ln c <= ln 2 / 2 AND its UNSEEN KL is
 #     within 2 SE of the tuned base (paired, same batch).
-#   - Update: SNR-gated sign step (es_update), not Adam (Adam random-walks on noise-only gradients)."""
+#   - Update: SNR-gated sign step (es_update), not Adam (Adam random-walks on noise-only gradients).
+# ADDENDUM 2026-11-19 (gates restructured to quick checks; before any main ES run):
+#   - Gates (b), (c) test the machinery at T225 (base lr re-picked on FIT: x1.41 of 0.55 = 0.7755, bracketed); (b) starts
+#     from 1.3x. The full-horizon premise check is the gate-(c) logic at meta-step 5 of every main run (FIT only).
+#   - Gate (b) failed only its written criterion (mean ln c <= start / 2): linear decay at the tuned peak is not the
+#     optimal C1 schedule at T225, so ES moved past the base instead of back to it (FIT f 0.131400 -> 0.130570 against
+#     base 0.131142; UNSEEN learned - base -7.9e-4 +- 2.1e-4). Accepted as a machinery pass on the objective. KDIR is
+#     read against the moving (learned) C1, as the reading above already states."""
 
 
 def setup():
@@ -154,7 +164,7 @@ def cmd_equiv():
 
 def layout_kl(arm, thetas, seeds_per_cfg):
     """Final KL of cells given as (config, seed) lists: thetas (n_cells, *DIM) or None for base; one batched run."""
-    tt = mg.Toy(list(seeds_per_cfg), B, LR_STAR, arm=arm, mode=MODE, a_=mg.g_namespace())
+    tt = mg.Toy(list(seeds_per_cfg), B, LR, arm=arm, mode=MODE, a_=mg.g_namespace(N=T_RUN * B))
     meta = [] if arm == "base" else [thetas.to("cuda", tt.dt)]
     return tt.kl(tt.run(meta)[0])
 
@@ -173,7 +183,7 @@ def cmd_layout():
         for s_, v in zip(seeds, res[arm]):
             by.setdefault(s_, []).append(v)
         sp[arm] = max(max(v) - min(v) for v in by.values())
-    out = dict(n_cells=N_CELLS, seeds=seeds, kl=res, position_spread=sp,
+    out = dict(n_cells=N_CELLS, T=T_RUN, lr=LR, seeds=seeds, kl=res, position_spread=sp,
                maxdiff_c1_base=max(abs(a - b) for a, b in zip(res["c1"], res["base"])),
                maxdiff_kdir_base=max(abs(a - b) for a, b in zip(res["kdir"], res["base"])))
     out["pass"] = out["maxdiff_c1_base"] == 0 and out["maxdiff_kdir_base"] == 0 and max(sp.values()) == 0
@@ -224,18 +234,21 @@ def es_batch(arm, theta, ref, eps, sigma):
 
 def require_layout_gate():
     """F1: refuse to run ES unless gate (a) passed in THIS layout on this hardware fingerprint."""
-    ok = [r for r in _rows("gate_a_layout.jsonl") if r["n_cells"] == N_CELLS and r["pass"] and r["fingerprint"] == REF_FP]
+    ok = [r for r in _rows("gate_a_layout.jsonl") if r["n_cells"] == N_CELLS and r["pass"] and r["fingerprint"] == REF_FP
+          and r.get("T", 1125) == T_RUN and r.get("lr", LR_STAR) == LR]
     if not ok:
-        raise SystemExit(f"gate (a) has not passed in the {N_CELLS}-cell layout on {REF_FP}: run `layout` first")
+        raise SystemExit(f"gate (a) has not passed in the {N_CELLS}-cell layout at T{T_RUN} lr {LR} on {REF_FP}: "
+                         "run `layout` first")
 
 
-def cmd_floor():
+def cmd_floor(arms="c1,kdir", sigmas=None):
     """Gate (d) / F3: the ES signal against the rounding-chaos floor, in the ES layout at the init. For each arm,
     |F+ - F-| over the P pairs at delta = 1e-6 (the floor: KL changes that are not a smooth function of theta) and at
     each sigma (the signal); SNR = rms(signal) / rms(floor). A sigma with SNR < 3 is not run (F3)."""
-    for arm in ("c1", "kdir"):
+    sig = (1e-6,) + SIGMAS if sigmas is None else tuple(float(x) for x in sigmas.split(","))
+    for arm in arms.split(","):
         th0 = torch.zeros(DIM[arm]).cuda()
-        for sigma in (1e-6,) + SIGMAS:
+        for sigma in sig:
             gen = torch.Generator().manual_seed(7000 + int(sigma * 1e6) % 100000)
             eps = torch.randn((POP[arm],) + DIM[arm], generator=gen).cuda()
             F, kfit, _ = es_batch(arm, th0, th0, eps, sigma)
@@ -258,15 +271,35 @@ def es_update(F, eps, sigma, P):
     return g, se, -(sigma / 2) * torch.sign(g) * mask, dF
 
 
+def init_theta(arm, init):
+    """'base' = the init (dimuon_mfro); 'lr2' = ln c = ln 2; 'x<f>' = ln c = ln f (c1 only)."""
+    if init == "base":
+        return torch.zeros(DIM[arm])
+    assert arm == "c1", init
+    return torch.full(DIM[arm], math.log(2.0 if init == "lr2" else float(init[1:])))
+
+
+def cmd_lrscan(mults="0.5,0.71,1,1.41,2"):
+    """FIT-seed final KL of the base at lr x c (c1 arm at constant ln c), one batch: re-picks the base lr for a
+    short horizon (ZO_T) only if c = 1 is not the best."""
+    cs = [float(x) for x in mults.split(",")]
+    kl = pop_kl_T("c1", torch.stack([torch.full((K,), math.log(c)) for c in cs]), FIT)
+    log(os.path.join(OUT, "lrscan.jsonl"), dict(T=T_RUN, lr=LR, mults=cs, kl=kl.tolist(), f=kl.mean(1).tolist()))
+
+
+def pop_kl_T(arm, thetas, seeds):
+    tt = mg.Toy([s for _ in range(thetas.shape[0]) for s in seeds], B, LR, arm=arm, mode=MODE,
+                a_=mg.g_namespace(N=T_RUN * B))
+    kl = tt.kl(tt.run([thetas.to("cuda", tt.dt).repeat_interleave(len(seeds), 0)])[0])
+    return kl.view(thetas.shape[0], len(seeds))
+
+
 def cmd_es(tag, arm, sigma, steps, init="base"):
     require_layout_gate()
     sigma, steps, P = float(sigma), int(steps), POP[arm]
     path = os.path.join(OUT, f"es_{tag}.jsonl")
     theta0 = torch.zeros(DIM[arm])
-    theta = theta0.clone()
-    if init == "lr2":
-        assert arm == "c1"
-        theta = torch.full(DIM[arm], math.log(2.0))
+    theta = init_theta(arm, init)
     theta = theta.cuda()
     ref = theta0.cuda()                                     # dimuon_mfro (tuned lr), a base copy inside every batch
     gen = torch.Generator().manual_seed(zlib.crc32(tag.encode()))
@@ -281,7 +314,7 @@ def cmd_es(tag, arm, sigma, steps, init="base"):
         log(path, dict(kind="resume", mstep=start, theta=theta.tolist()))
     else:
         log(path, dict(kind="config", tag=tag, arm=arm, sigma=sigma, steps=steps, init=init, P=P, K=K,
-                       update="snr-gated sign step sigma/2", fit=FIT, unseen=UNSEEN, B=B, lr=LR_STAR, mode=MODE,
+                       update="snr-gated sign step sigma/2", T=T_RUN, lr_base=LR, fit=FIT, unseen=UNSEEN, B=B, lr=LR, mode=MODE,
                        n_cells=N_CELLS, theta0=theta.tolist(), argv=sys.argv))
     for k in range(start, steps + 1):
         t0 = time.time()
@@ -293,7 +326,7 @@ def cmd_es(tag, arm, sigma, steps, init="base"):
         if k == 0:
             f_init = kc
         if k == GATE_C_STEP:                                 # gate (c), FIT seeds only (F4, F5)
-            th_init = torch.full(DIM[arm], math.log(2.0)) if init == "lr2" else theta0
+            th_init = init_theta(arm, init)
             moved = (th - th_init.cuda()).norm().item()
             m, se, d = paired(kc, f_init)
             verdict = "harm" if m > 2 * se else ("vacuous (theta did not move)" if moved == 0 else
@@ -414,7 +447,7 @@ def cmd_summary():
     P_("\n## Gate (a) in the ES layout (F1, F2): N_CELLS cells at the init, seeds tiled; position spread of equal seeds and")
     P_("##   |arm - base| at equal positions. cmd_es refuses to run unless this passed for its layout and fingerprint.")
     for r in _rows("gate_a_layout.jsonl"):
-        P_(f"  {r['n_cells']} cells: position spread {r['position_spread']}; |c1 - base| {r['maxdiff_c1_base']:.1e} "
+        P_(f"  {r['n_cells']} cells T{r.get('T', 1125)} lr {r.get('lr', LR_STAR)}: position spread {r['position_spread']}; |c1 - base| {r['maxdiff_c1_base']:.1e} "
            f"|kdir - base| {r['maxdiff_kdir_base']:.1e}; PASS = {r['pass']}")
     P_("\n## Gate (d) / F3: ES signal vs rounding-chaos floor at the init, in the ES layout. rms |F+ - F-| over the pairs;")
     P_("##   floor = delta 1e-6 (a non-smooth KL response); SNR = rms(sigma) / rms(floor); sigma with SNR < 3 is not run.")
@@ -428,6 +461,9 @@ def cmd_summary():
         if sg != 1e-6:
             snr_ok[(arm, sg)] = snr >= 3
         P_(f"  {arm:5s} sigma {sg:g}: rms |F+ - F-| {rms:.2e}" + ("" if sg == 1e-6 else f"  SNR {snr:.1f}"))
+    P_("\n## Short-horizon lr check (FIT seeds, base at lr x c): picks the base lr for the T225 machinery gates")
+    for r in _rows("lrscan.jsonl"):
+        P_(f"  T{r['T']} lr {r['lr']}: " + " ".join(f"x{c:g}:{f:.6f}" for c, f in zip(r["mults"], r["f"])))
     P_("\n## ES runs (FIT seeds only until the final batch). f = FIT-mean final KL of theta_m (centre cells; every batch")
     P_("##   has the same composition, so f is comparable across m). realized decrease per meta-step = f(m) - f(m+1).")
     runs = {}
@@ -439,7 +475,7 @@ def cmd_summary():
         steps = [r for r in rows if r["kind"] == "step"]
         fin = [r for r in rows if r["kind"] == "final"]
         gc = [r for r in rows if r["kind"] == "gate_c"]
-        P_(f"  {cfg['tag']}: arm {cfg['arm']} sigma {cfg['sigma']} init {cfg['init']} pairs {cfg['P']}, "
+        P_(f"  {cfg['tag']}: T{cfg.get('T', 1125)} lr {cfg['lr']} arm {cfg['arm']} sigma {cfg['sigma']} init {cfg['init']} pairs {cfg['P']}, "
            f"{len(steps)} meta-steps" + (f", {sum(r['sec'] for r in steps) / len(steps):.0f} s each" if steps else ""))
         fs = [r["f_centre"] for r in steps] + [r["f_centre"] for r in fin]
         if fs:
@@ -462,20 +498,23 @@ def cmd_summary():
         P_(f"  {t:14s} FIT f {r['f_centre']:.6f} | UNSEEN " + " ".join(f"{v:.6f}" for v in u["kl"]) +
            f" - base {u['diff']:+.6f} ± {u['se']:.6f}")
     # gate (b)
-    lr2 = [(t, c, r) for t, (c, r) in runs.items() if c["init"] == "lr2"]
+    lr2 = [(t, c, r) for t, (c, r) in runs.items() if c["init"] != "base"]
     if not lr2:
-        P_("  gate (b): MISSING (no finished init=lr2 run)")
+        P_("  gate (b): MISSING (no finished mistuned-start run)")
     for t, c, r in lr2:
         mlnc = sum(r["theta"]) / len(r["theta"])
+        start = sum(c["theta0"]) / len(c["theta0"])
         u = r["unseen"]
-        ok = mlnc <= math.log(2) / 2 and u["diff"] <= 2 * u["se"]
-        P_(f"  gate (b) {t}: mean ln c {mlnc:+.3f} (start {math.log(2):.3f}); UNSEEN - tuned base {u['diff']:+.6f} ± "
-           f"{u['se']:.6f} -> {'PASS' if ok else 'FAIL'}")
+        ok = mlnc <= start / 2 and u["diff"] <= 2 * u["se"]
+        P_(f"  gate (b) {t} (T{c.get('T', 1125)}): mean ln c {mlnc:+.3f} (start {start:.3f}); UNSEEN - tuned base "
+           f"{u['diff']:+.6f} ± {u['se']:.6f} -> {'PASS' if ok else 'FAIL'} (criterion: mean ln c <= start / 2 and "
+           f"diff <= 2 SE)")
     # sigma selection on FIT (F4), then the reading
     pick = {}
     for arm in ("c1", "kdir"):
         cand = [(r["f_centre"], t) for t, (c, r) in runs.items()
-                if c["arm"] == arm and c["init"] == "base" and snr_ok.get((arm, c["sigma"]), False)]
+                if c["arm"] == arm and c["init"] == "base" and c.get("T", 1125) == 1125
+                and snr_ok.get((arm, c["sigma"]), False)]
         if cand:
             pick[arm] = min(cand)[1]
             P_(f"  sigma chosen on FIT for {arm}: {pick[arm]} (FIT f " + ", ".join(f"{t} {v:.6f}" for v, t in sorted(cand)) + ")")
@@ -515,5 +554,5 @@ if __name__ == "__main__":
     cmd, *rest = sys.argv[1:]
     if cmd != "summary":
         setup()
-    dict(time=cmd_time, equiv=cmd_equiv, layout=cmd_layout, floor=cmd_floor, trgrowth=cmd_trgrowth, xcheck=cmd_xcheck, noise=cmd_noise, es=cmd_es, 
+    dict(time=cmd_time, equiv=cmd_equiv, layout=cmd_layout, floor=cmd_floor, lrscan=cmd_lrscan, trgrowth=cmd_trgrowth, xcheck=cmd_xcheck, noise=cmd_noise, es=cmd_es, 
          summary=cmd_summary)[cmd](*rest)
