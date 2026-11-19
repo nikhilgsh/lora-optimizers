@@ -282,7 +282,8 @@ def test_fro_variants_build_and_match_single_cell(mods, opt, cls):
     assert ra[2]["curve"] != ra[0]["curve"]
 
 
-@pytest.mark.parametrize("opt", ["polora_mfro", "nys_mfro", "dimuon_mfro", "polora_fw_mfro"])
+@pytest.mark.parametrize("opt", ["polora_mfro", "polora_onesided_mfro", "nys_mfro", "nys_mspec", "dimuon_mfro",
+                                 "polora_fw_mfro"])
 def test_mfro_variants_set_merged_norm_per_cell(mods, opt):
     """One step of a 3-cell instance with per-cell lrs: every cell's merged first-order update
     ||scale (B dA + dB A)||_F equals its own lr (B != 0 after a few steps, and at the B = 0 start)."""
@@ -298,6 +299,8 @@ def test_mfro_variants_set_merged_norm_per_cell(mods, opt):
     optim = tb.build_instance(cells, 1)
     if opt != "dimuon_mfro":
         assert optim.cw_merged_fro is True and optim.cw_merged_lora_scale == cells[0].net.m2.scale
+        assert optim.cw_merged_keep_split is (opt == "nys_mspec")
+        assert (optim.precond == "one-sided") is (opt == "polora_onesided_mfro")
     scale = cells[0].net.m2.scale
     mods_ = [c.net.m2 for c in cells]
     g = torch.Generator().manual_seed(3)
@@ -366,6 +369,7 @@ def test_h1_probe_matches_each_magnitude_rule(mods):
                 else:
                     assert q["eff"] == pytest.approx(1.0, rel=1e-4)
                 assert 1.0 <= q["sr_A"] <= 4.0 + 1e-6 and 1.0 <= q["sr_B"] <= 4.0 + 1e-6   # r = 4
+                assert 1.0 - 1e-6 <= q["sr_U"] <= 8.0 + 1e-6                                # rank(U) <= 2r
 
 
 def test_wsd_and_constant_schedules(mods):
@@ -496,3 +500,44 @@ def test_quad_loss_path(mods):
     ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
     assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4 * max(1.0, ref[0][1])
     assert ra[0]["knobs"]["loss_kind"] == "quad" and ra[0]["final"] < ref[0][1]
+
+
+def test_nys_mspec_matches_single_cell(mods):
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    target = tiny_ns(ce, opt="nys_mspec", B=4, m=1, lr=0.03, seed=0, beta1=0.9)
+    ref = reference(lt, ce, tb, target, rec_fracs)
+    comp = [dict(opt="nys_mspec", lr=0.1, seed=1), dict(opt="nys_mfro", lr=0.03, seed=0)]
+    ra = tb.run_batch([target] + [tiny_ns(ce, B=4, m=1, beta1=0.9, **d) for d in comp], "cpu", rec_fracs)
+    assert max(abs(k1 - k2) for (_, k1), (_, k2, _) in zip(ref, ra[0]["curve"])) < 1e-4
+    assert ra[2]["curve"] != ra[0]["curve"]                           # the A/B split changes the trajectory
+    assert ra[0]["mfro_steps"] == 2 * (target.N // target.B)
+
+
+def test_gn_probe_leaves_training_unchanged_and_matches_autograd(mods):
+    """gn_diag: same curve as without it; one window per eval step; at T = 1 the logged value is the Frobenius norm
+    of the minibatch-loss gradient w.r.t. the merged weight W_k + scale B_k A_k (= the base-weight gradient)."""
+    lt, ce, tb = mods
+    rec_fracs = [i / 10 for i in range(1, 11)]
+    plain = tiny_ns(ce, opt="nys_mspec", B=4, m=1, lr=0.05, seed=0, beta1=0.9)
+    probed = tiny_ns(ce, opt="nys_mspec", B=4, m=1, lr=0.05, seed=0, beta1=0.9, gn_diag=True)
+    other = tiny_ns(ce, opt="nys_mspec", B=4, m=1, lr=0.03, seed=1, beta1=0.9)
+    ra = tb.run_batch([plain], "cpu", rec_fracs)
+    rb = tb.run_batch([probed, other], "cpu", rec_fracs)
+    assert ra[0]["curve"] == rb[0]["curve"] and "probes" not in rb[1]
+    gp = [p_ for p_ in rb[0]["probes"] if p_["kind"] == "gn"]
+    assert len(gp) == 1 and len(gp[0]["windows"]) == len(rec_fracs) and gp[0]["T"] == plain.N // plain.B
+    assert all(w["gn_m1"] > 0 and w["gn_m2"] > 0 for w in gp[0]["windows"])
+    one = tiny_ns(ce, opt="nys_mspec", B=4, m=1, lr=0.05, seed=0, beta1=0.9, gn_diag=True, N=4)
+    r1 = tb.run_batch([one], "cpu", [1.0])[0]
+    w = [p_ for p_ in r1["probes"] if p_["kind"] == "gn"][0]["windows"][0]
+    pb = dict(ce.make_problem(one, "cpu"))
+    pb["W1"] = pb["W1"].clone().requires_grad_(True)
+    pb["W2"] = pb["W2"].clone().requires_grad_(True)
+    net = ce.Net(one.d_in, one.d_h, one.V, one.r, one.seed)
+    g = torch.Generator().manual_seed(1_000_000 + one.seed)
+    x, p = ce.sample(pb, one, 4, g, "cpu")
+    y = torch.multinomial(p, 1, generator=g).squeeze(1)
+    nn.functional.cross_entropy(net.logits(x, pb), y).backward()
+    assert w["gn_m1"] == pytest.approx(float(pb["W1"].grad.norm()), rel=1e-5)
+    assert w["gn_m2"] == pytest.approx(float(pb["W2"].grad.norm()), rel=1e-5)

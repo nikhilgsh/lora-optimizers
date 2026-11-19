@@ -336,8 +336,15 @@ register_variant("polora_fw_mfro", "polora", _assert_attrs(precond="factorwise",
 # DiMuon through _dimuon_mfro below (directions left . polar . right of the vendored step).
 register_variant("polora_mfro", "polora", _assert_attrs(cw_merged_fro=True, cw_fro_magnitude=False, precond="product"),
                  ["--cw_merged_fro"])
-register_variant("nys_mfro", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_fro_magnitude=False),
-                 ["--cw_merged_fro"])
+register_variant("polora_onesided_mfro", "polora", _assert_attrs(precond="one-sided", cw_merged_fro=True,
+                                                               cw_merged_keep_split=False, cw_fro_magnitude=False),
+                 ["--precond", "one-sided", "--cw_merged_fro"])
+register_variant("nys_mfro", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_fro_magnitude=False,
+                                                         cw_merged_keep_split=False), ["--cw_merged_fro"])
+# Merged rule on the STANDARD rule's dA, dB (--cw_merged_keep_split): spectral normalization and the c_A, c_B split kept,
+# one per-pair s with ||(alpha/r)(B dA + dB A)||_F = lr. Separates nys_mfro's time profile from its A/B split.
+register_variant("nys_mspec", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_merged_keep_split=True,
+                                                          cw_fro_magnitude=False), ["--cw_merged_fro", "--cw_merged_keep_split"])
 
 
 def _dimuon_mfro(ref, c):
@@ -424,7 +431,8 @@ def h1_record(c, step, lr_t):
     sr_X = (||dX||_F / sigma_max(dX))^2 is the direction's stable rank. rho_A = sigma_max(dA) / c_A is the radius the
     spectral rule used (c_A = c_B = 1 at the production (a, b) = (0, 0)); rho_hat = lr / (sigma_max(B) + sigma_max(A))
     is the radius formula on the pre-step factors (equal to rho_A for polora / nys, = lr for noradius by construction
-    not by this formula). eff = ||scale (B dA + dB A)||_F / lr_t (first order, dB dA excluded)."""
+    not by this formula). eff = ||scale (B dA + dB A)||_F / lr_t (first order, dB dA excluded); sr_U = ||U||_F^2 /
+    sigma_max(U)^2, the stable rank of the merged first-order step U = scale (B dA + dB A)."""
     out = dict(kind="h1", step=step, frac=step / c.T, lr_t=lr_t)
     for s_, (A0, B0) in zip(("m1", "m2"), c._h1):
         mod = getattr(c.net, s_)
@@ -433,11 +441,14 @@ def h1_record(c, step, lr_t):
         sA, sB = _smax(A0), _smax(B0)
         sdA, sdB = _smax(dA), _smax(dB)
         fdA, fdB = float(dA.norm()), float(dB.norm())
-        eff = float((mod.scale * (B0 @ dA + dB @ A0)).norm()) / lr_t if lr_t > 0 else float("nan")
+        U = mod.scale * (B0 @ dA + dB @ A0)
+        eff = float(U.norm()) / lr_t if lr_t > 0 else float("nan")
+        fU, sU = float(U.norm()), _smax(U)
         out[s_] = dict(sig_A=sA, sig_B=sB, fro_A=float(A0.norm()), fro_B=float(B0.norm()), sig_dA=sdA, sig_dB=sdB,
                        fro_dA=fdA, fro_dB=fdB, ratio_A=sdA / max(fdA, 1e-30), ratio_B=sdB / max(fdB, 1e-30),
                        sr_A=(fdA / max(sdA, 1e-30)) ** 2, sr_B=(fdB / max(sdB, 1e-30)) ** 2,
-                       rho_A=sdA, rho_hat=lr_t / max(sA + sB, 1e-30), eff=eff)
+                       rho_A=sdA, rho_hat=lr_t / max(sA + sB, 1e-30), eff=eff,
+                       sr_U=(fU / max(sU, 1e-30)) ** 2)
     return out
 
 
@@ -480,6 +491,38 @@ def quad_eval(c):
     E1 = c.net.m1.dW() - c.pb["Dq1"]
     E2 = c.net.m2.dW() - c.pb["Dq2"]
     return float(0.5 * (E1 @ L).pow(2).sum() + 0.5 * (E2 @ (c.pb["W1"] @ L)).pow(2).sum())
+
+
+GN_SPIKE_RATIO = 3.0       # gradient-norm spike: ||G_t||_F / ||G_{t-1}||_F above this (per pair)
+LOSS_SPIKE_SD = 5.0        # loss spike: minibatch loss above its running mean by this many running sds
+LOSS_RUN_WIN = 100         # running mean / sd window (steps) of the loss-spike rule; earlier steps are not flagged
+
+
+def gn_record(c, gn, loss):
+    """Gradient-norm probe (cell attr gn_diag) from per-step series: gn (T, 2) = ||dL/dW_k||_F of the minibatch loss
+    w.r.t. the MERGED weight W_k + scale B_k A_k of module k in (m1, m2); loss (T,) = minibatch CE. Returns window
+    means over the eval intervals (rec steps) and spike flags: gn step-to-step ratio > GN_SPIKE_RATIO, and loss above
+    the mean of the previous LOSS_RUN_WIN steps by more than LOSS_SPIKE_SD of their sd."""
+    import numpy as np
+    gn, loss = np.asarray(gn, dtype=np.float64).reshape(-1, 2), np.asarray(loss, dtype=np.float64)
+    T = len(loss)
+    edges = [0] + sorted(t for t in c.rec if 0 < t <= T)
+    win = [dict(step=b, frac=b / c.T, gn_m1=float(gn[a:b, 0].mean()), gn_m2=float(gn[a:b, 1].mean()),
+                loss=float(loss[a:b].mean())) for a, b in zip(edges[:-1], edges[1:]) if b > a]
+    ratio = gn[1:] / np.maximum(gn[:-1], 1e-30)
+    gsp = [(int(t) + 2, int(k)) for t, k in zip(*np.nonzero(ratio > GN_SPIKE_RATIO))]
+    lsp = []
+    if T > LOSS_RUN_WIN:
+        cs, cs2 = np.concatenate([[0], np.cumsum(loss)]), np.concatenate([[0], np.cumsum(loss ** 2)])
+        t = np.arange(LOSS_RUN_WIN, T)
+        mu = (cs[t] - cs[t - LOSS_RUN_WIN]) / LOSS_RUN_WIN
+        sd = np.sqrt(np.maximum((cs2[t] - cs2[t - LOSS_RUN_WIN]) / LOSS_RUN_WIN - mu ** 2, 0))
+        z = (loss[t] - mu) / np.maximum(sd, 1e-30)
+        lsp = [(int(u) + 1, float(zz)) for u, zz in zip(t[z > LOSS_SPIKE_SD], z[z > LOSS_SPIKE_SD])]
+    return dict(kind="gn", T=T, windows=win,
+                gn_max_ratio=[float(ratio[:, k].max()) if T > 1 else float("nan") for k in (0, 1)],
+                gn_spikes=len(gsp), gn_spike_steps=gsp[:20], loss_spikes=len(lsp), loss_spike_steps=lsp[:20],
+                gn_ratio_rule=GN_SPIKE_RATIO, loss_sd_rule=LOSS_SPIKE_SD, loss_win=LOSS_RUN_WIN)
 
 
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
@@ -544,6 +587,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
            for cs in fwd.values()]
     for f in fwd:
         assert all(c.net.m1.scale == f["scale"] and c.net.m2.scale == f["scale"] for c in f["cells"])
+        f["gn"] = any(getattr(c, "gn_diag", False) for c in f["cells"])
+        assert not (f["gn"] and f["quad"]), "gn probe is CE-only"
+        f["gn_hist"], f["loss_hist"] = [], []
 
     def record(c, t):
         kl = float("nan") if c.nan_pending else (quad_eval(c) if c.quad else ce.evaluate(c.net, c.pb)[0])
@@ -595,11 +641,19 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                     r2 = torch.bmm(f["H0"], torch.bmm(f["scale"] * B2, A2).transpose(1, 2)) - f["Y2"]
                     losses.append((cs, 0.5 * (r1 * r1).sum(-1).mean(1) + 0.5 * (r2 * r2).sum(-1).mean(1)))
                     continue
-                h = torch.bmm(f["X"], (f["W1"] + torch.bmm(f["scale"] * B1, A1)).transpose(1, 2))
-                logits = torch.bmm(h, (f["W2"] + torch.bmm(f["scale"] * B2, A2)).transpose(1, 2)) + f["b"][:, None]
+                M1 = f["W1"] + torch.bmm(f["scale"] * B1, A1)
+                M2 = f["W2"] + torch.bmm(f["scale"] * B2, A2)
+                if f["gn"]:                           # gn probe: keep dL/dM_k (merged-weight gradient) per cell
+                    M1.retain_grad()
+                    M2.retain_grad()
+                    f["M"] = (M1, M2)
+                h = torch.bmm(f["X"], M1.transpose(1, 2))
+                logits = torch.bmm(h, M2.transpose(1, 2)) + f["b"][:, None]
                 n, V = logits.shape[1], logits.shape[2]
                 lv = nn.functional.cross_entropy(logits.reshape(-1, V), f["Y"].reshape(-1), reduction="none")
                 losses.append((cs, lv.view(len(cs), n).mean(1)))
+                if f["gn"]:
+                    f["lv"] = losses[-1][1]
             fin = torch.cat([torch.isfinite(lv) for _, lv in losses]).tolist()
             order = [c for cs, _ in losses for c in cs]
             bad = [c for c, ok in zip(order, fin) if not ok]
@@ -621,6 +675,11 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         sum(lv.sum() for _, lv in losses).backward()
         for c in d1_cells:
             c._gmb = [q.grad.detach().clone() for q in c.params]
+        for f in fwd:
+            if f["gn"]:
+                M1, M2 = f.pop("M")
+                f["gn_hist"].append(torch.stack([M1.grad.flatten(1).norm(dim=1), M2.grad.flatten(1).norm(dim=1)], 1))
+                f["loss_hist"].append(f.pop("lv").detach().clone())
         sharp_cells = [c for c in cells if (t + 1) in c.sharp_steps and c.dead_at is None and t < c.T]
         for c in sharp_cells:
             c._sh = [q.detach().clone() for q in c.params]
@@ -677,6 +736,14 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 c.final = (quad_eval(c),) * 2 if c.quad else ce.evaluate(c.net, c.pb)
         if log_every and (t + 1) % log_every == 0:
             print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
+    for f in fwd:                                     # gn probe: per-step series -> window means and spike flags
+        if f["gn"] and f["gn_hist"]:
+            G = torch.stack(f["gn_hist"]).cpu()       # (steps, cells, 2)
+            Lh = torch.stack(f["loss_hist"]).cpu()    # (steps, cells)
+            for j, c in enumerate(f["cells"]):
+                if getattr(c, "gn_diag", False):
+                    Tc = min(c.T, G.shape[0]) if c.dead_at is None else c.dead_at
+                    c.probes.append(gn_record(c, G[:Tc, j].tolist(), Lh[:Tc, j].tolist()))
     mfro = {}                                         # cell idx -> [floor hits, steps] summed over the two slots
     for optim, cs in instances:
         if getattr(optim, "merged_fro_floor_hits", None) is not None:
