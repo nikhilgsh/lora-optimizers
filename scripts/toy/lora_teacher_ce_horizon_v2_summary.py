@@ -5,20 +5,50 @@ dimuon with the definition of results/alignment/scorecard.md row 10:
     sp(nys over ref; N) = exp( ln(L_ref(N) / L_nys(N)) / |α_ref(N)| ),
     α_ref(N) = slope of the ref arm from N to the next N (from the previous N to N at the largest N).
 
-    PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_horizon_v2_summary.py "<header line>" src=<runs.jsonl> ...
+    PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_horizon_v2_summary.py "<header line>" \
+        src=<runs.jsonl>[+<runs2.jsonl>][@m=128,a=2,beta=0.5] ...
 """
 import math
 import sys
 
+import collections
+import json
+
 import lora_teacher_ce_horizon_summary as base
+
+
+def load(specs):
+    """src=path1+path2[@m=128,a=2,beta=0.5]: rows of the listed files whose m / knobs match the filter, rows with a
+    beta1 other than 0.9 (the default) dropped, seeds 0-2 only (the horizon summary's tune uses 3 seeds)."""
+    R = collections.defaultdict(lambda: collections.defaultdict(dict))
+    for spec in specs:
+        src, rest = spec.split("=", 1)
+        paths, _, filt = rest.partition("@")
+        want = {k: float(v) for k, v in (kv.split("=") for kv in filt.split(","))} if filt else {}
+        for path in paths.split("+"):
+            for line in open(path):
+                d = json.loads(line)
+                kn = d.get("knobs")
+                if kn is None or d.get("beta1", 0.9) != 0.9 or d["seed"] not in (0, 1, 2) or d["opt"] not in base.OPTS:
+                    continue
+                if any((d["m"] if k == "m" else kn[k]) != v for k, v in want.items()):
+                    continue
+                R[(src, kn["N"], d["opt"], d["B"])][d["lr"]][d["seed"]] = d
+    return R
+
+
+def at(row, frac):
+    """KL after round(frac T) steps; batched-runner curve points are (t, KL, lr_t)."""
+    return {r[0]: r[1] for r in row["curve"]}[int(round(row["T"] * frac))]
 
 
 def main():
     head, specs = sys.argv[1], sys.argv[2:]
     print(head)
     sys.argv = [sys.argv[0]] + specs
+    base.load, base.at = load, at
     base.main()
-    R = base.load(specs)
+    R = load(specs)
     best = {k: base.tune(v) for k, v in R.items()}
     srcs = sorted({k[0] for k in R})
     print("\n# slope s = ln(L(N2)/L(N1))/ln(N2/N1) between adjacent N, each N at its own tuned lr (3-seed mean);"
