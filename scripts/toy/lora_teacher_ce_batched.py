@@ -432,6 +432,37 @@ def _dimuon_mfro(ref, c, kfr_power=None):
 register_variant("dimuon_mfro", "dimuon", _dimuon_mfro)
 for _name, (_p, _) in KFR_VARIANTS.items():
     register_variant(_name, "dimuon", lambda ref, c, _p=_p: _dimuon_mfro(ref, c, kfr_power=_p))
+# Forced gauge rebalancing on the standard rule (--cw_rebalance_every K): every K steps, after the update, each pair is
+# re-factored so B'A' = BA and B'^T B' = A'A'^T (utils.balance_lora_pair), momenta transported (optim.py
+# CurvatureWhitenLoRA._rebalance_pairs). Tests whether factor balance alone carries polora_mfro's B128 gain.
+# The rebalance re-factors A, B in place after the update, so the realized change A_{t+1} - A_t would include the gauge
+# transform; the wrapper stashes the pre-rebalance factors on each parameter (W._pre_rebal, cleared at every step
+# start) and h1_record measures dA, dB against them.
+def _rebal(K):
+    check = _assert_attrs(cw_rebalance_every=K, cw_merged_fro=False, cw_fro_magnitude=False, precond="product")
+
+    def wrap(optim, c):
+        optim = check(optim, c)
+        orig_step, orig_reb = optim.step, optim._rebalance_pairs
+
+        def rebalance():
+            for A, B in optim.pairs:
+                A._pre_rebal, B._pre_rebal = A.detach().clone(), B.detach().clone()
+            orig_reb()
+
+        def step(closure=None):
+            for A, B in optim.pairs:
+                for W in (A, B):
+                    if hasattr(W, "_pre_rebal"):
+                        del W._pre_rebal
+            return orig_step(closure)
+        optim._rebalance_pairs, optim.step = rebalance, step
+        return optim
+    return wrap
+
+
+for _K in (1, 10, 100):
+    register_variant(f"polora_rebal{_K}", "polora", _rebal(_K), ["--cw_rebalance_every", str(_K)])
 register_variant("polora_noradius", "polora", _assert_attrs(cw_no_radius=True, cw_unpinned=False, precond="product"),
                  ["--cw_no_radius"], scalar_lr=True)
 
@@ -496,8 +527,9 @@ def h1_record(c, step, lr_t):
     out = dict(kind="h1", step=step, frac=step / c.T, lr_t=lr_t)
     for s_, (A0, B0) in zip(("m1", "m2"), c._h1):
         mod = getattr(c.net, s_)
-        dA = mod.lora_A["default"].weight.detach() - A0
-        dB = mod.lora_B["default"].weight.detach() - B0
+        WA, WB = mod.lora_A["default"].weight, mod.lora_B["default"].weight
+        dA = getattr(WA, "_pre_rebal", WA.detach()) - A0          # polora_rebal{K}: the update before the re-factoring
+        dB = getattr(WB, "_pre_rebal", WB.detach()) - B0
         sA, sB = _smax(A0), _smax(B0)
         sdA, sdB = _smax(dA), _smax(dB)
         fdA, fdB = float(dA.norm()), float(dB.norm())
