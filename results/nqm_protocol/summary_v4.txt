@@ -1,0 +1,246 @@
+NQM v4 (follow-up): state-dependent gradient noise, protocol A, q = 1 -- takeaways
+Script: scripts/theory/nqm_protocol_v4.py -> results_v4.json; tables: scripts/theory/nqm_protocol_v4_summary.py.
+Same arms / pairs / recurrence as v3 (momentum nag0.5 and nag0.9 only; 40 bins, 45-point lr grid), 16 cells.
+Noise models (all start at the v3 noise c = s h): loss_k c = s h (sig0^2 + k L(t)/L(0))/(sig0^2 + k);
+mode_k the same with the mode's own z_i(t)/z_i(0); shape c ~ h^q(t), q: 1 -> 0.5 linearly, tr C fixed. sig0^2 = 0.1.
+Symbols: rel = (L*(strong) - L*(weak))/L*(weak); erased = rel16 < -0.01 and rel128 > rel16/4; Bn = B_noise(T)/B_noise(0).
+
+1. No variant erases the strong arm's B128 gain in a meaningful way. Erased counts (realistic g5 vs m25, nag0.9,
+   of 16 cells): fixed 0, loss1 0, loss10 0, mode1 1, mode10 0, shape 1; oracle pair 0 in every model and momentum.
+   The two "erased" cells have gains of 1.6-2.3% at B16 (mode1 a=1.5 beta=0.5 B0=128 T16=3000: -0.016 -> +0.004;
+   shape a=1 beta=0.5 B0=1024 T16=1000: -0.023 -> -0.000), and mode-model MF is unreliable (item 4).
+2. Loss-tied noise DOES make the realistic gain shrink with batch in many more cells: shrink at nag0.9 =
+   fixed 2/16, loss1 10/16, loss10 10/16, mode1 7/16, mode10 7/16, shape 1/16 (oracle pair: 0, 5, 6, 5, 6, 0).
+   Typical size: loss10 a=1 beta=0.5 B0=1024 T16=1000: -0.161 (B16) -> -0.070 (B128); fixed: -0.059 -> -0.041.
+   Mechanism (computed from those numbers): the shrink comes from a LARGER B16 gain, not a smaller B128 one. Progress
+   lowers the arm's own noise, which matters at small batch, so the strong arm's B16 lead is amplified (-0.059 ->
+   -0.161); at B128 noise matters less and the gain stays at or above the fixed-noise value (-0.041 -> -0.070).
+   No shrink appears at beta1 = 0.5 for the realistic pair in any model.
+3. beta1 pattern (D(strong,128) > +0.005 and D(weak,128) <= +0.005): realistic pair 0/16 in every model; oracle
+   1-2/16 only under mode/shape. As in v3, D(m25) at B128 is mostly positive (up to +3.5) and D(g5) negative: the
+   weak arm is the momentum-sensitive one, opposite to the LLM.
+4. MF vs MC (128 seeds, realized noise; section 5). loss10 agrees: realistic rel MC -0.379 / MF -0.524 at B16,
+   -0.940 / -0.944 at B128 (a=1 cell), -0.349 / -0.372 and -0.440 / -0.466 (a=1.5 cell); the trend in B agrees.
+   mode10 does NOT: MF overstates the B16 gain (a=1 cell: MC -0.188, MF -0.845; oracle H5 MC 0.064 vs MF 0.240).
+   The per-mode noise feeds back on the REALIZED residual, which the expectation closure misses. MC still shows the
+   gain growing with batch (-0.188 -> -0.842; a=1.5 cell -0.017 -> -0.397). Treat mode-model MF rows as unreliable.
+5. B_noise growth: tying noise to the loss lowers it (noise falls with the gradient). Bn at B16 for g5 under loss10
+   is 0.8-66x across cells, under fixed 0.9-143x; only the shape drift reaches the LLM's ~50-80x range (shape:
+   2-546x, 47-195x in the a=1.5/a=2 cells). The shape-drift model gives shrink 1/16, erased 1/16 (2% gain).
+6. Bias/variance split (realistic, nag0.9, T16=3000; section 4): in every model the B128 gain is flat-mode
+   (h < 1e-3) bias, partly repaid by flat-mode variance, e.g. loss10 a=1.5 beta=0.15 B0=128: B16 bias -0.131 /
+   var -0.024, B128 bias -0.407 / var +0.025. Under loss-tied noise the B16 gain picks up a variance component
+   (strong arm quieter), e.g. loss10 a=1 beta=0.5 B0=1024: B16 var -0.037 vs fixed +0.007.
+Answer: state-dependent noise does not erase the strong arm's B128 gain after the linear decay. Loss-tied noise is the
+first ingredient that makes the gain shrink with batch in most cells, by inflating the small-batch gain; it leaves
+the large-batch gain in place and leaves the momentum-sensitivity pattern reversed relative to the LLM.
+
+Summarize results/nqm_protocol/results_v4.json (scripts/theory/nqm_protocol_v4.py) into summary_v4.txt.
+
+Pairs (strong, weak): oracle (H5, H25), realistic (g5 whitening, m25 DiMuon). Per noise model and momentum:
+  rel(B) = (L*(strong,B) - L*(weak,B)) / L*(weak,B);  shrink = rel(128) > rel(16) + 0.01;
+  erased = rel(16) < -0.01 and rel(128) > rel(16)/4;  Bc(x) = smallest B with L*(x,B) >= 1.1 L*(x,16);
+  smallerBc = Bc(strong) < Bc(weak).
+  D(x,B) = (L*(x, nag0.5) - L*(x, nag0.9)) / L*(x, nag0.9);  LLM pattern at B128: D(strong) > +0.005, D(weak) <= +0.005.
+  Bn = B_noise(T)/B_noise(0), B_noise = tr C / E|grad L|^2, at the tuned lr (LLM: ~9 -> 400-700, i.e. ~50-80x).
+sig0^2 = 0.1, q = 1.0
+
+== 1. Gain vs batch, counts over the 16 cells ==
+fixed   oracle    nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+fixed   oracle    nag0.9  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=1
+fixed   realistic nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+fixed   realistic nag0.9  cells=16  ahead16=16  shrink=2  erased=0  smallerBc=2
+loss1   oracle    nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+loss1   oracle    nag0.9  cells=16  ahead16=16  shrink=5  erased=0  smallerBc=3
+loss1   realistic nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+loss1   realistic nag0.9  cells=16  ahead16=16  shrink=10  erased=0  smallerBc=5
+loss10  oracle    nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+loss10  oracle    nag0.9  cells=16  ahead16=16  shrink=6  erased=0  smallerBc=2
+loss10  realistic nag0.5  cells=16  ahead16=16  shrink=0  erased=0  smallerBc=0
+loss10  realistic nag0.9  cells=16  ahead16=15  shrink=10  erased=0  smallerBc=8
+mode1   oracle    nag0.5  cells=16  ahead16=14  shrink=4  erased=0  smallerBc=3
+mode1   oracle    nag0.9  cells=16  ahead16=14  shrink=5  erased=0  smallerBc=5
+mode1   realistic nag0.5  cells=16  ahead16=15  shrink=0  erased=0  smallerBc=1
+mode1   realistic nag0.9  cells=16  ahead16=15  shrink=7  erased=1  smallerBc=3
+mode10  oracle    nag0.5  cells=16  ahead16=14  shrink=5  erased=0  smallerBc=5
+mode10  oracle    nag0.9  cells=16  ahead16=14  shrink=6  erased=0  smallerBc=6
+mode10  realistic nag0.5  cells=16  ahead16=14  shrink=0  erased=0  smallerBc=1
+mode10  realistic nag0.9  cells=16  ahead16=13  shrink=7  erased=0  smallerBc=5
+shape   oracle    nag0.5  cells=16  ahead16=14  shrink=0  erased=0  smallerBc=0
+shape   oracle    nag0.9  cells=16  ahead16=14  shrink=0  erased=0  smallerBc=0
+shape   realistic nag0.5  cells=16  ahead16=15  shrink=0  erased=0  smallerBc=0
+shape   realistic nag0.9  cells=16  ahead16=15  shrink=1  erased=1  smallerBc=0
+
+== 2. beta1 pattern at B128 (count of cells with D(strong) > +0.005 and D(weak) <= +0.005) ==
+fixed   oracle 0/16  realistic 0/16
+loss1   oracle 0/16  realistic 0/16
+loss10  oracle 0/16  realistic 0/16
+mode1   oracle 1/16  realistic 0/16
+mode10  oracle 1/16  realistic 0/16
+shape   oracle 2/16  realistic 0/16
+
+== 3. Per cell, nag0.9: rel16 rel128 per pair | D(g5) D(m25) at B16/B128 | Bn(g5, m25) at B16 ==
+fixed   a=1 beta=0.15 B0=1024 T16=1000         oracle -0.116 -0.664 | realistic -0.134 -0.543 | g5 -0.008/-0.043  m25 -0.030/+0.428 | Bn 4.7 1.8
+fixed   a=1 beta=0.15 B0=1024 T16=3000         oracle -0.120 -0.629 | realistic -0.122 -0.274 | g5 -0.004/-0.014  m25 -0.015/+1.055 | Bn 11.5 5.4
+loss1   a=1 beta=0.15 B0=1024 T16=1000         oracle -0.350 -0.901 | realistic -0.280 -0.877 | g5 -0.018/-0.188  m25 +0.013/+0.503 | Bn 2.7 1.1
+loss1   a=1 beta=0.15 B0=1024 T16=3000         oracle -0.181 -0.944 | realistic -0.106 -0.700 | g5 -0.007/-0.042  m25 -0.021/+2.789 | Bn 7.4 3.4
+loss10  a=1 beta=0.15 B0=1024 T16=1000         oracle -0.621 -0.933 | realistic -0.524 -0.944 | g5 -0.036/-0.423  m25 +0.202/+0.511 | Bn 1.6 0.9
+loss10  a=1 beta=0.15 B0=1024 T16=3000         oracle -0.228 -0.992 | realistic -0.005 -0.939 | g5 -0.011/-0.069  m25 +0.005/+3.464 | Bn 4.9 2.5
+mode1   a=1 beta=0.15 B0=1024 T16=1000         oracle -0.719 -0.749 | realistic -0.500 -0.889 | g5 -0.018/-0.162  m25 -0.214/+0.377 | Bn 2.6 0.5
+mode1   a=1 beta=0.15 B0=1024 T16=3000         oracle -0.959 -0.969 | realistic -0.089 -0.707 | g5 -0.007/-0.046  m25 -0.012/+2.784 | Bn 7.1 2.8
+mode10  a=1 beta=0.15 B0=1024 T16=1000         oracle -0.691 -0.752 | realistic -0.845 -0.955 | g5 -0.072/-0.357  m25 -0.382/+0.295 | Bn 1.3 0.6
+mode10  a=1 beta=0.15 B0=1024 T16=3000         oracle -0.928 -0.977 | realistic +0.111 -0.939 | g5 -0.003/-0.048  m25 -0.010/+3.418 | Bn 4.7 1.0
+shape   a=1 beta=0.15 B0=1024 T16=1000         oracle -0.075 -0.513 | realistic -0.082 -0.366 | g5 -0.002/-0.014  m25 -0.013/+0.390 | Bn 10.7 7.6
+shape   a=1 beta=0.15 B0=1024 T16=3000         oracle -0.078 -0.414 | realistic -0.091 -0.161 | g5 -0.000/+0.004  m25 -0.002/+0.677 | Bn 25.9 18.8
+fixed   a=1 beta=0.5 B0=1024 T16=1000          oracle -0.057 -0.058 | realistic -0.059 -0.041 | g5 -0.009/-0.068  m25 -0.012/-0.044 | Bn 10.2 4.9
+fixed   a=1 beta=0.5 B0=1024 T16=3000          oracle -0.082 -0.090 | realistic -0.078 -0.093 | g5 -0.004/-0.030  m25 -0.002/-0.038 | Bn 18.2 8.8
+loss1   a=1 beta=0.5 B0=1024 T16=1000          oracle -0.123 -0.099 | realistic -0.142 -0.065 | g5 -0.027/-0.154  m25 -0.006/-0.049 | Bn 6.6 3.6
+loss1   a=1 beta=0.5 B0=1024 T16=3000          oracle -0.278 -0.272 | realistic -0.329 -0.265 | g5 -0.011/-0.104  m25 -0.018/+0.031 | Bn 11.1 5.8
+loss10  a=1 beta=0.5 B0=1024 T16=1000          oracle -0.132 -0.105 | realistic -0.161 -0.070 | g5 -0.030/-0.169  m25 -0.004/-0.050 | Bn 6.2 3.5
+loss10  a=1 beta=0.5 B0=1024 T16=3000          oracle -0.342 -0.342 | realistic -0.491 -0.381 | g5 -0.020/-0.194  m25 -0.006/+0.071 | Bn 8.3 5.2
+mode1   a=1 beta=0.5 B0=1024 T16=1000          oracle -0.268 -0.104 | realistic -0.059 -0.018 | g5 -0.025/-0.148  m25 -0.000/-0.074 | Bn 7.3 4.7
+mode1   a=1 beta=0.5 B0=1024 T16=3000          oracle -0.546 -0.310 | realistic -0.101 -0.037 | g5 -0.011/-0.111  m25 +0.005/+0.073 | Bn 11.3 6.2
+mode10  a=1 beta=0.5 B0=1024 T16=1000          oracle -0.280 -0.163 | realistic -0.067 -0.019 | g5 -0.028/-0.165  m25 -0.000/-0.083 | Bn 9.3 6.8
+mode10  a=1 beta=0.5 B0=1024 T16=3000          oracle -0.606 -0.371 | realistic -0.135 -0.048 | g5 -0.016/-0.162  m25 -0.027/+0.171 | Bn 10.3 7.9
+shape   a=1 beta=0.5 B0=1024 T16=1000          oracle -0.020 -0.024 | realistic -0.023 -0.000 | g5 -0.006/-0.043  m25 -0.010/-0.019 | Bn 22.1 16.6
+shape   a=1 beta=0.5 B0=1024 T16=3000          oracle -0.036 -0.052 | realistic -0.043 -0.054 | g5 -0.002/-0.011  m25 +0.001/-0.021 | Bn 45.9 34.5
+fixed   a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.213 -0.396 | realistic -0.147 -0.333 | g5 -0.012/-0.071  m25 +0.072/+0.078 | Bn 16.0 4.1
+fixed   a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.321 -0.625 | realistic -0.192 -0.537 | g5 -0.004/-0.027  m25 +0.185/+0.184 | Bn 33.7 7.8
+loss1   a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.337 -0.469 | realistic -0.339 -0.450 | g5 -0.018/-0.118  m25 +0.090/+0.086 | Bn 12.2 4.5
+loss1   a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.661 -0.790 | realistic -0.616 -0.805 | g5 -0.002/-0.054  m25 +0.283/+0.211 | Bn 20.9 6.5
+loss10  a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.357 -0.477 | realistic -0.372 -0.466 | g5 -0.021/-0.130  m25 +0.094/+0.087 | Bn 11.6 4.4
+loss10  a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.730 -0.808 | realistic -0.752 -0.865 | g5 +0.003/-0.077  m25 +0.306/+0.214 | Bn 16.0 7.5
+mode1   a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.497 -0.482 | realistic -0.175 -0.447 | g5 -0.021/-0.114  m25 +0.223/+0.095 | Bn 9.6 5.7
+mode1   a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.787 -0.780 | realistic -0.373 -0.769 | g5 -0.013/-0.079  m25 +0.633/+0.216 | Bn 15.9 6.3
+mode10  a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.517 -0.492 | realistic -0.189 -0.465 | g5 -0.023/-0.126  m25 +0.258/+0.097 | Bn 8.7 8.9
+mode10  a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.825 -0.797 | realistic -0.494 -0.823 | g5 -0.018/-0.073  m25 +0.795/+0.220 | Bn 10.1 6.7
+shape   a=1.5 beta=0.15 B0=128 T16=1000        oracle -0.052 -0.161 | realistic -0.075 -0.116 | g5 +0.000/+0.001  m25 -0.005/+0.059 | Bn 87.2 44.0
+shape   a=1.5 beta=0.15 B0=128 T16=3000        oracle -0.085 -0.231 | realistic -0.127 -0.190 | g5 +0.001/+0.007  m25 -0.006/+0.114 | Bn 160.5 82.9
+fixed   a=1.5 beta=0.5 B0=128 T16=1000         oracle -0.057 -0.052 | realistic -0.055 -0.052 | g5 -0.006/-0.038  m25 -0.005/-0.032 | Bn 49.4 20.0
+fixed   a=1.5 beta=0.5 B0=128 T16=3000         oracle -0.075 -0.082 | realistic -0.081 -0.084 | g5 -0.002/-0.016  m25 -0.006/-0.025 | Bn 101.9 36.1
+loss1   a=1.5 beta=0.5 B0=128 T16=1000         oracle -0.092 -0.083 | realistic -0.101 -0.072 | g5 -0.011/-0.073  m25 +0.001/+0.001 | Bn 38.6 15.0
+loss1   a=1.5 beta=0.5 B0=128 T16=3000         oracle -0.179 -0.189 | realistic -0.201 -0.169 | g5 -0.006/-0.040  m25 +0.013/+0.060 | Bn 62.6 26.2
+loss10  a=1.5 beta=0.5 B0=128 T16=1000         oracle -0.104 -0.089 | realistic -0.113 -0.077 | g5 -0.016/-0.082  m25 +0.003/+0.006 | Bn 31.6 14.7
+loss10  a=1.5 beta=0.5 B0=128 T16=3000         oracle -0.204 -0.219 | realistic -0.244 -0.193 | g5 -0.007/-0.053  m25 +0.018/+0.083 | Bn 57.2 25.4
+mode1   a=1.5 beta=0.5 B0=128 T16=1000         oracle +0.007 -0.006 | realistic -0.006 +0.015 | g5 -0.008/-0.054  m25 -0.006/-0.025 | Bn 36.1 16.8
+mode1   a=1.5 beta=0.5 B0=128 T16=3000         oracle -0.002 -0.053 | realistic -0.016 +0.004 | g5 -0.004/-0.035  m25 -0.003/+0.021 | Bn 66.4 22.9
+mode10  a=1.5 beta=0.5 B0=128 T16=1000         oracle +0.020 +0.001 | realistic +0.005 +0.031 | g5 -0.008/-0.060  m25 -0.006/-0.018 | Bn 55.9 30.8
+mode10  a=1.5 beta=0.5 B0=128 T16=3000         oracle +0.014 -0.052 | realistic -0.002 +0.023 | g5 -0.006/-0.037  m25 +0.003/+0.040 | Bn 72.3 39.0
+shape   a=1.5 beta=0.5 B0=128 T16=1000         oracle +0.020 +0.008 | realistic -0.006 -0.005 | g5 -0.001/-0.009  m25 -0.005/-0.012 | Bn 160.6 105.9
+shape   a=1.5 beta=0.5 B0=128 T16=3000         oracle +0.011 +0.005 | realistic -0.023 -0.027 | g5 -0.000/-0.001  m25 -0.001/-0.006 | Bn 362.9 234.6
+fixed   a=2 beta=0.15 B0=128 T16=1000          oracle -0.097 -0.096 | realistic -0.101 -0.108 | g5 -0.005/-0.031  m25 -0.011/-0.040 | Bn 35.9 16.0
+fixed   a=2 beta=0.15 B0=128 T16=3000          oracle -0.122 -0.133 | realistic -0.121 -0.137 | g5 -0.003/-0.016  m25 -0.006/-0.026 | Bn 63.4 24.6
+loss1   a=2 beta=0.15 B0=128 T16=1000          oracle -0.156 -0.149 | realistic -0.163 -0.145 | g5 -0.009/-0.051  m25 +0.003/+0.011 | Bn 23.3 11.8
+loss1   a=2 beta=0.15 B0=128 T16=3000          oracle -0.229 -0.247 | realistic -0.237 -0.226 | g5 -0.002/-0.023  m25 +0.012/+0.063 | Bn 45.3 17.8
+loss10  a=2 beta=0.15 B0=128 T16=1000          oracle -0.169 -0.160 | realistic -0.179 -0.154 | g5 -0.009/-0.059  m25 +0.005/+0.019 | Bn 22.1 11.6
+loss10  a=2 beta=0.15 B0=128 T16=3000          oracle -0.256 -0.267 | realistic -0.272 -0.254 | g5 -0.003/-0.024  m25 +0.015/+0.079 | Bn 35.4 17.3
+mode1   a=2 beta=0.15 B0=128 T16=1000          oracle -0.051 -0.071 | realistic -0.042 -0.027 | g5 -0.009/-0.050  m25 -0.007/+0.016 | Bn 17.8 7.7
+mode1   a=2 beta=0.15 B0=128 T16=3000          oracle -0.081 -0.155 | realistic -0.057 -0.060 | g5 -0.003/-0.027  m25 -0.004/+0.079 | Bn 35.4 11.1
+mode10  a=2 beta=0.15 B0=128 T16=1000          oracle -0.042 -0.067 | realistic -0.026 -0.012 | g5 -0.010/-0.055  m25 +0.000/+0.035 | Bn 15.4 9.7
+mode10  a=2 beta=0.15 B0=128 T16=3000          oracle -0.106 -0.158 | realistic -0.035 -0.050 | g5 -0.003/-0.028  m25 +0.003/+0.109 | Bn 24.7 10.4
+shape   a=2 beta=0.15 B0=128 T16=1000          oracle -0.013 -0.032 | realistic -0.039 -0.050 | g5 -0.001/-0.004  m25 -0.005/-0.015 | Bn 88.8 61.7
+shape   a=2 beta=0.15 B0=128 T16=3000          oracle -0.025 -0.031 | realistic -0.059 -0.068 | g5 -0.000/+0.001  m25 -0.001/-0.009 | Bn 195.4 119.7
+fixed   a=2 beta=0.15 B0=32 T16=1000           oracle -0.134 -0.242 | realistic -0.137 -0.164 | g5 -0.006/-0.041  m25 -0.017/+0.044 | Bn 80.1 21.2
+fixed   a=2 beta=0.15 B0=32 T16=3000           oracle -0.163 -0.336 | realistic -0.166 -0.229 | g5 -0.003/-0.019  m25 -0.011/+0.083 | Bn 142.8 33.6
+loss1   a=2 beta=0.15 B0=32 T16=1000           oracle -0.249 -0.359 | realistic -0.255 -0.305 | g5 -0.008/-0.072  m25 +0.052/+0.090 | Bn 47.4 17.9
+loss1   a=2 beta=0.15 B0=32 T16=3000           oracle -0.367 -0.534 | realistic -0.380 -0.464 | g5 +0.002/-0.017  m25 +0.087/+0.153 | Bn 78.3 27.5
+loss10  a=2 beta=0.15 B0=32 T16=1000           oracle -0.277 -0.374 | realistic -0.290 -0.341 | g5 -0.008/-0.080  m25 +0.062/+0.095 | Bn 36.5 17.3
+loss10  a=2 beta=0.15 B0=32 T16=3000           oracle -0.431 -0.561 | realistic -0.460 -0.542 | g5 +0.007/-0.005  m25 +0.104/+0.163 | Bn 66.1 26.1
+mode1   a=2 beta=0.15 B0=32 T16=1000           oracle -0.095 -0.324 | realistic -0.060 -0.207 | g5 -0.010/-0.064  m25 +0.026/+0.100 | Bn 37.2 11.1
+mode1   a=2 beta=0.15 B0=32 T16=3000           oracle -0.179 -0.450 | realistic -0.076 -0.313 | g5 -0.006/-0.032  m25 +0.093/+0.147 | Bn 65.6 17.0
+mode10  a=2 beta=0.15 B0=32 T16=1000           oracle -0.091 -0.334 | realistic -0.039 -0.222 | g5 -0.010/-0.073  m25 +0.051/+0.107 | Bn 24.8 9.9
+mode10  a=2 beta=0.15 B0=32 T16=3000           oracle -0.186 -0.464 | realistic -0.056 -0.337 | g5 -0.006/-0.032  m25 +0.140/+0.157 | Bn 39.2 13.4
+shape   a=2 beta=0.15 B0=32 T16=1000           oracle -0.030 -0.070 | realistic -0.069 -0.080 | g5 +0.001/+0.004  m25 -0.005/-0.007 | Bn 252.3 132.7
+shape   a=2 beta=0.15 B0=32 T16=3000           oracle -0.041 -0.061 | realistic -0.091 -0.103 | g5 +0.000/+0.005  m25 -0.002/-0.009 | Bn 545.5 252.6
+fixed   a=1 beta=0.15 B0=16384 T16=1000        oracle -0.068 -0.062 | realistic -0.065 -0.051 | g5 -0.007/-0.051  m25 -0.002/-0.031 | Bn 0.9 0.4
+fixed   a=1 beta=0.15 B0=16384 T16=3000        oracle -0.086 -0.093 | realistic -0.091 -0.088 | g5 -0.003/-0.029  m25 -0.010/-0.026 | Bn 1.6 0.8
+loss1   a=1 beta=0.15 B0=16384 T16=1000        oracle -0.093 -0.078 | realistic -0.092 -0.062 | g5 -0.009/-0.065  m25 -0.005/-0.026 | Bn 0.8 0.5
+loss1   a=1 beta=0.15 B0=16384 T16=3000        oracle -0.195 -0.174 | realistic -0.211 -0.172 | g5 -0.009/-0.066  m25 +0.009/-0.001 | Bn 1.2 0.7
+loss10  a=1 beta=0.15 B0=16384 T16=1000        oracle -0.094 -0.079 | realistic -0.094 -0.063 | g5 -0.010/-0.066  m25 -0.004/-0.025 | Bn 0.8 0.5
+loss10  a=1 beta=0.15 B0=16384 T16=3000        oracle -0.209 -0.185 | realistic -0.236 -0.187 | g5 -0.013/-0.074  m25 +0.014/+0.001 | Bn 0.9 0.6
+mode1   a=1 beta=0.15 B0=16384 T16=1000        oracle -0.091 -0.103 | realistic -0.204 -0.165 | g5 -0.007/-0.052  m25 +0.000/-0.003 | Bn 0.7 0.6
+mode1   a=1 beta=0.15 B0=16384 T16=3000        oracle -0.239 -0.251 | realistic -0.555 -0.533 | g5 -0.008/-0.076  m25 -0.008/-0.030 | Bn 0.7 0.6
+mode10  a=1 beta=0.15 B0=16384 T16=1000        oracle -0.091 -0.093 | realistic -0.205 -0.165 | g5 -0.007/-0.050  m25 +0.000/-0.002 | Bn 0.7 0.6
+mode10  a=1 beta=0.15 B0=16384 T16=3000        oracle -0.224 -0.249 | realistic -0.578 -0.544 | g5 -0.010/-0.086  m25 +0.002/-0.024 | Bn 0.7 0.6
+shape   a=1 beta=0.15 B0=16384 T16=1000        oracle -0.036 -0.036 | realistic -0.027 -0.019 | g5 -0.005/-0.029  m25 -0.001/-0.014 | Bn 2.0 1.6
+shape   a=1 beta=0.15 B0=16384 T16=3000        oracle -0.052 -0.045 | realistic -0.041 -0.046 | g5 -0.002/-0.014  m25 -0.005/-0.008 | Bn 3.5 2.9
+fixed   a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.068 -0.062 | realistic -0.068 -0.063 | g5 -0.004/-0.027  m25 -0.004/-0.021 | Bn 6.5 2.6
+fixed   a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.104 -0.118 | realistic -0.105 -0.107 | g5 -0.002/-0.021  m25 -0.003/-0.001 | Bn 11.4 3.3
+loss1   a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.084 -0.072 | realistic -0.086 -0.072 | g5 -0.005/-0.035  m25 -0.002/-0.014 | Bn 6.0 2.9
+loss1   a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.173 -0.161 | realistic -0.180 -0.165 | g5 -0.004/-0.030  m25 +0.000/+0.014 | Bn 9.8 3.7
+loss10  a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.085 -0.073 | realistic -0.088 -0.073 | g5 -0.005/-0.036  m25 -0.001/-0.013 | Bn 5.9 2.9
+loss10  a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.181 -0.166 | realistic -0.190 -0.172 | g5 -0.005/-0.032  m25 +0.001/+0.017 | Bn 8.2 4.3
+mode1   a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.142 -0.106 | realistic -0.076 -0.083 | g5 -0.006/-0.043  m25 -0.003/-0.044 | Bn 4.8 2.9
+mode1   a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.316 -0.258 | realistic -0.124 -0.114 | g5 -0.005/-0.032  m25 -0.009/+0.015 | Bn 6.3 3.3
+mode10  a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.145 -0.108 | realistic -0.082 -0.087 | g5 -0.006/-0.047  m25 -0.003/-0.041 | Bn 6.4 2.8
+mode10  a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.327 -0.266 | realistic -0.131 -0.133 | g5 -0.006/-0.034  m25 -0.005/+0.001 | Bn 7.1 4.1
+shape   a=1.5 beta=0.15 B0=1024 T16=1000       oracle -0.014 -0.021 | realistic -0.021 -0.021 | g5 -0.001/-0.008  m25 -0.002/-0.007 | Bn 21.6 15.4
+shape   a=1.5 beta=0.15 B0=1024 T16=3000       oracle -0.028 -0.031 | realistic -0.041 -0.043 | g5 -0.000/-0.002  m25 -0.002/-0.006 | Bn 47.6 30.0
+
+== 4. Bias / variance split of L*(g5) - L*(m25) (realistic, nag0.9), T16 = 3000: total and h < 1e-3 band ==
+fixed   a=1 beta=0.15 B0=1024  B16: bias -7.56e-03 var +4.95e-05 (flat: bias -7.56e-03 var +3.28e-03)  B128: bias -2.41e-02 var +3.85e-03 (flat: bias -2.41e-02 var +7.16e-03)
+loss1   a=1 beta=0.15 B0=1024  B16: bias -1.83e-04 var -7.85e-04 (flat: bias -1.83e-04 var -2.11e-04)  B128: bias -1.84e-02 var -1.47e-03 (flat: bias -1.84e-02 var -9.03e-04)
+loss10  a=1 beta=0.15 B0=1024  B16: bias -1.73e-05 var +9.63e-06 (flat: bias -1.73e-05 var +6.98e-05)  B128: bias -1.83e-02 var -2.92e-03 (flat: bias -1.83e-02 var -2.58e-03)
+mode1   a=1 beta=0.15 B0=1024  B16: bias -1.23e-04 var -6.79e-04 (flat: bias -1.23e-04 var +1.05e-04)  B128: bias -2.08e-02 var -5.06e-05 (flat: bias -2.08e-02 var -8.42e-05)
+mode10  a=1 beta=0.15 B0=1024  B16: bias +1.07e-04 var +5.61e-05 (flat: bias +1.07e-04 var +2.07e-04)  B128: bias -1.99e-02 var -2.69e-03 (flat: bias -1.99e-02 var -2.80e-03)
+shape   a=1 beta=0.15 B0=1024  B16: bias -7.33e-03 var -1.96e-03 (flat: bias -7.33e-03 var +4.85e-04)  B128: bias -2.46e-02 var +7.12e-03 (flat: bias -2.46e-02 var +9.48e-03)
+fixed   a=1 beta=0.5 B0=1024  B16: bias -2.80e-02 var +7.35e-03 (flat: bias -2.82e-02 var +2.12e-02)  B128: bias -5.95e-02 var +3.38e-02 (flat: bias -5.96e-02 var +4.63e-02)
+loss1   a=1 beta=0.5 B0=1024  B16: bias -1.56e-02 var -3.07e-02 (flat: bias -1.56e-02 var -2.35e-02)  B128: bias -2.96e-02 var -9.23e-03 (flat: bias -2.97e-02 var -2.68e-03)
+loss10  a=1 beta=0.5 B0=1024  B16: bias -1.94e-02 var -3.71e-02 (flat: bias -1.94e-02 var -3.09e-02)  B128: bias -1.87e-02 var -2.89e-02 (flat: bias -1.87e-02 var -2.21e-02)
+mode1   a=1 beta=0.5 B0=1024  B16: bias -6.53e-03 var -5.77e-03 (flat: bias -6.54e-03 var -1.90e-03)  B128: bias -1.26e-02 var +7.91e-03 (flat: bias -1.26e-02 var +1.21e-02)
+mode10  a=1 beta=0.5 B0=1024  B16: bias -8.74e-03 var -3.76e-03 (flat: bias -8.74e-03 var -3.05e-03)  B128: bias -1.30e-02 var +8.21e-03 (flat: bias -1.30e-02 var +1.04e-02)
+shape   a=1 beta=0.5 B0=1024  B16: bias -1.16e-02 var -3.18e-03 (flat: bias -1.27e-02 var +6.65e-03)  B128: bias -5.33e-02 var +3.42e-02 (flat: bias -5.40e-02 var +4.16e-02)
+fixed   a=1.5 beta=0.15 B0=128  B16: bias -4.88e-02 var -7.39e-04 (flat: bias -4.88e-02 var +1.34e-02)  B128: bias -3.57e-01 var +1.09e-01 (flat: bias -3.57e-01 var +1.09e-01)
+loss1   a=1.5 beta=0.15 B0=128  B16: bias -9.06e-02 var -4.04e-02 (flat: bias -9.06e-02 var -3.47e-02)  B128: bias -4.04e-01 var +4.72e-02 (flat: bias -4.04e-01 var +4.98e-02)
+loss10  a=1.5 beta=0.15 B0=128  B16: bias -1.31e-01 var -2.35e-02 (flat: bias -1.31e-01 var -1.93e-02)  B128: bias -4.07e-01 var +2.54e-02 (flat: bias -4.07e-01 var +2.91e-02)
+mode1   a=1.5 beta=0.15 B0=128  B16: bias -8.07e-02 var +2.61e-02 (flat: bias -8.07e-02 var +2.77e-02)  B128: bias -3.99e-01 var +6.27e-02 (flat: bias -3.99e-01 var +6.19e-02)
+mode10  a=1.5 beta=0.15 B0=128  B16: bias -8.10e-02 var +1.80e-02 (flat: bias -8.10e-02 var +1.81e-02)  B128: bias -4.15e-01 var +5.73e-02 (flat: bias -4.15e-01 var +5.70e-02)
+shape   a=1.5 beta=0.15 B0=128  B16: bias -9.40e-02 var +3.17e-02 (flat: bias -9.40e-02 var +3.61e-02)  B128: bias -1.97e-01 var +9.70e-02 (flat: bias -1.97e-01 var +9.91e-02)
+fixed   a=1.5 beta=0.5 B0=128  B16: bias -3.52e-02 var +8.79e-03 (flat: bias -3.54e-02 var +2.38e-02)  B128: bias -3.26e-02 var +4.39e-03 (flat: bias -3.29e-02 var +2.32e-02)
+loss1   a=1.5 beta=0.5 B0=128  B16: bias -7.71e-02 var +2.34e-02 (flat: bias -7.71e-02 var +3.07e-02)  B128: bias -4.65e-02 var +1.09e-03 (flat: bias -4.65e-02 var +1.37e-02)
+loss10  a=1.5 beta=0.5 B0=128  B16: bias -8.37e-02 var +2.07e-02 (flat: bias -8.37e-02 var +2.72e-02)  B128: bias -5.17e-02 var +2.01e-03 (flat: bias -5.17e-02 var +1.26e-02)
+mode1   a=1.5 beta=0.5 B0=128  B16: bias +7.23e-03 var -1.13e-02 (flat: bias +7.23e-03 var -7.27e-03)  B128: bias -1.99e-02 var +2.09e-02 (flat: bias -1.99e-02 var +2.50e-02)
+mode10  a=1.5 beta=0.5 B0=128  B16: bias -2.47e-02 var +2.41e-02 (flat: bias -2.47e-02 var +2.45e-02)  B128: bias -2.04e-02 var +2.62e-02 (flat: bias -2.04e-02 var +2.66e-02)
+shape   a=1.5 beta=0.5 B0=128  B16: bias -2.12e-02 var +1.22e-02 (flat: bias -2.33e-02 var +2.05e-02)  B128: bias -2.37e-02 var +1.32e-02 (flat: bias -2.58e-02 var +2.26e-02)
+fixed   a=2 beta=0.15 B0=128  B16: bias -5.27e-02 var +1.56e-02 (flat: bias -5.27e-02 var +3.12e-02)  B128: bias -4.80e-02 var +4.48e-03 (flat: bias -4.80e-02 var +2.59e-02)
+loss1   a=2 beta=0.15 B0=128  B16: bias -6.33e-02 var -5.62e-05 (flat: bias -6.33e-02 var +9.83e-03)  B128: bias -7.49e-02 var +1.42e-02 (flat: bias -7.49e-02 var +2.49e-02)
+loss10  a=2 beta=0.15 B0=128  B16: bias -8.60e-02 var +1.50e-02 (flat: bias -8.60e-02 var +2.25e-02)  B128: bias -7.88e-02 var +1.24e-02 (flat: bias -7.88e-02 var +2.17e-02)
+mode1   a=2 beta=0.15 B0=128  B16: bias -1.06e-02 var -3.00e-03 (flat: bias -1.06e-02 var +2.88e-03)  B128: bias -3.96e-02 var +2.50e-02 (flat: bias -3.96e-02 var +2.89e-02)
+mode10  a=2 beta=0.15 B0=128  B16: bias -1.14e-02 var +3.66e-03 (flat: bias -1.14e-02 var +4.52e-03)  B128: bias -3.99e-02 var +2.83e-02 (flat: bias -3.99e-02 var +2.85e-02)
+shape   a=2 beta=0.15 B0=128  B16: bias -3.23e-02 var +1.07e-02 (flat: bias -3.28e-02 var +1.99e-02)  B128: bias -3.16e-02 var +6.52e-03 (flat: bias -3.22e-02 var +1.80e-02)
+fixed   a=2 beta=0.15 B0=32  B16: bias -3.02e-02 var -5.24e-03 (flat: bias -3.02e-02 var +1.16e-02)  B128: bias -7.85e-02 var +2.47e-02 (flat: bias -7.85e-02 var +3.24e-02)
+loss1   a=2 beta=0.15 B0=32  B16: bias -7.35e-02 var +7.54e-03 (flat: bias -7.35e-02 var +1.24e-02)  B128: bias -1.31e-01 var +3.49e-02 (flat: bias -1.31e-01 var +3.66e-02)
+loss10  a=2 beta=0.15 B0=32  B16: bias -8.03e-02 var +3.01e-03 (flat: bias -8.03e-02 var +7.11e-03)  B128: bias -1.36e-01 var +2.52e-02 (flat: bias -1.36e-01 var +2.73e-02)
+mode1   a=2 beta=0.15 B0=32  B16: bias -2.42e-02 var +1.29e-02 (flat: bias -2.42e-02 var +1.61e-02)  B128: bias -9.83e-02 var +3.37e-02 (flat: bias -9.83e-02 var +3.38e-02)
+mode10  a=2 beta=0.15 B0=32  B16: bias -2.46e-02 var +1.69e-02 (flat: bias -2.46e-02 var +1.73e-02)  B128: bias -9.85e-02 var +3.00e-02 (flat: bias -9.85e-02 var +2.99e-02)
+shape   a=2 beta=0.15 B0=32  B16: bias -1.88e-02 var -7.57e-03 (flat: bias -1.88e-02 var +6.76e-04)  B128: bias -4.86e-02 var +1.86e-02 (flat: bias -4.86e-02 var +2.49e-02)
+fixed   a=1 beta=0.15 B0=16384  B16: bias -4.70e-02 var -1.61e-04 (flat: bias -4.87e-02 var +2.49e-02)  B128: bias -7.65e-02 var +3.04e-02 (flat: bias -7.74e-02 var +5.70e-02)
+loss1   a=1 beta=0.15 B0=16384  B16: bias -8.31e-02 var -1.49e-02 (flat: bias -8.38e-02 var +5.47e-03)  B128: bias -9.45e-02 var +1.27e-02 (flat: bias -9.50e-02 var +3.33e-02)
+loss10  a=1 beta=0.15 B0=16384  B16: bias -1.53e-01 var +4.49e-02 (flat: bias -1.53e-01 var +5.85e-02)  B128: bias -9.70e-02 var +9.18e-03 (flat: bias -9.74e-02 var +2.96e-02)
+mode1   a=1 beta=0.15 B0=16384  B16: bias -6.15e-01 var +1.57e-01 (flat: bias -5.63e-01 var +1.34e-01)  B128: bias -6.73e-01 var +2.12e-01 (flat: bias -6.06e-01 var +1.64e-01)
+mode10  a=1 beta=0.15 B0=16384  B16: bias -6.22e-01 var +1.37e-01 (flat: bias -5.70e-01 var +1.27e-01)  B128: bias -6.76e-01 var +2.02e-01 (flat: bias -6.10e-01 var +1.57e-01)
+shape   a=1 beta=0.15 B0=16384  B16: bias -1.01e-01 var +7.62e-02 (flat: bias -1.02e-01 var +8.33e-02)  B128: bias -4.26e-02 var +1.47e-02 (flat: bias -4.57e-02 var +3.27e-02)
+fixed   a=1.5 beta=0.15 B0=1024  B16: bias -4.18e-02 var -2.61e-02 (flat: bias -4.18e-02 var +5.46e-03)  B128: bias -1.20e-01 var +4.85e-02 (flat: bias -1.20e-01 var +7.74e-02)
+loss1   a=1.5 beta=0.15 B0=1024  B16: bias -1.18e-01 var +5.95e-04 (flat: bias -1.18e-01 var +2.06e-02)  B128: bias -1.38e-01 var +3.01e-02 (flat: bias -1.38e-01 var +5.45e-02)
+loss10  a=1.5 beta=0.15 B0=1024  B16: bias -2.19e-01 var +9.53e-02 (flat: bias -2.19e-01 var +1.06e-01)  B128: bias -1.80e-01 var +6.76e-02 (flat: bias -1.80e-01 var +8.42e-02)
+mode1   a=1.5 beta=0.15 B0=1024  B16: bias -1.62e-01 var +8.97e-02 (flat: bias -1.62e-01 var +9.72e-02)  B128: bias -1.26e-01 var +5.85e-02 (flat: bias -1.26e-01 var +7.58e-02)
+mode10  a=1.5 beta=0.15 B0=1024  B16: bias -1.63e-01 var +8.79e-02 (flat: bias -1.63e-01 var +9.53e-02)  B128: bias -1.27e-01 var +4.77e-02 (flat: bias -1.27e-01 var +7.52e-02)
+shape   a=1.5 beta=0.15 B0=1024  B16: bias -3.79e-02 var +7.01e-03 (flat: bias -3.98e-02 var +1.81e-02)  B128: bias -2.07e-02 var -1.18e-02 (flat: bias -2.32e-02 var +4.65e-03)
+
+== 5. MC check (realized state-dependent noise, 128 seeds) vs MF, L* per arm (nag0.5 | nag0.9) ==
+loss10  a=1 beta=0.15 B0=1024 T16=1000 B= 16 H25: MC 0.0278+-0.0021 MF 0.0302  H5: MC 0.0095+-0.0009 MF 0.0114  g5: MC 0.0105+-0.0008 MF 0.0077  m25: MC 0.0170+-0.0015 MF 0.0163
+        realistic rel (nag0.9): MC -0.379  MF -0.524
+loss10  a=1 beta=0.15 B0=1024 T16=1000 B=128 H25: MC 0.4212+-0.0044 MF 0.4273  H5: MC 0.0239+-0.0017 MF 0.0285  g5: MC 0.0162+-0.0014 MF 0.0159  m25: MC 0.2702+-0.0041 MF 0.2845
+        realistic rel (nag0.9): MC -0.940  MF -0.944
+mode10  a=1 beta=0.15 B0=1024 T16=1000 B= 16 H25: MC 0.5932+-0.0028 MF 0.7753  H5: MC 0.0636+-0.0035 MF 0.2397  g5: MC 0.0479+-0.0044 MF 0.0085  m25: MC 0.0590+-0.0041 MF 0.0550
+        realistic rel (nag0.9): MC -0.188  MF -0.845
+mode10  a=1 beta=0.15 B0=1024 T16=1000 B=128 H25: MC 0.5751+-0.0105 MF 0.7241  H5: MC 0.0592+-0.0109 MF 0.1794  g5: MC 0.0427+-0.0047 MF 0.0147  m25: MC 0.2708+-0.0050 MF 0.3280
+        realistic rel (nag0.9): MC -0.842  MF -0.955
+loss10  a=1.5 beta=0.15 B0=128 T16=1000 B= 16 H25: MC 0.4885+-0.0059 MF 0.4803  H5: MC 0.3235+-0.0145 MF 0.3089  g5: MC 0.3017+-0.0123 MF 0.2820  m25: MC 0.4635+-0.0081 MF 0.4490
+        realistic rel (nag0.9): MC -0.349  MF -0.372
+loss10  a=1.5 beta=0.15 B0=128 T16=1000 B=128 H25: MC 0.7011+-0.0017 MF 0.7007  H5: MC 0.3772+-0.0107 MF 0.3668  g5: MC 0.3512+-0.0129 MF 0.3356  m25: MC 0.6268+-0.0024 MF 0.6282
+        realistic rel (nag0.9): MC -0.440  MF -0.466
+mode10  a=1.5 beta=0.15 B0=128 T16=1000 B= 16 H25: MC 0.5201+-0.0040 MF 0.6026  H5: MC 0.2411+-0.0492 MF 0.2909  g5: MC 0.3595+-0.0112 MF 0.2769  m25: MC 0.3655+-0.0104 MF 0.3415
+        realistic rel (nag0.9): MC -0.017  MF -0.189
+mode10  a=1.5 beta=0.15 B0=128 T16=1000 B=128 H25: MC 0.6934+-0.0016 MF 0.6931  H5: MC 0.3610+-0.0140 MF 0.3524  g5: MC 0.3697+-0.0154 MF 0.3282  m25: MC 0.6134+-0.0024 MF 0.6135
+        realistic rel (nag0.9): MC -0.397  MF -0.465

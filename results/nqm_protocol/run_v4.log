@@ -1,0 +1,57 @@
+a=1.0 beta=0.15 B0=1024.0 model=fixed done 7.7s
+a=1.0 beta=0.15 B0=1024.0 model=loss1 done 16.3s
+a=1.0 beta=0.15 B0=1024.0 model=loss10 done 25.2s
+a=1.0 beta=0.15 B0=1024.0 model=mode1 done 34.1s
+a=1.0 beta=0.15 B0=1024.0 model=mode10 done 42.5s
+a=1.0 beta=0.15 B0=1024.0 model=shape done 50.3s
+a=1.0 beta=0.5 B0=1024.0 model=fixed done 57.8s
+a=1.0 beta=0.5 B0=1024.0 model=loss1 done 66.1s
+a=1.0 beta=0.5 B0=1024.0 model=loss10 done 74.7s
+a=1.0 beta=0.5 B0=1024.0 model=mode1 done 83.3s
+a=1.0 beta=0.5 B0=1024.0 model=mode10 done 91.6s
+a=1.0 beta=0.5 B0=1024.0 model=shape done 99.2s
+a=1.5 beta=0.15 B0=128.0 model=fixed done 106.6s
+a=1.5 beta=0.15 B0=128.0 model=loss1 done 114.8s
+a=1.5 beta=0.15 B0=128.0 model=loss10 done 122.9s
+a=1.5 beta=0.15 B0=128.0 model=mode1 done 130.9s
+a=1.5 beta=0.15 B0=128.0 model=mode10 done 138.9s
+a=1.5 beta=0.15 B0=128.0 model=shape done 146.4s
+a=1.5 beta=0.5 B0=128.0 model=fixed done 154.0s
+a=1.5 beta=0.5 B0=128.0 model=loss1 done 162.4s
+a=1.5 beta=0.5 B0=128.0 model=loss10 done 170.4s
+a=1.5 beta=0.5 B0=128.0 model=mode1 done 178.3s
+a=1.5 beta=0.5 B0=128.0 model=mode10 done 186.4s
+a=1.5 beta=0.5 B0=128.0 model=shape done 193.8s
+a=2.0 beta=0.15 B0=128.0 model=fixed done 201.1s
+a=2.0 beta=0.15 B0=128.0 model=loss1 done 209.4s
+a=2.0 beta=0.15 B0=128.0 model=loss10 done 217.6s
+a=2.0 beta=0.15 B0=128.0 model=mode1 done 225.9s
+a=2.0 beta=0.15 B0=128.0 model=mode10 done 234.5s
+a=2.0 beta=0.15 B0=128.0 model=shape done 242.3s
+a=2.0 beta=0.15 B0=32.0 model=fixed done 249.8s
+a=2.0 beta=0.15 B0=32.0 model=loss1 done 258.0s
+a=2.0 beta=0.15 B0=32.0 model=loss10 done 266.1s
+a=2.0 beta=0.15 B0=32.0 model=mode1 done 274.2s
+a=2.0 beta=0.15 B0=32.0 model=mode10 done 282.5s
+a=2.0 beta=0.15 B0=32.0 model=shape done 290.0s
+a=1.0 beta=0.15 B0=16384.0 model=fixed done 297.5s
+a=1.0 beta=0.15 B0=16384.0 model=loss1 done 305.9s
+a=1.0 beta=0.15 B0=16384.0 model=loss10 done 314.4s
+a=1.0 beta=0.15 B0=16384.0 model=mode1 done 322.9s
+a=1.0 beta=0.15 B0=16384.0 model=mode10 done 331.1s
+a=1.0 beta=0.15 B0=16384.0 model=shape done 338.5s
+a=1.5 beta=0.15 B0=1024.0 model=fixed done 345.8s
+a=1.5 beta=0.15 B0=1024.0 model=loss1 done 353.9s
+a=1.5 beta=0.15 B0=1024.0 model=loss10 done 362.0s
+a=1.5 beta=0.15 B0=1024.0 model=mode1 done 370.1s
+a=1.5 beta=0.15 B0=1024.0 model=mode10 done 378.2s
+a=1.5 beta=0.15 B0=1024.0 model=shape done 386.1s
+MC a=1.0 beta=0.15 B0=1024.0 loss10 B=16 388.5s
+MC a=1.0 beta=0.15 B0=1024.0 loss10 B=128 388.8s
+MC a=1.0 beta=0.15 B0=1024.0 mode10 B=16 391.1s
+MC a=1.0 beta=0.15 B0=1024.0 mode10 B=128 391.4s
+MC a=1.5 beta=0.15 B0=128.0 loss10 B=16 393.8s
+MC a=1.5 beta=0.15 B0=128.0 loss10 B=128 394.1s
+MC a=1.5 beta=0.15 B0=128.0 mode10 B=16 396.4s
+MC a=1.5 beta=0.15 B0=128.0 mode10 B=128 396.7s
+total 396.9s

@@ -1,0 +1,182 @@
+{
+ "fixed oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "fixed oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 1
+ },
+ "fixed realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "fixed realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 2,
+  "erased": 0,
+  "smallerBc": 2
+ },
+ "loss1 oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "loss1 oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 5,
+  "erased": 0,
+  "smallerBc": 3
+ },
+ "loss1 realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "loss1 realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 10,
+  "erased": 0,
+  "smallerBc": 5
+ },
+ "loss10 oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "loss10 oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 6,
+  "erased": 0,
+  "smallerBc": 2
+ },
+ "loss10 realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 16,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "loss10 realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 15,
+  "shrink": 10,
+  "erased": 0,
+  "smallerBc": 8
+ },
+ "mode1 oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 4,
+  "erased": 0,
+  "smallerBc": 3
+ },
+ "mode1 oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 5,
+  "erased": 0,
+  "smallerBc": 5
+ },
+ "mode1 realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 15,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 1
+ },
+ "mode1 realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 15,
+  "shrink": 7,
+  "erased": 1,
+  "smallerBc": 3
+ },
+ "mode10 oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 5,
+  "erased": 0,
+  "smallerBc": 5
+ },
+ "mode10 oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 6,
+  "erased": 0,
+  "smallerBc": 6
+ },
+ "mode10 realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 1
+ },
+ "mode10 realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 13,
+  "shrink": 7,
+  "erased": 0,
+  "smallerBc": 5
+ },
+ "shape oracle nag0.5": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "shape oracle nag0.9": {
+  "cells": 16,
+  "ahead16": 14,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "shape realistic nag0.5": {
+  "cells": 16,
+  "ahead16": 15,
+  "shrink": 0,
+  "erased": 0,
+  "smallerBc": 0
+ },
+ "shape realistic nag0.9": {
+  "cells": 16,
+  "ahead16": 15,
+  "shrink": 1,
+  "erased": 1,
+  "smallerBc": 0
+ },
+ "fixed oracle llm_beta1_pattern": 0,
+ "fixed realistic llm_beta1_pattern": 0,
+ "loss1 oracle llm_beta1_pattern": 0,
+ "loss1 realistic llm_beta1_pattern": 0,
+ "loss10 oracle llm_beta1_pattern": 0,
+ "loss10 realistic llm_beta1_pattern": 0,
+ "mode1 oracle llm_beta1_pattern": 1,
+ "mode1 realistic llm_beta1_pattern": 0,
+ "mode10 oracle llm_beta1_pattern": 1,
+ "mode10 realistic llm_beta1_pattern": 0,
+ "shape oracle llm_beta1_pattern": 2,
+ "shape realistic llm_beta1_pattern": 0
+}
