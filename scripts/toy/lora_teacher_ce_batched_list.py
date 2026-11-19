@@ -38,7 +38,7 @@ def main():
     ap.set_defaults(T_ref=0)
     a_ = ap.parse_args()
     if a_.schedule != "linear":
-        raise SystemExit("set non-linear schedules per cell ('schedule': 'constant' | 'wsd' with 'wsd_frac')")
+        raise SystemExit("set non-linear schedules per cell ('schedule': 'constant' | 'wsd' with 'wsd_frac' | 'ramp' with 'ramp_w', 'ramp_r0')")
     rec_fracs = [float(x) for x in a_.rec_fracs.split(",")]
     torch.backends.cuda.matmul.allow_tf32 = False
     probe = dict(bn_fracs=None, d1_fracs=None, probe_window=a_.probe_window, n_gbar=a_.n_gbar, K=a_.K, b=a_.b,
@@ -47,7 +47,7 @@ def main():
     for line in open(a_.cells):
         over = json.loads(line)
         unknown = set(over) - set(vars(a_)) - set(probe) - {"opt", "B", "m", "lr", "seed", "step_compile", "h1_diag", "gn_diag",
-                                                                   "wsd_frac", "sharp_fracs", "balance_fracs", "drain_t0", "drain_div",
+                                                                   "wsd_frac", "ramp_w", "ramp_r0", "sharp_fracs", "balance_fracs", "drain_t0", "drain_div",
                                                                    "drain_ckpt_frac", "drain_T0", "loss_kind", "quad_sigma"}
         if unknown:
             raise SystemExit(f"unknown cell keys {unknown}")

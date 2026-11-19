@@ -29,6 +29,10 @@ a slot instance back to the slot index (0 or 1), so each cell sees the probes it
 beta1 is a per-instance scalar in CurvatureWhitenLoRA (self.beta1), so cells with different --beta1 go to
 different instances (the instance key is the full argv without --lr). B and m enter only through the data.
 
+Schedules (cell `schedule`, lr_schedule): linear (HF, decay to 0), constant, wsd (wsd_frac), drain (drain_t0,
+drain_div), ramp (ramp_w, ramp_r0: linear ramp_r0·lr -> lr over round(ramp_w·T) steps, then linear decay to 0;
+ramp_w = 0 is linear bit for bit).
+
 Cells with different T = N / B may share a batch: a cell past its T gets lr 0 (its params stop moving; its eval
 was recorded at T), so the batch runs to the largest T. The grid driver batches by (opt, T) by default so no cell
 idles. A cell whose minibatch loss turns non-finite is marked diverged (final None, curve ends with a NaN point at
@@ -186,6 +190,12 @@ def lr_schedule(c, T):
     if c.schedule == "wsd":                           # constant, then linear to 0 over the last wsd_frac of T
         n_dec = max(1, int(round(getattr(c, "wsd_frac", 0.1) * T)))
         return [c.lr * min(1.0, (T - t) / n_dec) for t in range(T)]
+    if c.schedule == "ramp":                          # lr = peak eta_p; linear eta_0 -> eta_p over n_w = round(ramp_w T)
+        n_w = int(round(c.ramp_w * T))                # steps, then linear eta_p -> 0 at T. The decay leg is HF's
+        r0 = c.ramp_r0                                # linear lambda with warmup n_w (identical float ops), so
+        base = float(c.lr)                            # ramp_w = 0 equals "linear" bit for bit (r0 then unused)
+        return [base * (r0 + (1.0 - r0) * t / n_w) if t < n_w
+                else base * max(0.0, float(T - t) / float(max(1, T - n_w))) for t in range(T)]
     args = make_parser().parse_args(cell_argv(c, c.lr, T))
     dummy = torch.optim.SGD([torch.zeros(1, requires_grad=True)], lr=c.lr)
     s = build_scheduler(args, dummy)
@@ -990,6 +1000,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             r["knobs"].update(loss_kind="quad", quad_sigma=float(getattr(c, "quad_sigma", 0.0)))
         if c.schedule == "wsd":
             r["knobs"]["wsd_frac"] = getattr(c, "wsd_frac", 0.1)
+        if c.schedule == "ramp":
+            r["knobs"].update(ramp_w=c.ramp_w, ramp_r0=c.ramp_r0)
         if c.schedule == "drain":
             r["knobs"].update(drain_t0=c.drain_t0, drain_div=c.drain_div,
                               drain_ckpt_frac=getattr(c, "drain_ckpt_frac", None), drain_T0=getattr(c, "drain_T0", None))

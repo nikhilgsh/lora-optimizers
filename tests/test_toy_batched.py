@@ -382,6 +382,31 @@ def test_wsd_and_constant_schedules(mods):
     assert tb.lr_schedule(c2, 50) == [0.2] * 50
 
 
+@pytest.mark.parametrize("T", [1, 7, 1125, 9000])
+def test_ramp_w0_equals_linear_bit_for_bit(mods, T):
+    """schedule 'ramp' with ramp_w = 0 is the HF linear decay ('linear', build_scheduler's lambda) exactly, for any r0."""
+    lt, ce, tb = mods
+    lin = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.3 * 1.41, seed=0, beta1=0.9, schedule="linear")
+    for r0 in (0.3, 1.0):
+        ramp = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.3 * 1.41, seed=0, beta1=0.9, schedule="ramp", ramp_w=0.0,
+                       ramp_r0=r0)
+        assert tb.lr_schedule(ramp, T) == tb.lr_schedule(lin, T)
+
+
+def test_ramp_trace(mods):
+    """ramp_w = 0.25, r0 = 0.3 at T = 100: 0.3 eta_p at t = 0, linear to eta_p at t = 25, then linear to 0 at T."""
+    lt, ce, tb = mods
+    c = tiny_ns(ce, opt="dimuon_mfro", B=4, m=1, lr=2.0, seed=0, beta1=0.9, schedule="ramp", ramp_w=0.25,
+                ramp_r0=0.3)
+    lrs = tb.lr_schedule(c, 100)
+    assert len(lrs) == 100 and lrs[0] == pytest.approx(0.6) and lrs[25] == pytest.approx(2.0)
+    assert lrs[10] == pytest.approx(2.0 * (0.3 + 0.7 * 10 / 25)) and lrs[24] < lrs[25]
+    assert lrs[50] == pytest.approx(2.0 * 50 / 75) and lrs[99] == pytest.approx(2.0 / 75)
+    hold = tiny_ns(ce, opt="dimuon_mfro", B=4, m=1, lr=2.0, seed=0, beta1=0.9, schedule="ramp", ramp_w=0.25,
+                   ramp_r0=1.0)
+    assert tb.lr_schedule(hold, 100)[:26] == [2.0] * 26
+
+
 def test_wsd_cell_matches_hand_scheduled_single_cell(mods):
     """A WSD cell inside a batch (with a linear and a constant companion) equals the single-cell loop that sets the
     group lr to lr_schedule[t] by hand before every step."""
