@@ -229,6 +229,7 @@ def build_instance(cells, slot_idx):
     if c0.opt in VARIANTS:
         optim = VARIANTS[c0.opt][1](optim, c0)
     optim.toy_slot = slot_idx                         # KFR_VARIANTS: which module's (inputs, dL/dy) the step reads
+    optim.toy_cells = cells                           # ORACLE_VARIANTS: the cells (problem, nets) in batch order
     assert bool(getattr(optim, "center_stats", False)) == ("--cw_center_stats" in argv)
     A = [getattr(c.net, slot).lora_A["default"].weight for c in cells]
     Bw = [getattr(c.net, slot).lora_B["default"].weight for c in cells]
@@ -355,7 +356,7 @@ KFR_VARIANTS = {"dimuon_kfr_mfro_p2": (0.5, "emp"), "dimuon_kfr_mfro_p4": (0.25,
                 "dimuon_kfrt_mfro_p2": (0.5, "true"), "dimuon_kfrt_mfro_p4": (0.25, "true")}
 
 
-def _dimuon_mfro(ref, c, kfr_power=None):
+def _dimuon_mfro(ref, c, kfr_power=None, dir_hook=None):
     """DiMuon (conditioner power 1/4, conditioners from the old momentum: the vendored step's direction) with the
     merged Frobenius magnitude rule in place of its per-factor rank-scaled target. Built from the vendored Dimuon
     instance's hyperparameters; params [A_0, B_0, A_1, B_1, ...] (build_instance asserts that order).
@@ -408,7 +409,10 @@ def _dimuon_mfro(ref, c, kfr_power=None):
                     self.kfr_CB = KFR_EMA * self.kfr_CB + (1 - KFR_EMA) * CB
                 WA = damped_inv_power(self.kfr_CA, self.kfr_power, KFR_DAMP) @ WA.float()
                 WB = WB.float() @ damped_inv_power(self.kfr_CB, self.kfr_power, KFR_DAMP)
-            dA, dB, _, hit = merged_fro_step(A_, B_, WA, WB, lr, self.mfro_scale)
+            fnorm = "fro"
+            if self.dir_hook is not None:             # oracle variants (ce_rside_oracle.OracleHook): reshaped
+                WA, WB, fnorm = self.dir_hook(self, A_, B_, WA, WB, lr)   # directions, merged rule sets the size
+            dA, dB, _, hit = merged_fro_step(A_, B_, WA, WB, lr, self.mfro_scale, factor_norm=fnorm)
             for i, (a, b) in enumerate(zip(As, Bs)):
                 a.add_(dA[i].to(a.dtype))
                 b.add_(dB[i].to(b.dtype))
@@ -426,12 +430,30 @@ def _dimuon_mfro(ref, c, kfr_power=None):
     opt.mfro_scale = float(c.net.m1.scale)            # the forward's merged-weight scale alpha / r
     opt.merged_fro_floor_hits = opt.merged_fro_steps = None
     opt.kfr_power, opt.kfr_batch, opt.kfr_CA, opt.kfr_CB = kfr_power, None, None, None
+    opt.dir_hook = dir_hook
     return opt
 
 
 register_variant("dimuon_mfro", "dimuon", _dimuon_mfro)
 for _name, (_p, _) in KFR_VARIANTS.items():
     register_variant(_name, "dimuon", lambda ref, c, _p=_p: _dimuon_mfro(ref, c, kfr_power=_p))
+# Oracle reshaping of the DiMuon directions before the merged rule (scripts/toy/ce_rside_oracle.py): r side
+# dA = -X Dh, dB = -Eh Y (X, Y general r x r), d side diagonal, scalar; X, Y chosen per step from the population
+# gradient / Gauss-Newton (newton: unconstrained then rescaled; tr: best at the applied size). Needs optim.toy_cells.
+ORACLE_VARIANTS = {"dimuon_rsideoracle_mfro": ("rside", "newton"), "dimuon_rsideoracletr_mfro": ("rside", "tr"),
+                   "dimuon_dsideoracle_mfro": ("dside", "newton"), "dimuon_dsideoracletr_mfro": ("dside", "tr"),
+                   "dimuon_scalaroracle_mfro": ("scalar", "newton")}
+
+
+def _dimuon_oracle(kind, mode):
+    def wrap(ref, c):
+        import ce_rside_oracle as ro                  # lazy: only cells that use the variant need it
+        return _dimuon_mfro(ref, c, dir_hook=ro.OracleHook(kind, mode))
+    return wrap
+
+
+for _name, (_k, _m) in ORACLE_VARIANTS.items():
+    register_variant(_name, "dimuon", _dimuon_oracle(_k, _m))
 # Forced gauge rebalancing on the standard rule (--cw_rebalance_every K): every K steps, after the update, each pair is
 # re-factored so B'A' = BA and B'^T B' = A'A'^T (utils.balance_lora_pair), momenta transported (optim.py
 # CurvatureWhitenLoRA._rebalance_pairs). Tests whether factor balance alone carries polora_mfro's B128 gain.
