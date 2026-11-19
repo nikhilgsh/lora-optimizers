@@ -24,7 +24,8 @@ TAG = os.environ.get("ABMAP_TAG", "abmap_v2")      # run files {TAG}_runs*.jsonl
 if os.environ.get("ABMAP_N0"):                    # tuning horizon (N1 = 2 N0 for the O3 slope)
     base.N0 = int(os.environ["ABMAP_N0"])
     base.N1 = 2 * base.N0
-PEN_TOL = 0.003                                   # D tolerance of the relative batch penalty components
+PEN_TOL = 0.003                                   # D tolerance of the relative batch penalty components (and MATCH)
+PEN_OPTS = ("dimuon", "polora", "nys")
 LLM_PEN = {k: v["pen"] for k, v in json.load(open(os.path.join(os.path.dirname(RES), "alignment",
                                                                "llm_batch_penalty.json")))["pen"].items()}
 GAP_FLOOR = 0.0005            # phase scan: a gap counts as an ordering only above this (paired seed sd 0.0002-0.0003)
@@ -142,37 +143,39 @@ def main():
             return None
         return (t128["loss"] - t16["loss"]) / t16["loss"], t16["interior"] and t128["interior"]
 
-    def d13(o):
+    def d14(o):
         D, n, nt = base.dist(o)
         terms = []
-        for op in ("dimuon", "nys"):
+        for op in PEN_OPTS:
             p_ = pen(o, op)
             if p_ is not None:
                 terms.append(min(abs(p_[0] - LLM_PEN[op]) / PEN_TOL, base.CAP))
         if not math.isfinite(D):
-            return math.inf, len(terms), nt + 2
+            return math.inf, len(terms), nt + len(PEN_OPTS)
         tot = D * D * n + sum(t * t for t in terms)
-        return math.sqrt(tot / (n + len(terms))), n + len(terms), nt + 2
+        return math.sqrt(tot / (n + len(terms))), n + len(terms), nt + len(PEN_OPTS)
 
     print(f"\n## relative batch penalty pen = (L*_128 - L*_16) / L*_16 per arm (same tokens, N = {base.N0}); * = an lr* at"
           f" a grid edge. LLM (results/alignment/llm_batch_penalty.json, full eval CE): "
           + ", ".join(f"{k} {100 * v:+.2f}%" for k, v in LLM_PEN.items()))
-    print("#   MATCH = pen_dimuon < 0.2% AND pen_nys > pen_dimuon + 1% AND g16(n-d) < 0 (nys beats dimuon at B16)")
+    print(f"#   MATCH = each of pen_dimuon, pen_polora, pen_nys within {100 * PEN_TOL:.1f} percentage points of its LLM value"
+          " AND pen_dimuon < pen_polora < pen_nys (the LLM ordering)")
     for c in cfgs:
         o = obs[c]
         ps = {op: pen(o, op) for op in ("dimuon", "polora", "nys")}
         g = o.get("g16_nd")
-        ok = (ps["dimuon"] and ps["nys"] and g is not None and ps["dimuon"][0] < 0.002
-              and ps["nys"][0] > ps["dimuon"][0] + 0.01 and g["m"] < 0)
+        ok = (all(ps[op] is not None for op in PEN_OPTS)
+              and all(abs(ps[op][0] - LLM_PEN[op]) <= PEN_TOL for op in PEN_OPTS)
+              and ps["dimuon"][0] < ps["polora"][0] < ps["nys"][0])
         print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} " + "  ".join(
             f"pen_{op} {'n/a' if v is None else format(100 * v[0], '+.2f') + '%' + ('' if v[1] else '*')}"
             for op, v in ps.items()) + f"  g16(n-d) {'n/a' if g is None else format(g['m'], '+.4f')}"
             + ("  MATCH" if ok else ""))
 
-    print(f"\n## D13 = D with pen_dimuon, pen_nys added as components (tol {PEN_TOL}; LLM targets above); the 11-component"
-          " D (abmap_summary definition) in brackets; nearest first")
-    for (D, n, nt), c in sorted(((d13(o), c) for c, o in obs.items()), key=lambda t: t[0][0]):
-        print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} D13={D:.2f} (n={n}/{nt})  [D={base.dist(obs[c])[0]:.2f}]")
+    print(f"\n## D14 = D with pen_dimuon, pen_polora, pen_nys added as components (|toy - LLM| / {PEN_TOL}, capped at"
+          f" {base.CAP:g}; LLM targets above); the 11-component D (abmap_summary definition) in brackets; nearest first")
+    for (D, n, nt), c in sorted(((d14(o), c) for c, o in obs.items()), key=lambda t: t[0][0]):
+        print(f"m={c[0]:<3d} a={c[1]:<4g} b={c[2]:<5g} D14={D:.2f} (n={n}/{nt})  [D={base.dist(obs[c])[0]:.2f}]")
 
     print("\n## LLM facts per config: [d128 S < d16 S] (Nystrom survival lower at B128), and D; nearest first")
     for (D, n, nt), c in sorted(((base.dist(o), c) for c, o in obs.items()), key=lambda t: t[0][0])[:8]:
