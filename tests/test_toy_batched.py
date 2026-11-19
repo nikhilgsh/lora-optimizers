@@ -424,3 +424,22 @@ def test_sharp_probe_leaves_training_unchanged(mods, opt):
     assert [p_["frac"] for p_ in sh] == [0.25, 0.5, 1.0]
     for p_ in sh:
         assert 0 < p_["c_crit"] < float("inf") and p_["dnorm2"] > 0 and math.isfinite(p_["h"])
+
+
+def test_drain_checkpoint_matches_constant_run(mods):
+    """A drain cell (constant lr to drain_t0, then lr / drain_div; N = B (t0 + extra), T_ref pinned) has the constant-lr
+    run's KL at the checkpoint step, its lr list switches at t0, and it records the checkpoint eval."""
+    lt, ce, tb = mods
+    T0 = 100
+    const = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.05, seed=0, beta1=0.9, schedule="constant", N=4 * T0, T_ref=25)
+    t0, extra = 50, 30
+    drain = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.05, seed=0, beta1=0.9, schedule="drain", N=4 * (t0 + extra),
+                    T_ref=25, drain_t0=t0, drain_div=10)
+    lrs = tb.lr_schedule(drain, t0 + extra)
+    assert lrs[t0 - 1] == 0.05 and lrs[t0] == pytest.approx(0.005) and len(lrs) == t0 + extra
+    ra = tb.run_batch([const], "cpu", [i / 10 for i in range(1, 11)])
+    rb = tb.run_batch([drain], "cpu", [i / 10 for i in range(1, 11)])
+    ka = {t: k for t, k, _ in ra[0]["curve"]}
+    kb = {t: k for t, k, _ in rb[0]["curve"]}
+    assert t0 in kb and kb[t0] == ka[t0]
+    assert rb[0]["knobs"]["drain_t0"] == t0 and rb[0]["final"] is not None

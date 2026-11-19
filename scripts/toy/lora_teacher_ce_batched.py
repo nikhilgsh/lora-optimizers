@@ -181,6 +181,8 @@ def instance_key(c):
 def lr_schedule(c, T):
     """The lr each step uses: base_lr · λ(t) from build_scheduler's own LambdaLR (what the single-cell path's
     scheduler sets as the group lr before step t)."""
+    if c.schedule == "drain":                         # constant lr to step drain_t0 (the checkpoint), then lr / drain_div
+        return [c.lr if t < c.drain_t0 else c.lr / c.drain_div for t in range(T)]
     if c.schedule == "wsd":                           # constant, then linear to 0 over the last wsd_frac of T
         n_dec = max(1, int(round(getattr(c, "wsd_frac", 0.1) * T)))
         return [c.lr * min(1.0, (T - t) / n_dec) for t in range(T)]
@@ -489,6 +491,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         c.g = torch.Generator(device=dev).manual_seed(1_000_000 + c.seed)
         c.lrs = lr_schedule(c, c.T)
         c.rec = {int(round(c.T * f)) for f in rec_fracs}
+        if getattr(c, "drain_t0", None) is not None:  # eval at the checkpoint (L(checkpoint) of the drain split)
+            c.rec.add(int(c.drain_t0))
         c.curve, c.dead_at, c.nan_pending, c.done, c.final = [], None, False, False, None
         c.params = [c.net.m1.lora_A["default"].weight, c.net.m2.lora_A["default"].weight,
                     c.net.m1.lora_B["default"].weight, c.net.m2.lora_B["default"].weight]   # probe_record order
@@ -665,6 +669,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         r["knobs"]["schedule"] = c.schedule
         if c.schedule == "wsd":
             r["knobs"]["wsd_frac"] = getattr(c, "wsd_frac", 0.1)
+        if c.schedule == "drain":
+            r["knobs"].update(drain_t0=c.drain_t0, drain_div=c.drain_div,
+                              drain_ckpt_frac=getattr(c, "drain_ckpt_frac", None), drain_T0=getattr(c, "drain_T0", None))
         out.append(r)
     return out
 
