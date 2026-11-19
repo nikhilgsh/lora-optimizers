@@ -42,6 +42,9 @@ compile_args=()
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
 
+mstep_args=()   # env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default / factor_geom
+[ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+
 geom_args=()
 case "$factor_geom" in
     1) geom_args=(--merged_step_every 100 --factor_geom_log) ;;
@@ -83,4 +86,5 @@ python train_lora.py \
     --optim_diagnostics_every 100 \
     "${mfro_args[@]}" \
     "${geom_args[@]}" \
+    "${mstep_args[@]}" \
     "${ckpt_args[@]}"
