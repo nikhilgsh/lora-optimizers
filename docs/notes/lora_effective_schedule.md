@@ -99,7 +99,7 @@ Change in tuned final loss from the measured shape, relative to a flat warp, for
 
 **Setup.** One LoRA pair with $A \in \mathbb R^{r\times d}$ ($r < d$), $B \in \mathbb R^{D\times r}$ and merged weight $W = sBA$. Let $M \in \mathbb R^{r\times d}$ be $A$'s momentum, of full row rank, with polar decomposition
 $$M = PQ, \qquad P = (MM^\top)^{1/2} \succ 0, \qquad Q = \operatorname{polar}(M) = P^{-1}M,\quad QQ^\top = I_r .$$
-An r-side conditioner is an invertible $X \in \mathbb R^{r\times r}$ applied before the polar map: DiMuon's diagonal $L$, or a curvature power $C^{-p}$ with $C = s^2B^\top HB$, $H = \mathbb E[\delta\delta^\top]$ the output-gradient second moment.
+An r-side conditioner is an invertible $X \in \mathbb R^{r\times r}$: DiMuon's diagonal $L$, or a curvature power $C^{-p}$ with $C = s^2B^\top HB$, $H = \mathbb E[\delta\delta^\top]$ the output-gradient second moment. Both DiMuon ($L\,\operatorname{polar}(LMR)\,R$, `third_party/dimuon.py`) and PoLoRA ($C_B^{-1/2}\,z_A\,Q^{-1/2}$ with $z_A$ the polar step of the whitened momentum, `optim.py` `CurvatureWhitenLoRA`) apply it on both sides of the polar map, as $X\operatorname{polar}(XM)$. The lemma below concerns the inner factor; the outer factor rescales the $r$ units of the step and is not reduced to a rotation. The LLM ablation of DiMuon's r side and the toy's r × r on/off test (§6 item 5) removed both factors.
 
 **Lemma.** $\operatorname{polar}(XM) = \operatorname{polar}(XP)\,Q$.
 
