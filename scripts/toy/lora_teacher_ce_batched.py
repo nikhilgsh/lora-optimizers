@@ -356,7 +356,7 @@ KFR_VARIANTS = {"dimuon_kfr_mfro_p2": (0.5, "emp"), "dimuon_kfr_mfro_p4": (0.25,
                 "dimuon_kfrt_mfro_p2": (0.5, "true"), "dimuon_kfrt_mfro_p4": (0.25, "true")}
 
 
-def _dimuon_mfro(ref, c, kfr_power=None, dir_hook=None):
+def _dimuon_mfro(ref, c, kfr_power=None, dir_hook=None, power=0.25):
     """DiMuon (conditioner power 1/4, conditioners from the old momentum: the vendored step's direction) with the
     merged Frobenius magnitude rule in place of its per-factor rank-scaled target. Built from the vendored Dimuon
     instance's hyperparameters; params [A_0, B_0, A_1, B_1, ...] (build_instance asserts that order).
@@ -423,7 +423,7 @@ def _dimuon_mfro(ref, c, kfr_power=None, dir_hook=None):
             self.merged_fro_steps += 1
             return None
 
-    opt = DimuonMfro([p for g in ref.param_groups for p in g["params"]], power=0.25, cond_ema=None,
+    opt = DimuonMfro([p for g in ref.param_groups for p in g["params"]], power=power, cond_ema=None,
                      lr=ref.param_groups[0]["lr"], beta1=ref.param_groups[0]["beta1"], grad_clip_norm=ref.grad_clip_norm,
                      precision=ref.precision, damping=ref.damping, state_dtype=ref.state_dtype,
                      momentum_dtype=ref.momentum_dtype)
@@ -435,6 +435,12 @@ def _dimuon_mfro(ref, c, kfr_power=None, dir_hook=None):
 
 
 register_variant("dimuon_mfro", "dimuon", _dimuon_mfro)
+# Plain Muon on the factors (balance-probe reference): DiMuon with conditioner power 0 (L = R = I), so the direction is
+# the fp16 Polar Express polar of the momentum. muon_f keeps DiMuon's per-factor rule ||dX||_F = lr sqrt(r) (r/32)^0.175,
+# which for a full-rank polar (||Phi||_F = sqrt(r)) is Muon's sigma_max(dX) = lr' with lr' = lr (r/32)^0.175;
+# muon_mfro applies the merged Frobenius rule to the same directions.
+register_variant("muon_f", "dimuon", _dimuon_pow(0.0))
+register_variant("muon_mfro", "dimuon", lambda ref, c: _dimuon_mfro(ref, c, power=0.0))
 for _name, (_p, _) in KFR_VARIANTS.items():
     register_variant(_name, "dimuon", lambda ref, c, _p=_p: _dimuon_mfro(ref, c, kfr_power=_p))
 # Oracle reshaping of the DiMuon directions before the merged rule (scripts/toy/ce_rside_oracle.py): r side
@@ -518,6 +524,70 @@ def kfr_record(optim, j, step, frac, slot):
         out[f"kappa_{nm}_damped"] = float(psd_condition(C + KFR_DAMP * tr / r * torch.eye(r, dtype=C.dtype,
                                                                                          device=C.device)))
         out[f"tr_{nm}"] = float(tr)
+    return out
+
+
+def _is_dimuon_family(optim):
+    """Vendored Dimuon or a ce_momentum.DimuonPow subclass (DimuonPow, DimuonMfro): state[p]["momentum"] per factor."""
+    from lora_playground.third_party import dimuon as dm
+    return isinstance(optim, dm.Dimuon)
+
+
+def balance_pre(instances, due):
+    """Before the step: per due cell, the factors of both slots, and for DiMuon-family instances the cell's old
+    momenta; CurvatureWhitenLoRA-family instances with a due cell get an empty conditioner capture."""
+    due_ids = {id(c) for c in due}
+    for c in due:
+        c._bal = {"AB": [(getattr(c.net, s_).lora_A["default"].weight.detach().clone(),
+                          getattr(c.net, s_).lora_B["default"].weight.detach().clone()) for s_ in ("m1", "m2")]}
+    for optim, cs in instances:
+        if not any(id(c) in due_ids for c in cs):
+            continue
+        if _is_dimuon_family(optim):
+            assert getattr(optim, "dir_hook", None) is None and getattr(optim, "kfr_power", None) is None, \
+                "balance probe: oracle / KFR DiMuon variants reshape the direction after the conditioners"
+            ps = optim.param_groups[0]["params"]
+            for j, c in enumerate(cs):
+                if id(c) in due_ids:
+                    old = []
+                    for p in (ps[2 * j], ps[2 * j + 1]):
+                        st = optim.state[p]
+                        old.append(st["momentum"].to(optim.state_dtype).clone() if "momentum" in st
+                                   else torch.zeros_like(p, dtype=optim.state_dtype))
+                    c._bal[optim.toy_slot] = ("dimuon", optim, tuple(old))
+        elif hasattr(optim, "pairs"):
+            assert not getattr(optim, "_step_compiled", None), "balance probe needs the eager CW step"
+            optim._balance_capture = {}
+            for j, c in enumerate(cs):
+                if id(c) in due_ids:
+                    c._bal[optim.toy_slot] = ("cw", optim, j)
+        else:
+            raise TypeError(f"balance probe: unsupported optimizer {type(optim).__name__}")
+
+
+def balance_record(c, step, lr_t):
+    """After the step: lora_playground.balance_probe.pair_probe per module slot from the realized (dA, dB) and the
+    conditioners the step used (DiMuon: recomputed from the old momentum exactly as the step does; CW: captured)."""
+    from lora_playground import balance_probe as bp
+    out = dict(kind="balance", step=step, frac=step / c.T, lr_t=lr_t)
+    for k, s_ in enumerate(("m1", "m2")):
+        mod = getattr(c.net, s_)
+        A0, B0 = c._bal["AB"][k]
+        dA = mod.lora_A["default"].weight.detach() - A0
+        dB = mod.lora_B["default"].weight.detach() - B0
+        kind, optim, ref = c._bal[k]
+        if kind == "dimuon":
+            oldA, oldB = ref
+            Aw, Bw = mod.lora_A["default"].weight, mod.lora_B["default"].weight
+            b1 = optim.param_groups[0]["beta1"]
+            mA = b1 * oldA + (1.0 - b1) * Aw.grad.to(optim.state_dtype)
+            mB = b1 * oldB + (1.0 - b1) * Bw.grad.to(optim.state_dtype)
+            cA, cB = bp.dimuon_conds(oldA, oldB, mA, mB, optim.damping, getattr(optim, "power", 0.25))
+        else:
+            cap = optim._balance_capture.get(ref)
+            assert cap is not None and "L_A" in cap, f"no CW capture for pair {ref}: {cap}"
+            cA, cB = bp.cw_conds(cap)
+        out[s_] = bp.pair_probe(A0, B0, dA, dB, scale=mod.scale, lr=lr_t, cond_A=cA, cond_B=cB, per_direction=True)
     return out
 
 
@@ -669,6 +739,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                       for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
         c.probes = []
         c.sharp_steps = {int(round(c.T * f)) for f in (getattr(c, "sharp_fracs", None) or [])}
+        c.bal_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "balance_fracs", None) or [])}
         if c.opt in KFR_VARIANTS and KFR_VARIANTS[c.opt][1] == "true":   # sampled labels: own generator
             c.g_kfr = torch.Generator(device=dev).manual_seed(3_000_000 + c.seed)
     # optimizer instances: (instance key, slot) -> cells in batch order
@@ -810,6 +881,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in h1_cells:                            # H1: factors before the step (realized dA, dB after it)
             c._h1 = [(getattr(c.net, s_).lora_A["default"].weight.detach().clone(),
                       getattr(c.net, s_).lora_B["default"].weight.detach().clone()) for s_ in ("m1", "m2")]
+        bal_cells = [c for c in cells if (t + 1) in c.bal_steps and c.dead_at is None and t < c.T]
+        if bal_cells:                                 # balance probe: factors / old momenta / CW capture
+            balance_pre(instances, bal_cells)
         for optim, cs in instances:
             if cs[0].opt in SCALAR_LR:                # same base lr and T for every cell: one python float
                 live_lr = {c.lrs[t] for c in cs if t < c.T and c.dead_at is None}
@@ -843,6 +917,13 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in h1_cells:
             c.probes.append(h1_record(c, t + 1, c.lrs[t]))
             del c._h1
+        for c in bal_cells:
+            c.probes.append(balance_record(c, t + 1, c.lrs[t]))
+            del c._bal
+        if bal_cells:
+            for optim, _ in instances:
+                if getattr(optim, "_balance_capture", None) is not None:
+                    optim._balance_capture = None
         for c in sharp_cells:
             c.probes.append(sharp_record(c, t + 1, c.lrs[t], c._sh))
             del c._sh
