@@ -190,10 +190,13 @@ def summary(gpu):
             if math.isfinite(t16):
                 prev = (16, 1.0)
                 for B in HOR_B[1:]:
+                    if not math.isfinite(tk[B][0]):          # target not reached within the N grid: ratio unknown
+                        bc = f"undetermined (target not reached by N={HOR_N[-1] // 1000}k at B{B})"
+                        break
                     rr = tk[B][0] / t16
                     if rr >= 2:
                         r0 = prev[1]
-                        f = (math.log(2) - math.log(r0)) / (math.log(rr) - math.log(r0)) if math.isfinite(rr) else 0.0
+                        f = (math.log(2) - math.log(r0)) / (math.log(rr) - math.log(r0))
                         bc = f"{math.exp(math.log(prev[0]) + f * (math.log(B) - math.log(prev[0]))):.0f}"
                         break
                     prev = (B, rr)
