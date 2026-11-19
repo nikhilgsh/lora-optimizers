@@ -17,6 +17,7 @@ import numpy as np
 import lora_teacher_ce_abmap_summary as base
 
 RES = base.RES
+OLD_LOAD = base.load          # the old runner's loader (abmap_runs*.jsonl); main() replaces base.load with load()
 
 
 def load():
@@ -49,7 +50,7 @@ def load():
 
 def old_complete():
     """Tuned L per (a, beta, B, opt) from the old runner's m = 32 rows (abmap_runs*.jsonl), with base.load."""
-    R, _, _ = base.load()
+    R, _, _ = OLD_LOAD()
     out = {}
     for (m, a, b, N, op, B), cell in R.items():
         if m == 32 and N == base.N0:
