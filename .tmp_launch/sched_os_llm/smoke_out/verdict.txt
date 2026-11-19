@@ -1,0 +1,21 @@
+step | ref (lin, product) | hsq | cos | os
+hsq config: precond='product' sched='hold_power' hold_frac=0.25 decay_power=2.0 mfro=True
+hsq lr trace (logged | formula): 10: 0.340000|0.340000, 20: 0.340000|0.340000, 30: 0.340000|0.340000, 40: 0.340000|0.340000
+hsq merged/lr over 8 events x pairs: min 1.00000 max 1.00004; floor hits 0.0 of 4480.0
+hsq eval: 20: 0.55188
+cos config: precond='product' sched='cosine' hold_frac=None decay_power=None mfro=True
+cos lr trace (logged | formula): 10: 0.339934|0.339934, 20: 0.339735|0.339735, 30: 0.339404|0.339404, 40: 0.338941|0.338941
+cos merged/lr over 8 events x pairs: min 1.00000 max 1.00004; floor hits 0.0 of 4480.0
+cos eval: 20: 0.55215
+os config: precond='one-sided' sched='linear' hold_frac=None decay_power=None mfro=True
+os lr trace (logged | formula): 10: 0.336978|0.336978, 20: 0.333956|0.333956, 30: 0.330933|0.330933, 40: 0.327911|0.327911
+os merged/lr over 8 events x pairs: min 1.00000 max 1.00003; floor hits 0.0 of 4480.0
+os eval: 20: 0.56344
+10 | 0.7386 | 0.7388 | 0.7387 | 0.7545
+20 | 0.5807 | 0.5814 | 0.5813 | 0.5993
+30 | 0.5607 | 0.5644 | 0.5624 | 0.5708
+40 | 0.5471 | 0.5505 | 0.5491 | 0.5558
+hsq: max relative train-loss gap vs reference 0.0067 (tol 0.02)
+cos: max relative train-loss gap vs reference 0.0036 (tol 0.02)
+os: max relative train-loss gap vs reference 0.0321 (tol 0.25)
+SMOKE_VERDICT: PASS
