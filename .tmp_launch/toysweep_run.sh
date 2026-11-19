@@ -9,5 +9,5 @@ cd $SRC
 export PYTHONPATH=$SRC OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 log=$1; shift
 python -c "import sys; sys.path.insert(0, '$SRC/scripts/toy'); import lora_playground, torch, lora_teacher_ce_batched as tb; print(tb.__file__); print('lora_playground', lora_playground.__file__, 'gpu', torch.cuda.get_device_name(0))" > $log 2>&1
-python $SRC/scripts/toy/lora_teacher_ce_batched.py "$@" >> $log 2>&1
+python $SRC/scripts/toy/${SCRIPT:-lora_teacher_ce_batched.py} "$@" >> $log 2>&1
 echo SWEEPDONE >> $log
