@@ -1409,7 +1409,7 @@ def make_parser():
                              "spectral-norm rule rho/sigma_max(W) with rho=lr/(sigma_max(A)+sigma_max(B)). "
                              "Direction unchanged. Incompatible with --cw_unpinned/--cw_no_radius/--cw_solved_rho.")
     parser.add_argument("--cw_merged_fro", action=argparse.BooleanOptionalAction, default=False,
-                        help="Merged Frobenius magnitude rule (CurvatureWhitenLoRA): rescale each pair's dA, dB by one "
+                        help="Merged Frobenius magnitude rule (CurvatureWhitenLoRA; dimuon-split-lora with --dms_split per_factor applies it to DiMuon's directions): rescale each pair's dA, dB by one "
                              "scalar so ||(lora_alpha/r)(B dA + dB A)||_F = lr (dB dA excluded); no radius, no "
                              "sigma_max(W) pin, no rank factor. Incompatible with --cw_unpinned/--cw_no_radius/"
                              "--cw_fro_magnitude/--cw_solved_rho/--cw_step_schedule. Forces the eager optimizer step.")

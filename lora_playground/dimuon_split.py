@@ -131,7 +131,8 @@ class DimuonSplit(torch.optim.Optimizer):
     def __init__(self, pairs, lr: float = 3e-3, beta1: float = 0.9, precision: str = "fp16", damping: float = 1e-4,
                  momentum_dtype: torch.dtype = torch.bfloat16, split: str = "per_factor", w: float = 0.5,
                  step_schedule: str | None = None, curv_beta: float = 0.99, curv_w_beta: float = 0.9,
-                 curv_warmup: int = 20, balance_gain: float = 1.0):
+                 curv_warmup: int = 20, balance_gain: float = 1.0, merged_fro: bool = False,
+                 lora_scale: float = 1.0):
         if split not in SPLITS:
             raise ValueError(f"split must be one of {SPLITS}")
         if not 0.0 < w < 1.0:
@@ -139,6 +140,13 @@ class DimuonSplit(torch.optim.Optimizer):
         if not balance_gain > 0.0:
             raise ValueError("balance_gain must be > 0")
         self.balance_gain = balance_gain
+        # merged_fro: optim.merged_fro_step on DiMuon's per-factor directions (unit-Frobenius dA, dB, then one per-pair
+        # scalar with ||lora_scale (B dA + dB A)||_F = lr). Replaces DiMuon's rank-scaled per-factor target.
+        if merged_fro and (split != "per_factor" or step_schedule):
+            raise ValueError("merged_fro needs split='per_factor' and no step_schedule")
+        self.merged_fro, self.lora_scale = bool(merged_fro), float(lora_scale)
+        self.cw_merged_fro = self.merged_fro   # train.py records config["cw_merged_fro"] from this attribute
+        self.merged_fro_floor_hits = self.merged_fro_steps = None
         self.pairs = [(A, B) for A, B in pairs]
         params = [p for A, B in self.pairs for p in (A, B)]
         super().__init__(params, {"lr": lr})
@@ -200,6 +208,8 @@ class DimuonSplit(torch.optim.Optimizer):
             for A, B in self.pairs:
                 kl_diag_ema_update(self.state[A], A, B, A.grad, B.grad, self.curv_beta)
         steps = self._factor_steps(lr)
+        if self.merged_fro:
+            return self._merged_fro_apply(steps, lr, loss)
         recs = []   # per pair: (dA0, dB0, a2, b2, c) as 0-d tensors
         for A, B in self.pairs:
             A32, B32 = A.float(), B.float()
@@ -279,4 +289,29 @@ class DimuonSplit(torch.optim.Optimizer):
             "merged_mean": float((m * n).mean()),
             "merged_rss": float(m * n2.sum().sqrt()),
         }
+        return loss
+
+    @torch.no_grad()
+    def _merged_fro_apply(self, steps, lr, loss):
+        """Apply optim.merged_fro_step per pair to DiMuon's factor steps (their norm is discarded; only the
+        direction is used). A pair whose two factor steps are both None takes no step."""
+        from .optim import merged_fro_step
+        hits, done = [], []
+        for A, B in self.pairs:
+            sA, sB = steps[A], steps[B]
+            if sA is None and sB is None:
+                hits.append(torch.zeros((), dtype=torch.bool, device=A.device)); done.append(0.0)
+                continue
+            WA = torch.zeros_like(A, dtype=torch.float32) if sA is None else -sA      # merged_fro_step steps along -W
+            WB = torch.zeros_like(B, dtype=torch.float32) if sB is None else -sB
+            dA, dB, _, hit = merged_fro_step(A.detach()[None], B.detach()[None], WA[None], WB[None], lr,
+                                             self.lora_scale)
+            A.add_(dA[0].to(A.dtype)); B.add_(dB[0].to(B.dtype))
+            hits.append(hit[0]); done.append(1.0)
+        h = torch.stack(hits).float()
+        d = torch.tensor(done, device=h.device)
+        if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != h.device:
+            self.merged_fro_floor_hits = torch.zeros_like(h); self.merged_fro_steps = torch.zeros_like(h)
+        self.merged_fro_floor_hits += h
+        self.merged_fro_steps += d
         return loss

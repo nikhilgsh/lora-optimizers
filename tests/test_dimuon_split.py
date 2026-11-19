@@ -252,3 +252,51 @@ def test_balance_w_reduces_imbalance_faster_than_per_factor():
         return statistics.median(abs(((A.norm() ** 2 - B.norm() ** 2) / (A.norm() ** 2 + B.norm() ** 2)).item())
                                  for A, B in pairs)
     assert run("balance_w") < run("per_factor")
+
+
+def test_merged_fro_sets_merged_norm_and_keeps_directions():
+    """merged_fro: per pair ||scale (B0 dA + dB A0)||_F = lr, with dA, dB parallel to DiMuon's own factor steps."""
+    from lora_playground.optim import merged_fro_step  # noqa: F401  (the rule under test)
+    lr, scale = 0.05, 2.0
+    pa = _pairs()
+    pb = _clone(pa)
+    opt_a = DimuonSplit(pa, lr=lr, precision="fp32", momentum_dtype=torch.float32, merged_fro=True, lora_scale=scale)
+    opt_b = DimuonSplit(pb, lr=lr, precision="fp32", momentum_dtype=torch.float32)
+    for s in range(3):
+        pre = _clone(pa)
+        preb = _clone(pb)
+        _grads(pa, s); _grads(pb, s)
+        opt_a.step(); opt_b.step()
+        for (A0, B0), (A, B), (Ab0, Bb0), (Ab, Bb) in zip(pre, pa, preb, pb):
+            dA, dB = A.detach() - A0, B.detach() - B0
+            assert math.isclose((scale * (B0 @ dA + dB @ A0)).norm().item(), lr, rel_tol=1e-4)
+            for x, y in ((dA, Ab.detach() - Ab0), (dB, Bb.detach() - Bb0)):
+                cos = (x * y).sum() / (x.norm() * y.norm())
+                assert cos.item() > 1 - 1e-5
+        # keep the two runs on identical parameters so the directions stay comparable
+        for (A, B), (Ab, Bb) in zip(pa, pb):
+            Ab.data.copy_(A.data); Bb.data.copy_(B.data)
+    assert opt_a.merged_fro_steps.sum().item() == 3 * len(pa)
+
+
+def test_merged_fro_zero_B_init_steps_B_only():
+    """B = 0 (LoRA init): G_A = B^T G = 0, so only B moves and ||scale dB A0||_F = lr."""
+    lr, scale = 0.03, 0.5
+    pa = _pairs(zero_B=True)
+    pre = _clone(pa)
+    opt = DimuonSplit(pa, lr=lr, precision="fp32", momentum_dtype=torch.float32, merged_fro=True, lora_scale=scale)
+    _grads(pa, 0)
+    for A, B in pa:
+        A.grad.zero_()
+    opt.step()
+    for (A0, B0), (A, B) in zip(pre, pa):
+        assert torch.equal(A.detach(), A0)
+        assert math.isclose((scale * (B.detach() @ A0)).norm().item(), lr, rel_tol=1e-4)
+    assert opt.merged_fro_floor_hits.sum().item() == 0
+
+
+def test_merged_fro_rejects_split_and_schedule(tmp_path):
+    with pytest.raises(ValueError):
+        DimuonSplit(_pairs(), merged_fro=True, split="balanced")
+    with pytest.raises(ValueError):
+        DimuonSplit(_pairs(), merged_fro=True, step_schedule=_schedule(tmp_path, [0, 10], [1.0, 0.0]))

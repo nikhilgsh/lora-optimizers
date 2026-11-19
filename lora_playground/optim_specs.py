@@ -422,7 +422,8 @@ def _build_dimuon_split(model, config):
     from .dimuon_split import DimuonSplit
     return DimuonSplit(pairs, lr=config.lr, split=config.dms_split, w=config.dms_w,
                        balance_gain=config.dms_balance_gain,
-                       step_schedule=config.cw_step_schedule)
+                       step_schedule=config.cw_step_schedule, merged_fro=config.cw_merged_fro,
+                       lora_scale=config.cw_merged_lora_scale)
 
 
 spec("dimuon-split-lora", build=_build_dimuon_split)

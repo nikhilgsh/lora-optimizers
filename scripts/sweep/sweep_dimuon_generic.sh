@@ -10,6 +10,8 @@
 #      or their defaults 4/9000/250; positional so a batch-size sweep records them as cell params)
 #   11: factor_geom (OPTIONAL; 1 = --merged_step_every 100 --factor_geom_log, the rsc_p1b cadence; absent/0 = off)
 #   12: beta1 (OPTIONAL; Dimuon's EMA momentum, default 0.9 = the reference default; always passed explicitly)
+#   13: merged_fro (OPTIONAL — default 0; 1 = --cw_merged_fro, dimuon-split-lora only (merged Frobenius magnitude
+#       rule on DiMuon's directions: ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
 seed=${3:-0}
@@ -22,6 +24,13 @@ max_steps=${9:-env}
 eval_every=${10:-env}
 factor_geom=${11:-0}
 beta1=${12:-0.9}
+merged_fro=${13:-0}
+case "$merged_fro" in
+    1) [ "$optimizer" = "dimuon-split-lora" ] || { echo "sweep_dimuon_generic: merged_fro=1 needs dimuon-split-lora, got '$optimizer'" >&2; exit 2; }
+       mfro_args=(--cw_merged_fro) ;;
+    0) mfro_args=(--no-cw_merged_fro) ;;
+    *) echo "sweep_dimuon_generic: merged_fro must be 0 or 1, got '$merged_fro'" >&2; exit 2 ;;
+esac
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
@@ -72,5 +81,6 @@ python train_lora.py \
     --lr_scheduler_type "$lr_scheduler" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
+    "${mfro_args[@]}" \
     "${geom_args[@]}" \
     "${ckpt_args[@]}"
