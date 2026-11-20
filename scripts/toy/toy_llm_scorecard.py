@@ -419,6 +419,41 @@ def harden_rows(toy_sets):
     return rows, dict(llm_tuned={f"{a}/{b}": v for (a, b), v in llm.items()}, llm_traj=tr)
 
 
+KNOBMAP_GAPS = {   # observable -> ((arm, schedule) a, b): Δ = L(a) - L(b), LLM side read by llm_tuned
+    "O1 WSD50−lin (1s)": (("nys_onesided_mfro", "wsd"), ("nys_onesided_mfro", "linear")),
+    "O1 cos−lin (1s)": (("nys_mfro", "cos"), ("nys_mfro", "linear")),      # LLM cosine run is whitened only
+    "O1 cos−lin (wh)": (("nys_mfro", "cos"), ("nys_mfro", "linear")),
+    "O2 1s−wh (lin)": (("nys_onesided_mfro", "linear"), ("nys_mfro", "linear")),
+    "O3 merged−std Nys": (("nys_mfro", "linear"), ("nys", "linear")),
+    "O3 merged−std DiMuon": (("dimuon_mfro", "linear"), ("dimuon", "linear")),
+}
+
+
+def knobmap_llm_targets():
+    """LLM targets of the knob map (lora_teacher_ce_harden knobmap_report), all read from logs / trajectory files:
+    gaps Δ/CE (B128 T1125 tuned finals), SNR(f)/SNR(0.1) at f 0.25 / 1, rho at t/T 0.25 / 1, s_pi, s_E, s_N = s_E +
+    s_pi, p_A, p_B, gamma_A, gamma_B at the end (WSD50 trajectory, task WSD_TASK)."""
+    llm = {k: llm_tuned(g) for k, g in HARDEN_LLM_GROUPS.items()}
+    out = {}
+    for name, (a, b) in KNOBMAP_GAPS.items():
+        out[name] = dict(v=(llm[a]["best"] - llm[b]["best"]) / llm[b]["best"], lr=(llm[a]["lr"], llm[b]["lr"]),
+                         bracketed=llm[a]["bracketed"] and llm[b]["bracketed"])
+    tr = llm_traj()
+    steps = sorted(tr)
+    snr = {s: v["snr"] for s, v in tr.items() if "snr" in v}
+    f0 = min(snr)
+    near = lambda f: min(steps, key=lambda s: abs(s / 1125 - f))
+    out["O4 SNR f0.25"] = dict(v=snr[near(0.25)] / snr[f0])
+    out["O4 SNR f1"] = dict(v=snr[near(1.0)] / snr[f0])
+    out["O5 rho t/T 0.25"] = dict(v=tr[near(0.25)]["rho"])
+    out["O5 rho t/T 1"] = dict(v=tr[steps[-1]]["rho"])
+    e = tr[steps[-1]]
+    out["O6 s_E"], out["O6 s_pi"], out["O6 s_N"] = dict(v=e["s_E"]), dict(v=e["s_pi"]), dict(v=e["s_E"] + e["s_pi"])
+    for k in ("pA", "pB", "gammaA", "gammaB"):
+        out[f"O7 {k}"] = dict(v=e[k])
+    return out
+
+
 def toy_label(knobs):
     """lora_teacher_ce_harden.label: setting name from a record's knobs."""
     return f"b{knobs['beta']:g}_al{knobs.get('teacher_input_align', 0.0):g}_k{knobs['kstar']}"

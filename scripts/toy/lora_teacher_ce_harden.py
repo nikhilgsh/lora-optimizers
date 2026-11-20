@@ -256,6 +256,48 @@ def cmd_gamma0(out, n=131072):
     json.dump(dict(n=n, rows=res), open(out, "w"), indent=1)
 
 
+def cmd_gamma0_ab(out, specs, n=65536):
+    """CPU: gamma_A AND gamma_B of the merged-weight population gradient at the init (B = 0) per setting, m1 and m2
+    (n_layers 2). Input side as cmd_gamma0; output side: eigvecs of S_out = E[diag p - p pᵀ] (m2) or M2ᵀ E[...] M2 (m1),
+    g_j = ||e_jᵀ G||². Same fit floor as the probes (lam > 1e-7 lam_max)."""
+    import torch
+    import ce_mgd as mg
+    import lora_teacher_ce as ce
+
+    def fit(lam, g):
+        m = lam > 1e-7 * lam.max()
+        return _ols(np.log(lam[m]), np.log(g[m]))
+    res = []
+    for spec in specs:
+        name, over, _ = parse_km_spec(spec)
+        a_ = mg.g_namespace(n_eval=64, **over)
+        pb = ce.make_problem(a_, "cpu")
+        W1, W2 = pb["W1"].clone().requires_grad_(True), pb["W2"].clone().requires_grad_(True)
+        g = torch.Generator().manual_seed(123)
+        acc, H, Sx, Sh = [0, 0], 0, 0, 0
+        for _ in range(n // 16384):
+            x, p = ce.sample(pb, a_, 16384, g, "cpu")
+            h = x @ W1.T
+            q = torch.softmax(h @ W2.T + pb["b"], -1)
+            L = -(p * torch.log_softmax(h @ W2.T + pb["b"], -1)).sum() / n
+            for i, gg in enumerate(torch.autograd.grad(L, [W1, W2])):
+                acc[i] = acc[i] + gg
+            qd = q.detach().double()
+            H = H + (torch.diag(qd.sum(0)) - qd.T @ qd) / n
+        W2d = W2.detach().double()
+        Sx = (pb["Vx"] * pb["sq"] ** 2) @ pb["Vx"].T
+        Sh = W1.detach() @ Sx @ W1.detach().T
+        o = dict(setting=name, over=over)
+        for nm, G, Sin, Sout in (("m1", acc[0].double(), Sx.double(), W2d.T @ H @ W2d), ("m2", acc[1].double(), Sh.double(), H)):
+            la, Ea = torch.linalg.eigh(0.5 * (Sin + Sin.T))
+            lb, Eb = torch.linalg.eigh(0.5 * (Sout + Sout.T))
+            o[f"gammaA_{nm}"] = round(fit(la.numpy(), ((G @ Ea) ** 2).sum(0).numpy()), 3)
+            o[f"gammaB_{nm}"] = round(fit(lb.numpy(), ((Eb.T @ G) ** 2).sum(1).numpy()), 3)
+        res.append(o)
+        print(json.dumps(o), flush=True)
+    json.dump(dict(n=n, rows=res), open(out, "w"), indent=1)
+
+
 def cmd_report(out):
     """harden_summary.txt: sanity, the probe tables, and the T1-T7 scorecard for sweep G (before) next to the candidate
     settings (after: probe-only rows; T1-T4 need a rows batch at that setting)."""
@@ -365,6 +407,178 @@ def cmd_knobmap(out_dir, specs, seeds=(0,), grid=GRID):
             print(json.dumps(dict(setting=name, phase="probe", sec=rec["sec"], cells=len(cells))), flush=True)
 
 
+KM_OBS = ["O1 WSD50−lin (1s)", "O1 cos−lin (1s)", "O1 cos−lin (wh)", "O2 1s−wh (lin)", "O3 merged−std Nys",
+          "O3 merged−std DiMuon", "O4 SNR f0.25", "O4 SNR f1", "O5 rho t/T 0.25", "O5 rho t/T 1", "O6 s_E", "O6 s_pi",
+          "O6 s_N", "O7 pA", "O7 pB", "O7 gammaA", "O7 gammaB"]
+KM_GAP_ARMS = {"O1 WSD50−lin (1s)": (("nys_onesided_mfro", "wsd"), ("nys_onesided_mfro", "linear")),
+               "O1 cos−lin (1s)": (("nys_onesided_mfro", "cos"), ("nys_onesided_mfro", "linear")),
+               "O1 cos−lin (wh)": (("nys_mfro", "cos"), ("nys_mfro", "linear")),
+               "O2 1s−wh (lin)": (("nys_onesided_mfro", "linear"), ("nys_mfro", "linear")),
+               "O3 merged−std Nys": (("nys_mfro", "linear"), ("nys", "linear")),
+               "O3 merged−std DiMuon": (("dimuon_mfro", "linear"), ("dimuon", "linear"))}
+
+
+def km_load(dirs):
+    """{setting: {'rows': rec, 'probe': rec, 'dir': d}} over record dirs (a later dir overrides an earlier one)."""
+    out = {}
+    for d in dirs:
+        for f in sorted(os.listdir(d)):
+            if f.endswith(".jsonl"):
+                recs = {x["cmd"]: x for x in map(json.loads, open(os.path.join(d, f)))}
+                if "km_rows" in recs:
+                    out[f[:-6]] = dict(rows=recs["km_rows"], probe=recs.get("km_probe"), dir=d)
+    return out
+
+
+def km_observables(rec):
+    """Toy side of every KM_OBS entry for one setting. Gaps: paired over seeds, each arm at its own tuned lr
+    (seed-mean KL): value = Δ/KL, with Δ/CE, the paired seed sd of Δ (n>1) and edge flags. Probes (seed-mean over
+    probe cells): per probe opt and module (m1, mL) at the sigcurv steps nearest t/T 0.25 and 1; s_* median over the
+    factor sides (window [0, T], basis at T)."""
+    import toy_llm_scorecard as sc
+    runs = rec["rows"]["runs"]
+    o = dict(init_kl=float(np.mean([r["curve"][0][1] for r in runs])), tuned={}, edge=[])
+    for name, (a, b) in KM_GAP_ARMS.items():
+        ta, tb_ = sc.toy_tune(runs, *a), sc.toy_tune(runs, *b)
+        ss = sorted(set(ta["seeds"]) & set(tb_["seeds"]))
+        d = [ta["seeds"][s][0] - tb_["seeds"][s][0] for s in ss]
+        dlt, rce, rkl, H = sc.toy_rel(ta, tb_)
+        o[name] = dict(v=rkl, ce=rce, d=dlt, sd=float(np.std(d, ddof=1)) if len(d) > 1 else None,
+                       signs=[int(np.sign(x)) for x in d], lr=(ta["lr"], tb_["lr"]),
+                       edge=[f"{k[0]}/{k[1]}" for k, t in ((a, ta), (b, tb_)) if not t["bracketed"]])
+        for k, t in ((a, ta), (b, tb_)):
+            o["tuned"][f"{k[0]}/{k[1]}"] = (t["lr"], t["best"], t["bracketed"])
+    o["H"] = H
+    # O4: B_noise on the seed-0 onesided WSD cell nearest the tuned lr
+    t = sc.toy_tune(runs, "nys_onesided_mfro", "wsd")
+    cand = [r for r in runs if r["opt"] == "nys_onesided_mfro" and r["knobs"]["schedule"] == "wsd"
+            and any(p.get("kind") == "bnoise" for p in r.get("probes", []))]
+    if cand:
+        r = min(cand, key=lambda r: abs(math.log(r["lr"] / t["lr"])))
+        pts = {round(p["frac"], 3): p["B_over_Bnoise"] for p in r["probes"] if p.get("kind") == "bnoise"}
+        ref = pts[min(pts)]
+        o["O4 SNR f0.25"], o["O4 SNR f1"] = dict(v=pts[0.25] / ref), dict(v=pts[1.0] / ref)
+    pr = rec.get("probe")
+    if pr is None:
+        return o
+    for opt in KM_PROBE_OPTS:
+        cells = [r for r in pr["runs"] if r["opt"] == opt and r["final"] is not None]
+        if not cells:
+            continue
+        L = cells[0]["knobs"].get("n_layers") or 2
+        mods = ("m1", f"m{L}")
+        acc = {}
+        for r in cells:
+            sc_ = sorted([p for p in r["probes"] if p.get("kind") == "sigcurv"], key=lambda p: p["frac"])
+            at = lambda f: min(sc_, key=lambda p: abs(p["frac"] - f))
+            for m in mods:
+                acc.setdefault(("O5 rho t/T 0.25", m), []).append(at(0.25)[m]["rho_gn"])
+                acc.setdefault(("O5 rho t/T 1", m), []).append(at(1.0)[m]["rho_gn"])
+                for side in "AB":
+                    f = sc.pp_fit(**{k: at(1.0)[m][f"pp_{side}"][k] for k in ("lam", "g", "d")}, floor=sc.TOY_PP_FLOOR)
+                    acc.setdefault((f"O7 p{side}", m), []).append(f["p"])
+                    acc.setdefault((f"O7 gamma{side}", m), []).append(f["gamma"])
+            ps = persist_slopes(next(p for p in r["probes"] if p.get("kind") == "persist"))
+            for k, i in (("O6 s_E", 0), ("O6 s_pi", 1), ("O6 s_N", 2)):
+                acc.setdefault((k, "med"), []).append(float(np.median([v[i] for v in ps.values()])))
+                for m in mods:
+                    acc.setdefault((k, m), []).append(float(np.median([ps[m + sd][i] for sd in "AB"])))
+        for (k, m), v in acc.items():
+            o.setdefault(k, {}).setdefault(opt, {})[m] = float(np.mean(v))
+        o.setdefault("final", {})[opt] = float(np.mean([r["final"] for r in cells]))
+    return o
+
+
+def km_scalar(o, k):
+    """One toy number per observable for the aligned column: gaps -> Δ/KL; SNR -> value; probes -> median over the
+    probe opts and the two modules (m1, mL); s_* -> median over the probe opts of the all-side median."""
+    v = o.get(k)
+    if v is None:
+        return None
+    if "v" in v:
+        return v["v"]
+    vals = [x for opt in v.values() for m, x in opt.items() if (m == "med") == k.startswith("O6")]
+    return float(np.median(vals)) if vals else None
+
+
+def km_cell(o, k):
+    v = o.get(k)
+    if v is None:
+        return "—"
+    if k in KM_GAP_ARMS:
+        sd = f" sd{v['sd'] * 100 / max(o['tuned'][next(iter(o['tuned']))][1], 1e-30):.2f}" if v.get("sd") else ""
+        return (f"{v['v'] * 100:+.2f}% (CE {v['ce'] * 100:+.3f}%; lr* {v['lr'][0]:g}/{v['lr'][1]:g}"
+                + (f"; signs {''.join('+' if x > 0 else '-' for x in v['signs'])}" if len(v['signs']) > 1 else "")
+                + (f"; EDGE {v['edge']}" if v["edge"] else "") + ")")
+    if "v" in v:
+        return f"{v['v']:.3g}"
+    return "; ".join(f"{opt[:6]} " + "/".join(f"{x:+.2f}" for m, x in sorted(d.items()) if (m == "med") == k.startswith("O6"))
+                     for opt, d in v.items())
+
+
+def km_aligned(k, tv, lv):
+    import toy_llm_scorecard as sc
+    if tv is None or lv is None:
+        return "n/a"
+    if k in KM_GAP_ARMS:                              # sign is the requirement; size is Δ/KL vs the LLM's Δ/CE
+        return "sign yes" if (tv > 0) == (lv > 0) else "sign NO"
+    return sc.aligned(tv, lv)
+
+
+def cmd_knobmap_report(out, dirs):
+    """knobmap_summary.txt: per observable one table (rows = settings: toy value, LLM target, aligned), then the knob ->
+    observable move table (sign and size relative to G), then the learning / bracket checks."""
+    import toy_llm_scorecard as sc
+    data = km_load(dirs)
+    llm = sc.knobmap_llm_targets()
+    obs = {n: km_observables(r) for n, r in data.items()}
+    order = ["G"] + sorted(n for n in obs if n != "G")
+    L = ["# CE LoRA toy: knob -> observable map (sweep G B128 T1125; one knob moved at a time unless the name says so)",
+         "# Driver scripts/toy/lora_teacher_ce_harden.py knobmap / knobmap_report; records " + ", ".join(
+             os.path.relpath(d, RES) for d in dirs) + "; LLM targets toy_llm_scorecard.knobmap_llm_targets().",
+         "# Gaps: Δ/KL in % (toy), each arm at its own tuned lr (grid 0.35..2.83 x the sweep-G tuned lr), paired seeds;"
+         " LLM column is Δ/CE. aligned for gaps = same sign; otherwise same sign and |toy/LLM| within 2x.",
+         "# Probe values: nys_mfro / dimuon_mfro at their tuned linear lr, columns m1/mL (s_*: median over all factor"
+         " sides). The aligned column uses the median over the two opts and the two modules.", ""]
+    for k in KM_OBS:
+        L.append(f"## {k}   LLM {llm[k]['v'] * (100 if k in KM_GAP_ARMS else 1):+.3g}{'% (Δ/CE)' if k in KM_GAP_ARMS else ''}")
+        L.append(f"  {'setting':14s} {'aligned':18s} toy")
+        for n in order:
+            tv = km_scalar(obs[n], k)
+            L.append(f"  {n:14s} {km_aligned(k, tv, llm[k]['v']):18s} {km_cell(obs[n], k)}")
+        L.append("")
+    # move table relative to G
+    L.append("## Knob -> observable: move relative to G (gap rows in Δ/KL percentage points; '*' = sign flips TO the"
+             " LLM's sign, 'x' = sign flips AWAY from it; probe rows: change of the aligned-column scalar)")
+    L.append("  " + "setting".ljust(14) + "".join(k.split(" ", 1)[1][:14].ljust(15) for k in KM_OBS))
+    g = obs.get("G")
+    for n in order:
+        if n == "G" or g is None:
+            continue
+        row = []
+        for k in KM_OBS:
+            a, b = km_scalar(g, k), km_scalar(obs[n], k)
+            if a is None or b is None:
+                row.append("—")
+                continue
+            lv = llm[k]["v"]
+            flag = "*" if (a > 0) != (lv > 0) and (b > 0) == (lv > 0) else "x" if (a > 0) == (lv > 0) and (b > 0) != (lv > 0) else ""
+            row.append((f"{(b - a) * 100:+.2f}" if k in KM_GAP_ARMS else f"{b - a:+.2f}") + flag)
+        L.append("  " + n.ljust(14) + "".join(c.ljust(15) for c in row))
+    L.append("")
+    L.append("## Checks per setting: initial KL -> final KL (tuned nys_mfro / dimuon_mfro), tuned lr and bracketing")
+    for n in order:
+        o = obs[n]
+        tl = " ".join(f"{k}={v[0]:g}{'' if v[2] else '(EDGE)'}" for k, v in o["tuned"].items())
+        fin = o.get("final", {})
+        L.append(f"  {n:14s} KL0 {o['init_kl']:.4f} -> " + " ".join(f"{k} {v:.4f}" for k, v in fin.items())
+                 + f" | H {o['H']:.3f} | {tl} | rows {data[n]['rows']['sec']}s/{data[n]['rows']['cells']} cells")
+    txt = "\n".join(L) + "\n"
+    open(out, "w").write(txt)
+    print(txt)
+    return obs, llm
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "sanity":
@@ -373,6 +587,8 @@ if __name__ == "__main__":
         cmd_probe(sys.argv[2], sys.argv[3:])
     elif cmd == "gamma0":
         cmd_gamma0(sys.argv[2])
+    elif cmd == "gamma0_ab":
+        cmd_gamma0_ab(sys.argv[2], sys.argv[3:])
     elif cmd == "report":
         cmd_report(sys.argv[2])
     elif cmd == "rows":
@@ -381,9 +597,8 @@ if __name__ == "__main__":
         rest = sys.argv[3:]
         sd = next((tuple(int(x) for x in a.split("=")[1].split(",")) for a in rest if a.startswith("seeds=")), (0,))
         cmd_knobmap(sys.argv[2], [a for a in rest if not a.startswith("seeds=")], sd)
-    elif cmd == "knobmap_report":
-        import lora_teacher_ce_knobmap_report as kr
-        kr.main(sys.argv[2:])
+    elif cmd == "knobmap_report":                     # knobmap_report <out.txt> <record dir>...
+        cmd_knobmap_report(sys.argv[2], sys.argv[3:])
     elif cmd == "summary":
         cmd_summary(sys.argv[2:])
     else:
