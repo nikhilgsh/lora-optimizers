@@ -359,6 +359,11 @@ register_variant("nys_mfro", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw
                                                          cw_merged_keep_split=False), ["--cw_merged_fro"])
 # Merged rule on the STANDARD rule's dA, dB (--cw_merged_keep_split): spectral normalization and the c_A, c_B split kept,
 # one per-pair s with ||(alpha/r)(B dA + dB A)||_F = lr. Separates nys_mfro's time profile from its A/B split.
+# One-sided Nystrom under the merged rule (precond one-sided: C_B = C_A = I_r in the fit and the direction, the d-side
+# diag + rank-k metric kept; optim.py LowRankCurvatureWhitenLoRA accepts precond in {product, one-sided}).
+register_variant("nys_onesided_mfro", "nys", _assert_attrs_lowrank(precond="one-sided", cw_merged_fro=True,
+                                                                   cw_fro_magnitude=False, cw_merged_keep_split=False),
+                 ["--precond", "one-sided", "--cw_merged_fro"])
 register_variant("nys_mspec", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_merged_keep_split=True,
                                                           cw_fro_magnitude=False), ["--cw_merged_fro", "--cw_merged_keep_split"])
 
@@ -723,6 +728,45 @@ def gn_record(c, gn, loss):
                 gn_ratio_rule=GN_SPIKE_RATIO, loss_sd_rule=LOSS_SPIKE_SD, loss_win=LOSS_RUN_WIN)
 
 
+SIGCURV_N = 16384           # fresh examples per sigma-curvature probe
+
+
+@torch.no_grad()
+def sigcurv_record(c, step, lr_t):
+    """Curvature along the merged adapter's singular directions (cell attr sc_fracs): per module k in (m1, m2),
+    s B_k A_k = U Σ Vᵀ and for each direction u_i v_iᵀ the exact GN curvature of the population mean CE
+    (ce_mgd.gn_rank1 on SIGCURV_N fresh examples, the model's own softmax: no label sampling) and its K-FAC
+    factorisation mean_n (v_iᵀ inp_n)² · mean_n w_iᵀ(diag p_n - p_n p_nᵀ)w_i (inp = x for m1, h = x M1ᵀ for m2;
+    w_i = M2 u_i for m1, u_i for m2). Generator 9_000_000 + seed + 7919 step (the training stream is untouched)."""
+    from scipy.stats import spearmanr
+    import ce_mgd
+    g = torch.Generator(device=c.pb["W1"].device).manual_seed(9_000_000 + c.seed + 7919 * step)
+    x, _ = ce.sample(c.pb, c, SIGCURV_N, g, c.pb["W1"].device)
+    M1 = c.pb["W1"] + c.net.m1.dW()
+    M2 = c.pb["W2"] + c.net.m2.dW()
+    h = x @ M1.T
+    p = torch.softmax(h @ M2.T + c.pb["b"][None, :], -1)
+    out = dict(kind="sigcurv", step=step, frac=step / c.T, lr_t=lr_t, n=SIGCURV_N)
+    for nm, inp, omap in (("m1", x, M2), ("m2", h, None)):
+        U, S, Vh = torch.linalg.svd(getattr(c.net, nm).dW().double(), full_matrices=False)
+        r = c.r
+        U, S, V = U[:, :r].float(), S[:r].float(), Vh[:r].T.float()
+        gn = ce_mgd.gn_rank1(inp[None], None if omap is None else omap[None], p[None], U[None], V[None])[0]
+        w = U if omap is None else omap @ U
+        pw = p @ w
+        uhu = ((p @ (w * w)) - pw * pw).mean(0)
+        vsv = (inp @ V).pow(2).mean(0)
+        kf = uhu * vsv
+        sg, gnl, kfl = S.tolist(), gn.tolist(), kf.tolist()
+        k = max(1, round(0.1 * r))
+        o = sorted(range(r), key=lambda i: sg[i])
+        top_bot = lambda hh: (sum(hh[i] for i in o[-k:]) / k) / max(sum(hh[i] for i in o[:k]) / k, 1e-300)
+        out[nm] = dict(sigma=sg, h_gn=gnl, h_kfac=kfl, rho_gn=float(spearmanr(sg, gnl)[0]),
+                       rho_kfac=float(spearmanr(sg, kfl)[0]), rho_gn_kfac=float(spearmanr(gnl, kfl)[0]),
+                       top_bot_gn=top_bot(gnl), top_bot_kfac=top_bot(kfl))
+    return out
+
+
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     """Train every cell of `cells_spec` (list of namespaces with opt, B, m, lr, seed and the knobs of ce.add_args)
     in one batch. Returns one record per cell, in input order."""
@@ -748,6 +792,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         c.params = [c.net.m1.lora_A["default"].weight, c.net.m2.lora_A["default"].weight,
                     c.net.m1.lora_B["default"].weight, c.net.m2.lora_B["default"].weight]   # probe_record order
         c.bn_steps = {int(round(c.T * f)) for f in (getattr(c, "bn_fracs", None) or [])}
+        c.sc_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "sc_fracs", None) or [])}
         w = getattr(c, "probe_window", 1)
         c.d1_steps = {s for f in (getattr(c, "d1_fracs", None) or [])
                       for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
@@ -954,6 +999,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 r_.update(kind="bnoise", step=t + 1, frac=(t + 1) / c.T, kl=ce.evaluate(c.net, c.pb)[0],
                           B_over_Bnoise=c.n / r_["B_noise"])
                 c.probes.append(r_)
+        for c in cells:
+            if (t + 1) in c.sc_steps and c.dead_at is None and t < c.T:
+                c.probes.append(sigcurv_record(c, t + 1, c.lrs[t]))
         for c in cells:
             if t + 1 in c.rec and not c.done and t < c.T:
                 record(c, t + 1)

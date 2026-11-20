@@ -42,6 +42,65 @@ def fit(x, y):
     return (x * y).sum().item() / (x.norm() * y.norm()).clamp_min(1e-30).item(), ((x * y).sum() / (x * x).sum()).item()
 
 
+def h_exact_fn(bare, key, P, fac, ctx, ntok):
+    """h(u, v): exact token-mean GN curvature of the factor step dA = u vᵀ (fac A) / dB = v uᵀ (fac B) by JVP."""
+    def h(u, v):
+        tang = torch.outer(u, v) if fac == "A" else torch.outer(v, u)
+        acc = 0.0
+        with torch.no_grad():
+            for c in ctx:
+                lg, dz = torch.func.jvp(make_logits_fn(bare, key, c), (P.detach(),), (tang,))
+                acc += gn_terms(lg, dz).item()
+        return acc / ntok
+    return h
+
+
+def centred_fit(rows, pred, group="u_idx", bottom_d=None):
+    """Pearson / OLS slope of log h on log rows[pred], both centred within each `group` value; and on the probes with
+    v_idx < bottom_d (the bottom half of the d-side spectrum) when bottom_d is given."""
+    lh = torch.tensor([x["h"] for x in rows]).double().clamp_min(1e-30).log()
+    lp = torch.tensor([x[pred] for x in rows]).double().clamp_min(1e-30).log()
+    grp = torch.tensor([x[group] for x in rows])
+    for g_ in grp.unique():
+        m_ = grp == g_
+        lh[m_] -= lh[m_].mean()
+        lp[m_] -= lp[m_].mean()
+    cr, sl = fit(lp, lh)
+    out = dict(corr=cr, slope=sl)
+    if bottom_d is not None:
+        bot = torch.tensor([x["v_idx"] for x in rows]) < bottom_d
+        out["corr_bottom_half"], out["slope_bottom_half"] = fit(lp[bot], lh[bot]) if bot.sum() > 2 else (None, None)
+    return out
+
+
+def d_side_test(h, F, lamS, VS, preds, n_v=12):
+    """d-side probes: u fixed at F's top and median eigvec (F the r x r K-FAC factor of the other side), v over n_v
+    log-spaced eigvecs of the dense d-side K-FAC factor S (ascending lamS / columns VS, incl. the bottom three).
+    preds: name -> function(v) -> the predictor's quadratic form vᵀ M v. Returns (fits per predictor, probe rows)."""
+    evF, UF = torch.linalg.eigh(0.5 * (F + F.T).double())
+    UF = UF.float()
+    r, d = UF.shape[0], VS.shape[0]
+    vi = torch.unique(torch.logspace(0, torch.log10(torch.tensor(float(d))).item(), n_v).round().long() - 1)
+    vi = torch.unique(torch.cat([vi, torch.tensor([0, 1, 2])])).clamp(0, d - 1)
+    rows = []
+    for uk in (r - 1, r // 2):
+        for vj in vi.tolist():
+            v = VS[:, vj]
+            row = dict(u_idx=uk, v_idx=vj, h=h(UF[:, uk], v), uFu=evF[uk].item(), vSv=lamS[vj].item())
+            row.update({nm: f(v) for nm, f in preds.items()})
+            rows.append(row)
+    return {nm: centred_fit(rows, nm, bottom_d=d // 2) for nm in ("vSv",) + tuple(preds)}, rows
+
+
+def subspace_overlap(U, E):
+    """Mean squared cosine ‖Uᵀ E‖_F² / k between orthonormal U (d x k) and E (d x k), and the median cosine of the
+    principal angles; a random k-subspace of R^d gives k / d."""
+    U, _ = torch.linalg.qr(U.double())
+    s = torch.linalg.svdvals(U.T @ E.double())
+    return dict(msq_cos=(s * s).sum().item() / E.shape[1], median_cos=s.median().item(),
+                random=E.shape[1] / E.shape[0])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--modules", required=True)
