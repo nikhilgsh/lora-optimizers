@@ -138,7 +138,7 @@ The r-side curvature is far from isotropic (most of its spread is in $R$, not $\
 | DiMuon, merged rule, batch 128, step 375 | +0.89 | +0.89 | 2.6 |
 | Nyström, batch 16, step 9000 | −0.93 | −0.93 | 0.24 |
 
-The two optimizers place $W$ at opposite ends of the curvature spectrum, and K-FAC reproduces the Gauss–Newton ranking (Spearman 0.94–0.97 between the two over directions). This resembles the river-valley picture of AMUSE (arXiv 2605.22432), in which the update is spread evenly across curvature early and concentrated along flat directions late. It also matches the r-side result of §6: r × r whitening leads early and the identity late.
+These checkpoints place $W$ at opposite ends of the curvature spectrum, and K-FAC reproduces the Gauss–Newton ranking (Spearman 0.94–0.97 between the two over directions). The Nyström checkpoint differs from the DiMuon ones in more than the optimizer; the trajectory below shows that Nyström alone does not produce $\rho < 0$. This resembles the river-valley picture of AMUSE (arXiv 2605.22432), in which the update is spread evenly across curvature early and concentrated along flat directions late. It also matches the r-side result of §6: r × r whitening leads early and the identity late.
 
 **Accuracy of the d-side conditioners.** Along d-side probe directions $v$ (eigenvectors of the dense K-FAC factor $S$), each conditioner's prediction $v^\top Mv$ is compared with the exact Gauss–Newton curvature (Nyström checkpoint, layers 3 and 11; the DiMuon checkpoint gives the same pattern). The correlation is between log curvatures; the slope is that of $\log h$ on $\log v^\top Mv$, which is 1 when the conditioner sees the right range and above 1 when it compresses it:
 
@@ -171,4 +171,13 @@ The gradient's tilt is the same in all three runs; Nyström divides by curvature
 | Nyström, merged rule | +0.40 | −0.97 | −0.57 | −0.77 |
 | Nyström, identity r side | +0.41 | −0.97 | −0.57 | −0.76 |
 
-Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the net displacement favours flat directions even though step energy favours steep ones. sign $s_N$ matches sign $\rho$ in 10 of 12 input-side cases, against 2 of 12 for sign $s_E$ (batches 128 and 16; `results/sigma_curvature/toy_summary.txt`, part 5). In the toy the cancellation, not the conditioner, sets the sign. Whether steep-direction steps also cancel in the LLM is open; the batch-128 schedule run in progress keeps checkpoints and step accumulators to measure it.
+Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the net displacement favours flat directions even though step energy favours steep ones. sign $s_N$ matches sign $\rho$ in 10 of 12 input-side cases, against 2 of 12 for sign $s_E$ (batches 128 and 16; `results/sigma_curvature/toy_summary.txt`, part 5). In the toy the cancellation, not the conditioner, sets the sign. **LLM trajectory.** The batch-128 Nyström run with the merged rule, identity r side and WSD schedule (lr 0.20) kept checkpoints and step accumulators on four matrices (`results/sigma_curvature/wsd_trajectory_summary.txt`):
+
+| step | $\rho$ (median) | fraction $\rho > 0$ | $p$ (input / output) | $s_\pi$ (median of 8 sides) | $s_N$ |
+|---|---|---|---|---|---|
+| 112 | +0.86 | 0.96 | 0.29 / 0.19 | −0.08 | +0.13 |
+| 562 | +0.72 | 0.86 | 0.41 / 0.25 | −0.11 | −0.02 |
+| 1125 | +0.63 | 0.74 | 0.43 / 0.26 | −0.11 | −0.04 |
+
+- $\rho$ starts positive and falls steadily, with $p$ rising, but stays positive; the other two lrs follow the same path. The batch-16 checkpoint's −0.93 therefore depends on its configuration, not on Nyström alone.
+- Steps along steep directions cancel in the LLM too ($s_\pi < 0$ in every module, side, window and lr), but ten times more weakly than in the toy, and sign $s_N$ matches sign $\rho$ only at chance (4 of 8).
