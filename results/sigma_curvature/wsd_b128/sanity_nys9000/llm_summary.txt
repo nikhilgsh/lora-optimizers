@@ -1,0 +1,20 @@
+PART 1 (LLM, Llama-3.2-1B r256 OpenMath): curvature along W's singular directions u_i v_iᵀ (scripts/diag/sigma_curvature.py)
+contexts: 16 x 2048-token eval-split slots, docs [0, 64], 28380 positions (same as scripts/diag/rside_conditioning.py)
+h^GN_i = mean_t (v_iᵀx_t)²(u_iᵀd_t)²; h^KFAC_i = mean_t (v_iᵀx_t)² · mean_t (u_iᵀd_t)²; d_t from labels sampled from the model (one per token) unless marked 'true' (data labels, empirical Fisher)
+ρ(σ,h) = Spearman over the r = 256 directions of one matrix; top/bot = mean h over the 10% largest-σ directions / mean h over the 10% smallest; ρ(GN,KFAC) = Spearman(h^GN, h^KFAC) over directions
+cells: median [q25, q75] over 112 matrices; by-type rows: median per module type
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  (context CE 0.33348; 0.98 s/ctx)
+  cross-check vs results/rside_conditioning/rr/nystrom_k2048_b16_s9000_step9000.npz: max rel |Δσ| 5.9e-08; min over matrices of Spearman(h^KFAC_true, saved diag(A_true_Ct)diag(B_Ct)/σ²) = 1.0000
+  quantity                                all   q | k | v | o | gate | up | down
+  GN ρ(σ,h)           -0.928 [-0.964, -0.859]   -0.978 | -0.955 | -0.881 | -0.934 | -0.938 | -0.879 | -0.684
+  GN top/bot            0.241 [0.0737, 0.416]   0.0234 | 0.0515 | 0.282 | 0.274 | 0.352 | 0.375 | 0.599
+  GN ρ(GN,KFAC)       +0.951 [+0.861, +0.978]   +0.989 | +0.964 | +0.382 | +0.976 | +0.961 | +0.920 | +0.855
+  KFAC ρ(σ,h)         -0.932 [-0.970, -0.843]   -0.984 | -0.934 | -0.270 | -0.945 | -0.960 | -0.912 | -0.747
+  KFAC top/bot             0.348 [0.1, 0.515]   0.025 | 0.089 | 0.811 | 0.279 | 0.384 | 0.367 | 0.602
+  GN_true ρ(σ,h)      -0.927 [-0.963, -0.858]   -0.979 | -0.957 | -0.883 | -0.934 | -0.935 | -0.877 | -0.668
+  GN_true top/bot       0.252 [0.0653, 0.416]   0.0235 | 0.0504 | 0.285 | 0.273 | 0.344 | 0.374 | 0.608
+  GN_true ρ(GN,KFAC)    +0.954 [+0.860, +0.974]   +0.989 | +0.959 | +0.411 | +0.974 | +0.962 | +0.925 | +0.843
+  KFAC_true ρ(σ,h)    -0.932 [-0.971, -0.846]   -0.985 | -0.936 | -0.243 | -0.944 | -0.958 | -0.921 | -0.738
+  KFAC_true top/bot       0.346 [0.104, 0.517]   0.0249 | 0.0825 | 0.854 | 0.28 | 0.38 | 0.369 | 0.606
+

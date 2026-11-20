@@ -126,6 +126,10 @@ def main():
     ap.add_argument("--p3_xcheck", type=int, default=6, help="part 3: directions u_i v_iᵀ per module for the JVP "
                     "cross-check of part 1's sampled-label h^GN (first module per layer)")
     ap.add_argument("--p4", action="store_true", help="part 4: effective preconditioning power on every matrix")
+    ap.add_argument("--dense_save_pairs", default="", help="part 4: comma list of module patterns (e.g. "
+                    "layers.3.self_attn.q_proj) whose dense K-FAC factors S_in, S_out are saved to --dense_save_dir")
+    ap.add_argument("--dense_save_steps", default="", help="checkpoint steps at which --dense_save_pairs are saved")
+    ap.add_argument("--dense_save_dir", default="")
     ap.add_argument("--summarize_only", action="store_true")
     ap.add_argument("--out_dir", required=True)
     a = ap.parse_args()
@@ -234,8 +238,15 @@ def main():
             print(json.dumps({"event": "p3_done", "ckpt": lb, "sec": p3["sec"]}), flush=True)
         if a.p4:
             tq = time.time()
+            save = {}
+            if a.dense_save_pairs and str(step) in a.dense_save_steps.split(","):
+                from lora_playground.persist_probe import _match
+                save = {i: nm for i, nm in enumerate(names) for pat in a.dense_save_pairs.split(",")
+                        if _match(nm, pat)}
+                assert len(save) == len(a.dense_save_pairs.split(",")), save
             part4(opt4[0], opt4[1], params, gsum, n_tgt, kf, npair, n_pos,
-                  os.path.join(a.out_dir, f"p4_{lb}_step{step}.npz"))
+                  os.path.join(a.out_dir, f"p4_{lb}_step{step}.npz"), save=save,
+                  save_path=os.path.join(a.dense_save_dir, f"dense_{lb}_step{step}.pt"))
             del opt4, gsum
             torch.cuda.empty_cache()
             print(json.dumps({"event": "p4_done", "ckpt": lb, "sec": time.time() - tq}), flush=True)
@@ -324,7 +335,7 @@ def pp_fit(lam, g, d, floor=LAM_FLOOR):
     return dict(gamma=gam, r2_gamma=r2g, p=-slope / 2, r2_p=r2p, gm2p=gam + slope, n=int(m.sum()), d=int(lam.size))
 
 
-def part4(opt, ra, params, gsum, n_tgt, kf, npair, n_pos, out_path):
+def part4(opt, ra, params, gsum, n_tgt, kf, npair, n_pos, out_path, save=None, save_path=None):
     """Effective preconditioning power. G = held-out factor gradient (true labels, token mean over the 16 contexts);
     Δ = the optimizer's realized factor step from the checkpoint state with p.grad = G (the run's clip, lr = the run's
     base lr so a decayed schedule does not zero it, weight decay 0), params restored afterwards. Per pair and side:
@@ -345,9 +356,11 @@ def part4(opt, ra, params, gsum, n_tgt, kf, npair, n_pos, out_path):
         for p, s in zip(params, saved):
             p.copy_(s)
             p.grad = None
-    arr = {}
+    arr, dense = {}, {}
     for i in range(npair):
         Sin, Sout = kf.Sin.pop(i) / n_pos, kf.Sout.pop(i) / n_pos
+        if save and i in save:              # dense K-FAC factors of selected pairs (A: S_in, B: S_out sampled)
+            dense[save[i]] = {"S_in": Sin.cpu(), "S_out": Sout.cpu()}
         for side, S, Gm, Dm in (("A", Sin, G[2 * i], D[2 * i]), ("B", Sout, G[2 * i + 1].T, D[2 * i + 1].T)):
             lam, E = torch.linalg.eigh(0.5 * (S + S.T))
             arr[f"{i}/lam_{side}"] = lam.cpu().numpy()
@@ -355,6 +368,9 @@ def part4(opt, ra, params, gsum, n_tgt, kf, npair, n_pos, out_path):
             arr[f"{i}/d_{side}"] = (Dm @ E).pow(2).sum(0).cpu().numpy()
             del E
         del Sin, Sout
+    if dense:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        torch.save(dense, save_path)
     np.savez_compressed(out_path, clip_total_norm=np.array(clip if clip is not None else np.nan),
                         step_norm=np.array(sum(x.pow(2).sum().item() for x in D) ** 0.5), **arr)
 
