@@ -37,6 +37,9 @@
 #      round(F*max_steps) steps, then one-sided; requires precond=product; always passed explicitly as
 #      --cw_rside_switch_frac)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
+# Env CHECKPOINT_KEEP_FRACS (optional, needs CHECKPOINT_DIR): --checkpoint_keep_fracs (e.g. 0.1,0.25,0.5,0.75,1.0),
+#   full checkpoints at those fractions of max_steps kept past pruning and the clean-finish cleanup.
+# Env PERSIST_PROBE_MODULES (optional, needs CHECKPOINT_KEEP_FRACS): --persist_probe_modules (step-Gram probe).
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
 seed=${3:-0}
@@ -133,6 +136,8 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
         # Preemptible (gpupreempt, --requeue): save every 500 steps so a preemption
     # costs at most ~30 min; the requeued job resumes from the latest checkpoint.
     ckpt_args+=(--checkpoint_every "${CHECKPOINT_EVERY:-500}")
+    [ -n "${CHECKPOINT_KEEP_FRACS:-}" ] && ckpt_args+=(--checkpoint_keep_fracs "$CHECKPOINT_KEEP_FRACS")
+    [ -n "${PERSIST_PROBE_MODULES:-}" ] && ckpt_args+=(--persist_probe_modules "$PERSIST_PROBE_MODULES")
 fi
 
 python train_lora.py \

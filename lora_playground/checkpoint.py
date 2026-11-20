@@ -25,6 +25,7 @@ restoring checkpointed RNG state and replaying the original dataloader stream.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -576,12 +577,37 @@ def tensor_fingerprint(obj) -> list:
     return out
 
 
-def prune_checkpoints(parent_dir, keep_last: int) -> None:
+def prune_checkpoints(parent_dir, keep_last: int, protect=()) -> None:
     """Delete all but the latest `keep_last` `ckpt_step{N}` dirs in
-    `parent_dir`, and any `.tmp`/`.old` leftovers of killed saves. Tolerant
-    of missing dirs."""
-    _mu.prune_checkpoints(
-        parent_dir, keep_last, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
+    `parent_dir`, and any `.tmp`/`.old` leftovers of killed saves. Steps in
+    `protect` (--checkpoint_keep_fracs) are never deleted. Tolerant of
+    missing dirs."""
+    protect = {int(s) for s in protect}
+    if not protect:
+        _mu.prune_checkpoints(
+            parent_dir, keep_last, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
+        return
+    found = _mu.list_checkpoints(parent_dir, prefix=CKPT_PREFIX, marker=CKPT_MARKER)
+    keep = max(int(keep_last), 0)
+    for s, p in found[: max(len(found) - keep, 0)]:
+        if s not in protect:
+            shutil.rmtree(p, ignore_errors=True)
+    _mu.cleanup_incomplete(parent_dir, CKPT_PREFIX)
+
+
+def retain_only_checkpoints(parent_dir, steps) -> list:
+    """Clean-finish cleanup under --checkpoint_keep_fracs: delete every
+    `ckpt_step{N}` dir (and leftovers) whose N is not in `steps`. Returns the
+    kept steps found on disk."""
+    steps = {int(s) for s in steps}
+    kept = []
+    for s, p in _mu.list_checkpoints(parent_dir, prefix=CKPT_PREFIX, marker=CKPT_MARKER):
+        if s in steps:
+            kept.append(s)
+        else:
+            shutil.rmtree(p, ignore_errors=True)
+    _mu.cleanup_incomplete(parent_dir, CKPT_PREFIX)
+    return kept
 
 
 def ckpt_dir_for_step(parent_dir, step: int) -> Path:

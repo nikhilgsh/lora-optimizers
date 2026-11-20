@@ -25,8 +25,10 @@ from .checkpoint import (
     load_checkpoint,
     prune_checkpoints,
     restore_rng_state,
+    retain_only_checkpoints,
     save_checkpoint,
 )
+from .persist_probe import StepGramProbe, keep_frac_steps
 from ml_utils.checkpoint import write_handoff as _mq_write_handoff, yield_requested as _mq_yield_requested
 from ml_utils.multiqueue import YIELD_EXIT as MQ_YIELD_EXIT
 
@@ -1650,6 +1652,20 @@ def make_parser():
              "low-rank refresh). Combine with --checkpoint_keep_last 0 to keep them all.",
     )
     parser.add_argument(
+        "--checkpoint_keep_fracs", default="",
+        help="Comma-separated fractions f of --max_steps (e.g. 0.1,0.25,0.5,0.75,1.0): save a full "
+             "checkpoint at step round(f*max_steps) and keep it past --checkpoint_keep_last pruning and "
+             "the clean-finish cleanup (which then deletes only the other checkpoints). Default off.",
+    )
+    parser.add_argument(
+        "--persist_probe_modules", default="",
+        help="Comma-separated LoRA module paths (e.g. layers.3.self_attn.q_proj). Opt-in persistence "
+             "probe: accumulate fp32 step Grams sum dA^T dA (d_in x d_in) and sum dB dB^T (d_out x d_out) "
+             "and the step count between consecutive --checkpoint_keep_fracs checkpoints; written as "
+             "persist_probe.pt in each checkpoint dir, reset at each kept step. Requires "
+             "--checkpoint_keep_fracs. Default off (no code path runs).",
+    )
+    parser.add_argument(
         "--halt_after_step", type=int, default=None,
         help="Stop the loop after this step (after its checkpoint save) WITHOUT changing "
              "--max_steps, so the lr schedule is the full run's. Checkpoints are retained "
@@ -2772,6 +2788,25 @@ def main():
     # can override to e.g. 1000 to save less often than eval.
     ckpt_every = args.checkpoint_every or args.eval_every
     ckpt_extra = {int(t) for t in str(args.checkpoint_extra_steps).split(",") if t.strip()}
+    keep_steps = set(keep_frac_steps(args.checkpoint_keep_fracs, args.max_steps))
+    probe_patterns = [t.strip() for t in str(args.persist_probe_modules).split(",") if t.strip()]
+    if keep_steps and args.checkpoint_dir is None:
+        raise ValueError("--checkpoint_keep_fracs needs --checkpoint_dir")
+    if probe_patterns and not keep_steps:
+        raise ValueError("--persist_probe_modules needs --checkpoint_keep_fracs (windows end at kept checkpoints)")
+    ckpt_extra |= keep_steps
+    persist_probe = None
+    if keep_steps:
+        log_event({"event": "checkpoint_keep_steps", "steps": sorted(keep_steps),
+                   "fracs": args.checkpoint_keep_fracs})
+    if probe_patterns:
+        _start = resume_state["step"] if resume_state is not None else 0
+        persist_probe = StepGramProbe(collect_lora_pairs_named(model), probe_patterns, start_step=_start)
+        _how = "fresh"
+        if resume_state is not None:
+            _how = persist_probe.restore(resume_state["ckpt_path"], _start)
+        log_event({"event": "persist_probe_init", "names": [n for n, _, _ in persist_probe.pairs],
+                   "window_start": persist_probe.window_start, "n_steps": persist_probe.n, "restore": _how})
 
     # Diagnostic snapshot driver. The optimizer carries a flag
     # `snapshot_pair_tensors` that, when True for one step, stashes pre-step
@@ -3122,6 +3157,8 @@ def main():
             freeze_A_snap = [A.detach().clone() for A in freeze_A_params]
         if gauge_rec is not None:
             gauge_rec.pre(gauge_pairs)
+        if persist_probe is not None:
+            persist_probe.pre()
         step_loss, step_tokens, train_iter, norm_stats = run_one_train_step(
             model, optimizer, train_iter, train_loader,
             grad_accum_steps=args.grad_accum_steps,
@@ -3133,6 +3170,8 @@ def main():
                 and heldout_batch is not None
             ),
         )
+        if persist_probe is not None:
+            persist_probe.post()
         if args.freeze_lora_A:
             with torch.no_grad():
                 for A, A0 in zip(freeze_A_params, freeze_A_snap):
@@ -3508,9 +3547,16 @@ def main():
                     attempt_id=_attempt["attempt_id"],
                     checkpoint_identity=_attempt["checkpoint_identity"],
                 )
+                if persist_probe is not None:
+                    _closed = step in keep_steps
+                    persist_probe.save(ckpt_dir_for_step(args.checkpoint_dir, step), step, closed=_closed)
+                    if _closed:
+                        log_event({"event": "persist_probe_window", "step": step,
+                                   "window_start": persist_probe.window_start, "n_steps": persist_probe.n})
+                        persist_probe.reset(step)
                 if args.checkpoint_keep_last and args.checkpoint_keep_last > 0:
                     prune_checkpoints(
-                        args.checkpoint_dir, args.checkpoint_keep_last
+                        args.checkpoint_dir, args.checkpoint_keep_last, protect=keep_steps
                     )
             except Exception as e:
                 log_event({
@@ -3612,11 +3658,16 @@ def main():
     ):
         import shutil
         try:
-            shutil.rmtree(args.checkpoint_dir)
-            log_event({
-                "event": "checkpoints_cleaned",
-                "checkpoint_dir": args.checkpoint_dir,
-            })
+            if keep_steps:
+                kept = retain_only_checkpoints(args.checkpoint_dir, keep_steps)
+                log_event({"event": "checkpoints_cleaned", "checkpoint_dir": args.checkpoint_dir,
+                           "kept_steps": kept})
+            else:
+                shutil.rmtree(args.checkpoint_dir)
+                log_event({
+                    "event": "checkpoints_cleaned",
+                    "checkpoint_dir": args.checkpoint_dir,
+                })
         except OSError as e:
             log_event({
                 "event": "checkpoint_cleanup_failed",

@@ -38,6 +38,9 @@ RUNTIME_FIELDS: frozenset[str] = frozenset({
     # bookkeeping like its four siblings above -- it cannot reach the optimizer
     # or the loss -- so two runs that differ only on it are one series.
     "checkpoint_keep_last", "keep_checkpoints", "picard_iters_override",
+    # Retention of checkpoints at fixed fractions of max_steps, and the persistence probe
+    # that only reads the factors before/after each step (lora_playground/persist_probe.py).
+    "checkpoint_keep_fracs", "persist_probe_modules",
 })
 
 
