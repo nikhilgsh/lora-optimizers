@@ -215,7 +215,7 @@ Tuned batch-128 finals:
 | r × r whitening, cosine | 0.35276 | **0.35260** | 0.35778 | | | 0.35260 |
 | r × r whitening, quadratic | | **0.35540** | 0.35707 | | 0.36119 | $\le 0.35540$ (lower edge) |
 
-- Dropping the r × r whitening improves the final loss by 0.0008, about 2σ. During training the whitened arm leads and the identity arm overtakes it late. A run that whitens for the first 35% of training and then switches to the identity is running (`logs/mfro_lowrank_lin0_rswitch035_*`).
+- Dropping the r × r whitening improves the final loss by 0.0008, about 2σ. During training the whitened arm leads and the identity arm overtakes it late. Switching from whitening to the identity at 35% of training is worse than either arm: tuned 0.34934 (lr 0.2 / 0.34 / 0.48: 0.34981 / **0.34934** / 0.35227; `logs/mfro_lowrank_lin0_rswitch035_*`). At lr 0.34 it is 0.0025 behind both arms at step 500, so the switch itself costs loss that the run never recovers.
 - Linear decay beats cosine by 0.0044 and quadratic by at least 0.0072. The toy predicted the opposite ordering (§4, faithfulness list).
 
 ## 7. Theory models tested
@@ -236,7 +236,7 @@ In no variant does the strong preconditioner's batch-128 gain disappear (at most
 
 ## 8. Open
 
-1. Whether whitening the r side early and dropping it late beats both the always-whitened and the identity arm (running), and whether a slower-decaying schedule (constant for 50%, then linear) beats linear decay (running, with checkpoints kept for the measurements in item 3).
+1. A slower-decaying schedule (constant for 50%, then linear) beats linear decay with the identity r side, 0.34578 against 0.34742 (`logs/mfro_lowrank_wsd50_onesided_*`, Blackwell against the H100 reference). Whether a longer hold helps further, and whether the gain survives a same-hardware rerun, are open.
 2. Whether the merged rule helps at batch 16 as well, as the warped-schedule reading predicts (`lora_effective_schedule.md` §5).
 3. Which configuration difference turns $\rho$ negative in the batch-16 Nyström run but not in the batch-128 merged-rule run (`lora_effective_schedule.md` §8).
 4. Why a larger batch during the decay erases more of the lead at equal tokens (§2).
