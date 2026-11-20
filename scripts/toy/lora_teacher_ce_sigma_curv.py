@@ -107,9 +107,76 @@ def cmd_summary(out_dir):
                     kap = [max(p[m]["sigma"]) / max(min(p[m]["sigma"]), 1e-30) for m in ("m1", "m2")]
                     L.append(f"  {p['frac']:5.2f} | " + " | ".join(cells) + f" | {kap[0]:.3g}, {kap[1]:.3g}")
             L.append("")
+    L += summary_pp(out_dir)
     txt = "\n".join(L)
     open(os.path.join(out_dir, "toy_summary.txt"), "w").write(txt + "\n")
     print(txt)
+
+
+LAM_FLOOR = 1e-7          # eigenvalues below LAM_FLOOR * lam_max are excluded from the power fits
+
+
+def pp_fit(lam, g, d):
+    """gamma, R² of log g_j = gamma log lam_j + c; p, R² of log(d_j / g_j) = -2p log lam_j + c' (OLS over the
+    eigendirections with lam_j > LAM_FLOOR lam_max and g_j, d_j > 0)."""
+    lam, g, d = (np.asarray(x, float) for x in (lam, g, d))
+    m = (lam > LAM_FLOOR * lam.max()) & (g > 0) & (d > 0)
+    x = np.log(lam[m])
+
+    def ols(y):
+        xc, yc = x - x.mean(), y - y.mean()
+        b = (xc * yc).sum() / (xc * xc).sum()
+        return b, (xc * yc).sum() ** 2 / ((xc * xc).sum() * (yc * yc).sum())
+    gam, r2g = ols(np.log(g[m]))
+    slope, r2p = ols(np.log(d[m] / g[m]))
+    return dict(gamma=gam, r2_gamma=r2g, p=-slope / 2, r2_p=r2p, gm2p=gam + slope, n=int(m.sum()))
+
+
+def summary_pp(out_dir):
+    files = sorted(glob.glob(os.path.join(out_dir, "toy4_B*.jsonl")))
+    if not files:
+        return []
+    L = ["PART 4 toy: effective preconditioning power. Per pair and factor side, eigvecs v_j / eigvals lam_j of the "
+         "exact K-FAC factor (A: input covariance E[inp inpᵀ]; B: output factor E[Jᵀ(diag p - ppᵀ)J]),",
+         "g_j = ||G v_j||² (population gradient of the factor at θ_t, 16384 fresh examples), d_j = ||Δ v_j||² (the "
+         "realized step θ_t -> θ_t+1 of that factor); OLS on log scale over eigvecs with lam > 1e-7 lam_max:",
+         "log g = γ log lam + c, log(d/g) = -2p log lam + c'; γ-2p = slope of log d on log lam; prediction: "
+         "sign ρ(σ,h^GN) = sign(γ-2p) (A + B summed per pair; also per side)", ""]
+    allrows = []
+    for f in files:
+        for line in open(f):
+            rec = json.loads(line)
+            B = rec["B"]
+            runs = rec["runs"]
+            ones = [r for r in runs if r["opt"] == "nys_onesided_mfro"]
+            best = min([r for r in ones if r["final"] is not None], key=lambda r: r["final"])
+            L.append(f"=== B{B} ({rec['gpu']}; {f})  columns per module: γA pA (γ-2p)A [R²γ R²p] | γB pB (γ-2p)B "
+                     "[R²γ R²p] | ρGN")
+            for r in [r for r in runs if r["opt"] != "nys_onesided_mfro"] + [best]:
+                L.append(f"--- {r['opt']} lr {r['lr']:g}: final KL {r['final']:.5f}")
+                for pr in [p for p in r.get("probes", []) if p.get("kind") == "sigcurv"]:
+                    cells = []
+                    for m in ("m1", "m2"):
+                        q = pr[m]
+                        if "pp_A" not in q:
+                            continue
+                        fa, fb = (pp_fit(**q[f"pp_{s_}"]) for s_ in ("A", "B"))
+                        allrows.append(dict(B=B, opt=r["opt"], frac=pr["frac"], m=m, rho=q["rho_gn"], A=fa, B_=fb))
+                        cells.append(f"{m} {fa['gamma']:+.2f} {fa['p']:+.2f} {fa['gm2p']:+.2f} [{fa['r2_gamma']:.2f} "
+                                     f"{fa['r2_p']:.2f}] | {fb['gamma']:+.2f} {fb['p']:+.2f} {fb['gm2p']:+.2f} "
+                                     f"[{fb['r2_gamma']:.2f} {fb['r2_p']:.2f}] | {q['rho_gn']:+.2f}")
+                    L.append(f"  t/T {pr['frac']:4.2f}  " + "   ||   ".join(cells))
+            L.append("")
+    if allrows:
+        from scipy.stats import spearmanr
+        rho = np.array([x["rho"] for x in allrows])
+        for nm, v in (("A", [x["A"]["gm2p"] for x in allrows]), ("B", [x["B_"]["gm2p"] for x in allrows]),
+                      ("A+B", [x["A"]["gm2p"] + x["B_"]["gm2p"] for x in allrows])):
+            v = np.array(v)
+            L.append(f"prediction test over {len(v)} (pair, t, arm, B) rows, side {nm}: sign agreement "
+                     f"{np.mean(np.sign(v) == np.sign(rho)):.3f}; Spearman(ρ, γ-2p) {spearmanr(rho, v)[0]:+.3f}")
+        L.append("")
+    return L
 
 
 if __name__ == "__main__":

@@ -764,7 +764,32 @@ def sigcurv_record(c, step, lr_t):
         out[nm] = dict(sigma=sg, h_gn=gnl, h_kfac=kfl, rho_gn=float(spearmanr(sg, gnl)[0]),
                        rho_kfac=float(spearmanr(sg, kfl)[0]), rho_gn_kfac=float(spearmanr(gnl, kfl)[0]),
                        top_bot_gn=top_bot(gnl), top_bot_kfac=top_bot(kfl))
+        pre = getattr(c, "_sc_pre", None)
+        if pre is not None:                           # effective preconditioning power (both factor sides)
+            j = ("m1", "m2").index(nm)
+            S_in = inp.T @ inp / inp.shape[0]
+            if omap is None:                          # output = logits: E[diag p - p pᵀ]
+                S_out = torch.diag(p.mean(0)) - p.T @ p / p.shape[0]
+            else:                                     # output = h: M2ᵀ E[diag p - p pᵀ] M2
+                S_out = omap.T @ ((torch.diag(p.mean(0)) - p.T @ p / p.shape[0]) @ omap)
+            A_new, B_new = c.params[j].detach(), c.params[2 + j].detach()
+            dA, dB = A_new - pre["theta"][j], B_new - pre["theta"][2 + j]
+            gA, gB = pre["g"][j], pre["g"][2 + j]
+            for side, S, G, D in (("A", S_in, gA, dA), ("B", S_out, gB.T, dB.T)):
+                lam, E = torch.linalg.eigh(0.5 * (S + S.T).double())
+                E = E.float()
+                out[nm][f"pp_{side}"] = dict(lam=lam.tolist(), g=(G @ E).pow(2).sum(0).tolist(),
+                                             d=(D @ E).pow(2).sum(0).tolist())
     return out
+
+
+def sigcurv_pre(c, t):
+    """Before step t + 1 of a sigcurv probe step: θ_t and the population gradient at θ_t (16384 fresh examples,
+    soft labels; generator 9_500_000 + seed + 7919 (t + 1)) for the effective-preconditioning-power fit."""
+    gp = torch.Generator(device=c.pb["W1"].device).manual_seed(9_500_000 + c.seed + 7919 * (t + 1))
+    with torch.enable_grad():
+        g = ce.population_grad(c.net, c.pb, c, SIGCURV_N, gp, c.params)
+    c._sc_pre = dict(theta=[q.detach().clone() for q in c.params], g=[x.detach() for x in g])
 
 
 def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
@@ -918,6 +943,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                     for p, p0 in zip(c.net.parameters(), c.init):
                         p.copy_(p0)
         d1_cells = [c for c in cells if (t + 1) in c.d1_steps and c.dead_at is None and t < c.T]
+        for c in cells:                               # sigcurv probe: θ_t and ḡ(θ_t) before the step
+            if (t + 1) in c.sc_steps and c.dead_at is None and t < c.T:
+                sigcurv_pre(c, t)
         for c in d1_cells:                            # ḡ at θ_t on the cell's own probe generator (training untouched)
             gp = torch.Generator(device=dev).manual_seed(5_000_000 + 7919 * c.seed + t)
             gh = [ce.population_grad(c.net, c.pb, c, c.n_gbar // 2, gp, c.params) for _ in range(2)]
@@ -1002,6 +1030,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in cells:
             if (t + 1) in c.sc_steps and c.dead_at is None and t < c.T:
                 c.probes.append(sigcurv_record(c, t + 1, c.lrs[t]))
+                c._sc_pre = None
         for c in cells:
             if t + 1 in c.rec and not c.done and t < c.T:
                 record(c, t + 1)

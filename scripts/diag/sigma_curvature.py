@@ -125,6 +125,7 @@ def main():
     ap.add_argument("--p3_n_v", type=int, default=12)
     ap.add_argument("--p3_xcheck", type=int, default=6, help="part 3: directions u_i v_iᵀ per module for the JVP "
                     "cross-check of part 1's sampled-label h^GN (first module per layer)")
+    ap.add_argument("--p4", action="store_true", help="part 4: effective preconditioning power on every matrix")
     ap.add_argument("--summarize_only", action="store_true")
     ap.add_argument("--out_dir", required=True)
     a = ap.parse_args()
@@ -187,11 +188,12 @@ def main():
                     mom[i] = (st[2 * i]["momentum"], st[2 * i + 1]["momentum"])
             if get(cmds[lb], "optimizer") == "kl-lowrank-polar-lora":
                 nys = nystrom_metric(bare, path, ck, p3_idx)
-        bare.float()
         params = [p for A, B, _ in trip for p in (A, B)]
         for p in params:
             p.requires_grad_(True)
-        kf = DirectionCurv(bare, names, None, None, dense=p3_idx)
+        opt4 = build_opt(bare, path, ck) if a.p4 else None
+        bare.float()
+        kf = DirectionCurv(bare, names, None, None, dense=sorted(set(p3_idx) | (set(range(npair)) if a.p4 else set())))
         Us, sigs, Vs = [], [], []
         for i, (A, B, _) in enumerate(trip):
             U, sig, V = svd_dirs(A.detach(), B.detach(), kf.scale(i))
@@ -199,7 +201,7 @@ def main():
         kf.U, kf.V = Us, Vs
         gen = torch.Generator(device=dev).manual_seed(a.seed)
         kf.attach()
-        tp, loss_sum, n_tgt = [], 0.0, 0
+        tp, loss_sum, n_tgt, gsum = [], 0.0, 0, None
         for c, vmask in zip(ctx, valid):
             torch.cuda.synchronize(); ta = time.time()
             kf.valid = vmask
@@ -210,7 +212,10 @@ def main():
             lt = F.cross_entropy(lg, y, reduction="sum")
             loss_sum += lt.item()
             n_tgt += int(y.numel())
-            torch.autograd.grad(lt, params, retain_graph=True)
+            gt = torch.autograd.grad(lt, params, retain_graph=True)
+            if a.p4:
+                gsum = [g.float() for g in gt] if gsum is None else [x.add_(g.float()) for x, g in zip(gsum, gt)]
+            del gt
             kf.cur = "sampled"
             torch.autograd.grad(F.cross_entropy(lg, sample_labels(lg, gen), reduction="sum"), params)
             del lg, lt
@@ -227,6 +232,13 @@ def main():
             p3.update(ckpt=lb, step=step, optimizer=get(cmds[lb], "optimizer"), sec=time.time() - tq)
             json.dump(p3, open(os.path.join(a.out_dir, f"p3_{lb}_step{step}.json"), "w"), indent=1)
             print(json.dumps({"event": "p3_done", "ckpt": lb, "sec": p3["sec"]}), flush=True)
+        if a.p4:
+            tq = time.time()
+            part4(opt4[0], opt4[1], params, gsum, n_tgt, kf, npair, n_pos,
+                  os.path.join(a.out_dir, f"p4_{lb}_step{step}.npz"))
+            del opt4, gsum
+            torch.cuda.empty_cache()
+            print(json.dumps({"event": "p4_done", "ckpt": lb, "sec": time.time() - tq}), flush=True)
         arr = {"sigma": torch.stack(sigs[:npair])}
         sx = torch.stack(kf.Sxd[:npair]) / n_pos
         for lb_ in LABELS:
@@ -281,6 +293,72 @@ def nystrom_metric(bare, path, ck, idx):
     return out
 
 
+def build_opt(bare, path, ck):
+    """The run's real optimizer (built from its command, compile off) with the checkpoint applied; (opt, run args)."""
+    from metric_vs_truth import run_args
+    from lora_playground.checkpoint import apply_checkpoint
+    from lora_playground.train import build_optimizer_from_args, resolve_effective_optimizer
+    ra, _ = run_args(path)
+    eff, _ = resolve_effective_optimizer(ra)
+    opt, _ = build_optimizer_from_args(ra, bare, eff, None, None)
+    apply_checkpoint(ck, bare_model=bare, optimizer=opt)
+    return opt, ra
+
+
+LAM_FLOOR = 1e-6          # part 4: eigenvalues below LAM_FLOOR * lam_max excluded (fp32 eigh of fp32-accumulated S)
+
+
+def pp_fit(lam, g, d, floor=LAM_FLOOR):
+    """gamma, R² of log g_j = gamma log lam_j + c; p, R² of log(d_j/g_j) = -2p log lam_j + c' (OLS over the
+    eigendirections with lam_j > floor lam_max and g_j, d_j > 0); gm2p = gamma - 2p = slope of log d on log lam."""
+    lam, g, d = (np.asarray(x, float) for x in (lam, g, d))
+    m = (lam > floor * lam.max()) & (g > 0) & (d > 0)
+    x = np.log(lam[m])
+
+    def ols(y):
+        xc, yc = x - x.mean(), y - y.mean()
+        b = (xc * yc).sum() / (xc * xc).sum()
+        return float(b), float((xc * yc).sum() ** 2 / ((xc * xc).sum() * (yc * yc).sum()))
+    gam, r2g = ols(np.log(g[m]))
+    slope, r2p = ols(np.log(d[m] / g[m]))
+    return dict(gamma=gam, r2_gamma=r2g, p=-slope / 2, r2_p=r2p, gm2p=gam + slope, n=int(m.sum()), d=int(lam.size))
+
+
+def part4(opt, ra, params, gsum, n_tgt, kf, npair, n_pos, out_path):
+    """Effective preconditioning power. G = held-out factor gradient (true labels, token mean over the 16 contexts);
+    Δ = the optimizer's realized factor step from the checkpoint state with p.grad = G (the run's clip, lr = the run's
+    base lr so a decayed schedule does not zero it, weight decay 0), params restored afterwards. Per pair and side:
+    eigvecs v_j / eigvals lam_j of the dense K-FAC factor (A: S_in, B: S_out sampled labels), g_j = ||G v_j||²,
+    d_j = ||Δ v_j||² (A: G_A v_j, r-vector; B: v_jᵀ G_B)."""
+    saved = [p.detach().clone() for p in params]
+    G = [g / n_tgt for g in gsum]
+    for p, g in zip(params, G):
+        p.grad = g.to(p.dtype).clone()
+    clip = float(torch.nn.utils.clip_grad_norm_(params, ra.max_grad_norm)) if ra.max_grad_norm > 0 else None
+    for gr in opt.param_groups:
+        gr["lr"] = ra.lr
+        if "weight_decay" in gr:
+            gr["weight_decay"] = 0.0
+    opt.step()
+    with torch.no_grad():
+        D = [p.detach().float() - s.float() for p, s in zip(params, saved)]
+        for p, s in zip(params, saved):
+            p.copy_(s)
+            p.grad = None
+    arr = {}
+    for i in range(npair):
+        Sin, Sout = kf.Sin.pop(i) / n_pos, kf.Sout.pop(i) / n_pos
+        for side, S, Gm, Dm in (("A", Sin, G[2 * i], D[2 * i]), ("B", Sout, G[2 * i + 1].T, D[2 * i + 1].T)):
+            lam, E = torch.linalg.eigh(0.5 * (S + S.T))
+            arr[f"{i}/lam_{side}"] = lam.cpu().numpy()
+            arr[f"{i}/g_{side}"] = (Gm.float() @ E).pow(2).sum(0).cpu().numpy()
+            arr[f"{i}/d_{side}"] = (Dm @ E).pow(2).sum(0).cpu().numpy()
+            del E
+        del Sin, Sout
+    np.savez_compressed(out_path, clip_total_norm=np.array(clip if clip is not None else np.nan),
+                        step_norm=np.array(sum(x.pow(2).sum().item() for x in D) ** 0.5), **arr)
+
+
 def part3(bare, trip, kf, idx, names, types, mom, nys, ctx, n_v, n_pos, Us, sigs, Vs, n_xc, layers):
     """d-side test (scripts/diag/kfac_side_curv.d_side_test) per module and factor, predictors of the exact GN
     curvature h(u vᵀ) for v over eigvecs of the dense K-FAC factor S (A: S_in = mean x xᵀ; B: S_out = mean d dᵀ,
@@ -298,7 +376,7 @@ def part3(bare, trip, kf, idx, names, types, mom, nys, ctx, n_v, n_pos, Us, sigs
     for i in idx:
         A, B, name = trip[i]
         s = kf.scale(i)
-        Sin, Sout = kf.Sin.pop(i) / n_pos, kf.Sout.pop(i) / n_pos
+        Sin, Sout = kf.Sin[i] / n_pos, kf.Sout[i] / n_pos
         Af, Bf = A.detach().float(), B.detach().float()
         MA, MB = (m.to(dev).float() for m in mom[i])
         for fac in ("A", "B"):
@@ -409,6 +487,7 @@ def summarize(out_dir):
         L.append("")
     json.dump(summ, open(os.path.join(out_dir, "llm_summary.json"), "w"), indent=1)
     L += summarize_p3(out_dir, meta)
+    L += summarize_p4(out_dir, meta)
     txt = "\n".join(L)
     open(os.path.join(out_dir, "llm_summary.txt"), "w").write(txt + "\n")
     print(txt)
@@ -483,6 +562,59 @@ def summarize_p3(out_dir, meta):
                      f"sampled-label h^GN on all 16, both per target token): ratio median {np.median(rat):.3f} "
                      f"[min {rat.min():.3f}, max {rat.max():.3f}], Spearman over directions "
                      f"{spearmanr(hs, hj)[0]:+.3f}")
+        L.append("")
+    return L
+
+
+def summarize_p4(out_dir, meta):
+    import glob
+    files = sorted(glob.glob(os.path.join(out_dir, "p4_*.npz")))
+    if not files:
+        return []
+    L = ["PART 4 (LLM): effective preconditioning power (sigma_curvature.part4)",
+         "per matrix and side: v_j, lam_j = eigvecs / eigvals of the dense K-FAC factor (A: S_in = mean x xᵀ; B: S_out = "
+         "mean d dᵀ, sampled labels; 16 contexts); g_j = ||G v_j||² with G the held-out factor gradient (true labels, "
+         "token mean, 16 contexts);",
+         "d_j = ||Δ v_j||² with Δ the optimizer's realized factor step from the checkpoint state fed G (real optimizer, "
+         "run's clip, lr = run base lr, wd 0). OLS over eigvecs with lam > 1e-6 lam_max:",
+         "log g = γ log lam + c;  log(d/g) = -2p log lam + c';  γ-2p = slope of log d on log lam. Cells: median over the "
+         "16 matrices of a type [R²γ, R²p medians].",
+         "prediction: sign ρ(σ, h^GN) (part 1, sampled labels) = sign(γ-2p), per side and with (γ-2p)_A + (γ-2p)_B per "
+         "matrix; reported as the fraction of the 112 matrices agreeing and Spearman over matrices.", ""]
+    types = np.array(meta["types"])
+    for f in files:
+        lb = os.path.basename(f)[3:].rsplit("_step", 1)[0]
+        ck = meta["ckpts"][lb]
+        d = np.load(f)
+        n = len(meta["names"])
+        fits = {(i, s_): pp_fit(d[f"{i}/lam_{s_}"], d[f"{i}/g_{s_}"], d[f"{i}/d_{s_}"]) for i in range(n)
+                for s_ in "AB"}
+        L.append(f"=== {lb}: {ck['optimizer']} step {ck['step']}  (step ‖Δ‖ {float(d['step_norm']):.3g}; total grad "
+                 f"norm before clip {float(d['clip_total_norm']):.3g})")
+        L.append(f"  {'type':6s} | {'γA':>6s} {'pA':>6s} {'(γ-2p)A':>8s} [R²γ R²p] | {'γB':>6s} {'pB':>6s} "
+                 f"{'(γ-2p)B':>8s} [R²γ R²p] | ρ(σ,h^GN)")
+        rho = None
+        lf = os.path.join(out_dir, f"llm_{lb}_step{ck['step']}.npz")
+        if os.path.exists(lf):
+            dl = np.load(lf)
+            rho = np.array([spearmanr(dl["sigma"][i], dl["gn_sampled"][i])[0] for i in range(n)])
+        for t in TYPES + ("all",):
+            sel = [i for i in range(n) if t == "all" or types[i] == t]
+            cells = []
+            for s_ in "AB":
+                med = lambda k: np.median([fits[(i, s_)][k] for i in sel])
+                cells.append(f"{med('gamma'):+6.2f} {med('p'):+6.2f} {med('gm2p'):+8.2f} [{med('r2_gamma'):.2f} "
+                             f"{med('r2_p'):.2f}]")
+            r_ = f"{np.median(rho[sel]):+.2f}" if rho is not None else ""
+            L.append(f"  {t.split('_')[0]:6s} | " + " | ".join(cells) + f" | {r_}")
+        if rho is not None:
+            for nm, v in (("A", [fits[(i, 'A')]["gm2p"] for i in range(n)]),
+                          ("B", [fits[(i, 'B')]["gm2p"] for i in range(n)]),
+                          ("A+B", [fits[(i, 'A')]["gm2p"] + fits[(i, 'B')]["gm2p"] for i in range(n)])):
+                v = np.array(v)
+                L.append(f"  prediction, side {nm:3s}: sign agreement {np.mean(np.sign(v) == np.sign(rho)):.3f} "
+                         f"(sign(ρ) > 0 in {np.mean(rho > 0):.2f}, γ-2p > 0 in {np.mean(v > 0):.2f}); Spearman(ρ, γ-2p) "
+                         f"{spearmanr(rho, v)[0]:+.3f}")
         L.append("")
     return L
 
