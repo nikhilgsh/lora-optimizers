@@ -12,6 +12,9 @@
 #   12: beta1 (OPTIONAL; Dimuon's EMA momentum, default 0.9 = the reference default; always passed explicitly)
 #   13: merged_fro (OPTIONAL — default 0; 1 = --cw_merged_fro, dimuon-split-lora only (merged Frobenius magnitude
 #       rule on DiMuon's directions: ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
+#   14: hold_frac  15: decay_power (OPTIONAL — default "none"; required, and only accepted, with
+#      lr_scheduler=hold_power: lr = peak for t < hold_frac*max_steps, then peak*(1-u)^decay_power)
+# Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
 seed=${3:-0}
@@ -31,6 +34,17 @@ case "$merged_fro" in
     0) mfro_args=(--no-cw_merged_fro) ;;
     *) echo "sweep_dimuon_generic: merged_fro must be 0 or 1, got '$merged_fro'" >&2; exit 2 ;;
 esac
+hold_frac=${14:-none}
+decay_power=${15:-none}
+sched_args=()
+if [ "$lr_scheduler" = "hold_power" ]; then
+    if [ "$hold_frac" = "none" ] || [ "$decay_power" = "none" ]; then
+        echo "sweep_dimuon_generic: lr_scheduler=hold_power needs hold_frac (14) and decay_power (15)" >&2; exit 2
+    fi
+    sched_args=(--hold_frac "$hold_frac" --decay_power "$decay_power")
+elif [ "$hold_frac" != "none" ] || [ "$decay_power" != "none" ]; then
+    echo "sweep_dimuon_generic: hold_frac/decay_power apply to lr_scheduler=hold_power only" >&2; exit 2
+fi
 [ "$grad_accum" = "env" ] && grad_accum="${GRAD_ACCUM:-4}"
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
@@ -44,6 +58,7 @@ diag_args=(--log_basic_diagnostics)
 
 mstep_args=()   # env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default / factor_geom
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+[ -n "${TRAIN_LOSS_EVERY:-}" ] && mstep_args+=(--train_loss_every "$TRAIN_LOSS_EVERY")
 
 geom_args=()
 case "$factor_geom" in
@@ -82,6 +97,7 @@ python train_lora.py \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
     --lr_scheduler_type "$lr_scheduler" \
+    "${sched_args[@]}" \
     "${diag_args[@]}" \
     --optim_diagnostics_every 100 \
     "${mfro_args[@]}" \
