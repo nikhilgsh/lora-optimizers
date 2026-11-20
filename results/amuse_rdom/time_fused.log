@@ -1,0 +1,6 @@
+{"event": "setup", "d": 180355072, "pairs": 112, "n_ctx": 16, "ctx_docs": [0, 64], "target_tokens": 23119, "lora_dtype": "torch.float32", "sec": 11.3}
+{"event": "vectors", "ckpt": "wsd_os", "step": 562, "n": 0, "lrs": [], "seq_loss": [], "clip_total_norm": null, "sec": 3.5}
+{"event": "time_product", "kind": "gn", "i": 0, "sec": 17.37, "peak_gb": 79.7}
+{"event": "time_product", "kind": "gn", "i": 1, "sec": 15.31, "peak_gb": 79.7}
+{"event": "time_product", "kind": "hessian", "i": 0, "sec": 21.44, "peak_gb": 79.7}
+{"event": "time_product", "kind": "hessian", "i": 1, "sec": 20.42, "peak_gb": 79.7}

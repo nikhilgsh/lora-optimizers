@@ -74,6 +74,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", action="append", default=[], help="label=/path/to/ckpt_stepN (repeatable)")
     ap.add_argument("--alt_precond", default="", help="also take D from the run's optimizer rebuilt with this --precond")
+    ap.add_argument("--arm", action="append", default=[], help="label:key=val[,key=val]: also take D_<label> from "
+                    "the run's optimizer rebuilt with these run-arg overrides ('none' = None), same checkpoint state")
     ap.add_argument("--n_seq", type=int, default=8)
     ap.add_argument("--g_rows", type=int, default=128)
     ap.add_argument("--data_offset", type=int, default=300_000)
@@ -208,6 +210,20 @@ def main():
                 arms["alt"] = a.alt_precond
                 del D, opt2
                 torch.cuda.empty_cache()
+            for spec in a.arm:            # label:key=val,key=val  (run args overridden, same checkpoint state)
+                lbl_, kv = spec.split(":", 1)
+                ra3 = copy.copy(ra)
+                for item in kv.split(","):
+                    k_, v_ = item.split("=", 1)
+                    assert hasattr(ra3, k_), k_
+                    setattr(ra3, k_, _parse(v_))
+                opt3, _ = build_optimizer_from_args(ra3, bare, eff, peft.dense_targets, svd_rank)
+                assert type(opt3) is type(opt), type(opt3)
+                D, _ = one_step(opt3)
+                add(f"D_{lbl_}", D)
+                arms[lbl_] = kv
+                del D, opt3
+                torch.cuda.empty_cache()
 
             # 8 real steps from the checkpoint (run's optimizer + scheduler, run's batch size, next rows)
             apply_checkpoint(ck, bare_model=bare, optimizer=opt, scheduler=sched)
@@ -319,6 +335,17 @@ def main():
     summarize(a.out_dir)
 
 
+def _parse(v):
+    if v.lower() == "none":
+        return None
+    for t in (int, float):
+        try:
+            return t(v)
+        except ValueError:
+            pass
+    return v
+
+
 def _f(x, fmt="{:.4f}"):
     return fmt.format(x) if x is not None else "-"
 
@@ -370,15 +397,18 @@ def summarize(out_dir):
     L.append("TABLE 2. Same checkpoint state, two directions: r_dom(D) for the run's optimizer (precond as run) and the "
              "rebuilt one (alt precond), GN, k = 10 / 30 / 100; cos(D_run, D_alt)")
     for r in rows:
-        if "D_alt" not in r["gn"]["labels"]:
-            continue
         lab = r["gn"]["labels"]
+        others = [l_ for l_ in lab if l_.startswith("D_") and l_ != "D_run"]
+        if not others:
+            continue
         G = np.asarray(r["gn"]["gram"])
-        i, j = lab.index("D_run"), lab.index("D_alt")
-        c = G[i, j] / np.sqrt(G[i, i] * G[j, j])
-        for arm, lbl in (("run", "D_run"), ("alt", "D_alt")):
-            L.append(f"  {r['ckpt']:34s} {r['step']:5d} {arm} precond={r['arms'][arm]:10s} | "
-                     + " / ".join(_f(rd(r, lbl, k)) for k in KS) + (f" | cos {c:+.4f}" if arm == "alt" else ""))
+        i = lab.index("D_run")
+        for lbl in ["D_run"] + others:
+            j = lab.index(lbl)
+            c = G[i, j] / np.sqrt(G[i, i] * G[j, j])
+            arm = lbl[2:]
+            L.append(f"  {r['ckpt']:34s} {r['step']:5d} {arm:9s} {str(r['arms'][arm]):48s} | "
+                     + " / ".join(_f(rd(r, lbl, k)) for k in KS) + (f" | cos(D_run, .) {c:+.4f}" if lbl != "D_run" else ""))
     L.append("")
     # Q3: oscillation
     L.append("TABLE 3. Consecutive cosines of the 8-step sequence (GN S_k of θ_t): cos_dom / cos_bulk / sgn at k = 10, "
@@ -412,7 +442,7 @@ def summarize(out_dir):
             L.append(f"  {r['ckpt']} step {r['step']}: H θ_1..5 " + " ".join(f"{x:.4g}" for x in th[:5])
                      + f"; θ_10 {th[min(9, len(th) - 1)]:.4g} θ_30 {th[min(29, len(th) - 1)]:.4g} θ_100 {th[min(99, len(th) - 1)]:.4g}; GN θ_1..5 "
                      + " ".join(f"{x:.4g}" for x in r["gn"]["theta"][:5]))
-            for lbl in ("g", "m", "D_run", "D_alt"):
+            for lbl in [l_ for l_ in r["hessian"]["labels"] if l_ in ("g", "m") or l_.startswith("D_")]:
                 if lbl in r["hessian"]["labels"]:
                     L.append(f"    {lbl:6s} H " + " / ".join(_f(rd(r, lbl, k, "hessian")) for k in KS)
                              + "   GN " + " / ".join(_f(rd(r, lbl, k)) for k in KS))
