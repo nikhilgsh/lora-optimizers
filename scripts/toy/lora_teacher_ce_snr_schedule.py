@@ -190,8 +190,9 @@ def cmd_sanity(out_path, dev_ok=False):
         c = spec(base_ns(), dict(opt="nys_mfro", B=128, m=128, lr=1.0, seed=0, beta1=None, **sd))
         lrs = tb.lr_schedule(c, T)
         tr[k] = [round(lrs[t], 6) for t in (0, T // 4, T // 2, 3 * T // 4, T - 1)]
-    want = dict(lin=[1.0, 0.750222, 0.500444, 0.250667, 0.000889], cos=[1.0, 0.853779, 0.500698, 0.146825, 2e-06],
-                quad=[1.0, 0.562833, 0.250444, 0.062834, 1e-06])
+    ts = (0, T // 4, T // 2, 3 * T // 4, T - 1)
+    want = dict(lin=[round((T - t) / T, 6) for t in ts], cos=[round((1 + math.cos(math.pi * t / T)) / 2, 6) for t in ts],
+                quad=[round(((T - t) / T) ** 2, 6) for t in ts])
     rep["checks"]["lr_traces"] = dict(got=tr, want=want, ok=all(
         max(abs(u - v) for u, v in zip(tr[k], want[k])) < 2e-6 for k in want))
     ok &= rep["checks"]["lr_traces"]["ok"]
