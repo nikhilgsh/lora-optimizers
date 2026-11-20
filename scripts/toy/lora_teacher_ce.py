@@ -27,16 +27,39 @@ from lora_playground.train import build_optimizer_from_args, build_scheduler, ma
 import lora_teacher as lt
 
 
+MID_SEED = 1_000_003      # Net: middle LoRA modules (n_layers > 2) draw their init from generator seed + MID_SEED
+
+
 class Net(nn.Module):
-    def __init__(self, d_in, d_h, V, r, seed):
+    """n_layers LoRA modules in series, m1 (d_in -> d_h), m2 .. m{L-1} (d_h -> d_h), mL (d_h -> V). m1 and mL draw
+    their init from generator `seed` in that order (L = 2: today's Net bit for bit); the middle modules from
+    seed + MID_SEED, so adding layers never changes m1's or mL's init."""
+
+    def __init__(self, d_in, d_h, V, r, seed, n_layers=2):
         super().__init__()
+        assert n_layers >= 2
         g = torch.Generator().manual_seed(seed)
+        L = n_layers
+        self.n_layers = L
         self.m1 = lt.LoRALin(d_in, d_h, r, r, g)
-        self.m2 = lt.LoRALin(d_h, V, r, r, g)
+        setattr(self, f"m{L}", lt.LoRALin(d_h, V, r, r, g))
+        if L > 2:
+            g2 = torch.Generator().manual_seed(seed + MID_SEED)
+            for k in range(2, L):
+                setattr(self, f"m{k}", lt.LoRALin(d_h, d_h, r, r, g2))
+
+    def mods(self):
+        """LoRA modules in forward order."""
+        return [getattr(self, f"m{k}") for k in range(1, self.n_layers + 1)]
 
     def logits(self, x, pb):
-        h = x @ (pb["W1"] + self.m1.dW()).T
-        return h @ (pb["W2"] + self.m2.dW()).T + pb["b"][None, :]
+        if self.n_layers == 2:
+            h = x @ (pb["W1"] + self.m1.dW()).T
+            return h @ (pb["W2"] + self.m2.dW()).T + pb["b"][None, :]
+        h = x
+        for W, m in zip(pb["Ws"], self.mods()):
+            h = h @ (W + m.dW()).T
+        return h + pb["b"][None, :]
 
 
 def make_problem(a_, dev):
@@ -56,9 +79,31 @@ def make_problem(a_, dev):
     align = float(getattr(a_, "teacher_input_align", 0.0))
     if align != 0.0:                      # default 0: this branch is skipped and the problem is bit for bit unchanged
         D1 = align_teacher_input(D1, Vx, lam, a_.kstar, align)
+    L = int(getattr(a_, "n_layers", 2))
+    mids = []                             # (W_k, D_k) of the middle layers k = 2 .. L-1; own generator (L = 2: none)
+    if L > 2:
+        gm = torch.Generator().manual_seed(40_000 + a_.problem_seed)
+        for _ in range(L - 2):            # orthogonal base keeps the composed base map's law; teacher delta as D2's
+            Q, _ = torch.linalg.qr(torch.randn(d_h, d_h, generator=gm))
+            Dm = (torch.randn(d_h, a_.kstar, generator=gm) / math.sqrt(a_.kstar)) @ \
+                (torch.randn(a_.kstar, d_h, generator=gm) / math.sqrt(d_h))
+            mids.append((Q, Dm))
+    flat = getattr(a_, "teacher_flat_frac", None)
+    if flat is not None:                  # default None: skipped, problem bit for bit unchanged
+        assert align == 0.0, "teacher_flat_frac builds its own top-aligned part; use teacher_input_align 0"
+        D1 = two_part_teacher(D1, Vx, lam, a_, float(flat))
+    oexp = float(getattr(a_, "teacher_out_exp", 0.0))
+    if oexp != 0.0:                       # default 0: skipped, problem bit for bit unchanged
+        after = W2                        # base map from layer 1's output to the logits
+        for Q, _ in reversed(mids):
+            after = after @ Q
+        D1, D2 = shape_teacher_output(D1, D2, Vx, lam, W1, after, b, oexp)
     pb = dict(Vx=Vx, sq=lam.sqrt(), W1=W1, W2=W2, b=b,
               T1=W1 + a_.delta_scale * D1, T2=W2 + a_.delta_scale * D2)
     pb = {k: v.to(dev) for k, v in pb.items()}
+    if L > 2:
+        pb["Ws"] = [pb["W1"]] + [Q.to(dev) for Q, _ in mids] + [pb["W2"]]
+        pb["Ts"] = [pb["T1"]] + [(Q + a_.delta_scale * Dm).to(dev) for Q, Dm in mids] + [pb["T2"]]
     ge = torch.Generator(device=dev).manual_seed(30_000 + a_.problem_seed)
     pb["x_eval"], pb["p_eval"] = sample(pb, a_, a_.n_eval, ge, dev)
     return pb
@@ -90,11 +135,65 @@ def align_teacher_input(D1, Vx, lam, k, align):
     return (c * G2 @ Vx.double().T).to(D1.dtype)
 
 
+def _energy(D, Vx, lam):
+    """Output signal energy tr(D Σ_x Dᵀ), Σ_x = Vx diag(lam) Vxᵀ (float64)."""
+    G = D.double() @ Vx.double()
+    return ((G * G) @ lam.double()).sum().item()
+
+
+def two_part_teacher(D1, Vx, lam, a_, flat):
+    """Knob teacher_flat_frac f: Δ1* = top part + flat part. Top = today's D1 rotated into Σ_x's top-k eigenspace
+    (align_teacher_input at align 1); flat = a fresh rank-k delta whose input energy is shaped as the source exponent
+    beta = -1 (energy ∝ i^2 in Σ_x's eigenbasis, generator 50_000 + problem_seed). The parts are scaled to output signal
+    energies (1 - f) E0 and f E0, E0 = tr(D1 Σ_x D1ᵀ) of today's teacher, and the sum is rescaled to E0 exactly."""
+    d_h, d_in, k = D1.shape[0], D1.shape[1], a_.kstar
+    E0 = _energy(D1, Vx, lam)
+    top = align_teacher_input(D1, Vx, lam, k, 1.0).double()
+    gf = torch.Generator().manual_seed(50_000 + a_.problem_seed)
+    shape = torch.arange(1, d_in + 1, dtype=torch.float32) ** ((1 - (-1.0)) / 2)
+    fl = ((torch.randn(d_h, k, generator=gf) / math.sqrt(k)) @
+          ((torch.randn(k, d_in, generator=gf) * shape[None, :]) @ Vx.T) / math.sqrt(d_in)).double()
+    D = math.sqrt((1 - flat) * E0 / _energy(top, Vx, lam)) * top + math.sqrt(flat * E0 / _energy(fl, Vx, lam)) * fl
+    D = D * math.sqrt(E0 / _energy(D, Vx, lam))
+    return D.to(D1.dtype)
+
+
+def shape_teacher_output(D1, D2, Vx, lam, W1, after, b, eps):
+    """Knob teacher_out_exp eps: the teacher's OUTPUT-side energy reweighted along the base model's output-side
+    curvature eigenbasis, j^eps for the j-th direction by decreasing curvature (eps > 0 moves the teacher toward flat
+    output directions, as the source exponent beta does on the input side).
+      D2 (logit side): the curvature at the init is ≈ diag(π) - ππᵀ, π = softmax(b) (Zipf prior), whose eigenbasis is
+        ≈ the class order, so D2 <- diag(c^(eps/2)) D2 (class c = 1 most frequent).
+      D1 (hidden side): curvature ≈ afterᵀ (diag π - ππᵀ) after (after = the base map from the hidden to the logits),
+        eigvecs E by decreasing eigenvalue, D1 <- E diag(j^(eps/2)) Eᵀ D1.
+    Each delta is rescaled to keep its output signal energy: tr(D1 Σ_x D1ᵀ), tr(D2 Σ_h D2ᵀ), Σ_h = W1 Σ_x W1ᵀ. Float64."""
+    pi = torch.softmax(b.double(), -1)
+    H = torch.diag(pi) - torch.outer(pi, pi)
+    S = after.double().T @ H @ after.double()
+    ev, E = torch.linalg.eigh(0.5 * (S + S.T))
+    E = E.flip(-1)                                    # decreasing curvature
+    j = torch.arange(1, E.shape[0] + 1, dtype=torch.float64)
+    D1n = E @ ((j ** (eps / 2))[:, None] * (E.T @ D1.double()))
+    D1n = D1n * math.sqrt(_energy(D1, Vx, lam) / _energy(D1n, Vx, lam))
+    c = torch.arange(1, D2.shape[0] + 1, dtype=torch.float64)
+    D2n = (c ** (eps / 2))[:, None] * D2.double()
+    L_h = W1.double() @ Vx.double() * lam.double().sqrt()[None, :]     # Σ_h = L_h L_hᵀ
+    e2 = lambda D: ((D @ L_h) ** 2).sum().item()
+    D2n = D2n * math.sqrt(e2(D2.double()) / e2(D2n))
+    return D1n.to(D1.dtype), D2n.to(D2.dtype)
+
+
 def sample(pb, a_, n, g, dev):
     z = torch.randn(n, a_.d_in, device=dev, generator=g)
     x = (z * pb["sq"][None, :]) @ pb["Vx"].T
     u = (torch.rand(n, device=dev, generator=g) * 2 - 1) * math.log(a_.tau_max)
-    zt = (x @ pb["T1"].T) @ pb["T2"].T / torch.exp(u)[:, None] + pb["b"][None, :]
+    if "Ts" in pb:                        # n_layers > 2: the teacher chain
+        zt = x
+        for T_ in pb["Ts"]:
+            zt = zt @ T_.T
+        zt = zt / torch.exp(u)[:, None] + pb["b"][None, :]
+    else:
+        zt = (x @ pb["T1"].T) @ pb["T2"].T / torch.exp(u)[:, None] + pb["b"][None, :]
     return x, torch.softmax(zt, -1)
 
 
@@ -103,6 +202,11 @@ def evaluate(net, pb, dWs=None):
     """Held-out KL(p* || p) and CE; dWs = (ΔW1, ΔW2) evaluates those merged adapter deltas instead of net's."""
     if dWs is None:
         lp = torch.log_softmax(net.logits(pb["x_eval"], pb), -1)
+    elif "Ws" in pb:
+        h = pb["x_eval"]
+        for W, d in zip(pb["Ws"], dWs):
+            h = h @ (W + d).T
+        lp = torch.log_softmax(h + pb["b"][None, :], -1)
     else:
         h = pb["x_eval"] @ (pb["W1"] + dWs[0]).T
         lp = torch.log_softmax(h @ (pb["W2"] + dWs[1]).T + pb["b"][None, :], -1)
@@ -115,7 +219,7 @@ def evaluate(net, pb, dWs=None):
 def run_cell(opt, B, lr, seed, a_):
     dev = "cuda"
     pb = make_problem(a_, dev)
-    net = Net(a_.d_in, a_.d_h, a_.V, a_.r, seed).to(dev)
+    net = Net(a_.d_in, a_.d_h, a_.V, a_.r, seed, getattr(a_, "n_layers", 2)).to(dev)
     T = a_.N // B
     refresh = max(5, round(a_.refresh_frac * a_.T_ref))
     base_opt = opt
@@ -248,6 +352,15 @@ def add_args(ap):
                     help="rotate the teacher's input singular vectors toward Σ_x's top-k eigenvectors by angle "
                          "align·π/2 at fixed output signal energy (0 = today's teacher, bit for bit; 1 = inside the "
                          "top-k eigenspace); align_teacher_input")
+    ap.add_argument("--n_layers", type=int, default=2,
+                    help="adapted linear layers in series (2 = today's toy bit for bit); middle layers d_h -> d_h with an "
+                         "orthogonal base and a D2-like teacher delta (make_problem, Net)")
+    ap.add_argument("--teacher_flat_frac", type=float, default=None,
+                    help="two-part teacher: top-aligned part + flat (beta -1) part with this output-energy fraction; "
+                         "unset = today's teacher bit for bit (two_part_teacher)")
+    ap.add_argument("--teacher_out_exp", type=float, default=0.0,
+                    help="exponent on the teacher's output-side energy along the output curvature eigenbasis "
+                         "(0 = today's teacher bit for bit; > 0 toward flat output directions; shape_teacher_output)")
     ap.add_argument("--schedule", default="linear", choices=["linear", "const_avg", "inv_t"],
                     help="linear decay to 0 | constant lr, report the uniform average of the merged deltas B·A over "
                          "steps (avg_from·T, T] (last iterate in final_iter) | η0/(1 + t/(t0_frac·T))")

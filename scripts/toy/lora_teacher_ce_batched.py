@@ -66,8 +66,9 @@ import lora_teacher as lt
 import lora_teacher_ce as ce
 
 PROBLEM_KNOBS = ("d_in", "d_h", "V", "kstar", "a", "beta", "zipf", "tau_max", "base_scale", "delta_scale",
-                 "n_eval", "problem_seed", "teacher_input_align")
-KNOB_DEFAULTS = {"teacher_input_align": 0.0}     # knobs added after older namespaces/records were written
+                 "n_eval", "problem_seed", "teacher_input_align", "n_layers", "teacher_flat_frac", "teacher_out_exp")
+KNOB_DEFAULTS = {"teacher_input_align": 0.0, "n_layers": 2, "teacher_flat_frac": None,
+                 "teacher_out_exp": 0.0}          # knobs added after older namespaces/records were written
 OPT_KNOBS = ("r", "k", "oversample", "refresh_frac", "T_ref", "N")
 # Compiled optimizer step (lora_playground.step_compile, CUDA only). A cell's `step_compile` (--step_compile /
 # --no-step_compile; None when unset) picks it: None -> the opts in STEP_COMPILE_DEFAULT_OPTS, True -> every opt in
@@ -80,7 +81,12 @@ STEP_COMPILE_OPTS = ("dimuon", "polora", "nys")
 STEP_COMPILE_DEFAULT_OPTS = ("polora", "nys")
 STEP_COMPILE_MODE = "reduce-overhead"
 RECORD_KNOBS = ("N", "m", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max", "base_scale",
-                "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval", "teacher_input_align")
+                "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval", "teacher_input_align",
+                "n_layers", "teacher_flat_frac", "teacher_out_exp")
+
+
+def n_layers(c):
+    return int(getattr(c, "n_layers", 2))
 
 
 class PerCellLR:
@@ -218,8 +224,8 @@ def _slot_seeded_lowrank(slot):
 
 
 def build_instance(cells, slot_idx):
-    """One real optimizer over module slot `slot_idx` (0 = m1, 1 = m2) of `cells` (same instance key)."""
-    slot = ("m1", "m2")[slot_idx]
+    """One real optimizer over module slot `slot_idx` (0 = m1, ..., L-1 = mL) of `cells` (same instance key)."""
+    slot = f"m{slot_idx + 1}"
     holder = nn.Module()
     holder.mods = nn.ModuleList([getattr(c.net, slot) for c in cells])
     c0 = cells[0]
@@ -743,12 +749,26 @@ def sigcurv_record(c, step, lr_t):
     import ce_mgd
     g = torch.Generator(device=c.pb["W1"].device).manual_seed(9_000_000 + c.seed + 7919 * step)
     x, _ = ce.sample(c.pb, c, SIGCURV_N, g, c.pb["W1"].device)
-    M1 = c.pb["W1"] + c.net.m1.dW()
-    M2 = c.pb["W2"] + c.net.m2.dW()
-    h = x @ M1.T
-    p = torch.softmax(h @ M2.T + c.pb["b"][None, :], -1)
+    L = n_layers(c)
+    if L == 2:
+        M1 = c.pb["W1"] + c.net.m1.dW()
+        M2 = c.pb["W2"] + c.net.m2.dW()
+        h = x @ M1.T
+        p = torch.softmax(h @ M2.T + c.pb["b"][None, :], -1)
+        mods = (("m1", x, M2), ("m2", h, None))
+    else:                                             # module k: input h_{k-1}, output map M_L ... M_{k+1}
+        Ms = [W + m.dW() for W, m in zip(c.pb["Ws"], c.net.mods())]
+        hs = [x]
+        for M in Ms:
+            hs.append(hs[-1] @ M.T)
+        p = torch.softmax(hs[-1] + c.pb["b"][None, :], -1)
+        mods, after = [], None
+        for k in range(L, 0, -1):
+            mods.append((f"m{k}", hs[k - 1], after))
+            after = Ms[k - 1] if after is None else after @ Ms[k - 1]
+        mods = mods[::-1]
     out = dict(kind="sigcurv", step=step, frac=step / c.T, lr_t=lr_t, n=SIGCURV_N)
-    for nm, inp, omap in (("m1", x, M2), ("m2", h, None)):
+    for nm, inp, omap in mods:
         U, S, Vh = torch.linalg.svd(getattr(c.net, nm).dW().double(), full_matrices=False)
         r = c.r
         U, S, V = U[:, :r].float(), S[:r].float(), Vh[:r].T.float()
@@ -767,15 +787,15 @@ def sigcurv_record(c, step, lr_t):
                        top_bot_gn=top_bot(gnl), top_bot_kfac=top_bot(kfl))
         pre = getattr(c, "_sc_pre", None)
         if pre is not None:                           # effective preconditioning power (both factor sides)
-            j = ("m1", "m2").index(nm)
+            j = int(nm[1:]) - 1
             S_in = inp.T @ inp / inp.shape[0]
             if omap is None:                          # output = logits: E[diag p - p pᵀ]
                 S_out = torch.diag(p.mean(0)) - p.T @ p / p.shape[0]
             else:                                     # output = h: M2ᵀ E[diag p - p pᵀ] M2
                 S_out = omap.T @ ((torch.diag(p.mean(0)) - p.T @ p / p.shape[0]) @ omap)
-            A_new, B_new = c.params[j].detach(), c.params[2 + j].detach()
-            dA, dB = A_new - pre["theta"][j], B_new - pre["theta"][2 + j]
-            gA, gB = pre["g"][j], pre["g"][2 + j]
+            A_new, B_new = c.params[j].detach(), c.params[L + j].detach()
+            dA, dB = A_new - pre["theta"][j], B_new - pre["theta"][L + j]
+            gA, gB = pre["g"][j], pre["g"][L + j]
             if getattr(c, "_pers", None) is not None:   # persistence probe: K-FAC factors and W's basis at this step
                 snap = c._pers["at"].setdefault(step, {})
                 snap[(nm, "A")], snap[(nm, "B")], snap[(nm, "UV")] = S_in.clone(), S_out.clone(), (U.clone(), V.clone())
@@ -794,7 +814,7 @@ def _pers_sides(c):
     """{(module, side): X (r x d)}: X = A (side A, d = d_in) or Bᵀ (side B, d = d_out), detached views."""
     return {(nm, sd): (getattr(c.net, nm).lora_A["default"].weight if sd == "A"
                        else getattr(c.net, nm).lora_B["default"].weight.T).detach()
-            for nm in ("m1", "m2") for sd in ("A", "B")}
+            for nm in [f"m{k}" for k in range(1, n_layers(c) + 1)] for sd in ("A", "B")}
 
 
 def pers_init(c):
@@ -855,7 +875,7 @@ def pers_record(c, ref_fracs=(0.5, 1.0)):
     for rf in ref_fracs:
         st = min(P["at"], key=lambda s_: abs(s_ / c.T - rf))
         R = {}
-        for nm in ("m1", "m2"):
+        for nm in [f"m{k}" for k in range(1, n_layers(c) + 1)]:
             for sd in ("A", "B"):
                 lam, E = torch.linalg.eigh(0.5 * (P["at"][st][(nm, sd)] + P["at"][st][(nm, sd)].T).double())
                 E = E.float()
@@ -876,7 +896,8 @@ def pers_record(c, ref_fracs=(0.5, 1.0)):
         out["W"] = {nm: [dict(step=s_, E=P["snaps"][s_]["eW"][nm].tolist(), N=P["snaps"][s_]["nW"][nm].tolist())
                          for s_ in steps] for nm in ("m1", "m2")}
     st = max(P["at"])
-    out["UV_final"] = {nm: [x.tolist() for x in P["at"][st][(nm, "UV")]] for nm in ("m1", "m2")}
+    out["UV_final"] = {nm: [x.tolist() for x in P["at"][st][(nm, "UV")]]
+                       for nm in [f"m{k}" for k in range(1, n_layers(c) + 1)]}
     out["UV_step"] = st
     return out
 
@@ -904,7 +925,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         if pkey not in problems:
             problems[pkey] = ce.make_problem(c, dev)
         c.pb, c.pkey = problems[pkey], pkey
-        c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed).to(dev)
+        c.net = ce.Net(c.d_in, c.d_h, c.V, c.r, c.seed, n_layers(c)).to(dev)
         c.init = [p.detach().clone() for p in c.net.parameters()]
         c.g = torch.Generator(device=dev).manual_seed(1_000_000 + c.seed)
         c.lrs = lr_schedule(c, c.T)
@@ -912,8 +933,12 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         if getattr(c, "drain_t0", None) is not None:  # eval at the checkpoint (L(checkpoint) of the drain split)
             c.rec.add(int(c.drain_t0))
         c.curve, c.dead_at, c.nan_pending, c.done, c.final = [], None, False, False, None
-        c.params = [c.net.m1.lora_A["default"].weight, c.net.m2.lora_A["default"].weight,
-                    c.net.m1.lora_B["default"].weight, c.net.m2.lora_B["default"].weight]   # probe_record order
+        c.params = ([m.lora_A["default"].weight for m in c.net.mods()] +
+                    [m.lora_B["default"].weight for m in c.net.mods()])     # A_1..A_L, B_1..B_L (L = 2: probe_record)
+        if n_layers(c) > 2:                           # probes / variants written for two modules only
+            assert not any(getattr(c, k, None) for k in ("d1_fracs", "sharp_fracs", "balance_fracs", "gn_diag",
+                                                         "h1_diag", "pers_wbasis")), "probe not ported to n_layers > 2"
+            assert getattr(c, "loss_kind", "ce") == "ce" and c.opt not in KFR_VARIANTS and c.opt not in ORACLE_VARIANTS
         c.bn_steps = {int(round(c.T * f)) for f in (getattr(c, "bn_fracs", None) or [])}
         c.sc_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "sc_fracs", None) or [])}
         c._pers = None
@@ -932,7 +957,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
     groups = {}
     for c in cells:
         groups.setdefault(instance_key(c), []).append(c)
-    instances = [(build_instance(cs, s), cs) for cs in groups.values() for s in (0, 1)]
+    instances = [(build_instance(cs, s), cs) for cs in groups.values() for s in range(n_layers(cs[0]))]
     for optim, cs in instances:
         want = getattr(cs[0], "step_compile", STEP_COMPILE_DEFAULT)
         opts = STEP_COMPILE_DEFAULT_OPTS if want is None else STEP_COMPILE_OPTS if want else ()
@@ -950,16 +975,18 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             assert not (c.bn_steps or c.d1_steps), "B_noise / d1 probes are CE-only"
             c.pb.setdefault("Dq1", c.pb["T1"] - c.pb["W1"])      # teacher deltas delta_scale * D1, D2
             c.pb.setdefault("Dq2", c.pb["T2"] - c.pb["W2"])
-        fwd.setdefault((c.quad, c.n, c.d_in, c.d_h, c.V, c.r), []).append(c)
+        fwd.setdefault((c.quad, c.n, c.d_in, c.d_h, c.V, c.r, n_layers(c)), []).append(c)
     fwd = [dict(cells=cs, quad=cs[0].quad, W1=torch.stack([c.pb["W1"] for c in cs]),
                 W2=torch.stack([c.pb["W2"] for c in cs]), b=torch.stack([c.pb["b"] for c in cs]),
                 scale=cs[0].net.m1.scale,
                 Dq1=torch.stack([c.pb["Dq1"] for c in cs]) if cs[0].quad else None,
                 Dq2=torch.stack([c.pb["Dq2"] for c in cs]) if cs[0].quad else None,
-                sig=torch.tensor([float(getattr(c, "quad_sigma", 0.0)) for c in cs], device=dev).view(-1, 1, 1))
+                sig=torch.tensor([float(getattr(c, "quad_sigma", 0.0)) for c in cs], device=dev).view(-1, 1, 1),
+                L=n_layers(cs[0]),
+                Wmid=[torch.stack([c.pb["Ws"][k] for c in cs]) for k in range(1, n_layers(cs[0]) - 1)])
            for cs in fwd.values()]
     for f in fwd:
-        assert all(c.net.m1.scale == f["scale"] and c.net.m2.scale == f["scale"] for c in f["cells"])
+        assert all(m.scale == f["scale"] for c in f["cells"] for m in c.net.mods())
         f["gn"] = any(getattr(c, "gn_diag", False) for c in f["cells"])
         assert not (f["gn"] and f["quad"]), "gn probe is CE-only"
         f["gn_hist"], f["loss_hist"] = [], []
@@ -1015,6 +1042,19 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                     losses.append((cs, 0.5 * (r1 * r1).sum(-1).mean(1) + 0.5 * (r2 * r2).sum(-1).mean(1)))
                     continue
                 M1 = f["W1"] + torch.bmm(f["scale"] * B1, A1)
+                if f["L"] > 2:                        # n_layers > 2: m1 .. mL in series (m2 above is not used)
+                    assert not f["gn"]
+                    h = torch.bmm(f["X"], M1.transpose(1, 2))
+                    for k in range(2, f["L"] + 1):
+                        Ak = torch.stack([getattr(c.net, f"m{k}").lora_A["default"].weight for c in cs])
+                        Bk = torch.stack([getattr(c.net, f"m{k}").lora_B["default"].weight for c in cs])
+                        Wk = f["Wmid"][k - 2] if k < f["L"] else f["W2"]
+                        h = torch.bmm(h, (Wk + torch.bmm(f["scale"] * Bk, Ak)).transpose(1, 2))
+                    logits = h + f["b"][:, None]
+                    n, V = logits.shape[1], logits.shape[2]
+                    lv = nn.functional.cross_entropy(logits.reshape(-1, V), f["Y"].reshape(-1), reduction="none")
+                    losses.append((cs, lv.view(len(cs), n).mean(1)))
+                    continue
                 M2 = f["W2"] + torch.bmm(f["scale"] * B2, A2)
                 if f["gn"]:                           # gn probe: keep dL/dM_k (merged-weight gradient) per cell
                     M1.retain_grad()

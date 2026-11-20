@@ -27,6 +27,7 @@ RES = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
                    "lora_teacher_ce")
 G_RUNS = os.path.join(RES, "radius_runs_G.jsonl")
 RAMP_LIN = os.path.join(RES, "ramp_runs_dimuon_mfro_B128.jsonl")
+NEW_KNOB_DEFAULTS = dict(teacher_input_align=0.0, n_layers=2, teacher_flat_frac=None, teacher_out_exp=0.0)
 TUNED = {"dimuon_mfro": 0.55, "nys_mfro": 1.0, "nys_onesided_mfro": 0.71}       # sweep-G B128 tuned linear lr
 SC_FRACS = (0.05, 0.25, 0.5, 0.75, 1.0)
 LR_MULTS = (0.5, 1.0, 2.0)
@@ -110,7 +111,7 @@ def cmd_sanity(out):
     gpu, fp = setup()
     rows = [r for r in map(json.loads, open(G_RUNS)) if r["opt"] == "dimuon_mfro" and r["B"] == 128 and r["worker"] == 34]
     assert len(rows) == rows[0]["batch_size"] == 27
-    base = mg.g_namespace()
+    base = mg.g_namespace(**NEW_KNOB_DEFAULTS)      # every knob added since sweep G passed explicitly at its default
     assert base.teacher_input_align == 0.0
     cells = [tb.cell_namespace(base, opt=r["opt"], B=r["B"], m=r["m"], lr=r["lr"], seed=r["seed"], beta1=None,
                                step_compile=False) for r in rows]
