@@ -216,3 +216,22 @@ def test_batched_depth4_matches_single_cell(mods):
     assert abs(res[0]["final"] - ref) <= 1e-4 * abs(ref), (res[0]["final"], ref)
     assert all(r["final"] is not None and r["final"] < init for r in res)
     assert res[0]["knobs"]["n_layers"] == 4
+
+
+def test_depth4_probes_run(mods):
+    """sigcurv + persist probes at n_layers 4 report every module; at L = 2 the L-generic path is not taken."""
+    _, ce, tb = mods
+    base = tiny_ns(ce, n_layers=4, N=160)
+    c = tb.cell_namespace(base, opt="dimuon_mfro", B=16, m=2, lr=0.3, seed=0, beta1=None, step_compile=False,
+                          sc_fracs=[0.5, 1.0], pers=True)
+    import lora_teacher_ce_batched as tb_
+    old = tb_.SIGCURV_N
+    tb_.SIGCURV_N = 512
+    try:
+        r = tb.run_batch([c], "cpu", rec_fracs=[1.0])[0]
+    finally:
+        tb_.SIGCURV_N = old
+    sc = [p for p in r["probes"] if p["kind"] == "sigcurv"]
+    assert len(sc) == 2 and all(f"m{k}" in sc[0] and "pp_A" in sc[0][f"m{k}"] for k in range(1, 5))
+    pr = next(p for p in r["probes"] if p["kind"] == "persist")
+    assert set(pr["refs"]["1"]["sides"]) == {f"m{k}{s}" for k in range(1, 5) for s in "AB"}

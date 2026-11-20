@@ -17,6 +17,7 @@ Commands (Blackwell only: data fingerprint = lora_teacher_ce_zo.REF_FP)
     PYTHONPATH=scripts/toy python scripts/toy/lora_teacher_ce_harden.py sanity results/lora_teacher_ce/harden/sanity.json
 """
 import json
+import math
 import os
 import sys
 import time
@@ -50,11 +51,12 @@ def parse_settings(specs):
         d = {}
         for kv in sp.split(","):
             k, v = kv.split("=")
-            d[k] = int(v) if k in ("kstar", "m", "N") else float(v)
+            d[k] = int(v) if k in INT_KNOBS else float(v)
         out[sp] = d
     return out
 
 
+INT_KNOBS = ("kstar", "m", "N", "n_layers")
 GRID = (0.35, 0.5, 0.71, 1.0, 1.41, 2.0, 2.83)
 SEEDS = (0, 1, 2)
 # rows: (arm, schedule overrides, lr centre at sweep G); WSD centre = the onesided linear centre
@@ -283,6 +285,86 @@ def cmd_report(out):
     print("\n".join(body))
 
 
+# ------------------------------------------------------------------------------------------------ knob -> observable map
+# Arms per setting (arm, schedule overrides, lr centre = the sweep-G tuned lr); O1 onesided linear / WSD50 / cosine and
+# whitened cosine (the LLM's cosine run is whitened), O2 whitened vs onesided linear, O3 merged vs standard rule.
+KM_ARMS = [("nys_onesided_mfro", dict(schedule="linear"), 0.71), ("nys_onesided_mfro", dict(schedule="wsd", wsd_frac=0.5), 0.71),
+           ("nys_onesided_mfro", dict(schedule="cos"), 0.71), ("nys_mfro", dict(schedule="linear"), 1.0),
+           ("nys_mfro", dict(schedule="cos"), 1.0), ("nys", dict(schedule="linear"), 0.55),
+           ("dimuon", dict(schedule="linear"), 0.055), ("dimuon_mfro", dict(schedule="linear"), 0.55)]
+KM_PROBE_OPTS = ("nys_mfro", "dimuon_mfro")          # O5-O7 probes at each one's tuned linear lr
+KM_DIR = os.path.join(RES, "knobmap")
+
+
+def parse_km_spec(spec):
+    """'name:k=v,k=v' (or 'G') -> (name, problem overrides, lr scale). Key lrx scales every arm's lr centre."""
+    name, _, kv = spec.partition(":")
+    over, lrx = {}, 1.0
+    for item in filter(None, kv.split(",")):
+        k, v = item.split("=")
+        if k == "lrx":
+            lrx = float(v)
+        else:
+            over[k] = int(v) if k in INT_KNOBS else float(v)
+    return name, over, lrx
+
+
+def km_tuned(runs, opt, sched="linear"):
+    """lr with the lowest seed-mean final KL (diverged = inf) for (opt, schedule)."""
+    by = {}
+    for r in runs:
+        if r["opt"] == opt and r["knobs"]["schedule"] == sched:
+            by.setdefault(r["lr"], []).append(r["final"] if r["final"] is not None else math.inf)
+    return min(by, key=lambda l: sum(by[l]) / len(by[l]))
+
+
+def cmd_knobmap(out_dir, specs, seeds=(0,), grid=GRID):
+    """Per setting: (A) KM_ARMS x grid x seeds in ONE batch (identical composition across arms; B_noise probes on the
+    seed-0 onesided WSD cells at grid mults 0.71, 1, 1.41), then (B) sigcurv + persist probes on KM_PROBE_OPTS at their
+    tuned linear lr, seeds as in (A), one batch. Appends records to <out_dir>/<name>.jsonl; skips a phase present."""
+    import ce_mgd as mg
+    import lora_teacher_ce_batched as tb
+    gpu, fp = setup()
+    os.makedirs(out_dir, exist_ok=True)
+    for spec in specs:
+        name, over, lrx = parse_km_spec(spec)
+        path = os.path.join(out_dir, f"{name}.jsonl")
+        have = {x["cmd"]: x for x in map(json.loads, open(path))} if os.path.exists(path) else {}
+        base = mg.g_namespace(**over)
+        meta = dict(setting=name, knobs=over, lrx=lrx, seeds=list(seeds), grid=list(grid), gpu=gpu, fingerprint=fp,
+                    argv=sys.argv)
+        if "km_rows" not in have:
+            cells = []
+            for op, sd, centre in KM_ARMS:
+                for mult in grid:
+                    for s in seeds:
+                        d = dict(opt=op, B=128, m=base.m, lr=round(centre * lrx * mult, 6), seed=s, beta1=None,
+                                 step_compile=False, **sd)
+                        if sd["schedule"] == "wsd" and s == 0 and mult in (0.71, 1.0, 1.41):
+                            d.update(bn_fracs=list(BN_FRACS), **BN)
+                        cells.append(tb.cell_namespace(base, **d))
+            t0 = time.time()
+            res = tb.run_batch(cells, "cuda", log_every=250)
+            rec = dict(cmd="km_rows", sec=round(time.time() - t0, 1), cells=len(cells), runs=res,
+                       t=time.strftime("%Y-%m-%d %H:%M:%S"), **meta)
+            with open(path, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+            have["km_rows"] = rec
+            print(json.dumps(dict(setting=name, phase="rows", sec=rec["sec"], cells=len(cells))), flush=True)
+        if "km_probe" not in have:
+            runs = have["km_rows"]["runs"]
+            cells = [tb.cell_namespace(base, opt=op, B=128, m=base.m, lr=km_tuned(runs, op), seed=s, beta1=None,
+                                       step_compile=False, schedule="linear", sc_fracs=list(SC_FRACS), pers=True)
+                     for op in KM_PROBE_OPTS for s in seeds]
+            t0 = time.time()
+            res = tb.run_batch(cells, "cuda", log_every=250)
+            rec = dict(cmd="km_probe", sec=round(time.time() - t0, 1), cells=len(cells), runs=res,
+                       t=time.strftime("%Y-%m-%d %H:%M:%S"), **meta)
+            with open(path, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+            print(json.dumps(dict(setting=name, phase="probe", sec=rec["sec"], cells=len(cells))), flush=True)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "sanity":
@@ -295,6 +377,13 @@ if __name__ == "__main__":
         cmd_report(sys.argv[2])
     elif cmd == "rows":
         cmd_rows(sys.argv[2], sys.argv[3:])
+    elif cmd == "knobmap":                            # knobmap <out_dir> [seeds=0,1,2] <spec>...
+        rest = sys.argv[3:]
+        sd = next((tuple(int(x) for x in a.split("=")[1].split(",")) for a in rest if a.startswith("seeds=")), (0,))
+        cmd_knobmap(sys.argv[2], [a for a in rest if not a.startswith("seeds=")], sd)
+    elif cmd == "knobmap_report":
+        import lora_teacher_ce_knobmap_report as kr
+        kr.main(sys.argv[2:])
     elif cmd == "summary":
         cmd_summary(sys.argv[2:])
     else:
