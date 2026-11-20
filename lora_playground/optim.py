@@ -1694,7 +1694,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
                  dump_pre_polar_dir=None, dump_pre_polar_every=0,
                  dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
-                 cw_small_side=True, center_stats=False):
+                 cw_small_side=True, center_stats=False, cw_rside_switch_step=None):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -1813,6 +1813,24 @@ class CurvatureWhitenLoRA(Optimizer):
         # record which of the three actually ran rather than a None. `rr_identity`
         # is a read-only property off this, not a second stored copy.
         self.precond = precond or ("product" if self.diag_metric else "factorwise")
+        # r-side switch (None = off): optimizer steps t <= S run the resolved `product`
+        # branch, steps t > S the `one-sided` branch (C_B = C_A = I_r in the direction AND
+        # the estimator). The d-side P, Q, momentum and any low-rank sketch carry on
+        # untouched; the product branch keeps no persistent r x r state (its slots are
+        # recomputed from A, B each step), so nothing needs transporting at the switch.
+        # The branch is a function of the (checkpointed) pair step counter alone, so a
+        # resume on either side of S lands on the right branch. S = 0 is one-sided from
+        # step 1; S >= max_steps never switches.
+        self.cw_rside_switch_step = None if cw_rside_switch_step is None else int(cw_rside_switch_step)
+        self._rside_switched = False       # refreshed from the step counter in step()
+        self._rside_marker_pending = False
+        if self.cw_rside_switch_step is not None:
+            if self.cw_rside_switch_step < 0:
+                raise ValueError("cw_rside_switch_step must be >= 0.")
+            if self.precond != "product" or soap_v or flat_outer or cw_picard_iters != 1:
+                raise ValueError("cw_rside_switch_step switches product -> one-sided; it requires the "
+                                 "resolved precond='product', soap_v=False, flat_outer=False, "
+                                 f"cw_picard_iters=1 (got precond={self.precond!r}).")
         self.freeze_factorwise_slots = bool(freeze_factorwise_slots)
         if self.freeze_factorwise_slots and self.precond != "factorwise":
             raise ValueError(
@@ -2381,6 +2399,11 @@ class CurvatureWhitenLoRA(Optimizer):
                 raise ValueError("Gradients are required for CurvatureWhitenLoRA update.")
         for i in range(n):
             self.pair_state[i]['step'] += 1
+        if self.cw_rside_switch_step is not None:
+            switched = int(self.pair_state[0]['step']) > self.cw_rside_switch_step
+            if switched and not self._rside_switched:
+                self._rside_marker_pending = True    # cleared inside the one-sided branch
+            self._rside_switched = switched
 
         # The per-pair Kronecker/eigenbasis update, run either as a grouped
         # batched pass (default — one set of bmm/batched-NS/batched-σ_max per
@@ -2664,8 +2687,13 @@ class CurvatureWhitenLoRA(Optimizer):
     def rr_identity(self) -> bool:
         """True on the `precond="one-sided"` branch, where both r x r slots
         (C_B, C_A) are held at the exact identity. Derived rather than stored so
-        there is one definition of the branch, not two that can drift."""
-        return self.precond == "one-sided"
+        there is one definition of the branch, not two that can drift.
+
+        With `cw_rside_switch_step` S set (precond="product") it is also True on the
+        optimizer steps t > S: `_rside_switched` is recomputed from the pair step
+        counter at the top of every step() (a plain bool, so a compiled step guards
+        on it once rather than on the step value)."""
+        return self.precond == "one-sided" or getattr(self, "_rside_switched", False)
 
     @property
     def rr_factorwise(self) -> bool:
@@ -3255,6 +3283,12 @@ class CurvatureWhitenLoRA(Optimizer):
             ss_A, ss_B = self._small_side_sides(
                 idxs, Aw.shape[-2], Aw.shape[-1], Bw.shape[-2])
             if self.rr_identity:
+                if self._rside_marker_pending and self._step_compiled is None:
+                    self._rside_marker_pending = False
+                    print(f"[cw_rside_switch] step={int(S[idxs[0]]['step'])} switch_step="
+                          f"{self.cw_rside_switch_step}: one-sided r-side branch ran "
+                          f"(C_B = C_A = I_r; precond={self.precond!r} for steps <= "
+                          f"{self.cw_rside_switch_step})", flush=True)
                 # precond="one-sided": C_B = C_A = I_r. Nothing forms the slots and
                 # nothing EMAs them (see the KL update below); PA/QB are pinned to
                 # the identity so the Rayleigh path and the write-back stay
@@ -4458,7 +4492,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lr_cache = {}
         if self.lowrank_innovation != "off" and (
                 self.precond_method != "gram_ns" or self.cw_unpinned or self.rdinv_variant != "A"
-                or self.cw_no_diag_curv or self.rr_identity):
+                or self.cw_no_diag_curv or self.rr_identity
+                or self.cw_rside_switch_step is not None):
             raise ValueError("lowrank_innovation requires precond_method='gram_ns', rdinv_variant='A', "
                              "precond='product', and the pinned, curvature-on step")
         if self.lowrank_stagger > self.lowrank_refresh_every:
@@ -14557,6 +14592,7 @@ def build_optimizer(
     cw_merged_lora_scale: float = 1.0,
     cw_merged_keep_split: bool = False,
     cw_rebalance_every: int = 0,
+    cw_rside_switch_step: int | None = None,
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,
     cw_factor_b: float = 0.0,

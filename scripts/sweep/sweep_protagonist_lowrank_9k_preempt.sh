@@ -33,6 +33,9 @@
 #      diag + rank-k metric unchanged); always passed explicitly as --precond)
 #  30: hold_frac  31: decay_power (OPTIONAL — default "none"; required, and only accepted, with
 #      lr_scheduler=hold_power: lr = peak for t < hold_frac*max_steps, then peak*(1-u)^decay_power)
+#  32: rside_switch_frac (OPTIONAL — default "none" = off; F in [0,1] runs precond=product for the first
+#      round(F*max_steps) steps, then one-sided; requires precond=product; always passed explicitly as
+#      --cw_rside_switch_frac)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-kl-diag-polar-lora}      # paper protagonist (was diag-shampoo-polar-lora; pivot 2026-06-11)
@@ -92,6 +95,10 @@ if [ "$lr_scheduler" = "hold_power" ]; then
     sched_args=(--hold_frac "$hold_frac" --decay_power "$decay_power")
 elif [ "$hold_frac" != "none" ] || [ "$decay_power" != "none" ]; then
     echo "sweep_protagonist_lowrank_9k_preempt: hold_frac/decay_power apply to lr_scheduler=hold_power only" >&2; exit 2
+fi
+rside_switch_frac=${32:-none}
+if [ "$rside_switch_frac" != "none" ] && [ "$precond" != "product" ]; then
+    echo "sweep_protagonist_lowrank_9k_preempt: rside_switch_frac (32) requires precond=product, got '$precond'" >&2; exit 2
 fi
 mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
@@ -172,6 +179,7 @@ python train_lora.py \
     "${center_args[@]}" \
     "${mfro_args[@]}" \
     --precond "$precond" \
+    --cw_rside_switch_frac "$rside_switch_frac" \
     "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
     "${keep_args[@]}"

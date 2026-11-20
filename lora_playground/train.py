@@ -1367,6 +1367,12 @@ def make_parser():
                              "ρ=lr/(σmax(A)+σmax(B)). The σ_max(W) pin is KEPT — this does NOT "
                              "remove magnitude control; the magnitude-rule ablation is "
                              "--cw_unpinned. Retired from the paper (2026-06-12), kept dormant.")
+    parser.add_argument("--cw_rside_switch_frac", type=_float_or_none, default=None,
+                        help="CurvatureWhitenLoRA with precond=product: run the product r side for the "
+                             "first S = round(F * max_steps) optimizer steps, then precond=one-sided "
+                             "(C_B = C_A = I_r) for the rest; d-side P, Q, momentum and the low-rank "
+                             "sketch continue untouched. 'none' (default) = off. F=0 is one-sided from "
+                             "step 1, F=1 never switches.")
     parser.add_argument("--precond", choices=sorted(PRECOND_CHOICES),
                         default=None,
                         help="What fills the two rank-side slots (C_B, C_A) in the "
@@ -1997,6 +2003,21 @@ def resolve_effective_optimizer(args):
     return effective_optimizer, rank_constraint
 
 
+def _float_or_none(x):
+    """argparse type: a float, or the literal 'none' (so a wrapper can render an off flag explicitly)."""
+    return None if str(x).lower() == "none" else float(x)
+
+
+def rside_switch_step(args):
+    """S = round(cw_rside_switch_frac * max_steps), or None when the switch is off."""
+    f = getattr(args, "cw_rside_switch_frac", None)
+    if f is None:
+        return None
+    if not 0.0 <= f <= 1.0:
+        raise ValueError(f"--cw_rside_switch_frac must be in [0, 1] or none; got {f}")
+    return int(round(f * args.max_steps))
+
+
 def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targets, svd_rank):
     """build_optimizer with every CLI knob forwarded. Returns (optimizer, svd_niter)."""
     svd_niter = None if args.svd_niter < 0 else args.svd_niter
@@ -2085,6 +2106,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_merged_lora_scale=args.lora_alpha / args.lora_r,
         cw_merged_keep_split=args.cw_merged_keep_split,
         cw_rebalance_every=args.cw_rebalance_every,
+        cw_rside_switch_step=rside_switch_step(args),
         cw_step_schedule=args.cw_step_schedule,
         cw_factor_a=args.cw_factor_a,
         cw_factor_b=args.cw_factor_b,
@@ -2124,6 +2146,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         beta1=args.beta1,
         beta2=args.beta2,
     )
+    if rside_switch_step(args) is not None and getattr(optimizer, "cw_rside_switch_step", None) is None:
+        raise ValueError(f"--cw_rside_switch_frac is not supported by {type(optimizer).__name__}")
     return optimizer, svd_niter
 
 
@@ -2275,6 +2299,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_merged_fro": getattr(optimizer, "cw_merged_fro", args.cw_merged_fro),
             "cw_merged_keep_split": getattr(optimizer, "cw_merged_keep_split", args.cw_merged_keep_split),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
+            "cw_rside_switch_frac": args.cw_rside_switch_frac,
+            "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),
             "cw_step_schedule": getattr(optimizer, "cw_step_schedule", args.cw_step_schedule),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
             "cw_factor_b": getattr(optimizer, "cw_factor_b", args.cw_factor_b),
