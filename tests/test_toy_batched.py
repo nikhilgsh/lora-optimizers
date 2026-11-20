@@ -407,6 +407,21 @@ def test_ramp_trace(mods):
     assert tb.lr_schedule(hold, 100)[:26] == [2.0] * 26
 
 
+def test_cos_and_poly_schedules(mods):
+    """'cos' = lr (1 + cos(pi t/T))/2 and 'poly' = lr (1 - t/T)^p; poly with p = 1 equals 'linear' to float rounding."""
+    _, ce, tb = mods
+    T = 100
+    c = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.5, seed=0, beta1=0.9, schedule="cos")
+    lrs = tb.lr_schedule(c, T)
+    assert lrs[0] == 0.5 and abs(lrs[50] - 0.25) < 1e-12 and 0 < lrs[-1] < 1e-3
+    q = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.5, seed=0, beta1=0.9, schedule="poly", poly_p=2.0)
+    lq = tb.lr_schedule(q, T)
+    assert lq[0] == 0.5 and abs(lq[50] - 0.125) < 1e-12 and abs(lq[-1] - 0.5e-4) < 1e-15
+    p1 = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.5, seed=0, beta1=0.9, schedule="poly", poly_p=1.0)
+    lin = tiny_ns(ce, opt="nys_mfro", B=4, m=1, lr=0.5, seed=0, beta1=0.9, schedule="linear")
+    assert max(abs(u - v) for u, v in zip(tb.lr_schedule(p1, T), tb.lr_schedule(lin, T))) < 1e-15
+
+
 def test_wsd_cell_matches_hand_scheduled_single_cell(mods):
     """A WSD cell inside a batch (with a linear and a constant companion) equals the single-cell loop that sets the
     group lr to lr_schedule[t] by hand before every step."""
