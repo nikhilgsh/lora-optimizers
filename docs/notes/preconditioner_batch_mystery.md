@@ -127,6 +127,14 @@ Relative batch penalty in the toy ($m = 32$, $a = 1$, $\beta = 0.15$, 3 seeds, e
 - The working setting is $m = 128$, $a = 1.5$, $\beta = 0.15$, $N = 144{,}000$ (sweep G). There Nyström's batch-16 lead over DiMuon is −0.00032 ± 0.00004, smaller than the LLM's, and its batch-128 gap is +0.00089 ± 0.00005, the LLM's sign (`results/lora_teacher_ce/radius_summary.txt`, header).
 - Across the $(a, \beta, m)$ map the distance to the LLM targets is flat (0.86–1.14 over the top twelve settings), so the fit does not single out a setting (`results/lora_teacher_ce/abmap_v2_summary.txt`).
 
+**Faithfulness to the LLM.** Each item compares a toy prediction with the LLM measurement made afterwards (sweep G unless stated).
+1. *Merged rule.* The toy predicted the merged rule's gain for Nyström but a tie with DiMuon; the LLM shows a Nyström win (§6). Sign right for Nyström, DiMuon comparison wrong.
+2. *r-side conditioning.* Two T-step oracles in the toy put the r-side headroom at $\le 10^{-4}$ (`results/lora_teacher_ce/zo_rside_summary.txt`, `mgds_summary.txt`). In the LLM, dropping the r × r whitening changes the final loss by 0.0008 (§6), so the toy cannot rule on the r side.
+3. *lr schedule.* At sweep G the toy ranks the schedules cosine $\approx$ quadratic $<$ linear by $2$–$5\times10^{-4}$. The LLM ranks them linear $<$ cosine $<$ quadratic, by 0.0044 and at least 0.0072. Of eight one-knob moves, only $a = 2$ reproduces the LLM ordering (bracketed, 3 seeds), and its gaps ($+0.6$ and $+3.9\times10^{-4}$) are about 20 times smaller than the LLM's (`results/lora_teacher_ce/snr_schedule_summary.txt`).
+4. *SNR over training.* With $\mathrm{SNR} = B/B_{\rm noise}$ and $B_{\rm noise} = \operatorname{tr}\Sigma/\|\bar g\|^2$, the LLM's SNR at the end of training is 1.1 times its value at $t/T = 0.1$. Every toy setting falls to 0.06–0.08 times, even at a constant lr, and no knob tried (horizon, teacher rank, $\beta$, $a$, $m$) flattens it (same file). This is the largest structural mismatch found.
+5. *Where $W$ grows relative to curvature.* Let $\rho$ be the Spearman correlation between the singular values $\sigma_i$ of $W = sBA$ and the exact Gauss–Newton curvature along $u_iv_i^\top$. In the LLM, $\rho$ has opposite signs for the two optimizers: +0.71 (DiMuon) against −0.93 (Nyström). In the toy, $\rho < 0$ for every arm and both batches (`results/sigma_curvature/summary.txt`, parts 1–2; `lora_effective_schedule.md` §8).
+6. *Initialization.* The toy's metagradient search found no initialization better than the standard $B = 0$ (`results/lora_teacher_ce/mgds_summary.txt`). This has not been tested in the LLM.
+
 ## 5. Momentum sensitivity and the adaptive step radius
 
 **LLM fact.** At batch 128, lowering momentum from $\beta_1 = 0.9$ to 0.5 leaves DiMuon unchanged and costs Nyström 0.0031 (each lr bracketed).
@@ -198,6 +206,18 @@ Tuned batch-128 finals:
 - The toy predicted the penalty reduction for Nyström but a tie with DiMuon (G2), so here the toy under-predicts.
 - Why the merged rule helps is the subject of `lora_effective_schedule.md`: the standard rules realize a different schedule from the one they are given.
 
+**r side and lr schedule under the merged rule** (Nyström, batch 128, one seed per lr, final eval loss; `logs/mfro_lowrank_{lin0_onesided,lin0_onesided_lrbr,cos,cos_lrbr,hold0sq_lr051,hold0sq_lrbr}_k256_llama32_openmath_r256_b128`). "Identity r side" drops the r × r whitening (`precond="one-sided"`); "quadratic" is $(1-t/T)^2$ with no hold:
+
+| arm | lr 0.2 | lr 0.34 | lr 0.51 | lr 0.6 | lr 0.68 | tuned final |
+|---|---|---|---|---|---|---|
+| r × r whitening, linear decay | 0.34944 | **0.34823** | | 0.35663 | | 0.34823 |
+| identity r side, linear decay | 0.34745 | **0.34742** | | 0.35505 | | 0.34742 |
+| r × r whitening, cosine | 0.35276 | **0.35260** | 0.35778 | | | 0.35260 |
+| r × r whitening, quadratic | | **0.35540** | 0.35707 | | 0.36119 | $\le 0.35540$ (lower edge) |
+
+- Dropping the r × r whitening improves the final loss by 0.0008, about 2σ. During training the whitened arm leads and the identity arm overtakes it late. A run that whitens for the first 35% of training and then switches to the identity is running (`logs/mfro_lowrank_lin0_rswitch035_*`).
+- Linear decay beats cosine by 0.0044 and quadratic by at least 0.0072. The toy predicted the opposite ordering (§4, faithfulness list).
+
 ## 7. Theory models tested
 
 **NQM** (`scripts/theory/nqm_protocol{,_v2,_v3,_v4}.py`, `results/nqm_protocol/summary{,_v2,_v3,_v4}.txt`). The diagonal NQM run under our protocol (fixed tokens, linear decay, lr tuned per arm and batch), with each of the following added in turn:
@@ -216,9 +236,9 @@ In no variant does the strong preconditioner's batch-128 gain disappear (at most
 
 ## 8. Open
 
-1. The DiMuon merged-rule arm at batch 128 and Nyström's merged-rule lr bracket (both running).
+1. Whether whitening the r side early and dropping it late beats both the always-whitened and the identity arm (running), and whether a slower-decaying schedule (constant for 50%, then linear) beats linear decay (running, with checkpoints kept for the measurements in item 3).
 2. Whether the merged rule helps at batch 16 as well, as the warped-schedule reading predicts (`lora_effective_schedule.md` §5).
-3. Toy decomposition of the merged rule into its schedule part and its A/B-normalization part, and the r × r whitening on/off under each rule (running).
+3. Why the LLM's SNR stays flat late in training while the toy's collapses (§4, faithfulness item 4), and whether steps along steep directions cancel in the LLM as they do in the toy (`lora_effective_schedule.md` §8).
 4. Why a larger batch during the decay erases more of the lead at equal tokens (§2).
 5. Why the merged rule is pathological on the exact quadratic at batch 128 (K).
 6. The toy's noise structure is assumed Fisher-aligned and has not been checked against the Gauss–Newton structure measured in the LLM (`sstar_rank_invariance.md` §9).

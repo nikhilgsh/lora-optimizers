@@ -127,3 +127,48 @@ which depends on $O$ only when $C$ and $K$ do not commute. By von Neumann's trac
 | $\cos$ at $p = 1/4$ / $1/2$ | 0.997 / 0.988 | 0.998 / 0.993 | 0.998 / 0.989 |
 
 The r-side curvature is far from isotropic (most of its spread is in $R$, not $\Sigma$), yet the conditioned polar step stays within $\cos \ge 0.988$ of the unconditioned one; the lowest values are in the key and value projections (0.93–0.95 at $p = 1/2$). The identity $\cos = \operatorname{tr}(O)/r$ holds to $6\times10^{-13}$. Across matrices the relative commutator $\|XP - PX\|_F/\|XP\|_F$ ranks $1 - \cos$ almost perfectly (Spearman 0.96–0.998), with medians 0.14–0.22 at $p = 1/4$ and 0.26–0.43 at $p = 1/2$; DiMuon's own diagonal conditioner has 0.03–0.10 and $\cos \ge 0.9993$. The commutators are moderate, and the polar map reduces them to $1-\cos \approx 0.002$–$0.012$, while $C$ and $MM^\top$ share eigenvectors only weakly (mean best overlap of $P$'s top-8 eigenvectors with $C$'s, 0.25–0.51, against about 0.21 for a random basis). The best-rotation gains could not be measured: on 16 held-out contexts the gradient is nearly orthogonal to $Q$ (median $\cos(N, I)$ between −0.006 and −0.003, and $\langle G_A, Q\rangle < 0$ for 66–86% of matrices), so the reference decrease at $O = I$ is about zero (`results/rside_conditioning/summary.txt`, follow-up section).
+
+## 8. Where the adapter grows relative to curvature
+
+**Question.** Does an optimizer grow $W = sBA$ along directions of high or low curvature, and does its conditioner decide which? Let $W = U\Sigma V^\top$ and let $h_i$ be the exact Gauss–Newton curvature of the token-mean loss along $u_iv_i^\top$. Write $\rho = \operatorname{Spearman}(\sigma_i, h_i)$ over the $r$ directions of one matrix; $\rho > 0$ means $W$ is largest along steep directions. All LLM numbers are medians over 112 matrices of Llama-3.2-1B r256 (`results/sigma_curvature/summary.txt`, built by `scripts/diag/sigma_curvature.py`).
+
+| checkpoint | $\rho$, Gauss–Newton | $\rho$, K-FAC | $\bar h$, top 10% of $\sigma$ / bottom 10% |
+|---|---|---|---|
+| DiMuon, batch 16, step 1000 | +0.71 | +0.71 | 1.9 |
+| DiMuon, merged rule, batch 128, step 375 | +0.89 | +0.89 | 2.6 |
+| Nyström, batch 16, step 9000 | −0.93 | −0.93 | 0.24 |
+
+The two optimizers place $W$ at opposite ends of the curvature spectrum, and K-FAC reproduces the Gauss–Newton ranking (Spearman 0.94–0.97 between the two over directions). This resembles the river-valley picture of AMUSE (arXiv 2605.22432), in which the update is spread evenly across curvature early and concentrated along flat directions late. It also matches the r-side result of §6: r × r whitening leads early and the identity late.
+
+**Accuracy of the d-side conditioners.** Along d-side probe directions $v$ (eigenvectors of the dense K-FAC factor $S$), each conditioner's prediction $v^\top Mv$ is compared with the exact Gauss–Newton curvature (Nyström checkpoint, layers 3 and 11; the DiMuon checkpoint gives the same pattern). The correlation is between log curvatures; the slope is that of $\log h$ on $\log v^\top Mv$, which is 1 when the conditioner sees the right range and above 1 when it compresses it:
+
+| $M$ | input side: corr / slope | output side: corr / slope |
+|---|---|---|
+| dense K-FAC $S$ | 0.999 / 1.04 | 0.994 / 0.77 |
+| Nyström's applied metric $D^{1/2}(I+U(K-I)U^\top)D^{1/2}$ | 0.94 / 1.43 | 0.97 / 1.29 |
+| diagonal of $S$ | 0.93 / 2.74 | 0.95 / 1.74 |
+| DiMuon's momentum-energy diagonal | 0.92 / 2.04 | 0.95 / 1.92 |
+
+All three approximations rank directions about equally well. They differ in range: the diagonals compress the curvature spread by a factor of two to three in the exponent, Nyström's metric by about 1.4. The exception is the input side of the key and value projections, where both DiMuon's diagonal and Nyström's metric track the curvature poorly (corr 0.15–0.55) while the plain diagonal of $S$ does not (0.93).
+
+**Effective preconditioning power.** For each side, let $\lambda_j, v_j$ be the eigenpairs of the dense K-FAC factor, $g_j = \|Gv_j\|^2$ the gradient energy and $d_j = \|\Delta v_j\|^2$ the energy of one realized optimizer step. Fitting
+$$g_j \propto \lambda_j^{\gamma}, \qquad d_j/g_j \propto \lambda_j^{-2p}$$
+gives the gradient's tilt $\gamma$ and the step's effective power $p$; the step's own tilt is $s = \gamma - 2p$.
+
+| checkpoint | $\gamma$ (input / output) | $p$ | $s$ | sign $s$ = sign $\rho$ |
+|---|---|---|---|---|
+| DiMuon, batch 16 | 1.02 / 0.61 | 0.27 / 0.13 | +0.50 / +0.23 | 90% |
+| DiMuon, merged rule, batch 128 | 1.01 / 0.58 | 0.24 / 0.13 | +0.55 / +0.20 | 100% |
+| Nyström, batch 16 | 1.02 / 0.59 | 0.53 / 0.33 | −0.04 / −0.10 | 78% |
+
+The gradient's tilt is the same in all three runs; Nyström divides by curvature about twice as strongly, enough to turn the step's tilt from steep to slightly flat. Each fit uses one probe step per checkpoint, at the run's base lr.
+
+**Persistence in the toy.** The CE toy does not reproduce the opposite signs: $\rho < 0$ for every arm. To see why, take a fixed basis $v_j$ (the K-FAC eigenvectors of one side), the summed step energy $E_j = \sum_t\|\Delta_tv_j\|^2$, the net displacement $N_j = \|\sum_t\Delta_tv_j\|^2$, and the persistence $\pi_j = N_j/(nE_j)$, which is 1 when every step along $v_j$ has the same sign and about $1/n$ for a random walk. On a log scale the slopes against $\lambda_j$ satisfy $s_N = s_E + s_\pi$. On the input side of the first matrix (batch 128):
+
+| arm | $s_E$ | $s_\pi$ | $s_N$ | $\rho$ |
+|---|---|---|---|---|
+| DiMuon, merged rule | +0.62 | −1.22 | −0.60 | −0.46 |
+| Nyström, merged rule | +0.40 | −0.97 | −0.57 | −0.77 |
+| Nyström, identity r side | +0.41 | −0.97 | −0.57 | −0.76 |
+
+Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the net displacement favours flat directions even though step energy favours steep ones. sign $s_N$ matches sign $\rho$ in 10 of 12 input-side cases, against 2 of 12 for sign $s_E$ (batches 128 and 16; `results/sigma_curvature/toy_summary.txt`, part 5). In the toy the cancellation, not the conditioner, sets the sign. Whether steep-direction steps also cancel in the LLM is open; the batch-128 schedule run in progress keeps checkpoints and step accumulators to measure it.
