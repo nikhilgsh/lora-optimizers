@@ -346,6 +346,8 @@ def parse_km_spec(spec):
         k, v = item.split("=")
         if k == "lrx":
             lrx = float(v)
+        elif k == "recentre":                         # per-arm centres = tuned lr of a previous record (path)
+            over["_recentre"] = v
         else:
             over[k] = int(v) if k in INT_KNOBS else float(v)
     return name, over, lrx
@@ -372,12 +374,18 @@ def cmd_knobmap(out_dir, specs, seeds=(0,), grid=GRID):
         name, over, lrx = parse_km_spec(spec)
         path = os.path.join(out_dir, f"{name}.jsonl")
         have = {x["cmd"]: x for x in map(json.loads, open(path))} if os.path.exists(path) else {}
+        centres = {}
+        rc = over.pop("_recentre", None)
+        if rc is not None:                            # re-centre every arm's grid on its tuned lr in that record
+            prev = next(x for x in map(json.loads, open(rc)) if x["cmd"] == "km_rows")["runs"]
+            centres = {(op, sd["schedule"]): km_tuned(prev, op, sd["schedule"]) for op, sd, _ in KM_ARMS}
         base = mg.g_namespace(**over)
         meta = dict(setting=name, knobs=over, lrx=lrx, seeds=list(seeds), grid=list(grid), gpu=gpu, fingerprint=fp,
-                    argv=sys.argv)
+                    argv=sys.argv, recentre=rc, centres={f"{k[0]}/{k[1]}": v for k, v in centres.items()})
         if "km_rows" not in have:
             cells = []
             for op, sd, centre in KM_ARMS:
+                centre = centres.get((op, sd["schedule"]), centre)
                 for mult in grid:
                     for s in seeds:
                         d = dict(opt=op, B=128, m=base.m, lr=round(centre * lrx * mult, 6), seed=s, beta1=None,
