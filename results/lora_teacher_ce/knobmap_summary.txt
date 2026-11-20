@@ -1,0 +1,795 @@
+# CE LoRA toy knob -> observable map: summary (scripts/toy/lora_teacher_ce_harden.py knobmap_summary)
+# SANITY: every new knob passed at its default, 27-cell sweep-G dimuon_mfro batch, bit-exact vs ramp_runs_dimuon_mfro_B128 lr-0.55 linear cells: True [[0.55, 0, 0.12345600128173828, 0.12345600128173828], [0.55, 1, 0.123565673828125, 0.123565673828125], [0.55, 2, 0.12358379364013672, 0.12358379364013672]]
+# CPU tests: tests/test_toy_ce_knobmap.py (defaults bit-identical per knob; L = 4 batched == single-cell).
+# gamma at the init (merged-weight population gradient, CPU, gamma0_ab; LLM gamma_A 1.02, gamma_B 0.58):
+#   G       gammaA m1 +1.50 m2 +1.22 | gammaB m1 +1.69 m2 +2.12
+#   oe0.5   gammaA m1 +1.53 m2 +1.24 | gammaB m1 +1.35 m2 +1.70
+#   oe1     gammaA m1 +1.55 m2 +1.25 | gammaB m1 +1.14 m2 +1.39
+#   oe2     gammaA m1 +1.57 m2 +1.26 | gammaB m1 +0.89 m2 +1.05
+#   oe3     gammaA m1 +1.58 m2 +1.26 | gammaB m1 +0.74 m2 +0.86
+#   ff0.3   gammaA m1 +1.34 m2 +1.15 | gammaB m1 +1.78 m2 +2.15
+#   ff0.7   gammaA m1 +1.13 m2 +1.05 | gammaB m1 +1.78 m2 +2.10
+#   b-1     gammaA m1 +1.00 m2 +1.01 | gammaB m1 +1.49 m2 +1.75
+#   z0.5    gammaA m1 +1.47 m2 +1.20 | gammaB m1 +1.58 m2 +2.36
+#   z1.5    gammaA m1 +1.52 m2 +1.22 | gammaB m1 +1.65 m2 +2.02
+
+########################################################################################################################
+# SCREEN: one knob at a time, seed 0
+########################################################################################################################
+# CE LoRA toy: knob -> observable map (sweep G B128 T1125; one knob moved at a time unless the name says so)
+# Driver scripts/toy/lora_teacher_ce_harden.py knobmap / knobmap_report; records knobmap; LLM targets toy_llm_scorecard.knobmap_llm_targets().
+# Gaps: Δ/KL in % (toy), each arm at its own tuned lr (grid 0.35..2.83 x the sweep-G tuned lr), paired seeds; LLM column is Δ/CE. aligned for gaps = same sign; otherwise same sign and |toy/LLM| within 2x.
+# Probe values: nys_mfro / dimuon_mfro at their tuned linear lr, columns m1/mL (s_*: median over all factor sides). The aligned column uses the median over the two opts and the two modules.
+
+## O1 WSD50−lin (1s)   LLM -0.473% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.08% (CE +0.002%; lr* 0.5041/0.71)
+  L4             sign NO            +0.24% (CE +0.008%; lr* 0.2485/0.355)
+  N288k          sign NO            +0.14% (CE +0.004%; lr* 0.5041/0.5041)
+  N72k           sign NO            +0.03% (CE +0.001%; lr* 0.5041/0.71)
+  a1             sign NO            +0.31% (CE +0.015%; lr* 0.5041/0.71)
+  a2             sign yes           -0.01% (CE -0.000%; lr* 0.5041/1.0011)
+  al0.5          sign NO            +0.20% (CE +0.006%; lr* 0.2485/0.355)
+  al1            sign NO            +0.23% (CE +0.006%; lr* 0.2485/0.355)
+  b-1            sign yes           -0.37% (CE -0.047%; lr* 0.355/0.5041)
+  b0.5           sign NO            +0.19% (CE +0.004%; lr* 0.2485/0.5041)
+  ff0.3          sign NO            +0.41% (CE +0.012%; lr* 0.71/1.0011)
+  ff0.7          sign NO            +0.25% (CE +0.007%; lr* 0.71/1.0011)
+  k4             sign NO            +0.08% (CE +0.002%; lr* 0.12425/0.176435)
+  k64            sign yes           -0.06% (CE -0.003%; lr* 1.0011/1.0011)
+  m32            sign NO            +0.45% (CE +0.013%; lr* 0.355/0.71)
+  m512           sign yes           -0.11% (CE -0.003%; lr* 0.71/0.71)
+  oe1.5          sign NO            +0.01% (CE +0.000%; lr* 0.5041/0.71)
+  oe3            sign NO            +0.12% (CE +0.003%; lr* 0.5041/0.5041)
+  tau1           sign NO            +3.38% (CE +0.002%; lr* 0.5041/0.71)
+  tau4           sign NO            +0.09% (CE +0.009%; lr* 0.5041/0.71)
+  z0.5           sign NO            +0.29% (CE +0.007%; lr* 0.5041/0.71)
+  z1.5           sign NO            +0.11% (CE +0.004%; lr* 0.5041/0.71)
+
+## O1 cos−lin (1s)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.17% (CE -0.005%; lr* 0.71/0.71)
+  L4             sign NO            -0.33% (CE -0.011%; lr* 0.5041/0.355)
+  N288k          sign NO            -0.23% (CE -0.007%; lr* 0.5041/0.5041)
+  N72k           sign NO            -0.01% (CE -0.000%; lr* 0.71/0.71)
+  a1             sign NO            -0.35% (CE -0.017%; lr* 1.0011/0.71)
+  a2             sign yes           +0.03% (CE +0.001%; lr* 1.0011/1.0011)
+  al0.5          sign NO            -0.11% (CE -0.003%; lr* 0.355/0.355)
+  al1            sign NO            -0.13% (CE -0.004%; lr* 0.355/0.355)
+  b-1            sign NO            -1.76% (CE -0.225%; lr* 5.68632/0.5041; EDGE ['nys_onesided_mfro/cos'])
+  b0.5           sign NO            -0.04% (CE -0.001%; lr* 0.5041/0.5041)
+  ff0.3          sign NO            -0.25% (CE -0.007%; lr* 1.0011/1.0011)
+  ff0.7          sign NO            -0.28% (CE -0.008%; lr* 1.0011/1.0011)
+  k4             sign NO            -0.01% (CE -0.000%; lr* 0.176435/0.176435)
+  k64            sign NO            -0.24% (CE -0.010%; lr* 2.0093/1.0011)
+  m32            sign NO            -0.11% (CE -0.003%; lr* 0.71/0.71)
+  m512           sign NO            -0.29% (CE -0.008%; lr* 2.0093/0.71)
+  oe1.5          sign NO            -0.16% (CE -0.004%; lr* 0.71/0.71)
+  oe3            sign yes           +0.00% (CE +0.000%; lr* 0.5041/0.5041)
+  tau1           sign NO            -9.22% (CE -0.006%; lr* 0.71/0.71)
+  tau4           sign NO            -0.03% (CE -0.003%; lr* 0.71/0.71)
+  z0.5           sign NO            -0.26% (CE -0.007%; lr* 1.0011/0.71)
+  z1.5           sign NO            -0.09% (CE -0.003%; lr* 0.71/0.71)
+
+## O1 cos−lin (wh)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.23% (CE -0.007%; lr* 1/0.71)
+  L4             sign NO            -0.19% (CE -0.006%; lr* 0.35/0.35)
+  N288k          sign NO            -0.31% (CE -0.009%; lr* 0.71/0.5)
+  N72k           sign NO            -0.14% (CE -0.004%; lr* 1/0.71)
+  a1             sign NO            -0.36% (CE -0.017%; lr* 1/0.71)
+  a2             sign yes           +0.15% (CE +0.003%; lr* 1/1)
+  al0.5          sign NO            -0.08% (CE -0.002%; lr* 0.35/0.2485)
+  al1            sign NO            -0.09% (CE -0.003%; lr* 0.35/0.35)
+  b-1            sign NO            -1.10% (CE -0.140%; lr* 2.83/1.0011)
+  b0.5           sign NO            -0.07% (CE -0.002%; lr* 0.5/0.5)
+  ff0.3          sign NO            -0.32% (CE -0.009%; lr* 1.41/1)
+  ff0.7          sign NO            -0.25% (CE -0.007%; lr* 1/1)
+  k4             sign yes           +0.02% (CE +0.000%; lr* 0.35/0.2485)
+  k64            sign NO            -0.28% (CE -0.011%; lr* 2/2)
+  m32            sign NO            -0.01% (CE -0.000%; lr* 0.5/0.5)
+  m512           sign NO            -0.21% (CE -0.006%; lr* 1.9881/1)
+  oe1.5          sign NO            -0.11% (CE -0.003%; lr* 1/0.71)
+  oe3            sign NO            -0.04% (CE -0.001%; lr* 0.71/0.71)
+  tau1           sign NO            -9.50% (CE -0.006%; lr* 0.71/0.71)
+  tau4           sign NO            -0.04% (CE -0.004%; lr* 1/0.71)
+  z0.5           sign NO            -0.23% (CE -0.006%; lr* 0.71/0.71)
+  z1.5           sign NO            -0.08% (CE -0.003%; lr* 0.71/0.71)
+
+## O2 1s−wh (lin)   LLM -0.232% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.16% (CE +0.005%; lr* 0.71/0.71)
+  L4             sign NO            +0.04% (CE +0.001%; lr* 0.355/0.35)
+  N288k          sign NO            +0.01% (CE +0.000%; lr* 0.5041/0.5)
+  N72k           sign NO            +0.21% (CE +0.006%; lr* 0.71/0.71)
+  a1             sign yes           -0.08% (CE -0.004%; lr* 0.71/0.71)
+  a2             sign yes           -0.31% (CE -0.006%; lr* 1.0011/1)
+  al0.5          sign yes           -0.04% (CE -0.001%; lr* 0.355/0.2485)
+  al1            sign yes           -0.00% (CE -0.000%; lr* 0.355/0.35)
+  b-1            sign NO            +0.48% (CE +0.062%; lr* 0.5041/1.0011)
+  b0.5           sign NO            +0.06% (CE +0.001%; lr* 0.5041/0.5)
+  ff0.3          sign yes           -0.12% (CE -0.004%; lr* 1.0011/1)
+  ff0.7          sign yes           -0.06% (CE -0.002%; lr* 1.0011/1)
+  k4             sign yes           -0.11% (CE -0.003%; lr* 0.176435/0.2485)
+  k64            sign NO            +0.03% (CE +0.001%; lr* 1.0011/2)
+  m32            sign NO            +0.04% (CE +0.001%; lr* 0.71/0.5)
+  m512           sign NO            +0.25% (CE +0.007%; lr* 0.71/1)
+  oe1.5          sign yes           -0.07% (CE -0.002%; lr* 0.71/0.71)
+  oe3            sign yes           -0.06% (CE -0.001%; lr* 0.5041/0.71)
+  tau1           sign NO            +3.52% (CE +0.002%; lr* 0.71/0.71)
+  tau4           sign NO            +0.03% (CE +0.003%; lr* 0.71/0.71)
+  z0.5           sign NO            +0.03% (CE +0.001%; lr* 0.71/0.71)
+  z1.5           sign NO            +0.08% (CE +0.003%; lr* 0.71/0.71)
+
+## O3 merged−std Nys   LLM -0.725% (Δ/CE)
+  setting        aligned            toy
+  G              sign yes           -0.59% (CE -0.017%; lr* 0.71/0.7755)
+  L4             sign yes           -0.10% (CE -0.003%; lr* 0.35/0.275)
+  N288k          sign yes           -0.26% (CE -0.007%; lr* 0.5/0.7755)
+  N72k           sign yes           -1.20% (CE -0.036%; lr* 0.71/0.7755)
+  a1             sign yes           -0.38% (CE -0.018%; lr* 0.71/0.55)
+  a2             sign yes           -0.88% (CE -0.018%; lr* 1/1.5565)
+  al0.5          sign NO            +0.11% (CE +0.003%; lr* 0.2485/0.3905)
+  al1            sign NO            +0.08% (CE +0.002%; lr* 0.35/0.275)
+  b-1            sign yes           -2.21% (CE -0.287%; lr* 1.0011/4.40489; EDGE ['nys/linear'])
+  b0.5           sign yes           -0.15% (CE -0.003%; lr* 0.5/0.275)
+  ff0.3          sign yes           -0.36% (CE -0.010%; lr* 1/1.1)
+  ff0.7          sign yes           -0.24% (CE -0.007%; lr* 1/1.1)
+  k4             sign NO            +0.04% (CE +0.001%; lr* 0.2485/0.7755)
+  k64            sign yes           -1.12% (CE -0.046%; lr* 2/2.19467)
+  m32            sign yes           -0.31% (CE -0.009%; lr* 0.5/0.7755)
+  m512           sign yes           -0.83% (CE -0.024%; lr* 1/1.1)
+  oe1.5          sign yes           -0.50% (CE -0.012%; lr* 0.71/0.55)
+  oe3            sign yes           -0.55% (CE -0.012%; lr* 0.71/0.55)
+  tau1           sign yes           -15.62% (CE -0.012%; lr* 0.71/0.3905)
+  tau4           sign yes           -0.28% (CE -0.029%; lr* 0.71/0.55)
+  z0.5           sign yes           -0.17% (CE -0.004%; lr* 0.71/0.7755)
+  z1.5           sign yes           -0.46% (CE -0.018%; lr* 0.71/1.1)
+
+## O3 merged−std DiMuon   LLM +0.155% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.02% (CE -0.000%; lr* 0.55/0.055)
+  L4             sign NO            -0.06% (CE -0.002%; lr* 0.1925/0.03905)
+  N288k          sign NO            -0.04% (CE -0.001%; lr* 0.3905/0.03905)
+  N72k           sign yes           +0.03% (CE +0.001%; lr* 0.7755/0.07755)
+  a1             sign yes           +0.00% (CE +0.000%; lr* 0.55/0.055)
+  a2             sign yes           +0.10% (CE +0.002%; lr* 0.55/0.055)
+  al0.5          sign yes           +0.00% (CE +0.000%; lr* 0.136675/0.0275)
+  al1            sign yes           +0.01% (CE +0.000%; lr* 0.136675/0.0275)
+  b-1            sign NO            -0.30% (CE -0.038%; lr* 0.7755/0.055)
+  b0.5           sign NO            -0.16% (CE -0.003%; lr* 0.275/0.03905)
+  ff0.3          sign yes           +0.06% (CE +0.002%; lr* 0.55/0.055)
+  ff0.7          sign yes           +0.04% (CE +0.001%; lr* 0.55/0.055)
+  k4             sign NO            -0.06% (CE -0.002%; lr* 0.136675/0.01925)
+  k64            sign NO            -0.22% (CE -0.009%; lr* 1.1/0.07755)
+  m32            sign NO            -0.06% (CE -0.002%; lr* 0.3905/0.03905)
+  m512           sign NO            -0.06% (CE -0.002%; lr* 0.55/0.07755)
+  oe1.5          sign yes           +0.02% (CE +0.001%; lr* 0.55/0.055)
+  oe3            sign NO            -0.03% (CE -0.001%; lr* 0.55/0.055)
+  tau1           sign NO            -3.50% (CE -0.002%; lr* 0.55/0.055)
+  tau4           sign yes           +0.01% (CE +0.001%; lr* 0.7755/0.055)
+  z0.5           sign NO            -0.05% (CE -0.001%; lr* 0.55/0.055)
+  z1.5           sign NO            -0.06% (CE -0.002%; lr* 0.55/0.055)
+
+## O4 SNR f0.25   LLM +0.156
+  setting        aligned            toy
+  G              yes                0.126
+  L4             yes                0.157
+  N288k          NO (toy/LLM = 5.9) 0.92
+  N72k           NO (toy/LLM = 6.5) 1.01
+  a1             yes                0.261
+  a2             yes                0.0828
+  al0.5          yes                0.161
+  al1            yes                0.162
+  b-1            NO (toy/LLM = 2.3) 0.353
+  b0.5           yes                0.263
+  ff0.3          yes                0.153
+  ff0.7          yes                0.0921
+  k4             yes                0.251
+  k64            yes                0.093
+  m32            NO (toy/LLM = 0.44) 0.069
+  m512           NO (toy/LLM = 0.15) 0.0237
+  oe1.5          yes                0.204
+  oe3            yes                0.158
+  tau1           yes                0.157
+  tau4           NO (toy/LLM = 0.48) 0.0744
+  z0.5           yes                0.271
+  z1.5           NO (toy/LLM = 0.47) 0.0731
+
+## O4 SNR f1   LLM +0.0774
+  setting        aligned            toy
+  G              NO (toy/LLM = 0.095) 0.00735
+  L4             NO (toy/LLM = 0.12) 0.00892
+  N288k          yes                0.0541
+  N72k           NO (toy/LLM = 0.14) 0.0107
+  a1             NO (toy/LLM = 0.26) 0.02
+  a2             NO (toy/LLM = 0.051) 0.00391
+  al0.5          NO (toy/LLM = 0.13) 0.00974
+  al1            NO (toy/LLM = 0.13) 0.00977
+  b-1            NO (toy/LLM = 0.12) 0.00967
+  b0.5           NO (toy/LLM = 0.23) 0.0179
+  ff0.3          NO (toy/LLM = 0.072) 0.00559
+  ff0.7          NO (toy/LLM = 0.037) 0.00283
+  k4             NO (toy/LLM = 0.31) 0.0244
+  k64            NO (toy/LLM = 0.095) 0.00739
+  m32            NO (toy/LLM = 0.067) 0.00523
+  m512           NO (toy/LLM = 0.024) 0.00186
+  oe1.5          NO (toy/LLM = 0.18) 0.0139
+  oe3            NO (toy/LLM = 0.14) 0.0107
+  tau1           NO (toy/LLM = 0.098) 0.00759
+  tau4           NO (toy/LLM = 0.073) 0.00562
+  z0.5           NO (toy/LLM = 0.19) 0.0148
+  z1.5           NO (toy/LLM = 0.099) 0.00764
+
+## O5 rho t/T 0.25   LLM +0.831
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.57/-0.84; dimuon -0.52/-0.56
+  L4             NO (sign)          nys_mf -0.33/-0.46; dimuon -0.29/-0.56
+  N288k          NO (sign)          nys_mf -0.68/-0.83; dimuon -0.52/-0.46
+  N72k           NO (sign)          nys_mf -0.26/-0.91; dimuon -0.18/-0.80
+  a1             NO (sign)          nys_mf -0.77/-0.34; dimuon -0.86/-0.43
+  a2             NO (sign)          nys_mf +0.50/-0.69; dimuon +0.16/-0.20
+  al0.5          NO (sign)          nys_mf -0.57/-0.65; dimuon +0.12/+0.06
+  al1            NO (sign)          nys_mf -0.64/-0.49; dimuon +0.14/+0.08
+  b-1            NO (sign)          nys_mf -0.91/-0.96; dimuon -0.89/-0.81
+  b0.5           NO (sign)          nys_mf +0.04/-0.31; dimuon -0.09/-0.36
+  ff0.3          NO (sign)          nys_mf -0.82/-0.90; dimuon -0.76/-0.63
+  ff0.7          NO (sign)          nys_mf -0.96/-0.96; dimuon -0.90/-0.86
+  k4             yes                nys_mf +0.84/+0.81; dimuon +0.83/+0.75
+  k64            NO (sign)          nys_mf -0.40/-0.93; dimuon -0.09/-0.82
+  m32            NO (sign)          nys_mf -0.31/-0.62; dimuon -0.20/-0.68
+  m512           NO (sign)          nys_mf -0.57/-0.98; dimuon -0.78/-0.76
+  oe1.5          NO (sign)          nys_mf -0.49/-0.85; dimuon -0.69/-0.88
+  oe3            NO (sign)          nys_mf -0.52/-0.93; dimuon -0.87/-0.90
+  tau1           NO (sign)          nys_mf -0.66/-0.68; dimuon -0.38/-0.45
+  tau4           NO (sign)          nys_mf -0.69/-0.94; dimuon -0.58/-0.69
+  z0.5           NO (sign)          nys_mf -0.82/-0.75; dimuon -0.67/-0.58
+  z1.5           NO (sign)          nys_mf -0.15/-0.91; dimuon +0.25/-0.46
+
+## O5 rho t/T 1   LLM +0.627
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.78/-0.84; dimuon -0.46/-0.23
+  L4             NO (sign)          nys_mf -0.73/-0.75; dimuon -0.22/-0.79
+  N288k          NO (sign)          nys_mf -0.71/-0.57; dimuon -0.47/-0.08
+  N72k           NO (sign)          nys_mf -0.69/-0.85; dimuon -0.61/-0.66
+  a1             NO (sign)          nys_mf -0.65/+0.07; dimuon -0.50/+0.33
+  a2             NO (sign)          nys_mf -0.04/-0.29; dimuon -0.05/+0.29
+  al0.5          NO (sign)          nys_mf -0.93/-0.61; dimuon +0.09/+0.16
+  al1            NO (sign)          nys_mf -0.78/-0.27; dimuon -0.19/+0.19
+  b-1            NO (sign)          nys_mf -0.94/-0.96; dimuon -0.83/-0.86
+  b0.5           NO (sign)          nys_mf -0.28/-0.23; dimuon -0.27/-0.05
+  ff0.3          NO (sign)          nys_mf -0.91/-0.87; dimuon -0.86/-0.79
+  ff0.7          NO (sign)          nys_mf -0.93/-0.90; dimuon -0.89/-0.90
+  k4             yes                nys_mf +0.76/+0.86; dimuon +0.73/+0.24
+  k64            NO (sign)          nys_mf -0.39/-0.93; dimuon -0.55/-0.94
+  m32            NO (sign)          nys_mf -0.67/-0.61; dimuon -0.46/-0.46
+  m512           NO (sign)          nys_mf -0.79/-0.93; dimuon -0.67/-0.37
+  oe1.5          NO (sign)          nys_mf -0.71/-0.95; dimuon -0.84/-0.81
+  oe3            NO (sign)          nys_mf -0.73/-0.91; dimuon -0.86/-0.97
+  tau1           NO (sign)          nys_mf -0.75/-0.69; dimuon -0.39/+0.37
+  tau4           NO (sign)          nys_mf -0.88/-0.95; dimuon -0.62/-0.52
+  z0.5           NO (sign)          nys_mf -0.89/-0.59; dimuon -0.55/-0.03
+  z1.5           NO (sign)          nys_mf -0.44/-0.91; dimuon +0.12/-0.63
+
+## O6 s_E   LLM +0.0917
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf +0.35; dimuon +0.50
+  L4             NO (toy/LLM = 3.4) nys_mf +0.26; dimuon +0.36
+  N288k          NO (toy/LLM = 4.8) nys_mf +0.36; dimuon +0.52
+  N72k           NO (toy/LLM = 4.4) nys_mf +0.35; dimuon +0.46
+  a1             NO (toy/LLM = 5.3) nys_mf +0.44; dimuon +0.53
+  a2             NO (toy/LLM = 3.5) nys_mf +0.22; dimuon +0.42
+  al0.5          NO (toy/LLM = 4.2) nys_mf +0.29; dimuon +0.48
+  al1            NO (toy/LLM = 4.2) nys_mf +0.30; dimuon +0.48
+  b-1            NO (toy/LLM = 3.3) nys_mf +0.25; dimuon +0.35
+  b0.5           NO (toy/LLM = 4.9) nys_mf +0.37; dimuon +0.53
+  ff0.3          NO (toy/LLM = 4.2) nys_mf +0.31; dimuon +0.45
+  ff0.7          NO (toy/LLM = 4.1) nys_mf +0.30; dimuon +0.46
+  k4             NO (toy/LLM = 4.6) nys_mf +0.36; dimuon +0.48
+  k64            NO (toy/LLM = 3.7) nys_mf +0.28; dimuon +0.40
+  m32            NO (toy/LLM = 5)   nys_mf +0.39; dimuon +0.52
+  m512           NO (toy/LLM = 4.2) nys_mf +0.29; dimuon +0.48
+  oe1.5          NO (toy/LLM = 4.5) nys_mf +0.35; dimuon +0.48
+  oe3            NO (toy/LLM = 4.6) nys_mf +0.35; dimuon +0.48
+  tau1           NO (toy/LLM = 4.7) nys_mf +0.35; dimuon +0.50
+  tau4           NO (toy/LLM = 4.5) nys_mf +0.35; dimuon +0.48
+  z0.5           NO (toy/LLM = 4.8) nys_mf +0.37; dimuon +0.51
+  z1.5           NO (toy/LLM = 4.3) nys_mf +0.33; dimuon +0.45
+
+## O6 s_pi   LLM -0.112
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf -0.49; dimuon -0.57
+  L4             NO (toy/LLM = 3.6) nys_mf -0.37; dimuon -0.44
+  N288k          NO (toy/LLM = 4.7) nys_mf -0.48; dimuon -0.57
+  N72k           NO (toy/LLM = 4.1) nys_mf -0.39; dimuon -0.53
+  a1             NO (toy/LLM = 4.9) nys_mf -0.54; dimuon -0.56
+  a2             NO (toy/LLM = 4.2) nys_mf -0.43; dimuon -0.51
+  al0.5          NO (toy/LLM = 2.8) nys_mf -0.21; dimuon -0.42
+  al1            NO (toy/LLM = 2.7) nys_mf -0.24; dimuon -0.36
+  b-1            yes                nys_mf -0.06; dimuon -0.16
+  b0.5           NO (toy/LLM = 4.8) nys_mf -0.51; dimuon -0.56
+  ff0.3          NO (toy/LLM = 4)   nys_mf -0.44; dimuon -0.46
+  ff0.7          NO (toy/LLM = 3.8) nys_mf -0.38; dimuon -0.46
+  k4             NO (toy/LLM = 2.8) nys_mf -0.27; dimuon -0.34
+  k64            NO (toy/LLM = 4.6) nys_mf -0.51; dimuon -0.52
+  m32            NO (toy/LLM = 4.3) nys_mf -0.44; dimuon -0.51
+  m512           NO (toy/LLM = 4.7) nys_mf -0.49; dimuon -0.56
+  oe1.5          NO (toy/LLM = 7.9) nys_mf -0.69; dimuon -1.07
+  oe3            NO (toy/LLM = 9.2) nys_mf -0.82; dimuon -1.23
+  tau1           NO (toy/LLM = 4.7) nys_mf -0.50; dimuon -0.56
+  tau4           NO (toy/LLM = 4.5) nys_mf -0.46; dimuon -0.55
+  z0.5           NO (toy/LLM = 5.1) nys_mf -0.55; dimuon -0.59
+  z1.5           NO (toy/LLM = 3.6) nys_mf -0.34; dimuon -0.47
+
+## O6 s_N   LLM -0.02
+  setting        aligned            toy
+  G              NO (toy/LLM = 6.2) nys_mf -0.11; dimuon -0.14
+  L4             NO (toy/LLM = 7.3) nys_mf -0.15; dimuon -0.14
+  N288k          NO (toy/LLM = 5.3) nys_mf -0.10; dimuon -0.11
+  N72k           NO (toy/LLM = 5.9) nys_mf -0.09; dimuon -0.14
+  a1             NO (toy/LLM = 6.1) nys_mf -0.13; dimuon -0.11
+  a2             NO (toy/LLM = 5.3) nys_mf -0.11; dimuon -0.10
+  al0.5          NO (sign)          nys_mf +0.03; dimuon +0.02
+  al1            NO (sign)          nys_mf -0.06; dimuon +0.08
+  b-1            NO (sign)          nys_mf +0.09; dimuon +0.11
+  b0.5           NO (toy/LLM = 3.1) nys_mf -0.08; dimuon -0.04
+  ff0.3          NO (toy/LLM = 3.6) nys_mf -0.10; dimuon -0.05
+  ff0.7          NO (toy/LLM = 4.7) nys_mf -0.10; dimuon -0.08
+  k4             NO (sign)          nys_mf -0.03; dimuon +0.09
+  k64            NO (toy/LLM = 8.7) nys_mf -0.23; dimuon -0.12
+  m32            NO (toy/LLM = 6.6) nys_mf -0.15; dimuon -0.12
+  m512           NO (toy/LLM = 6.3) nys_mf -0.15; dimuon -0.10
+  oe1.5          NO (toy/LLM = 27)  nys_mf -0.51; dimuon -0.57
+  oe3            NO (toy/LLM = 30)  nys_mf -0.59; dimuon -0.62
+  tau1           NO (toy/LLM = 7.4) nys_mf -0.13; dimuon -0.17
+  tau4           NO (toy/LLM = 3.8) nys_mf -0.07; dimuon -0.08
+  z0.5           NO (toy/LLM = 5.2) nys_mf -0.14; dimuon -0.07
+  z1.5           NO (toy/LLM = 5.2) nys_mf -0.07; dimuon -0.14
+
+## O7 pA   LLM +0.426
+  setting        aligned            toy
+  G              yes                nys_mf +0.38/+0.37; dimuon +0.19/+0.28
+  L4             yes                nys_mf +0.38/+0.35; dimuon +0.18/+0.28
+  N288k          yes                nys_mf +0.38/+0.36; dimuon +0.18/+0.29
+  N72k           yes                nys_mf +0.39/+0.37; dimuon +0.20/+0.31
+  a1             yes                nys_mf +0.37/+0.31; dimuon +0.09/+0.25
+  a2             yes                nys_mf +0.37/+0.42; dimuon +0.23/+0.37
+  al0.5          yes                nys_mf +0.39/+0.39; dimuon +0.16/+0.27
+  al1            yes                nys_mf +0.39/+0.40; dimuon +0.16/+0.27
+  b-1            yes                nys_mf +0.37/+0.38; dimuon +0.18/+0.27
+  b0.5           yes                nys_mf +0.39/+0.37; dimuon +0.18/+0.30
+  ff0.3          yes                nys_mf +0.40/+0.36; dimuon +0.21/+0.27
+  ff0.7          yes                nys_mf +0.41/+0.37; dimuon +0.20/+0.27
+  k4             yes                nys_mf +0.38/+0.37; dimuon +0.26/+0.30
+  k64            yes                nys_mf +0.42/+0.30; dimuon +0.19/+0.19
+  m32            yes                nys_mf +0.40/+0.39; dimuon +0.18/+0.30
+  m512           yes                nys_mf +0.39/+0.35; dimuon +0.17/+0.28
+  oe1.5          yes                nys_mf +0.40/+0.38; dimuon +0.20/+0.30
+  oe3            yes                nys_mf +0.42/+0.38; dimuon +0.19/+0.28
+  tau1           yes                nys_mf +0.53/+0.45; dimuon +0.33/+0.36
+  tau4           yes                nys_mf +0.36/+0.35; dimuon +0.16/+0.27
+  z0.5           yes                nys_mf +0.41/+0.36; dimuon +0.18/+0.29
+  z1.5           yes                nys_mf +0.35/+0.37; dimuon +0.16/+0.28
+
+## O7 pB   LLM +0.257
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.4) nys_mf +0.40/+1.27; dimuon +0.24/+0.85
+  L4             NO (toy/LLM = 2.5) nys_mf +0.41/+1.29; dimuon +0.26/+0.87
+  N288k          NO (toy/LLM = 2.6) nys_mf +0.42/+1.34; dimuon +0.25/+0.89
+  N72k           NO (toy/LLM = 2.2) nys_mf +0.32/+1.28; dimuon +0.21/+0.82
+  a1             NO (toy/LLM = 2.3) nys_mf +0.32/+1.28; dimuon +0.19/+0.84
+  a2             NO (toy/LLM = 2.5) nys_mf +0.43/+1.26; dimuon +0.29/+0.84
+  al0.5          NO (toy/LLM = 2.6) nys_mf +0.43/+1.36; dimuon +0.33/+0.91
+  al1            NO (toy/LLM = 2.6) nys_mf +0.43/+1.32; dimuon +0.33/+0.90
+  b-1            NO (toy/LLM = 2.1) nys_mf +0.46/+1.06; dimuon +0.19/+0.64
+  b0.5           NO (toy/LLM = 2.5) nys_mf +0.44/+1.26; dimuon +0.27/+0.86
+  ff0.3          NO (toy/LLM = 2.3) nys_mf +0.35/+1.24; dimuon +0.22/+0.84
+  ff0.7          NO (toy/LLM = 2.4) nys_mf +0.40/+1.28; dimuon +0.20/+0.82
+  k4             NO (toy/LLM = 2.6) nys_mf +0.45/+1.35; dimuon +0.29/+0.88
+  k64            NO (toy/LLM = 2.4) nys_mf +0.43/+1.25; dimuon +0.24/+0.83
+  m32            NO (toy/LLM = 2.1) nys_mf +0.32/+1.20; dimuon +0.19/+0.77
+  m512           NO (toy/LLM = 2.6) nys_mf +0.43/+1.38; dimuon +0.26/+0.93
+  oe1.5          NO (toy/LLM = 2.1) nys_mf +0.34/+1.18; dimuon +0.19/+0.75
+  oe3            NO (toy/LLM = 2.1) nys_mf +0.32/+1.17; dimuon +0.19/+0.74
+  tau1           NO (toy/LLM = 2.1) nys_mf +0.35/+1.08; dimuon +0.21/+0.71
+  tau4           NO (toy/LLM = 2.4) nys_mf +0.37/+1.36; dimuon +0.21/+0.89
+  z0.5           NO (toy/LLM = 2.7) nys_mf +0.39/+1.46; dimuon +0.22/+1.02
+  z1.5           NO (toy/LLM = 2.4) nys_mf +0.43/+1.20; dimuon +0.29/+0.78
+
+## O7 gammaA   LLM +1.02
+  setting        aligned            toy
+  G              yes                nys_mf +1.02/+1.04; dimuon +1.07/+1.04
+  L4             yes                nys_mf +1.03/+1.02; dimuon +1.08/+1.03
+  N288k          yes                nys_mf +1.02/+1.02; dimuon +1.05/+1.04
+  N72k           yes                nys_mf +1.08/+1.05; dimuon +1.14/+1.08
+  a1             yes                nys_mf +1.01/+1.03; dimuon +1.04/+1.03
+  a2             yes                nys_mf +0.94/+1.00; dimuon +0.97/+1.03
+  al0.5          yes                nys_mf +1.04/+1.03; dimuon +1.06/+1.02
+  al1            yes                nys_mf +1.05/+1.04; dimuon +1.05/+1.03
+  b-1            yes                nys_mf +1.03/+1.02; dimuon +1.08/+1.03
+  b0.5           yes                nys_mf +1.07/+1.04; dimuon +1.10/+1.04
+  ff0.3          yes                nys_mf +1.06/+1.02; dimuon +1.10/+1.02
+  ff0.7          yes                nys_mf +1.07/+1.04; dimuon +1.10/+1.03
+  k4             yes                nys_mf +1.00/+1.00; dimuon +1.11/+1.03
+  k64            yes                nys_mf +1.11/+0.88; dimuon +1.11/+0.82
+  m32            yes                nys_mf +1.04/+1.05; dimuon +1.09/+1.06
+  m512           yes                nys_mf +1.00/+1.01; dimuon +1.01/+1.00
+  oe1.5          yes                nys_mf +1.09/+1.04; dimuon +1.12/+1.06
+  oe3            yes                nys_mf +1.10/+1.05; dimuon +1.12/+1.06
+  tau1           yes                nys_mf +1.30/+1.20; dimuon +1.39/+1.20
+  tau4           yes                nys_mf +0.98/+1.01; dimuon +1.02/+1.02
+  z0.5           yes                nys_mf +1.05/+1.04; dimuon +1.09/+1.05
+  z1.5           yes                nys_mf +1.00/+1.01; dimuon +1.02/+1.03
+
+## O7 gammaB   LLM +0.581
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.5) nys_mf +1.30/+1.56; dimuon +1.30/+1.68
+  L4             NO (toy/LLM = 2.4) nys_mf +1.17/+1.62; dimuon +1.21/+1.75
+  N288k          NO (toy/LLM = 2.6) nys_mf +1.33/+1.69; dimuon +1.35/+1.76
+  N72k           NO (toy/LLM = 2.4) nys_mf +1.18/+1.51; dimuon +1.26/+1.62
+  a1             NO (toy/LLM = 2.4) nys_mf +1.22/+1.57; dimuon +1.24/+1.65
+  a2             NO (toy/LLM = 2.5) nys_mf +1.34/+1.51; dimuon +1.38/+1.67
+  al0.5          NO (toy/LLM = 2.7) nys_mf +1.41/+1.73; dimuon +1.39/+1.77
+  al1            NO (toy/LLM = 2.6) nys_mf +1.39/+1.66; dimuon +1.39/+1.75
+  b-1            NO (toy/LLM = 2.1) nys_mf +1.04/+1.38; dimuon +1.04/+1.40
+  b0.5           NO (toy/LLM = 2.5) nys_mf +1.39/+1.54; dimuon +1.39/+1.71
+  ff0.3          NO (toy/LLM = 2.4) nys_mf +1.23/+1.51; dimuon +1.22/+1.66
+  ff0.7          NO (toy/LLM = 2.4) nys_mf +1.22/+1.55; dimuon +1.18/+1.64
+  k4             NO (toy/LLM = 2.6) nys_mf +1.32/+1.69; dimuon +1.34/+1.76
+  k64            NO (toy/LLM = 2.3) nys_mf +1.18/+1.48; dimuon +1.22/+1.64
+  m32            NO (toy/LLM = 2.3) nys_mf +1.17/+1.43; dimuon +1.20/+1.53
+  m512           NO (toy/LLM = 2.7) nys_mf +1.31/+1.78; dimuon +1.34/+1.85
+  oe1.5          NO (toy/LLM = 2.2) nys_mf +1.17/+1.34; dimuon +1.21/+1.46
+  oe3            NO (toy/LLM = 2.2) nys_mf +1.18/+1.34; dimuon +1.16/+1.42
+  tau1           NO (toy/LLM = 2.1) nys_mf +1.20/+1.20; dimuon +1.24/+1.41
+  tau4           NO (toy/LLM = 2.6) nys_mf +1.22/+1.73; dimuon +1.23/+1.76
+  z0.5           NO (toy/LLM = 2.8) nys_mf +1.30/+1.90; dimuon +1.33/+2.00
+  z1.5           NO (toy/LLM = 2.4) nys_mf +1.24/+1.55; dimuon +1.29/+1.63
+
+## Knob -> observable: move relative to G (gap rows in Δ/KL percentage points; '*' = sign flips TO the LLM's sign, 'x' = sign flips AWAY from it; probe rows: change of the aligned-column scalar)
+  setting       WSD50−lin (1s) cos−lin (1s)   cos−lin (wh)   1s−wh (lin)    merged−std Nys merged−std DiM SNR f0.25      SNR f1         rho t/T 0.25   rho t/T 1      s_E            s_pi           s_N            pA             pB             gammaA         gammaB         
+  L4            +0.17          -0.16          +0.04          -0.12          +0.49          -0.05          +0.03          +0.00          +0.17          -0.12          -0.12          +0.12          -0.02          -0.01          +0.02          -0.01          -0.02          
+  N288k         +0.07          -0.06          -0.08          -0.14          +0.34          -0.02          +0.79          +0.05          -0.03          +0.10          +0.01          +0.00          +0.02          -0.00          +0.03          -0.01          +0.09          
+  N72k          -0.04          +0.17          +0.09          +0.05          -0.60          +0.05*         +0.88          +0.00          +0.04          -0.06          -0.03          +0.07          +0.00          +0.01          -0.06          +0.04          -0.05          
+  a1            +0.24          -0.17          -0.14          -0.24*         +0.21          +0.02*         +0.13          +0.01          -0.03          +0.40          +0.06          -0.02          +0.00          -0.05          -0.05          -0.01          -0.03          
+  a2            -0.08*         +0.21*         +0.38*         -0.47*         -0.29          +0.11*         -0.04          -0.00          +0.55          +0.58          -0.10          +0.06          +0.02          +0.05          +0.01          -0.06          +0.01          
+  al0.5         +0.13          +0.06          +0.15          -0.19*         +0.70x         +0.02*         +0.03          +0.00          +0.31          +0.36          -0.04          +0.22          +0.15x         +0.00          +0.04          -0.01          +0.14          
+  al1           +0.15          +0.05          +0.13          -0.16*         +0.68x         +0.03*         +0.04          +0.00          +0.36          +0.39          -0.04          +0.23          +0.14x         +0.00          +0.04          -0.00          +0.09          
+  b-1           -0.44*         -1.58          -0.87          +0.33          -1.62          -0.28          +0.23          +0.00          -0.33          -0.28          -0.12          +0.42          +0.23x         -0.01          -0.08          -0.01          -0.22          
+  b0.5          +0.11          +0.13          +0.15          -0.09          +0.44          -0.14          +0.14          +0.01          +0.37          +0.37          +0.02          -0.00          +0.06          +0.01          +0.02          +0.01          +0.03          
+  ff0.3         +0.34          -0.08          -0.09          -0.28*         +0.24          +0.08*         +0.03          -0.00          -0.22          -0.25          -0.04          +0.08          +0.05          -0.01          -0.03          -0.01          -0.06          
+  ff0.7         +0.18          -0.10          -0.02          -0.22*         +0.35          +0.05*         -0.03          -0.00          -0.36          -0.28          -0.05          +0.10          +0.03          -0.00          -0.01          +0.01          -0.05          
+  k4            +0.01          +0.16          +0.24*         -0.27*         +0.63x         -0.04          +0.12          +0.02          +1.39*         +1.36*         -0.00          +0.22          +0.15x         +0.01          +0.04          -0.03          +0.09          
+  k64           -0.14*         -0.06          -0.05          -0.13          -0.52          -0.21          -0.03          +0.00          -0.04          -0.12          -0.08          +0.01          -0.05          -0.08          +0.00          -0.05          -0.08          
+  m32           +0.37          +0.06          +0.21          -0.11          +0.28          -0.05          -0.06          -0.00          +0.10          +0.08          +0.03          +0.05          -0.01          +0.01          -0.08          +0.01          -0.12          
+  m512          -0.18*         -0.11          +0.01          +0.09          -0.23          -0.05          -0.10          -0.01          -0.20          -0.11          -0.04          +0.01          -0.00          -0.01          +0.05          -0.03          +0.13          
+  oe1.5         -0.06          +0.02          +0.11          -0.23*         +0.10          +0.04*         +0.08          +0.01          -0.20          -0.21          -0.01          -0.35          -0.42          +0.01          -0.08          +0.03          -0.15          
+  oe3           +0.04          +0.18*         +0.19          -0.21*         +0.04          -0.01          +0.03          +0.00          -0.31          -0.26          -0.01          -0.50          -0.48          +0.00          -0.10          +0.04          -0.17          
+  tau1          +3.31          -9.05          -9.27          +3.36          -15.03         -3.49          +0.03          +0.00          +0.01          +0.08          +0.00          -0.00          -0.02          +0.08          -0.10          +0.21          -0.21          
+  tau4          +0.01          +0.15          +0.19          -0.12          +0.31          +0.03*         -0.05          -0.00          -0.13          -0.13          -0.01          +0.03          +0.05          -0.01          +0.00          -0.03          +0.05          
+  z0.5          +0.21          -0.08          -0.00          -0.13          +0.43          -0.03          +0.14          +0.01          -0.14          +0.05          +0.01          -0.04          +0.02          -0.00          +0.08          +0.01          +0.18          
+  z1.5          +0.03          +0.09          +0.15          -0.08          +0.13          -0.05          -0.05          +0.00          +0.26          +0.09          -0.03          +0.12          +0.02          -0.01          -0.02          -0.03          -0.01          
+
+## Checks per setting: initial KL -> final KL (tuned nys_mfro / dimuon_mfro), tuned lr and bracketing
+  G              KL0 0.5433 -> nys_mfro 0.1236 dimuon_mfro 0.1235 | H 4.126 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.7755 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 232.9s/56 cells
+  L4             KL0 0.6532 -> nys_mfro 0.1326 dimuon_mfro 0.1327 | H 3.988 | nys_onesided_mfro/wsd=0.2485 nys_onesided_mfro/linear=0.355 nys_onesided_mfro/cos=0.5041 nys_mfro/cos=0.35 nys_mfro/linear=0.35 nys/linear=0.275 dimuon_mfro/linear=0.1925 dimuon/linear=0.03905 | rows 380.4s/56 cells
+  N288k          KL0 0.5433 -> nys_mfro 0.1224 dimuon_mfro 0.1224 | H 4.126 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.5041 nys_onesided_mfro/cos=0.5041 nys_mfro/cos=0.71 nys_mfro/linear=0.5 nys/linear=0.7755 dimuon_mfro/linear=0.3905 dimuon/linear=0.03905 | rows 416.0s/56 cells
+  N72k           KL0 0.5433 -> nys_mfro 0.1259 dimuon_mfro 0.1256 | H 4.126 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.7755 dimuon_mfro/linear=0.7755 dimuon/linear=0.07755 | rows 115.8s/56 cells
+  a1             KL0 1.2306 -> nys_mfro 0.1820 dimuon_mfro 0.1819 | H 3.626 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.55 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 219.2s/56 cells
+  a2             KL0 0.2747 -> nys_mfro 0.0878 dimuon_mfro 0.0876 | H 4.363 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=1.0011 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=1 nys_mfro/linear=1 nys/linear=1.5565 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 214.3s/56 cells
+  al0.5          KL0 0.5393 -> nys_mfro 0.1150 dimuon_mfro 0.1149 | H 4.078 | nys_onesided_mfro/wsd=0.2485 nys_onesided_mfro/linear=0.355 nys_onesided_mfro/cos=0.355 nys_mfro/cos=0.35 nys_mfro/linear=0.2485 nys/linear=0.3905 dimuon_mfro/linear=0.136675 dimuon/linear=0.0275 | rows 220.3s/56 cells
+  al1            KL0 0.5401 -> nys_mfro 0.1148 dimuon_mfro 0.1148 | H 4.074 | nys_onesided_mfro/wsd=0.2485 nys_onesided_mfro/linear=0.355 nys_onesided_mfro/cos=0.355 nys_mfro/cos=0.35 nys_mfro/linear=0.35 nys/linear=0.275 dimuon_mfro/linear=0.136675 dimuon/linear=0.0275 | rows 216.8s/56 cells
+  b-1            KL0 5.9961 -> nys_mfro 0.0996 dimuon_mfro 0.0993 | H 0.681 | nys_onesided_mfro/wsd=0.355 nys_onesided_mfro/linear=0.5041 nys_onesided_mfro/cos=5.68632(EDGE) nys_mfro/cos=2.83 nys_mfro/linear=1.0011 nys/linear=4.40489(EDGE) dimuon_mfro/linear=0.7755 dimuon/linear=0.055 | rows 216.4s/56 cells
+  b0.5           KL0 0.2743 -> nys_mfro 0.0949 dimuon_mfro 0.0950 | H 4.297 | nys_onesided_mfro/wsd=0.2485 nys_onesided_mfro/linear=0.5041 nys_onesided_mfro/cos=0.5041 nys_mfro/cos=0.5 nys_mfro/linear=0.5 nys/linear=0.275 dimuon_mfro/linear=0.275 dimuon/linear=0.03905 | rows 213.4s/56 cells
+  ff0.3          KL0 0.5310 -> nys_mfro 0.1211 dimuon_mfro 0.1208 | H 4.074 | nys_onesided_mfro/wsd=0.71 nys_onesided_mfro/linear=1.0011 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=1.41 nys_mfro/linear=1 nys/linear=1.1 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 212.2s/56 cells
+  ff0.7          KL0 0.5229 -> nys_mfro 0.1238 dimuon_mfro 0.1235 | H 4.066 | nys_onesided_mfro/wsd=0.71 nys_onesided_mfro/linear=1.0011 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=1 nys_mfro/linear=1 nys/linear=1.1 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 209.9s/56 cells
+  k4             KL0 0.4964 -> nys_mfro 0.1178 dimuon_mfro 0.1176 | H 4.109 | nys_onesided_mfro/wsd=0.12425 nys_onesided_mfro/linear=0.176435 nys_onesided_mfro/cos=0.176435 nys_mfro/cos=0.35 nys_mfro/linear=0.2485 nys/linear=0.7755 dimuon_mfro/linear=0.136675 dimuon/linear=0.01925 | rows 231.8s/56 cells
+  k64            KL0 0.5215 -> nys_mfro 0.1702 dimuon_mfro 0.1713 | H 4.008 | nys_onesided_mfro/wsd=1.0011 nys_onesided_mfro/linear=1.0011 nys_onesided_mfro/cos=2.0093 nys_mfro/cos=2 nys_mfro/linear=2 nys/linear=2.19467 dimuon_mfro/linear=1.1 dimuon/linear=0.07755 | rows 212.9s/56 cells
+  m32            KL0 0.5433 -> nys_mfro 0.1277 dimuon_mfro 0.1280 | H 4.126 | nys_onesided_mfro/wsd=0.355 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=0.5 nys_mfro/linear=0.5 nys/linear=0.7755 dimuon_mfro/linear=0.3905 dimuon/linear=0.03905 | rows 167.6s/56 cells
+  m512           KL0 0.5433 -> nys_mfro 0.1221 dimuon_mfro 0.1218 | H 4.126 | nys_onesided_mfro/wsd=0.71 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=2.0093 nys_mfro/cos=1.9881 nys_mfro/linear=1 nys/linear=1.1 dimuon_mfro/linear=0.55 dimuon/linear=0.07755 | rows 445.4s/56 cells
+  oe1.5          KL0 0.2725 -> nys_mfro 0.1052 dimuon_mfro 0.1049 | H 4.402 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.55 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 210.2s/56 cells
+  oe3            KL0 0.2199 -> nys_mfro 0.0979 dimuon_mfro 0.0980 | H 4.402 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.5041 nys_onesided_mfro/cos=0.5041 nys_mfro/cos=0.71 nys_mfro/linear=0.71 nys/linear=0.55 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 210.0s/56 cells
+  tau1           KL0 0.3737 -> nys_mfro 0.0029 dimuon_mfro 0.0026 | H 4.280 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=0.71 nys_mfro/linear=0.71 nys/linear=0.3905 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 215.6s/56 cells
+  tau4           KL0 0.9615 -> nys_mfro 0.4246 dimuon_mfro 0.4246 | H 3.779 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.55 dimuon_mfro/linear=0.7755 dimuon/linear=0.055 | rows 211.3s/56 cells
+  z0.5           KL0 0.5557 -> nys_mfro 0.1298 dimuon_mfro 0.1298 | H 4.996 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=0.71 nys_mfro/linear=0.71 nys/linear=0.7755 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 211.9s/56 cells
+  z1.5           KL0 0.4876 -> nys_mfro 0.1092 dimuon_mfro 0.1091 | H 2.737 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=0.71 nys_mfro/linear=0.71 nys/linear=1.1 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 211.6s/56 cells
+
+
+########################################################################################################################
+# INTERACTIONS: pairs, seed 0
+########################################################################################################################
+# CE LoRA toy: knob -> observable map (sweep G B128 T1125; one knob moved at a time unless the name says so)
+# Driver scripts/toy/lora_teacher_ce_harden.py knobmap / knobmap_report; records knobmap/interact; LLM targets toy_llm_scorecard.knobmap_llm_targets().
+# Gaps: Δ/KL in % (toy), each arm at its own tuned lr (grid 0.35..2.83 x the sweep-G tuned lr), paired seeds; LLM column is Δ/CE. aligned for gaps = same sign; otherwise same sign and |toy/LLM| within 2x.
+# Probe values: nys_mfro / dimuon_mfro at their tuned linear lr, columns m1/mL (s_*: median over all factor sides). The aligned column uses the median over the two opts and the two modules.
+
+## O1 WSD50−lin (1s)   LLM -0.473% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.08% (CE +0.002%; lr* 0.5041/0.71)
+  a2+b-1         sign NO            +0.19% (CE +0.019%; lr* 2.0093/4.03729; EDGE ['nys_onesided_mfro/wsd', 'nys_onesided_mfro/linear'])
+  a2+k4          sign NO            +0.08% (CE +0.002%; lr* 0.495794/0.704029)
+  k4+b-1         sign NO            +0.30% (CE +0.036%; lr* 0.495794/0.499311)
+
+## O1 cos−lin (1s)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.17% (CE -0.005%; lr* 0.71/0.71)
+  a2+b-1         sign NO            -0.65% (CE -0.066%; lr* 8.07457/4.03729; EDGE ['nys_onesided_mfro/linear'])
+  a2+k4          sign NO            -0.15% (CE -0.003%; lr* 1.41305/0.704029; EDGE ['nys_onesided_mfro/cos'])
+  k4+b-1         sign NO            -0.23% (CE -0.028%; lr* 0.499311/0.499311)
+
+## O1 cos−lin (wh)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.23% (CE -0.007%; lr* 1/0.71)
+  a2+b-1         sign NO            -0.66% (CE -0.067%; lr* 8.0089/2.83311)
+  a2+k4          sign NO            -0.13% (CE -0.003%; lr* 1.39661/1.40651)
+  k4+b-1         sign NO            -0.30% (CE -0.037%; lr* 2.80312/1.99021; EDGE ['nys_mfro/cos', 'nys_mfro/linear'])
+
+## O2 1s−wh (lin)   LLM -0.232% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.16% (CE +0.005%; lr* 0.71/0.71)
+  a2+b-1         sign yes           -0.12% (CE -0.012%; lr* 4.03729/2.83311; EDGE ['nys_onesided_mfro/linear'])
+  a2+k4          sign yes           -0.52% (CE -0.010%; lr* 0.704029/1.40651)
+  k4+b-1         sign yes           -0.48% (CE -0.059%; lr* 0.499311/1.99021; EDGE ['nys_mfro/linear'])
+
+## O3 merged−std Nys   LLM -0.725% (Δ/CE)
+  setting        aligned            toy
+  G              sign yes           -0.59% (CE -0.017%; lr* 0.71/0.7755)
+  a2+b-1         sign yes           -2.89% (CE -0.300%; lr* 2.83311/4.40489)
+  a2+k4          sign yes           -0.06% (CE -0.001%; lr* 1.40651/2.19467)
+  k4+b-1         sign yes           -13.86% (CE -1.937%; lr* 1.99021/6.2109; EDGE ['nys_mfro/linear', 'nys/linear'])
+
+## O3 merged−std DiMuon   LLM +0.155% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.02% (CE -0.000%; lr* 0.55/0.055)
+  a2+b-1         sign yes           +0.67% (CE +0.067%; lr* 1.54177/0.15565)
+  a2+k4          sign yes           +0.00% (CE +0.000%; lr* 0.385423/0.076813)
+  k4+b-1         sign NO            -0.03% (CE -0.004%; lr* 0.38679/0.0385)
+
+## O4 SNR f0.25   LLM +0.156
+  setting        aligned            toy
+  G              yes                0.126
+  a2+b-1         NO (toy/LLM = 0.11) 0.0177
+  a2+k4          NO (toy/LLM = 0.4) 0.0622
+  k4+b-1         NO (toy/LLM = 0.28) 0.0436
+
+## O4 SNR f1   LLM +0.0774
+  setting        aligned            toy
+  G              NO (toy/LLM = 0.095) 0.00735
+  a2+b-1         NO (toy/LLM = 0.013) 0.00104
+  a2+k4          NO (toy/LLM = 0.14) 0.0108
+  k4+b-1         NO (toy/LLM = 0.02) 0.00156
+
+## O5 rho t/T 0.25   LLM +0.831
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.57/-0.84; dimuon -0.52/-0.56
+  a2+b-1         NO (sign)          nys_mf -0.97/-0.94; dimuon -0.91/-0.89
+  a2+k4          NO (toy/LLM = 0.31) nys_mf +0.08/+0.60; dimuon -0.50/+0.43
+  k4+b-1         yes                nys_mf +0.41/+0.28; dimuon +0.77/+0.72
+
+## O5 rho t/T 1   LLM +0.627
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.78/-0.84; dimuon -0.46/-0.23
+  a2+b-1         NO (sign)          nys_mf -0.98/-0.98; dimuon -0.84/-0.94
+  a2+k4          yes                nys_mf +0.24/+0.72; dimuon +0.12/+0.46
+  k4+b-1         yes                nys_mf +0.68/+0.39; dimuon +0.54/+0.83
+
+## O6 s_E   LLM +0.0917
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf +0.35; dimuon +0.50
+  a2+b-1         NO (toy/LLM = 2.4) nys_mf +0.15; dimuon +0.29
+  a2+k4          NO (toy/LLM = 3.3) nys_mf +0.20; dimuon +0.41
+  k4+b-1         NO (toy/LLM = 2.8) nys_mf +0.16; dimuon +0.34
+
+## O6 s_pi   LLM -0.112
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf -0.49; dimuon -0.57
+  a2+b-1         yes                nys_mf -0.18; dimuon -0.24
+  a2+k4          NO (toy/LLM = 4.1) nys_mf -0.36; dimuon -0.56
+  k4+b-1         NO (toy/LLM = 2.3) nys_mf -0.22; dimuon -0.30
+
+## O6 s_N   LLM -0.02
+  setting        aligned            toy
+  G              NO (toy/LLM = 6.2) nys_mf -0.11; dimuon -0.14
+  a2+b-1         NO (sign)          nys_mf -0.03; dimuon +0.04
+  a2+k4          NO (toy/LLM = 7)   nys_mf -0.12; dimuon -0.16
+  k4+b-1         NO (toy/LLM = 2.2) nys_mf -0.12; dimuon +0.03
+
+## O7 pA   LLM +0.426
+  setting        aligned            toy
+  G              yes                nys_mf +0.38/+0.37; dimuon +0.19/+0.28
+  a2+b-1         yes                nys_mf +0.44/+0.43; dimuon +0.26/+0.32
+  a2+k4          yes                nys_mf +0.40/+0.42; dimuon +0.27/+0.31
+  k4+b-1         yes                nys_mf +0.38/+0.38; dimuon +0.29/+0.33
+
+## O7 pB   LLM +0.257
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.4) nys_mf +0.40/+1.27; dimuon +0.24/+0.85
+  a2+b-1         NO (toy/LLM = 2.8) nys_mf +0.58/+1.33; dimuon +0.27/+0.86
+  a2+k4          NO (toy/LLM = 2.8) nys_mf +0.55/+1.25; dimuon +0.39/+0.87
+  k4+b-1         NO (toy/LLM = 2.4) nys_mf +0.65/+1.28; dimuon +0.47/+0.60
+
+## O7 gammaA   LLM +1.02
+  setting        aligned            toy
+  G              yes                nys_mf +1.02/+1.04; dimuon +1.07/+1.04
+  a2+b-1         yes                nys_mf +1.07/+1.04; dimuon +1.08/+1.04
+  a2+k4          yes                nys_mf +1.00/+1.01; dimuon +1.00/+1.01
+  k4+b-1         yes                nys_mf +1.03/+1.01; dimuon +1.10/+1.04
+
+## O7 gammaB   LLM +0.581
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.5) nys_mf +1.30/+1.56; dimuon +1.30/+1.68
+  a2+b-1         NO (toy/LLM = 2.4) nys_mf +1.04/+1.69; dimuon +1.04/+1.73
+  a2+k4          NO (toy/LLM = 2.6) nys_mf +1.41/+1.51; dimuon +1.46/+1.68
+  k4+b-1         NO (toy/LLM = 2.6) nys_mf +1.47/+1.69; dimuon +1.53/+1.55
+
+## Knob -> observable: move relative to G (gap rows in Δ/KL percentage points; '*' = sign flips TO the LLM's sign, 'x' = sign flips AWAY from it; probe rows: change of the aligned-column scalar)
+  setting       WSD50−lin (1s) cos−lin (1s)   cos−lin (wh)   1s−wh (lin)    merged−std Nys merged−std DiM SNR f0.25      SNR f1         rho t/T 0.25   rho t/T 1      s_E            s_pi           s_N            pA             pB             gammaA         gammaB         
+  a2+b-1        +0.11          -0.48          -0.44          -0.28*         -2.30          +0.68*         -0.11          -0.01          -0.36          -0.34          -0.21          +0.32          +0.13x         +0.05          +0.09          +0.01          -0.06          
+  a2+k4         +0.01          +0.02          +0.10          -0.68*         +0.53          +0.02*         -0.06          +0.00          +0.82*         +0.97*         -0.12          +0.07          -0.02          +0.02          +0.08          -0.04          +0.05          
+  k4+b-1        +0.22          -0.06          -0.08          -0.63*         -13.27         -0.01          -0.08          -0.01          +1.13*         +1.23*         -0.17          +0.27          +0.08          +0.02          +0.00          -0.01          +0.11          
+
+## Checks per setting: initial KL -> final KL (tuned nys_mfro / dimuon_mfro), tuned lr and bracketing
+  G              KL0 0.5433 -> nys_mfro 0.1236 dimuon_mfro 0.1235 | H 4.126 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.7755 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 232.9s/56 cells
+  a2+b-1         KL0 3.8065 -> nys_mfro 0.2248 dimuon_mfro 0.2243 | H 2.001 | nys_onesided_mfro/wsd=2.0093(EDGE) nys_onesided_mfro/linear=4.03729(EDGE) nys_onesided_mfro/cos=8.07457 nys_mfro/cos=8.0089 nys_mfro/linear=2.83311 nys/linear=4.40489 dimuon_mfro/linear=1.54177 dimuon/linear=0.15565 | rows 213.1s/56 cells
+  a2+k4          KL0 0.2535 -> nys_mfro 0.0841 dimuon_mfro 0.0838 | H 4.262 | nys_onesided_mfro/wsd=0.495794 nys_onesided_mfro/linear=0.704029 nys_onesided_mfro/cos=1.41305(EDGE) nys_mfro/cos=1.39661 nys_mfro/linear=1.40651 nys/linear=2.19467 dimuon_mfro/linear=0.385423 dimuon/linear=0.076813 | rows 217.0s/56 cells
+  k4+b-1         KL0 6.2797 -> nys_mfro 0.1195 dimuon_mfro 0.1191 | H 0.854 | nys_onesided_mfro/wsd=0.495794 nys_onesided_mfro/linear=0.499311 nys_onesided_mfro/cos=0.499311 nys_mfro/cos=2.80312(EDGE) nys_mfro/linear=1.99021(EDGE) nys/linear=6.2109(EDGE) dimuon_mfro/linear=0.38679 dimuon/linear=0.0385 | rows 213.7s/56 cells
+
+
+########################################################################################################################
+# CONFIRMATIONS: seeds 0-2 (paired; 'signs' = per-seed sign of Δ)
+########################################################################################################################
+# CE LoRA toy: knob -> observable map (sweep G B128 T1125; one knob moved at a time unless the name says so)
+# Driver scripts/toy/lora_teacher_ce_harden.py knobmap / knobmap_report; records knobmap_s3; LLM targets toy_llm_scorecard.knobmap_llm_targets().
+# Gaps: Δ/KL in % (toy), each arm at its own tuned lr (grid 0.35..2.83 x the sweep-G tuned lr), paired seeds; LLM column is Δ/CE. aligned for gaps = same sign; otherwise same sign and |toy/LLM| within 2x.
+# Probe values: nys_mfro / dimuon_mfro at their tuned linear lr, columns m1/mL (s_*: median over all factor sides). The aligned column uses the median over the two opts and the two modules.
+
+## O1 WSD50−lin (1s)   LLM -0.473% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.12% (CE +0.004%; lr* 0.5041/0.71; signs +++)
+  a2             sign yes           -0.02% (CE -0.000%; lr* 0.710781/1.0011; signs +--)
+  a2+k4          sign NO            +0.10% (CE +0.002%; lr* 0.352014/0.704029; signs +++)
+  b-1            sign yes           -0.44% (CE -0.057%; lr* 0.355/1.0082; signs -+-)
+  k4             sign NO            +0.08% (CE +0.002%; lr* 0.088217/0.176435; signs +++)
+
+## O1 cos−lin (1s)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.17% (CE -0.005%; lr* 0.71/0.71; signs ---)
+  a2             sign NO            -0.01% (CE -0.000%; lr* 1.0011/1.0011; signs +-+)
+  a2+k4          sign NO            -0.07% (CE -0.001%; lr* 1.00327/0.704029; signs --+)
+  b-1            sign NO            -2.04% (CE -0.262%; lr* 4.03729/1.0082; signs ---)
+  k4             sign yes           +0.00% (CE +0.000%; lr* 0.125269/0.176435; signs -+-)
+
+## O1 cos−lin (wh)   LLM +1.26% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.19% (CE -0.005%; lr* 1/0.71; signs ---)
+  a2             sign yes           +0.07% (CE +0.001%; lr* 0.71/0.71; signs +++)
+  a2+k4          sign yes           +0.02% (CE +0.000%; lr* 1.39661/0.998622; signs -++)
+  b-1            sign NO            -1.13% (CE -0.144%; lr* 3.9903/0.710781; signs ---)
+  k4             sign yes           +0.03% (CE +0.001%; lr* 0.2485/0.2485; signs +++)
+
+## O2 1s−wh (lin)   LLM -0.232% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            +0.09% (CE +0.003%; lr* 0.71/0.71; signs +++)
+  a2             sign yes           -0.32% (CE -0.006%; lr* 1.0011/0.71; signs ---)
+  a2+k4          sign yes           -0.56% (CE -0.011%; lr* 0.704029/0.998622; signs ---)
+  b-1            sign NO            +0.99% (CE +0.127%; lr* 1.0082/0.710781; signs +++)
+  k4             sign yes           -0.16% (CE -0.004%; lr* 0.176435/0.2485; signs ---)
+
+## O3 merged−std Nys   LLM -0.725% (Δ/CE)
+  setting        aligned            toy
+  G              sign yes           -0.59% (CE -0.017%; lr* 0.71/0.550605; signs ---)
+  a2             sign yes           -0.65% (CE -0.013%; lr* 0.71/0.77825; signs ---)
+  a2+k4          sign yes           -0.04% (CE -0.001%; lr* 0.998622/2.19467; signs ---)
+  b-1            sign yes           -3.71% (CE -0.488%; lr* 0.710781/3.12748; signs ---)
+  k4             sign NO            +0.03% (CE +0.001%; lr* 0.2485/0.7755; signs +++)
+
+## O3 merged−std DiMuon   LLM +0.155% (Δ/CE)
+  setting        aligned            toy
+  G              sign NO            -0.06% (CE -0.002%; lr* 0.55/0.055; signs ---)
+  a2             sign yes           +0.06% (CE +0.001%; lr* 0.55/0.055; signs +-+)
+  a2+k4          sign NO            -0.01% (CE -0.000%; lr* 0.27365/0.054537; signs ---)
+  b-1            sign NO            -0.16% (CE -0.020%; lr* 0.7755/0.055; signs ---)
+  k4             sign NO            -0.04% (CE -0.001%; lr* 0.097039/0.01925; signs ---)
+
+## O4 SNR f0.25   LLM +0.156
+  setting        aligned            toy
+  G              yes                0.127
+  a2             NO (toy/LLM = 0.47) 0.0736
+  a2+k4          NO (toy/LLM = 0.38) 0.0588
+  b-1            NO (toy/LLM = 2.3) 0.353
+  k4             NO (toy/LLM = 3.2) 0.496
+
+## O4 SNR f1   LLM +0.0774
+  setting        aligned            toy
+  G              NO (toy/LLM = 0.095) 0.00734
+  a2             NO (toy/LLM = 0.039) 0.00302
+  a2+k4          NO (toy/LLM = 0.24) 0.0188
+  b-1            NO (toy/LLM = 0.12) 0.00963
+  k4             yes                0.0517
+
+## O5 rho t/T 0.25   LLM +0.831
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.57/-0.87; dimuon -0.33/-0.49
+  a2             NO (toy/LLM = 0.054) nys_mf +0.25/-0.68; dimuon +0.09/+0.00
+  a2+k4          NO (toy/LLM = 0.45) nys_mf +0.33/+0.52; dimuon -0.01/+0.43
+  b-1            NO (sign)          nys_mf -0.84/-0.93; dimuon -0.90/-0.91
+  k4             yes                nys_mf +0.88/+0.82; dimuon +0.76/+0.43
+
+## O5 rho t/T 1   LLM +0.627
+  setting        aligned            toy
+  G              NO (sign)          nys_mf -0.77/-0.82; dimuon -0.53/-0.45
+  a2             NO (sign)          nys_mf -0.36/-0.67; dimuon -0.14/+0.11
+  a2+k4          yes                nys_mf +0.35/+0.67; dimuon +0.60/+0.33
+  b-1            NO (sign)          nys_mf -0.78/-0.95; dimuon -0.80/-0.92
+  k4             yes                nys_mf +0.84/+0.80; dimuon +0.76/+0.36
+
+## O6 s_E   LLM +0.0917
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf +0.35; dimuon +0.50
+  a2             NO (toy/LLM = 3.6) nys_mf +0.24; dimuon +0.43
+  a2+k4          NO (toy/LLM = 3.4) nys_mf +0.22; dimuon +0.40
+  b-1            NO (toy/LLM = 3.4) nys_mf +0.28; dimuon +0.35
+  k4             NO (toy/LLM = 4.6) nys_mf +0.36; dimuon +0.48
+
+## O6 s_pi   LLM -0.112
+  setting        aligned            toy
+  G              NO (toy/LLM = 4.7) nys_mf -0.48; dimuon -0.56
+  a2             NO (toy/LLM = 4.2) nys_mf -0.41; dimuon -0.52
+  a2+k4          NO (toy/LLM = 3.9) nys_mf -0.37; dimuon -0.51
+  b-1            yes                nys_mf -0.02; dimuon -0.16
+  k4             NO (toy/LLM = 2.3) nys_mf -0.27; dimuon -0.24
+
+## O6 s_N   LLM -0.02
+  setting        aligned            toy
+  G              NO (toy/LLM = 6.4) nys_mf -0.12; dimuon -0.14
+  a2             NO (toy/LLM = 5.3) nys_mf -0.11; dimuon -0.11
+  a2+k4          NO (toy/LLM = 6.8) nys_mf -0.15; dimuon -0.12
+  b-1            NO (sign)          nys_mf +0.12; dimuon +0.12
+  k4             NO (sign)          nys_mf -0.02; dimuon +0.13
+
+## O7 pA   LLM +0.426
+  setting        aligned            toy
+  G              yes                nys_mf +0.40/+0.37; dimuon +0.20/+0.29
+  a2             yes                nys_mf +0.35/+0.41; dimuon +0.24/+0.35
+  a2+k4          yes                nys_mf +0.34/+0.41; dimuon +0.26/+0.31
+  b-1            yes                nys_mf +0.39/+0.35; dimuon +0.18/+0.26
+  k4             yes                nys_mf +0.36/+0.37; dimuon +0.23/+0.30
+
+## O7 pB   LLM +0.257
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.4) nys_mf +0.40/+1.28; dimuon +0.23/+0.85
+  a2             NO (toy/LLM = 2.5) nys_mf +0.43/+1.28; dimuon +0.30/+0.85
+  a2+k4          NO (toy/LLM = 2.6) nys_mf +0.50/+1.27; dimuon +0.38/+0.86
+  b-1            NO (toy/LLM = 2)   nys_mf +0.43/+1.06; dimuon +0.18/+0.62
+  k4             NO (toy/LLM = 2.6) nys_mf +0.45/+1.36; dimuon +0.30/+0.91
+
+## O7 gammaA   LLM +1.02
+  setting        aligned            toy
+  G              yes                nys_mf +1.05/+1.04; dimuon +1.09/+1.05
+  a2             yes                nys_mf +0.92/+0.99; dimuon +0.98/+1.03
+  a2+k4          yes                nys_mf +0.90/+0.98; dimuon +0.92/+0.98
+  b-1            yes                nys_mf +1.03/+1.01; dimuon +1.09/+1.03
+  k4             yes                nys_mf +0.97/+1.00; dimuon +1.04/+1.02
+
+## O7 gammaB   LLM +0.581
+  setting        aligned            toy
+  G              NO (toy/LLM = 2.5) nys_mf +1.29/+1.59; dimuon +1.31/+1.69
+  a2             NO (toy/LLM = 2.6) nys_mf +1.33/+1.56; dimuon +1.41/+1.68
+  a2+k4          NO (toy/LLM = 2.6) nys_mf +1.40/+1.53; dimuon +1.46/+1.70
+  b-1            NO (toy/LLM = 2.1) nys_mf +0.98/+1.37; dimuon +1.03/+1.37
+  k4             NO (toy/LLM = 2.6) nys_mf +1.34/+1.71; dimuon +1.36/+1.79
+
+## Knob -> observable: move relative to G (gap rows in Δ/KL percentage points; '*' = sign flips TO the LLM's sign, 'x' = sign flips AWAY from it; probe rows: change of the aligned-column scalar)
+  setting       WSD50−lin (1s) cos−lin (1s)   cos−lin (wh)   1s−wh (lin)    merged−std Nys merged−std DiM SNR f0.25      SNR f1         rho t/T 0.25   rho t/T 1      s_E            s_pi           s_N            pA             pB             gammaA         gammaB         
+  a2            -0.15*         +0.16          +0.26*         -0.41*         -0.06          +0.12*         -0.05          -0.00          +0.57*         +0.40          -0.09          +0.06          +0.02          +0.02          +0.01          -0.06          +0.03          
+  a2+k4         -0.02          +0.09          +0.21*         -0.65*         +0.55          +0.05          -0.07          +0.01          +0.91*         +1.12*         -0.12          +0.08          -0.01          -0.00          +0.05          -0.10          +0.05          
+  b-1           -0.57*         -1.87          -0.94          +0.91          -3.12          -0.10          +0.23          +0.00          -0.38          -0.22          -0.11          +0.43          +0.25x         -0.02          -0.10          -0.02          -0.25          
+  k4            -0.05          +0.17*         +0.21*         -0.25*         +0.62x         +0.02          +0.37          +0.04          +1.32*         +1.43*         -0.01          +0.27          +0.18x         +0.00          +0.05          -0.04          +0.09          
+
+## Checks per setting: initial KL -> final KL (tuned nys_mfro / dimuon_mfro), tuned lr and bracketing
+  G              KL0 0.5433 -> nys_mfro 0.1237 dimuon_mfro 0.1235 | H 4.126 | nys_onesided_mfro/wsd=0.5041 nys_onesided_mfro/linear=0.71 nys_onesided_mfro/cos=0.71 nys_mfro/cos=1 nys_mfro/linear=0.71 nys/linear=0.550605 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 396.2s/168 cells
+  a2             KL0 0.2747 -> nys_mfro 0.0879 dimuon_mfro 0.0876 | H 4.363 | nys_onesided_mfro/wsd=0.710781 nys_onesided_mfro/linear=1.0011 nys_onesided_mfro/cos=1.0011 nys_mfro/cos=0.71 nys_mfro/linear=0.71 nys/linear=0.77825 dimuon_mfro/linear=0.55 dimuon/linear=0.055 | rows 397.4s/168 cells
+  a2+k4          KL0 0.2535 -> nys_mfro 0.0841 dimuon_mfro 0.0837 | H 4.262 | nys_onesided_mfro/wsd=0.352014 nys_onesided_mfro/linear=0.704029 nys_onesided_mfro/cos=1.00327 nys_mfro/cos=1.39661 nys_mfro/linear=0.998622 nys/linear=2.19467 dimuon_mfro/linear=0.27365 dimuon/linear=0.054537 | rows 397.8s/168 cells
+  b-1            KL0 5.9961 -> nys_mfro 0.0995 dimuon_mfro 0.0996 | H 0.681 | nys_onesided_mfro/wsd=0.355 nys_onesided_mfro/linear=1.0082 nys_onesided_mfro/cos=4.03729 nys_mfro/cos=3.9903 nys_mfro/linear=0.710781 nys/linear=3.12748 dimuon_mfro/linear=0.7755 dimuon/linear=0.055 | rows 399.8s/168 cells
+  k4             KL0 0.4964 -> nys_mfro 0.1177 dimuon_mfro 0.1175 | H 4.109 | nys_onesided_mfro/wsd=0.088217 nys_onesided_mfro/linear=0.176435 nys_onesided_mfro/cos=0.125269 nys_mfro/cos=0.2485 nys_mfro/linear=0.2485 nys/linear=0.7755 dimuon_mfro/linear=0.097039 dimuon/linear=0.01925 | rows 405.5s/168 cells
+

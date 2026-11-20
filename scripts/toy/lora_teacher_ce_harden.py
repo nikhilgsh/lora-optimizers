@@ -428,13 +428,15 @@ KM_GAP_ARMS = {"O1 WSD50−lin (1s)": (("nys_onesided_mfro", "wsd"), ("nys_onesi
 
 def km_load(dirs):
     """{setting: {'rows': rec, 'probe': rec, 'dir': d}} over record dirs (a later dir overrides an earlier one)."""
+    import gzip
     out = {}
     for d in dirs:
         for f in sorted(os.listdir(d)):
-            if f.endswith(".jsonl"):
-                recs = {x["cmd"]: x for x in map(json.loads, open(os.path.join(d, f)))}
+            if f.endswith((".jsonl", ".jsonl.gz")):  # committed records are gzipped
+                fh = gzip.open(os.path.join(d, f), "rt") if f.endswith(".gz") else open(os.path.join(d, f))
+                recs = {x["cmd"]: x for x in map(json.loads, fh)}
                 if "km_rows" in recs:
-                    out[f[:-6]] = dict(rows=recs["km_rows"], probe=recs.get("km_probe"), dir=d)
+                    out[f.split(".jsonl")[0]] = dict(rows=recs["km_rows"], probe=recs.get("km_probe"), dir=d)
     return out
 
 
@@ -465,7 +467,8 @@ def km_observables(rec):
         r = min(cand, key=lambda r: abs(math.log(r["lr"] / t["lr"])))
         pts = {round(p["frac"], 3): p["B_over_Bnoise"] for p in r["probes"] if p.get("kind") == "bnoise"}
         ref = pts[min(pts)]
-        o["O4 SNR f0.25"], o["O4 SNR f1"] = dict(v=pts[0.25] / ref), dict(v=pts[1.0] / ref)
+        near = lambda f: pts[min(pts, key=lambda x: abs(x - f))]        # T = N/B need not divide by 4
+        o["O4 SNR f0.25"], o["O4 SNR f1"] = dict(v=near(0.25) / ref), dict(v=near(1.0) / ref)
     pr = rec.get("probe")
     if pr is None:
         return o
@@ -540,7 +543,7 @@ def cmd_knobmap_report(out, dirs):
     data = km_load(dirs)
     llm = sc.knobmap_llm_targets()
     obs = {n: km_observables(r) for n, r in data.items()}
-    order = ["G"] + sorted(n for n in obs if n != "G")
+    order = (["G"] if "G" in obs else []) + sorted(n for n in obs if n != "G")
     L = ["# CE LoRA toy: knob -> observable map (sweep G B128 T1125; one knob moved at a time unless the name says so)",
          "# Driver scripts/toy/lora_teacher_ce_harden.py knobmap / knobmap_report; records " + ", ".join(
              os.path.relpath(d, RES) for d in dirs) + "; LLM targets toy_llm_scorecard.knobmap_llm_targets().",
@@ -587,6 +590,32 @@ def cmd_knobmap_report(out, dirs):
     return obs, llm
 
 
+def cmd_knobmap_summary(out):
+    """results/lora_teacher_ce/knobmap_summary.txt: sanity, gamma at init, then cmd_knobmap_report for the 1-seed screen
+    (knobmap/), the pairwise interactions (knobmap/interact/, 1 seed) and the 3-seed confirmations (knobmap_s3/)."""
+    import io
+    import contextlib
+    K = os.path.join(RES, "knobmap")
+    san = json.load(open(os.path.join(K, "sanity.json")))
+    g0 = json.load(open(os.path.join(K, "gamma0_ab.json")))
+    parts = ["# CE LoRA toy knob -> observable map: summary (scripts/toy/lora_teacher_ce_harden.py knobmap_summary)",
+             f"# SANITY: every new knob passed at its default, 27-cell sweep-G dimuon_mfro batch, bit-exact vs "
+             f"ramp_runs_dimuon_mfro_B128 lr-0.55 linear cells: {san['bitwise']} {san['pairs']}",
+             "# CPU tests: tests/test_toy_ce_knobmap.py (defaults bit-identical per knob; L = 4 batched == single-cell).",
+             "# gamma at the init (merged-weight population gradient, CPU, gamma0_ab; LLM gamma_A 1.02, gamma_B 0.58):"]
+    parts += [f"#   {r['setting']:7s} gammaA m1 {r['gammaA_m1']:+.2f} m2 {r['gammaA_m2']:+.2f} | gammaB m1 "
+              f"{r['gammaB_m1']:+.2f} m2 {r['gammaB_m2']:+.2f}" for r in g0["rows"]]
+    parts.append("")
+    for title, d in (("SCREEN: one knob at a time, seed 0", K), ("INTERACTIONS: pairs, seed 0", os.path.join(K, "interact")),
+                     ("CONFIRMATIONS: seeds 0-2 (paired; 'signs' = per-seed sign of Δ)", os.path.join(RES, "knobmap_s3"))):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_knobmap_report(os.devnull, [d])
+        parts += ["#" * 120, f"# {title}", "#" * 120, buf.getvalue()]
+    open(out, "w").write("\n".join(parts))
+    print(f"wrote {out}")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "sanity":
@@ -607,6 +636,8 @@ if __name__ == "__main__":
         cmd_knobmap(sys.argv[2], [a for a in rest if not a.startswith("seeds=")], sd)
     elif cmd == "knobmap_report":                     # knobmap_report <out.txt> <record dir>...
         cmd_knobmap_report(sys.argv[2], sys.argv[3:])
+    elif cmd == "knobmap_summary":
+        cmd_knobmap_summary(sys.argv[2])
     elif cmd == "summary":
         cmd_summary(sys.argv[2:])
     else:
