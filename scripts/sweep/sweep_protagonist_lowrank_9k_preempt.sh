@@ -122,8 +122,8 @@ rside_ramp_steps=${36:-0}
 branch_from=${37:-none}
 halt_after_step=${38:-none}
 eval_extra_steps=${39:-none}
-keep_fracs_pos=${40:-none}
-[ "$keep_fracs_pos" != "none" ] && CHECKPOINT_KEEP_FRACS="$keep_fracs_pos"
+checkpoint_keep_fracs=${40:-none}
+[ "$checkpoint_keep_fracs" != "none" ] && CHECKPOINT_KEEP_FRACS="$checkpoint_keep_fracs"
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 extra_args=()
