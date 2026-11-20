@@ -37,6 +37,7 @@
 #      round(F*max_steps) steps, then one-sided; requires precond=product; always passed explicitly as
 #      --cw_rside_switch_frac)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
+# Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 # Env CHECKPOINT_KEEP_FRACS (optional, needs CHECKPOINT_DIR): --checkpoint_keep_fracs (e.g. 0.1,0.25,0.5,0.75,1.0),
 #   full checkpoints at those fractions of max_steps kept past pruning and the clean-finish cleanup.
 # Env PERSIST_PROBE_MODULES (optional, needs CHECKPOINT_KEEP_FRACS): --persist_probe_modules (step-Gram probe).
@@ -105,6 +106,7 @@ if [ "$rside_switch_frac" != "none" ] && [ "$precond" != "product" ]; then
 fi
 mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+[ -n "${TRAIN_LOSS_EVERY:-}" ] && mstep_args+=(--train_loss_every "$TRAIN_LOSS_EVERY")
 
 solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
