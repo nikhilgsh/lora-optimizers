@@ -177,18 +177,25 @@ Relative batch penalty in the toy ($m = 32$, $a = 1$, $\beta = 0.15$, 3 seeds, e
 
 ## 6. The merged rule in the LLM
 
-Nyström at batch 128 with the merged rule (job 7500361, `logs/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128`; every other flag as the standard batch-128 run; one seed per lr):
+Batch 128, every flag as the corresponding standard batch-128 run, one seed per lr, final eval loss; the bold entry is each arm's optimum, interior in every row (`logs/mfro_lowrank_lin0_k256_llama32_openmath_r256_b128{,_hi}`, `logs/mfro_dimuon_lin0_llama32_openmath_r256_b128{,_lo}`):
 
-| lr | final eval loss |
+| lr | 0.06 | 0.11 | 0.2 | 0.34 | 0.6 | 1.0 |
+|---|---|---|---|---|---|---|
+| Nyström, merged rule | | 0.35695 | 0.34944 | **0.34823** | 0.35663 | 0.37751 |
+| DiMuon, merged rule | 0.36271 | 0.35304 | **0.35000** | 0.35432 | 0.37366 | |
+
+Tuned batch-128 finals:
+
+| arm | tuned final |
 |---|---|
-| 0.11 | 0.35695 |
-| 0.2 | 0.34944 |
-| 0.34 | 0.34823 |
+| Nyström, merged rule | 0.34823 |
+| DiMuon, standard rule | 0.3495 |
+| DiMuon, merged rule | 0.35000 |
+| Nyström, standard rule | 0.35077 |
 
-- The best lr is at the top of the grid, so the tuned loss is at most 0.34823. Lrs 0.6 and 1.0 are running (job 7502184).
-- Against the standard rule (0.35077) the gain is at least 0.0025; against DiMuon at batch 128 (0.3495) at least 0.0013, about three times the seed spread $\sigma$.
-- The toy predicted the penalty reduction but not the win over DiMuon (G2), so here the toy under-predicts.
-- DiMuon has not yet been run with the merged rule in the LLM. For DiMuon the merged rule differs from a median-step schedule only by the spread across pairs, below 5% in its batch-128 run, so the comparison isolates the preconditioner. That run is the matched baseline before any claim that Nyström beats DiMuon at batch 128.
+- With matched effort, Nyström beats the better DiMuon arm by 0.0013, about three times the seed spread $\sigma \approx 0.0004$, and DiMuon with the merged rule by 0.0018. The batch-128 tie is broken.
+- The merged rule helps Nyström by 0.0025 and changes DiMuon by +0.0005. For DiMuon it differs from the standard rule mainly in the time profile of the merged step (`lora_effective_schedule.md` §3), while for Nyström it also keeps the factors balanced (§3 item 5).
+- The toy predicted the penalty reduction for Nyström but a tie with DiMuon (G2), so here the toy under-predicts.
 - Why the merged rule helps is the subject of `lora_effective_schedule.md`: the standard rules realize a different schedule from the one they are given.
 
 ## 7. Theory models tested
