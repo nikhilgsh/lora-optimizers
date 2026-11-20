@@ -775,11 +775,108 @@ def sigcurv_record(c, step, lr_t):
             A_new, B_new = c.params[j].detach(), c.params[2 + j].detach()
             dA, dB = A_new - pre["theta"][j], B_new - pre["theta"][2 + j]
             gA, gB = pre["g"][j], pre["g"][2 + j]
+            if getattr(c, "_pers", None) is not None:   # persistence probe: K-FAC factors and W's basis at this step
+                snap = c._pers["at"].setdefault(step, {})
+                snap[(nm, "A")], snap[(nm, "B")], snap[(nm, "UV")] = S_in.clone(), S_out.clone(), (U.clone(), V.clone())
             for side, S, G, D in (("A", S_in, gA, dA), ("B", S_out, gB.T, dB.T)):
                 lam, E = torch.linalg.eigh(0.5 * (S + S.T).double())
                 E = E.float()
                 out[nm][f"pp_{side}"] = dict(lam=lam.tolist(), g=(G @ E).pow(2).sum(0).tolist(),
                                              d=(D @ E).pow(2).sum(0).tolist())
+    return out
+
+
+PERS_LAM_FLOOR = 1e-7     # persistence fits: eigvecs with lam > PERS_LAM_FLOOR * lam_max
+
+
+def _pers_sides(c):
+    """{(module, side): X (r x d)}: X = A (side A, d = d_in) or Bᵀ (side B, d = d_out), detached views."""
+    return {(nm, sd): (getattr(c.net, nm).lora_A["default"].weight if sd == "A"
+                       else getattr(c.net, nm).lora_B["default"].weight.T).detach()
+            for nm in ("m1", "m2") for sd in ("A", "B")}
+
+
+def pers_init(c):
+    """Persistence probe (cell attr pers): per factor side, online sums over steps of the step Gram Σ_t Δ_tᵀΔ_t (d x d)
+    and the net step Σ_t Δ_t (r x d); snapshots at the sigcurv steps. With pers_wbasis {m: (U, V)} (r columns each),
+    also Σ_t (u_iᵀ ΔW_t v_i)² and the endpoint projections u_iᵀ(W_t - W_0)v_i of the merged W = s B A."""
+    X = _pers_sides(c)
+    c._pers = dict(X0={k: v.clone() for k, v in X.items()}, G={k: torch.zeros(v.shape[1], v.shape[1], device=v.device)
+                                                               for k, v in X.items()},
+                   net={k: torch.zeros_like(v) for k, v in X.items()}, n=0, snaps={}, at={})
+    wb = getattr(c, "pers_wbasis", None)
+    if wb is not None:
+        c._pers["W0"] = {nm: getattr(c.net, nm).dW().detach().clone() for nm in ("m1", "m2")}
+        c._pers["eW"] = {nm: torch.zeros(wb[nm][0].shape[1], device=c._pers["W0"][nm].device) for nm in ("m1", "m2")}
+
+
+@torch.no_grad()
+def pers_before(c):
+    c._pers["prev"] = {k: v.clone() for k, v in _pers_sides(c).items()}
+    if "eW" in c._pers:
+        c._pers["prevW"] = {nm: getattr(c.net, nm).dW().detach().clone() for nm in ("m1", "m2")}
+
+
+@torch.no_grad()
+def pers_after(c, step):
+    P = c._pers
+    for k, x in _pers_sides(c).items():
+        d = x - P["prev"][k]
+        P["G"][k] += d.T @ d
+        P["net"][k] += d
+    P["n"] += 1
+    if "eW" in P:
+        for nm in ("m1", "m2"):
+            U, V = c.pers_wbasis[nm]
+            dW = getattr(c.net, nm).dW() - P["prevW"][nm]
+            P["eW"][nm] += ((U.T @ dW) * V.T).sum(1).pow(2)
+    if step in c.sc_steps:
+        X = _pers_sides(c)
+        sn = dict(n=P["n"], G={k: v.clone() for k, v in P["G"].items()}, net={k: v.clone() for k, v in P["net"].items()},
+                  disp={k: X[k] - P["X0"][k] for k in X})
+        if "eW" in P:
+            sn["eW"] = {nm: v.clone() for nm, v in P["eW"].items()}
+            sn["nW"] = {nm: ((c.pers_wbasis[nm][0].T @ (getattr(c.net, nm).dW() - P["W0"][nm])) *
+                             c.pers_wbasis[nm][1].T).sum(1).pow(2) for nm in ("m1", "m2")}
+        P["snaps"][step] = sn
+
+
+def pers_record(c, ref_fracs=(0.5, 1.0)):
+    """Per (module, side), reference basis = eigvecs v_j / eigvals lam_j of the exact K-FAC factor at the sigcurv step
+    nearest each ref frac, and per window [0, t] (each sigcurv step t): E_j = v_jᵀ(Σ Δᵀ Δ)v_j, N_j = ||(Σ Δ) v_j||²
+    (online), N_end_j = ||(X_t - X_0) v_j||² (endpoints), pt_j = N_j / (n E_j) ∈ [0, 1] (n = steps in the window;
+    1 = every step along v_j points the same way, ~1/n = a random walk, ->0 = cancellation)."""
+    P = c._pers
+    steps = sorted(P["snaps"])
+    out = dict(kind="persist", windows=[dict(step=s_, frac=s_ / c.T, n=P["snaps"][s_]["n"]) for s_ in steps], refs={},
+               sanity={})
+    worst_N, worst_pt = 0.0, 0.0
+    for rf in ref_fracs:
+        st = min(P["at"], key=lambda s_: abs(s_ / c.T - rf))
+        R = {}
+        for nm in ("m1", "m2"):
+            for sd in ("A", "B"):
+                lam, E = torch.linalg.eigh(0.5 * (P["at"][st][(nm, sd)] + P["at"][st][(nm, sd)].T).double())
+                E = E.float()
+                rows = []
+                for s_ in steps:
+                    sn = P["snaps"][s_]
+                    En = ((sn["G"][(nm, sd)] @ E) * E).sum(0)
+                    N = (sn["net"][(nm, sd)] @ E).pow(2).sum(0)
+                    Ne = (sn["disp"][(nm, sd)] @ E).pow(2).sum(0)
+                    pt = N / (sn["n"] * En).clamp_min(1e-300)
+                    worst_N = max(worst_N, ((N - Ne).abs().max() / Ne.max().clamp_min(1e-300)).item())
+                    worst_pt = max(worst_pt, pt.max().item())
+                    rows.append(dict(step=s_, E=En.tolist(), N=N.tolist()))
+                R[f"{nm}{sd}"] = dict(lam=lam.tolist(), windows=rows)
+        out["refs"][f"{rf:g}"] = dict(step=st, frac=st / c.T, sides=R)
+    out["sanity"] = dict(max_rel_N_online_vs_endpoint=worst_N, max_pt=worst_pt)
+    if "eW" in P:
+        out["W"] = {nm: [dict(step=s_, E=P["snaps"][s_]["eW"][nm].tolist(), N=P["snaps"][s_]["nW"][nm].tolist())
+                         for s_ in steps] for nm in ("m1", "m2")}
+    st = max(P["at"])
+    out["UV_final"] = {nm: [x.tolist() for x in P["at"][st][(nm, "UV")]] for nm in ("m1", "m2")}
+    out["UV_step"] = st
     return out
 
 
@@ -818,6 +915,10 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                     c.net.m1.lora_B["default"].weight, c.net.m2.lora_B["default"].weight]   # probe_record order
         c.bn_steps = {int(round(c.T * f)) for f in (getattr(c, "bn_fracs", None) or [])}
         c.sc_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "sc_fracs", None) or [])}
+        c._pers = None
+        if getattr(c, "pers", False):
+            assert c.sc_steps, "the persistence probe snapshots at the sigcurv steps (sc_fracs)"
+            pers_init(c)
         w = getattr(c, "probe_window", 1)
         c.d1_steps = {s for f in (getattr(c, "d1_fracs", None) or [])
                       for s in range(max(1, int(round(c.T * f)) - w + 1), int(round(c.T * f)) + 1)}
@@ -963,6 +1064,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         sharp_cells = [c for c in cells if (t + 1) in c.sharp_steps and c.dead_at is None and t < c.T]
         for c in sharp_cells:
             c._sh = [q.detach().clone() for q in c.params]
+        for c in cells:                               # persistence probe: factors before the step
+            if c._pers is not None and c.dead_at is None and t < c.T:
+                pers_before(c)
         h1_cells = [c for c in cells if getattr(c, "h1_diag", False) and (t + 1) in c.rec and c.dead_at is None
                     and t < c.T]
         for c in h1_cells:                            # H1: factors before the step (realized dA, dB after it)
@@ -1031,6 +1135,8 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             if (t + 1) in c.sc_steps and c.dead_at is None and t < c.T:
                 c.probes.append(sigcurv_record(c, t + 1, c.lrs[t]))
                 c._sc_pre = None
+            if c._pers is not None and c.dead_at is None and t < c.T:
+                pers_after(c, t + 1)
         for c in cells:
             if t + 1 in c.rec and not c.done and t < c.T:
                 record(c, t + 1)
@@ -1038,6 +1144,10 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
                 c.final = (quad_eval(c),) * 2 if c.quad else ce.evaluate(c.net, c.pb)
         if log_every and (t + 1) % log_every == 0:
             print(json.dumps(dict(step=t + 1, of=Tmax, sec=round(time.time() - t0, 1))), flush=True)
+    for c in cells:
+        if c._pers is not None and c.dead_at is None:
+            c.probes.append(pers_record(c))
+            c._pers = None
     for f in fwd:                                     # gn probe: per-step series -> window means and spike flags
         if f["gn"] and f["gn_hist"]:
             G = torch.stack(f["gn_hist"]).cpu()       # (steps, cells, 2)

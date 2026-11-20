@@ -60,6 +60,137 @@ def cmd_run(B, out, dev_ok=False):
           flush=True)
 
 
+TUNED_ONESIDED = {128: 0.71, 16: 0.3}     # nys_onesided_mfro best final KL in toy_B{128,16}.jsonl (bracketed grids)
+
+
+def cmd_persist(B, out, dev_ok=False):
+    """PART 5: persistence of factor steps along fixed K-FAC eigvecs (runner pers probe), the three arms at their tuned
+    lr. Pass 1 records the final W bases; pass 2 replays the same cells with pers_wbasis = those bases for the merged-W
+    accounting (the trajectory is the same: the probes use their own generators; finals compared bit for bit)."""
+    import torch
+    import ce_mgd as mg
+    import lora_teacher_ce_batched as tb
+    from ce_rng_device_check import fingerprint
+    from lora_teacher_ce_zo import REF_FP
+    torch.backends.cuda.matmul.allow_tf32 = False
+    B = int(B)
+    gpu, fp = torch.cuda.get_device_name(0), fingerprint()
+    if not dev_ok and fp != REF_FP:
+        raise SystemExit(f"data fingerprint {fp!r} != reference {REF_FP!r} (Blackwell only)")
+    over = {"N": int(os.environ["SC_N"])} if os.environ.get("SC_N") else {}     # smoke only
+    base = mg.g_namespace(**over)
+    arms = [("dimuon_mfro", TUNED[("dimuon_mfro", B)]), ("nys_mfro", TUNED[("nys_mfro", B)]),
+            ("nys_onesided_mfro", TUNED_ONESIDED[B])]
+    mk = lambda **kw: [tb.cell_namespace(base, opt=o, B=B, m=base.m, lr=lr, seed=0, beta1=None, step_compile=False,
+                                         sc_fracs=list(SC_FRACS), pers=True, **kw) for o, lr in arms]
+    t0 = time.time()
+    r1 = tb.run_batch(mk(), "cuda", log_every=1000)
+    t1 = time.time()
+    cells = mk()
+    for c, r in zip(cells, r1):
+        pr = next(p for p in r["probes"] if p["kind"] == "persist")
+        c.pers_wbasis = {nm: tuple(torch.tensor(x, device="cuda") for x in pr["UV_final"][nm]) for nm in ("m1", "m2")}
+    r2 = tb.run_batch(cells, "cuda", log_every=1000)
+    sec = (t1 - t0, time.time() - t1)
+    same = [a["final"] == b["final"] and a["curve"] == b["curve"] for a, b in zip(r1, r2)]
+    for a, b in zip(r1, r2):                                  # pass 2 contributes the merged-W accounting only
+        pa = next(p for p in a["probes"] if p["kind"] == "persist")
+        pa["W"] = next(p for p in b["probes"] if p["kind"] == "persist")["W"]
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    with open(out, "a") as f:
+        f.write(json.dumps(dict(cmd="persist", B=B, gpu=gpu, fingerprint=fp, sec=[round(x, 1) for x in sec],
+                                replay_bitwise=same, knobs=over, argv=sys.argv, runs=r1,
+                                t=time.strftime("%Y-%m-%d %H:%M:%S"))) + "\n")
+    print(json.dumps(dict(B=B, sec=sec, replay_bitwise=same, finals={r["opt"]: r["final"] for r in r1},
+                          sanity=[next(p for p in r["probes"] if p["kind"] == "persist")["sanity"] for r in r1])),
+          flush=True)
+
+
+def _loglin(x, y, floor):
+    """OLS slope and R² of log y on log x over x > floor max(x), y > 0."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = (x > floor * x.max()) & (y > 0)
+    lx, ly = np.log(x[m]), np.log(y[m])
+    xc, yc = lx - lx.mean(), ly - ly.mean()
+    b = (xc * yc).sum() / (xc * xc).sum()
+    return float(b), float((xc * yc).sum() ** 2 / ((xc * xc).sum() * (yc * yc).sum())), m
+
+
+def summary_persist(out_dir):
+    from scipy.stats import spearmanr
+    files = sorted(glob.glob(os.path.join(out_dir, "toy5_B*.jsonl")))
+    if not files:
+        return []
+    L = ["PART 5 toy: persistence of factor steps along fixed curvature directions",
+         "basis: v_j, lam_j = eigvecs / eigvals of the exact K-FAC factor (A: E[inp inpᵀ]; B: E[Jᵀ(diag p - ppᵀ)J]) at a "
+         "reference time (ref t/T = 1 or 0.5); window [0, t], n = optimizer steps in it;",
+         "E_j = Σ_t ||Δ_t v_j||² (summed step energy), N_j = ||Σ_t Δ_t v_j||² = ||(X_t - X_0) v_j||² (net displacement), "
+         "π_j = N_j / (n E_j) ∈ [0, 1] (1 = every step along v_j has the same sign, ~1/n = random walk, 0 = cancel);",
+         "s_E, s_π, s_N = OLS slopes of log E, log π, log N on log lam (lam > 1e-7 lam_max), R² in brackets; "
+         "s_N = s_E + s_π holds exactly for OLS on one mask (residual shown); ρπλ = Spearman(π_j, lam_j);",
+         "ρ = Spearman(σ_i, h^GN_i) of the module's merged W at the window end (part 2). Prediction under test: "
+         "s_π < 0 (steep steps cancel), more negative for Nystrom, and sign s_N = sign ρ.",
+         "NOTE: N_j / E_j alone is not bounded by 1 (n aligned steps give n); π is normalised by n, which shifts log π by "
+         "a constant per window and leaves s_π unchanged.", ""]
+    agree = {"A": [], "B": [], "A+B": [], "A_E": [], "B_E": []}
+    for f in files:
+        for line in open(f):
+            rec = json.loads(line)
+            L.append(f"=== B{rec['B']} ({rec['gpu']}; fingerprint {'= REF' if 'Blackwell' in rec['gpu'] else rec['fingerprint']};"
+                     f" passes {rec['sec']} s; replay bitwise {rec['replay_bitwise']}; {f})")
+            for r in rec["runs"]:
+                pr = next(p for p in r["probes"] if p["kind"] == "persist")
+                sc = {round(p["frac"], 3): p for p in r["probes"] if p["kind"] == "sigcurv"}
+                L.append(f"--- {r['opt']} lr {r['lr']:g}: final KL {r['final']:.5f}; sanity: max rel |N online - N "
+                         f"endpoint| {pr['sanity']['max_rel_N_online_vs_endpoint']:.1e}, max π {pr['sanity']['max_pt']:.3f}")
+                for rk, ref in pr["refs"].items():
+                    L.append(f"  ref t/T {ref['frac']:.2f}:  side | window t/T: s_π   (full window [0,T]: s_E [R²] s_π [R²] "
+                             "s_N [R²] resid ρπλ | ρ)")
+                    for side, sd in ref["sides"].items():
+                        lam = sd["lam"]
+                        sp = []
+                        for w in sd["windows"]:
+                            n = next(x["n"] for x in pr["windows"] if x["step"] == w["step"])
+                            pi = np.asarray(w["N"]) / np.maximum(n * np.asarray(w["E"]), 1e-300)
+                            sp.append(_loglin(lam, pi, 1e-7)[0])
+                        w = sd["windows"][-1]
+                        n = pr["windows"][-1]["n"]
+                        E, N = np.asarray(w["E"]), np.asarray(w["N"])
+                        pi = N / np.maximum(n * E, 1e-300)
+                        sE, rE, m = _loglin(lam, E, 1e-7)
+                        sP, rP, _ = _loglin(lam, pi, 1e-7)
+                        sN, rN, _ = _loglin(lam, N, 1e-7)
+                        rpl = spearmanr(np.asarray(lam)[m], pi[m])[0]
+                        rho = sc[round(pr["windows"][-1]["frac"], 3)][side[:2]]["rho_gn"]
+                        if rk == "1":
+                            agree[side[2]].append((np.sign(sN), np.sign(rho), r["opt"], rec["B"], side))
+                            agree[side[2] + "_E"].append((np.sign(sE), np.sign(rho)))
+                        L.append(f"    {side:4s} | " + " ".join(f"{x:+.2f}" for x in sp)
+                                 + f"  ({sE:+.2f} [{rE:.2f}] {sP:+.2f} [{rP:.2f}] {sN:+.2f} [{rN:.2f}] "
+                                   f"{sN - sE - sP:+.0e} {rpl:+.2f} | {rho:+.2f})")
+                if "W" in pr:
+                    fin = sc[max(sc)]
+                    cells = []
+                    for nm in ("m1", "m2"):
+                        w = pr["W"][nm][-1]
+                        n = pr["windows"][-1]["n"]
+                        E, N = np.asarray(w["E"]), np.asarray(w["N"])
+                        pi = N / np.maximum(n * E, 1e-300)
+                        sg, h = np.asarray(fin[nm]["sigma"]), np.asarray(fin[nm]["h_gn"])
+                        cells.append(f"{nm}: ρ(σ,E) {spearmanr(sg, E)[0]:+.2f} ρ(σ,π) {spearmanr(sg, pi)[0]:+.2f} "
+                                     f"ρ(h,E) {spearmanr(h, E)[0]:+.2f} ρ(h,π) {spearmanr(h, pi)[0]:+.2f} "
+                                     f"π range [{pi.min():.2g}, {pi.max():.2g}]")
+                    L.append("  merged W along final u_i v_iᵀ (window [0,T]; N_i = σ_i² since W_0 = 0): " + "; ".join(cells))
+            L.append("")
+    for k in ("A", "B"):
+        v = agree[k]
+        if v:
+            L.append(f"sign(s_N) = sign(ρ), side {k}, ref t/T 1, window [0,T]: {sum(a == b for a, b, *_ in v)}/{len(v)}; "
+                     f"sign(s_E) = sign(ρ): {sum(a == b for a, b in agree[k + '_E'])}/{len(agree[k + '_E'])}")
+    L.append("")
+    return L
+
+
 def _g_final(opt, B, lr):
     if not os.path.exists(G_RUNS):
         return None
@@ -108,6 +239,7 @@ def cmd_summary(out_dir):
                     L.append(f"  {p['frac']:5.2f} | " + " | ".join(cells) + f" | {kap[0]:.3g}, {kap[1]:.3g}")
             L.append("")
     L += summary_pp(out_dir)
+    L += summary_persist(out_dir)
     txt = "\n".join(L)
     open(os.path.join(out_dir, "toy_summary.txt"), "w").write(txt + "\n")
     print(txt)
@@ -182,6 +314,8 @@ def summary_pp(out_dir):
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         cmd_run(sys.argv[2], sys.argv[3], dev_ok="--dev_ok" in sys.argv)
+    elif sys.argv[1] == "persist":
+        cmd_persist(sys.argv[2], sys.argv[3], dev_ok="--dev_ok" in sys.argv)
     elif sys.argv[1] == "summary":
         cmd_summary(sys.argv[2])
     else:
