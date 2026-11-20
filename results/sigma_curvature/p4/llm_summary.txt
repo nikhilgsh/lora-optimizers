@@ -1,0 +1,96 @@
+PART 1 (LLM, Llama-3.2-1B r256 OpenMath): curvature along W's singular directions u_i v_iᵀ (scripts/diag/sigma_curvature.py)
+contexts: 16 x 2048-token eval-split slots, docs [0, 64], 28380 positions (same as scripts/diag/rside_conditioning.py)
+h^GN_i = mean_t (v_iᵀx_t)²(u_iᵀd_t)²; h^KFAC_i = mean_t (v_iᵀx_t)² · mean_t (u_iᵀd_t)²; d_t from labels sampled from the model (one per token) unless marked 'true' (data labels, empirical Fisher)
+ρ(σ,h) = Spearman over the r = 256 directions of one matrix; top/bot = mean h over the 10% largest-σ directions / mean h over the 10% smallest; ρ(GN,KFAC) = Spearman(h^GN, h^KFAC) over directions
+cells: median [q25, q75] over 112 matrices; by-type rows: median per module type
+
+=== dimuon_b16_s1000: dimuon-lora step 1000  (context CE 0.43492; 1.61 s/ctx)
+  cross-check vs results/rside_conditioning/rr/dimuon_b16_s1000_step1000.npz: max rel |Δσ| 5.9e-08; min over matrices of Spearman(h^KFAC_true, saved diag(A_true_Ct)diag(B_Ct)/σ²) = 1.0000
+  quantity                                all   q | k | v | o | gate | up | down
+  GN ρ(σ,h)           +0.714 [+0.458, +0.821]   +0.782 | +0.354 | -0.063 | +0.775 | +0.630 | +0.818 | +0.961
+  GN top/bot                1.92 [1.47, 2.91]   3.31 | 1.7 | 0.586 | 1.96 | 1.49 | 1.91 | 3.52
+  GN ρ(GN,KFAC)       +0.942 [+0.884, +0.972]   +0.985 | +0.891 | +0.413 | +0.951 | +0.919 | +0.959 | +0.985
+  KFAC ρ(σ,h)         +0.711 [+0.452, +0.830]   +0.777 | +0.369 | +0.229 | +0.806 | +0.634 | +0.823 | +0.964
+  KFAC top/bot              1.79 [1.41, 2.62]   3.07 | 1.43 | 1.15 | 2 | 1.41 | 1.88 | 3.27
+  GN_true ρ(σ,h)      +0.710 [+0.460, +0.822]   +0.782 | +0.352 | -0.053 | +0.779 | +0.629 | +0.809 | +0.962
+  GN_true top/bot           1.93 [1.48, 2.93]   3.26 | 1.72 | 0.551 | 2 | 1.47 | 1.92 | 3.66
+  GN_true ρ(GN,KFAC)    +0.943 [+0.872, +0.968]   +0.983 | +0.876 | +0.397 | +0.953 | +0.905 | +0.958 | +0.984
+  KFAC_true ρ(σ,h)    +0.712 [+0.430, +0.829]   +0.776 | +0.344 | +0.259 | +0.816 | +0.631 | +0.826 | +0.963
+  KFAC_true top/bot          1.77 [1.39, 2.58]   3.09 | 1.42 | 1.22 | 2.02 | 1.42 | 1.88 | 3.32
+
+=== mfro_dimuon_b128_s375: dimuon-split-lora step 375  (context CE 0.41944; 0.91 s/ctx)
+  cross-check vs results/rside_conditioning/rr/mfro_dimuon_b128_s375_step375.npz: max rel |Δσ| 5.9e-08; min over matrices of Spearman(h^KFAC_true, saved diag(A_true_Ct)diag(B_Ct)/σ²) = 1.0000
+  quantity                                all   q | k | v | o | gate | up | down
+  GN ρ(σ,h)           +0.891 [+0.775, +0.928]   +0.893 | +0.584 | +0.720 | +0.888 | +0.921 | +0.920 | +0.959
+  GN top/bot                2.55 [2.01, 3.25]   4.01 | 1.79 | 1.6 | 2.22 | 2.92 | 2.37 | 3.1
+  GN ρ(GN,KFAC)       +0.969 [+0.857, +0.979]   +0.981 | +0.843 | +0.618 | +0.956 | +0.975 | +0.974 | +0.983
+  KFAC ρ(σ,h)         +0.890 [+0.753, +0.919]   +0.899 | +0.574 | +0.744 | +0.893 | +0.904 | +0.920 | +0.965
+  KFAC top/bot              2.57 [2.08, 3.29]   3.64 | 1.8 | 2.35 | 2.15 | 2.63 | 2.32 | 3.05
+  GN_true ρ(σ,h)      +0.889 [+0.771, +0.925]   +0.896 | +0.573 | +0.724 | +0.883 | +0.922 | +0.916 | +0.958
+  GN_true top/bot           2.61 [2.01, 3.34]   4 | 1.72 | 1.61 | 2.22 | 2.9 | 2.38 | 3.09
+  GN_true ρ(GN,KFAC)    +0.968 [+0.847, +0.977]   +0.978 | +0.832 | +0.612 | +0.955 | +0.973 | +0.974 | +0.983
+  KFAC_true ρ(σ,h)    +0.890 [+0.753, +0.919]   +0.899 | +0.567 | +0.734 | +0.891 | +0.905 | +0.918 | +0.963
+  KFAC_true top/bot            2.57 [2.1, 3.3]   3.71 | 1.8 | 2.25 | 2.15 | 2.68 | 2.32 | 3.07
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  (context CE 0.33348; 0.90 s/ctx)
+  cross-check vs results/rside_conditioning/rr/nystrom_k2048_b16_s9000_step9000.npz: max rel |Δσ| 5.9e-08; min over matrices of Spearman(h^KFAC_true, saved diag(A_true_Ct)diag(B_Ct)/σ²) = 1.0000
+  quantity                                all   q | k | v | o | gate | up | down
+  GN ρ(σ,h)           -0.928 [-0.964, -0.859]   -0.978 | -0.955 | -0.881 | -0.934 | -0.938 | -0.879 | -0.684
+  GN top/bot            0.241 [0.0737, 0.416]   0.0234 | 0.0515 | 0.282 | 0.274 | 0.352 | 0.375 | 0.599
+  GN ρ(GN,KFAC)       +0.951 [+0.861, +0.978]   +0.989 | +0.964 | +0.382 | +0.976 | +0.961 | +0.920 | +0.855
+  KFAC ρ(σ,h)         -0.932 [-0.970, -0.843]   -0.984 | -0.934 | -0.270 | -0.945 | -0.960 | -0.912 | -0.747
+  KFAC top/bot             0.348 [0.1, 0.515]   0.025 | 0.089 | 0.811 | 0.279 | 0.384 | 0.367 | 0.602
+  GN_true ρ(σ,h)      -0.927 [-0.963, -0.858]   -0.979 | -0.957 | -0.883 | -0.934 | -0.935 | -0.877 | -0.668
+  GN_true top/bot       0.252 [0.0653, 0.416]   0.0235 | 0.0504 | 0.285 | 0.273 | 0.344 | 0.374 | 0.608
+  GN_true ρ(GN,KFAC)    +0.954 [+0.860, +0.974]   +0.989 | +0.959 | +0.411 | +0.974 | +0.962 | +0.925 | +0.843
+  KFAC_true ρ(σ,h)    -0.932 [-0.971, -0.846]   -0.985 | -0.936 | -0.243 | -0.944 | -0.958 | -0.921 | -0.738
+  KFAC_true top/bot       0.346 [0.104, 0.517]   0.0249 | 0.0825 | 0.854 | 0.28 | 0.38 | 0.369 | 0.606
+
+PART 4 (LLM): effective preconditioning power (sigma_curvature.part4)
+per matrix and side: v_j, lam_j = eigvecs / eigvals of the dense K-FAC factor (A: S_in = mean x xᵀ; B: S_out = mean d dᵀ, sampled labels; 16 contexts); g_j = ||G v_j||² with G the held-out factor gradient (true labels, token mean, 16 contexts);
+d_j = ||Δ v_j||² with Δ the optimizer's realized factor step from the checkpoint state fed G (real optimizer, run's clip, lr = run base lr, wd 0). OLS over eigvecs with lam > 1e-6 lam_max:
+log g = γ log lam + c;  log(d/g) = -2p log lam + c';  γ-2p = slope of log d on log lam. Cells: median over the 16 matrices of a type [R²γ, R²p medians].
+prediction: sign ρ(σ, h^GN) (part 1, sampled labels) = sign(γ-2p), per side and with (γ-2p)_A + (γ-2p)_B per matrix; reported as the fraction of the 112 matrices agreeing and Spearman over matrices.
+
+=== dimuon_b16_s1000: dimuon-lora step 1000  (step ‖Δ‖ 0.345; total grad norm before clip 0.26)
+  type   |     γA     pA  (γ-2p)A [R²γ R²p] |     γB     pB  (γ-2p)B [R²γ R²p] | ρ(σ,h^GN)
+  q      |  +1.00  +0.26    +0.49 [0.98 0.89] |  +0.87  +0.30    +0.27 [0.97 0.92] | +0.78
+  k      |  +1.02  +0.27    +0.50 [0.95 0.83] |  +0.78  +0.40    -0.01 [0.95 0.93] | +0.35
+  v      |  +1.13  +0.31    +0.50 [0.88 0.70] |  +0.24  +0.09    +0.03 [0.40 0.35] | -0.06
+  o      |  +1.00  +0.30    +0.39 [0.99 0.96] |  +0.70  +0.11    +0.47 [0.94 0.60] | +0.78
+  gate   |  +1.01  +0.21    +0.59 [0.99 0.90] |  +0.49  +0.20    +0.10 [0.95 0.93] | +0.63
+  up     |  +1.01  +0.22    +0.59 [0.99 0.90] |  +0.55  +0.12    +0.29 [0.93 0.81] | +0.82
+  down   |  +1.03  +0.28    +0.49 [0.99 0.96] |  +0.66  +0.10    +0.46 [0.96 0.65] | +0.96
+  all    |  +1.02  +0.27    +0.50 [0.99 0.90] |  +0.61  +0.13    +0.23 [0.94 0.80] | +0.71
+  prediction, side A  : sign agreement 0.902 (sign(ρ) > 0 in 0.90, γ-2p > 0 in 1.00); Spearman(ρ, γ-2p) -0.121
+  prediction, side B  : sign agreement 0.795 (sign(ρ) > 0 in 0.90, γ-2p > 0 in 0.89); Spearman(ρ, γ-2p) +0.816
+  prediction, side A+B: sign agreement 0.902 (sign(ρ) > 0 in 0.90, γ-2p > 0 in 1.00); Spearman(ρ, γ-2p) +0.775
+
+=== mfro_dimuon_b128_s375: dimuon-split-lora step 375  (step ‖Δ‖ 3.62; total grad norm before clip 0.368)
+  type   |     γA     pA  (γ-2p)A [R²γ R²p] |     γB     pB  (γ-2p)B [R²γ R²p] | ρ(σ,h^GN)
+  q      |  +0.99  +0.24    +0.52 [0.99 0.89] |  +0.85  +0.30    +0.24 [0.97 0.93] | +0.89
+  k      |  +1.03  +0.24    +0.52 [0.95 0.81] |  +0.77  +0.40    -0.02 [0.96 0.95] | +0.58
+  v      |  +1.18  +0.30    +0.54 [0.82 0.57] |  +0.27  +0.12    +0.02 [0.52 0.47] | +0.72
+  o      |  +0.99  +0.31    +0.35 [1.00 0.97] |  +0.68  +0.09    +0.47 [0.94 0.59] | +0.89
+  gate   |  +0.99  +0.17    +0.66 [0.99 0.89] |  +0.46  +0.17    +0.11 [0.92 0.89] | +0.92
+  up     |  +1.00  +0.18    +0.66 [0.99 0.89] |  +0.50  +0.12    +0.25 [0.91 0.81] | +0.92
+  down   |  +1.04  +0.25    +0.54 [0.99 0.96] |  +0.66  +0.09    +0.46 [0.95 0.61] | +0.96
+  all    |  +1.01  +0.24    +0.55 [0.99 0.89] |  +0.58  +0.13    +0.20 [0.94 0.77] | +0.89
+  prediction, side A  : sign agreement 0.991 (sign(ρ) > 0 in 1.00, γ-2p > 0 in 0.99); Spearman(ρ, γ-2p) +0.223
+  prediction, side B  : sign agreement 0.839 (sign(ρ) > 0 in 1.00, γ-2p > 0 in 0.84); Spearman(ρ, γ-2p) +0.593
+  prediction, side A+B: sign agreement 1.000 (sign(ρ) > 0 in 1.00, γ-2p > 0 in 1.00); Spearman(ρ, γ-2p) +0.699
+
+=== nystrom_k2048_b16_s9000: kl-lowrank-polar-lora step 9000  (step ‖Δ‖ 0.623; total grad norm before clip 0.664)
+  type   |     γA     pA  (γ-2p)A [R²γ R²p] |     γB     pB  (γ-2p)B [R²γ R²p] | ρ(σ,h^GN)
+  q      |  +0.99  +0.55    -0.14 [0.99 0.91] |  +0.85  +0.62    -0.39 [0.98 0.96] | -0.98
+  k      |  +1.04  +0.56    -0.10 [0.96 0.89] |  +0.77  +0.60    -0.43 [0.95 0.94] | -0.96
+  v      |  +1.17  +0.63    -0.11 [0.84 0.85] |  +0.20  +0.14    -0.09 [0.34 0.33] | -0.88
+  o      |  +0.99  +0.65    -0.31 [1.00 0.98] |  +0.68  +0.31    +0.04 [0.94 0.76] | -0.93
+  gate   |  +1.00  +0.44    +0.11 [0.99 0.84] |  +0.48  +0.39    -0.31 [0.96 0.97] | -0.94
+  up     |  +1.00  +0.46    +0.10 [0.99 0.85] |  +0.53  +0.29    -0.05 [0.93 0.81] | -0.88
+  down   |  +1.04  +0.46    +0.12 [1.00 0.94] |  +0.62  +0.30    +0.01 [0.95 0.77] | -0.68
+  all    |  +1.02  +0.53    -0.04 [0.99 0.89] |  +0.59  +0.33    -0.10 [0.94 0.80] | -0.93
+  prediction, side A  : sign agreement 0.571 (sign(ρ) > 0 in 0.01, γ-2p > 0 in 0.42); Spearman(ρ, γ-2p) +0.445
+  prediction, side B  : sign agreement 0.777 (sign(ρ) > 0 in 0.01, γ-2p > 0 in 0.23); Spearman(ρ, γ-2p) +0.604
+  prediction, side A+B: sign agreement 0.777 (sign(ρ) > 0 in 0.01, γ-2p > 0 in 0.21); Spearman(ρ, γ-2p) +0.811
+
