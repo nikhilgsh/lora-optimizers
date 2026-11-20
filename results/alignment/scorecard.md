@@ -146,6 +146,50 @@ Toy (per example, all four factors; ± = jackknife; ‖ḡ‖² estimator / popu
 
 Seed σ: LLM 0.00035, 0.00035 (logs/e2_seeds_rr_arms_llama32_openmath_r256_gpuxl (PoLoRA constant lr 0.01, B16, 9000 steps, seeds 1-3, two arms)); project SIGMA 0.0017. Toy: per-seed paired gaps in row 1 notes.
 
+
+## Hardening rows T1–T7 (B128; `harden_rows`)
+
+LLM = Llama-3.2-1B r256 B128 Nyström merged rule unless stated (logs and `results/sigma_curvature/wsd_b128`); toy = `scripts/toy/lora_teacher_ce_harden.py` records. Relative gaps: LLM Δ/CE (held-out CE, irreducible floor unknown); toy both Δ/CE and Δ/KL with the teacher entropy H.
+
+| row | quantity | LLM | toy: sweep G | score: sweep G |
+|---|---|---|---|---|
+| T1 | WSD50 − linear, identity r side | Δ -0.00164; Δ/CE -0.473% (lr* 0.2/0.34) | Δ +1.51e-04; Δ/CE +0.004%; Δ/KL +0.12% (H 4.126; lr* 0.5041/0.71) | Δ/CE NO (sign); Δ/KL NO (sign) |
+| T1 | cosine − linear, r×r whitening | Δ +0.00438; Δ/CE +1.257% (lr* 0.34/0.34) | Δ -2.33e-04; Δ/CE -0.005%; Δ/KL -0.19% (H 4.126; lr* 1/0.71) | Δ/CE NO (sign); Δ/KL NO (sign) |
+| T1 | quadratic − linear, r×r whitening | Δ +0.00717; Δ/CE +2.060% (lr* 0.34/0.34; EDGE ['nys_mfro/poly']: bound) | Δ -1.78e-04; Δ/CE -0.004%; Δ/KL -0.14% (H 4.126; lr* 1.41/0.71) | Δ/CE NO (sign); Δ/KL NO (sign) |
+| T2 | identity − r×r whitening r side, linear | Δ -0.00081; Δ/CE -0.232% (lr* 0.34/0.34) | Δ +1.09e-04; Δ/CE +0.003%; Δ/KL +0.09% (H 4.126; lr* 0.71/0.71) | Δ/CE NO (sign); Δ/KL NO (sign) |
+| T3 | merged rule − standard, Nyström | Δ -0.00254; Δ/CE -0.725% (lr* 0.34/0.1) | Δ -7.31e-04; Δ/CE -0.017%; Δ/KL -0.59% (H 4.126; lr* 0.71/0.55) | Δ/CE NO (toy/LLM = 0.024); Δ/KL yes |
+| T3 | merged rule − standard, DiMuon | Δ +0.00054; Δ/CE +0.155% (lr* 0.2/0.01) | Δ -7.52e-05; Δ/CE -0.002%; Δ/KL -0.06% (H 4.126; lr* 0.55/0.055) | Δ/CE NO (sign); Δ/KL NO (sign) |
+| T4 | SNR(f)/SNR(0.1), identity r side WSD50 | f0.1: 1, f0.25: 0.156, f0.5: 0.162, f0.75: 0.11, f1: 0.0774 | f0.1: 1, f0.25: 0.127, f0.5: 0.0975, f0.75: 0.0508, f1: 0.00736 (lr 0.5041, seed 0) | f0.25: yes; f1.0: NO (toy/LLM = 0.095) |
+| T5 | ρ(σ,h^GN) start → end, toy nys_mfro | +0.86 → +0.63 (median over 112 matrices); DiMuon B16 +0.71, merged DiMuon B128 +0.89 | m1 -0.04→-0.77, m2 -0.88→-0.56 | m1: NO (sign); m2: NO (sign) |
+| T5 | ρ(σ,h^GN) start → end, toy dimuon_mfro | +0.86 → +0.63 (median over 112 matrices); DiMuon B16 +0.71, merged DiMuon B128 +0.89 | m1 -0.01→-0.52, m2 -0.72→-0.57 | m1: NO (sign); m2: NO (sign) |
+| T6 | persistence slope s_π (and s_E), window [0,T], toy nys_mfro | s_π -0.08 → -0.11, s_E +0.23 → +0.09 (median of 8 sides) | s_π -0.51, s_E +0.33 (median of 4 sides) | NO (toy/LLM = 4.5) |
+| T6 | persistence slope s_π (and s_E), window [0,T], toy dimuon_mfro | s_π -0.08 → -0.11, s_E +0.23 → +0.09 (median of 8 sides) | s_π -0.57, s_E +0.50 (median of 4 sides) | NO (toy/LLM = 5.1) |
+| T7 | effective power p, input side, toy nys_mfro | 0.29 → 0.43 | m1 0.38→0.38, m2 0.30→0.37 | m1: yes; m2: yes |
+| T7 | effective power p, input side, toy dimuon_mfro | 0.29 → 0.43 | m1 0.39→0.19, m2 0.20→0.28 | m1: NO (toy/LLM = 0.44); m2: yes |
+| T7 | gradient tilt γ_A (input side) start/mid/end, toy nys_mfro | 1.02/1.02/1.02 | m1 1.13/1.35/1.03, m2 0.83/1.12/1.05 | m1: yes; m2: yes |
+| T7 | gradient tilt γ_A (input side) start/mid/end, toy dimuon_mfro | 1.02/1.02/1.02 | m1 1.19/1.42/1.07, m2 0.84/1.14/1.04 | m1: yes; m2: yes |
+| T7 | gradient tilt γ_B (output side) start/mid/end, toy nys_mfro | 0.61/0.59/0.58 | m1 1.44/1.48/1.32, m2 1.62/1.45/1.55 | m1: NO (toy/LLM = 2.5); m2: NO (toy/LLM = 2.5) |
+| T7 | gradient tilt γ_B (output side) start/mid/end, toy dimuon_mfro | 0.61/0.59/0.58 | m1 1.46/1.55/1.31, m2 1.81/1.75/1.68 | m1: NO (toy/LLM = 2.7); m2: NO (toy/LLM = 3) |
+
+Score lines (aligned = same sign and |toy/LLM| within 2×):
+  T1 WSD50 − linear, identity r side: sweep G: Δ/CE NO (sign); Δ/KL NO (sign)
+  T1 cosine − linear, r×r whitening: sweep G: Δ/CE NO (sign); Δ/KL NO (sign)
+  T1 quadratic − linear, r×r whitening: sweep G: Δ/CE NO (sign); Δ/KL NO (sign)
+  T2 identity − r×r whitening r side, linear: sweep G: Δ/CE NO (sign); Δ/KL NO (sign)
+  T3 merged rule − standard, Nyström: sweep G: Δ/CE NO (toy/LLM = 0.024); Δ/KL yes
+  T3 merged rule − standard, DiMuon: sweep G: Δ/CE NO (sign); Δ/KL NO (sign)
+  T4 SNR(f)/SNR(0.1), identity r side WSD50: sweep G: f0.25: yes; f1.0: NO (toy/LLM = 0.095)
+  T5 ρ(σ,h^GN) start → end, toy nys_mfro: sweep G: m1: NO (sign); m2: NO (sign)
+  T5 ρ(σ,h^GN) start → end, toy dimuon_mfro: sweep G: m1: NO (sign); m2: NO (sign)
+  T6 persistence slope s_π (and s_E), window [0,T], toy nys_mfro: sweep G: NO (toy/LLM = 4.5)
+  T6 persistence slope s_π (and s_E), window [0,T], toy dimuon_mfro: sweep G: NO (toy/LLM = 5.1)
+  T7 effective power p, input side, toy nys_mfro: sweep G: m1: yes; m2: yes
+  T7 effective power p, input side, toy dimuon_mfro: sweep G: m1: NO (toy/LLM = 0.44); m2: yes
+  T7 gradient tilt γ_A (input side) start/mid/end, toy nys_mfro: sweep G: m1: yes; m2: yes
+  T7 gradient tilt γ_A (input side) start/mid/end, toy dimuon_mfro: sweep G: m1: yes; m2: yes
+  T7 gradient tilt γ_B (output side) start/mid/end, toy nys_mfro: sweep G: m1: NO (toy/LLM = 2.5); m2: NO (toy/LLM = 2.5)
+  T7 gradient tilt γ_B (output side) start/mid/end, toy dimuon_mfro: sweep G: m1: NO (toy/LLM = 2.7); m2: NO (toy/LLM = 3)
+
 ## Verdicts
 
 **Takeaway.** The toy gets the ordering and the timing of the Nyström advantage right: Nyström beats PoLoRA, the lead peaks early, and most of it is gone by the end of the decay. It overstates the size of the lead by 5–100×. The main measured cause is gradient noise: per optimizer step, the toy is 3–45× more noise-dominated than the LLM (row 5). Use the toy for signs and orderings. Do not use its magnitudes or its batch-size trends for the LLM until it is recalibrated.

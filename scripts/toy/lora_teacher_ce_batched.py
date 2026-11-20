@@ -66,7 +66,8 @@ import lora_teacher as lt
 import lora_teacher_ce as ce
 
 PROBLEM_KNOBS = ("d_in", "d_h", "V", "kstar", "a", "beta", "zipf", "tau_max", "base_scale", "delta_scale",
-                 "n_eval", "problem_seed")
+                 "n_eval", "problem_seed", "teacher_input_align")
+KNOB_DEFAULTS = {"teacher_input_align": 0.0}     # knobs added after older namespaces/records were written
 OPT_KNOBS = ("r", "k", "oversample", "refresh_frac", "T_ref", "N")
 # Compiled optimizer step (lora_playground.step_compile, CUDA only). A cell's `step_compile` (--step_compile /
 # --no-step_compile; None when unset) picks it: None -> the opts in STEP_COMPILE_DEFAULT_OPTS, True -> every opt in
@@ -79,7 +80,7 @@ STEP_COMPILE_OPTS = ("dimuon", "polora", "nys")
 STEP_COMPILE_DEFAULT_OPTS = ("polora", "nys")
 STEP_COMPILE_MODE = "reduce-overhead"
 RECORD_KNOBS = ("N", "m", "d_in", "d_h", "V", "r", "kstar", "a", "beta", "zipf", "tau_max", "base_scale",
-                "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval")
+                "delta_scale", "k", "oversample", "refresh_frac", "T_ref", "problem_seed", "n_eval", "teacher_input_align")
 
 
 class PerCellLR:
@@ -899,7 +900,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         c.idx = j
         c.T = c.N // c.B
         c.n = c.B * c.m
-        pkey = tuple(getattr(c, k) for k in PROBLEM_KNOBS)
+        pkey = tuple(getattr(c, k, KNOB_DEFAULTS.get(k)) for k in PROBLEM_KNOBS)
         if pkey not in problems:
             problems[pkey] = ce.make_problem(c, dev)
         c.pb, c.pkey = problems[pkey], pkey
@@ -1181,7 +1182,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         r["curve"] = c.curve
         if c.probes:
             r["probes"] = c.probes
-        r["knobs"] = {k: getattr(c, k) for k in RECORD_KNOBS}
+        r["knobs"] = {k: getattr(c, k, KNOB_DEFAULTS.get(k)) for k in RECORD_KNOBS}
         r["knobs"]["T_ref"] = t_ref(c)
         r["knobs"]["schedule"] = c.schedule
         if c.opt in KFR_VARIANTS:

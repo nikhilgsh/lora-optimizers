@@ -173,8 +173,287 @@ def write_md(rows, extra):
     s_ = extra["sigma_llm_seed"]
     L += ["", f"Seed σ: LLM {', '.join(f'{v:.5f}' for v in s_['values'])} ({s_['src']}); project SIGMA "
           f"{s_['project_SIGMA']}. Toy: per-seed paired gaps in row 1 notes.", ""]
+    if extra.get("harden_md"):
+        L += ["", "## Hardening rows T1–T7 (B128; `harden_rows`)", "",
+              "LLM = Llama-3.2-1B r256 B128 Nyström merged rule unless stated (logs and "
+              "`results/sigma_curvature/wsd_b128`); toy = `scripts/toy/lora_teacher_ce_harden.py` records. Relative gaps: "
+              "LLM Δ/CE (held-out CE, irreducible floor unknown); toy both Δ/CE and Δ/KL with the teacher entropy H.", "",
+              extra["harden_md"], ""]
     L += [VERDICTS]
     open(os.path.join(OUT, "scorecard.md"), "w").write("\n".join(L) + "\n")
+
+
+# ---------------------------------------------------------------------------------------------- hardening rows T1-T7
+# LLM side: Llama-3.2-1B r256 OpenMath, B128, Nystrom (kl-lowrank-polar-lora) unless stated; every number read from the
+# run logs or the WSD-trajectory outputs below. Toy side: lora_teacher_ce_harden.py records (rows / probe commands).
+HARDEN_LLM_GROUPS = {   # (arm, schedule) -> log groups (B128, T 1125)
+    ("nys_onesided_mfro", "linear"): ["mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b128",
+                                      "mfro_lowrank_lin0_onesided_lrbr_k256_llama32_openmath_r256_b128"],
+    ("nys_onesided_mfro", "wsd"): ["mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128"],
+    ("nys_mfro", "linear"): ["mfro_lowrank_lin0_k256_llama32_openmath_r256_b128",
+                             "mfro_lowrank_lin0_k256_llama32_openmath_r256_b128_hi"],
+    ("nys_mfro", "cos"): ["mfro_lowrank_cos_k256_llama32_openmath_r256_b128",
+                          "mfro_lowrank_cos_lrbr_k256_llama32_openmath_r256_b128"],
+    ("nys_mfro", "poly"): ["mfro_lowrank_hold0sq_lr051_k256_llama32_openmath_r256_b128",
+                           "mfro_lowrank_hold0sq_lrbr_k256_llama32_openmath_r256_b128"],
+    ("nys", "linear"): LLM_GROUPS[("nys", 128)],
+    ("dimuon", "linear"): LLM_GROUPS[("dimuon", 128)],
+    ("dimuon_mfro", "linear"): ["mfro_dimuon_lin0_llama32_openmath_r256_b128",
+                                "mfro_dimuon_lin0_llama32_openmath_r256_b128_lo"],
+}
+WSD_ROOT = os.path.join(ROOT, "results/sigma_curvature/wsd_b128")
+WSD_TASK = 1            # the tuned lr (0.2) of the WSD50 trajectory run
+LLM_PP_FLOOR = 1e-6     # scripts/diag/sigma_curvature.py LAM_FLOOR (part 4)
+TOY_PP_FLOOR = 1e-7     # lora_teacher_ce_sigma_curv.LAM_FLOOR
+
+
+def llm_tuned(groups):
+    """min over lr of the final (step-1125) eval loss across the groups' B128 runs; bracketed = interior optimum."""
+    v = {}
+    for g in groups:
+        for f in sorted(glob.glob(os.path.join(ROOT, "logs", g, "run_info/logs/log_*.out"))):
+            c, ev, _ = read_log(f)
+            T = c["max_steps"]
+            if T != 1125 or c["batch_size"] * c["grad_accum_steps"] != 128 or T not in ev or c["warmup_steps"] != 0:
+                continue
+            v[c["lr"]] = ev[T]
+    lrs = sorted(v)
+    b = min(lrs, key=lambda l: v[l])
+    return dict(best=v[b], lr=b, bracketed=0 < lrs.index(b) < len(lrs) - 1, grid={l: round(v[l], 5) for l in lrs})
+
+
+def _ols(x, y):
+    import numpy as np
+    xc, yc = x - x.mean(), y - y.mean()
+    return float((xc * yc).sum() / (xc * xc).sum())
+
+
+def pp_fit(lam, g, d, floor):
+    """gamma (log g on log lam) and p (log d/g = -2p log lam) over lam > floor lam_max (sigma_curvature.pp_fit)."""
+    import numpy as np
+    lam, g, d = (np.asarray(x, float) for x in (lam, g, d))
+    m = (lam > floor * lam.max()) & (g > 0) & (d > 0)
+    x = np.log(lam[m])
+    return dict(gamma=_ols(x, np.log(g[m])), p=-_ols(x, np.log(d[m] / g[m])) / 2)
+
+
+def llm_traj():
+    """WSD50 B128 trajectory (task WSD_TASK): per step median rho(sigma, h^GN), median gamma/p per side over the 112
+    matrices, median s_pi over the 8 persist sides (basis at the last step, origin = init), SNR = 128 / B_noise."""
+    import numpy as np
+    d = os.path.join(WSD_ROOT, f"task_{WSD_TASK}")
+    summ = json.load(open(os.path.join(d, "llm_summary.json")))
+    meta = json.load(open(os.path.join(d, "llm_meta.json")))
+    n = len(meta["names"])
+    out = {}
+    for lb, ck in meta["ckpts"].items():
+        st_ = ck["step"]
+        z = np.load(os.path.join(d, f"p4_{lb}_step{st_}.npz"))
+        fits = {s: [pp_fit(z[f"{i}/lam_{s}"], z[f"{i}/g_{s}"], z[f"{i}/d_{s}"], LLM_PP_FLOOR) for i in range(n)]
+                for s in "AB"}
+        out[st_] = dict(rho=summ[lb]["stats"]["GN/rho"]["median"],
+                        **{f"{k}{s}": float(np.median([f[k] for f in fits[s]])) for s in "AB" for k in ("gamma", "p")})
+    pers = json.load(open(os.path.join(WSD_ROOT, f"persist_task{WSD_TASK}.json")))
+    R = pers["refs"][max(pers["refs"], key=int)]
+    for j, row in enumerate(next(iter(R.values()))):
+        out.setdefault(row["step"], {})["s_pi"] = float(np.median([rows[j]["s_pi"] for rows in R.values()]))
+        out[row["step"]]["s_E"] = float(np.median([rows[j]["s_E"] for rows in R.values()]))
+    for r in map(json.loads, open(os.path.join(WSD_ROOT, "bnoise.jsonl"))):
+        if f"_t{WSD_TASK}_" in r["tag"]:
+            out.setdefault(int(r["tag"].rsplit("_s", 1)[1]), {})["snr"] = 128 / r["parts"]["all"]["B_noise"]
+    return dict(sorted(out.items()))
+
+
+def toy_tune(runs, opt, sched):
+    """{best, lr, bracketed, seeds: {seed: (KL, CE)}} over a rows-batch record's (opt, schedule) cells."""
+    by = collections.defaultdict(dict)
+    for r in runs:
+        if r["opt"] == opt and r["knobs"]["schedule"] == sched:
+            by[r["lr"]][r["seed"]] = (r["final"] if r["final"] is not None else math.inf, r.get("ce") or math.inf)
+    lrs = sorted(by)
+    if not lrs:
+        return None
+    mk = {l: mean([v[0] for v in by[l].values()]) for l in lrs}
+    b = min(lrs, key=lambda l: mk[l])
+    return dict(best=mk[b], lr=b, bracketed=0 < lrs.index(b) < len(lrs) - 1, seeds=by[b])
+
+
+def toy_rel(a, b):
+    """Paired (a - b) over seeds: (mean Δ, Δ / mean CE_b, Δ / mean KL_b, teacher entropy H = CE - KL)."""
+    ss = sorted(set(a["seeds"]) & set(b["seeds"]))
+    dlt = mean([a["seeds"][s][0] - b["seeds"][s][0] for s in ss])
+    kl, ce = mean([b["seeds"][s][0] for s in ss]), mean([b["seeds"][s][1] for s in ss])
+    return dlt, dlt / ce, dlt / kl, ce - kl
+
+
+def toy_probe_read(rec_runs, opt, lr):
+    """rho (m1, m2) first/last, gamma_A / p_A per module at first / mid / last sigcurv step, median s_pi / s_E over the 4
+    factor sides (window [0, T], basis at T)."""
+    import numpy as np
+    r = next((x for x in rec_runs if x["opt"] == opt and abs(x["lr"] - lr) < 1e-9), None)
+    if r is None:
+        return None
+    sc = sorted([p for p in r.get("probes", []) if p.get("kind") == "sigcurv"], key=lambda p: p["frac"])
+    o = dict(final=r["final"], lr=r["lr"])
+    for m in ("m1", "m2"):
+        o[f"rho_{m}"] = (sc[0][m]["rho_gn"], sc[-1][m]["rho_gn"])
+        for side in "AB":
+            fs = [pp_fit(**{k: p[m][f"pp_{side}"][k] for k in ("lam", "g", "d")}, floor=TOY_PP_FLOOR)
+                  for p in sc if f"pp_{side}" in p[m]]
+            o[f"gamma{side}_{m}"] = (fs[0]["gamma"], fs[len(fs) // 2]["gamma"], fs[-1]["gamma"]) if fs else None
+            o[f"p{side}_{m}"] = (fs[0]["p"], fs[-1]["p"]) if fs else None
+    pr = next((p for p in r.get("probes", []) if p.get("kind") == "persist"), None)
+    if pr is not None:
+        n = pr["windows"][-1]["n"]
+        sp, se = [], []
+        for sd in pr["refs"]["1"]["sides"].values():
+            lam = np.asarray(sd["lam"])
+            w = sd["windows"][-1]
+            E, N = np.asarray(w["E"]), np.asarray(w["N"])
+            m_ = (lam > 1e-7 * lam.max()) & (E > 0) & (N > 0)
+            x = np.log(lam[m_])
+            sp.append(_ols(x, np.log(N[m_] / (n * E[m_]))))
+            se.append(_ols(x, np.log(E[m_])))
+        o["s_pi"], o["s_E"] = float(np.median(sp)), float(np.median(se))
+    return o
+
+
+def harden_rows(toy_sets):
+    """Scorecard rows T1-T7. toy_sets: [(column name, rows-record path or None, probe-record path or None,
+    probe setting label or None)]. Returns (rows, llm_info). A toy cell without its run reads 'TODO: <command>'."""
+    llm = {k: llm_tuned(g) for k, g in HARDEN_LLM_GROUPS.items()}
+    tr = llm_traj()
+    s0, s1 = min(tr), max(tr)
+    llm_sum = json.load(open(os.path.join(ROOT, "results/sigma_curvature/llm_summary.json")))
+    rows = []
+
+    def load_rec(path, cmd, setting=None):
+        if not path or not os.path.exists(path):
+            return None
+        recs = [json.loads(l) for l in open(path)]
+        recs = [x for x in recs if x["cmd"] == cmd]
+        return recs[-1] if recs else None
+
+    def lrel(a, b):
+        return (llm[a]["best"] - llm[b]["best"]) / llm[b]["best"], llm[a]["best"] - llm[b]["best"]
+
+    gap_defs = [("T1", "WSD50 − linear, identity r side", ("nys_onesided_mfro", "wsd"), ("nys_onesided_mfro", "linear")),
+                ("T1", "cosine − linear, r×r whitening", ("nys_mfro", "cos"), ("nys_mfro", "linear")),
+                ("T1", "quadratic − linear, r×r whitening", ("nys_mfro", "poly"), ("nys_mfro", "linear")),
+                ("T2", "identity − r×r whitening r side, linear", ("nys_onesided_mfro", "linear"), ("nys_mfro", "linear")),
+                ("T3", "merged rule − standard, Nyström", ("nys_mfro", "linear"), ("nys", "linear")),
+                ("T3", "merged rule − standard, DiMuon", ("dimuon_mfro", "linear"), ("dimuon", "linear"))]
+    for row, name, a, b in gap_defs:
+        lr_, ld = lrel(a, b)
+        edge = [f"{k[0]}/{k[1]}" for k in (a, b) if not llm[k]["bracketed"]]
+        cells = {}
+        for col, rp, _, _ in toy_sets:
+            rec = load_rec(rp, "rows")
+            if rec is None:
+                cells[col] = ("TODO: lora_teacher_ce_harden.py rows <out> <k=v>", None)
+                continue
+            ta, tb_ = toy_tune(rec["runs"], a[0], a[1]), toy_tune(rec["runs"], b[0], b[1])
+            dlt, rce, rkl, H = toy_rel(ta, tb_)
+            ed = [f"{k[0]}/{k[1]}" for k, t in ((a, ta), (b, tb_)) if not t["bracketed"]]
+            cells[col] = (f"Δ {dlt:+.2e}; Δ/CE {rce * 100:+.3f}%; Δ/KL {rkl * 100:+.2f}% (H {H:.3f}; lr* {ta['lr']:g}/"
+                          f"{tb_['lr']:g}" + (f"; EDGE {ed}" if ed else "") + ")", (rce, rkl))
+        rows.append(dict(row=row, name=name, llm=f"Δ {ld:+.5f}; Δ/CE {lr_ * 100:+.3f}% (lr* {llm[a]['lr']:g}/{llm[b]['lr']:g}"
+                         + (f"; EDGE {edge}: bound" if edge else "") + ")", llm_v=lr_, toy=cells,
+                         src="LLM logs " + ", ".join(HARDEN_LLM_GROUPS[a] + HARDEN_LLM_GROUPS[b])))
+    # T4 SNR shape on one trajectory: SNR(t) / SNR(first point, f = 0.1)
+    snr = {s: v["snr"] for s, v in tr.items() if "snr" in v}
+    f0 = min(snr)
+    llm_shape = {round(s / 1125, 3): snr[s] / snr[f0] for s in snr}
+    cells = {}
+    for col, rp, _, _ in toy_sets:
+        rec = load_rec(rp, "rows")
+        if rec is None:
+            cells[col] = ("TODO: rows command (B_noise on onesided WSD cells)", None)
+            continue
+        t = toy_tune(rec["runs"], "nys_onesided_mfro", "wsd")
+        cand = [r for r in rec["runs"] if r["opt"] == "nys_onesided_mfro" and r["knobs"]["schedule"] == "wsd"
+                and r["seed"] == 0 and any(p.get("kind") == "bnoise" for p in r.get("probes", []))]
+        r = min(cand, key=lambda r: abs(math.log(r["lr"] / t["lr"])))
+        pts = {round(p["frac"], 3): p["B_over_Bnoise"] for p in r["probes"] if p.get("kind") == "bnoise"}
+        ref = pts[min(pts)]
+        sh = {f: v / ref for f, v in sorted(pts.items())}
+        cells[col] = (", ".join(f"f{f:g}: {v:.3g}" for f, v in sh.items()) + f" (lr {r['lr']:g}, seed 0)",
+                      (sh.get(0.25), sh.get(1.0)))
+    rows.append(dict(row="T4", name="SNR(f)/SNR(0.1), identity r side WSD50", llm=", ".join(
+        f"f{f:g}: {v:.3g}" for f, v in llm_shape.items()), llm_v=(llm_shape.get(0.25), llm_shape.get(1.0)), toy=cells,
+        src="results/sigma_curvature/wsd_b128/bnoise.jsonl"))
+    # T5-T7 from the probe records (nys_mfro / dimuon_mfro at the sweep-G tuned lr)
+    probe_q = [("T5", "ρ(σ,h^GN) start → end", lambda o: f"m1 {o['rho_m1'][0]:+.2f}→{o['rho_m1'][1]:+.2f}, m2 "
+                f"{o['rho_m2'][0]:+.2f}→{o['rho_m2'][1]:+.2f}", lambda o: (o["rho_m1"][1], o["rho_m2"][1]),
+                f"{tr[s0]['rho']:+.2f} → {tr[s1]['rho']:+.2f} (median over 112 matrices); DiMuon B16 "
+                f"{llm_sum['dimuon_b16_s1000']['stats']['GN/rho']['median']:+.2f}, merged DiMuon B128 "
+                f"{llm_sum['mfro_dimuon_b128_s375']['stats']['GN/rho']['median']:+.2f}", tr[s1]["rho"]),
+               ("T6", "persistence slope s_π (and s_E), window [0,T]",
+                lambda o: f"s_π {o['s_pi']:+.2f}, s_E {o['s_E']:+.2f} (median of 4 sides)",
+                lambda o: o["s_pi"], f"s_π {tr[s0]['s_pi']:+.2f} → {tr[s1]['s_pi']:+.2f}, s_E {tr[s0]['s_E']:+.2f} → "
+                f"{tr[s1]['s_E']:+.2f} (median of 8 sides)", tr[s1]["s_pi"]),
+               ("T7", "effective power p, input side", lambda o: f"m1 {o['pA_m1'][0]:.2f}→{o['pA_m1'][1]:.2f}, m2 "
+                f"{o['pA_m2'][0]:.2f}→{o['pA_m2'][1]:.2f}", lambda o: (o["pA_m1"][1], o["pA_m2"][1]),
+                f"{tr[s0]['pA']:.2f} → {tr[s1]['pA']:.2f}", tr[s1]["pA"]),
+               ("T7", "gradient tilt γ_A (input side) start/mid/end", lambda o: "m1 " + "/".join(
+                   f"{x:.2f}" for x in o["gammaA_m1"]) + ", m2 " + "/".join(f"{x:.2f}" for x in o["gammaA_m2"]),
+                lambda o: (o["gammaA_m1"][1], o["gammaA_m2"][1]),
+                "/".join(f"{tr[s]['gammaA']:.2f}" for s in (s0, sorted(tr)[len(tr) // 2], s1)), tr[s1]["gammaA"]),
+               ("T7", "gradient tilt γ_B (output side) start/mid/end", lambda o: "m1 " + "/".join(
+                   f"{x:.2f}" for x in o["gammaB_m1"]) + ", m2 " + "/".join(f"{x:.2f}" for x in o["gammaB_m2"]),
+                lambda o: (o["gammaB_m1"][1], o["gammaB_m2"][1]),
+                "/".join(f"{tr[s]['gammaB']:.2f}" for s in (s0, sorted(tr)[len(tr) // 2], s1)), tr[s1]["gammaB"])]
+    for row, name, ft, fv, ltxt, lv in probe_q:
+        for opt, lr in (("nys_mfro", 1.0), ("dimuon_mfro", 0.55)):
+            cells = {}
+            for col, _, pp, lab in toy_sets:
+                rec = load_rec(pp, "probe")
+                runs = [r for r in rec["runs"] if lab is None or toy_label(r["knobs"]) == lab] if rec else []
+                o = toy_probe_read(runs, opt, lr) if runs else None
+                cells[col] = (ft(o), fv(o)) if o else ("TODO: lora_teacher_ce_harden.py probe", None)
+            rows.append(dict(row=row, name=f"{name}, toy {opt}", llm=ltxt, llm_v=lv, toy=cells,
+                             src="results/sigma_curvature/wsd_b128 (task 1, lr 0.2) via llm_traj(); llm_summary.json"))
+    for r in rows:
+        for col, (txt, v) in r["toy"].items():
+            r.setdefault("score", {})[col] = score_cell(r["row"], v, r["llm_v"])
+    return rows, dict(llm_tuned={f"{a}/{b}": v for (a, b), v in llm.items()}, llm_traj=tr)
+
+
+def toy_label(knobs):
+    """lora_teacher_ce_harden.label: setting name from a record's knobs."""
+    return f"b{knobs['beta']:g}_al{knobs.get('teacher_input_align', 0.0):g}_k{knobs['kstar']}"
+
+
+def score_cell(row, tv, lv):
+    """aligned = same sign and |toy/LLM| within 2x (row-specific value pairs)."""
+    if tv is None:
+        return "TODO"
+    if row in ("T1", "T2", "T3"):
+        return f"Δ/CE {aligned(tv[0], lv)}; Δ/KL {aligned(tv[1], lv)}"
+    if row == "T4":
+        return "; ".join(f"f{f}: {aligned(t, l)}" for f, t, l in zip((0.25, 1.0), tv, lv))
+    if isinstance(tv, tuple):
+        return "; ".join(f"{m}: {aligned(t, lv)}" for m, t in zip(("m1", "m2"), tv))
+    return aligned(tv, lv)
+
+
+def harden_text(toy_sets):
+    rows, info = harden_rows(toy_sets)
+    L = ["| row | quantity | LLM | " + " | ".join(f"toy: {c[0]} | score: {c[0]}" for c in toy_sets) + " |",
+         "|---|---|---|" + "---|---|" * len(toy_sets)]
+    for r in rows:
+        L.append(f"| {r['row']} | {r['name']} | {r['llm']} | " + " | ".join(
+            f"{r['toy'][c[0]][0]} | {r['score'][c[0]]}" for c in toy_sets) + " |")
+    L.append("")
+    L.append("Score lines (aligned = same sign and |toy/LLM| within 2×):")
+    for r in rows:
+        L.append(f"  {r['row']} {r['name']}: " + " || ".join(f"{c[0]}: {r['score'][c[0]]}" for c in toy_sets))
+    return "\n".join(L), rows, info
+
+
+HARDEN_DIR = os.path.join(TOY, "harden")
+HARDEN_SETS = [("sweep G", os.path.join(HARDEN_DIR, "rows_G.jsonl"), os.path.join(HARDEN_DIR, "probe.jsonl"),
+                "b0.15_al0_k16")]
 
 
 def main():
@@ -563,6 +842,9 @@ def main():
                                   f"so the CI is optimistic)", src="results/alignment/adamw_curve_fit.json"))
 
     os.makedirs(OUT, exist_ok=True)
+    htxt, hrows, hinfo = harden_text(HARDEN_SETS)
+    extra["harden"] = dict(rows=hrows, info=hinfo, sets=HARDEN_SETS)
+    extra["harden_md"] = htxt
     write_md(rows, extra)
     json.dump(dict(rows=rows, extra=extra), open(os.path.join(OUT, "scorecard.json"), "w"), indent=1, default=str)
     for r in rows:
@@ -571,4 +853,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "harden":       # T1-T7 only
+        print(harden_text(HARDEN_SETS)[0])
+    else:
+        main()

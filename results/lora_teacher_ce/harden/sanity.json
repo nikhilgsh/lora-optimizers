@@ -1,0 +1,27 @@
+{
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "fingerprint": "NVIDIA RTX PRO 6000 Blackwell Server Edition x_eval 418.321441 p_eval 590.187863 x -3752.169022 y 1432653",
+ "cells": 27,
+ "sec": 45.3,
+ "pairs": [
+  [
+   0.55,
+   0,
+   0.12345600128173828,
+   0.12345600128173828
+  ],
+  [
+   0.55,
+   1,
+   0.123565673828125,
+   0.123565673828125
+  ],
+  [
+   0.55,
+   2,
+   0.12358379364013672,
+   0.12358379364013672
+  ]
+ ],
+ "bitwise": true
+}

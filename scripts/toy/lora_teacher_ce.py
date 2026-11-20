@@ -53,12 +53,41 @@ def make_problem(a_, dev):
     D2 = (torch.randn(V, a_.kstar, generator=g) / math.sqrt(a_.kstar)) @ \
         (torch.randn(a_.kstar, d_h, generator=g) / math.sqrt(d_h))
     b = -a_.zipf * torch.log(torch.arange(1, V + 1, dtype=torch.float32))
+    align = float(getattr(a_, "teacher_input_align", 0.0))
+    if align != 0.0:                      # default 0: this branch is skipped and the problem is bit for bit unchanged
+        D1 = align_teacher_input(D1, Vx, lam, a_.kstar, align)
     pb = dict(Vx=Vx, sq=lam.sqrt(), W1=W1, W2=W2, b=b,
               T1=W1 + a_.delta_scale * D1, T2=W2 + a_.delta_scale * D2)
     pb = {k: v.to(dev) for k, v in pb.items()}
     ge = torch.Generator(device=dev).manual_seed(30_000 + a_.problem_seed)
     pb["x_eval"], pb["p_eval"] = sample(pb, a_, a_.n_eval, ge, dev)
     return pb
+
+
+def align_teacher_input(D1, Vx, lam, k, align):
+    """Rotate the teacher delta's input-side singular vectors toward Σ_x's top-k eigenvectors (knob teacher_input_align).
+
+    In Σ_x's eigenbasis, G = D1 Vx = U S V0ᵀ (V0: d_in x k). E = the first k eigen-coordinates, R = polar(E ᵀV0) the
+    k x k rotation matching V0 to E (Procrustes), and with φ = align · π/2:
+        V(φ) = polar(cos φ · V0 + sin φ · E R)     (align 0: V0; align 1: E R, i.e. inside the top-k eigenspace)
+    D1' = c · U S V(φ)ᵀ Vxᵀ, with c chosen so the output signal energy tr(D1' Σ_x D1'ᵀ) = tr(D1 Σ_x D1ᵀ): the knob moves
+    WHERE the teacher's signal lives in input space, not how much signal there is. U, the singular-value ratios and
+    the output side are unchanged. Float64 arithmetic, cast back to D1's dtype."""
+    def polar(M):
+        u, _, vh = torch.linalg.svd(M, full_matrices=False)
+        return u @ vh
+    G = D1.double() @ Vx.double()
+    U, S, Vh = torch.linalg.svd(G, full_matrices=False)
+    U, S, V0 = U[:, :k], S[:k], Vh[:k].T
+    E = torch.zeros_like(V0)
+    E[:k, :k] = torch.eye(k, dtype=V0.dtype)
+    R = polar(V0[:k, :])
+    phi = align * math.pi / 2
+    V = polar(math.cos(phi) * V0 + math.sin(phi) * (E @ R))
+    G2 = (U * S[None, :]) @ V.T
+    lam = lam.double()
+    c = math.sqrt(((G * G) @ lam).sum().item() / ((G2 * G2) @ lam).sum().item())
+    return (c * G2 @ Vx.double().T).to(D1.dtype)
 
 
 def sample(pb, a_, n, g, dev):
@@ -215,6 +244,10 @@ def add_args(ap):
     ap.add_argument("--refresh_frac", type=float, default=200 / 9000)
     ap.add_argument("--T_ref", type=int, default=4000)
     ap.add_argument("--problem_seed", type=int, default=0)
+    ap.add_argument("--teacher_input_align", type=float, default=0.0,
+                    help="rotate the teacher's input singular vectors toward Σ_x's top-k eigenvectors by angle "
+                         "align·π/2 at fixed output signal energy (0 = today's teacher, bit for bit; 1 = inside the "
+                         "top-k eigenspace); align_teacher_input")
     ap.add_argument("--schedule", default="linear", choices=["linear", "const_avg", "inv_t"],
                     help="linear decay to 0 | constant lr, report the uniform average of the merged deltas B·A over "
                          "steps (avg_from·T, T] (last iterate in final_iter) | η0/(1 + t/(t0_frac·T))")
