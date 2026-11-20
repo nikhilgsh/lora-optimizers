@@ -159,6 +159,12 @@ class OptimizerConfig:
     cw_rebalance_every: int = 0
     # r-side switch (CurvatureWhitenLoRA, precond=product): steps t > S run precond=one-sided. None = off.
     cw_rside_switch_step: int | None = None
+    # Decoupled r side (CurvatureWhitenLoRA): estimator / direction slots product|identity (None = precond's),
+    # and what the switch at cw_rside_switch_step changes: both | direction | ramp (over cw_rside_ramp_steps).
+    cw_rside_estimator: str | None = None
+    cw_rside_direction: str | None = None
+    cw_rside_switch_kind: str = "both"
+    cw_rside_ramp_steps: int = 0
     # Path to a realized merged-step schedule JSON (CurvatureWhitenLoRA cw_step_schedule).
     cw_step_schedule: str | None = None
     cw_factor_a: float = 0.0

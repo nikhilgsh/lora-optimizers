@@ -1375,6 +1375,22 @@ def make_parser():
                              "(C_B = C_A = I_r) for the rest; d-side P, Q, momentum and the low-rank "
                              "sketch continue untouched. 'none' (default) = off. F=0 is one-sided from "
                              "step 1, F=1 never switches.")
+    parser.add_argument("--cw_rside_estimator", type=_str_or_none, default=None,
+                        choices=[None, "product", "identity"],
+                        help="CurvatureWhitenLoRA: r-side slots in the ESTIMATOR q̂ = (1/r) diag(G_Aᵀ C_B⁻¹ G_A) "
+                             "(and the low-rank sketch): product (C⁻¹) or identity (I). Default/none: what "
+                             "--precond implies.")
+    parser.add_argument("--cw_rside_direction", type=_str_or_none, default=None,
+                        choices=[None, "product", "identity"],
+                        help="CurvatureWhitenLoRA: r-side slots in the DIRECTION "
+                             "C_B^-1/2 msign(C_B^-1/2 M_A Q^-1/2) Q^-1/2: product or identity. Default/none: "
+                             "what --precond implies.")
+    parser.add_argument("--cw_rside_switch_kind", default="both", choices=["both", "direction", "ramp"],
+                        help="What --cw_rside_switch_frac changes after step S: both formulas to identity "
+                             "(default), the direction only (estimator stays product), or a ramp C^-p(t), "
+                             "p = (1/2) max(0, 1 - (t-S)/R) in both (estimator C^-2p), R = --cw_rside_ramp_steps.")
+    parser.add_argument("--cw_rside_ramp_steps", type=int, default=0,
+                        help="R for --cw_rside_switch_kind ramp (0 = off).")
     parser.add_argument("--precond", choices=sorted(PRECOND_CHOICES),
                         default=None,
                         help="What fills the two rank-side slots (C_B, C_A) in the "
@@ -1670,6 +1686,17 @@ def make_parser():
         help="Stop the loop after this step (after its checkpoint save) WITHOUT changing "
              "--max_steps, so the lr schedule is the full run's. Checkpoints are retained "
              "(the run is not a clean finish).",
+    )
+    parser.add_argument(
+        "--resume_branch", action="store_true",
+        help="Branch from --resume_from (a checkpoint of ANOTHER run): allow the checkpoint-lineage fork "
+             "even when this run's optimizer flags differ from the parent's (resume never re-reads "
+             "optimizer flags; they come from this command line), refuse to start without a loadable "
+             "checkpoint, and log a resume_branch event naming the parent checkpoint.",
+    )
+    parser.add_argument(
+        "--eval_extra_steps", default="",
+        help="Comma-separated extra steps at which to also run the held-out eval (beside --eval_every).",
     )
     parser.add_argument(
         "--branch_decay_steps", type=int, default=None,
@@ -2024,6 +2051,11 @@ def _float_or_none(x):
     return None if str(x).lower() == "none" else float(x)
 
 
+def _str_or_none(x):
+    """argparse type: a string, or None for the literal 'none'."""
+    return None if str(x).lower() == "none" else str(x)
+
+
 def rside_switch_step(args):
     """S = round(cw_rside_switch_frac * max_steps), or None when the switch is off."""
     f = getattr(args, "cw_rside_switch_frac", None)
@@ -2123,6 +2155,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_merged_keep_split=args.cw_merged_keep_split,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
+        cw_rside_estimator=args.cw_rside_estimator,
+        cw_rside_direction=args.cw_rside_direction,
+        cw_rside_switch_kind=args.cw_rside_switch_kind,
+        cw_rside_ramp_steps=args.cw_rside_ramp_steps,
         cw_step_schedule=args.cw_step_schedule,
         cw_factor_a=args.cw_factor_a,
         cw_factor_b=args.cw_factor_b,
@@ -2164,6 +2200,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
     )
     if rside_switch_step(args) is not None and getattr(optimizer, "cw_rside_switch_step", None) is None:
         raise ValueError(f"--cw_rside_switch_frac is not supported by {type(optimizer).__name__}")
+    if ((args.cw_rside_estimator, args.cw_rside_direction, args.cw_rside_switch_kind, args.cw_rside_ramp_steps)
+            != (None, None, "both", 0) and not getattr(optimizer, "_rside_decoupled", False)):
+        raise ValueError(f"--cw_rside_estimator/direction/switch_kind/ramp_steps not supported by "
+                         f"{type(optimizer).__name__}")
     return optimizer, svd_niter
 
 
@@ -2317,6 +2357,12 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),
+            "cw_rside_estimator": args.cw_rside_estimator,
+            "cw_rside_direction": args.cw_rside_direction,
+            "cw_rside_switch_kind": args.cw_rside_switch_kind,
+            "cw_rside_ramp_steps": args.cw_rside_ramp_steps,
+            "eval_extra_steps": args.eval_extra_steps,
+            "resume_branch": args.resume_branch,
             "cw_step_schedule": getattr(optimizer, "cw_step_schedule", args.cw_step_schedule),
             "cw_factor_a": getattr(optimizer, "cw_factor_a", args.cw_factor_a),
             "cw_factor_b": getattr(optimizer, "cw_factor_b", args.cw_factor_b),
@@ -2664,6 +2710,7 @@ def main():
                 _attempt,
                 resume_state,
                 allow_checkpoint_fork=(args.freeze_factorwise_slots or args.resume_override_lr
+                                       or args.resume_branch
                                        or bool(args.branch_decay_steps)),
             )
             resume_segment = resume_event["resume_segment"]
@@ -2697,6 +2744,23 @@ def main():
                 # Reseed so the post-resume sampler advances to a new
                 # deterministic position. Continuous in expectation, not bitwise.
                 set_seed(args.seed + resume_state["step"])
+    if args.resume_branch:
+        if resume_state is None:
+            raise ValueError(f"--resume_branch requires --resume_from to resolve to a usable checkpoint; "
+                             f"none was loaded from {args.resume_from!r}.")
+        log_event({
+            "event": "resume_branch",
+            "step": resume_state["step"],
+            "parent_ckpt_path": resume_state["ckpt_path"],
+            "parent_attempt_id": resume_state.get("attempt_id"),
+            "parent_checkpoint_identity": resume_state.get("checkpoint_identity"),
+            "data_cursor": ("parent_stream" if resume_replay_original_dataloader else "reseeded"),
+            "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", None),
+            "cw_rside_estimator": args.cw_rside_estimator,
+            "cw_rside_direction": args.cw_rside_direction,
+            "cw_rside_switch_kind": args.cw_rside_switch_kind,
+            "cw_rside_ramp_steps": args.cw_rside_ramp_steps,
+        })
     if args.freeze_factorwise_slots and resume_state is None:
         raise ValueError(
             "--freeze_factorwise_slots requires --resume_from to resolve to "
@@ -2787,6 +2851,7 @@ def main():
     # Checkpoint cadence: default to --eval_every (one save per eval). User
     # can override to e.g. 1000 to save less often than eval.
     ckpt_every = args.checkpoint_every or args.eval_every
+    eval_extra = {int(t) for t in str(args.eval_extra_steps).split(",") if t.strip()}
     ckpt_extra = {int(t) for t in str(args.checkpoint_extra_steps).split(",") if t.strip()}
     keep_steps = set(keep_frac_steps(args.checkpoint_keep_fracs, args.max_steps))
     probe_patterns = [t.strip() for t in str(args.persist_probe_modules).split(",") if t.strip()]
@@ -3395,7 +3460,7 @@ def main():
             window_loss_sum = 0.0
             window_tokens = 0
 
-        if step % args.eval_every == 0 or step == args.max_steps:
+        if step % args.eval_every == 0 or step == args.max_steps or step in eval_extra:
             cuda_sync()
             train_elapsed = time.perf_counter() - start - eval_elapsed
             eval_start = time.perf_counter()

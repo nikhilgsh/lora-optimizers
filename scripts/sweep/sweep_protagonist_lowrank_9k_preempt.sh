@@ -36,6 +36,17 @@
 #  32: rside_switch_frac (OPTIONAL — default "none" = off; F in [0,1] runs precond=product for the first
 #      round(F*max_steps) steps, then one-sided; requires precond=product; always passed explicitly as
 #      --cw_rside_switch_frac)
+#  33: rside_estimator  34: rside_direction (OPTIONAL — default "none" = what precond implies; product |
+#      identity: the r-side slots in the p/q estimator + low-rank sketch, resp. in the direction; always
+#      passed explicitly)
+#  35: rside_switch_kind (OPTIONAL — default both; both | direction | ramp: what changes after step S of 32)
+#  36: rside_ramp_steps (OPTIONAL — default 0; R of the ramp kind)
+#  37: branch_from (OPTIONAL — default none; a ckpt_step{N} dir of ANOTHER run: --resume_from it with
+#      --resume_branch --resume_replay_original_dataloader (same data stream as an uninterrupted run);
+#      no checkpoint dir of its own; refuses to start if the dir is not a checkpoint)
+#  38: halt_after_step (OPTIONAL — default none; --halt_after_step, the lr schedule stays max_steps')
+#  39: eval_extra_steps (OPTIONAL — default none; comma list, --eval_extra_steps)
+#  40: checkpoint_keep_fracs (OPTIONAL — default none; overrides env CHECKPOINT_KEEP_FRACS below)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 # Env CHECKPOINT_KEEP_FRACS (optional, needs CHECKPOINT_DIR): --checkpoint_keep_fracs (e.g. 0.1,0.25,0.5,0.75,1.0),
@@ -104,6 +115,23 @@ rside_switch_frac=${32:-none}
 if [ "$rside_switch_frac" != "none" ] && [ "$precond" != "product" ]; then
     echo "sweep_protagonist_lowrank_9k_preempt: rside_switch_frac (32) requires precond=product, got '$precond'" >&2; exit 2
 fi
+rside_estimator=${33:-none}
+rside_direction=${34:-none}
+rside_switch_kind=${35:-both}
+rside_ramp_steps=${36:-0}
+branch_from=${37:-none}
+halt_after_step=${38:-none}
+eval_extra_steps=${39:-none}
+keep_fracs_pos=${40:-none}
+[ "$keep_fracs_pos" != "none" ] && CHECKPOINT_KEEP_FRACS="$keep_fracs_pos"
+rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
+            --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
+extra_args=()
+[ "$halt_after_step" != "none" ] && extra_args+=(--halt_after_step "$halt_after_step")
+[ "$eval_extra_steps" != "none" ] && extra_args+=(--eval_extra_steps "$eval_extra_steps")
+if [ "$branch_from" != "none" ] && { [ ! -f "$branch_from/meta.json" ] || [ ! -f "$branch_from/_COMPLETE.json" ]; }; then
+    echo "sweep_protagonist_lowrank_9k_preempt: branch_from (37) '$branch_from' is not a complete checkpoint (meta.json + _COMPLETE.json)" >&2; exit 2
+fi
 mstep_args=()
 [ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
 [ -n "${TRAIN_LOSS_EVERY:-}" ] && mstep_args+=(--train_loss_every "$TRAIN_LOSS_EVERY")
@@ -140,6 +168,10 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
     ckpt_args+=(--checkpoint_every "${CHECKPOINT_EVERY:-500}")
     [ -n "${CHECKPOINT_KEEP_FRACS:-}" ] && ckpt_args+=(--checkpoint_keep_fracs "$CHECKPOINT_KEEP_FRACS")
     [ -n "${PERSIST_PROBE_MODULES:-}" ] && ckpt_args+=(--persist_probe_modules "$PERSIST_PROBE_MODULES")
+fi
+if [ "$branch_from" != "none" ]; then
+    # A branch resumes ANOTHER run's checkpoint and writes none of its own.
+    ckpt_args=(--resume_from "$branch_from" --resume_branch --resume_replay_original_dataloader)
 fi
 
 python train_lora.py \
@@ -187,6 +219,8 @@ python train_lora.py \
     "${mfro_args[@]}" \
     --precond "$precond" \
     --cw_rside_switch_frac "$rside_switch_frac" \
+    "${rside_args[@]}" \
+    "${extra_args[@]}" \
     "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
     "${keep_args[@]}"

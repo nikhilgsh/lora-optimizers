@@ -1694,7 +1694,9 @@ class CurvatureWhitenLoRA(Optimizer):
                  rdinv_variant="A", rdinv_delta=None, cw_metric_init="1e-12",
                  dump_pre_polar_dir=None, dump_pre_polar_every=0,
                  dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
-                 cw_small_side=True, center_stats=False, cw_rside_switch_step=None):
+                 cw_small_side=True, center_stats=False, cw_rside_switch_step=None,
+                 cw_rside_estimator=None, cw_rside_direction=None, cw_rside_switch_kind="both",
+                 cw_rside_ramp_steps=0):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -1831,6 +1833,54 @@ class CurvatureWhitenLoRA(Optimizer):
                 raise ValueError("cw_rside_switch_step switches product -> one-sided; it requires the "
                                  "resolved precond='product', soap_v=False, flat_outer=False, "
                                  f"cw_picard_iters=1 (got precond={self.precond!r}).")
+        # Decoupled r side (all None/"both"/0 = off: the branch is exactly `precond`'s).
+        # The slots (C_B, C_A) enter two formulas, and these flags choose each separately:
+        #   DIRECTION  ΔA = −η C_B^{-p_d} msign(C_B^{-p_d} M_A Q^{-1/2}) Q^{-1/2}   (B mirrors)
+        #   ESTIMATOR  q̂ = (1/r) diag(G_Aᵀ C_B^{-2 p_e} G_A),  p̂ = (1/r) diag(G_B C_A^{-2 p_e} G_Bᵀ)
+        # (the estimator also feeds the low-rank sketch). p = 1/2 is the product branch's
+        # C^{-1/2} / C^{-1}; p = 0 is the exact identity (one-sided's code path, no matmul by
+        # I). `cw_rside_estimator` / `cw_rside_direction` in {product, identity} set the
+        # base p_e / p_d (default: what `precond` implies). With a switch step S (precond
+        # product), steps t > S change them by `cw_rside_switch_kind`:
+        #   both       p_d = p_e = 0                  (the hard switch above)
+        #   direction  p_d = 0, p_e stays 1/2          (product estimator, identity direction)
+        #   ramp       p_d = p_e = p(t) = (1/2) max(0, 1 - (t-S)/R),  R = cw_rside_ramp_steps
+        # A fractional p is C_d^{-p} with C_d = C + δ λ_max(C) I (the gram_ns path's damping)
+        # through one fp64 eigh (nlalib.spd.damped_inv_power); the estimator uses its
+        # square, as the product branch uses PAh @ PAh.
+        if cw_rside_estimator not in (None, "product", "identity"):
+            raise ValueError(f"cw_rside_estimator must be product/identity/None, got {cw_rside_estimator!r}")
+        if cw_rside_direction not in (None, "product", "identity"):
+            raise ValueError(f"cw_rside_direction must be product/identity/None, got {cw_rside_direction!r}")
+        if cw_rside_switch_kind not in ("both", "direction", "ramp"):
+            raise ValueError(f"cw_rside_switch_kind must be both/direction/ramp, got {cw_rside_switch_kind!r}")
+        self.cw_rside_estimator = cw_rside_estimator
+        self.cw_rside_direction = cw_rside_direction
+        self.cw_rside_switch_kind = str(cw_rside_switch_kind)
+        self.cw_rside_ramp_steps = int(cw_rside_ramp_steps or 0)
+        if (self.cw_rside_switch_kind == "ramp") != (self.cw_rside_ramp_steps > 0):
+            raise ValueError("cw_rside_ramp_steps >= 1 goes with cw_rside_switch_kind='ramp' and only with it "
+                             f"(got kind={self.cw_rside_switch_kind!r}, R={self.cw_rside_ramp_steps}).")
+        if self.cw_rside_switch_kind != "both" and self.cw_rside_switch_step is None:
+            raise ValueError("cw_rside_switch_kind other than 'both' needs cw_rside_switch_step.")
+        self._rside_decoupled = (cw_rside_estimator is not None or cw_rside_direction is not None
+                                 or self.cw_rside_switch_kind != "both")
+        if self._rside_decoupled:
+            bad = [k for k, ok in (("precond in product/one-sided", self.precond in ("product", "one-sided")),
+                                   ("kl_coupled", kl_coupled), ("diag_metric", self.diag_metric),
+                                   ("soap_v=False", not soap_v), ("flat_outer=False", not flat_outer),
+                                   ("cw_picard_iters=1", cw_picard_iters == 1),
+                                   ("precond_method=gram_ns", self.precond_method == "gram_ns"),
+                                   ("cw_unpinned=False", not cw_unpinned)) if not ok]
+            if bad:
+                raise ValueError("cw_rside_estimator/direction/switch_kind require " + ", ".join(bad))
+            if self.cw_rside_switch_step is not None and (
+                    cw_rside_estimator == "identity" or cw_rside_direction == "identity"):
+                raise ValueError("a switch starts from the product r side: leave cw_rside_estimator/direction "
+                                 "unset (or product) with cw_rside_switch_step.")
+        self._rr_t = 0                    # optimizer step counter as of the current step()
+        self._rr_marker_pending = False   # [cw_rside] marker, printed from the branch that ran
+        self._rr_prev_p = None
         self.freeze_factorwise_slots = bool(freeze_factorwise_slots)
         if self.freeze_factorwise_slots and self.precond != "factorwise":
             raise ValueError(
@@ -2404,6 +2454,15 @@ class CurvatureWhitenLoRA(Optimizer):
             if switched and not self._rside_switched:
                 self._rside_marker_pending = True    # cleared inside the one-sided branch
             self._rside_switched = switched
+        if self.cw_rside_switch_step is not None or self._rside_decoupled:
+            # [cw_rside] marker: on this instance's first step (so a resumed branch proves its
+            # branch), whenever (p_d, p_e) changes, and every 25 steps of a ramp.
+            self._rr_t = int(self.pair_state[0]['step'])
+            pp = self._rr_p()
+            ramping = 0.0 < pp[0] < 0.5
+            if self._rr_prev_p is None or pp != self._rr_prev_p or (ramping and self._rr_t % 25 == 0):
+                self._rr_marker_pending = True
+            self._rr_prev_p = pp
 
         # The per-pair Kronecker/eigenbasis update, run either as a grouped
         # batched pass (default — one set of bmm/batched-NS/batched-σ_max per
@@ -2693,7 +2752,72 @@ class CurvatureWhitenLoRA(Optimizer):
         optimizer steps t > S: `_rside_switched` is recomputed from the pair step
         counter at the top of every step() (a plain bool, so a compiled step guards
         on it once rather than on the step value)."""
+        if getattr(self, "_rside_decoupled", False):
+            return self._rr_p() == (0.0, 0.0)
         return self.precond == "one-sided" or getattr(self, "_rside_switched", False)
+
+    def _rr_p(self):
+        """(p_d, p_e): the exponents of the r-side slots in the direction (C^{-p_d}) and the
+        estimator (C^{-2 p_e}); 0.5 = product, 0.0 = exact identity (see __init__)."""
+        one = self.precond == "one-sided" or getattr(self, "_rside_switched", False) and (
+            getattr(self, "cw_rside_switch_kind", "both") == "both")
+        if not getattr(self, "_rside_decoupled", False):
+            return (0.0, 0.0) if one else (0.5, 0.5)
+        base_one = self.precond == "one-sided"
+        pd = 0.0 if (self.cw_rside_direction or ("identity" if base_one else "product")) == "identity" else 0.5
+        pe = 0.0 if (self.cw_rside_estimator or ("identity" if base_one else "product")) == "identity" else 0.5
+        S, t = self.cw_rside_switch_step, self._rr_t
+        if S is not None and t > S:
+            kind = self.cw_rside_switch_kind
+            if kind == "both":
+                pd = pe = 0.0
+            elif kind == "direction":
+                pd = 0.0
+            else:
+                pd = pe = 0.5 * max(0.0, 1.0 - (t - S) / self.cw_rside_ramp_steps)
+        return pd, pe
+
+    def _rr_frac_power(self, C, p):
+        """C_d^{-p}, C_d = C + δ λ_max(C) I: the damping gram_ns_inv_sqrt(eps_relative=True)
+        applies at p = 1/2, through nlalib's fp64 eigh (rel_damp = δ λ_max n / tr C)."""
+        from nlalib.spd import damped_inv_power
+        from .spectral import lambda_max_power_iter_psd_batched
+        if p == 0.0:     # exactly I (an eigh would give U Uᵀ = I only to rounding)
+            return torch.eye(C.shape[-1], dtype=C.dtype, device=C.device).expand_as(C).clone()
+        Cs = self._sym(C).float()
+        n = Cs.shape[-1]
+        lam, _ = lambda_max_power_iter_psd_batched(Cs, n_iters=8)
+        lam = lam.reshape(Cs.shape[:-2])
+        tr = Cs.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(1e-30)
+        rel = (self.delta * lam).clamp_min(1e-12) * n / tr
+        return damped_inv_power(Cs, p, rel).to(C.dtype)
+
+    def _print_rr_marker(self, idxs, S, whA, PAinv):
+        """[cw_rside] marker from inside the step: the exponents in force AND what the step's
+        objects are for the group's first pair: ‖whA(I) − I‖_F/√r (0 = identity direction
+        whitener ran) and ‖PAinv − I‖_F/√r (0 = identity estimator ran)."""
+        pd, pe = self._rr_p()
+        dw = ew = float("nan")       # small-side groups: not an r x r map
+        if whA is not None and PAinv is not None:
+            r = PAinv.shape[-1]
+            eye = torch.eye(r, dtype=PAinv.dtype, device=PAinv.device)
+            dw = (whA(eye.unsqueeze(0).expand(PAinv.shape[0], r, r).contiguous())[0] - eye).norm().item() / r ** 0.5
+            ew = (PAinv[0] - eye).norm().item() / r ** 0.5
+        tag = lambda p, sq: ("I" if p == 0.0 else ("C^-1/2" if not sq else "C^-1") if p == 0.5
+                             else f"C^-{(2 * p if sq else p):.4f}")
+        print(f"[cw_rside] step={int(S[idxs[0]]['step'])} p_dir={pd:.4f} p_est={pe:.4f} "
+              f"direction={tag(pd, False)} estimator={tag(pe, True)} "
+              f"|whA(I)-I|/sqrt(r)={dw:.4g} |PAinv-I|/sqrt(r)={ew:.4g} "
+              f"(switch_step={self.cw_rside_switch_step} kind={self.cw_rside_switch_kind} "
+              f"R={self.cw_rside_ramp_steps} est_flag={self.cw_rside_estimator} dir_flag={self.cw_rside_direction})",
+              flush=True)
+
+    @property
+    def rr_est_identity(self) -> bool:
+        """The estimator's slots are the exact identity (q̂ = (1/r) diag(G_Aᵀ G_A))."""
+        if getattr(self, "_rside_decoupled", False):
+            return self._rr_p()[1] == 0.0
+        return self.rr_identity
 
     @property
     def rr_factorwise(self) -> bool:
@@ -3493,6 +3617,34 @@ class CurvatureWhitenLoRA(Optimizer):
                 def _whB(x): return x @ QBh
                 PAinv_full = PAh @ PAh
                 QBinv_full = QBh @ QBh
+            # Decoupled r side (cw_rside_estimator / _direction / switch_kind; see __init__):
+            # replace the direction's whiteners and/or the estimator's C^-1 by C^-p / I.
+            # (p_d, p_e) = (1/2, 1/2) leaves the product objects above untouched.
+            if getattr(self, "_rside_decoupled", False) and not self.rr_identity:
+                pd, pe = self._rr_p()
+                if (pd, pe) != (0.5, 0.5):
+                    if ss_A or ss_B:
+                        raise ValueError("cw_rside_estimator/direction/switch_kind do not support the "
+                                         "small-side (r > width) path")
+                    XA = XB = None
+                    if pd == 0.0:
+                        def _whA(x): return x
+                        def _whB(x): return x
+                    elif pd != 0.5:
+                        XA = self._rr_frac_power(PA, pd)
+                        XB = self._rr_frac_power(QB, pd)
+                        def _whA(x, _X=XA): return _X @ x
+                        def _whB(x, _X=XB): return x @ _X
+                    if pe == 0.0:
+                        PAinv_full = torch.eye(PA.shape[-1], dtype=PA.dtype, device=PA.device).expand_as(PA).clone()
+                        QBinv_full = torch.eye(QB.shape[-1], dtype=QB.dtype, device=QB.device).expand_as(QB).clone()
+                    elif pe != 0.5:
+                        if pe == pd:
+                            PAinv_full = XA @ XA
+                            QBinv_full = XB @ XB
+                        else:
+                            PAinv_full = self._rr_frac_power(PA, 2.0 * pe)
+                            QBinv_full = self._rr_frac_power(QB, 2.0 * pe)
             # Current-sample innovation (LowRankCurvatureWhitenLoRA): the step's metric
             # gains the newest rank-r EMA term; returns replacement r x r whiteners
             # (whA, whB) and the d-side whiten / unwhiten maps (A_in, A_out, B_in, B_out).
@@ -3817,7 +3969,7 @@ class CurvatureWhitenLoRA(Optimizer):
                                          alpha=(1.0 - cb) / d_in)
                         QB_raw.mul_(cb).add_(gB_st.transpose(-2, -1) @ (gB_st * P_inv.unsqueeze(-1)),
                                          alpha=(1.0 - cb) / d_out)
-                if self.rr_identity:
+                if self.rr_est_identity:
                     # C_B = C_A = I, so PAinv/QBinv are the identity and the two
                     # bmms below are `I @ gA_st` and `gB_st @ I`. Skip them: at r=256 the
                     # matmul form costs N·r²·(d_in+d_out) MACs per step against
@@ -3874,6 +4026,9 @@ class CurvatureWhitenLoRA(Optimizer):
                 Q.mul_(cb).add_((gA * gA).sum(dim=1), alpha=1.0 - cb)
                 P.mul_(cb).add_((gB * gB).sum(dim=2), alpha=1.0 - cb)
             if timer: timer.stop()
+            if self._rr_marker_pending and self._step_compiled is None:
+                self._rr_marker_pending = False
+                self._print_rr_marker(idxs, S, None if (ss_A or ss_B) else _whA, PAinv_full)
             # What goes back into the P_A/Q_B buffers. factorwise: the RAW EMA
             # just accumulated above (never the lambda_max-normalized copy the
             # step consumed -- writing that back would rescale the whole history
@@ -4493,7 +4648,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_innovation != "off" and (
                 self.precond_method != "gram_ns" or self.cw_unpinned or self.rdinv_variant != "A"
                 or self.cw_no_diag_curv or self.rr_identity
-                or self.cw_rside_switch_step is not None):
+                or self.cw_rside_switch_step is not None or self._rside_decoupled):
             raise ValueError("lowrank_innovation requires precond_method='gram_ns', rdinv_variant='A', "
                              "precond='product', and the pinned, curvature-on step")
         if self.lowrank_stagger > self.lowrank_refresh_every:
@@ -4714,7 +4869,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_rank == 0:
             return
         r = gA.shape[1]
-        if self.rr_identity:
+        if self.rr_est_identity:
             # precond="one-sided": C_B⁻¹ = C_A⁻¹ = I exactly, so Z = g / √r. Skipping the
             # Cholesky and the identity matmul keeps it exact (a TF32 matmul by I would
             # round g).
@@ -14593,6 +14748,10 @@ def build_optimizer(
     cw_merged_keep_split: bool = False,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
+    cw_rside_estimator: str | None = None,
+    cw_rside_direction: str | None = None,
+    cw_rside_switch_kind: str = "both",
+    cw_rside_ramp_steps: int = 0,
     cw_step_schedule: str | None = None,
     cw_factor_a: float = 0.0,
     cw_factor_b: float = 0.0,
