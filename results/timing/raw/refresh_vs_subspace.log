@@ -1,0 +1,218 @@
+[W1121 18:36:34.111898392 Context.cpp:320] Warning: torch.backends.cuda.preferred_linalg_library is an experimental feature. If you see any error or unexpected behavior when this flag is set please file an issue on GitHub. (function operator())
+{
+ "refresh_cold_first_call_s": 5.704802616004599,
+ "refresh_total_s": 1.262846667013946,
+ "eigh1_s": 0.5062861619808245,
+ "eigh2_s": 0.5598082159413025,
+ "split_total_s": 1.2052895079832524,
+ "eigh_alternatives_total_s": {
+  "batched_default": 1.1617681661737151,
+  "loop_default": 1.1927826510218438,
+  "batched_magma": 5.688769792934181,
+  "cpu_fp64": 2.583915355964564,
+  "cpu_fp64_transfer": 2.607639766065404
+ }
+}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/compile_fx.py:236: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{
+ "eager": {
+  "per_update_s": 0.03931834449758753,
+  "sum_polar": 0.023347059002844617,
+  "sum_UtY": 0.002969565990497358,
+  "sum_isqrt": 0.016831262546475045
+ },
+ "compiled": {
+  "per_update_s": 0.037158004502998665,
+  "sum_polar": 0.025180733544402756,
+  "sum_UtY": 0.0028155870240880176,
+  "sum_isqrt": 0.010687802496249788
+ }
+}
+{
+ "power_law_i^-1": {
+  "iters": [
+   {
+    "it": 1,
+    "gramns": {
+     "cos_min": 0.004301979206502438,
+     "cos_mean": 0.760486900806427,
+     "energy": 0.9346505722676179
+    },
+    "qr": {
+     "cos_min": 0.004301972221583128,
+     "cos_mean": 0.760489821434021,
+     "energy": 0.9346505722676179
+    },
+    "orth_err_rms": 9.421769391337875e-06
+   },
+   {
+    "it": 5,
+    "gramns": {
+     "cos_min": 0.02035834826529026,
+     "cos_mean": 0.9508346915245056,
+     "energy": 0.9972344934523287
+    },
+    "qr": {
+     "cos_min": 0.02035749889910221,
+     "cos_mean": 0.9508353471755981,
+     "energy": 0.9972344155930375
+    },
+    "orth_err_rms": 8.749797416385263e-06
+   },
+   {
+    "it": 10,
+    "gramns": {
+     "cos_min": 0.036814507097005844,
+     "cos_mean": 0.9741940498352051,
+     "energy": 0.9992650637682465
+    },
+    "qr": {
+     "cos_min": 0.03681221604347229,
+     "cos_mean": 0.9741911888122559,
+     "energy": 0.9992651416275378
+    },
+    "orth_err_rms": 8.268186320492532e-06
+   },
+   {
+    "it": 20,
+    "gramns": {
+     "cos_min": 0.06407135725021362,
+     "cos_mean": 0.9867486953735352,
+     "energy": 0.9997947405266511
+    },
+    "qr": {
+     "cos_min": 0.0640660971403122,
+     "cos_mean": 0.986741304397583,
+     "energy": 0.9997945848080685
+    },
+    "orth_err_rms": 8.345708920387551e-06
+   },
+   {
+    "it": 30,
+    "gramns": {
+     "cos_min": 0.0886603519320488,
+     "cos_mean": 0.9915302991867065,
+     "energy": 0.9999084929511739
+    },
+    "qr": {
+     "cos_min": 0.08865602314472198,
+     "cos_mean": 0.9915157556533813,
+     "energy": 0.9999084150918827
+    },
+    "orth_err_rms": 7.986011041793972e-06
+   },
+   {
+    "it": 50,
+    "gramns": {
+     "cos_min": 0.13635601103305817,
+     "cos_mean": 0.9953158497810364,
+     "energy": 0.9999733497407889
+    },
+    "qr": {
+     "cos_min": 0.13634547591209412,
+     "cos_mean": 0.9952956438064575,
+     "energy": 0.9999732718814976
+    },
+    "orth_err_rms": 8.149116183631122e-06
+   }
+  ],
+  "isqrt_rel_fro_err": 2.043710148754302e-06,
+  "K_cond": 252.4265806352305
+ },
+ "one_plus_exp(-i/64)*100": {
+  "iters": [
+   {
+    "it": 1,
+    "gramns": {
+     "cos_min": 0.00462972279638052,
+     "cos_mean": 0.8251560926437378,
+     "energy": 0.9444862883283482
+    },
+    "qr": {
+     "cos_min": 0.004629771690815687,
+     "cos_mean": 0.825158953666687,
+     "energy": 0.9444862142114925
+    },
+    "orth_err_rms": 7.70306542108301e-06
+   },
+   {
+    "it": 5,
+    "gramns": {
+     "cos_min": 0.05802873149514198,
+     "cos_mean": 0.9812581539154053,
+     "energy": 0.9992422649923766
+    },
+    "qr": {
+     "cos_min": 0.05803101509809494,
+     "cos_mean": 0.9812566041946411,
+     "energy": 0.9992423391092324
+    },
+    "orth_err_rms": 7.737400665064342e-06
+   },
+   {
+    "it": 10,
+    "gramns": {
+     "cos_min": 0.12838971614837646,
+     "cos_mean": 0.9910086393356323,
+     "energy": 0.9998154106388324
+    },
+    "qr": {
+     "cos_min": 0.1283920854330063,
+     "cos_mean": 0.991006076335907,
+     "energy": 0.9998154847556883
+    },
+    "orth_err_rms": 7.25899008102715e-06
+   },
+   {
+    "it": 20,
+    "gramns": {
+     "cos_min": 0.270332008600235,
+     "cos_mean": 0.9958559274673462,
+     "energy": 0.9999539350424566
+    },
+    "qr": {
+     "cos_min": 0.27033403515815735,
+     "cos_mean": 0.9958477020263672,
+     "energy": 0.9999540832761683
+    },
+    "orth_err_rms": 7.15988562660641e-06
+   },
+   {
+    "it": 30,
+    "gramns": {
+     "cos_min": 0.40606746077537537,
+     "cos_mean": 0.997389018535614,
+     "energy": 0.9999806171105703
+    },
+    "qr": {
+     "cos_min": 0.40606972575187683,
+     "cos_mean": 0.9973745942115784,
+     "energy": 0.9999806171105703
+    },
+    "orth_err_rms": 7.411248134303605e-06
+   },
+   {
+    "it": 50,
+    "gramns": {
+     "cos_min": 0.6399102210998535,
+     "cos_mean": 0.9986332654953003,
+     "energy": 0.9999927722749333
+    },
+    "qr": {
+     "cos_min": 0.6399004459381104,
+     "cos_mean": 0.9986140727996826,
+     "energy": 0.9999928463917892
+    },
+    "orth_err_rms": 7.498391369153978e-06
+   }
+  ],
+  "isqrt_rel_fro_err": 3.354629426391994e-05,
+  "K_cond": 35.34712162470472
+ }
+}
+VERDICT: bench complete, /mnt/home/nghosh/lora/results/timing/raw/refresh_vs_subspace.json

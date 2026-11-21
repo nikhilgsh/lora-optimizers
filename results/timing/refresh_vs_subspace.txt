@@ -1,0 +1,81 @@
+Nystrom refresh (current) vs Gram-NS subspace iteration (proposed): optimizer-math microbench
+Recipe: LowRankCurvatureWhitenLoRA (kl-lowrank-polar-lora), k = 256, oversample 64 (l = 320), LoRA r = 256,
+Llama-3.2-1B LoRA shapes (112 pairs), production flags copied from the recipe's config event
+(logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b16): one-sided, cw_merged_fro, gram_ns,
+higham_iters 8, polar_express ns 8, lowrank_state compact.
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (exclusive card, workergpu184, job 7519840), torch 2.7.0+cu128.
+Driver: scripts/bench/refresh_vs_subspace_bench.py --reps 20; raw: results/timing/raw/refresh_vs_subspace.{json,log}
+Timing: wall between torch.cuda.synchronize() calls, median of 20 reps after warmup (CPU fp64 eigh: 5 reps).
+
+Shape groups (n pairs, d) per side, as the optimizer stacks them (l = 320 everywhere):
+  q,o 2048->2048: A (32, 2048), B (32, 2048)    k,v 2048->512:  A (32, 2048), B (32, 512)
+  gate,up 2048->8192: A (32, 2048), B (32, 8192) down 8192->2048: A (16, 8192), B (16, 2048)
+  -> 8 batched _refresh_members calls per refresh, each with 2 batched 320x320 eighs (16 eigh calls, 448 matrices).
+
+1. CURRENT refresh (real LowRankCurvatureWhitenLoRA instance on random LoRA params, 3 steps of random grads,
+   then _lowrank_refresh(force=True) timed)
+  refresh, warm (median of 20)                1.263 s   -> 6.3 ms/step at every 200
+  refresh, cold first call in the process     5.705 s
+  production (recipe_vs_dimuon.txt, step 200) 3.62 s    -> 18.1 ms/step   [that run's FIRST refresh]
+  split of the warm refresh (eigh wrapped in synced timers, 5 reps; total 1.205 s):
+    eigh #1  eigh(F^T F), 320x320             0.506 s  (42%)
+    eigh #2  eigh(Kfull), 320x320             0.560 s  (46%)
+    rest (cholesky_ex, solve_triangular, cholesky, matmuls, per-pair re-seed loop)  0.139 s  (12%)
+  the same eigh inputs, other routes (sum over the 16 calls per refresh):
+    batched torch.linalg.eigh (default)       1.162 s
+    (a) per-matrix loop, default cusolver     1.193 s   (no gain: torch already loops syevd for n > 32)
+    (a') batched, magma backend               5.689 s
+    (b) CPU fp64 eigh, 16 threads             2.584 s   (2.608 s with the device transfers)
+  => the refresh is 88% eigh; no backend swap helps. The cheapest route found is the current one.
+
+2. PROPOSED per update, batched per (shape group, side): U = polar(Y) (Y n x d x k, _polar_express_gram_batched
+   nsteps 8), K = U^T Y (k x k), K^-1/2 by gram_ns_inv_sqrt (nsteps 8, eps 1e-4 relative). Production compiles both
+   (enable_kernel_compile, dynamic=True); eager shown for reference.
+                       polar     U^T Y    K^-1/2   total per update
+    compiled          25.2 ms    2.8 ms   10.7 ms   37.2 ms
+    eager             23.3 ms    3.0 ms   16.8 ms   39.3 ms
+  (the 2048x8192 B side alone is 11.8 ms compiled / 9.8 ms eager; best-of per group 34.9 ms)
+  amortized at an update every s steps (compiled): s=1 37.2, s=5 7.4, s=10 3.7, s=20 1.9 ms/step
+  Not included: forming Y = R U. Assumed to replace the current per-step sketch Ny = R [U|G] (d x 320) with
+  d x 256, i.e. no extra per-step cost (not measured).
+
+3. ACCURACY (GPU fp32, synthetic SPD R = Q diag(lam) Q^T, d = 2048, k = 256; subspace iteration U <- polar(R U)
+   from a random orthonormal start; QR-based iteration as the exact reference)
+  spectrum lam_i = 1/i:
+    iter      1      5      10     20     30     50
+    mean cos  0.761  0.951  0.974  0.987  0.992  0.995   (min cos 0.004 -> 0.136: lam_256/lam_257 ~ 1, tail slow)
+    energy    0.935  0.997  0.999  1.000  1.000  1.000   (tr(U^T R U) / sum of top-k lam)
+  spectrum lam_i = 1 + 100 exp(-i/64):
+    mean cos  0.825  0.981  0.991  0.996  0.997  0.999   (min cos 0.005 -> 0.640)
+    energy    0.945  0.999  1.000  1.000  1.000  1.000
+  Gram-NS iterate equals the QR iterate to 4 digits at every iteration; ||U^T U - I||_F/sqrt(k) ~ 8e-6.
+  K^-1/2 (gram_ns, 8 steps) vs fp64 eigh of the same damped K: rel Frobenius error 2.0e-6 (cond 252),
+  3.4e-5 (cond 35). Both within the 1e-4 target.
+
+TABLE: optimizer ms/step, amortized
+| item                         | current ms/step amortized | proposed ms/step amortized (s = 5, 10, 20) |
+|------------------------------|---------------------------|--------------------------------------------|
+| normal optimizer step        | 106.9                     | 106.9 (unchanged)                          |
+| Nystrom refresh / subspace   | 18.1 (prod, 3.62 s/200);  | 7.4, 3.7, 1.9                              |
+|                              | 6.3 (bench warm, 1.26/200)|                                            |
+| diagnostics (every 100->1000)| 53.1                      | 5.3 (saves 47.8)                           |
+
+Projected recipe optimizer ms/step (current refresh at the production 18.1) and B16 wall speedup over DiMuon
+  recipe s/step = 1.461 + (opt - 0.033); wall = step_speedup x 1.461 / recipe s/step, step speedup 1.09-1.12x
+| config                         | opt ms/step | x DiMuon (33) | recipe s/step | B16 wall speedup |
+|--------------------------------|-------------|---------------|---------------|------------------|
+| current                        | 178.1       | 5.40          | 1.606         | 0.992-1.019      |
+| (a) diag every 1000            | 130.3       | 3.95          | 1.558         | 1.022-1.050      |
+| (b) subspace, s = 5            | 167.4       | 5.07          | 1.595         | 0.998-1.026      |
+| (b) subspace, s = 10           | 163.7       | 4.96          | 1.592         | 1.001-1.028      |
+| (b) subspace, s = 20           | 161.8       | 4.90          | 1.590         | 1.002-1.029      |
+| (a)+(b), s = 5                 | 119.6       | 3.63          | 1.548         | 1.029-1.057      |
+| (a)+(b), s = 10                | 115.9       | 3.51          | 1.544         | 1.031-1.060      |
+| (a)+(b), s = 20                | 114.1       | 3.46          | 1.542         | 1.033-1.061      |
+If the steady-state refresh is the bench's warm 6.3 ms/step instead: current 166.3 (wall 0.999-1.026), (a) 118.5
+(1.030-1.058); (b) then saves -1.1 / +2.6 / +4.4 ms/step at s = 5 / 10 / 20 (s = 5 costs more than the refresh).
+
+Open: whether production's later refreshes cost 3.62 s or ~1.3 s. The 3.62 s was the first refresh of that run
+(cold: this bench's first call took 5.7 s, warm calls 1.26 s). Discriminating measurement: --optim_step_timing on a
+recipe run through step 400 (second refresh).
+The 106.9 ms normal step dominates every projected config: even (a)+(b) leaves the recipe at ~3.5x DiMuon's optimizer.
