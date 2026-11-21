@@ -25,13 +25,17 @@ from .optim import CurvatureWhitenLoRA
 from .third_party import dimuon as _dm
 
 
-def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False):
     """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
-    optimizer without a compiled path (so a caller cannot silently run eager)."""
+    optimizer without a compiled path (so a caller cannot silently run eager).
+    whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`."""
+    if type(optim) is _dm.Dimuon:
+        return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
+                               whole_step=whole_step)
+    if whole_step:
+        raise TypeError(f"whole_step is a Dimuon option, not {type(optim).__name__}'s")
     if isinstance(optim, CurvatureWhitenLoRA):
         return optim.enable_step_compile(mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
-    if type(optim) is _dm.Dimuon:
-        return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
     raise TypeError(f"no compiled step for {type(optim).__name__}")
 
 
@@ -85,9 +89,16 @@ def _neg_target(lr, rank, n, device):
     return torch.tensor(-(float(lr) * c1 * c2), dtype=torch.float32, device=device)
 
 
-def _install_dimuon(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+def _install_dimuon(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False):
+    """whole_step=False: one compiled call per shape group (the original path).
+    whole_step=True: every shape group of a param group in ONE traced graph (one Inductor
+    program; one CUDA graph under mode="reduce-overhead"), with a python-float lr held in a
+    persistent device buffer refreshed by `fill_` (no host->device copy, no host sync, no
+    recompile as the schedule moves)."""
     if optim.grad_clip_norm > 0:
         raise ValueError("compiled Dimuon step supports grad_clip_norm = 0 only")
+    if whole_step:
+        return _install_dimuon_whole(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
     eager_step = type(optim).step
     fns = {}
     static = set()          # CUDA graphs (reduce-overhead): params and momenta are mutated in place
@@ -130,4 +141,82 @@ def _install_dimuon(optim, mode=None, fullgraph=False, backend="inductor", dynam
 
     optim.step = step
     optim._step_compiled = True
+    return optim
+
+
+def _dimuon_whole(groups, *, beta1, damping, precision, state_dtype, momentum_dtype):
+    """Every shape group of one param group: `_dimuon_group` per group, unrolled at trace time
+    into one graph. groups: list of (ps, gs, moms, neg_target)."""
+    for ps, gs, moms, neg_target in groups:
+        _dimuon_group(ps, gs, moms, neg_target, beta1=beta1, damping=damping, precision=precision,
+                      state_dtype=state_dtype, momentum_dtype=momentum_dtype)
+
+
+def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+    eager_step = type(optim).step
+    fns = {}
+    cudagraphs = mode in ("reduce-overhead", "max-autotune")
+    marked = {}             # id -> tensor marked static (held so an id is never reused by a new tensor)
+    lr_bufs = {}            # (param-group index, shape-group key) -> float32 0-d device buffer
+    sig = {}                # param-group index -> data_ptr signature the CUDA graph was recorded on
+
+    def mark(t):
+        if id(t) not in marked:
+            torch._dynamo.mark_static_address(t)
+            marked[id(t)] = t
+
+    def fn_for(beta1):
+        f = fns.get(beta1)
+        if f is None:
+            def body(groups):
+                _dimuon_whole(groups, beta1=beta1, damping=optim.damping, precision=optim.precision,
+                              state_dtype=optim.state_dtype, momentum_dtype=optim.momentum_dtype)
+            f = fns[beta1] = torch.compile(body, mode=mode, fullgraph=fullgraph, backend=backend,
+                                           dynamic=dynamic)
+        return f
+
+    @torch.no_grad()
+    def step(closure=None):
+        ps_all = [p for g in optim.param_groups for p in g["params"]]
+        # first step (no momentum yet), a closure, a missing grad or a non-2-D factor: the vendored eager step
+        if (closure is not None or any(p.grad is None or p.dim() != 2 or "momentum" not in optim.state[p]
+                                       for p in ps_all)):
+            return eager_step(optim, closure)
+        for gi, group in enumerate(optim.param_groups):
+            lr, beta1 = group["lr"], group["beta1"]
+            shape_groups = {}
+            for p in group["params"]:
+                shape_groups.setdefault((tuple(p.shape), p.device, p.dtype), []).append(p)
+            args = []
+            for key, ps in shape_groups.items():
+                shape, dev = key[0], key[1]
+                moms = [optim.state[p]["momentum"] for p in ps]
+                if hasattr(lr, "as_tensor"):          # per-matrix lr (toy PerCellLR)
+                    nt = _neg_target(lr, min(shape), len(ps), dev)
+                else:
+                    nt = lr_bufs.get((gi, key))
+                    if nt is None:
+                        nt = lr_bufs[(gi, key)] = torch.zeros((), dtype=torch.float32, device=dev)
+                    # the python double rounded once to float32, as _neg_target's torch.tensor does
+                    nt.fill_(-(float(lr) * math.sqrt(min(shape)) * (min(shape) / 32) ** 0.175))
+                if cudagraphs:
+                    for t in (*ps, *moms):
+                        mark(t)
+                    if not hasattr(lr, "as_tensor"):
+                        mark(nt)
+                args.append((ps, [p.grad for p in ps], moms, nt))
+            if cudagraphs:
+                now = tuple(t.data_ptr() for ps, _, moms, _ in args for t in (*ps, *moms))
+                if sig.setdefault(gi, now) != now:
+                    # a parameter or momentum was re-allocated (e.g. a state load): the CUDA graph
+                    # re-records on the new addresses; printed so a per-step re-record is visible
+                    print("[step_compile] dimuon: static tensor addresses changed; CUDA graph re-records",
+                          flush=True)
+                    sig[gi] = now
+            fn_for(beta1)(args)
+        return None
+
+    optim.step = step
+    optim._step_compiled = True
+    optim._step_compile_whole = True
     return optim

@@ -815,6 +815,12 @@ def make_parser():
     parser.add_argument("--step_compile", action="store_true",
                         help="torch.compile the whole optimizer step (lora_playground.step_compile: "
                              "kl-diag-polar-lora, kl-lowrank-polar-lora, dimuon-lora); default off")
+    parser.add_argument("--step_compile_mode", default=None,
+                        choices=[None, "default", "reduce-overhead", "max-autotune"],
+                        help="With --step_compile on dimuon-lora: trace every shape group into ONE graph "
+                             "(whole_step=True) and compile it in this torch.compile mode; 'reduce-overhead' "
+                             "replays it as a CUDA graph. Unset: the per-shape-group compiled step (default "
+                             "mode). Other optimizers: passed as their compile mode.")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2702,7 +2708,14 @@ def main():
 
     if args.step_compile:
         from lora_playground.step_compile import enable_step_compile
-        enable_step_compile(optimizer)
+        if args.step_compile_mode is None:
+            enable_step_compile(optimizer)
+        else:
+            from lora_playground.third_party.dimuon import Dimuon as _DimuonRef
+            enable_step_compile(optimizer, mode=args.step_compile_mode,
+                                whole_step=type(optimizer) is _DimuonRef)
+    elif args.step_compile_mode is not None:
+        raise ValueError("--step_compile_mode needs --step_compile")
     # Resume from checkpoint if requested. Idempotent: missing path / empty
     # dir returns None, so the same launch command works on first submission
     # and on resubmission after wall-timeout. Resume MUST happen after

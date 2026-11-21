@@ -1,0 +1,109 @@
+"""CPU checks for the whole-step compiled Dimuon (step_compile.enable_step_compile(..., whole_step=True)).
+
+The compiled step must reproduce the vendored eager `third_party.dimuon.Dimuon.step` on LoRA-shaped
+factors (several shape groups, A and B orientations) over 32 steps of a decaying lr, to fp32
+tolerance, trace as ONE graph (fullgraph=True) and not recompile as the lr moves. A factor whose
+gradient and momentum are zero (the eager `if not live.any(): continue` branch) must stay put.
+"""
+import pytest
+import torch
+
+from lora_playground.step_compile import enable_step_compile
+from lora_playground.third_party.dimuon import Dimuon
+
+# (d_out, d_in) of the adapted linears; r = 4.  A: (r, d_in), B: (d_out, r).
+LINEARS = [(16, 16), (16, 16), (8, 16), (8, 16), (32, 16), (16, 32)]
+R = 4
+STEPS = 32
+
+
+def _params(seed):
+    g = torch.Generator().manual_seed(seed)
+    ps = []
+    for d_out, d_in in LINEARS:
+        ps.append(torch.nn.Parameter(torch.randn(R, d_in, generator=g) * 0.1))
+        ps.append(torch.nn.Parameter(torch.randn(d_out, R, generator=g) * 0.1))
+    return ps
+
+
+def _run(opt, ps, t0, t1, dead=()):
+    for t in range(t0, t1):
+        g = torch.Generator().manual_seed(1000 + t)
+        for i, p in enumerate(ps):
+            p.grad = torch.zeros_like(p) if i in dead else torch.randn(p.shape, generator=g) * 1e-2
+        opt.param_groups[0]["lr"] = 3e-3 * (1 - t / (2 * STEPS))
+        opt.step()
+
+
+def _rel(ref, other, p0):
+    """max over factors of ||Δ_ref - Δ_other||_F / ||Δ_ref||_F, Δ = parameter minus its start p0."""
+    return max(((a.detach() - b.detach()).norm() / (a.detach() - q).norm().clamp_min(1e-30)).item()
+               for a, b, q in zip(ref, other, p0))
+
+
+@pytest.mark.parametrize("backend", ["aot_eager", "inductor"])
+def test_whole_step_matches_eager(backend):
+    """Trajectory over STEPS steps. The step rounds to bf16 (stored momentum) and fp16 (Polar Express), so an
+    fp32 last-bit difference from Inductor's fusion order can flip one rounding and then compounds; the bar is
+    therefore the eager step's own sensitivity: the same 32 steps with every gradient scaled by (1 + 2^-23)."""
+    from torch._dynamo.utils import counters
+    torch._dynamo.reset()
+    pE, pC = _params(0), _params(0)
+    oE, oC = Dimuon(pE, lr=3e-3), Dimuon(pC, lr=3e-3)
+    dead = {len(pE) - 1}         # one factor with zero grad from step 1: zero momentum, never live
+    _run(oE, pE, 0, 1, dead)
+    _run(oC, pC, 0, 1, dead)     # first step (momentum creation) is the eager step in both
+    enable_step_compile(oC, backend=backend, fullgraph=True, whole_step=True)
+    assert oC._step_compile_whole
+    counters.clear()
+    _run(oE, pE, 1, 4, dead)
+    _run(oC, pC, 1, 4, dead)
+    graphs = counters["stats"]["unique_graphs"]
+    assert graphs <= 2, graphs   # one graph (+ at most one automatic-dynamic regraph)
+    _run(oE, pE, 4, STEPS, dead)
+    _run(oC, pC, 4, STEPS, dead)
+    assert counters["stats"]["unique_graphs"] == graphs, "recompiled as the lr moved"
+    p0 = _params(0)
+    for i in dead:
+        assert torch.equal(pC[i].detach(), p0[i]) and torch.equal(pE[i].detach(), p0[i])
+    live = [i for i in range(len(p0)) if i not in dead]
+    rel = _rel([pE[i] for i in live], [pC[i] for i in live], [p0[i] for i in live])
+    # eager sensitivity floor: grads scaled by (1 + 2^-23)
+    pF = _params(0)
+    oF = Dimuon(pF, lr=3e-3)
+    for t in range(STEPS):
+        g = torch.Generator().manual_seed(1000 + t)
+        for i, p in enumerate(pF):
+            p.grad = torch.zeros_like(p) if i in dead else torch.randn(p.shape, generator=g) * 1e-2 * (1 + 2.0 ** -23)
+        oF.param_groups[0]["lr"] = 3e-3 * (1 - t / (2 * STEPS))
+        oF.step()
+    floor = _rel([pE[i] for i in live], [pF[i] for i in live], [p0[i] for i in live])
+    print(f"[{backend}] max rel diff of the {STEPS}-step cumulative update: {rel:.3e} (eager 1-ulp floor {floor:.3e})")
+    if backend == "aot_eager":
+        assert rel == 0.0        # the traced graph runs the eager kernels in the eager order
+    else:
+        assert rel <= max(2 * floor, 1e-4), (rel, floor)
+    for a, b in zip(pE, pC):
+        assert oC.state[b]["momentum"].dtype == oE.state[a]["momentum"].dtype == torch.bfloat16
+
+
+def test_whole_step_single_step_fp32_close():
+    """From one shared state, one compiled (Inductor) step equals one eager step to fp32 rounding."""
+    pE, pC = _params(0), _params(0)
+    oE, oC = Dimuon(pE, lr=3e-3), Dimuon(pC, lr=3e-3)
+    _run(oE, pE, 0, 5)
+    _run(oC, pC, 0, 5)
+    enable_step_compile(oC, backend="inductor", whole_step=True)
+    bE, bC = [p.detach().clone() for p in pE], [p.detach().clone() for p in pC]
+    _run(oE, pE, 5, 6)
+    _run(oC, pC, 5, 6)
+    rel = max(((a.detach() - x - (b.detach() - y)).norm() / (a.detach() - x).norm()).item()
+              for a, b, x, y in zip(pE, pC, bE, bC))
+    print(f"single-step max rel diff: {rel:.3e}")
+    assert rel < 1e-4, rel
+
+
+def test_whole_step_rejected_for_other_optimizers():
+    p = torch.nn.Parameter(torch.zeros(2, 2))
+    with pytest.raises(TypeError):
+        enable_step_compile(torch.optim.SGD([p], lr=0.1), whole_step=True)
