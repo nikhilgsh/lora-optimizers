@@ -1,0 +1,16 @@
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/graph.py:824: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:181.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+r32 E||p-y||^2 0.1925  E(1-||p||^2) 0.1899  loss 0.4416 | 1.mlp.down_p:1.280 7.self_attn.:1.307 9.self_attn.:1.189 6.self_attn.:1.237 8.mlp.down_p:1.134 4.mlp.gate_p:1.401 12.self_attn:1.145 14.mlp.up_pr:1.060 53s
+r128 E||p-y||^2 0.1860  E(1-||p||^2) 0.1833  loss 0.4234 | 1.mlp.down_p:1.290 7.self_attn.:1.311 9.self_attn.:1.202 6.self_attn.:1.255 8.mlp.down_p:1.156 4.mlp.gate_p:1.311 12.self_attn:1.131 14.mlp.up_pr:1.057 108s
+rank exponent E_e2: -0.025
+rank exponent E_uncertainty: -0.025
+rank exponent loss: -0.030
+L1.mlp.down_proj                   rank exponent N_emp -0.119  N_fisher -0.124  (ratio emp/fisher 1.28 1.29)
+L7.self_attn.v_proj                rank exponent N_emp -0.159  N_fisher -0.162  (ratio emp/fisher 1.31 1.31)
+L9.self_attn.v_proj                rank exponent N_emp -0.161  N_fisher -0.169  (ratio emp/fisher 1.19 1.20)
+L6.self_attn.o_proj                rank exponent N_emp -0.162  N_fisher -0.173  (ratio emp/fisher 1.24 1.26)
+L8.mlp.down_proj                   rank exponent N_emp -0.145  N_fisher -0.158  (ratio emp/fisher 1.13 1.16)
+L4.mlp.gate_proj                   rank exponent N_emp -0.199  N_fisher -0.151  (ratio emp/fisher 1.40 1.31)
+L12.self_attn.q_proj               rank exponent N_emp -0.112  N_fisher -0.104  (ratio emp/fisher 1.14 1.13)
+L14.mlp.up_proj                    rank exponent N_emp -0.110  N_fisher -0.108  (ratio emp/fisher 1.06 1.06)
+FISHER_CHECK_OK results/noise_spectrum/fisher_S0.051.json
