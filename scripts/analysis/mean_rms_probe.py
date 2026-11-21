@@ -211,15 +211,15 @@ def main():
                  "M_prediction_rho_exact_2_ratio": 1.0,
                  "Mprime_prediction_rho_exact_2_ratio": 1.0 / full["m_res_ratio"]}
         print("cross", cross, flush=True)
-    for t in tags:
-        per_rank[t].pop("_per_seq")
+    seq_dump = {f"{t}_seq_{k}": v for t in tags for k, v in per_rank[t].pop("_per_seq").items()}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     commit = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     res = {"command": " ".join(sys.argv), "args": vars(a), "git_commit": commit, "per_rank": per_rank,
            "cross": cross, "wall_s": time.time() - t0}
     json.dump(res, open(a.out, "w"), indent=1)
-    np.savez_compressed(a.out.replace(".json", "_tokens.npz"), **{f"{t}_c_rms_loss": v for t, v in tok_dump.items()})
+    np.savez_compressed(a.out.replace(".json", "_tokens.npz"), **{f"{t}_c_rms_loss": v for t, v in tok_dump.items()},
+                        **seq_dump)
     print(f"MEAN_RMS_PROBE_OK {a.out} wall {time.time() - t0:.0f}s", flush=True)
 
 
