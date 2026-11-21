@@ -1,0 +1,69 @@
+# toy runs: id 21, wh 63; max schedule reconstruction err 1.8e-03
+# toy joint FSL fit (loss = KL to teacher), eval >= 500, cost 2.629e-02
+  id: L_inf +0.05938 logC1 -1.651 logB1 +4.352 a1 +0.2093 logC2 +40 logB2 +6.246 a2 +7.603
+  wh: L_inf +0.06597 logC1 -1.835 logB1 +3.473 a1 +0.2093 logC2 +40 logB2 +6.246 a2 +7.603
+  id cos    n  7  rmse 2.16e-03  mean final err +2.31e-03 (finals ~0.1239)
+  id lin    n  7  rmse 2.08e-03  mean final err +5.67e-04 (finals ~0.1243)
+  id wsd50  n  7  rmse 5.45e-03  mean final err +2.20e-03 (finals ~0.1245)
+  wh cos    n 21  rmse 2.95e-03  mean final err +1.36e-03 (finals ~0.1240)
+  wh lin    n 21  rmse 3.86e-03  mean final err -5.62e-04 (finals ~0.1244)
+  wh quad   n 21  rmse 1.28e-03  mean final err +1.22e-03 (finals ~0.1240)
+  tuned finals, measured (seed-mean) vs fit at the tried lrs:
+    id cos    meas 0.123536 (lr 0.71)  fit 0.125933 (lr 1.0011)
+    id lin    meas 0.123752 (lr 0.71)  fit 0.124057 (lr 1.0011)
+    id wsd50  meas 0.123845 (lr 0.5041)  fit 0.125107 (lr 0.355)
+    wh cos    meas 0.123498 (lr 1)  fit 0.124637 (lr 0.71)
+    wh quad   meas 0.123554 (lr 1.41)  fit 0.124470 (lr 2.83)
+    wh lin    meas 0.123731 (lr 0.71)  fit 0.122944 (lr 1)
+
+# LLM vs toy, identity arm, at the end of the tuned linear run (LLM lr 0.34, toy lr 0.71)
+  a1 = progress exponent; a2 = noise-forgetting exponent; b1 = B1/t_T, b2 = B2/t_T (offsets in units of the run's
+  intrinsic time t_T = sum S); rho = T2/T1 = noise term / progress term at T; excess = (T1+T2)/L_T
+  param          LLM        toy
+  a1           4.184     0.2093
+  a2           7.519      7.603
+  b1            1.82     0.1943
+  b2           1.403       1.29
+  rho          2.115     0.2308
+  excess      0.2175     0.5224
+  fit-implied tuned ranking (continuous peak, identity-arm params): LLM lin < wsd50 < cos < quad ; toy lin < quad < wsd50 < cos
+    LLM: lin 0.34828@0.34, wsd50 0.35072@0.191, cos 0.35515@0.303, quad 0.35799@0.481
+    toy: lin 0.124029@1.13, wsd50 0.125106@0.355, cos 0.125933@1, quad 0.124960@2.84(EDGE)
+
+# transplant: one LLM parameter into the toy fit (and toy into LLM), others' end-of-run terms held; tuned ranking
+  param  toy <- LLM value                             LLM <- toy value                            
+  a1     lin < quad < cos < wsd50                     quad < lin < cos < wsd50                    
+         toy wsd50-lin +2.56e-03 cos-lin +1.84e-03   LLM wsd50-lin +7.44e-03 cos-lin +1.67e-03
+  a2     lin < quad < wsd50 < cos                     lin < wsd50 < cos < quad                    
+         toy wsd50-lin +1.02e-03 cos-lin +1.91e-03   LLM wsd50-lin +2.55e-03 cos-lin +6.90e-03
+  b1     quad < lin < cos < wsd50                     lin < wsd50 < cos < quad                    
+         toy wsd50-lin +1.21e-03 cos-lin +4.25e-04   LLM wsd50-lin +4.81e-03 cos-lin +7.96e-03
+  b2     lin < wsd50 < quad < cos                     lin < wsd50 < cos < quad                    
+         toy wsd50-lin +7.44e-04 cos-lin +1.82e-03   LLM wsd50-lin +3.10e-03 cos-lin +7.01e-03
+  rho    quad < lin < cos < wsd50                     lin < quad < cos < wsd50                    
+         toy wsd50-lin +1.41e-02 cos-lin +3.90e-03   LLM wsd50-lin +1.56e-03 cos-lin +7.72e-04
+
+# knob map: identity-arm (nys_onesided_mfro lin/wsd50/cos) FSL per knob setting; measured tuned gaps (seed 0)
+  knob         a1     a2       b2      rho  meas wsd-lin  meas cos-lin  fit wsd-lin  fit cos-lin
+  G         0.010  4.922     1.16  0.00641     +9.35e-05     -2.16e-04    +1.82e-03    +3.24e-03
+  L4        0.303  8.756     1.93    0.227     +3.21e-04     -4.43e-04    +2.40e-03    +2.89e-03
+  N288k     0.007  5.901     1.21  0.00703     +1.76e-04     -2.88e-04    +9.99e-04    +1.41e-03
+  N72k      4.603  9.307    0.727     5.08     +4.10e-05     -1.10e-05    +6.94e-04    +4.76e-04
+  a1        0.004  8.291     1.96  0.00474     +5.72e-04     -6.30e-04    +1.80e-03    +3.99e-03
+  a2        0.065  6.308     1.01   0.0826     -6.68e-06     +2.86e-05    +8.36e-04    +1.55e-03
+  al0.5     0.050  8.804     1.66   0.0611     +2.31e-04     -1.27e-04    +7.81e-04    +1.17e-03
+  al1       0.005  8.979     1.75  0.00643     +2.63e-04     -1.47e-04    +8.48e-04    +1.19e-03
+  b-1       4.148  3.657    0.381     1.14     -3.69e-04     -1.76e-03    +1.69e-03    +1.75e-03
+  b0.5      0.187 11.676      2.1    0.284     +1.79e-04     -3.86e-05    +4.44e-04    +1.18e-03
+  ff0.3     0.005  5.868    0.924  0.00635     +4.97e-04     -3.06e-04    +1.87e-03    +2.84e-03
+  ff0.7     0.006  5.725    0.915   0.0066     +3.12e-04     -3.45e-04    +2.34e-03    +3.04e-03
+  k4        0.006  6.668     2.11  0.00309     +9.82e-05     -1.34e-05    +9.26e-04    +8.74e-04
+  k64       0.010  5.009      1.4  0.00617     -1.11e-04     -4.01e-04    +3.24e-03    +4.14e-03
+  m32       0.007  7.033     1.62  0.00703     +5.73e-04     -1.40e-04    +1.61e-03    +4.45e-03
+  m512      0.074 16.417      6.2   0.0419     -1.32e-04     -3.54e-04    +1.39e-03    +7.75e-04
+  oe1.5     0.008  5.644     1.44  0.00565     +1.48e-05     -1.67e-04    +1.07e-03    +2.42e-03
+  oe3       0.011  6.248      2.3  0.00601     +1.16e-04     +2.86e-06    +2.48e-04    +1.43e-03
+  tau1      0.958  1.816   0.0612     1.97     +1.01e-04     -2.76e-04    +4.05e-04    +7.22e-04
+  tau4      0.005  7.091     1.82   0.0042     +3.62e-04     -1.12e-04    +1.88e-03    +3.21e-03
+  z0.5      0.007  7.601     1.95  0.00666     +3.77e-04     -3.37e-04    +6.62e-04    +2.52e-03
+  z1.5      0.004  5.588     1.24  0.00314     +1.18e-04     -9.47e-05    +9.26e-04    +1.98e-03

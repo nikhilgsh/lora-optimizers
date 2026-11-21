@@ -1,0 +1,82 @@
+# rate verification (S = realized merged step): per run, max |logged lr - exact schedule|/peak, range of merged_tangent_over_lr_median, range of tangent_step_norm_median / lr_k
+  id lin    lr 0.34  final 0.34742  lr_err 0.0e+00  merged/lr (1.0000107861801566, 1.0000118477778)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  id lin    lr 0.2   final 0.34745  lr_err 0.0e+00  merged/lr (1.000010596359508, 1.0000118233550053)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  id lin    lr 0.6   final 0.35505  lr_err 0.0e+00  merged/lr (1.000010827828569, 1.0000118569363483)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  id wsd50  lr 0.14  final 0.34691  lr_err 0.0e+00  merged/lr (1.0000078805855341, 1.0000086831619952)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  id wsd50  lr 0.2   final 0.34578  lr_err 0.0e+00  merged/lr (1.0000080358739827, 1.0000088514061631)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  id wsd50  lr 0.28  final 0.34743  lr_err 0.0e+00  merged/lr (1.000008199896131, 1.000008793838147)  tsn/lr (np.float64(1.00001), np.float64(1.00001))
+  wh lin    lr 0.11  final 0.35695  lr_err 0.0e+00  merged/lr (1.000014707101494, 1.000017270502767)  tsn/lr (np.float64(1.00001), np.float64(1.00002))
+  wh lin    lr 0.2   final 0.34944  lr_err 0.0e+00  merged/lr (1.0000161516169706, 1.000019190439456)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh lin    lr 0.34  final 0.34823  lr_err 0.0e+00  merged/lr (1.000018571229542, 1.000022025510304)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh lin    lr 0.6   final 0.35663  lr_err 0.0e+00  merged/lr (1.0000187250082953, 1.000022360434135)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh lin    lr 1     final 0.37751  lr_err 0.0e+00  merged/lr (1.0000207161499282, 1.0000272976377835)  tsn/lr (np.float64(1.00002), np.float64(1.00003))
+  wh cos    lr 0.34  final 0.35260  lr_err 1.2e-16  merged/lr (1.0000179509220348, 1.0000254977109977)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh cos    lr 0.2   final 0.35276  lr_err 6.9e-17  merged/lr (1.0000167603291672, 1.000025621173258)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh cos    lr 0.51  final 0.35778  lr_err 1.1e-16  merged/lr (1.0000187848582522, 1.0000269814241274)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh quad   lr 0.51  final 0.35707  lr_err 0.0e+00  merged/lr (1.000018251419196, 1.0000332235120875)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh quad   lr 0.34  final 0.35540  lr_err 0.0e+00  merged/lr (1.0000180055193257, 1.0000315140545901)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+  wh quad   lr 0.68  final 0.36119  lr_err 0.0e+00  merged/lr (1.000019574218795, 1.0000312736621295)  tsn/lr (np.float64(1.00002), np.float64(1.00002))
+
+# joint FSL fit (shared shape; arm-specific L_inf, kappa), eval >= 750, cost 3.573e-04
+  id: L_inf +0.0395 logC1 -0.3743 logB1 +3.178 a1 +0.1783 logC2 -0.736 logB2 +2.489 a2 +1.377
+  wh: L_inf +8.259e-17 logC1 -0.2002 logB1 +4.155 a1 +0.1783 logC2 -0.736 logB2 +2.489 a2 +1.377
+  per-run RMSE (loss units) and final pred vs actual
+    id lin    lr 0.34  rmse 0.00287  final pred 0.34727 act 0.34742 err -0.00015
+    id lin    lr 0.2   rmse 0.00253  final pred 0.35143 act 0.34745 err +0.00398
+    id lin    lr 0.6   rmse 0.00301  final pred 0.35489 act 0.35505 err -0.00016
+    id wsd50  lr 0.14  rmse 0.00302  final pred 0.35107 act 0.34691 err +0.00416
+    id wsd50  lr 0.2   rmse 0.00291  final pred 0.34841 act 0.34578 err +0.00263
+    id wsd50  lr 0.28  rmse 0.00267  final pred 0.35019 act 0.34743 err +0.00275
+    wh lin    lr 0.11  rmse 0.00243  final pred 0.35912 act 0.35695 err +0.00217
+    wh lin    lr 0.2   rmse 0.00240  final pred 0.35122 act 0.34944 err +0.00178
+    wh lin    lr 0.34  rmse 0.00255  final pred 0.34864 act 0.34823 err +0.00041
+    wh lin    lr 0.6   rmse 0.00295  final pred 0.35589 act 0.35663 err -0.00074
+    wh lin    lr 1     rmse 0.01111  final pred 0.37729 act 0.37751 err -0.00022
+    wh cos    lr 0.34  rmse 0.00110  final pred 0.35392 act 0.35260 err +0.00132
+    wh cos    lr 0.2   rmse 0.00168  final pred 0.35452 act 0.35276 err +0.00177
+    wh cos    lr 0.51  rmse 0.00202  final pred 0.35961 act 0.35778 err +0.00182
+    wh quad   lr 0.51  rmse 0.00082  final pred 0.35726 act 0.35707 err +0.00019
+    wh quad   lr 0.34  rmse 0.00108  final pred 0.35647 act 0.35540 err +0.00107
+    wh quad   lr 0.68  rmse 0.00036  final pred 0.36103 act 0.36119 err -0.00015
+  pooled RMSE 0.00350
+
+# leave-one-schedule-out (joint fit without that schedule in either arm; tuned = best over the tried lrs)
+  arm sched  meas tuned   (lr)  LOO pred   (lr)      err   all-in pred
+  id  lin       0.34742   0.34   0.34460   0.34 -0.00282   0.34727
+  wh  lin       0.34823   0.34   0.34535   0.34 -0.00288   0.34864
+  id  wsd50     0.34578    0.2   0.34947    0.2 +0.00369   0.34841
+  wh  cos       0.35260   0.34   0.35464    0.2 +0.00204   0.35392
+  wh  quad      0.35540   0.34   0.35451   0.51 -0.00089   0.35647
+  id: measured ranking wsd50 < lin ; LOO-predicted ranking lin < wsd50 ; MISMATCH
+  wh: measured ranking lin < cos < quad ; LOO-predicted ranking lin < quad < cos ; MISMATCH
+  pooled (both arms): measured id/wsd50 < id/lin < wh/lin < wh/cos < wh/quad
+                      LOO pred id/lin < wh/lin < id/wsd50 < wh/quad < wh/cos
+  LOO mean |err| on tuned finals 0.00247
+
+# B16 identity arm, 9000 steps, same tokens. Tried lrs from the running jobs' configs.
+  b16 lin    lr 0.12  last eval 6000 -> 0.36475  merged/lr (1.0000081125268325, 1.0000092385709465)
+  b16 lin    lr 0.19  last eval 6000 -> 0.37290  merged/lr (1.000007721052017, 1.0000092903407236)
+  b16 lin    lr 0.3   last eval 5750 -> 0.39074  merged/lr (1.0000082449369931, 1.000009459877084)
+  b16 wsd50  lr 0.08  last eval 5750 -> 0.37467  merged/lr (1.0000077541917562, 1.0000090580433607)
+  b16 wsd50  lr 0.13  last eval 5750 -> 0.38613  merged/lr (1.0000080443345585, 1.0000092806069487)
+  b16 wsd50  lr 0.2   last eval 6000 -> 0.39813  merged/lr (1.000007875263691, 1.0000093325961914)
+  identity-only multistart: 15 fits within 5% of best loss (using <= 20)
+  law   fit        partial rmse     bias     tuned lin (lr)   tuned wsd50 (lr)  wsd50-lin
+  sgd   joint           0.28241 +0.24713     0.37494 (0.12)     0.38101 (0.08)   +0.00607
+  sgd   id-only#0       0.40885 +0.35288     0.38043 (0.12)     0.38453 (0.08)   +0.00410
+  sign  joint           0.03088 +0.01394     0.34721 (0.12)     0.34843 (0.08)   +0.00123
+  sign  id-only#0       0.05037 +0.02653     0.34722 (0.12)     0.34697 (0.08)   -0.00025
+  none  joint           0.10005 -0.09920     0.25960 (0.3)     0.26171 (0.2)   +0.00211
+  none  id-only#0       0.14809 -0.14453     0.12854 (0.3)     0.13074 (0.2)   +0.00221
+  (B) B16-partial FSL fit: in-sample rmse 0.00418; params +0.2761 +1.168 +4.281 +0.634 +1.75 +2.293 +1.971
+      lin    lr 0.12  pred final(9000) 0.34489
+      lin    lr 0.19  pred final(9000) 0.33650
+      lin    lr 0.3   pred final(9000) 0.33191
+      wsd50  lr 0.08  pred final(9000) 0.34651
+      wsd50  lr 0.13  pred final(9000) 0.33846
+      wsd50  lr 0.2   pred final(9000) 0.33501
+      tuned lin 0.33191 (0.3), tuned wsd50 0.33501 (0.2), wsd50-lin +0.00311
+  (B) envelope over 20 near-optimal fits: [+0.00311, +0.00311]
+  batch law with lower partial-B16 RMSE: sign
+  envelope over fits, sign: [-0.00040, +0.00128]; over sgd+sign: [-0.00040, +0.01117]
+  PREDICTION tuned WSD50 - tuned linear (B16, identity, best of tried lrs) = +0.00123, interval [-0.00287, +0.01363] (fit/law envelope widened by the LOO mean |err| 0.00247)

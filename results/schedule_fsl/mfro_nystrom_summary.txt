@@ -1,0 +1,89 @@
+# FSL (Liu et al. 2026, arXiv:2608.24814 eq. E.1) vs the lr-schedule ranking of merged-rule Nystrom, LLM B128 and CE toy.
+# Driver: scripts/analysis/schedule_fsl_mfro.py {llm,toy} --min_step {250,500,750} --n_starts 256/128
+#   (fits: lora_playground.s_loss_model.fit_joint law "fsl" and fsl_fit.fit_multistart; Huber 1e-3 on log loss).
+# Full per-run tables: results/schedule_fsl/mfro_{llm,toy}_section_ms{250,500,750}.txt (+ _fit_ms*.json).
+# B16 prediction (committed before the B16 jobs finished): results/schedule_fsl/mfro_nystrom_b16_prediction.txt
+
+## Takeaways
+1. The FSL does NOT explain the identity-arm ranking: it puts WSD50 behind linear even in-sample (fit WSD50-lin +0.0025
+   vs measured -0.0016 at ms500), and leave-one-out flips it. It does reproduce whitened lin < cos < quad
+   (ms250/ms500; ms750 swaps cos and quad).
+2. Failure mode: the fit matches the WSD50-lin gap mid-decay (step 750: +0.0040 vs +0.0032 measured) but gets only ~1/3
+   of the late-decay gain (750->1125: -0.0015 vs -0.0049). Fit residuals (pooled RMSE 0.0035-0.011) are as large as the
+   gaps being ranked (0.001-0.008).
+3. On the toy the FSL fails outright: per-run RMSE 0.5-4e-3 against schedule gaps of ~2e-4, it fails to reproduce the
+   toy's own ranking (cos < quad < lin), and the toy shape parameters sit at the fit bounds (a2 = 8 cap, log C2 ~ 38-40,
+   log B1 = -30 at ms750). So the LLM-vs-toy parameter comparison is not identified, and the "which parameter flips the
+   ranking" answer below is suggestive at best.
+
+## 1. Fit quality, LLM B128 (17 runs: identity lin x3, wsd50 x3; whitened lin x5, cos x3, quad x3)
+Rate = realized merged step S_k. Under --cw_merged_fro it equals lr_k: merged_tangent_over_lr_median and
+tangent_step_norm_median / lr_k lie in [1.000008, 1.00003] on every B128 and B16 run, and the logged lr matches the
+exact scheduler formula (error <= 1e-16). So S = lr, built exactly per step.
+  min_step | pooled RMSE | joint shape (a1, a2, logB2)       | notes
+  250      | 0.0109      | 3.39, 7.76, 5.77  (logC2 at +40 bound) | early transient dominates
+  500      | 0.0070      | 4.18, 7.52, 5.59  (logC2 37.4)         | used for the committed prediction
+  750      | 0.0035      | 0.178, 1.38, 2.49 (interior)           | 4 evals/run; best in-sample
+Identity-arm in-sample tuned finals (ms500): lin fit 0.34828 / meas 0.34742; wsd50 fit 0.35077 / meas 0.34578.
+
+## 2. Leave-one-schedule-out (refit without that schedule in either arm; tuned = best over tried lrs)
+  min_step 500:
+  arm sched  meas tuned (lr)   LOO pred (lr)    err
+  id  lin    0.34742 (0.34)    0.34471 (0.34)  -0.00271
+  id  wsd50  0.34578 (0.2)     0.35092 (0.2)   +0.00515
+  wh  lin    0.34823 (0.34)    0.34483 (0.34)  -0.00340
+  wh  cos    0.35260 (0.34)    0.35430 (0.2)   +0.00170
+  wh  quad   0.35540 (0.34)    0.35632 (0.51)  +0.00092
+  ranking id: measured wsd50 < lin; LOO lin < wsd50  -> MISMATCH (all three min_steps)
+  ranking wh: measured lin < cos < quad; LOO lin < cos < quad -> match (ms250, ms500); ms750: lin < quad < cos
+  pooled measured  id/wsd50 < id/lin < wh/lin < wh/cos < wh/quad
+  pooled LOO pred  id/lin < wh/lin < id/wsd50 < wh/cos < wh/quad      (LOO mean |err| 0.0028; ms250 0.0028, ms750 0.0025)
+
+## 3. B16 prediction, identity arm (9000 steps, same tokens); tuned over the tried lrs (lin 0.12/0.19/0.3, wsd50 0.08/0.13/0.2)
+Batch assumption: the SignSGD FSL (Li et al. 2026, arXiv:2611.16560, Sec. 3), since the merged-Fro step is a normalized
+update: intrinsic time t = sqrt(B) sum S, noise intensity ~ S/sqrt(B) per unit t; in fsl_fit form rate x sqrt(B/128)
+and C2 x 128/B. SGD-FSL (t = sum S, C2 x 128/B) is the alternative; the partial B16 curves (evals 500..5750) decide.
+  law   fit     partial-B16 RMSE  bias     wsd50 - lin (tuned)
+  sgd   joint   0.296            +0.262    +0.0130   (rejected)
+  sign  joint   0.039            +0.023    +0.0031   <- committed point
+  none  joint   0.091            -0.090    +0.0016   (control)
+  sign  id-only near-optimal envelope       +0.0016 .. +0.0031
+  sign  ms250 / ms750 joint                 +0.0026 / +0.0012
+  anchored (measured gap at 5750 + sign-FSL change to 9000)  +0.0030
+  FSL fit to the partial B16 curves alone   +0.0031 (but it picks lr 0.3 as best, which the partial curves contradict)
+COMMITTED: tuned WSD50 - tuned linear (B16) = +0.0030 [-0.008, +0.005]; the low side carries the B128 in-sample
+anti-WSD bias (+0.0041; additive correction -> -0.0010; scaling the late shrink 3x -> -0.008). Both arms are tuned at
+their lowest tried lr, so either tuned value is a lower-edge bound.
+
+## 4. LLM vs toy parameters (identity arm, at the end of each system's tuned linear run; LLM lr 0.34, toy lr 0.71)
+a1 = progress exponent; a2 = noise-kernel (forgetting) exponent; b1 = B1/t_T, b2 = B2/t_T (offsets in units of the
+run's intrinsic time t_T = sum S); rho = T2/T1 = noise term / progress term at T; excess = (T1+T2)/L_T (share of the
+final loss above L_inf).
+              min_step 500          min_step 750
+  param       LLM      toy          LLM      toy
+  a1          4.18     0.209        0.178    0.163
+  a2          7.52     7.60         1.38     8.0 (bound)
+  b1          1.82     0.194        0.125    ~0 (bound)
+  b2          1.40     1.29         0.063    0.675
+  rho         2.12     0.231        0.166    0.286
+  excess      0.218    0.522        0.886    0.325
+  fit-implied tuned ranking  LLM lin<wsd50<cos<quad (both)  |  toy ms500 lin<quad<wsd50<cos, ms750 quad<lin<cos<wsd50
+  measured                   LLM id wsd50<lin; wh lin<cos<quad | toy id cos<lin<wsd50 (gaps ~1e-4); wh cos<quad<lin
+One-at-a-time transplant (other end-of-run terms held; tuned ranking over a continuous peak grid):
+  ms750: a2 alone flips both ways. Toy with the LLM's a2 -> wsd50 < lin < cos < quad (LLM-like);
+         LLM with the toy's a2 -> quad < cos < lin < wsd50 (toy-like). a1 and rho flip neither; b1 only reorders the
+         toy's tail; LLM with the toy's b2 -> wsd50 < lin < cos < quad (the LLM's measured order), toy with the LLM's
+         b2 stays toy-like.
+  ms500: no single parameter reproduces either system's measured ranking (the fits fail to reproduce their own ranking).
+Knob map (identity-arm FSL per knob-map setting, ms750): no fit reproduces the measured sign of cos-lin (fit
+positive in all 21 settings, measured negative in 19). Fitted a2 is lowest for tau1 (3.1), b-1 (4.3) and ff0.3 (5.0);
+b-1 is also one of the four knobs (b-1, a2, k64, m512) whose measured WSD50-lin has the LLM's sign. a2 is not monotone
+in that sign across knobs (tau1 has low a2 and the toy sign).
+
+## Which parameter sets the ranking
+Only in the ms750 fit, which reproduces neither system's own ranking, the noise-forgetting exponent a2 alone flips the
+order. With slow, heavy-tailed forgetting (LLM a2 ~1.4) end-of-run annealing pays less and progress (area under lr)
+decides, favouring WSD50/linear. With fast forgetting (toy a2 at the cap) only the final low-lr tail matters, favouring
+cos/quad. The nearest toy knob is beta = -1 (b-1): its fitted a2 is lower and its measured WSD50-lin has the LLM's sign.
+This conclusion does not survive a change of min_step, and the FSL fits neither system's ranking to within its own
+residual, so it is a hypothesis to test, not a result.
