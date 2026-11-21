@@ -219,6 +219,38 @@ Tuned batch-128 finals:
 - Dropping the r × r whitening improves the final loss by 0.0008, about 2σ. During training the whitened arm leads and the identity arm overtakes it late. Switching from whitening to the identity at 35% of training is worse than either arm: tuned 0.34934 (lr 0.2 / 0.34 / 0.48: 0.34981 / **0.34934** / 0.35227; `logs/mfro_lowrank_lin0_rswitch035_*`). At lr 0.34 it is 0.0025 behind both arms at step 500, so the switch itself costs loss that the run never recovers.
 - Linear decay beats cosine by 0.0044 and quadratic by at least 0.0072. The toy predicted the opposite ordering (§4, faithfulness list).
 
+**The r side across d-side preconditioners.** Each row compares an identity r side with the optimizer's own r-side conditioner, each at its tuned lr (linear decay, one seed per lr). $\Delta$ = identity minus the conditioned arm:
+
+| d side | batch, rule | $\Delta$ | source |
+|---|---|---|---|
+| DiMuon (momentum-energy diagonal) | 16, standard | +0.00001 | `logs/lin0_dimuon_dside_llama32_openmath_r256` |
+| PoLoRA (diagonal KL fit) | 128, standard | $\le -0.0023$ (identity's optimum at the grid's lower edge, 0.035) | `logs/bsz_kldiag_lin0_llama32_openmath_r256_b128{,_hi,_onesided,_onesided_lo}` |
+| Nyström (diagonal + rank 256) | 128, merged | −0.0008 | the table above |
+
+- The identity r side is never worse. Its tuned lr is lower, by about 3× for PoLoRA.
+- For Nyström, a 2 × 2 that separates the r-side matrices in the step direction from those in the curvature estimator (lr 0.34; `logs/mfro_lowrank_lin0_{estprod_diride,estide_dirprod}_*`) gives 0.34827 and 0.34803 for the two mixed arms, against 0.34823 (both whitened) and 0.34742 (both identity). Only the both-identity arm stands out.
+- Switching from whitening to identity during training costs about 0.003 at step 625, whether the switch is abrupt, ramped over 170 steps or applied to the direction only (branches from one step-394 checkpoint; `logs/mfro_lowrank_lin0_rswbranch_{hard,ramp170,dironly}_*`).
+
+**Schedule against batch size.** Nyström with the merged rule and identity r side, tuned finals, every optimum interior:
+
+| batch, steps | linear | WSD50 | WSD50 − linear |
+|---|---|---|---|
+| 16, 9000 | 0.34405 | 0.34426 | +0.0002 |
+| 16, 1125 | 0.42440 | 0.42472 | +0.0003 |
+| 128, 1125 | 0.34742 | 0.34578 | −0.0016 |
+
+(`logs/mfro_lowrank_{lin0,wsd50}_onesided{,_lo,_ms1125,_ms1125_lo}_k256_llama32_openmath_r256_b16`.) At equal step count, only the larger batch makes holding the peak lr pay off. The schedule preference follows the noise per step, not the number of steps. DiMuon prefers linear decay at both batches: WSD50 − linear is +0.0018 at batch 16 and +0.0014 at batch 128 (`logs/rebuttal_wsd50_dimuon_*`, `logs/bsz_dimuon_wsd50{,_lo}_*`). The tuned peak lr from batch 16 to 128 grows by 2.5× (WSD50) and about 2.3× (linear), against $\sqrt 8 \approx 2.83$.
+
+**Best tuned finals** (same tokens at both batches; every optimum interior unless marked):
+
+| optimizer | batch 16 | batch 128 |
+|---|---|---|
+| Nyström, merged rule, identity r side | 0.34405 (linear) | 0.34578 (WSD50) |
+| Nyström, standard rule | 0.34551 | 0.35077 |
+| DiMuon, standard rule | 0.34751 | 0.34946 |
+| PoLoRA, standard rule | 0.34774 (whitened) | $\le 0.34870$ (identity r side) |
+| AdamW | 0.35314 | 0.36260 ($\beta_2$ scaled) |
+
 ## 7. Theory models tested
 
 **NQM** (`scripts/theory/nqm_protocol{,_v2,_v3,_v4}.py`, `results/nqm_protocol/summary{,_v2,_v3,_v4}.txt`). The diagonal NQM run under our protocol (fixed tokens, linear decay, lr tuned per arm and batch), with each of the following added in turn:
@@ -237,8 +269,8 @@ In no variant does the strong preconditioner's batch-128 gain disappear (at most
 
 ## 8. Open
 
-1. A slower-decaying schedule (constant for 50%, then linear) beats linear decay with the identity r side, 0.34578 against 0.34742 (`logs/mfro_lowrank_wsd50_onesided_*`, Blackwell against the H100 reference). Whether a longer hold helps further, and whether the gain survives a same-hardware rerun, are open.
-2. Whether the merged rule helps at batch 16 as well, as the warped-schedule reading predicts (`lora_effective_schedule.md` §5).
+1. Why Nyström reaches the progress-limited side at batch 128 while DiMuon stays noise-limited at both batches (`results/schedule_fsl/theory_phase_summary.txt`), and whether a longer hold than 50% helps further at batch 128.
+2. The merged rule helps Nyström at batch 16 too (0.34405 with identity r side against 0.34551 standard). The identity r side and the merged rule have not been separated at batch 16.
 3. Which configuration difference turns $\rho$ negative in the batch-16 Nyström run but not in the batch-128 merged-rule run (`lora_effective_schedule.md` §8).
 4. Why a larger batch during the decay erases more of the lead at equal tokens (§2).
 5. Why the merged rule is pathological on the exact quadratic at batch 128 (K).
