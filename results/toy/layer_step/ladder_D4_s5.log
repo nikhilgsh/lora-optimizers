@@ -1,0 +1,26 @@
+  [r16 D4] step 10/2000  1s elapsed  eta 121s
+  [r16 D4] step 50/2000  1s elapsed  eta 31s
+  [r16 D4] step 200/2000  1s elapsed  eta 13s
+  [r16 D4] step 400/2000  2s elapsed  eta 10s
+  [r16 D4] step 600/2000  3s elapsed  eta 8s
+  [r16 D4] step 800/2000  4s elapsed  eta 6s
+  [r16 D4] step 1000/2000  5s elapsed  eta 5s
+  [r16 D4] step 1200/2000  7s elapsed  eta 5s
+  [r16 D4] step 1400/2000  9s elapsed  eta 4s
+  [r16 D4] step 1600/2000  10s elapsed  eta 3s
+  [r16 D4] step 1800/2000  12s elapsed  eta 1s
+  [r16 D4] step 2000/2000  14s elapsed  eta 0s
+r16: S*=0.07032 eta*=0.0468 Lmin=0.45374 L0=4.5308 t*probe@best=0.530
+  [r256 D4] step 10/2000  0s elapsed  eta 68s
+  [r256 D4] step 50/2000  1s elapsed  eta 42s
+  [r256 D4] step 200/2000  4s elapsed  eta 35s
+  [r256 D4] step 400/2000  8s elapsed  eta 30s
+  [r256 D4] step 600/2000  11s elapsed  eta 26s
+  [r256 D4] step 800/2000  15s elapsed  eta 22s
+  [r256 D4] step 1000/2000  19s elapsed  eta 19s
+  [r256 D4] step 1200/2000  24s elapsed  eta 16s
+  [r256 D4] step 1400/2000  29s elapsed  eta 12s
+  [r256 D4] step 1600/2000  34s elapsed  eta 8s
+  [r256 D4] step 1800/2000  39s elapsed  eta 4s
+  [r256 D4] step 2000/2000  43s elapsed  eta 0s
+r256: S*=0.06836 eta*=0.0191 Lmin=0.43141 L0=4.5308 t*probe@best=0.576

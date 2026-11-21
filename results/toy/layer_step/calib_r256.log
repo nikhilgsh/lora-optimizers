@@ -1,0 +1,36 @@
+  [r256 D4] step 10/2000  2s elapsed  eta 451s
+  [r256 D4] step 50/2000  3s elapsed  eta 104s
+  [r256 D4] step 200/2000  4s elapsed  eta 37s
+  [r256 D4] step 400/2000  6s elapsed  eta 24s
+  [r256 D4] step 600/2000  8s elapsed  eta 19s
+  [r256 D4] step 800/2000  10s elapsed  eta 15s
+  [r256 D4] step 1000/2000  12s elapsed  eta 12s
+  [r256 D4] step 1200/2000  15s elapsed  eta 10s
+  [r256 D4] step 1400/2000  17s elapsed  eta 7s
+  [r256 D4] step 1600/2000  20s elapsed  eta 5s
+  [r256 D4] step 1800/2000  23s elapsed  eta 3s
+  [r256 D4] step 2000/2000  25s elapsed  eta 0s
+  [r256 D4] step 2200/2000  27s elapsed  eta -2s
+  [r256 D4] step 2400/2000  29s elapsed  eta -5s
+  [r256 D4] step 5/50  0s elapsed  eta 2s
+  [r256 D4] step 10/50  0s elapsed  eta 1s
+  [r256 D4] step 15/50  0s elapsed  eta 1s
+  [r256 D4] step 20/50  0s elapsed  eta 0s
+  [r256 D4] step 25/50  0s elapsed  eta 0s
+  [r256 D4] step 30/50  0s elapsed  eta 0s
+  [r256 D4] step 35/50  0s elapsed  eta 0s
+  [r256 D4] step 40/50  0s elapsed  eta 0s
+  [r256 D4] step 45/50  0s elapsed  eta 0s
+  [r256 D4] step 50/50  0s elapsed  eta 0s
+  [r256 D4] step 5/50  0s elapsed  eta 0s
+  [r256 D4] step 10/50  0s elapsed  eta 0s
+  [r256 D4] step 15/50  0s elapsed  eta 0s
+  [r256 D4] step 20/50  0s elapsed  eta 0s
+  [r256 D4] step 25/50  0s elapsed  eta 0s
+  [r256 D4] step 30/50  0s elapsed  eta 0s
+  [r256 D4] step 35/50  0s elapsed  eta 0s
+  [r256 D4] step 40/50  0s elapsed  eta 0s
+  [r256 D4] step 45/50  0s elapsed  eta 0s
+  [r256 D4] step 50/50  0s elapsed  eta 0s
+m=1 bitwise OK; full-T m=1 vs stage-1 ladder: [(0.4366000294685364, 0.4347822070121765)]
+wall 31s for 11 slots x 2000+500 steps

@@ -110,8 +110,15 @@ def floor_geometry(BA_T, BA_D, M, a, chunk=1024):
             "F_first": ((LT - Lmn) / 2).tolist(), "F_quad": ((LT + Lmn - 2 * L0) / 2).tolist()}
 
 
-def run(rank, lrs, a, dev):
+def run(rank, lrs, a, dev, lmult=None, lnoise=None, geometry=True, return_state=False):
+    """lmult (D x L, optional): per-layer, per-rate multiplier on the polar step (layer l of rate i steps lmult[l, i] times
+    the shared size); lnoise (D x L, optional): std of extra weight-space gradient noise xi ~ N(0, s^2 I_dxd) added to layer
+    l's factor gradients as B^T xi, xi A^T, drawn from its own generator so the data stream is unchanged. Both default to
+    off, which leaves the trajectory bitwise unchanged. geometry=False skips floor_geometry after a drain;
+    return_state=True adds BA at T and after the drain (float64) to the record."""
     M = build(a, dev); g = M["g"]; d, D, L = a.d, a.depth, len(lrs)
+    gn = torch.Generator(device=dev).manual_seed(a.seed + 7919) if lnoise is not None else None
+    S_layer = torch.zeros(D, L, device=dev, dtype=torch.float64)
     M["Zt"] = teacher(M["Xe"], M, a)
     A = (torch.randn(D, 1, rank, d, generator=g, device=dev) / math.sqrt(d)).expand(D, L, rank, d).clone()
     B = torch.zeros(D, L, d, rank, device=dev)
@@ -136,6 +143,11 @@ def run(rank, lrs, a, dev):
         Ar, Br = A.clone().requires_grad_(True), B.clone().requires_grad_(True)
         loss(forward(X, M["W0"], Ar, Br, M, a), None, a, lab).sum().backward()
         GA, GB = Ar.grad, Br.grad
+        if lnoise is not None:
+            for l in range(D):
+                if bool((lnoise[l] > 0).any()):
+                    xi = lnoise[l].view(L, 1, 1) * torch.randn(L, d, d, generator=gn, device=dev)
+                    GA[l] = GA[l] + B[l].transpose(1, 2) @ xi; GB[l] = GB[l] + xi @ A[l].transpose(1, 2)
         mB = GB.clone() if t == 1 else a.beta1 * mB + (1 - a.beta1) * GB
         if t > 1:
             mA = GA.clone() if t == 2 else a.beta1 * mA + (1 - a.beta1) * GA
@@ -145,6 +157,8 @@ def run(rank, lrs, a, dev):
             WA = polar(flat(mA)); dA = -rho * (WA / (smax(WA).view(-1, 1, 1) + 1e-30)).view_as(A)
         else:
             dA = torch.zeros_like(A)
+        if lmult is not None:
+            dA = dA * lmult.view(D, L, 1, 1); dB = dB * lmult.view(D, L, 1, 1)
         if a.n_lora < D:                                                       # only the first n_lora layers are trained
             dA[a.n_lora:] = 0; dB[a.n_lora:] = 0
         if a.round_robin:                                                     # one layer's pair updated per step:
@@ -154,6 +168,8 @@ def run(rank, lrs, a, dev):
         else:
             S = merged_step_norm(A, B, dA, dB)[:a.n_lora]   # trained layers x L
             S_sum += S.median(0).values.double() * (t <= T)
+            if lmult is not None:
+                S_layer += S.double() * (t <= T)
         if t in a.xprobe_steps and a.n_lora > 1:
             xp[t] = dict(zip(("cross", "self"), xprobe(A, B, dA, dB, M, a)), S=S.median(0).values.tolist() if not a.round_robin else None)
         if h0 < t <= T and (t - h0) % a.probe_every == 0:
@@ -167,10 +183,13 @@ def run(rank, lrs, a, dev):
             A[:, bad] = 0; B[:, bad] = 0; eta[:, bad] = 0
     fin = eval_loss(A, B, M, a); fin[eta.view(-1) == 0] = float("nan"); drained = fl = None
     if fin_T is not None:
-        drained = fin.tolist(); fl = floor_geometry(BA_T, (B @ A).double(), M, a); fin = fin_T; fin[eta.view(-1) == 0] = float("nan")
+        drained = fin.tolist(); fl = floor_geometry(BA_T, (B @ A).double(), M, a) if geometry else None; fin = fin_T; fin[eta.view(-1) == 0] = float("nan")
     m = {k: (acc[k] / acc["n"]).cpu().numpy() for k in ("a", "b")}
     return {"loss": fin.tolist(), "L0": float(L0[0]), "Sbar": (S_sum / T).tolist(), "a": m["a"].tolist(), "b": m["b"].tolist(),
-            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp, "drained": drained, "fluct": fl}
+            "tstar_probe": (-m["a"] / (2 * m["b"])).tolist(), "evals": evals, "xprobe": xp, "drained": drained, "fluct": fl,
+            **({"Sbar_layer": (S_layer / T).tolist()} if lmult is not None else {}),
+            **({"state": {"M": M, "BA_T": BA_T if fin_T is not None else (B @ A).double(), "BA_D": (B @ A).double() if fin_T is not None else None}}
+               if return_state else {})}
 
 
 def add_args(p):
