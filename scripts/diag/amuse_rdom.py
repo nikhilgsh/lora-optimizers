@@ -28,6 +28,7 @@ import glob
 import json
 import os
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -70,29 +71,8 @@ def momentum_by_id(opt, pairs):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--ckpt", action="append", default=[], help="label=/path/to/ckpt_stepN (repeatable)")
-    ap.add_argument("--alt_precond", default="", help="also take D from the run's optimizer rebuilt with this --precond")
-    ap.add_argument("--arm", action="append", default=[], help="label:key=val[,key=val]: also take D_<label> from "
-                    "the run's optimizer rebuilt with these run-arg overrides ('none' = None), same checkpoint state")
-    ap.add_argument("--n_seq", type=int, default=8)
-    ap.add_argument("--g_rows", type=int, default=128)
-    ap.add_argument("--data_offset", type=int, default=300_000)
-    ap.add_argument("--n_ctx", type=int, default=16)
-    ap.add_argument("--lanczos", type=int, default=256)
-    ap.add_argument("--gpu_rows", type=int, default=24)
-    ap.add_argument("--kinds", default="gn", help="curvature operators, in order: gn, hessian (comma list)")
-    ap.add_argument("--hessian_lanczos", type=int, default=0, help="0 = --lanczos")
-    ap.add_argument("--power_iters", type=int, default=0)
-    ap.add_argument("--gn_fused", action="store_true", help="nlalib fused JVP+VJP (more memory)")
-    ap.add_argument("--time_only", action="store_true", help="stop after timing 2 GN and (if any) 1 Hessian product")
-    ap.add_argument("--summarize_only", action="store_true")
-    ap.add_argument("--out_dir", required=True)
-    a = ap.parse_args()
-    os.makedirs(a.out_dir, exist_ok=True)
-    if a.summarize_only:
-        return summarize(a.out_dir)
+def setup_env(ckpt_specs, n_ctx):
+    """Model (bf16, LoRA factors fp32), the 16 GN contexts and the train-row loader shared by every checkpoint."""
     from metric_vs_truth import run_args
     from sigma_curvature import build_contexts
     from lora_playground.checkpoint import apply_checkpoint, read_checkpoint
@@ -105,7 +85,7 @@ def main():
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    ckpts = [c.split("=", 1) for c in a.ckpt]
+    ckpts = [c.split("=", 1) for c in ckpt_specs]
     ra0, _ = run_args(ckpts[0][1])
     for lb, path in ckpts:
         ra, _ = run_args(path)
@@ -123,7 +103,7 @@ def main():
     dtypes = {n: p.dtype for n, p in bare.named_parameters()}
     bdtypes = {n: b.dtype for n, b in bare.named_buffers()}
     pad = bare.config.pad_token_id if bare.config.pad_token_id is not None else 128001
-    ctx, valid, ctx_docs = build_contexts(ra0.data_dir, ra0.max_seq_length, a.n_ctx, 0, pad, dev)
+    ctx, valid, ctx_docs = build_contexts(ra0.data_dir, ra0.max_seq_length, n_ctx, 0, pad, dev)
     ntok = int(sum(int((c["labels"][:, 1:] != -100).sum()) for c in ctx))
     log(event="setup", d=d, pairs=len(pairs), n_ctx=len(ctx), ctx_docs=ctx_docs, target_tokens=ntok,
         lora_dtype=str(plist[0].dtype), sec=round(time.time() - t0, 1))
@@ -147,112 +127,163 @@ def main():
             p.grad = None
             p.requires_grad_(True)
 
-    for lb, path in ckpts:
-        tc = time.time()
-        restore_dtypes()
-        ra, cmd = run_args(path)
-        ck = read_checkpoint(path)
-        step = int(ck["meta"]["step"])
-        eff, _ = resolve_effective_optimizer(ra)
-        opt, _ = build_optimizer_from_args(ra, bare, eff, peft.dense_targets, svd_rank)
-        sched = build_scheduler(ra, opt)
-        apply_checkpoint(ck, bare_model=bare, optimizer=opt, scheduler=sched)
-        assert all(x is y for (x, _), (y, _) in zip(opt.pairs, pairs)) if hasattr(opt, "pairs") else True
-        theta0 = {id(p): p.detach().clone() for p in plist}
-        V, labels = [], []
-        lrs, seq_loss, clip, arms = [], [], None, {}
-        if not a.time_only:
+    return SimpleNamespace(dev=dev, peft=peft, bare=bare, model=model, pairs=pairs, lora_names=lora_names, plist=plist, d=d,
+                           ctx=ctx, ctx_docs=ctx_docs, ntok=ntok, loader=loader, restore_dtypes=restore_dtypes,
+                           svd_rank=svd_rank, ckpts=ckpts, t0=t0)
 
-            def add(lbl, by_id):
-                V.append(db.flatten(plist, by_id).to(dev))
-                labels.append(lbl)
-            add("m", {k: v.float() for k, v in momentum_by_id(opt, pairs).items()})
 
-            # g: fresh 128-row gradient at θ_t (production accumulation, unclipped)
-            model.train()
-            bs = ra.batch_size
-            dl = loader(a.data_offset, a.g_rows, bs)
-            it = iter(dl)
-            _, gtok, it, ns = run_one_train_step(model, _NoStep(model), it, dl, grad_accum_steps=a.g_rows // bs,
-                                                 max_grad_norm=None, device=dev)
-            g = {id(p): p.grad.detach().float().clone() for p in plist}
-            add("g", g)
-            model.zero_grad(set_to_none=True)
+def checkpoint_vectors(env, path, a):
+    """Flat fp32 vectors at one checkpoint (state restored afterwards): m, g, D_run, D_alt / D_<arm>, and the
+    a.n_seq-step sequence gseq_t, Dseq_t. a: namespace with g_rows, data_offset, alt_precond, arm, n_seq, time_only
+    (time_only: no vectors). Returns (V, labels, info)."""
+    from metric_vs_truth import run_args
+    from sigma_curvature import build_contexts
+    from lora_playground.checkpoint import apply_checkpoint, read_checkpoint
+    from lora_playground.data import PackingCollator
+    from lora_playground.train import build_model, build_optimizer_from_args, build_scheduler, resolve_effective_optimizer
+    from lora_playground.training_kernel import run_one_train_step
+    from lora_playground.utils import collect_lora_pairs_named
+    dev, peft, bare, model, pairs, plist = env.dev, env.peft, env.bare, env.model, env.pairs, env.plist
+    loader, svd_rank = env.loader, env.svd_rank
+    env.restore_dtypes()
+    ra, cmd = run_args(path)
+    ck = read_checkpoint(path)
+    step = int(ck["meta"]["step"])
+    eff, _ = resolve_effective_optimizer(ra)
+    opt, _ = build_optimizer_from_args(ra, bare, eff, peft.dense_targets, svd_rank)
+    sched = build_scheduler(ra, opt)
+    apply_checkpoint(ck, bare_model=bare, optimizer=opt, scheduler=sched)
+    assert all(x is y for (x, _), (y, _) in zip(opt.pairs, pairs)) if hasattr(opt, "pairs") else True
+    theta0 = {id(p): p.detach().clone() for p in plist}
+    V, labels = [], []
+    lrs, seq_loss, clip, arms = [], [], None, {}
+    if not a.time_only:
 
-            # D per arm: optimizer fed g from the checkpoint state (part4 recipe)
-            def one_step(o):
-                apply_checkpoint(ck, bare_model=bare, optimizer=o)
-                for p in plist:
-                    p.grad = g[id(p)].to(p.dtype).clone()
-                clip = (float(torch.nn.utils.clip_grad_norm_(plist, ra.max_grad_norm)) if ra.max_grad_norm > 0 else None)
-                for gr in o.param_groups:
-                    gr["lr"] = ra.lr
-                    if "weight_decay" in gr:
-                        gr["weight_decay"] = 0.0
-                o.step()
-                with torch.no_grad():
-                    D = {id(p): (p.detach().float() - theta0[id(p)].float()) for p in plist}
-                    for p in plist:
-                        p.copy_(theta0[id(p)])
-                        p.grad = None
-                return D, clip
-            arms = {"run": getattr(opt, "precond", None) or ra.optimizer}
-            D, clip = one_step(opt)
-            add("D_run", D)
-            del D
-            if a.alt_precond:
-                ra2 = copy.copy(ra)
-                ra2.precond = a.alt_precond
-                opt2, _ = build_optimizer_from_args(ra2, bare, eff, peft.dense_targets, svd_rank)
-                assert opt2.precond == a.alt_precond and type(opt2) is type(opt), (opt2.precond, type(opt2))
-                D, _ = one_step(opt2)
-                add("D_alt", D)
-                arms["alt"] = a.alt_precond
-                del D, opt2
-                torch.cuda.empty_cache()
-            for spec in a.arm:            # label:key=val,key=val  (run args overridden, same checkpoint state)
-                lbl_, kv = spec.split(":", 1)
-                ra3 = copy.copy(ra)
-                for item in kv.split(","):
-                    k_, v_ = item.split("=", 1)
-                    assert hasattr(ra3, k_), k_
-                    setattr(ra3, k_, _parse(v_))
-                opt3, _ = build_optimizer_from_args(ra3, bare, eff, peft.dense_targets, svd_rank)
-                assert type(opt3) is type(opt), type(opt3)
-                D, _ = one_step(opt3)
-                add(f"D_{lbl_}", D)
-                arms[lbl_] = kv
-                del D, opt3
-                torch.cuda.empty_cache()
+        def add(lbl, by_id):
+            V.append(db.flatten(plist, by_id).to(dev))
+            labels.append(lbl)
+        add("m", {k: v.float() for k, v in momentum_by_id(opt, pairs).items()})
 
-            # 8 real steps from the checkpoint (run's optimizer + scheduler, run's batch size, next rows)
-            apply_checkpoint(ck, bare_model=bare, optimizer=opt, scheduler=sched)
-            rows = bs * ra.grad_accum_steps
-            dl = loader(a.data_offset + a.g_rows, a.n_seq * rows, bs)
-            it = iter(dl)
-            lrs, seq_loss = [], []
-            for t in range(a.n_seq):
-                lrs.append(sched.get_last_lr()[0])
-                cap = {}
+        # g: fresh 128-row gradient at θ_t (production accumulation, unclipped)
+        model.train()
+        bs = ra.batch_size
+        dl = loader(a.data_offset, a.g_rows, bs)
+        it = iter(dl)
+        _, gtok, it, ns = run_one_train_step(model, _NoStep(model), it, dl, grad_accum_steps=a.g_rows // bs,
+                                             max_grad_norm=None, device=dev)
+        g = {id(p): p.grad.detach().float().clone() for p in plist}
+        add("g", g)
+        model.zero_grad(set_to_none=True)
 
-                def grab():
-                    cap.update({id(p): p.grad.detach().float().clone() for p in plist})
-                prev = {id(p): p.detach().float().clone() for p in plist}
-                sl, stok, it, _ = run_one_train_step(model, opt, it, dl, grad_accum_steps=ra.grad_accum_steps,
-                                                     max_grad_norm=ra.max_grad_norm, device=dev, pre_step_callback=grab)
-                sched.step()
-                seq_loss.append(sl / stok)
-                add(f"gseq{t}", cap)
-                add(f"Dseq{t}", {id(p): p.detach().float() - prev[id(p)] for p in plist})
-                del prev, cap
+        # D per arm: optimizer fed g from the checkpoint state (part4 recipe)
+        def one_step(o):
+            apply_checkpoint(ck, bare_model=bare, optimizer=o)
+            for p in plist:
+                p.grad = g[id(p)].to(p.dtype).clone()
+            clip = (float(torch.nn.utils.clip_grad_norm_(plist, ra.max_grad_norm)) if ra.max_grad_norm > 0 else None)
+            for gr in o.param_groups:
+                gr["lr"] = ra.lr
+                if "weight_decay" in gr:
+                    gr["weight_decay"] = 0.0
+            o.step()
             with torch.no_grad():
+                D = {id(p): (p.detach().float() - theta0[id(p)].float()) for p in plist}
                 for p in plist:
                     p.copy_(theta0[id(p)])
                     p.grad = None
-        opt_name = type(opt).__name__
-        del opt, sched, ck
-        theta0 = g = None
-        torch.cuda.empty_cache()
+            return D, clip
+        arms = {"run": getattr(opt, "precond", None) or ra.optimizer}
+        D, clip = one_step(opt)
+        add("D_run", D)
+        del D
+        if a.alt_precond:
+            ra2 = copy.copy(ra)
+            ra2.precond = a.alt_precond
+            opt2, _ = build_optimizer_from_args(ra2, bare, eff, peft.dense_targets, svd_rank)
+            assert opt2.precond == a.alt_precond and type(opt2) is type(opt), (opt2.precond, type(opt2))
+            D, _ = one_step(opt2)
+            add("D_alt", D)
+            arms["alt"] = a.alt_precond
+            del D, opt2
+            torch.cuda.empty_cache()
+        for spec in a.arm:            # label:key=val,key=val  (run args overridden, same checkpoint state)
+            lbl_, kv = spec.split(":", 1)
+            ra3 = copy.copy(ra)
+            for item in kv.split(","):
+                k_, v_ = item.split("=", 1)
+                assert hasattr(ra3, k_), k_
+                setattr(ra3, k_, _parse(v_))
+            opt3, _ = build_optimizer_from_args(ra3, bare, eff, peft.dense_targets, svd_rank)
+            assert type(opt3) is type(opt), type(opt3)
+            D, _ = one_step(opt3)
+            add(f"D_{lbl_}", D)
+            arms[lbl_] = kv
+            del D, opt3
+            torch.cuda.empty_cache()
+
+        # 8 real steps from the checkpoint (run's optimizer + scheduler, run's batch size, next rows)
+        apply_checkpoint(ck, bare_model=bare, optimizer=opt, scheduler=sched)
+        rows = bs * ra.grad_accum_steps
+        dl = loader(a.data_offset + a.g_rows, a.n_seq * rows, bs)
+        it = iter(dl)
+        lrs, seq_loss = [], []
+        for t in range(a.n_seq):
+            lrs.append(sched.get_last_lr()[0])
+            cap = {}
+
+            def grab():
+                cap.update({id(p): p.grad.detach().float().clone() for p in plist})
+            prev = {id(p): p.detach().float().clone() for p in plist}
+            sl, stok, it, _ = run_one_train_step(model, opt, it, dl, grad_accum_steps=ra.grad_accum_steps,
+                                                 max_grad_norm=ra.max_grad_norm, device=dev, pre_step_callback=grab)
+            sched.step()
+            seq_loss.append(sl / stok)
+            add(f"gseq{t}", cap)
+            add(f"Dseq{t}", {id(p): p.detach().float() - prev[id(p)] for p in plist})
+            del prev, cap
+        with torch.no_grad():
+            for p in plist:
+                p.copy_(theta0[id(p)])
+                p.grad = None
+    opt_name = type(opt).__name__
+    del opt, sched, ck
+    theta0 = g = None
+    torch.cuda.empty_cache()
+    return V, labels, dict(step=step, ra=ra, cmd=cmd, lrs=lrs, seq_loss=seq_loss, clip=clip, arms=arms, opt_name=opt_name)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ckpt", action="append", default=[], help="label=/path/to/ckpt_stepN (repeatable)")
+    ap.add_argument("--alt_precond", default="", help="also take D from the run's optimizer rebuilt with this --precond")
+    ap.add_argument("--arm", action="append", default=[], help="label:key=val[,key=val]: also take D_<label> from "
+                    "the run's optimizer rebuilt with these run-arg overrides ('none' = None), same checkpoint state")
+    ap.add_argument("--n_seq", type=int, default=8)
+    ap.add_argument("--g_rows", type=int, default=128)
+    ap.add_argument("--data_offset", type=int, default=300_000)
+    ap.add_argument("--n_ctx", type=int, default=16)
+    ap.add_argument("--lanczos", type=int, default=256)
+    ap.add_argument("--gpu_rows", type=int, default=24)
+    ap.add_argument("--kinds", default="gn", help="curvature operators, in order: gn, hessian (comma list)")
+    ap.add_argument("--hessian_lanczos", type=int, default=0, help="0 = --lanczos")
+    ap.add_argument("--power_iters", type=int, default=0)
+    ap.add_argument("--gn_fused", action="store_true", help="nlalib fused JVP+VJP (more memory)")
+    ap.add_argument("--time_only", action="store_true", help="stop after timing 2 GN and (if any) 1 Hessian product")
+    ap.add_argument("--summarize_only", action="store_true")
+    ap.add_argument("--out_dir", required=True)
+    a = ap.parse_args()
+    os.makedirs(a.out_dir, exist_ok=True)
+    if a.summarize_only:
+        return summarize(a.out_dir)
+    from metric_vs_truth import run_args  # noqa: F401  (scripts/diag on sys.path)
+    env = setup_env(a.ckpt, a.n_ctx)
+    dev, bare, model, plist, d, ctx, ntok, lora_names = (env.dev, env.bare, env.model, env.plist, env.d, env.ctx,
+                                                        env.ntok, env.lora_names)
+    for lb, path in env.ckpts:
+        tc = time.time()
+        V, labels, info = checkpoint_vectors(env, path, a)
+        step, ra, cmd, lrs, seq_loss, clip, arms, opt_name = (info[k] for k in (
+            "step", "ra", "cmd", "lrs", "seq_loss", "clip", "arms", "opt_name"))
         log(event="vectors", ckpt=lb, step=step, n=len(V), lrs=lrs, seq_loss=seq_loss, clip_total_norm=clip,
             sec=round(time.time() - tc, 1))
 
@@ -469,6 +500,8 @@ def summarize(out_dir):
                  f"cos(g, gseq0) {G[i2, j2] / np.sqrt(G[i2, i2] * G[j2, j2]):+.4f}; {r['sec'] / 60:.1f} min, "
                  f"peak {r['peak_gb']:.1f} GB")
     txt = "\n".join(L)
+    from amuse_curv_share import section       # curvature-share follow-up (results in <out_dir>/curv_share)
+    txt += section(os.path.join(out_dir, "curv_share"))
     open(os.path.join(out_dir, "summary.txt"), "w").write(txt + "\n")
     print(txt)
 

@@ -79,6 +79,19 @@ def r_dom(lz, ks):
     return out
 
 
+def curvature_share(lz, ks, quad):
+    """{k: f_dom of every recorded vector (n,)}: the share of the curvature energy vᵀ A v carried by the top-k Ritz
+    directions, f_dom(v) = Σ_{i≤k} θ_i (y_iᵀ v)² / vᵀ A v. quad: (n,) the exact vᵀ A v (one product per vector).
+    Equals 1 at k = d for exact eigenpairs; for Ritz pairs of a partial Krylov space it is the Rayleigh-Ritz value
+    (P_k v)ᵀ A (P_k v) / vᵀ A v."""
+    out = {}
+    quad = np.asarray(quad, float)
+    for k in ks:
+        th, _, Ak = dominant_parts(lz, k)
+        out[k] = (th[:, None] * Ak ** 2).sum(0) / quad
+    return out
+
+
 def consecutive_cosines(A, gram):
     """Dominant / bulk consecutive cosines of a sequence of steps Δ_0..Δ_{T-1}.
     A: (k, T) coordinates of Δ_t in the top-k Ritz basis; gram: (T, T) full inner products Δ_s . Δ_t.

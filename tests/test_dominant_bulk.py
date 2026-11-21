@@ -92,3 +92,38 @@ def test_flatten_follows_operator_order():
     views = op.views(v)
     for i, n in enumerate(op.names):
         assert torch.all(views[n] == i)
+
+
+@pytest.mark.parametrize("kind", ["gn"])
+def test_curvature_share_matches_dense_and_reaches_one(kind):
+    m, names, ctx = tiny_lm()
+    op = db.context_operator(kind, m, ctx, names)
+    H = dense(op)
+    lam, U = torch.linalg.eigh(H)
+    lam, U = lam.flip(0), U.flip(1)
+    g = torch.Generator().manual_seed(5)
+    V = torch.randn(3, op.d, dtype=torch.float64, generator=g)
+    quad = np.array([float(v @ (H @ v)) for v in V])
+    lz = db.lanczos_with_coefficients(lambda q: op.matvec_into_grad(q).clone(), V, op.d)
+    n_pos = int((lam > 1e-10 * lam[0]).sum())
+    ks = (1, 3, 8, n_pos, lz["steps"])
+    f = db.curvature_share(lz, ks, quad)
+    for k in ks[:3]:
+        exact = ((lam[:k, None] * (U[:, :k].T @ V.T) ** 2).sum(0) / torch.tensor(quad)).numpy()
+        assert np.allclose(f[k], exact, atol=1e-8), (k, f[k], exact)
+    assert np.all(f[ks[-1]] <= 1 + 1e-8) and np.allclose(f[ks[-1]], 1., atol=1e-8)
+    assert np.allclose(f[n_pos], 1., atol=1e-6)
+    for a, b in zip(ks[:-1], ks[1:]):
+        assert np.all(f[a] <= f[b] + 1e-10)
+
+
+def test_hutchinson_trace_on_tiny_gn():
+    from nlalib import slq
+    m, names, ctx = tiny_lm()
+    op = db.context_operator("gn", m, ctx, names)
+    H = dense(op)
+    out = slq.hutchinson_slq(lambda q: op.matvec_into_grad(q).clone(), op.d, 200, 20, 4, dtype=torch.float64, seed=3)
+    tr = float(torch.trace(H))
+    assert abs(out["trace"] - tr) < 4 * out["trace_se"], (out["trace"], tr, out["trace_se"])
+    nodes, counts = slq.slq_rule(out["rules"], op.d)
+    assert np.isclose((nodes * counts).sum(), out["quad"][:4].mean(), rtol=1e-6)
