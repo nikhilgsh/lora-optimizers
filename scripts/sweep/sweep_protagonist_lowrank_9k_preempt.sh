@@ -47,6 +47,8 @@
 #  38: halt_after_step (OPTIONAL — default none; --halt_after_step, the lr schedule stays max_steps')
 #  39: eval_extra_steps (OPTIONAL — default none; comma list, --eval_extra_steps)
 #  40: checkpoint_keep_fracs (OPTIONAL — default none; overrides env CHECKPOINT_KEEP_FRACS below)
+#  41: lowrank_refresh_warmup (OPTIONAL — default 0; 1 = --lowrank_refresh_warmup (also refresh the rank-k part
+#      at steps 1, 2, 4, ... below lowrank_refresh_every), 0 = --no-lowrank_refresh_warmup, always explicit)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -125,6 +127,12 @@ halt_after_step=${38:-none}
 eval_extra_steps=${39:-none}
 checkpoint_keep_fracs=${40:-none}
 [ "$checkpoint_keep_fracs" != "none" ] && CHECKPOINT_KEEP_FRACS="$checkpoint_keep_fracs"
+lowrank_refresh_warmup=${41:-0}
+case "$lowrank_refresh_warmup" in
+    1) rwarm_args=(--lowrank_refresh_warmup) ;;
+    0) rwarm_args=(--no-lowrank_refresh_warmup) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_refresh_warmup (41) must be 0 or 1, got '$lowrank_refresh_warmup'" >&2; exit 2 ;;
+esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 extra_args=()
@@ -215,6 +223,7 @@ python train_lora.py \
     --lowrank_oversample "$lowrank_oversample" \
     --lowrank_refresh_every "$lowrank_refresh_every" \
     "${live_args[@]}" \
+    "${rwarm_args[@]}" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
