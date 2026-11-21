@@ -1,0 +1,48 @@
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/graph.py:824: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:181.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+base seq 64 146s loss 0.7455
+base seq 128 178s loss 0.7457
+base seq 192 210s loss 0.7432
+base seq 256 243s loss 0.7458
+base seq 320 276s loss 0.7395
+base seq 384 308s loss 0.7367
+base seq 448 341s loss 0.7374
+base seq 512 374s loss 0.7382
+base seq 576 407s loss 0.7411
+base seq 640 439s loss 0.7428
+base seq 704 472s loss 0.7438
+base seq 768 505s loss 0.7450
+base seq 832 538s loss 0.7474
+base seq 896 571s loss 0.7516
+base seq 960 604s loss 0.7526
+base seq 1024 637s loss 0.7511
+base done loss 0.7511 637s
+waiting for state r16 - analysis skipped
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/graph.py:824: UserWarning: Attempting to run cuBLAS, but there was no current CUDA context! Attempting to set the primary context... (Triggered internally at /pytorch/aten/src/ATen/cuda/CublasHandlePool.cpp:181.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+r256 seq 64 42s loss 0.3885
+r256 seq 128 74s loss 0.3948
+r256 seq 192 107s loss 0.4003
+r256 seq 256 140s loss 0.4053
+r256 seq 320 173s loss 0.4026
+r256 seq 384 206s loss 0.4001
+r256 seq 448 239s loss 0.3998
+r256 seq 512 272s loss 0.4003
+r256 seq 576 304s loss 0.4023
+r256 seq 640 337s loss 0.4034
+r256 seq 704 370s loss 0.4044
+r256 seq 768 403s loss 0.4044
+r256 seq 832 435s loss 0.4066
+r256 seq 896 468s loss 0.4091
+r256 seq 960 501s loss 0.4095
+r256 seq 1024 534s loss 0.4087
+r256 done loss 0.4087 535s
+L1.mlp.down_proj         base  slope 1.211 resid_sd 0.145 ln_c +0.220 used 200/200  trC/trH 1.256
+L1.mlp.down_proj         r256  slope 1.091 resid_sd 0.075 ln_c +0.253 used 200/200  trC/trH 1.259
+L3.self_attn.v_proj      base  slope 1.234 resid_sd 0.111 ln_c +0.360 used 200/200  trC/trH 1.519
+L3.self_attn.v_proj      r256  slope 1.080 resid_sd 0.040 ln_c +0.321 used 200/200  trC/trH 1.370
+L7.self_attn.v_proj      base  slope 1.208 resid_sd 0.101 ln_c +0.258 used 200/200  trC/trH 1.361
+L7.self_attn.v_proj      r256  slope 1.092 resid_sd 0.039 ln_c +0.249 used 200/200  trC/trH 1.285
+L6.self_attn.o_proj      base  slope 1.232 resid_sd 0.116 ln_c +0.255 used 200/200  trC/trH 1.274
+L6.self_attn.o_proj      r256  slope 1.068 resid_sd 0.027 ln_c +0.222 used 200/200  trC/trH 1.234
+SCF_IV_OK results/noise_spectrum/scf_iv.json wall 537s
