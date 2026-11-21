@@ -1,0 +1,37 @@
+# B16 prediction from FSL THEORY (not a fit): tuned WSD50 - tuned linear, Nystrom merged rule
+# (kl-lowrank-polar-lora k256 --cw_merged_fro), identity r side, Llama-3.2-1B OpenMath r256, B16 x 9000 steps
+# (same tokens as B128 x 1125). Written before jobs 7514369 / 7514371 finished; no B16 final eval was read.
+# Driver: scripts/analysis/schedule_fsl_theory.py grid (tags sign_d256_T1125 / sign_d256_T9000; d2048 pending at writing).
+
+PREDICTION  sign(WSD50 - linear) at B16 = NEGATIVE (WSD50 beats linear, as at B128).
+            point -0.0016 nats (the B128 measured gap, carried over unchanged); 80% interval [-0.004, +0.002].
+            P(WSD50 < linear at B16, tuned over the tried lrs) ~ 0.6.
+
+Why (theory):
+1. Per-mode SignSGD model (arXiv:2611.16560 eq. 10-11): with peak u = kappa sqrt(B) eta tuned and the sign law
+   nu ∝ 1/B, going B128 -> B16 at fixed tokens is (nu x 8, T x 8). In continuous time this is an exact symmetry:
+   u -> u/8 restores the same intrinsic time U = u sum f and the same accumulated noise nu u^2 sum f^2. So the tuned
+   risk of EVERY schedule, hence the WSD50 - lin gap in % of excess, is batch-independent below the critical batch
+   (Colomban/Bach/Schaipp Thm B.4 is the SGD version: risk depends on (b, T) only through bT). The tuned peak lr
+   follows the square-root rule eta16 = eta128 / sqrt(8) (Li et al. Sec. 4.2).
+   Numerically (d 256, T 1125 vs 9000): all 44 grid cells with the LLM's B128 ranking keep WSD50 - lin to 0.01 pp at
+   B16 (43/44 negative; median -1.18% of excess). Breaking the symmetry needs the tuned top-mode step near the
+   stability cap; at the LLM-consistent cells the B128 tuned u is ~0.01 x the cap, i.e. B128 is far below the CBS.
+2. The LLM's B128 ranking WSD50 < lin < cos < quad places it on the PROGRESS-LIMITED side of the phase diagram
+   (large unlearned residual at T; more lr area wins), not the noise-floor side where WSD50 loses by a constant
+   ~+14% (theory_phase_summary.txt sec. 2, 4). By the symmetry, B16 stays on the same side.
+3. DiMuon is consistent with the symmetry: it prefers linear at BOTH B16 and B128 (same sign at both batches,
+   on the noise-floor side).
+
+What could flip it (the interval's upper side):
+a. lr misplacement: the B16 grids are lin 0.12/0.19/0.3, wsd50 0.08/0.13/0.2; the sqrt rule from B128 (lin 0.34,
+   wsd50 0.2) gives lin 0.120 and wsd50 0.071, so WSD50 sits ~13% above its rule optimum while linear is on it.
+   At the LLM-consistent cells a 13% lr offset costs 0.6-1.9% of excess, the same size as the gap (~1% of excess,
+   i.e. ~0.0016 nats). This is the main reason P is only ~0.6.
+b. The symmetry may not hold for the LLM: at the same token fraction (B16 step 5750 / B128 step 750) the existing
+   partial curves give WSD50 - lin +0.0079 at B16 vs +0.0032 at B128 (mfro_nystrom_b16_prediction.txt), 2.5x,
+   where the theory predicts equal (the lr ratio wsd/lin is 0.67 at B16 vs 0.59 at B128, part of it). If B16 is more
+   progress-efficient than the symmetry allows (B128 past its CBS), B16 moves toward the noise-floor side and
+   WSD50's advantage shrinks or reverses; the earlier sign-law FSL FIT predicted +0.0030 by this route.
+Previous committed prediction (FSL fit, mfro_nystrom_b16_prediction.txt): +0.0030 [-0.008, +0.005]. This theory
+prediction has the opposite sign.
