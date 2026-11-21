@@ -1,0 +1,103 @@
+Per-step wall time and optimizer.step share: Nystrom recipe vs DiMuon, Llama-3.2-1B OpenMath r256 packed_v1
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (exclusive card), cells run back to back.
+Driver: scripts/bench/recipe_vs_dimuon_timing.py (argv = production config event; overrides: checkpoint
+args dropped, --halt_after_step N, --optim_step_timing [+profile steps]); raw logs in results/timing/raw
+
+Definitions
+  s/step      median synced wall between consecutive step ends, steps > 5, excluding profiled steps,
+              diagnostics/merged-step logging steps (step % 100 == 0) and Nystrom refresh steps
+  opt ms      median synced optimizer.step() time on the same steps
+  opt share   opt ms / s/step
+  refresh s   extra optimizer time of one Nystrom refresh (every 200 steps; measured in recipe_b16 at
+              step 200, reused at B128); amortized = refresh s / 200
+  diag excess step_sec of a step-%100 step (optimizer diagnostics + merged-step logging) minus s/step;
+              measured per arm in a B16 run reaching step 100, reused at B128
+  amort s/step  s/step + (diag excess)/100 + refresh s/200  -- the production-comparable rate
+
+arm         B    n   s/step   opt ms opt share refresh s refr/step ms diag excess s amort s/step
+------------------------------------------------------------------------------------------------
+recipe     16  201    1.529    106.9      7.0%      3.62         18.1         5.307        1.600
+dimuon     16   53    1.460     32.9      2.3%      0.00          0.0         0.044        1.461
+recipe    128   39   11.482    104.8      0.9%      3.62         18.1         5.307       11.553
+dimuon    128   39   11.625     33.0      0.3%      0.00          0.0         0.044       11.625
+
+Nystrom refresh step(s) observed (step, optim_sec, refresh_sec, step_sec):
+  recipe_b16: [(200, 7.842, 3.616, 9.31)]
+  recipe_b128: []
+Diagnostics/merged-step logging steps (step, optim_sec, step_sec):
+  dimuon_b16: []
+  recipe_b16: [(100, 5.371, 6.836)]
+  recipe_b128: []
+  dimuon_b128: []
+  dimuon_b16_d100: [(100, 0.033, 1.509)]
+
+Wall speedup of the recipe over DiMuon implied by the measured per-step speedups
+  wall = step_speedup * s_dimuon / s_recipe   (leaderboard.wall_speedup_from_frac form, DiMuon as reference)
+  B16: s_dimuon/s_recipe = 1.461/1.600 = 0.913; step speedup 1.09-1.12x -> wall speedup 0.995-1.023x
+  B128: s_dimuon/s_recipe = 11.625/11.553 = 1.006; step speedup 1.06-1.09x -> wall speedup 1.067-1.097x
+  Same-card model (forward/backward identical across arms, so the arms differ only by optimizer work):
+    s_recipe = s_dimuon + (opt_recipe - opt_dimuon) + (diag_recipe - diag_dimuon)/100 + refresh/200
+    B16: s_recipe = 1.461 + 0.145 = 1.606 (measured 1.600); ratio 0.910 -> wall speedup 0.992-1.019x
+    B128: s_recipe = 11.625 + 0.143 = 11.768 (measured 11.553); ratio 0.988 -> wall speedup 1.047-1.077x
+
+SANITY 1: train loss windows vs production (same seed, data order, lr schedule; window = last 10 steps)
+  dimuon_b16: step 10: 0.68297 vs 0.68290 (d=+0.00006)  [windows with differing token counts (resumed production) omitted]
+  recipe_b16: step 10: 0.66853 vs 0.66853 (d=+0.00001); step 20: 0.64022 vs 0.64002 (d=+0.00020); step 30: 0.62900 vs 0.62876 (d=+0.00024); step 40: 0.59860 vs 0.59865 (d=-0.00005)  [windows with differing token counts (resumed production) omitted]
+  recipe_b128: step 10: 0.75451 vs 0.75457 (d=-0.00005); step 20: 0.59884 vs 0.60237 (d=-0.00353); step 30: 0.57115 vs 0.57394 (d=-0.00279); step 40: 0.55519 vs 0.55817 (d=-0.00299)  [windows with differing token counts (resumed production) omitted]
+  dimuon_b128: step 10: 0.64546 vs 0.64540 (d=+0.00006)  [windows with differing token counts (resumed production) omitted]
+SANITY 2: s/step vs production logs on the same GPU class (timing.steady_state_s_per_step, 250..max_steps)
+  recipe_b16: bench amort 1.600 vs production 1.599, 1.598, 1.606 (bench/prod median = 1.000)
+  dimuon_b16: production ran on H100 (workergpu205/151/154); no same-GPU production rate to compare
+  recipe_b128: production ran on H100 (tmpl_h100_6h); no same-GPU production rate to compare
+  dimuon_b128: bench amort 11.625 vs production 11.522, 11.424, 10.959 (bench/prod median = 1.018)
+
+Placement (cell, node, slurm job, GPU index/uuid/name at launch); timed cells never shared a card
+  dimuon_b16 workergpu178 7519697 (first driver run; see driver.log)
+  recipe_b16 workergpu178 7519697 (first driver run)
+  dimuon_b16_rep180 workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+  recipe_b128 workergpu180 7519706 0, GPU-82459c75-f68d-0bd9-0510-a8ca765ad801, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+  dimuon_b128 workergpu180 7519707 0, GPU-b5bae638-5a43-9886-ac78-89be45019f75, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+  recipe_b16_prof workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+  dimuon_b16_d100 workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+Node-to-node spread (dimuon_b16, workergpu178 vs workergpu180 repeat, 25 steady steps): s/step 1.460 vs 1.452 (-0.6%); opt ms 32.9 vs 32.8
+
+Overrides vs the production command (everything else is the production config event's argv)
+  dropped: --checkpoint_dir --resume_from --checkpoint_keep_last --checkpoint_every (no checkpoint in the timed window)
+  added:   --halt_after_step N (max_steps, hence the linear lr schedule, unchanged): dimuon_b16 60, recipe_b16 210,
+           recipe_b128 45, dimuon_b128 45, dimuon_b16_rep180 30, dimuon_b16_d100 101, recipe_b16_prof 200
+           --optim_step_timing (synced optimizer.step / refresh / step wall; off by default, unchanged path when off)
+           --optim_step_profile_steps: 30,31 in the two B16 timed cells (those steps excluded from all statistics);
+           none in the B128 cells and the repeat; 30,31,200 in the separate profile run recipe_b16_prof
+  kept:    --compile, --log_basic_diagnostics, --optim_diagnostics_every 100, merged_step_every 100, train_loss_every 10
+Concurrency: dimuon_b16 then recipe_b16 sequential on workergpu178; recipe_b128, dimuon_b128 and
+  (dimuon_b16_rep180 -> recipe_b16_prof -> dimuon_b16_d100) concurrent on three separate cards of workergpu180.
+
+Inverse-root recompute "every 10": does not exist in this config. --precond_refresh_every 10 is read only on the
+  precond_method=eigh path (optim.py class docstring "precond_refresh_every IS THE CADENCE OF THAT QR REFRESH AND
+  NOTHING ELSE"); production runs gram_ns, and --precond one-sided sets C_B = C_A = I_r. No 10-step periodicity is
+  visible in the per-step optim_sec (B16 normal steps 105-115 ms throughout).
+
+Profiles (torch.profiler, optimizer.step only, recipe_b16_prof / dimuon_b16 on Blackwell; raw tables in raw/*.profile.txt)
+  recipe normal step (step 30): CUDA kernel time 87 ms, CPU-side 127 ms under the profiler (107 ms unprofiled);
+    ~3k small ops: aten::bmm 40 ms (776 calls, ~52 us each, small fp32 batched GEMM/GEMV), matmul, mul 8 ms,
+    copy_ 5 ms, add_ 4.7 ms, pow/square 4.5 ms; the two torch.compiled regions are ~7 ms. Launch/small-kernel bound.
+  dimuon normal step (step 30): 33 ms; mul 8.1 ms, baddbmm 6.6 ms, copy_ 6.3 ms, bmm 2.3 ms.
+  recipe step 200 (Nystrom refresh AND optimizer diagnostics on the same step): dominated by batched Jacobi
+    eigh (syevbj_batch, ~112k kernel launches; the refresh's eigh of the l x l probe Gram, l = k + p = 320) and
+    by svd / eigvalsh / svdvals (the diagnostics). Unprofiled split: refresh 3.62 s (refresh_sec), the
+    optimizer diagnostics alone 5.37 s at step 100.
+  Amortized per step: optimizer diagnostics 53 ms (every 100) > Nystrom refresh 18 ms (every 200).
+
+Notes
+  * recipe_b128.out was truncated at its head when the first allocation's sequential driver briefly started a
+    duplicate recipe_b128 (on the other node's card, <1 min, loading only) before that allocation was cancelled.
+    The NUL-filled head was stripped; all 45 optim_step_time and the 4 train_step events survived, the config
+    event did not (the argv is deterministic: production_argv of the production log). Timing unaffected (no card sharing).
+  * recipe_b128 loss windows: step 10 matches production (d = -5e-5) but steps 20-40 are ~0.003 lower than
+    production, against <=2.4e-4 for the recipe_b16 replay. The B128 production ran at commit 8142592f with a dirty
+    tree (meta.json git_dirty true); HEAD's optim.py differs from it by r-side-switch additions that are inert at
+    their defaults. Cause unverified; it does not bear on the timing (optimizer cost is data-independent).
+  * Production cells on H100 (recipe_b128, dimuon_b16) have no same-GPU production rate to compare against.
+  * Timing registry: recorded blackwell/Llama-3.2-1B/r256/kl-lowrank-polar-lora/ns8/k1 from the B16 production log
+    (registry keys carry no batch size and existing entries are B16, so the B128 DiMuon log was not recorded; the
+    bench runs themselves have no eval events, which `timing record` requires).

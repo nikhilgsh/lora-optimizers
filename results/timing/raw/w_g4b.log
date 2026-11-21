@@ -1,0 +1,3 @@
+[dimuon_b16_d100] /mnt/home/nghosh/miniforge3/envs/ffcv-pl/bin/python -u train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 4 --max_steps 9000 --eval_every 250 --lr 3e-3 --optimizer dimuon-lora --seed 0 --lora_r 256 --lora_alpha 256 --lr_scheduler_type linear --log_basic_diagnostics --optim_diagnostics_every 100 --halt_after_step 101 --optim_step_timing --optim_step_profile_steps '' --optim_step_profile_out /mnt/home/nghosh/lora/results/timing/raw/dimuon_b16_d100.profile.txt
+[dimuon_b16_d100] exit 0
+CELL dimuon_b16_d100 EXIT 0

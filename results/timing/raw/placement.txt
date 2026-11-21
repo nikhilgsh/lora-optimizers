@@ -1,0 +1,7 @@
+dimuon_b16 workergpu178 7519697 (first driver run; see driver.log)
+recipe_b16 workergpu178 7519697 (first driver run)
+dimuon_b16_rep180 workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+recipe_b128 workergpu180 7519706 0, GPU-82459c75-f68d-0bd9-0510-a8ca765ad801, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+dimuon_b128 workergpu180 7519707 0, GPU-b5bae638-5a43-9886-ac78-89be45019f75, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+recipe_b16_prof workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+dimuon_b16_d100 workergpu180 7519708 0, GPU-85314279-136b-deaf-de21-b986761b77e3, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB

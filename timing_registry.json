@@ -36,6 +36,24 @@
     "git_commit": "064a219"
   },
   {
+    "key": "blackwell/Llama-3.2-1B/r256/kl-lowrank-polar-lora/ns8/k1",
+    "s_per_step": 1.606,
+    "measured_at_step": 9000,
+    "source_log": "logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b16/run_info/logs/log_0.out",
+    "hardware": "blackwell",
+    "model": "Llama-3.2-1B",
+    "lora_r": 256,
+    "optimizer_family": "kl-lowrank-polar-lora",
+    "ns_steps": 8,
+    "picard": 1,
+    "batch_size": 4,
+    "grad_accum_steps": 4,
+    "max_seq_length": 2048,
+    "compile": true,
+    "dtype": "bf16",
+    "git_commit": "542474e9"
+  },
+  {
     "key": "blackwell/Llama-3.2-1B/r256/muon/ns8/k1",
     "s_per_step": 1.438,
     "measured_at_step": 1000,
