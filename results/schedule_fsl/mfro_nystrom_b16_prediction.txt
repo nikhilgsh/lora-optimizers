@@ -1,0 +1,28 @@
+# B16 prediction: tuned WSD50 - tuned linear, Nystrom merged rule (kl-lowrank-polar-lora k256 --cw_merged_fro),
+# identity r side (one-sided), Llama-3.2-1B OpenMath r256, B16 x 9000 steps (same tokens as B128 x 1125).
+# Written before jobs 7514369 / 7514371 finished; B16 evals seen up to step 5750.
+# "tuned" = best final eval loss over the tried lrs (lin 0.12/0.19/0.3, wsd50 0.08/0.13/0.2).
+# Driver: scripts/analysis/schedule_fsl_mfro.py llm --min_step 500 --n_starts 256 (fits: results/schedule_fsl/mfro_llm_fit_ms{250,500}.json)
+
+PREDICTION  tuned WSD50 - tuned linear (B16) = +0.0030 nats (WSD50 loses to linear)
+INTERVAL    [-0.0080, +0.0050]   (roughly 80%; dominated by model error, see below)
+TUNED LRS   both at the lowest tried lr (lin 0.12, wsd50 0.08): lower-edge, so "tuned" is a bound for either arm.
+
+Model: FSL (Liu et al. 2026 eq. E.1), rate = realized merged step S_k = lr_k (verified: merged_tangent_over_lr_median and
+tangent_step_norm_median / lr_k in [1.000008, 1.00003] on every B128 and B16 run). Joint fit, identity + whitened arms
+(shared shape; arm-specific L_inf, kappa), B128, eval >= 500.
+
+Batch assumption (Li et al. 2026, arXiv:2611.16560, SignSGD FSL, Sec. 3 table): the merged-Fro step is a normalized
+update, so intrinsic time t = sqrt(B) sum S and noise intensity per unit t ~ S / sqrt(B); in fsl_fit form at B16:
+rate r' = sqrt(16/128) S and C2 x (128/16). The SGD law (t = sum S, C2 x 128/16) is rejected by the partial B16
+curves (RMSE 0.30 vs 0.039 for the sign law over B16 evals 500..5750); the no-batch-change control gives 0.091.
+
+Point estimates (wsd50 - lin, tuned over tried lrs):
+  sign law, joint fit                  +0.0031 (ms500) / +0.0026 (ms250)
+  sign law, identity-only fits         +0.0016 .. +0.0031 (near-optimal envelope)
+  anchored: measured gap at step 5750 (+0.0079, wsd 0.08 vs lin 0.12) + sign-law FSL change 5750->9000 (-0.0049): +0.0030
+  FSL fitted to the partial B16 curves alone: +0.0031 (but it picks lr 0.3 as best, which its partial curves contradict)
+Known model error on this exact contrast at B128: the FSL fit puts WSD50 - lin at +0.0025 in-sample vs measured -0.0016
+(it reproduces the gap at step 750, +0.0040 vs +0.0032, but under-predicts the late-decay shrink 750->1125 by ~3x:
+-0.0015 vs -0.0049). Correcting additively gives -0.0010; scaling the B16 late shrink by the same 3x gives -0.008.
+Hence the interval's lower side.
