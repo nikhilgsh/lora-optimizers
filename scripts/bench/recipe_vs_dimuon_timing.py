@@ -67,8 +67,9 @@ def production_argv(log):
     return argv, cfg
 
 
-def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, tag=""):
-    """tag: suffix of the output files (a repeat or profile-only run of a cell)."""
+def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, tag="", extra=()):
+    """tag: suffix of the output files (a repeat or profile-only run of a cell); extra: argv appended
+    to the production command (e.g. --step_compile --step_compile_mode reduce-overhead)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, log, halt, prof in CELLS:
         if only and name not in only:
@@ -79,7 +80,7 @@ def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, 
         argv, _ = production_argv(log)
         argv += ["--halt_after_step", str(halt), "--optim_step_timing",
                  "--optim_step_profile_steps", prof,
-                 "--optim_step_profile_out", str(out_dir / f"{name}.profile.txt")]
+                 "--optim_step_profile_out", str(out_dir / f"{name}.profile.txt"), *extra]
         (out_dir / f"{name}.profile.txt").unlink(missing_ok=True)
         cmd = [sys.executable, "-u", "train_lora.py", *argv]
         print(f"[{name}] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
@@ -277,10 +278,12 @@ def main():
     ap.add_argument("--halt", type=int, default=None)
     ap.add_argument("--profile_steps", default=None, help='override; "" = no profiled step')
     ap.add_argument("--tag", default="")
+    ap.add_argument("--extra_args", default="", help="argv appended to every cell's production command")
     args = ap.parse_args()
     out = ROOT / args.out_dir
     if args.cmd == "run":
-        run(out, [s for s in args.only.split(",") if s], args.halt, args.profile_steps, args.tag)
+        run(out, [s for s in args.only.split(",") if s], args.halt, args.profile_steps, args.tag,
+            shlex.split(args.extra_args))
     else:
         report(out, ROOT / args.txt if args.txt else None)
 
