@@ -374,9 +374,11 @@ def toy_section(D, lines, key="toy"):
     return lnuG
 
 
-def llm_section(D, lines):
-    P, P16 = D["sign_d2048_T1125"], D["sign_d2048_T9000"]
-    g, e = np.array(P["gaps"]), np.array(P["edge"])
+def llm_section(D, lines, d=2048, traj=True):
+    P = D[f"sign_d{d}_T1125"]
+    t16 = f"sign_d{d}_T9000" if f"sign_d{d}_T9000" in D else "sign_d256_T9000"
+    P16 = D[t16]
+    g, e, R = np.array(P["gaps"]), np.array(P["edge"]), np.array(P["Rm"])
     snr, gam = np.array(P["snr"]), np.array(P["gam"])
     g16, e16 = np.array(P16["gaps"]), np.array(P16["edge"])
     nus, qs, ss = np.array(P["nus"]), P["qs"], P["ss"]
@@ -384,36 +386,48 @@ def llm_section(D, lines):
     snr_ok = (np.abs(np.log(snr[1] / LLM["snr025"])) < math.log(2)) & (np.abs(np.log(snr[3] / LLM["snr1"])) < math.log(2))
     gmean = gam[1:].mean(0)
     gam_ok = np.abs(gmean - LLM["gamma"]) < 0.3
-    lines.append("## 4. Where the LLM sits (sign update, d = 2048, B128 T = 1125; B16 = nu x 8, T = 9000)")
-    lines.append(f"LLM facts used: B128 ranking WSD50 < lin < cos < quad (Δ/CE {LLM['wsd']:+.2f}% / {LLM['cos']:+.2f}% / "
-                 f">= {LLM['quad']:+.2f}%); SNR(f)/SNR(0.1) on WSD50 {LLM['snr025']} at f 0.25, {LLM['snr1']} at f 1; "
-                 f"input-side gradient tilt gamma_A {LLM['gamma']}.")
-    lines.append("Criteria: (i) ranking WSD50<lin<cos<quad, no tuned lr at cap; (ii) both SNR-shape values within 2x; "
-                 "(iii) gamma (mean over f 0.25, 0.5, 1) within 0.3 of 1.02.")
+    same16 = d == 256 or t16.startswith(f"sign_d{d}")
+    lines.append(f"### d = {d} (B128: T 1125; B16: nu x 8, T 9000 from {t16})")
     lines.append(f"cells (s x nu x q = {g.shape[0]} x {g.shape[1]} x {g.shape[2]}): (i) {int(order.sum())}, (i)+(ii) "
-                 f"{int((order & snr_ok).sum())}, (i)+(iii) {int((order & gam_ok).sum())}, all {int((order & snr_ok & gam_ok).sum())}")
+                 f"{int((order & snr_ok).sum())}, (i)+(iii) {int((order & gam_ok).sum())}, all three {int((order & snr_ok & gam_ok).sum())}")
+    lines.append(f"remaining excess R_lin(T)/E0 over (i) cells: 10/50/90% = "
+                 + "/".join(f"{x:.3f}" for x in np.percentile(R[..., 0][order], [10, 50, 90]))
+                 + (f"; over (i)+(ii): " + "/".join(f"{x:.3f}" for x in np.percentile(R[..., 0][order & snr_ok], [0, 50, 100]))
+                    if (order & snr_ok).any() else ""))
+    if same16:
+        v = g16[..., 1][order]
+        lines.append(f"B16 (sign law) over the (i) cells: WSD50-lin < 0 in {int((v < 0).sum())}/{len(v)}, max |B16 - B128| "
+                     f"{np.abs(g16[..., 1][order] - g[..., 1][order]).max():.3f} pp (the batch symmetry, see theory_b16_prediction.txt)")
     lines.append("Region of (i) [log10 nu range per (q, s); '.' = none]:")
     lines.append("  s \\ q " + "".join(f"{q:>13g}" for q in qs))
-    for ai, s in enumerate(ss):
+    for ai, s_ in enumerate(ss):
         row = []
         for qi in range(len(qs)):
             idx = np.flatnonzero(order[ai, :, qi])
             row.append(f"{np.log10(nus[idx[0]]):+.1f}..{np.log10(nus[idx[-1]]):+.1f}" if len(idx) else ".")
-        lines.append(f"  {s:+5.2f} " + "".join(f"{r:>13}" for r in row))
-    lines.append("Cells meeting (i): observables and the B16 prediction (WSD50-lin at nu x 8, T 9000; '!' = cap):")
-    lines.append(f"  {'q':>4}{'s':>7}{'log nu':>8}{'W-l':>7}{'c-l':>7}{'qd-l':>7}{'SNR.25':>8}{'SNR1':>8}{'gamma':>7}"
-                 f"{'ii':>4}{'iii':>4}{'B16 W-l':>9}{'B16 c-l':>9}")
-    rows = []
-    for ai, s in enumerate(ss):
+        lines.append(f"  {s_:+5.2f} " + "".join(f"{r:>13}" for r in row))
+    lines.append("Cells meeting (i)+(ii) (gaps in % of excess; gamma = mean tilt over f 0.25/0.5/1; traj = WSD50-lin at f 0.667 "
+                 "over f 1, LLM B128 +0.0032/-0.0016 = -2.0; uW/uL = tuned peak ratio, LLM 0.2/0.34 = 0.59):")
+    lines.append(f"  {'q':>4}{'s':>7}{'log nu':>8}{'W-l':>7}{'c-l':>7}{'qd-l':>7}{'R/E0':>7}{'SNR.25':>8}{'SNR1':>7}{'gamma':>7}"
+                 f"{'B16 W-l':>9}{'traj':>7}{'uW/uL':>7}")
+    for ai, s_ in enumerate(ss):
         for n in range(len(nus)):
             for qi, q in enumerate(qs):
-                if order[ai, n, qi]:
-                    rows.append((ai, n, qi))
-                    lines.append(f"  {q:>4g}{s:>+7.2f}{np.log10(nus[n]):>+8.1f}{g[ai, n, qi, 1]:>+7.2f}{g[ai, n, qi, 2]:>+7.2f}"
-                                 f"{g[ai, n, qi, 3]:>+7.2f}{snr[1, ai, n, qi]:>8.3f}{snr[3, ai, n, qi]:>8.3f}{gmean[ai, n, qi]:>7.2f}"
-                                 f"{'y' if snr_ok[ai, n, qi] else '.':>4}{'y' if gam_ok[ai, n, qi] else '.':>4}"
-                                 f"{g16[ai, n, qi, 1]:>+9.2f}{g16[ai, n, qi, 2]:>+9.2f}{'!' if e16[ai, n, qi].any() else ''}")
-    return dict(order=order, snr_ok=snr_ok, gam_ok=gam_ok, g16=g16, e16=e16, rows=rows, P=P)
+                if order[ai, n, qi] and snr_ok[ai, n, qi]:
+                    tr = ur = float("nan")
+                    if traj:
+                        gt, ur = gap_trajectory(q, s_, nus[n], d=d)
+                        tr = gt[1] / gt[-1]
+                    lines.append(f"  {q:>4g}{s_:>+7.2f}{np.log10(nus[n]):>+8.1f}{g[ai, n, qi, 1]:>+7.2f}{g[ai, n, qi, 2]:>+7.2f}"
+                                 f"{g[ai, n, qi, 3]:>+7.2f}{R[ai, n, qi, 0]:>7.3f}{snr[1, ai, n, qi]:>8.3f}{snr[3, ai, n, qi]:>7.3f}"
+                                 f"{gmean[ai, n, qi]:>7.2f}{g16[ai, n, qi, 1]:>+9.2f}{tr:>+7.2f}{ur:>7.2f}")
+    gi = np.argwhere(gam_ok & ~e.any(-1))
+    if len(gi):
+        mags = np.abs(g[..., 1:])[gam_ok & ~e.any(-1)].max(-1)
+        lines.append(f"Cells with gamma within 0.3 of 1.02 (no cap): {len(gi)}; their largest |gap| median {np.median(mags):.2f}% "
+                     f"(max {mags.max():.2f}%); s values {sorted(set(ss[a] for a, _, _ in gi))}, q values "
+                     f"{sorted(set(qs[q_] for _, _, q_ in gi))}.")
+    return dict(order=order, snr_ok=snr_ok, gam_ok=gam_ok)
 
 
 TRAJ_F = (0.5, 0.667, 0.75, 0.875, 1.0)
@@ -459,6 +473,28 @@ def main_report(args):
     L = ["# lr-schedule ranking from FSL THEORY for a normalized (sign-like) update: phase diagram, toy validation, LLM",
          "# placement, B16 prediction. Driver: scripts/analysis/schedule_fsl_theory.py grid (CPU, genx) / report;",
          "# grids results/schedule_fsl/theory_*.json. Theory, not a fit: the only calibrated number is the toy's nu_G (sec. 3).",
+         "",
+         "## Takeaways (numbers from the tables below)",
+         "1. One axis sets the ranking: what limits the END of the run. Noise-floor-limited (the tuned run has learned what",
+         "   it can; low nu = noise per step / initial excess, or long T): WSD50 loses to linear by a near-constant",
+         "   +13..17% of excess, and cosine / (1-t/T)^2 beat linear for q <= 1.5. Progress-limited (a large unlearned",
+         "   residual at T; high nu or short T): WSD50 beats linear (more lr area) and cos, quad lose. Larger s (target",
+         "   energy on fast modes) at small q, and a longer unlearnable tail (larger d), move the crossover to lower nu.",
+         "   Only nu/T matters at fixed (q, s, d): B at fixed tokens is an exact symmetry below the critical batch.",
+         "2. Toy: calibrating nu on G's SNR end-shape alone reproduces G's other SNR point (0.132 vs 0.126), its tuned-lr",
+         "   ratios (WSD/lin 0.68 vs 0.71, cos/lin 1.08 vs 1.00) and all three gap signs (WSD +, cos -, quad -). G is deep",
+         "   on the noise-floor side (remaining excess R_T/E0 ~ 4e-6). Knob directions: cos-lin agrees 7/9 (8/9 with cap 1);",
+         "   WSD50-lin agrees 2/11: the theory's WSD gap is flat on that side, so it does not resolve the toy's 0.1-0.6 pp",
+         "   WSD moves.",
+         "3. LLM: its B128 ranking and SNR shape put it on the progress-limited side, q ~ 1-1.5, s ~ 0.25-0.5, ending with",
+         "   ~4-23% of the reducible excess unlearned, tuned-lr ratio WSD/lin 0.63-0.71 (LLM 0.59), and WSD50 behind",
+         "   mid-decay but ahead at the end (as measured). The theory does NOT reproduce gamma_A = 1.02 there (1.4-1.8);",
+         "   cells with gamma ~ 1 rank WSD50 last. DiMuon (linear wins at both batches) is on the noise-floor side.",
+         "4. B16 prediction (theory_b16_prediction.txt, committed before the jobs finished): WSD50 - lin NEGATIVE, as at",
+         "   B128 (symmetry; 101/107 d2048 and 43/44 d256 LLM-ranked cells keep the sign, |B16 - B128| <= 0.07 pp); point",
+         "   -0.0016 nats, 80% [-0.004, +0.002], P ~ 0.6 because the B16 lr grid misplaces WSD by ~13% (cost ~1% of excess).",
+         "5. Moving the toy: it needs nu/T up by ~5 decades (sec. 5): smaller teacher delta (E0 down), fewer examples per",
+         "   step, larger s; e.g. a 1.25, beta 1.4 (s 0.52), delta_scale 0.3 -> 0.003, m 16. No knob fixes gamma.",
          ""]
     L += ["## 1. The functional (sources read: docs/papers/schedloss_2611.16560.txt, schedopt_2610.16518.txt, "
           "lora_playground/fsl_fit.py)",
@@ -514,9 +550,44 @@ def main_report(args):
         L.append("(The same table with the cap at 1 has a2 and N72k at the cap at nu_G, giving -105 / -57 pp WSD moves; with "
                  "the cap at 10 no toy cell is at the cap. Cos-lin agreement 8/9 at cap 1, 7/9 at cap 10.)")
         L.append("")
-    if "sign_d2048_T1125" in D and "sign_d2048_T9000" in D:
-        res = llm_section(D, L)
-        L.append("")
+    L.append("## 4. Where the LLM sits (sign update; the LLM's d is unknown, so d = 256 and d = 2048 are both shown)")
+    L.append(f"LLM facts used: B128 ranking WSD50 < lin < cos < quad (Δ/CE {LLM['wsd']:+.2f}% / {LLM['cos']:+.2f}% / "
+             f">= {LLM['quad']:+.2f}%); SNR(f)/SNR(0.1) on WSD50 {LLM['snr025']} at f 0.25, {LLM['snr1']} at f 1; "
+             f"input-side gradient tilt gamma_A {LLM['gamma']}; DiMuon prefers linear at B16 and B128.")
+    L.append("Criteria: (i) ranking WSD50<lin<cos<quad, no tuned lr at cap; (ii) both SNR-shape values within 2x; "
+             "(iii) gamma (mean over f 0.25, 0.5, 1) within 0.3 of 1.02.")
+    for d in (256, 2048):
+        if f"sign_d{d}_T1125" in D:
+            llm_section(D, L, d=d, traj=not args.no_traj)
+            L.append("")
+    # section 5: what moves the toy into the region
+    G = D["toy_cap10" if "toy_cap10" in D else "toy"]
+    L.append("## 5. Moving the toy into the LLM's region")
+    for name in ("G", "a1", "b0.5"):
+        S = G[name]
+        nus_k = np.array(S["nuG"]) * S["mult"]
+        gk = np.array(S["gaps"])
+        okk = ~np.array(S["edge"])[:, :3].any(-1)
+        cw = _sign_cross(nus_k[okk], gk[okk, 1])
+        cc = _sign_cross(nus_k[okk], gk[okk, 2])
+        Rl = np.array(S["Rm"])[:, 0]
+        L.append(f"  {name:<5} (q {S['q']:g}): WSD50-lin turns negative at log10 nu = {cw if cw is None else round(cw, 2)}, "
+                 f"cos-lin turns positive at {cc if cc is None else round(cc, 2)}; at nu_G x mult (log "
+                 f"{lnuG / math.log(10) + math.log10(S['mult']):+.2f}) R_lin/E0 = "
+                 f"{math.exp(_interp_lognu(nus_k, np.log(Rl), math.exp(lnuG) * S['mult'])):.1e}")
+    L += ["  Region (i)+(ii) needs R_lin/E0 ~ 0.04-0.23 (sec. 4), i.e. nu about 5-6 decades above nu_G at G's (q, s), or",
+          "  ~5 decades at q 1.25, s 0.5 (d256 region: log nu 0..+1). Since only nu/T = sigma^2/(c^2 E0 x examples seen)",
+          "  matters (batch at fixed tokens drops out), the toy knobs that move it are:",
+          "    - teacher signal E0: delta_scale 0.3 -> 0.003 (KL0 ∝ delta^2 for a small delta -> nu x ~1e4; assumes the",
+          "      gradient noise, set by tau_max and input sampling, does not scale with delta);",
+          "    - examples per step m 128 -> 16 (nu x 8), or a shorter horizon N (nu/T, same lever);",
+          "    - source s up and capacity q down: a 1.25 with beta 1.4 gives s = (1.25 + 1.4 - 2)/1.25 = 0.52;",
+          "    - NOT batch B at fixed tokens (symmetry), and NOT a: with beta fixed, a 1 drops s to -0.85 (WSD never wins).",
+          "  Recommended setting (theory, untested): a 1.25, beta 1.4, delta_scale 0.003, m 16, N 144k, B128 -> predicted",
+          "  q 1.25, s 0.52, log nu ~ +0.0..+0.5 (in the region; gaps WSD50-lin ~ -0.5..-2%, cos-lin ~ +6%,",
+          "  quad-lin ~ +12% of excess). It cannot match gamma_A ~ 1 (theory gamma 1.4-1.8 in the region).",
+          "  Do not trust sizes: the toy's KL is mostly irreducible at G, so its Δ/KL gaps are ~1/30-1/100 of the",
+          "  theory's %-of-excess gaps; signs and directions are the comparable quantities."]
     print("\n".join(L))
     path = os.path.join(OUT, "theory_phase_summary.txt")
     with open(path, "w") as fh:
@@ -531,6 +602,7 @@ if __name__ == "__main__":
     ap.add_argument("--only", nargs="*", default=None)
     ap.add_argument("--out", default="theory_grid.json")
     ap.add_argument("--cap", type=float, default=1.0)
+    ap.add_argument("--no_traj", action="store_true")
     ap.add_argument("--suffix", default="", help="key suffix for the toy block (e.g. _cap10)")
     a = ap.parse_args()
     CAP[0] = a.cap
