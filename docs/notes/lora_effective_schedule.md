@@ -181,3 +181,35 @@ Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the ne
 
 - $\rho$ starts positive and falls steadily, with $p$ rising, but stays positive; the other two lrs follow the same path. The batch-16 checkpoint's −0.93 therefore depends on its configuration, not on Nyström alone.
 - Steps along steep directions cancel in the LLM too ($s_\pi < 0$ in every module, side, window and lr), but ten times more weakly than in the toy, and sign $s_N$ matches sign $\rho$ only at chance (4 of 8).
+
+**Dominant and bulk components (AMUSE, arXiv 2605.22432).** Let $r_{\rm dom}(v) = \|P_k v\|/\|v\|$, with $P_k$ the projection onto the top-$k$ Gauss–Newton eigenvectors over all LoRA factors (Lanczos, 16 contexts). The values below are for $k = 10$ (`results/amuse_rdom/summary.txt`):
+
+| vector | $r_{\rm dom}$ |
+|---|---|
+| gradient | 0.16–0.33 |
+| momentum | 0.11–0.32 |
+| realized step | 0.0002–0.008 |
+
+- The polar step removes the dominant component by one to three orders of magnitude in every run.
+- From the same state, a whitened r side lowers $r_{\rm dom}$ of the step to 0.5–0.7 times that of the identity r side.
+- The dominant part of the step carries about $10^{-6}$ of its energy, so the valley-wall channel cannot account for the r-side loss differences.
+- Dominant components oscillate between consecutive steps only early in training (consecutive cosine −0.85 at step 112, about 0 by step 281).
+
+## 9. Which schedule wins: progress-limited against noise-limited
+
+The functional scaling law for sign-like updates (arXiv 2611.16560, Thm 3.1) writes the loss of a schedule as a progress term, which decays with the intrinsic time $t = \sqrt B\sum\eta$, plus a noise term injected at rate $\eta/\sqrt B$. When the progress term dominates at the end of training, holding the peak lr (WSD) wins. When the noise term dominates, a longer decay wins (`results/schedule_fsl/theory_phase_summary.txt`, which also gives the phase diagram).
+
+As a proxy, take the loss drop during the decay phase divided by the hold-phase slope scaled to the run length, from WSD50 runs at each tuned lr. A lower ratio means more progress-limited:
+
+| | batch 16 | batch 128 |
+|---|---|---|
+| DiMuon | 0.88 | 0.87 |
+| Nyström, merged rule, identity r side | 0.59 | 0.43 |
+
+The schedule preferences follow the proxy:
+- DiMuon prefers linear decay at both batches.
+- Nyström ties at batch 16, with or without 8× fewer steps, and prefers WSD50 at batch 128 (`preconditioner_batch_mystery.md` §6).
+
+The theory's prediction that a batch change at fixed tokens costs nothing fails here: Nyström's best final rises by 0.0017 from batch 16 to 128.
+
+An FSL fit to the batch-128 curves gets the whitened arm's decay-shape ranking (linear < cosine < quadratic) right. It misses WSD50's late-decay gain for the identity arm, recovering only about a third of it (`results/schedule_fsl/mfro_nystrom_summary.txt`).
