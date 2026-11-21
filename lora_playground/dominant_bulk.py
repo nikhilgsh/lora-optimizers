@@ -45,7 +45,7 @@ def flatten(plist, by_id, dtype=torch.float32):
     return torch.cat([by_id[id(p)].reshape(-1).to(dtype) for p in plist])
 
 
-def lanczos_with_coefficients(product, V, m, *, gpu_rows=None, seed=0, log=None, log_every=16):
+def lanczos_with_coefficients(product, V, m, *, gpu_rows=None, seed=0, log=None, log_every=16, pin_host=True):
     """lanczos_full on product(q) from a Gaussian start (dot_dtype = V's dtype), recording C[j] = V q_j. V: (n, d) on
     the operator device. Returns dict(alpha, beta, beta_last, C (m', n) float64, norm2 (n,), seconds, steps)."""
     C = []
@@ -55,7 +55,8 @@ def lanczos_with_coefficients(product, V, m, *, gpu_rows=None, seed=0, log=None,
         return product(q)
     g = torch.Generator(device=V.device).manual_seed(seed)
     v0 = torch.randn(V.shape[1], device=V.device, dtype=V.dtype, generator=g)
-    out = lanczos_full(prod, v0, m, dot_dtype=V.dtype, gpu_rows=gpu_rows, log=log, log_every=log_every)
+    out = lanczos_full(prod, v0, m, dot_dtype=V.dtype, gpu_rows=gpu_rows, log=log, log_every=log_every,
+                       pin_host=pin_host)
     norm2 = np.array([dot64(v, v) for v in V])
     res = dict(alpha=out["alpha"], beta=out["beta"], beta_last=out["beta_last"], C=np.stack(C), norm2=norm2,
                seconds=out["seconds"], steps=len(out["alpha"]))

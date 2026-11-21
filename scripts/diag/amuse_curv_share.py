@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--n_slq", type=int, default=3)
     ap.add_argument("--slq_steps", type=int, default=64)
     ap.add_argument("--v_steps", type=int, default=48)
+    ap.add_argument("--pin_host", action="store_true", help="pinned host basis rows (rounded up to a power of 2)")
     ap.add_argument("--max_products", type=int, default=0, help="stop the Lanczos / probes after this many (smoke)")
     ap.add_argument("--summarize_only", action="store_true")
     ap.add_argument("--out_dir", required=True)
@@ -95,7 +96,7 @@ def main():
                clip_total_norm=info["clip"], base_lr=info["ra"].lr, quad=quad, norm2=norm2, args=vars(a))
     if a.mode == "lanczos":
         m = a.lanczos if a.max_products <= 0 else min(a.lanczos, a.max_products)
-        lz = db.lanczos_with_coefficients(prod, Vt, m, gpu_rows=a.gpu_rows, seed=0,
+        lz = db.lanczos_with_coefficients(prod, Vt, m, gpu_rows=a.gpu_rows, seed=0, pin_host=a.pin_host,
                                           log=lambda s: log(event="lanczos", ckpt=lb, msg=s))
         out["lanczos"] = dict(alpha=lz["alpha"].tolist(), beta=lz["beta"].tolist(), beta_last=lz["beta_last"],
                               C=lz["C"].tolist(), norm2=lz["norm2"].tolist(), steps=lz["steps"],
