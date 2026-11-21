@@ -110,12 +110,13 @@ def floor_geometry(BA_T, BA_D, M, a, chunk=1024):
             "F_first": ((LT - Lmn) / 2).tolist(), "F_quad": ((LT + Lmn - 2 * L0) / 2).tolist()}
 
 
-def run(rank, lrs, a, dev, lmult=None, lnoise=None, geometry=True, return_state=False):
+def run(rank, lrs, a, dev, lmult=None, lnoise=None, geometry=True, return_state=False, drain_lmult=None):
     """lmult (D x L, optional): per-layer, per-rate multiplier on the polar step (layer l of rate i steps lmult[l, i] times
     the shared size); lnoise (D x L, optional): std of extra weight-space gradient noise xi ~ N(0, s^2 I_dxd) added to layer
     l's factor gradients as B^T xi, xi A^T, drawn from its own generator so the data stream is unchanged. Both default to
     off, which leaves the trajectory bitwise unchanged. geometry=False skips floor_geometry after a drain;
-    return_state=True adds BA at T and after the drain (float64) to the record."""
+    return_state=True adds BA at T and after the drain (float64) to the record. drain_lmult (D x L, optional): extra
+    per-layer multiplier applied during the drain steps only (0 freezes a layer for the drain; default: all drain)."""
     M = build(a, dev); g = M["g"]; d, D, L = a.d, a.depth, len(lrs)
     gn = torch.Generator(device=dev).manual_seed(a.seed + 7919) if lnoise is not None else None
     S_layer = torch.zeros(D, L, device=dev, dtype=torch.float64)
@@ -159,6 +160,8 @@ def run(rank, lrs, a, dev, lmult=None, lnoise=None, geometry=True, return_state=
             dA = torch.zeros_like(A)
         if lmult is not None:
             dA = dA * lmult.view(D, L, 1, 1); dB = dB * lmult.view(D, L, 1, 1)
+        if drain_lmult is not None and t > T:
+            dA = dA * drain_lmult.view(D, L, 1, 1); dB = dB * drain_lmult.view(D, L, 1, 1)
         if a.n_lora < D:                                                       # only the first n_lora layers are trained
             dA[a.n_lora:] = 0; dB[a.n_lora:] = 0
         if a.round_robin:                                                     # one layer's pair updated per step:

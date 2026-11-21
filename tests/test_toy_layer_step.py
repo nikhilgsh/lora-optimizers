@@ -41,3 +41,24 @@ def test_eq1_fit_recovers_exponents():
     L = layer_step.eq1(y, 0.3, 0.05, 0.03, 0.8, 1.4)
     p = layer_step.fit_eq1(y, L)
     assert abs(p[3] - 0.8) < 1e-3 and abs(p[4] - 1.4) < 1e-3
+
+
+def test_drain_multiplier_freezes_layer_during_drain_only():
+    a = _args(); a.drain_steps = 5; lrs = [0.02, 0.02]
+    v0 = deep.run(4, lrs, a, "cpu", geometry=False, return_state=True)
+    v1 = deep.run(4, lrs, a, "cpu", geometry=False, return_state=True, drain_lmult=torch.ones(2, 2))
+    assert v0["loss"] == v1["loss"] and v0["drained"] == v1["drained"]
+    dm = torch.tensor([[1.0, 1.0], [0.0, 1.0]])
+    v2 = deep.run(4, lrs, a, "cpu", geometry=False, return_state=True, drain_lmult=dm)
+    assert v2["loss"] == v0["loss"]
+    st = v2["state"]
+    assert torch.equal(st["BA_T"][1, 0], st["BA_D"][1, 0]) and not torch.equal(st["BA_T"][1, 1], st["BA_D"][1, 1])
+    assert not torch.equal(st["BA_T"][0, 0], st["BA_D"][0, 0])
+
+
+def test_decomposed_fit_recovers_exponents():
+    from lora_playground.toy.experiments import layer_calib
+    y = np.linspace(-1.4, 1.4, 15)
+    LD = 0.1 + 0.03 * np.exp(-1.8 * y); F = 0.03 * np.exp(0.9 * y)
+    p = layer_calib.fit_parts(y, LD + F, LD, np.ones_like(y, bool))
+    assert abs(p["kappa"] - 1.8) < 1e-3 and abs(p["nu"] - 0.9) < 1e-6

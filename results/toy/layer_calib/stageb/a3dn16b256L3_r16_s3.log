@@ -1,0 +1,15 @@
+  [r16 D4] step 10/2000  1s elapsed  eta 128s
+  [r16 D4] step 50/2000  1s elapsed  eta 46s
+  [r16 D4] step 200/2000  3s elapsed  eta 29s
+  [r16 D4] step 400/2000  6s elapsed  eta 23s
+  [r16 D4] step 600/2000  9s elapsed  eta 20s
+  [r16 D4] step 800/2000  11s elapsed  eta 17s
+  [r16 D4] step 1000/2000  14s elapsed  eta 14s
+  [r16 D4] step 1200/2000  20s elapsed  eta 14s
+  [r16 D4] step 1400/2000  27s elapsed  eta 12s
+  [r16 D4] step 1600/2000  34s elapsed  eta 9s
+  [r16 D4] step 1800/2000  41s elapsed  eta 5s
+  [r16 D4] step 2000/2000  48s elapsed  eta 0s
+  [r16 D4] step 2200/2000  50s elapsed  eta -5s
+  [r16 D4] step 2400/2000  53s elapsed  eta -9s
+results/toy/layer_calib/stageb/a3dn16b256L3_r16_s3.json: 28 slots, 55s
