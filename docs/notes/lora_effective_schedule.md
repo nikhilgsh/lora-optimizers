@@ -192,7 +192,15 @@ Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the ne
 
 - The polar step removes the dominant component by one to three orders of magnitude in every run.
 - From the same state, a whitened r side lowers $r_{\rm dom}$ of the step to 0.5–0.7 times that of the identity r side.
-- The dominant part of the step carries a small share of its squared norm (about $10^{-6}$ at $k=100$ late in training), but not a small share of its curvature. The whole step's Rayleigh quotient $\Delta^\top G\Delta/\|\Delta\|^2$ is about $3\times10^{-4}$, roughly $3\times10^4$ times below $\theta_1$. From the measured norm shares and eigenvalues, the top-100 part carries at least about 4% of $\Delta^\top G\Delta$ at steps 394 and 562, and at least 24% at step 112. A measurement of the curvature share and of the size of the steep subspace is running (`scripts/diag/amuse_curv_share.py`); until it lands, the role of this channel in the r-side differences is open.
+- The dominant part of the step carries a small share of its squared norm (about $10^{-6}$ at $k=100$ late in training), but not a small share of its curvature. Let $f_{\rm dom}(k)$ be the share of $\Delta^\top G\Delta$ in the top $k$ eigendirections (`results/amuse_rdom/summary.txt`, tables 6–9):
+
+  | state | step $f_{\rm dom}(100)$, identity / whitened | gradient $f_{\rm dom}(100)$ | $\Delta^\top G\Delta/\|\Delta\|^2$, identity / whitened |
+  |---|---|---|---|
+  | WSD run, step 112 | 0.47 / 0.45 | 0.88 | 2.6e-3 / 1.8e-3 |
+  | WSD run, step 562 | 0.072 / 0.062 | 0.76 | 2.7e-4 / 1.7e-4 |
+  | whitened run, step 394 | 0.086 / 0.068 | 0.86 | 6.2e-4 / 2.2e-4 |
+
+  The polar map moves the step's curvature out of the top directions: from 76–88% for the gradient to 6–9% for the step after the first few hundred steps. Early in training, about half of the step's curvature is still there. Half of $\operatorname{tr}G$ sits in the top 500–2000 eigendirections, and 90% in the top 13k–21k. Whitening lowers the dominant share by only 10–20% relative to identity, and lowers the step's overall curvature per unit norm 1.6–2.8×. If that does anything, it should favour whitening, the opposite of the measured r-side ordering, so this channel does not explain identity's advantage.
 - Dominant components oscillate between consecutive steps only early in training (consecutive cosine −0.85 at step 112, about 0 by step 281).
 
 ## 9. Which schedule wins: progress-limited against noise-limited
