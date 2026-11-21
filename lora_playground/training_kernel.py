@@ -289,6 +289,7 @@ def run_one_train_step(
     device: torch.device,
     pre_step_callback: Callable[[], None] | None = None,
     capture_factor_microbatch_grads: bool = False,
+    step_fn: Callable[[], None] | None = None,
 ) -> tuple[float, int, Iterator, dict]:
     """One macro-step of training (train.py only).
 
@@ -397,7 +398,11 @@ def run_one_train_step(
     if pre_step_callback is not None:
         pre_step_callback()
     try:
-        optimizer.step()
+        # step_fn: opt-in timing wrapper (lora_playground/optim_step_timing.py); None = production.
+        if step_fn is None:
+            optimizer.step()
+        else:
+            step_fn()
     finally:
         # Diagnostic-only transient state must not survive a step or enter a
         # checkpoint. The optimizer consumes it while emitting its shadow event.

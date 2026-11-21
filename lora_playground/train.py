@@ -1682,6 +1682,18 @@ def make_parser():
              "--checkpoint_keep_fracs. Default off (no code path runs).",
     )
     parser.add_argument(
+        "--optim_step_timing", action="store_true",
+        help="Timing bench: synchronize around optimizer.step() (and the Nystrom refresh, when the "
+             "optimizer has one) every step and log an `optim_step_time` event with step_sec, optim_sec, "
+             "refresh_sec (lora_playground/optim_step_timing.py). Off = no code path runs.",
+    )
+    parser.add_argument(
+        "--optim_step_profile_steps", default="",
+        help="With --optim_step_timing: comma-separated steps whose optimizer.step() runs under "
+             "torch.profiler; the top ops by CUDA time are appended to --optim_step_profile_out.",
+    )
+    parser.add_argument("--optim_step_profile_out", default=None)
+    parser.add_argument(
         "--halt_after_step", type=int, default=None,
         help="Stop the loop after this step (after its checkpoint save) WITHOUT changing "
              "--max_steps, so the lr schedule is the full run's. Checkpoints are retained "
@@ -2837,8 +2849,17 @@ def main():
     # Windowed train-loss accumulator for `train_step` events.
     window_loss_sum = 0.0
     window_tokens = 0
+    step_timer = None
+    if args.optim_step_timing:
+        from lora_playground.optim_step_timing import OptimStepTimer
+        step_timer = OptimStepTimer(
+            optimizer,
+            profile_steps=[int(t) for t in str(args.optim_step_profile_steps).split(",") if t.strip()],
+            profile_out=args.optim_step_profile_out)
     cuda_sync()
     start = time.perf_counter()
+    if step_timer is not None:
+        step_timer.mark_start()
     model.train()
 
     if start_step > args.max_steps:
@@ -3234,6 +3255,7 @@ def main():
                 args.optim_small_slot_microbatch_probe
                 and heldout_batch is not None
             ),
+            step_fn=None if step_timer is None else step_timer.step_fn(step),
         )
         if persist_probe is not None:
             persist_probe.post()
@@ -3640,6 +3662,9 @@ def main():
                 wandb_run.finish()
             dist_cleanup()
             sys.exit(MQ_YIELD_EXIT)
+
+        if step_timer is not None:
+            log_event(step_timer.end_step(step))
 
         if args.halt_after_step is not None and step >= args.halt_after_step:
             log_event({"event": "halt_after_step", "step": step})
