@@ -1,0 +1,80 @@
+# CE LoRA toy: r-side gap and rho(sigma, h_GN) against the teacher-to-adapter rank ratio k*/r
+# Sweep G B128 T1125 (m 128, a 1.5, beta 0.15, N 144k), Blackwell (data fingerprint = REF). Driver scripts/toy/lora_teacher_ce_harden.py knobmap arms=rside grid=0.5,0.71,1,1.41,2 seeds=0,1,2; records rankratio, rankratio/pass2.
+# gap = L(nys_onesided_mfro) − L(nys_mfro), linear decay, each arm at its own tuned lr (seed-mean final KL over a 5-point x√2 grid), paired over seeds 0-2; Δ/KL and Δ/CE in %, signs = per-seed sign of Δ, sd = paired seed sd of Δ/KL in pp. LLM (Llama r256, Δ/CE): −0.23%.
+# rho = Spearman rho(sigma_i, h_GN,i) over the merged dW's top-r singular directions, seed mean, at t/T 0.25 and 1; 'med' = median over {nys_mfro, nys_onesided_mfro} x {m1, m2}; 'wh m1/m2' = nys_mfro alone. LLM +0.83 / +0.63.
+# W effective rank of sigma at t/T 1 (nys_mfro, seed mean, m1/m2): stable rank Σσ²/σ_max², participation ratio PR = (Σσ²)²/Σσ⁴. Both are bounded by r.
+# PREDICTION (written before the run): gap < 0 (identity better) for k*/r < 1, shrinking to 0 or > 0 as k*/r -> 1+; rho > 0 below 1 and < 0 at or above; PR ~ min(k*, r).
+
+## SANITY vs the knob map's 3-seed records (knobmap_s3; nys_mfro rho per module, same definition)
+  k16  gap here +0.087% (+++, lr* 0.71/0.71) vs knob map +0.087% (+++, lr* 0.71/0.71); paired seed sd here 0.067 pp | rho_end wh m1/m2 here -0.77/-0.82 vs -0.77/-0.82
+  k4   gap here -0.160% (---, lr* 0.176435/0.2485) vs knob map -0.160% (---, lr* 0.176435/0.2485); paired seed sd here 0.058 pp | rho_end wh m1/m2 here +0.84/+0.80 vs +0.84/+0.80
+
+## Table 1: vs k* at r = 16
+ k*   r   k*/r |  gap Δ/KL%  Δ/CE%  signs  sd pp | rho .25  rho 1  rho1 wh m1/m2 |  SR m1/m2   PR m1/m2  | lr* 1s   lr* wh   bracket | KL* wh
+  2  16  0.125 |  -0.130  -0.0036  ---  0.033 |  +0.71  +0.70  +0.82/+0.83 |  2.05/ 2.58  2.33/ 3.38 | 0.126025 0.25     bracketed | KL* 0.1145
+  4  16  0.250 |  -0.160  -0.0045  ---  0.058 |  +0.81  +0.72  +0.84/+0.80 |  3.52/ 3.72  4.32/ 5.56 | 0.176435 0.2485   bracketed | KL* 0.1177
+  8  16  0.500 |  +0.019  +0.0005  +-+  0.068 |  +0.06  +0.01  +0.69/-0.09 |  5.80/ 5.44  7.95/ 9.49 | 0.1775   0.25     bracketed | KL* 0.1163
+ 12  16  0.750 |  -0.115  -0.0033  ---  0.045 |  -0.67  -0.75  -0.09/-0.86 |  6.93/ 6.63 10.58/11.25 | 0.70077  0.497    bracketed | KL* 0.1147
+ 16  16  1.000 |  +0.087  +0.0025  +++  0.067 |  -0.74  -0.79  -0.77/-0.82 |  8.78/ 6.22 14.03/10.64 | 0.71     0.71     bracketed | KL* 0.1237
+ 24  16  1.500 |  +0.032  +0.0010  ++-  0.054 |  -0.88  -0.89  -0.79/-0.92 |  8.64/ 5.26 13.57/ 7.95 | 1.42     1.41     bracketed | KL* 0.1286
+ 32  16  2.000 |  +0.104  +0.0033  -++  0.149 |  -0.76  -0.81  -0.42/-0.94 |  8.67/ 6.98 13.62/11.33 | 2.0022   1.41     bracketed | KL* 0.1329
+
+## Table 2: vs r at k* = 4
+ k*   r   k*/r |  gap Δ/KL%  Δ/CE%  signs  sd pp | rho .25  rho 1  rho1 wh m1/m2 |  SR m1/m2   PR m1/m2  | lr* 1s   lr* wh   bracket | KL* wh
+  4   4  1.000 |  -0.306  -0.0087  +--  0.519 |  -0.87  -0.97  -0.93/-1.00 |  2.29/ 2.56  3.26/ 3.37 | 0.50055  0.5      bracketed | KL* 0.1201
+  4   8  0.500 |  -0.058  -0.0016  ---  0.037 |  +0.17  +0.10  +0.71/+0.23 |  3.35/ 3.61  4.09/ 5.19 | 0.355    0.3525   bracketed | KL* 0.1183
+  4  16  0.250 |  -0.160  -0.0045  ---  0.058 |  +0.81  +0.72  +0.84/+0.80 |  3.52/ 3.72  4.32/ 5.56 | 0.176435 0.2485   bracketed | KL* 0.1177
+  4  32  0.125 |  -0.247  -0.0069  ---  0.016 |  +0.67  +0.76  +0.74/+0.78 |  3.51/ 3.85  4.48/ 5.71 | 0.126025 0.25     bracketed | KL* 0.1178
+
+## lr grids per setting (onesided | whitened)
+  r4    0.1775 0.25205 0.355 0.50055 0.71 | 0.25 0.355 0.5 0.705 1 | dir rankratio/pass2
+  r8    0.1775 0.25205 0.355 0.50055 0.71 | 0.17625 0.250275 0.3525 0.497025 0.705 | dir rankratio/pass2
+  k2    0.08875 0.126025 0.1775 0.250275 0.355 | 0.125 0.1775 0.25 0.3525 0.5 | dir rankratio
+  k4    0.088218 0.125269 0.176435 0.248773 0.35287 | 0.12425 0.176435 0.2485 0.350385 0.497 | dir rankratio
+  k8    0.08875 0.126025 0.1775 0.250275 0.355 | 0.125 0.1775 0.25 0.3525 0.5 | dir rankratio/pass2
+  k12   0.2485 0.35287 0.497 0.70077 0.994 | 0.35 0.497 0.7 0.987 1.4 | dir rankratio
+  k16   0.355 0.5041 0.71 1.0011 1.42 | 0.355 0.5041 0.71 1.0011 1.42 | dir rankratio
+  k24   0.71 1.0082 1.42 2.0022 2.84 | 0.705 1.0011 1.41 1.9881 2.82 | dir rankratio/pass2
+  k32   0.71 1.0082 1.42 2.0022 2.84 | 0.705 1.0011 1.41 1.9881 2.82 | dir rankratio/pass2
+  r32   0.08875 0.126025 0.1775 0.250275 0.355 | 0.125 0.1775 0.25 0.3525 0.5 | dir rankratio
+
+## MECHANISM TEST M (r = 16, B128, 3 seeds; toy-local r-side direction whiteners, product estimator; lora_teacher_ce_batched nys_mfro_top{k} / nys_mfro_damp{δ}, CPU test tests/test_toy_ce_rside_ops.py)
+# top{k}: whiten the top-k eigendirections of C, constant (identity) on the rest; top0 = identity direction with the product estimator (== --cw_rside_direction identity, bit for bit); damp{δ}: (C + (δ0+δ) λ_max I)^-1/2; nys_mfro = full C^-1/2; nys_onesided_mfro = identity direction AND identity estimator.
+# (1) Δ = L(arm) − L(ref) at each arm's own tuned lr (5-point x√2 grid), paired seeds, Δ/KL in %; signs per seed.
+
+### mk16: k* = 16, r = 16
+  arm                  lr*       bracket  KL* (seed mean) | Δ vs full (nys_mfro)   | Δ vs identity (1s)
+  nys_onesided_mfro    0.71      yes      0.12384         | +0.087% (+++)          | —                     
+  nys_mfro             0.71      yes      0.12373         | —                      | -0.087% (---)         
+  nys_mfro_top0        0.71      yes      0.12391         | +0.146% (+++)          | +0.059% (+++)         
+  nys_mfro_top4        0.71      yes      0.12375         | +0.019% (++-)          | -0.068% (-+-)         
+  nys_mfro_top8        0.71      yes      0.12374         | +0.003% (++-)          | -0.084% (---)         
+  nys_mfro_damp0.1     0.71      yes      0.12378         | +0.040% (++-)          | -0.047% (---)         
+  nys_mfro_damp1       0.71      yes      0.12384         | +0.091% (++-)          | +0.004% (++-)         
+  (2) rsnr: e_low = share of the realized step's energy outside the top-4 C eigendirections (uniform = 0.75); SNR = per-direction ||μ_j||²/s_j² of the B128 minibatch factor gradient, median over the top-4 | over the rest. A side: C_B basis; B side: C_A basis. Seed mean.
+  arm              t/T  | m1 A: e_low  SNR top|rest   | m1 B: e_low  SNR top|rest   | m2 A: e_low  SNR top|rest   | m2 B: e_low  SNR top|rest
+  nys_mfro         0.25 | 0.94    0.121|0.17          | 0.88    0.119|0.143         | 0.94    0.178|0.179         | 0.96    0.069|0.0644       
+  nys_mfro         1    | 0.93  0.000996|0.00386      | 0.89  0.00811|0.00972       | 0.94   0.0108|0.0107        | 0.96  0.00602|0.00516      
+  nys_mfro_top0    0.25 | 0.75    0.177|0.182         | 0.75    0.155|0.147         | 0.75    0.254|0.174         | 0.76   0.0611|0.071        
+  nys_mfro_top0    1    | 0.76  0.00385|0.00944       | 0.75  0.00888|0.00802       | 0.74   0.0116|0.00818       | 0.74  0.00568|0.00481      
+  nys_mfro_top4    0.25 | 0.81    0.149|0.18          | 0.76     0.12|0.137         | 0.80    0.216|0.168         | 0.78   0.0876|0.0663       
+  nys_mfro_top4    1    | 0.80  0.00062|0.00483       | 0.76   0.0089|0.0108        | 0.78   0.0103|0.00942       | 0.78  0.00321|0.0044       
+
+### mk4: k* = 4, r = 16
+  arm                  lr*       bracket  KL* (seed mean) | Δ vs full (nys_mfro)   | Δ vs identity (1s)
+  nys_onesided_mfro    0.176435  yes      0.11756         | -0.160% (---)          | —                     
+  nys_mfro             0.2485    yes      0.11775         | —                      | +0.160% (+++)         
+  nys_mfro_top0        0.176435  yes      0.11758         | -0.145% (---)          | +0.015% (+++)         
+  nys_mfro_top4        0.176435  yes      0.11756         | -0.155% (---)          | +0.005% (-+-)         
+  nys_mfro_top8        0.2485    yes      0.11771         | -0.028% (+--)          | +0.132% (+++)         
+  nys_mfro_damp0.1     0.176435  yes      0.11759         | -0.135% (---)          | +0.025% (+++)         
+  nys_mfro_damp1       0.176435  yes      0.11757         | -0.151% (---)          | +0.009% (+++)         
+  (2) rsnr: e_low = share of the realized step's energy outside the top-4 C eigendirections (uniform = 0.75); SNR = per-direction ||μ_j||²/s_j² of the B128 minibatch factor gradient, median over the top-4 | over the rest. A side: C_B basis; B side: C_A basis. Seed mean.
+  arm              t/T  | m1 A: e_low  SNR top|rest   | m1 B: e_low  SNR top|rest   | m2 A: e_low  SNR top|rest   | m2 B: e_low  SNR top|rest
+  nys_mfro         0.25 | 1.00   0.0913|0.0382        | 0.97   0.0581|0.0476        | 0.97   0.0909|0.0438        | 0.99   0.0304|0.0227       
+  nys_mfro         1    | 1.00  -0.00572|0.000123     | 0.97  0.00369|0.00268       | 0.96  0.00815|-0.00536      | 0.99  8.51e-05|0.00293     
+  nys_mfro_top0    0.25 | 0.76    0.168|0.0463        | 0.75   0.0762|0.0429        | 0.74    0.162|0.0291        | 0.75   0.0468|0.0248       
+  nys_mfro_top0    1    | 0.75  0.00395|-0.00341      | 0.75  0.00451|0.00242       | 0.75   0.0101|-0.00363      | 0.76  0.000991|0.00205     
+  nys_mfro_top4    0.25 | 0.85     0.17|0.0391        | 0.82   0.0652|0.0444        | 0.83    0.137|0.0285        | 0.82   0.0383|0.025        
+  nys_mfro_top4    1    | 0.83  0.00379|0.00358       | 0.79  0.00269|0.00271       | 0.79   0.0134|-0.0013       | 0.81  0.00049|0.00247      
+

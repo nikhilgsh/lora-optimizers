@@ -375,6 +375,79 @@ register_variant("nys_mspec", "nys", _assert_attrs_lowrank(cw_merged_fro=True, c
                                                           cw_fro_magnitude=False), ["--cw_merged_fro", "--cw_merged_keep_split"])
 
 
+# Toy-local r-side DIRECTION whiteners for nys_mfro (mechanism test M: does full C^-1/2 spend step energy on the
+# low-eigenvalue r directions?). The estimator keeps the product C^-1 (p_e = 1/2), only the direction's r x r map
+# changes. Built through optim's decoupled r-side branch (optim.py, after the whitener chain: `_rside_decoupled` and
+# p_d not in {0, 1/2} -> whA = _rr_frac_power(C_B, p_d) @ x, whB = x @ _rr_frac_power(C_A, p_d)); this subclass
+# overrides _rr_p / _rr_frac_power on the instance only. C is the slot optim already normalized (PA / QB).
+#   topk k:  U diag((max(λ, λ_(k)) + δ0 λ_max)^-1/2) Uᵀ  (whiten the top-k eigendirections, a constant = identity on
+#            the rest, continuous at λ_(k)); k >= r -> the production gram_ns_inv_sqrt call (bit-identical to nys_mfro);
+#            k = 0 -> exact I (identity direction, product estimator).
+#   damp δ:  U diag((λ + (δ0 + δ) λ_max)^-1/2) Uᵀ; δ = 0 -> production call; δ = inf -> exact I.
+# δ0 = optim.delta (the production relative damping, --precond_delta). Scalars on the map cancel (msign is scale-free
+# and the merged rule normalizes each factor direction), so I and c·I are the same direction.
+RS_PD = 0.75                                          # sentinel p_d: not 0 / 1/2, > 1/2 so no ramp marker cadence
+
+
+def _rside_op_class(base_cls):
+    class RSideOp(base_cls):
+        def _rr_p(self):                              # end points take optim's own exponents (exact paths)
+            mode, val = self._rs_mode, self._rs_val
+            if (mode == "topk" and val == 0) or (mode == "damp" and math.isinf(val)):
+                return (0.0, 0.5)
+            if (mode == "damp" and val == 0.0) or (mode == "topk" and val >= self._rs_r):
+                return (0.5, 0.5)
+            return (RS_PD, 0.5)
+
+        def _rr_frac_power(self, C, p):
+            import lora_playground.optim as lo
+            mode, val = self._rs_mode, self._rs_val
+            r = C.shape[-1]
+            full = (mode == "topk" and val >= r) or (mode == "damp" and val == 0.0)
+            ident = (mode == "topk" and val == 0) or (mode == "damp" and math.isinf(val))
+            if full:
+                return lo.gram_ns_inv_sqrt(self._sym(C), nsteps=self.higham_iters, eps=self.delta, eps_relative=True)
+            if ident:
+                return torch.eye(r, dtype=C.dtype, device=C.device).expand_as(C).clone()
+            lam, U = torch.linalg.eigh(self._sym(C).double())          # ascending
+            lam = lam.clamp_min(0.0)
+            lmax = lam[..., -1:].clamp_min(1e-30)     # C = 0 (B = 0 at init): any scalar map is the same direction
+            if mode == "topk":
+                f = (torch.maximum(lam, lam[..., r - int(val)].unsqueeze(-1)) + self.delta * lmax).rsqrt()
+            else:
+                f = (lam + (self.delta + val) * lmax).rsqrt()
+            return ((U * f.unsqueeze(-2)) @ U.transpose(-2, -1)).to(C.dtype)
+    RSideOp.__name__ = base_cls.__name__              # keeps type-name asserts (balance probe, _assert_attrs) valid
+    return RSideOp
+
+
+def _nys_rside_op(mode, val):
+    def wrap(ref, c):
+        ref = _assert_attrs_lowrank(cw_merged_fro=True, cw_fro_magnitude=False, cw_merged_keep_split=False)(ref, c)
+        assert ref.precond == "product" and ref.cw_rside_switch_step is None and not ref._rside_decoupled
+        assert ref.lowrank_innovation == "off" and ref.precond_method == "gram_ns" and not ref.cw_unpinned
+        ref.__class__ = _rside_op_class(type(ref))
+        ref._rs_mode, ref._rs_val = mode, val
+        ref._rs_r = int(c.r)
+        ref._rside_decoupled = True
+        ref._rr_prev_p = None
+        ref._rr_t = 0
+        return ref
+    return wrap
+
+
+RS_TOPK = (0, 1, 2, 4, 8, 16, 32)
+RS_DAMP = (0.0, 0.1, 1.0, math.inf)
+for _k in RS_TOPK:
+    register_variant(f"nys_mfro_top{_k}", "nys", _nys_rside_op("topk", _k), ["--cw_merged_fro"])
+for _d in RS_DAMP:
+    register_variant(f"nys_mfro_damp{_d:g}", "nys", _nys_rside_op("damp", _d), ["--cw_merged_fro"])
+# production identity direction with the product estimator (train.py --cw_rside_direction identity): the reference
+# nys_mfro_top0 / nys_mfro_dampinf must reproduce (tests/test_toy_ce_rside_ops.py)
+register_variant("nys_mfro_iddir", "nys", _assert_attrs_lowrank(cw_merged_fro=True, cw_rside_direction="identity"),
+                 ["--cw_merged_fro", "--cw_rside_direction", "identity"])
+
+
 KFR_EMA = 0.95             # EMA decay over steps of the KFAC rank-side factors C_A, C_B (dimuon_kfr*_mfro_*)
 KFR_DAMP = 1e-3            # trace-relative damping: (C + KFR_DAMP * tr(C)/r * I)^-p
 # name -> (power p, Fisher): "emp" = delta from the minibatch's data labels, "true" = labels sampled from the model
@@ -614,6 +687,64 @@ def balance_record(c, step, lr_t):
             assert cap is not None and "L_A" in cap, f"no CW capture for pair {ref}: {cap}"
             cA, cB = bp.cw_conds(cap)
         out[s_] = bp.pair_probe(A0, B0, dA, dB, scale=mod.scale, lr=lr_t, cond_A=cA, cond_B=cB, per_direction=True)
+    return out
+
+
+RSNR_K = 32                                            # minibatch draws per rsnr probe
+
+
+def rsnr_record(c, step, lr_t, instances, dev):
+    """Mechanism probe M (cell attr rsnr_fracs), after the step at `step`: per module, in the eigenbasis of the r x r
+    slots the optimizer formed THIS step (pair_state P_A = C_B = BᵀP̂B, A's left; Q_B = C_A = AQ̂Aᵀ, B's right):
+      lam*   eigenvalues (descending) of C_B / C_A;
+      snr*   per r-direction minibatch-gradient SNR ||μ_j||² / s_j², μ_j = E[u_jᵀ G_A] (A side; B side G_B v_j),
+             s_j² = E||u_jᵀ G_A − μ_j||², from RSNR_K fresh minibatches of the training size n = B m at θ_step
+             (labels sampled from the teacher, generator 8_000_000 + seed + 7919 step); ||μ_j||² unbiased
+             (||ḡ_j||² − s_j²/K);
+      e*     share of the realized step's energy along u_j: ||u_jᵀ dA||² / ||dA||² (B: ||dB v_j||² / ||dB||²).
+    The identity-direction arm with the product estimator (nys_mfro_top0) forms the same slots, so the two arms are
+    read in their own C bases with one code path. Slots pinned to I (one-sided) give a flat spectrum."""
+    L = n_layers(c)
+    assert L == 2, "rsnr probe written for two modules"
+    slots = {}
+    for optim, cs in instances:
+        for j, x in enumerate(cs):
+            if x is c:
+                st = optim.pair_state[j]
+                slots[optim.toy_slot] = (st["P_A"].detach().double(), st["Q_B"].detach().double())
+    g = torch.Generator(device=dev).manual_seed(8_000_000 + c.seed + 7919 * step)
+    grads = []
+    for _ in range(RSNR_K):
+        x, p = ce.sample(c.pb, c, c.n, g, dev)
+        y = torch.multinomial(p, 1, generator=g).squeeze(1)
+        with torch.enable_grad():
+            loss = nn.functional.cross_entropy(c.net.logits(x, c.pb), y)
+            grads.append([t.detach().double() for t in torch.autograd.grad(loss, c.params)])
+    out = dict(kind="rsnr", step=step, frac=step / c.T, lr_t=lr_t, K=RSNR_K)
+
+    def eig_desc(M):
+        lam, U = torch.linalg.eigh(0.5 * (M + M.T))
+        return lam.flip(-1), U.flip(-1)
+
+    def snr(P):                                       # P: K x r x d (direction j's component per draw)
+        m = P.mean(0)
+        s2 = ((P - m) ** 2).sum(-1).sum(0) / (RSNR_K - 1)
+        mu2 = (m * m).sum(-1) - s2 / RSNR_K
+        return (mu2 / s2.clamp_min(1e-300)).tolist(), mu2.tolist(), s2.tolist()
+    for k, nm in enumerate(("m1", "m2")):
+        CB, CA = slots[k]
+        lb, Ub = eig_desc(CB)
+        la, Ua = eig_desc(CA)
+        dA = (c.params[k].detach() - c._rs_pre[k]).double()
+        dB = (c.params[L + k].detach() - c._rs_pre[L + k]).double()
+        GA = torch.stack([gr[k] for gr in grads])                      # K x r x d_in
+        GB = torch.stack([gr[L + k] for gr in grads])                  # K x d_out x r
+        sA, muA, s2A = snr(torch.einsum("rj,krd->kjd", Ub, GA))
+        sB, muB, s2B = snr(torch.einsum("kor,rj->kjo", GB, Ua))
+        eA = (Ub.T @ dA).pow(2).sum(-1)
+        eB = (dB @ Ua).pow(2).sum(0)
+        out[nm] = dict(lamB=lb.tolist(), lamA=la.tolist(), snrA=sA, snrB=sB, mu2A=muA, s2A=s2A, mu2B=muB, s2B=s2B,
+                       eA=(eA / eA.sum().clamp_min(1e-300)).tolist(), eB=(eB / eB.sum().clamp_min(1e-300)).tolist())
     return out
 
 
@@ -941,6 +1072,7 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             assert getattr(c, "loss_kind", "ce") == "ce" and c.opt not in KFR_VARIANTS and c.opt not in ORACLE_VARIANTS
         c.bn_steps = {int(round(c.T * f)) for f in (getattr(c, "bn_fracs", None) or [])}
         c.sc_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "sc_fracs", None) or [])}
+        c.rs_steps = {max(1, int(round(c.T * f))) for f in (getattr(c, "rsnr_fracs", None) or [])}
         c._pers = None
         if getattr(c, "pers", False):
             assert c.sc_steps, "the persistence probe snapshots at the sigcurv steps (sc_fracs)"
@@ -1113,6 +1245,9 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
         for c in h1_cells:                            # H1: factors before the step (realized dA, dB after it)
             c._h1 = [(getattr(c.net, s_).lora_A["default"].weight.detach().clone(),
                       getattr(c.net, s_).lora_B["default"].weight.detach().clone()) for s_ in ("m1", "m2")]
+        rs_cells = [c for c in cells if (t + 1) in c.rs_steps and c.dead_at is None and t < c.T]
+        for c in rs_cells:                            # rsnr probe: factors before the step
+            c._rs_pre = [q.detach().clone() for q in c.params]
         bal_cells = [c for c in cells if (t + 1) in c.bal_steps and c.dead_at is None and t < c.T]
         if bal_cells:                                 # balance probe: factors / old momenta / CW capture
             balance_pre(instances, bal_cells)
@@ -1165,6 +1300,10 @@ def run_batch(cells_spec, dev="cuda", rec_fracs=None, log_every=0):
             rec_.update(kind="d1", lr_t=c.lrs[t])
             c.probes.append(rec_)
             del c._gbar, c._gmb
+        for c in rs_cells:
+            if c.dead_at is None:
+                c.probes.append(rsnr_record(c, t + 1, c.lrs[t], instances, dev))
+            del c._rs_pre
         for c in cells:
             if (t + 1) in c.bn_steps and c.dead_at is None and t < c.T:   # B_noise at θ_{t+1} (abmap_cell.bnoise)
                 gprobe = torch.Generator(device=dev).manual_seed(7_000_000 + c.seed + 7919 * (t + 1))

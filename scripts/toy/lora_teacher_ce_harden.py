@@ -56,7 +56,7 @@ def parse_settings(specs):
     return out
 
 
-INT_KNOBS = ("kstar", "m", "N", "n_layers")
+INT_KNOBS = ("kstar", "m", "N", "n_layers", "r")
 GRID = (0.35, 0.5, 0.71, 1.0, 1.41, 2.0, 2.83)
 SEEDS = (0, 1, 2)
 # rows: (arm, schedule overrides, lr centre at sweep G); WSD centre = the onesided linear centre
@@ -336,6 +336,22 @@ KM_ARMS = [("nys_onesided_mfro", dict(schedule="linear"), 0.71), ("nys_onesided_
            ("dimuon", dict(schedule="linear"), 0.055), ("dimuon_mfro", dict(schedule="linear"), 0.55)]
 KM_PROBE_OPTS = ("nys_mfro", "dimuon_mfro")          # O5-O7 probes at each one's tuned linear lr
 KM_DIR = os.path.join(RES, "knobmap")
+# arm sets (spec key arms=<name>): (rows arms, probe opts, extra probe-cell attrs). "rside" = O2 only (identity vs
+# whitened r side, linear). "rsmech" = mechanism test M: toy-local r-side direction whiteners (lora_teacher_ce_batched
+# nys_mfro_top{k} / nys_mfro_damp{δ}, product estimator) next to the two O2 arms; arms absent from the recentre
+# record are centred on nys_mfro's tuned lr. Probes add the rsnr probe (per-direction SNR / step energy).
+_RS = [("nys_onesided_mfro", dict(schedule="linear"), 0.71), ("nys_mfro", dict(schedule="linear"), 1.0)]
+KM_ARMSETS = {"km": (KM_ARMS, KM_PROBE_OPTS, {}),
+              "rside": (_RS, ("nys_mfro", "nys_onesided_mfro"), {}),
+              "rsmech": (_RS + [(o, dict(schedule="linear"), 1.0) for o in
+                                ("nys_mfro_top0", "nys_mfro_top4", "nys_mfro_top8", "nys_mfro_damp0.1", "nys_mfro_damp1")],
+                         ("nys_mfro", "nys_mfro_top0", "nys_mfro_top4"), dict(rsnr_fracs=[0.25, 1.0]))}
+RR_GRID = (0.5, 0.71, 1.0, 1.41, 2.0)                # rank-ratio sweep: 5-point bracket per arm
+
+
+def _open_rec(path):
+    import gzip
+    return gzip.open(path, "rt") if path.endswith(".gz") else open(path)
 
 
 def parse_km_spec(spec):
@@ -348,6 +364,8 @@ def parse_km_spec(spec):
             lrx = float(v)
         elif k == "recentre":                         # per-arm centres = tuned lr of a previous record (path)
             over["_recentre"] = v
+        elif k == "arms":                             # KM_ARMSETS key
+            over["_arms"] = v
         else:
             over[k] = int(v) if k in INT_KNOBS else float(v)
     return name, over, lrx
@@ -376,16 +394,22 @@ def cmd_knobmap(out_dir, specs, seeds=(0,), grid=GRID):
         have = {x["cmd"]: x for x in map(json.loads, open(path))} if os.path.exists(path) else {}
         centres = {}
         rc = over.pop("_recentre", None)
+        armset = over.pop("_arms", "km")
+        arms, probe_opts, probe_extra = KM_ARMSETS[armset]
         if rc is not None:                            # re-centre every arm's grid on its tuned lr in that record
-            prev = next(x for x in map(json.loads, open(rc)) if x["cmd"] == "km_rows")["runs"]
-            centres = {(op, sd["schedule"]): km_tuned(prev, op, sd["schedule"]) for op, sd, _ in KM_ARMS}
+            prev = next(x for x in map(json.loads, _open_rec(rc)) if x["cmd"] == "km_rows")["runs"]
+            have_arms = {(r["opt"], r["knobs"]["schedule"]) for r in prev}
+            centres = {(op, sd["schedule"]): km_tuned(prev, op, sd["schedule"]) for op, sd, _ in arms
+                       if (op, sd["schedule"]) in have_arms}
         base = mg.g_namespace(**over)
         meta = dict(setting=name, knobs=over, lrx=lrx, seeds=list(seeds), grid=list(grid), gpu=gpu, fingerprint=fp,
-                    argv=sys.argv, recentre=rc, centres={f"{k[0]}/{k[1]}": v for k, v in centres.items()})
+                    argv=sys.argv, recentre=rc, arms=armset,
+                    centres={f"{k[0]}/{k[1]}": v for k, v in centres.items()})
         if "km_rows" not in have:
             cells = []
-            for op, sd, centre in KM_ARMS:
-                centre = centres.get((op, sd["schedule"]), centre)
+            for op, sd, centre in arms:
+                centre = centres.get((op, sd["schedule"]),
+                                     centres.get(("nys_mfro", "linear"), centre) if armset == "rsmech" else centre)
                 for mult in grid:
                     for s in seeds:
                         d = dict(opt=op, B=128, m=base.m, lr=round(centre * lrx * mult, 6), seed=s, beta1=None,
@@ -404,8 +428,9 @@ def cmd_knobmap(out_dir, specs, seeds=(0,), grid=GRID):
         if "km_probe" not in have:
             runs = have["km_rows"]["runs"]
             cells = [tb.cell_namespace(base, opt=op, B=128, m=base.m, lr=km_tuned(runs, op), seed=s, beta1=None,
-                                       step_compile=False, schedule="linear", sc_fracs=list(SC_FRACS), pers=True)
-                     for op in KM_PROBE_OPTS for s in seeds]
+                                       step_compile=False, schedule="linear", sc_fracs=list(SC_FRACS), pers=True,
+                                       **probe_extra)
+                     for op in probe_opts for s in seeds]
             t0 = time.time()
             res = tb.run_batch(cells, "cuda", log_every=250)
             rec = dict(cmd="km_probe", sec=round(time.time() - t0, 1), cells=len(cells), runs=res,
@@ -590,6 +615,186 @@ def cmd_knobmap_report(out, dirs):
     return obs, llm
 
 
+RR_DIR = os.path.join(RES, "rankratio")
+RR_SANITY = {"k16": ("G", 0.0009, (0.71, 0.71)), "k4": ("k4", -0.0016, (0.176435, 0.2485))}   # knobmap_s3 anchors
+
+
+def eff_rank(s):
+    """(stable rank Σσ²/σ_max², participation ratio (Σσ²)²/Σσ⁴) of a singular-value list."""
+    s2 = np.asarray(s, dtype=float) ** 2
+    return float(s2.sum() / s2.max()), float(s2.sum() ** 2 / (s2 ** 2).sum())
+
+
+def rr_observables(rec):
+    """r-side gap (nys_onesided_mfro − nys_mfro, linear, each at its own tuned lr, paired seeds) and, on the probed cells
+    (seed means), rho(sigma, h_GN) at t/T 0.25 and 1 and the effective rank of sigma (merged dW's top-r singular values)
+    at t/T 1, per probe opt and module (m1, m2)."""
+    import toy_llm_scorecard as sc
+    runs = rec["rows"]["runs"]
+    a, b = sc.toy_tune(runs, "nys_onesided_mfro", "linear"), sc.toy_tune(runs, "nys_mfro", "linear")
+    ss = sorted(set(a["seeds"]) & set(b["seeds"]))
+    d = [a["seeds"][s][0] - b["seeds"][s][0] for s in ss]
+    dlt, rce, rkl, H = sc.toy_rel(a, b)
+    o = dict(gap_kl=rkl, gap_ce=rce, d=dlt, sd=float(np.std(d, ddof=1)) if len(d) > 1 else None,
+             signs="".join("+" if x > 0 else "-" for x in d), lr=(a["lr"], b["lr"]),
+             bracketed=(a["bracketed"], b["bracketed"]), kl=(a["best"], b["best"]),
+             lrs={op: sorted({r["lr"] for r in runs if r["opt"] == op}) for op in ("nys_onesided_mfro", "nys_mfro")},
+             knobs={k: runs[0]["knobs"][k] for k in ("kstar", "r")})
+    pr = rec.get("probe")
+    if pr is not None:
+        acc = {}
+        for r in pr["runs"]:
+            if r["final"] is None:
+                continue
+            scs = sorted([p for p in r["probes"] if p.get("kind") == "sigcurv"], key=lambda p: p["frac"])
+            at = lambda f: min(scs, key=lambda p: abs(p["frac"] - f))
+            for m in ("m1", "m2"):
+                acc.setdefault(("rho25", r["opt"], m), []).append(at(0.25)[m]["rho_gn"])
+                acc.setdefault(("rho1", r["opt"], m), []).append(at(1.0)[m]["rho_gn"])
+                sr, prr = eff_rank(at(1.0)[m]["sigma"])
+                acc.setdefault(("sr", r["opt"], m), []).append(sr)
+                acc.setdefault(("pr", r["opt"], m), []).append(prr)
+        o["probe"] = {k: float(np.mean(v)) for k, v in acc.items()}
+    return o
+
+
+def cmd_rankratio_report(out, dirs):
+    """rankratio_summary.txt: r-side gap, rho and W effective rank against k* (r = 16) and against r (k* = 4)."""
+    data = km_load(dirs)
+    obs = {n: rr_observables(r) for n, r in data.items()}
+    ref = km_load([os.path.join(RES, "knobmap_s3")])
+    L = ["# CE LoRA toy: r-side gap and rho(sigma, h_GN) against the teacher-to-adapter rank ratio k*/r",
+         "# Sweep G B128 T1125 (m 128, a 1.5, beta 0.15, N 144k), Blackwell (data fingerprint = REF). Driver "
+         "scripts/toy/lora_teacher_ce_harden.py knobmap arms=rside grid=" + ",".join(f"{x:g}" for x in RR_GRID)
+         + " seeds=0,1,2; records " + ", ".join(os.path.relpath(d, RES) for d in dirs) + ".",
+         "# gap = L(nys_onesided_mfro) − L(nys_mfro), linear decay, each arm at its own tuned lr (seed-mean final KL over"
+         " a 5-point x√2 grid), paired over seeds 0-2; Δ/KL and Δ/CE in %, signs = per-seed sign of Δ, sd = paired seed sd"
+         " of Δ/KL in pp. LLM (Llama r256, Δ/CE): −0.23%.",
+         "# rho = Spearman rho(sigma_i, h_GN,i) over the merged dW's top-r singular directions, seed mean, at t/T 0.25 and"
+         " 1; 'med' = median over {nys_mfro, nys_onesided_mfro} x {m1, m2}; 'wh m1/m2' = nys_mfro alone. LLM +0.83 / +0.63.",
+         "# W effective rank of sigma at t/T 1 (nys_mfro, seed mean, m1/m2): stable rank Σσ²/σ_max², participation"
+         " ratio PR = (Σσ²)²/Σσ⁴. Both are bounded by r.",
+         "# PREDICTION (written before the run): gap < 0 (identity better) for k*/r < 1, shrinking to 0 or > 0 as k*/r -> 1+;"
+         " rho > 0 below 1 and < 0 at or above; PR ~ min(k*, r).", ""]
+    # sanity
+    L.append("## SANITY vs the knob map's 3-seed records (knobmap_s3; nys_mfro rho per module, same definition)")
+    for n, (rn, _, _) in RR_SANITY.items():
+        if n not in obs or rn not in ref:
+            continue
+        o, ro = obs[n], ref[rn]
+        rt = km_observables(ro)
+        rg = rt["O2 1s−wh (lin)"]
+        rp = rt["O5 rho t/T 1"]["nys_mfro"]
+        L.append(f"  {n:4s} gap here {o['gap_kl'] * 100:+.3f}% ({o['signs']}, lr* {o['lr'][0]:g}/{o['lr'][1]:g}) vs "
+                 f"knob map {rg['v'] * 100:+.3f}% ({''.join('+' if x > 0 else '-' for x in rg['signs'])}, lr* "
+                 f"{rg['lr'][0]:g}/{rg['lr'][1]:g}); paired seed sd here {o['sd'] / o['kl'][1] * 100:.3f} pp | rho_end "
+                 f"wh m1/m2 here {o['probe'][('rho1', 'nys_mfro', 'm1')]:+.2f}/{o['probe'][('rho1', 'nys_mfro', 'm2')]:+.2f}"
+                 f" vs {rp['m1']:+.2f}/{rp['m2']:+.2f}")
+    L.append("")
+
+    def row(n):
+        o = obs[n]
+        p = o.get("probe", {})
+        med = lambda k: float(np.median([p[(k, op, m)] for op in ("nys_mfro", "nys_onesided_mfro") for m in ("m1", "m2")
+                                         if (k, op, m) in p]))
+        edge = "" if all(o["bracketed"]) else " EDGE:" + "/".join(
+            nm for nm, bb in zip(("1s", "wh"), o["bracketed"]) if not bb)
+        return (f"{o['knobs']['kstar']:>3d} {o['knobs']['r']:>3d} {o['knobs']['kstar'] / o['knobs']['r']:>6.3f} | "
+                f"{o['gap_kl'] * 100:+7.3f} {o['gap_ce'] * 100:+8.4f} {o['signs']:>4s} {o['sd'] / o['kl'][1] * 100:6.3f} | "
+                f"{med('rho25'):+6.2f} {med('rho1'):+6.2f} {p[('rho1', 'nys_mfro', 'm1')]:+6.2f}/{p[('rho1', 'nys_mfro', 'm2')]:+5.2f} | "
+                f"{p[('sr', 'nys_mfro', 'm1')]:5.2f}/{p[('sr', 'nys_mfro', 'm2')]:5.2f} "
+                f"{p[('pr', 'nys_mfro', 'm1')]:5.2f}/{p[('pr', 'nys_mfro', 'm2')]:5.2f} | "
+                f"{o['lr'][0]:<8g} {o['lr'][1]:<8g}{edge or ' bracketed'} | KL* {o['kl'][1]:.4f}")
+    hdr = (" k*   r   k*/r |  gap Δ/KL%  Δ/CE%  signs  sd pp | rho .25  rho 1  rho1 wh m1/m2 |  SR m1/m2   PR m1/m2  "
+           "| lr* 1s   lr* wh   bracket | KL* wh")
+    for title, keep, key in (("## Table 1: vs k* at r = 16", lambda o: o["knobs"]["r"] == 16, lambda o: o["knobs"]["kstar"]),
+                             ("## Table 2: vs r at k* = 4", lambda o: o["knobs"]["kstar"] == 4, lambda o: o["knobs"]["r"])):
+        L += [title, hdr]
+        L += [row(n) for n in sorted((n for n in obs if keep(obs[n])), key=lambda n: key(obs[n]))]
+        L.append("")
+    L.append("## lr grids per setting (onesided | whitened)")
+    for n in sorted(obs, key=lambda n: (obs[n]["knobs"]["r"], obs[n]["knobs"]["kstar"])):
+        o = obs[n]
+        L.append(f"  {n:5s} " + " ".join(f"{x:g}" for x in o["lrs"]["nys_onesided_mfro"]) + " | "
+                 + " ".join(f"{x:g}" for x in o["lrs"]["nys_mfro"]) + f" | dir {os.path.relpath(data[n]['dir'], RES)}")
+    txt = "\n".join(L) + "\n"
+    open(out, "w").write(txt)
+    print(txt)
+    return obs
+
+
+RS_SPLIT = 4                                           # rsnr readout: top-4 C eigendirections vs the other r - 4
+
+
+def cmd_rsmech_report(dirs):
+    """Mechanism test M text (appended to rankratio_summary.txt by the caller): (1) per arm the tuned lr, bracket,
+    seed-mean final KL and the paired Δ against full whitening (nys_mfro) and identity (nys_onesided_mfro); (2) rsnr
+    probe: step-energy share and median per-direction SNR in the top-RS_SPLIT vs the remaining eigendirections of
+    C_B (A side) / C_A (B side), seed mean, per probed arm, t/T 0.25 and 1, modules m1 / m2."""
+    import toy_llm_scorecard as sc
+    data = km_load(dirs)
+    L = ["## MECHANISM TEST M (r = 16, B128, 3 seeds; toy-local r-side direction whiteners, product estimator;"
+         " lora_teacher_ce_batched nys_mfro_top{k} / nys_mfro_damp{δ}, CPU test tests/test_toy_ce_rside_ops.py)",
+         "# top{k}: whiten the top-k eigendirections of C, constant (identity) on the rest; top0 = identity direction with"
+         " the product estimator (== --cw_rside_direction identity, bit for bit); damp{δ}: (C + (δ0+δ) λ_max I)^-1/2;"
+         " nys_mfro = full C^-1/2; nys_onesided_mfro = identity direction AND identity estimator.",
+         "# (1) Δ = L(arm) − L(ref) at each arm's own tuned lr (5-point x√2 grid), paired seeds, Δ/KL in %; signs per seed.", ""]
+    for n in sorted(data):
+        runs = data[n]["rows"]["runs"]
+        kst = runs[0]["knobs"]["kstar"]
+        opts = []
+        for r in runs:
+            if r["opt"] not in opts:
+                opts.append(r["opt"])
+        T = {o: sc.toy_tune(runs, o, "linear") for o in opts}
+        L.append(f"### {n}: k* = {kst}, r = {runs[0]['knobs']['r']}")
+        L.append("  arm                  lr*       bracket  KL* (seed mean) | Δ vs full (nys_mfro)   | Δ vs identity (1s)")
+        for o in opts:
+            t = T[o]
+            cells = []
+            for ref in ("nys_mfro", "nys_onesided_mfro"):
+                if o == ref:
+                    cells.append("—".ljust(22))
+                    continue
+                ss = sorted(set(t["seeds"]) & set(T[ref]["seeds"]))
+                d = [t["seeds"][s][0] - T[ref]["seeds"][s][0] for s in ss]
+                cells.append(f"{np.mean(d) / T[ref]['best'] * 100:+.3f}% ({''.join('+' if x > 0 else '-' for x in d)})".ljust(22))
+            L.append(f"  {o:20s} {t['lr']:<9g} {'yes' if t['bracketed'] else 'EDGE':8s} {t['best']:.5f}         | "
+                     + " | ".join(cells))
+        pr = data[n].get("probe")
+        if pr is None:
+            L.append("")
+            continue
+        L.append(f"  (2) rsnr: e_low = share of the realized step's energy outside the top-{RS_SPLIT} C eigendirections"
+                 f" (uniform = {(16 - RS_SPLIT) / 16:.2f}); SNR = per-direction ||μ_j||²/s_j² of the B128 minibatch factor"
+                 " gradient, median over the top-4 | over the rest. A side: C_B basis; B side: C_A basis. Seed mean.")
+        L.append("  arm              t/T  | m1 A: e_low  SNR top|rest   | m1 B: e_low  SNR top|rest   | m2 A: e_low  SNR "
+                 "top|rest   | m2 B: e_low  SNR top|rest")
+        acc = {}
+        for r in pr["runs"]:
+            for p in r["probes"]:
+                if p.get("kind") != "rsnr":
+                    continue
+                for m in ("m1", "m2"):
+                    for sd in "AB":
+                        e, s_ = np.asarray(p[m][f"e{sd}"]), np.asarray(p[m][f"snr{sd}"])
+                        key = (r["opt"], round(p["frac"], 2), m, sd)
+                        acc.setdefault(key, []).append((e[RS_SPLIT:].sum(), np.median(s_[:RS_SPLIT]),
+                                                        np.median(s_[RS_SPLIT:])))
+        for o in ("nys_mfro", "nys_mfro_top0", "nys_mfro_top4"):
+            for f in (0.25, 1.0):
+                if (o, f, "m1", "A") not in acc:
+                    continue
+                row = []
+                for m in ("m1", "m2"):
+                    for sd in "AB":
+                        v = np.mean(acc[(o, f, m, sd)], axis=0)
+                        row.append(f"{v[0]:.2f}  {v[1]:7.3g}|{v[2]:<8.3g}".ljust(27))
+                L.append(f"  {o:16s} {f:<4g} | " + " | ".join(row))
+        L.append("")
+    return "\n".join(L) + "\n"
+
+
 def cmd_knobmap_summary(out):
     """results/lora_teacher_ce/knobmap_summary.txt: sanity, gamma at init, then cmd_knobmap_report for the 1-seed screen
     (knobmap/), the pairwise interactions (knobmap/interact/, 1 seed) and the 3-seed confirmations (knobmap_s3/)."""
@@ -630,12 +835,28 @@ if __name__ == "__main__":
         cmd_report(sys.argv[2])
     elif cmd == "rows":
         cmd_rows(sys.argv[2], sys.argv[3:])
-    elif cmd == "knobmap":                            # knobmap <out_dir> [seeds=0,1,2] <spec>...
+    elif cmd == "knobmap":                            # knobmap <out_dir> [seeds=0,1,2] [grid=0.5,...] <spec>...
         rest = sys.argv[3:]
         sd = next((tuple(int(x) for x in a.split("=")[1].split(",")) for a in rest if a.startswith("seeds=")), (0,))
-        cmd_knobmap(sys.argv[2], [a for a in rest if not a.startswith("seeds=")], sd)
+        gr = next((tuple(float(x) for x in a.split("=")[1].split(",")) for a in rest if a.startswith("grid=")), GRID)
+        cmd_knobmap(sys.argv[2], [a for a in rest if not a.startswith(("seeds=", "grid="))], sd, gr)
     elif cmd == "knobmap_report":                     # knobmap_report <out.txt> <record dir>...
         cmd_knobmap_report(sys.argv[2], sys.argv[3:])
+    elif cmd == "rankratio_report":                   # rankratio_report <out.txt> <record dir>... (later dir wins)
+        cmd_rankratio_report(sys.argv[2], sys.argv[3:])
+    elif cmd == "rankratio_summary":                  # results/lora_teacher_ce/rankratio_summary.txt
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cmd_rankratio_report(os.path.join(RES, "rankratio_summary.txt"), [RR_DIR, os.path.join(RR_DIR, "pass2")])
+        with open(os.path.join(RES, "rankratio_summary.txt"), "a") as f:
+            f.write("\n" + cmd_rsmech_report([os.path.join(RR_DIR, "mech")]))
+        print(open(os.path.join(RES, "rankratio_summary.txt")).read())
+    elif cmd == "rsmech_report":                      # rsmech_report <out.txt> <record dir>...
+        txt = cmd_rsmech_report(sys.argv[3:])
+        open(sys.argv[2], "w").write(txt)
+        print(txt)
     elif cmd == "knobmap_summary":
         cmd_knobmap_summary(sys.argv[2])
     elif cmd == "summary":
