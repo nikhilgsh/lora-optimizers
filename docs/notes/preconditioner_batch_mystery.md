@@ -224,7 +224,7 @@ Tuned batch-128 finals:
 | d side | batch, rule | $\Delta$ | source |
 |---|---|---|---|
 | DiMuon (momentum-energy diagonal) | 16, standard | +0.00001 | `logs/lin0_dimuon_dside_llama32_openmath_r256` |
-| PoLoRA (diagonal KL fit) | 128, standard | $\le -0.0023$ (identity's optimum at the grid's lower edge, 0.035) | `logs/bsz_kldiag_lin0_llama32_openmath_r256_b128{,_hi,_onesided,_onesided_lo}` |
+| PoLoRA (diagonal KL fit) | 128, standard | −0.0023 (identity's optimum 0.035, bracketed by 0.02: 0.35223 and 0.06: 0.34969) | `logs/bsz_kldiag_lin0_llama32_openmath_r256_b128{,_hi,_onesided,_onesided_lo,_onesided_lo2}` |
 | Nyström (diagonal + rank 256) | 128, merged | −0.0008 | the table above |
 
 - The identity r side is never worse. Its tuned lr is lower, by about 3× for PoLoRA.
@@ -248,7 +248,7 @@ Tuned batch-128 finals:
 | Nyström, merged rule, identity r side | 0.34405 (linear) | 0.34578 (WSD50) |
 | Nyström, standard rule | 0.34551 | 0.35077 |
 | DiMuon, standard rule | 0.34751 | 0.34946 |
-| PoLoRA, standard rule | 0.34774 (whitened) | $\le 0.34870$ (identity r side) |
+| PoLoRA, standard rule | 0.34774 (whitened) | 0.34870 (identity r side) |
 | AdamW | 0.35314 | 0.36260 ($\beta_2$ scaled) |
 
 ## 7. Theory models tested
