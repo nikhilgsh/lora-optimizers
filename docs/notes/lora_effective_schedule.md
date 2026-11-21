@@ -192,7 +192,7 @@ Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the ne
 
 - The polar step removes the dominant component by one to three orders of magnitude in every run.
 - From the same state, a whitened r side lowers $r_{\rm dom}$ of the step to 0.5–0.7 times that of the identity r side.
-- The dominant part of the step carries about $10^{-6}$ of its energy, so the valley-wall channel cannot account for the r-side loss differences.
+- The dominant part of the step carries a small share of its squared norm (about $10^{-6}$ at $k=100$ late in training), but not a small share of its curvature. The whole step's Rayleigh quotient $\Delta^\top G\Delta/\|\Delta\|^2$ is about $3\times10^{-4}$, roughly $3\times10^4$ times below $\theta_1$. From the measured norm shares and eigenvalues, the top-100 part carries at least about 4% of $\Delta^\top G\Delta$ at steps 394 and 562, and at least 24% at step 112. A measurement of the curvature share and of the size of the steep subspace is running (`scripts/diag/amuse_curv_share.py`); until it lands, the role of this channel in the r-side differences is open.
 - Dominant components oscillate between consecutive steps only early in training (consecutive cosine −0.85 at step 112, about 0 by step 281).
 
 ## 9. Which schedule wins: progress-limited against noise-limited
