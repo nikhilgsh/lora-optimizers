@@ -79,3 +79,59 @@ SANITY
   wsd_os step 562: cos(D_run, Dseq0) +0.4664 (same state, different 128 rows when batch = 128: g uses rows [off, off+128), Dseq0 the next); cos(g, gseq0) +0.1210; 81.6 min, peak 77.1 GB
   wsd_os step 844: cos(D_run, Dseq0) +0.4772 (same state, different 128 rows when batch = 128: g uses rows [off, off+128), Dseq0 the next); cos(g, gseq0) +0.1328; 73.1 min, peak 78.5 GB
   wsd_os step 1125: cos(D_run, Dseq0) +nan (same state, different 128 rows when batch = 128: g uses rows [off, off+128), Dseq0 the next); cos(g, gseq0) +0.1077; 71.8 min, peak 78.5 GB
+======================================================================================================================
+CURVATURE SHARE OF THE DOMINANT PART, AND GN TRACE MASS (scripts/diag/amuse_curv_share.py; same GN, 16 contexts and vector construction as above)
+f_dom(v;k) = Σ_{i≤k} θ_i (y_iᵀv)² / vᵀGv  (θ_i, y_i = top-k Ritz pairs of one full-reorth Lanczos pass from the same Gaussian start as above; vᵀGv = one exact GN product). r_dom² = Σ_{i≤k}(y_iᵀv)²/|v|² (norm share).
+D_identity / D_whitened = the realized step from the SAME checkpoint state fed the same g (run's clip, base lr, wd 0) with the r-side direction identity (precond one-sided) or whitened (precond product).
+Spectrum: tr(G) by Hutchinson (Rademacher probes, ± SE); mean eigenvalue λ̄ = tr(G)/d; N_f = number of largest eigenvalues holding fraction f of tr(G), from the pooled SLQ density (nlalib.slq.mass_count).
+
+TABLE 6. f_dom(k) (curvature share) and, in brackets, r_dom(k)² (norm share) at k = 10 / 30 / 100 / 300; R(v) = vᵀGv/|v|² (Rayleigh quotient) next to θ_1 and λ̄
+  white_prod step 394 (Lanczos m = 480; θ_1 53.87, θ_k 16.63, 11.3, 5.173, 1.427; rel resid |Gy-θy|/θ_k at k: 0.0e+00, 0.0e+00, 0.0e+00, 1.4e-02; λ̄ = tr/d 2.206e-05)
+    D_identity  0.0044 [1.2e-07] | 0.0237 [1.0e-06] | 0.0859 [6.5e-06] | 0.2009 [3.5e-05] | R 0.0006195 (R/θ_1 1.15e-05, R/λ̄ 28.1)
+    D_whitened  0.0030 [3.0e-08] | 0.0177 [2.7e-07] | 0.0680 [1.8e-06] | 0.1691 [1.1e-05] | R 0.0002186 (R/θ_1 4.06e-06, R/λ̄ 9.91)
+    g           0.3097 [5.7e-02] | 0.5794 [1.3e-01] | 0.8632 [2.6e-01] | 0.9708 [3.9e-01] | R 3.681 (R/θ_1 6.83e-02, R/λ̄ 1.67e+05)
+    m           0.4988 [7.1e-02] | 0.6386 [1.1e-01] | 0.8844 [2.4e-01] | 0.9763 [3.5e-01] | R 3.955 (R/θ_1 7.34e-02, R/λ̄ 1.79e+05)
+  wsd_os step 112 (Lanczos m = 480; θ_1 7.011, θ_k 2.932, 2.138, 1.161, 0.3782; rel resid |Gy-θy|/θ_k at k: 0.0e+00, 0.0e+00, 0.0e+00, 3.9e-02; λ̄ = tr/d 8.018e-06)
+    D_identity  0.0796 [5.8e-05] | 0.2261 [2.1e-04] | 0.4650 [6.0e-04] | 0.6647 [1.3e-03] | R 0.002579 (R/θ_1 3.68e-04, R/λ̄ 322)
+    D_whitened  0.0751 [3.9e-05] | 0.2147 [1.4e-04] | 0.4506 [4.1e-04] | 0.6501 [8.8e-04] | R 0.001821 (R/θ_1 2.60e-04, R/λ̄ 227)
+    g           0.4177 [1.1e-01] | 0.6813 [2.1e-01] | 0.8829 [3.4e-01] | 0.9629 [4.4e-01] | R 1.031 (R/θ_1 1.47e-01, R/λ̄ 1.29e+05)
+    m           0.1987 [1.5e-02] | 0.4299 [3.9e-02] | 0.7797 [9.1e-02] | 0.9121 [1.3e-01] | R 0.2476 (R/θ_1 3.53e-02, R/λ̄ 3.09e+04)
+  wsd_os step 562 (Lanczos m = 480; θ_1 9.347, θ_k 5.833, 4.183, 2.147, 0.6552; rel resid |Gy-θy|/θ_k at k: 0.0e+00, 0.0e+00, 0.0e+00, 1.7e-02; λ̄ = tr/d 1.164e-05)
+    D_identity  0.0104 [4.1e-07] | 0.0299 [1.5e-06] | 0.0724 [5.2e-06] | 0.1711 [2.7e-05] | R 0.0002682 (R/θ_1 2.87e-05, R/λ̄ 23.1)
+    D_whitened  0.0081 [2.0e-07] | 0.0250 [7.8e-07] | 0.0624 [2.9e-06] | 0.1525 [1.5e-05] | R 0.0001674 (R/θ_1 1.79e-05, R/λ̄ 14.4)
+    g           0.1975 [2.6e-02] | 0.4532 [7.3e-02] | 0.7596 [1.6e-01] | 0.9470 [2.7e-01] | R 0.8859 (R/θ_1 9.48e-02, R/λ̄ 7.61e+04)
+    m           0.1835 [1.9e-02] | 0.4724 [6.2e-02] | 0.8046 [1.4e-01] | 0.9463 [2.2e-01] | R 0.7401 (R/θ_1 7.92e-02, R/λ̄ 6.36e+04)
+
+TABLE 7. Curvature energy vᵀGv split by spectral band (Ritz index): top 10 | 11-100 | 101-300 | rest (= 1 - f_dom(300))
+  white_prod   394 D_identity  0.0044 | 0.0816 | 0.1149 | 0.7991
+  white_prod   394 D_whitened  0.0030 | 0.0649 | 0.1012 | 0.8309
+  white_prod   394 g           0.3097 | 0.5535 | 0.1075 | 0.0292
+  white_prod   394 m           0.4988 | 0.3856 | 0.0918 | 0.0237
+  wsd_os     112 D_identity  0.0796 | 0.3854 | 0.1997 | 0.3353
+  wsd_os     112 D_whitened  0.0751 | 0.3755 | 0.1996 | 0.3499
+  wsd_os     112 g           0.4177 | 0.4652 | 0.0800 | 0.0371
+  wsd_os     112 m           0.1987 | 0.5810 | 0.1324 | 0.0879
+  wsd_os     562 D_identity  0.0104 | 0.0620 | 0.0987 | 0.8289
+  wsd_os     562 D_whitened  0.0081 | 0.0544 | 0.0901 | 0.8475
+  wsd_os     562 g           0.1975 | 0.5621 | 0.1874 | 0.0530
+  wsd_os     562 m           0.1835 | 0.6211 | 0.1417 | 0.0537
+
+TABLE 8. GN trace mass: tr(G) ± SE (Hutchinson, P probes); Σ_{i≤k} θ_i / tr(G) at k = 10 / 30 / 100 / 300; N_50, N_90 (SLQ, n probes x m steps) with the eigenvalue λ_f where the mass crosses f; SLQ check: SLQ mass above θ_100 vs exact Σ_{i≤100} θ_i
+  white_prod step 394: tr(G) 3978.7 ± 30 (P = 30); λ̄ 2.206e-05; N_50 511 (λ_50 0.973), N_90 1.29e+04 (λ_90 0.017) [SLQ 3 x 64, SLQ mass / Hutchinson tr 1.033]; Σθ/tr 6.09e-02 / 1.29e-01 / 2.61e-01 / 4.04e-01; SLQ mass ≥ θ_100 2.95e-01 vs exact 2.61e-01
+  wsd_os step 112: tr(G) 1446.1 ± 6.9 (P = 30); λ̄ 8.018e-06; N_50 1.99e+03 (λ_50 0.121), N_90 2.13e+04 (λ_90 0.0104) [SLQ 3 x 64, SLQ mass / Hutchinson tr 0.986]; Σθ/tr 2.64e-02 / 6.03e-02 / 1.35e-01 / 2.35e-01; SLQ mass ≥ θ_100 1.27e-01 vs exact 1.35e-01
+  wsd_os step 562: tr(G) 2098.5 ± 10 (P = 30); λ̄ 1.164e-05; N_50 1.23e+03 (λ_50 0.273), N_90 1.66e+04 (λ_90 0.0182) [SLQ 3 x 64, SLQ mass / Hutchinson tr 1.020]; Σθ/tr 3.28e-02 / 7.86e-02 / 1.78e-01 / 3.00e-01; SLQ mass ≥ θ_100 2.06e-01 vs exact 1.78e-01
+
+TABLE 9. Share of vᵀGv carried by eigenvalues ≥ t, Gauss rule of a Lanczos run started at v (m_v steps): t = θ_10 / θ_100 / θ_300 (compare TABLE 6) / λ_50 / λ_90 (the subspaces holding 50% / 90% of tr G); N_v50 = SLQ count of eigenvalues ≥ the λ at which v's own curvature CDF crosses 1/2
+  white_prod   394 D_identity  0.0037 / 0.0907 / 0.2146 / 0.2581 / 0.9762 | N_v50 1.07e+03 (λ 0.424)
+  white_prod   394 D_whitened  0.0027 / 0.0724 / 0.1822 / 0.2219 / 0.9736 | N_v50 2.87e+03 (λ 0.241)
+  white_prod   394 g           0.2774 / 0.8624 / 0.9790 / 0.9859 / 0.9999 | N_v50 21 (λ 13.4)
+  white_prod   394 m           0.4987 / 0.8834 / 0.9834 / 0.9889 / 0.9999 | N_v50 13 (λ 16.6)
+  wsd_os     112 D_identity  0.0608 / 0.4684 / 0.7181 / 0.8596 / 0.9843 | N_v50 100 (λ 1.09)
+  wsd_os     112 D_whitened  0.0560 / 0.4539 / 0.7046 / 0.8511 / 0.9832 | N_v50 116 (λ 0.965)
+  wsd_os     112 g           0.4053 / 0.8802 / 0.9819 / 0.9965 / 0.9997 | N_v50 14.8 (λ 2.64)
+  wsd_os     112 m           0.1811 / 0.7756 / 0.9487 / 0.9864 / 0.9985 | N_v50 41.1 (λ 1.86)
+  wsd_os     562 D_identity  0.0084 / 0.0726 / 0.2075 / 0.3871 / 0.9261 | N_v50 1.83e+03 (λ 0.188)
+  wsd_os     562 D_whitened  0.0062 / 0.0625 / 0.1858 / 0.3633 / 0.9210 | N_v50 1.83e+03 (λ 0.188)
+  wsd_os     562 g           0.1987 / 0.7545 / 0.9642 / 0.9871 / 0.9993 | N_v50 48.6 (λ 3.55)
+  wsd_os     562 m           0.1706 / 0.8208 / 0.9647 / 0.9868 / 0.9992 | N_v50 37.1 (λ 3.99)
+
