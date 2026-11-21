@@ -1,0 +1,38 @@
+r16: seq 1/512 74s S0/n -2.6855e-01 P0_all/S0 1.00000
+r16: seq 32/512 89s S0/n 1.1022e+00 P0_all/S0 1.00000
+r16: seq 64/512 104s S0/n 9.5609e-01 P0_all/S0 1.00000
+r16: seq 96/512 120s S0/n 3.8825e-01 P0_all/S0 1.00000
+r16: seq 128/512 135s S0/n -6.4775e-01 P0_all/S0 1.00000
+r16: seq 160/512 151s S0/n 1.5921e+00 P0_all/S0 1.00000
+r16: seq 192/512 167s S0/n 2.1599e-01 P0_all/S0 1.00000
+r16: seq 224/512 183s S0/n -6.8948e-02 P0_all/S0 1.00000
+r16: seq 256/512 199s S0/n 2.4156e-01 P0_all/S0 1.00000
+r16: seq 288/512 215s S0/n -2.0074e-02 P0_all/S0 1.00000
+r16: seq 320/512 231s S0/n 1.1069e+00 P0_all/S0 1.00000
+r16: seq 352/512 247s S0/n -4.9131e-01 P0_all/S0 1.00000
+r16: seq 384/512 263s S0/n 1.7527e-01 P0_all/S0 1.00000
+r16: seq 416/512 279s S0/n -5.8846e-01 P0_all/S0 1.00000
+r16: seq 448/512 295s S0/n -9.2836e-02 P0_all/S0 1.00000
+r16: seq 480/512 311s S0/n -5.4611e-01 P0_all/S0 1.00000
+r16: seq 512/512 327s S0/n -9.6224e-02 P0_all/S0 1.00000
+r16 {'rank': 16, 'adapter': '/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r16_S0.036_b0.99.safetensors', 'vecs': '/mnt/ceph/users/nghosh/lora_ckpt/e14_gbar_keep/vecs_r16.pt', 'saved_sigma1': 0.13731, 'm_res': 0.24851, 'sigma1_hat': 0.11509, 'rho_exact_1': 0.9911, 'rho_exact_2': 1.02403, 'rho_pos_1': 1.12751, 'rho_pos_2': 1.31707, 'rho_noise': 0.91514, 'pos_all_vs_exact_S0': 1.0, 'pos_tgt_share_S0': 2e-05, 'm_res_se': 0.00096, 'sigma1_hat_se': 0.02413, 'rho_exact_1_se': 0.02958, 'rho_exact_2_se': 0.07615, 'rho_pos_1_se': 0.19643, 'rho_pos_2_se': 0.42808, 'rho_noise_se': 0.00825, 'pos_all_vs_exact_S0_se': 0.0, 'pos_tgt_share_S0_se': 2e-05, 'train_loss': 0.45835}
+r256: seq 1/512 328s S0/n -4.0900e-02 P0_all/S0 1.00000
+r256: seq 32/512 343s S0/n 5.9618e-01 P0_all/S0 1.00000
+r256: seq 64/512 359s S0/n 2.5240e-01 P0_all/S0 1.00000
+r256: seq 96/512 375s S0/n 6.7937e-01 P0_all/S0 1.00000
+r256: seq 128/512 391s S0/n -2.1308e-01 P0_all/S0 1.00000
+r256: seq 160/512 407s S0/n 1.0744e+00 P0_all/S0 1.00000
+r256: seq 192/512 423s S0/n -2.1026e-01 P0_all/S0 1.00000
+r256: seq 224/512 439s S0/n 7.7329e-02 P0_all/S0 1.00000
+r256: seq 256/512 455s S0/n 6.4876e-02 P0_all/S0 1.00000
+r256: seq 288/512 471s S0/n 5.2005e-02 P0_all/S0 1.00000
+r256: seq 320/512 487s S0/n -1.2582e-03 P0_all/S0 1.00000
+r256: seq 352/512 503s S0/n -3.1081e-01 P0_all/S0 1.00000
+r256: seq 384/512 519s S0/n 7.4081e-02 P0_all/S0 1.00000
+r256: seq 416/512 535s S0/n 1.8050e-01 P0_all/S0 1.00000
+r256: seq 448/512 550s S0/n 3.5393e-01 P0_all/S0 1.00000
+r256: seq 480/512 566s S0/n -1.8838e-01 P0_all/S0 1.00000
+r256: seq 512/512 582s S0/n 1.2880e-01 P0_all/S0 1.00000
+r256 {'rank': 256, 'adapter': '/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r256_S0.036_b0.99.safetensors', 'vecs': '/mnt/ceph/users/nghosh/lora_ckpt/e14_gbar_keep/vecs_r256.pt', 'saved_sigma1': 0.13961, 'm_res': 0.28544, 'sigma1_hat': 0.13977, 'rho_exact_1': 0.98842, 'rho_exact_2': 1.00726, 'rho_pos_1': 0.93764, 'rho_pos_2': 0.91777, 'rho_noise': 0.98992, 'pos_all_vs_exact_S0': 1.0, 'pos_tgt_share_S0': 3e-05, 'm_res_se': 0.00099, 'sigma1_hat_se': 0.00968, 'rho_exact_1_se': 0.0198, 'rho_exact_2_se': 0.04718, 'rho_pos_1_se': 0.04519, 'rho_pos_2_se': 0.10126, 'rho_noise_se': 0.0083, 'pos_all_vs_exact_S0_se': 0.0, 'pos_tgt_share_S0_se': 1e-05, 'train_loss': 0.41798}
+cross {'pair': 'r256/r16', 'm_res_ratio': 1.1485971507098318, 'rho_exact_1_ratio': 0.9973029846699628, 'rho_exact_2_ratio': 0.983617770499811, 'rho_pos_1_ratio': 0.8316042651709207, 'rho_pos_2_ratio': 0.6968285526111154, 'rho_noise_ratio': 1.081709361011517, 'sigma1_hat_ratio': 1.2143886679987743, 'm_res_ratio_se': 0.0010275702317405428, 'rho_exact_1_ratio_se': 0.028499636051924942, 'rho_exact_2_ratio_se': 0.06545906420885894, 'rho_pos_1_ratio_se': 0.1468076708229852, 'rho_pos_2_ratio_se': 0.22001111688787536, 'rho_noise_ratio_se': 0.015962249562887148, 'sigma1_hat_ratio_se': 0.22710906057267455, 'M_prediction_rho_exact_2_ratio': 1.0, 'Mprime_prediction_rho_exact_2_ratio': 0.8706272685614804}
+MEAN_RMS_PROBE_OK results/mean_rms_probe/mean_rms_n512.json wall 583s
