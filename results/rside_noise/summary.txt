@@ -1,0 +1,54 @@
+# r-side noise hypothesis, LLM (scripts/diag/rside_snr.py; mirror of the toy rsnr probe, scripts/toy/lora_teacher_ce_batched.py rsnr_record)
+# Model Llama-3.2-1B, OpenMath packed_v1.1, r 256, kl-lowrank-polar-lora (Nyström k 256) + merged rule, B128.
+# Per pair: C_B = BᵀP̂B (A side), C_A = AQ̂Aᵀ (B side), read from pair_state P_A / Q_B after one product step from the state; e_j, c_j its eigenpairs (descending).
+# SNR_j = μ_j²/s_j² from K B128 draws (train-tail rows, unseen): A side p_j^k = e_jᵀG_A^k, B side G_B^k e_j; s_j² = Σ_k||p_j^k − p̄_j||²/(K−1); μ_j² = ||p̄_j||² − s_j²/K (unbiased).
+# share_j = ||e_jᵀΔ_A||²/||Δ_A||² (B: ||Δ_B e_j||²/||Δ_B||²) of the step from the SAME state fed the SAME B128 gradient (run clip, base lr, wd 0): identity = precond one-sided, whitened = precond product.
+# E_snr = Σ_j share_j SNR_j; e_low(k) = Σ_{j>k} share_j (uniform: 1 − k/r = 0.875 / 0.75 / 0.5 at k = 32 / 64 / 128).
+# rho = Spearman(SNR_j, c_j) within one matrix. Statistics over the 112 matrices (16 layers x 7 modules): median and the fraction of matrices with the stated sign.
+
+PREDICTION (written before the run): rho > 0 (SNR rises with c); whitened puts more step energy at low c (e_low_wh > e_low_id); E_snr(whitened) < E_snr(identity).
+
+## (a) identity-r-side run, step 562  [/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562]
+   K 32 draws x 128 rows from row 508216; mean draw loss 0.3907; fed g rows [512312, 512440]; base lr 0.2; run precond one-sided; git a040b015; 696 s
+   SANITY recon (layers.3.self_attn.q_proj, U refreshed 2/2 times): |C_B − dense BᵀP̂B|/|C_B| 7.59e-07, |C_A − dense AQ̂Aᵀ|/|C_A| 1.02e-06; cos(Δ_wh, recon_wh) A/B 1.0000/1.0000, cos(Δ_id, recon_id) 1.0000/1.0000; cross: cos(Δ_wh, recon_id) 0.9357/0.9512, cos(Δ_id, recon_wh) 0.9357/0.9512
+   side | med rho  frac rho>0 | med SNR top32 | rest | med E_snr id   wh    wh/id  frac wh<id | e_low(32) id/wh | e_low(64) id/wh | e_low(128) id/wh | SNR>0 frac
+   A    | +0.189   0.94      | 0.0872        | 0.0583 | 0.0843 0.0768  0.919  0.89     | 0.875/0.954 | 0.751/0.886 | 0.501/0.700 | 0.99
+   B    | +0.554   1.00      | 0.0546        | 0.0288 | 0.036 0.0308  0.872  1.00     | 0.875/0.965 | 0.751/0.904 | 0.501/0.721 | 0.99
+   per module (median over 16 layers): rho A/B | E_snr wh/id A/B | e_low(64) id->wh A ; B
+     down_proj  +0.20/+0.74 | 0.928/0.873 | 0.750->0.880 ; 0.751->0.856
+     gate_proj  +0.25/+0.65 | 0.937/0.884 | 0.750->0.836 ; 0.754->0.904
+     k_proj     +0.13/+0.34 | 0.949/0.794 | 0.751->0.965 ; 0.748->0.927
+     o_proj     +0.19/+0.54 | 0.918/0.886 | 0.751->0.880 ; 0.750->0.890
+     q_proj     +0.20/+0.32 | 0.879/0.834 | 0.751->0.918 ; 0.753->0.915
+     up_proj    +0.25/+0.56 | 0.915/0.912 | 0.750->0.859 ; 0.751->0.885
+     v_proj     +0.04/+0.65 | 0.989/0.821 | 0.750->0.956 ; 0.749->0.910
+
+## (b) whitened run, step 394  [/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_rswprefix394_k256_llama32_openmath_r256_b128/task_0/ckpt_step394]
+   K 32 draws x 128 rows from row 508216; mean draw loss 0.4115; fed g rows [512312, 512440]; base lr 0.34; run precond product; git a040b015; 707 s
+   SANITY recon (layers.3.self_attn.q_proj, U refreshed 1/1 times): |C_B − dense BᵀP̂B|/|C_B| 8.93e-07, |C_A − dense AQ̂Aᵀ|/|C_A| 1.06e-06; cos(Δ_wh, recon_wh) A/B 1.0000/1.0000, cos(Δ_id, recon_id) 1.0000/1.0000; cross: cos(Δ_wh, recon_id) 0.8486/0.9168, cos(Δ_id, recon_wh) 0.8486/0.9168
+   side | med rho  frac rho>0 | med SNR top32 | rest | med E_snr id   wh    wh/id  frac wh<id | e_low(32) id/wh | e_low(64) id/wh | e_low(128) id/wh | SNR>0 frac
+   A    | +0.093   0.88      | 0.0836        | 0.0665 | 0.094 0.0887  0.952  0.72     | 0.875/0.985 | 0.749/0.956 | 0.499/0.857 | 0.99
+   B    | +0.278   1.00      | 0.0536        | 0.0409 | 0.0466 0.0426  0.933  0.99     | 0.875/0.982 | 0.750/0.940 | 0.500/0.789 | 0.99
+   per module (median over 16 layers): rho A/B | E_snr wh/id A/B | e_low(64) id->wh A ; B
+     down_proj  +0.10/+0.26 | 0.949/0.953 | 0.751->0.933 ; 0.750->0.879
+     gate_proj  +0.10/+0.45 | 0.968/0.929 | 0.750->0.921 ; 0.752->0.934
+     k_proj     +0.12/+0.21 | 0.930/0.853 | 0.751->0.991 ; 0.689->0.954
+     o_proj     +0.09/+0.29 | 0.978/0.935 | 0.739->0.955 ; 0.750->0.943
+     q_proj     +0.18/+0.21 | 0.881/0.890 | 0.750->0.963 ; 0.750->0.943
+     up_proj    +0.10/+0.33 | 0.934/0.948 | 0.749->0.938 ; 0.751->0.934
+     v_proj     +0.03/+0.24 | 1.004/0.946 | 0.737->0.990 ; 0.747->0.957
+
+VERDICT
+  wsd_os A: median rho +0.19 (94% of matrices > 0); E_snr wh/id median 0.919 (wh < id in 89%); e_low(64) id 0.751 -> wh 0.886
+  wsd_os B: median rho +0.55 (100% of matrices > 0); E_snr wh/id median 0.872 (wh < id in 100%); e_low(64) id 0.751 -> wh 0.904
+  white A: median rho +0.09 (88% of matrices > 0); E_snr wh/id median 0.952 (wh < id in 72%); e_low(64) id 0.749 -> wh 0.956
+  white B: median rho +0.28 (100% of matrices > 0); E_snr wh/id median 0.933 (wh < id in 99%); e_low(64) id 0.750 -> wh 0.940
+
+READING (numbers from the rows above; 4 cells = 2 states x 2 sides)
+  1. SNR rises with c: median rho > 0 in 4/4 cells, range +0.09 to +0.55; weak on the A side (C_B basis), moderate on the B side (C_A basis).
+  2. Whitening moves step energy to low c: e_low(64) whitened 0.886-0.956 vs identity ~0.75 (= uniform). The identity arm is uniform in ANY r basis up to the d-side metric: msign(Z) has orthonormal rows, so ||e_jᵀ msign(Z)|| = 1 for every unit e_j, and only Q̂^-1/2 / P̂^-1/2 perturbs it.
+  3. SNR-weighted step energy is lower for whitened: median E_snr(wh)/E_snr(id) 0.872-0.952, wh < id in 72%-100% of matrices. Size is small (5-13%) because SNR changes only ~1.3-1.9x between the top-32 directions and the rest (median SNR columns).
+
+FIGURES
+  previews/rside_snr_vs_c.png: per state, SNR_j against c_j/c_1 (c_1 = largest eigenvalue of that matrix's C), log-log; light points = every direction of all 112 matrices (SNR_j <= 0, ~1%, not drawn), line = median in 14 quantile bins of c_j/c_1. Pass for 'SNR lower at low c': line rises left to right.
+  previews/rside_step_share.png: per state (columns) and factor (rows), cumulative Σ_{j' >= j} share_j' counted from the smallest c_j upward against the number of directions counted; thick = median over 112 matrices, thin = each matrix; dotted = uniform share. Pass for 'whitening moves energy to low c': whitened above identity.
