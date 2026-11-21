@@ -1,0 +1,73 @@
+seq 64 28s loss 0.7561
+seq 128 52s loss 0.7289
+seq 192 76s loss 0.7763
+seq 256 101s loss 0.7322
+seq 320 126s loss 0.8001
+seq 384 151s loss 0.7698
+seq 448 176s loss 0.7791
+seq 512 201s loss 0.8071
+seq 576 232s loss 0.7672
+seq 640 264s loss 0.7843
+seq 704 295s loss 0.7547
+seq 768 327s loss 0.7953
+seq 832 360s loss 0.8006
+seq 896 392s loss 0.7392
+seq 960 424s loss 0.7838
+seq 1024 455s loss 0.7616
+model.layers.0.mlp.down_proj             trC 7.286e-01 D 239.9 resolved 768
+model.layers.0.mlp.gate_proj             trC 1.419e-01 D 613.2 resolved 1
+model.layers.0.mlp.up_proj               trC 2.059e-01 D 449.2 resolved 768
+model.layers.0.self_attn.k_proj          trC 7.949e-03 D 5.3 resolved 512
+model.layers.0.self_attn.o_proj          trC 4.077e-01 D 414.6 resolved 768
+model.layers.0.self_attn.q_proj          trC 3.811e-03 D 36.6 resolved 768
+model.layers.0.self_attn.v_proj          trC 7.487e-01 D 163.3 resolved 512
+model.layers.1.mlp.down_proj             trC 1.512e+01 D 173.2 resolved 29
+model.layers.1.mlp.gate_proj             trC 1.246e-01 D 220.4 resolved 768
+model.layers.1.mlp.up_proj               trC 2.365e-01 D 291.1 resolved 768
+model.layers.1.self_attn.k_proj          trC 2.797e-02 D 8.8 resolved 512
+model.layers.1.self_attn.o_proj          trC 3.125e-01 D 411.3 resolved 768
+model.layers.1.self_attn.q_proj          trC 5.492e-02 D 19.1 resolved 768
+model.layers.1.self_attn.v_proj          trC 7.826e-01 D 193.5 resolved 512
+model.layers.2.mlp.down_proj             trC 4.010e-01 D 290.4 resolved 768
+model.layers.2.mlp.gate_proj             trC 1.184e-01 D 556.3 resolved 768
+model.layers.2.mlp.up_proj               trC 3.534e-01 D 227.9 resolved 768
+model.layers.2.self_attn.k_proj          trC 3.247e-02 D 13.4 resolved 512
+model.layers.2.self_attn.o_proj          trC 2.925e-01 D 198.1 resolved 768
+model.layers.2.self_attn.q_proj          trC 8.406e-02 D 13.2 resolved 768
+model.layers.2.self_attn.v_proj          trC 5.893e-01 D 141.2 resolved 512
+model.layers.3.mlp.down_proj             trC 5.742e-01 D 391.1 resolved 768
+model.layers.3.mlp.gate_proj             trC 1.447e-01 D 328.0 resolved 768
+model.layers.3.mlp.up_proj               trC 5.245e-01 D 342.0 resolved 768
+model.layers.3.self_attn.k_proj          trC 3.333e-02 D 11.6 resolved 512
+model.layers.3.self_attn.o_proj          trC 3.489e-01 D 260.6 resolved 768
+model.layers.3.self_attn.q_proj          trC 7.705e-02 D 16.7 resolved 768
+model.layers.3.self_attn.v_proj          trC 5.950e-01 D 109.5 resolved 512
+model.layers.4.mlp.down_proj             trC 7.000e-01 D 293.5 resolved 768
+model.layers.4.mlp.gate_proj             trC 2.168e-01 D 134.9 resolved 768
+model.layers.4.mlp.up_proj               trC 6.901e-01 D 264.9 resolved 768
+model.layers.4.self_attn.k_proj          trC 3.570e-02 D 9.1 resolved 512
+model.layers.4.self_attn.o_proj          trC 5.182e-01 D 359.0 resolved 768
+model.layers.4.self_attn.q_proj          trC 1.023e-01 D 17.7 resolved 768
+model.layers.4.self_attn.v_proj          trC 5.471e-01 D 179.1 resolved 512
+model.layers.5.mlp.down_proj             trC 6.924e-01 D 433.5 resolved 768
+model.layers.5.mlp.gate_proj             trC 2.176e-01 D 323.2 resolved 768
+model.layers.5.mlp.up_proj               trC 6.711e-01 D 329.8 resolved 768
+model.layers.5.self_attn.k_proj          trC 4.828e-02 D 13.4 resolved 512
+model.layers.5.self_attn.o_proj          trC 8.379e-01 D 400.6 resolved 768
+model.layers.5.self_attn.q_proj          trC 1.895e-01 D 20.1 resolved 768
+model.layers.5.self_attn.v_proj          trC 7.266e-01 D 237.6 resolved 512
+model.layers.6.mlp.down_proj             trC 6.882e-01 D 412.7 resolved 768
+model.layers.6.mlp.gate_proj             trC 2.408e-01 D 417.5 resolved 768
+model.layers.6.mlp.up_proj               trC 7.030e-01 D 343.4 resolved 768
+model.layers.6.self_attn.k_proj          trC 3.595e-02 D 11.6 resolved 512
+model.layers.6.self_attn.o_proj          trC 1.055e+00 D 402.0 resolved 768
+model.layers.6.self_attn.q_proj          trC 1.873e-01 D 19.2 resolved 768
+model.layers.6.self_attn.v_proj          trC 5.146e-01 D 261.0 resolved 512
+model.layers.7.mlp.down_proj             trC 6.646e-01 D 430.1 resolved 768
+model.layers.7.mlp.gate_proj             trC 2.639e-01 D 434.0 resolved 768
+model.layers.7.mlp.up_proj               trC 6.626e-01 D 247.6 resolved 768
+model.layers.7.self_attn.k_proj          trC 3.231e-02 D 12.9 resolved 512
+model.layers.7.self_attn.o_proj          trC 1.007e+00 D 358.0 resolved 768
+model.layers.7.self_attn.q_proj          trC 1.175e-01 D 25.2 resolved 768
+model.layers.7.self_attn.v_proj          trC 6.506e-01 D 142.1 resolved 512
+NOISE_SPECTRUM_OK results/noise_spectrum/base_spectra_L0-7.json wall 532s
