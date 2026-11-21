@@ -56,8 +56,15 @@ compile_args=()
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
 
-mstep_args=()   # env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default / factor_geom
-[ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+# Periodic logging defaults to every 1000 steps (optimizer diagnostics and merged_step; logging only).
+# env MERGED_STEP_EVERY / OPTIM_DIAGNOSTICS_EVERY override it (e.g. 100 for dense merged_step series);
+# factor_geom=1 keeps its own --merged_step_every 100 unless MERGED_STEP_EVERY is set.
+mstep_args=()
+if [ -n "${MERGED_STEP_EVERY:-}" ]; then
+    mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+elif [ "$factor_geom" != "1" ]; then
+    mstep_args=(--merged_step_every 1000)
+fi
 [ -n "${TRAIN_LOSS_EVERY:-}" ] && mstep_args+=(--train_loss_every "$TRAIN_LOSS_EVERY")
 
 geom_args=()
@@ -99,7 +106,7 @@ python train_lora.py \
     --lr_scheduler_type "$lr_scheduler" \
     "${sched_args[@]}" \
     "${diag_args[@]}" \
-    --optim_diagnostics_every 100 \
+    --optim_diagnostics_every "${OPTIM_DIAGNOSTICS_EVERY:-1000}" \
     "${mfro_args[@]}" \
     "${geom_args[@]}" \
     "${mstep_args[@]}" \

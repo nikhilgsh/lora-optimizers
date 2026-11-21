@@ -4574,9 +4574,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
-                 lowrank_refresh_warmup=False,
+                 lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, **kwargs):
         super().__init__(model, *args, **kwargs)
+        # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
+        # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
+        # original thin SVD of F through eigh(FᵀF), kept as the reference.
+        if lowrank_refresh_basis not in {"cholqr", "eigh"}:
+            raise ValueError(f"lowrank_refresh_basis must be cholqr/eigh, got {lowrank_refresh_basis!r}")
+        self.lowrank_refresh_basis = str(lowrank_refresh_basis)
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
         # Streaming dump (scripts/diag/refresh_samples.py): EVERY step, for the
@@ -5057,12 +5063,26 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         else:
             raise torch.linalg.LinAlgError("Nyström core not positive definite after shift retries")
         F = torch.linalg.solve_triangular(C, Yn.transpose(-2, -1), upper=False).transpose(-2, -1)
-        # thin SVD of F through its l x l Gram: FᵀF = V S² Vᵀ, U = F V / S
+        # Nyström R_low = F Fᵀ - nu P_F (P_F = projector onto range F; Tropp et al.: eigenvalues
+        # of FFᵀ minus the shift, clamped at 0), needed below only as an orthonormal basis Uf of
+        # range(F) and the l x l matrix Mf = Ufᵀ R_low Uf: everything downstream (core, Kfull, its
+        # eigenpairs, U, K) is invariant to the choice of basis of range(F).
+        # Cholesky-QR (default): FᵀF = L Lᵀ, Uf = F L⁻ᵀ, Mf = Lᵀ L - nu I, no eigendecomposition.
+        # In exact arithmetic every eigenvalue of FᵀF is >= nu (Nyström of R + nu I), so the
+        # clamps of the eigh form bind only at rounding level. A batch whose FᵀF Cholesky fails
+        # in fp32 falls back to the eigh form (thin SVD through the Gram: FᵀF = V S² Vᵀ, U = F V/S).
         FtF = F.transpose(-2, -1) @ F
-        ev, Vf = torch.linalg.eigh(0.5 * (FtF + FtF.transpose(-2, -1)))
-        Sf = ev.clamp_min(0).sqrt()
-        Uf = (F @ Vf) / Sf.clamp_min(Sf.amax(-1, keepdim=True) * 1e-6 + 1e-30).unsqueeze(1)
-        lamf = (ev - nu.view(-1, 1)).clamp_min(0)
+        FtF = 0.5 * (FtF + FtF.transpose(-2, -1))
+        Lf, finfo = (torch.linalg.cholesky_ex(FtF) if self.lowrank_refresh_basis == "cholqr"
+                     else (None, None))
+        if Lf is not None and not bool((finfo != 0).any()):
+            Uf = torch.linalg.solve_triangular(Lf, F.transpose(-2, -1), upper=False).transpose(-2, -1)
+            Mf, lamf = Lf.transpose(-2, -1) @ Lf - nu * eye, None
+        else:
+            ev, Vf = torch.linalg.eigh(FtF)
+            Sf = ev.clamp_min(0).sqrt()
+            Uf = (F @ Vf) / Sf.clamp_min(Sf.amax(-1, keepdim=True) * 1e-6 + 1e-30).unsqueeze(1)
+            Mf, lamf = None, (ev - nu.view(-1, 1)).clamp_min(0)
         # re-base to the current raw diagonal: R in the new coordinates
         floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
         sc = (Dw / raw.clamp_min(floor)).sqrt()
@@ -5071,7 +5091,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
         Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
         Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
-        core = (Rg * lamf.unsqueeze(1)) @ Rg.transpose(-2, -1)                     # R_low = Qg core Qgᵀ
+        core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
         res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
         Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))

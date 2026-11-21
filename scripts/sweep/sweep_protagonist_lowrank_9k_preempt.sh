@@ -47,7 +47,8 @@
 #  38: halt_after_step (OPTIONAL — default none; --halt_after_step, the lr schedule stays max_steps')
 #  39: eval_extra_steps (OPTIONAL — default none; comma list, --eval_extra_steps)
 #  40: checkpoint_keep_fracs (OPTIONAL — default none; overrides env CHECKPOINT_KEEP_FRACS below)
-# Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = train.py default.
+# Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
+# Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 # Env CHECKPOINT_KEEP_FRACS (optional, needs CHECKPOINT_DIR): --checkpoint_keep_fracs (e.g. 0.1,0.25,0.5,0.75,1.0),
 #   full checkpoints at those fractions of max_steps kept past pruning and the clean-finish cleanup.
@@ -132,8 +133,10 @@ extra_args=()
 if [ "$branch_from" != "none" ] && { [ ! -f "$branch_from/meta.json" ] || [ ! -f "$branch_from/_COMPLETE.json" ]; }; then
     echo "sweep_protagonist_lowrank_9k_preempt: branch_from (37) '$branch_from' is not a complete checkpoint (meta.json + _COMPLETE.json)" >&2; exit 2
 fi
-mstep_args=()
-[ -n "${MERGED_STEP_EVERY:-}" ] && mstep_args=(--merged_step_every "$MERGED_STEP_EVERY")
+# Periodic logging defaults to every 1000 steps (optimizer diagnostics and merged_step): logging only,
+# ~5 s per diagnostics step on this arm. Set OPTIM_DIAGNOSTICS_EVERY / MERGED_STEP_EVERY (e.g. 100) for a
+# run whose analysis needs denser merged_step / optim_step series (fsl_fit S-FSL, sstar_collapse).
+mstep_args=(--merged_step_every "${MERGED_STEP_EVERY:-1000}")
 [ -n "${TRAIN_LOSS_EVERY:-}" ] && mstep_args+=(--train_loss_every "$TRAIN_LOSS_EVERY")
 
 solved_args=()
@@ -207,7 +210,7 @@ python train_lora.py \
     "${solved_args[@]}" \
     "${precond_args[@]}" \
     "${diag_args[@]}" \
-    --optim_diagnostics_every 100 \
+    --optim_diagnostics_every "${OPTIM_DIAGNOSTICS_EVERY:-1000}" \
     --lowrank_rank "$lowrank_rank" \
     --lowrank_oversample "$lowrank_oversample" \
     --lowrank_refresh_every "$lowrank_refresh_every" \

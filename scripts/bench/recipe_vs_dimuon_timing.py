@@ -67,8 +67,9 @@ def production_argv(log):
     return argv, cfg
 
 
-def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, tag=""):
-    """tag: suffix of the output files (a repeat or profile-only run of a cell)."""
+def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, tag="", extra=()):
+    """tag: suffix of the output files (a repeat or profile-only run of a cell). extra: argv appended
+    after the production argv (argparse: last occurrence wins), e.g. a new logging cadence."""
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, log, halt, prof in CELLS:
         if only and name not in only:
@@ -77,6 +78,7 @@ def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, 
         prof = prof if prof_override is None else prof_override
         name = name + tag
         argv, _ = production_argv(log)
+        argv += list(extra)
         argv += ["--halt_after_step", str(halt), "--optim_step_timing",
                  "--optim_step_profile_steps", prof,
                  "--optim_step_profile_out", str(out_dir / f"{name}.profile.txt")]
@@ -151,7 +153,7 @@ PROD_HW = {"recipe_b16": "Blackwell", "dimuon_b128": "Blackwell", "recipe_b128":
 STEP_SPEEDUP = {16: (1.09, 1.12), 128: (1.06, 1.09)}
 
 
-def report(out_dir: Path, txt: Path | None):
+def report(out_dir: Path, txt: Path | None, diag_ref: Path | None = None):
     from lora_playground.leaderboard import wall_speedup_from_frac  # noqa: F401  (form used below)
     from lora_playground.timing import steady_state_s_per_step
     S = {n: cell_stats(out_dir, n, log, prof) for n, log, _, prof in CELLS if (out_dir / f"{n}.out").exists()
@@ -164,9 +166,19 @@ def report(out_dir: Path, txt: Path | None):
     # Diagnostics excess (optim diagnostics + merged-step logging, every 100 steps) acts on optimizer
     # state / adapters only, so it is measured once per arm (B16 run reaching step 100) and reused at B128.
     diag_src = dict(S)
-    d100 = out_dir / "dimuon_b16_d100.out"
-    if d100.exists():
-        diag_src["dimuon_b16_d100"] = cell_stats(out_dir, "dimuon_b16_d100", CELLS[0][1], "")
+    for ddir in [out_dir] + ([diag_ref] if diag_ref is not None else []):
+        d100 = ddir / "dimuon_b16_d100.out"
+        if d100.exists() and "dimuon_b16_d100" not in diag_src:
+            diag_src["dimuon_b16_d100"] = cell_stats(ddir, "dimuon_b16_d100", CELLS[0][1], "")
+    if diag_ref is not None:
+        # the diagnostics step's own cost, measured where the cells reached a diagnostics step
+        # (cadence 100); reused when this run's cadence is longer than its halt step
+        for n, log, _, prof in CELLS:
+            if n not in diag_src or not diag_src[n]["diag_events"]:
+                if (diag_ref / f"{n}.out").exists():
+                    r = cell_stats(diag_ref, n, log, prof)
+                    if r["diag_events"]:
+                        diag_src[n + "_ref"] = r
 
     def arm_diag_excess(arm):
         xs = [st - r["step_s"] for n, r in diag_src.items() if n.startswith(arm) for _, _, st in r["diag_events"]]
@@ -180,14 +192,17 @@ def report(out_dir: Path, txt: Path | None):
     w("")
     w("Definitions")
     w("  s/step      median synced wall between consecutive step ends, steps > %d, excluding profiled steps," % WARMUP_STEPS)
-    w("              diagnostics/merged-step logging steps (step % 100 == 0) and Nystrom refresh steps")
+    w("              diagnostics/merged-step logging steps (step % D == 0) and Nystrom refresh steps")
     w("  opt ms      median synced optimizer.step() time on the same steps")
     w("  opt share   opt ms / s/step")
     w("  refresh s   extra optimizer time of one Nystrom refresh (every 200 steps; measured in recipe_b16 at")
     w("              step 200, reused at B128); amortized = refresh s / 200")
     w("  diag excess step_sec of a step-%100 step (optimizer diagnostics + merged-step logging) minus s/step;")
     w("              measured per arm in a B16 run reaching step 100, reused at B128")
-    w("  amort s/step  s/step + (diag excess)/100 + refresh s/200  -- the production-comparable rate")
+    w("  amort s/step  s/step + (diag excess)/D + refresh s/200, D = the cell's --optim_diagnostics_every")
+    w("              (= its merged_step cadence)  -- the production-comparable rate")
+    w("  cadence D: " + ", ".join(f"{n} {r['a']['optim_diagnostics_every']}/{r['a']['merged_step_every']}"
+                                  for n, r in S.items()))
     w("")
     hdr = f"{'arm':<8} {'B':>4} {'n':>4} {'s/step':>8} {'opt ms':>8} {'opt share':>9} {'refresh s':>9} {'refr/step ms':>12} {'diag excess s':>13} {'amort s/step':>12}"
     w(hdr)
@@ -201,7 +216,8 @@ def report(out_dir: Path, txt: Path | None):
         B = int(B[1:])
         rs = refresh_s if arm == "recipe" else 0.0
         diag_ex = arm_diag_excess(arm)
-        diag_term = diag_ex / 100 if diag_ex == diag_ex else 0.0
+        cad = r["a"]["optim_diagnostics_every"]
+        diag_term = diag_ex / cad if diag_ex == diag_ex else 0.0
         amort[name] = r["step_s"] + diag_term + rs / 200
         w(f"{arm:<8} {B:>4} {r['n_steady']:>4} {r['step_s']:>8.3f} {r['optim_ms']:>8.1f} {r['optim_ms'] / 1e3 / r['step_s']:>9.1%} "
           f"{rs:>9.2f} {1e3 * rs / 200:>12.1f} {diag_ex:>13.3f} {amort[name]:>12.3f}")
@@ -227,7 +243,9 @@ def report(out_dir: Path, txt: Path | None):
     for B in (16, 128):
         rn, dn = f"recipe_b{B}", f"dimuon_b{B}"
         if rn in S and dn in S:
-            extra = (S[rn]["optim_ms"] - S[dn]["optim_ms"]) / 1e3 + (arm_diag_excess("recipe") - arm_diag_excess("dimuon")) / 100 + refresh_s / 200
+            extra = ((S[rn]["optim_ms"] - S[dn]["optim_ms"]) / 1e3
+                     + arm_diag_excess("recipe") / S[rn]["a"]["optim_diagnostics_every"]
+                     - arm_diag_excess("dimuon") / S[dn]["a"]["optim_diagnostics_every"] + refresh_s / 200)
             sr = amort[dn] + extra
             lo, hi = STEP_SPEEDUP[B]
             w(f"    B{B}: s_recipe = {amort[dn]:.3f} + {extra:.3f} = {sr:.3f} (measured {amort[rn]:.3f}); ratio {amort[dn] / sr:.3f} "
@@ -277,12 +295,16 @@ def main():
     ap.add_argument("--halt", type=int, default=None)
     ap.add_argument("--profile_steps", default=None, help='override; "" = no profiled step')
     ap.add_argument("--tag", default="")
+    ap.add_argument("--extra", default="", help="argv appended to every cell's production argv (shell-quoted)")
+    ap.add_argument("--diag_ref", default=None, help="raw dir with cadence-100 runs: diagnostics-step excess "
+                    "for cells whose run never reached a diagnostics step")
     args = ap.parse_args()
     out = ROOT / args.out_dir
     if args.cmd == "run":
-        run(out, [s for s in args.only.split(",") if s], args.halt, args.profile_steps, args.tag)
+        run(out, [s for s in args.only.split(",") if s], args.halt, args.profile_steps, args.tag,
+            shlex.split(args.extra))
     else:
-        report(out, ROOT / args.txt if args.txt else None)
+        report(out, ROOT / args.txt if args.txt else None, ROOT / args.diag_ref if args.diag_ref else None)
 
 
 if __name__ == "__main__":
