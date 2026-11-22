@@ -38,3 +38,31 @@ def test_chain_identical():
     c = chain_scores({"Sx": T, "Sw": T, "G": T, "T": T}, 1e-6)
     for key in ("Sx|Sw", "Sw|G", "Sx|G", "G|T"):
         assert abs(c[key]["kl_ab"]) < 1e-8 and abs(c[key]["ov32"] - 1) < 1e-6
+
+
+def test_snr_closed_form_matches_rside_streamsnr():
+    from dside_snr import snr_dirs
+    from rside_snr import StreamSNR
+    g = torch.Generator().manual_seed(1)
+    r, d, M = 3, 10, 40
+    mean = torch.randn(r, d, generator=g, dtype=torch.float64)
+    G = [mean + 2 * torch.randn(r, d, generator=g, dtype=torch.float64) for _ in range(M)]
+    E = torch.linalg.qr(torch.randn(d, d, generator=g, dtype=torch.float64))[0]
+    H, S = sum(x.T @ x for x in G), sum(G)
+    ss = StreamSNR()
+    for x in G:
+        ss.add((x @ E).T)                    # rows = directions e_j, each p_j = g e_j ∈ R^r
+    ref = ss.result()[0]
+    assert torch.allclose(snr_dirs(H, S, M, 1, E), ref, rtol=1e-9, atol=1e-12)
+    assert torch.allclose(snr_dirs(H, S, M, 32, E), 32 * ref, rtol=1e-9, atol=1e-12)
+
+
+def test_step_err_identities():
+    from dside_step_err import cos, op_error, psd_pow
+    T, D, _ = _truth(d=40, k=4)
+    T14, WT = psd_pow(T, 0.25), psd_pow(T, -0.5)
+    e = op_error(T14, psd_pow(3.0 * T, -0.5))          # M ∝ T: E ∝ I
+    assert e["sd_log"] < 1e-8 and e["out2"] == 0
+    assert op_error(T14, psd_pow(torch.diag(T.diagonal()), -0.5))["sd_log"] > 0.1
+    G = torch.randn(5, 40, dtype=torch.float64)
+    assert abs(1 - cos(G @ psd_pow(2 * T, -0.5), G @ WT)) < 1e-12

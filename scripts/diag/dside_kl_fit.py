@@ -197,7 +197,7 @@ def gpu_pass(a, t0):
     # Per microbatch i (parity h = i mod 2): H_h += g_iᵀ g_i (A) / g_i g_iᵀ (B), S_h += g_i; plus Sx = Σ x xᵀ and
     # Sw = Σ ‖e_t‖² x xᵀ on the A side.
     by_w = {id(m.weight): m for m in bare.modules() if isinstance(m, torch.nn.Linear)}
-    acc, mb = {}, {}
+    acc, mb, keep = {}, {}, {}          # keep: the first --keep_mb microbatch gradients per side (CPU fp32)
     for i in idx:
         A, B = opt.pairs[i]
         r, d_in, d_out = A.shape[0], A.shape[1], B.shape[0]
@@ -221,6 +221,8 @@ def gpu_pass(a, t0):
                     acc[(i, "Sw")].add_(mm32(x.T, x * e.square().sum(1, keepdim=True)))
                     gA = mm32(e.T, x)
                     h = mb[(i, "A")] % 2
+                    if mb[(i, "A")] < a.keep_mb:
+                        keep.setdefault(f"{i}|A", []).append(gA.cpu())
                     mb[(i, "A")] += 1
                     acc[(i, f"HA{h}")].add_(mm32(gA.T, gA))
                     acc[(i, f"SA{h}")].add_(gA)
@@ -232,6 +234,8 @@ def gpu_pass(a, t0):
                 def bwd(g, z=z, i=i):
                     gB = mm32(g.detach().reshape(-1, g.shape[-1]).float().T, z)
                     h = mb[(i, "B")] % 2
+                    if mb[(i, "B")] < a.keep_mb:
+                        keep.setdefault(f"{i}|B", []).append(gB.cpu())
                     mb[(i, "B")] += 1
                     acc[(i, f"HB{h}")].add_(mm32(gB, gB.T))
                     acc[(i, f"SB{h}")].add_(gB)
@@ -267,6 +271,7 @@ def gpu_pass(a, t0):
                 delta=float(ra.precond_delta), stored_metric_relerr=relerr, command=cmd, data_start=start,
                 names={i: names[i][:2] for i in idx}, lora_r=ra.lora_r)
     pay = dict(meta=meta, acc={f"{i}|{k}": v.cpu() for (i, k), v in acc.items()},
+               mb={k: torch.stack(v) for k, v in keep.items()},
                used={f"{i}|{s}": tuple(x for x in used[(i, s)][:3]) for i in idx for s in "AB"})
     if a.acc_out:
         os.makedirs(os.path.dirname(a.acc_out), exist_ok=True)
@@ -274,6 +279,23 @@ def gpu_pass(a, t0):
     del model, bare, peft, opt
     torch.cuda.empty_cache()
     return pay
+
+
+def merge(pays):
+    """Sum the accumulators of passes over disjoint data blocks of the same checkpoint (same used state)."""
+    p0 = pays[0]
+    for p in pays[1:]:
+        assert p["meta"]["step"] == p0["meta"]["step"] and p["meta"]["data_start"] != p0["meta"]["data_start"]
+        assert all(torch.equal(p["used"][k][0], p0["used"][k][0]) for k in p0["used"])
+    meta = dict(p0["meta"])
+    for k in ("N", "M", "tokens_per_module", "clip_draws"):
+        meta[k] = sum(p["meta"][k] for p in pays)
+    meta["gnorms"] = [g for p in pays for g in p["meta"]["gnorms"]]
+    meta["hook_relerr"] = max(p["meta"]["hook_relerr"] for p in pays)
+    meta["data_start"] = [p["meta"]["data_start"] for p in pays]
+    # halves: even/odd microbatch parity within each block, pooled across blocks (M per block is even)
+    acc = {k: sum(p["acc"][k].float() for p in pays) for k in p0["acc"]}
+    return dict(meta=meta, acc=acc, used=p0["used"])
 
 
 def ustat_T(H, S, m, accum, r):
@@ -332,7 +354,7 @@ def score(pay, a, t0):
 
 def summarize(d):
     import statistics as st
-    files = sorted(glob.glob(os.path.join(d, "step*.json")), key=lambda f: int(re.findall(r"\d+", f)[-1]))
+    files = sorted(glob.glob(os.path.join(d, "step[0-9]*.json")), key=lambda f: int(re.findall(r"\d+", f)[-1]))
     R = [(json.load(open(f))) for f in files]
     k = R[0]["args"]["k"]
     L = []
@@ -371,16 +393,33 @@ def summarize(d):
               f"{x['closed_nys']:7.3f} {x[f'closed_orc{k}']:7.3f} {x['closed_nys_D']:7.3f} | {x['split_kl']:7.2f} "
               f"{x['split_closed_nys'][0]:6.3f}/{x['split_closed_nys'][1]:6.3f} | {x['corr_logdiag_D_T']:.3f}")
         w("")
-    w("TABLE 2. Medians over modules (both layers) by side: closed(nys), closed(orc), closed(nys_D), "
-      "KL(nys)/KL(nys_D), split/KL(diagT).")
-    w(f"{'step':>5} {'side':>4} | {'cl_nys':>7} {'cl_orc':>7} {'cl_D':>7} | {'KLnys/KLD':>9} | {'split/KLdiagT':>13}")
+    w("TABLE 2. Nystrom against the diagonal, medians over the 14 matrices of a side (layers 3, 11). ratio = "
+      "KL(T̃‖nys)/KL(T̃‖diag T̃); KL columns in nats; closed = 1 - KL(·)/KL(diagT); split/KLdT = noise floor.")
+    w(f"{'step':>5} {'side':>4} | {'ratio':>6} | {'KL diagT':>9} {'KL nys':>8} {'KL orc':>8} {'KL D':>8} | "
+      f"{'cl_nys':>7} {'cl_orc':>7} {'cl_D':>7} | {'split/KLdT':>10}")
     for r in R:
         for s in "AB":
             xs = [x for x in r["rows"] if x["side"] == s]
             md = lambda f: st.median([f(x) for x in xs])
-            w(f"{r['meta']['step']:>5} {s:>4} | {md(lambda x: x['closed_nys']):7.3f} "
+            w(f"{r['meta']['step']:>5} {s:>4} | {md(lambda x: x['kl_nys'] / x['kl_diagT']):6.3f} | "
+              f"{md(lambda x: x['kl_diagT']):9.0f} {md(lambda x: x['kl_nys']):8.0f} {md(lambda x: x[f'kl_orc{k}']):8.0f} "
+              f"{md(lambda x: x['kl_nys_D']):8.0f} | {md(lambda x: x['closed_nys']):7.3f} "
               f"{md(lambda x: x[f'closed_orc{k}']):7.3f} {md(lambda x: x['closed_nys_D']):7.3f} | "
-              f"{md(lambda x: x['kl_nys'] / x['kl_nys_D']):9.3f} | {md(lambda x: x['split_kl'] / x['kl_diagT']):13.3f}")
+              f"{md(lambda x: x['split_kl'] / x['kl_diagT']):10.3f}")
+    w("")
+    last = R[-1]
+    w(f"TABLE 2b (step {last['meta']['step']}). Per module type and side, mean of layers 3 and 11: ratio = "
+      "KL(nys)/KL(diagT), KL in nats.")
+    w(f"{'mod':>5} {'s':>2} {'d':>5} | {'ratio':>6} | {'KL diagT':>9} {'KL nys':>8} {'KL orc':>8} | {'cl_nys':>7} "
+      f"{'cl_orc':>7} | {'split/KLdT':>10}")
+    for mod in short:
+        for s in "AB":
+            xs = [x for x in last["rows"] if x["module"] == mod and x["side"] == s]
+            mn = lambda f: sum(f(x) for x in xs) / len(xs)
+            w(f"{short[mod]:>5} {s:>2} {xs[0]['d']:>5} | {mn(lambda x: x['kl_nys'] / x['kl_diagT']):6.3f} | "
+              f"{mn(lambda x: x['kl_diagT']):9.0f} {mn(lambda x: x['kl_nys']):8.0f} {mn(lambda x: x[f'kl_orc{k}']):8.0f} | "
+              f"{mn(lambda x: x['closed_nys']):7.3f} {mn(lambda x: x[f'closed_orc{k}']):7.3f} | "
+              f"{mn(lambda x: x['split_kl'] / x['kl_diagT']):10.3f}")
     w("")
     w("TABLE 3 (input side chain). Sx = E[xxᵀ], Sw = E[‖e_t‖² x xᵀ] (per-token weight, e_t = ∂L/∂(A x_t)), "
       "G = E[g_iᵀg_i] (one microbatch, cross-token terms included), T = truth T_A (B128). "
@@ -410,6 +449,27 @@ def summarize(d):
                 w(f"{x['layer']:>3} {short[x['module']]:>5} {n:>3} | {sp['erank']:7.1f} "
                   + " ".join(f"{sp.get('r'+str(i), float('nan')):8.2e}" for i in RATIO_IDX))
         w("")
+    blk = {r["meta"]["step"]: json.load(open(os.path.join(d, f"blk1_step{r['meta']['step']}.json")))
+           for r in R if os.path.exists(os.path.join(d, f"blk1_step{r['meta']['step']}.json"))}
+    if blk:
+        w("TABLE 5 (convergence in M). closed(nys) / closed(orc) and split/KL(diagT) from the first data block alone "
+          "(M/2) vs both blocks (M). A closed fraction that still moves between the two is noise-limited.")
+        w(f"{'step':>5} {'L':>3} {'mod':>5} {'s':>2} {'d':>5} | {'cl_nys M/2':>10} {'cl_nys M':>9} | {'cl_orc M/2':>10} "
+          f"{'cl_orc M':>9} | {'split/KLdT M/2':>14} {'M':>6}")
+        for r in R:
+            b = blk.get(r["meta"]["step"])
+            if b is None:
+                continue
+            for x, y in zip(b["rows"], r["rows"]):
+                assert (x["pair"], x["side"]) == (y["pair"], y["side"])
+                w(f"{y['step']:>5} {y['layer']:>3} {short[y['module']]:>5} {y['side']:>2} {y['d']:>5} | "
+                  f"{x['closed_nys']:10.3f} {y['closed_nys']:9.3f} | {x[f'closed_orc{k}']:10.3f} "
+                  f"{y[f'closed_orc{k}']:9.3f} | {x['split_kl'] / x['kl_diagT']:14.3f} "
+                  f"{y['split_kl'] / y['kl_diagT']:6.3f}")
+        w("")
+    notes = os.path.join(d, "notes.txt")          # hand-written verdicts on the tables above
+    if os.path.exists(notes):
+        L += ["NOTES", open(notes).read()]
     out = os.path.join(d, "summary.txt")
     open(out, "w").write("\n".join(L) + "\n")
     print("\n".join(L))
@@ -425,13 +485,17 @@ def main():
     ap.add_argument("--acc_out", default="")
     ap.add_argument("--acc_in", default="")
     ap.add_argument("--out")
+    ap.add_argument("--keep_mb", type=int, default=0, help="also save the first N microbatch factor gradients")
+    ap.add_argument("--no_score", action="store_true")
     ap.add_argument("--summarize", default="")
     a = ap.parse_args()
     if a.summarize:
         return summarize(a.summarize)
     t0 = time.time()
-    pay = torch.load(a.acc_in, weights_only=False) if a.acc_in else gpu_pass(a, t0)
-    score(pay, a, t0)
+    pay = merge([torch.load(f, weights_only=False, mmap=True) for f in a.acc_in.split(",")]) if a.acc_in \
+        else gpu_pass(a, t0)
+    if not a.no_score:
+        score(pay, a, t0)
 
 
 if __name__ == "__main__":

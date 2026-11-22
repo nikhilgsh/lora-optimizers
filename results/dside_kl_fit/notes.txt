@@ -1,0 +1,25 @@
+1. Nystrom vs the diagonal (TABLE 2): KL(nys)/KL(diagT) median 0.50 -> 0.35 (input side A) and 0.76 -> 0.49 (output side B)
+   from step 281 to 1125; the diag + rank-256 oracle stays at 0.25 (A) / 0.35 (B). Nystrom's own diagonal D equals diag(T)
+   (closed -0.002..-0.010; corr of log diagonals >= 0.89 on every side except v_B at step 281, 0.10 / 0.65), so the whole gain is the rank-256 part.
+   At step 1125 Nystrom reaches 0.649/0.741 = 88% (A) and 0.509/0.650 = 78% (B) of the oracle's closed fraction.
+2. Noise floor: split/KL(diagT) median 0.03 (A) and 0.12-0.14 (B) at M = 1536; the gate/up output sides (d = 8192)
+   remain noise-limited (gate_B split/KLdT 0.65-1.05, closed(nys) still rising with M in TABLE 5): read them as lower bounds.
+3. Early v_B outlier: at step 281 (one sketch refresh) Nystrom's metric on the v output side (d = 512) is worse than
+   its own diagonal (closed -1.08 / -0.42, layers 3 / 11); by step 562 it is positive (0.13 / 0.37).
+4. Input-side chain (TABLE 3/4, user prior "E[G_AᵀG_A] is an x-covariance reweighted by ‖Bᵀδ‖²"): structurally true for
+   every module -- almost all of KL(Sx‖T) sits in the Sx -> Sw step (per-token weight w_t = ‖e_t‖²); the cross-token
+   terms within a microbatch (Sw -> G) add <= 33 nats (down: 33-104), and the B128 mean part (G -> T) <= 17.
+   The weighting is benign only for o (KL 30-75 both ways). For q, gate, up, down it is one-sided (KL(Sx‖Sw) 475-1650
+   vs KL(Sw‖Sx) 60-310): Q* is E[xxᵀ] with some of its directions suppressed (tokens with small w_t), and E[xxᵀ]
+   covers every direction Q* uses. For k and v it is two-sided: k KL back 195-395, v KL back 995-1125 with the effective rank of T collapsing
+   (v: 72 -> 6 at layer 3, 134 -> 20 at layer 11) while Sx is shared by q, k, v.
+5. k/v verdict: TARGET MISMATCH, not estimation error. Nystrom tracks Q* = T on k/v as well as on q/o
+   (KL(nys)/KL(diagT) k_A 0.33, v_A 0.32 vs q_A 0.31, o_A 0.45 at step 1125; corr log diag(D) vs diag(T) >= 0.99),
+   while Q* itself departs from E[xxᵀ] most on v and k (corr log diag(Sx) vs diag(T) 0.81-0.92 vs 0.94-0.98 for q, o).
+   The earlier poor k/v tracking of exact GN curvature (results/sigma_curvature PART 3) is therefore a property of the
+   gradient second moment the estimator targets, not of the Nystrom sketch.
+6. Step-level measures: results/dside_kl_fit/step_err_summary.txt (operator error of M^-1/2 and step cosines).
+   k/v input-side SNR follow-up: results/dside_kl_fit/snr_summary.txt.
+7. KL(Sx‖T) / KL(T‖Sx) at step 1125 (best scale, damped, merged M = 1536; computed from the accumulators with
+   dside_kl_fit.merge + ustat_T + head_tail.kl_best_scale; quoted in docs/notes/lora_effective_schedule.md §8), layer 3 / 11:
+   q 587/482 | 59/88;  k 621/441 | 355/231;  v 664/475 | 1099/913;  o 58/75 | 45/65.

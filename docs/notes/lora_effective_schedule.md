@@ -151,6 +151,67 @@ These checkpoints place $W$ at opposite ends of the curvature spectrum, and K-FA
 
 All three approximations rank directions about equally well. They differ in range: the diagonals compress the curvature spread by a factor of two to three in the exponent, Nyström's metric by about 1.4. The exception is the input side of the key and value projections, where both DiMuon's diagonal and Nyström's metric track the curvature poorly (corr 0.15–0.55) while the plain diagonal of $S$ does not (0.93).
 
+**Direct fit of the d-side metric to its target.** Under `--precond one-sided` the estimator whitens by $C_B = C_A = I_r$, so the d-side factor it tracks is the second moment of the factor gradient $G$ at fixed parameters,
+$$T_A = \tfrac1r\,\mathbb E[G_A^\top G_A] \in \mathbb R^{d_{\rm in}\times d_{\rm in}}, \qquad T_B = \tfrac1r\,\mathbb E[G_BG_B^\top] \in \mathbb R^{d_{\rm out}\times d_{\rm out}}.$$
+Each metric $M$ is scored by the Gaussian divergence at its best scale, $\mathrm{KL}(\tilde T\,\|\,M) = \min_c \mathrm{KL}(\mathcal N(0,\tilde T)\,\|\,\mathcal N(0,cM))$, where $\tilde T = T/\lambda_{\max} + \delta I$ is damped as the optimizer damps.
+- Run: checkpoints of the batch-128 Nyström run with the WSD schedule at lr 0.20.
+- Matrices: all seven projections of layers 3 and 11.
+- Truth: $T$ is estimated from fresh microbatch gradients as the second moment of the full-batch gradient.
+- Metrics: Nyström's applied $\hat Q = D^{1/2}(I + U(K-I)U^\top)D^{1/2}$; the exact diagonal $\operatorname{diag}\tilde T$; an oracle that adds to $\operatorname{diag}\tilde T$ its 256 largest-KL eigen-corrections in diagonally whitened coordinates.
+
+Medians over the 14 matrices of a side, in nats:
+
+| step | side | $\mathrm{KL}(\tilde T\|\operatorname{diag}\tilde T)$ | $\mathrm{KL}(\tilde T\|\hat Q)$ | $\mathrm{KL}(\tilde T\|\text{oracle})$ | $\mathrm{KL}(\hat Q)/\mathrm{KL}(\operatorname{diag})$ |
+|---|---|---|---|---|---|
+| 281 | input | 991 | 496 | 244 | 0.50 |
+| 281 | output | 517 | 345 | 189 | 0.76 |
+| 1125 | input | 930 | 324 | 241 | 0.35 |
+| 1125 | output | 466 | 205 | 178 | 0.49 |
+
+- Nyström's diagonal $D$ coincides with $\operatorname{diag}\tilde T$, so its whole gain over the diagonal comes from the low-rank part. That part improves through training and by the last step closes 88% as much of the diagonal's divergence as the oracle on the input side.
+- The estimate's own noise, the KL between estimates from disjoint halves of the data, has a median below 4% of $\mathrm{KL}(\tilde T\|\operatorname{diag}\tilde T)$ on the input sides. The widest output sides (gate, up) remain noise-limited, so their scores are lower bounds.
+
+Because the step applies $M^{-1/2}$ rather than $M$, two step-level measures check the ranking:
+- the spread (standard deviation) of $\log\operatorname{eig}(\tilde T^{1/4}M^{-1/2}\tilde T^{1/4})$, which vanishes when $M \propto \tilde T$;
+- $1-\cos$ between the steps $\bar G_AM^{-1/2}$ and $\bar G_A\tilde T^{-1/2}$ from the mean gradient $\bar G$.
+
+| side, last step (medians) | spread: $\hat Q$ / diag / oracle | $1-\cos$: $\hat Q$ / diag / oracle |
+|---|---|---|
+| input | 0.41 / 0.53 / 0.34 | 0.065 / 0.33 / 0.052 |
+| output | 0.32 / 0.43 / 0.27 | 0.070 / 0.17 / 0.032 |
+
+Both measures order the metrics as KL does in nearly every pairwise comparison, and $\hat Q$ beats the diagonal on 98% of matrices by both KL and step cosine.
+
+**Key and value inputs: target, not estimator.** On the k and v input sides Nyström's divergence ratio matches the query's, so the sketch tracks $T_A$ there, and what differs is $T_A$ itself.
+
+Per token $G_A = \sum_t e_tx_t^\top$ with $e_t = \partial\ell/\partial(Ax_t)$, so $T_A$ is an input covariance reweighted by $w_t = \|e_t\|^2$, plus cross-token terms. With $S_x = \mathbb E[xx^\top]$ and $S_w = \mathbb E[w\,xx^\top]$, nearly all of $\mathrm{KL}(S_x\|T_A)$ already appears in $\mathrm{KL}(S_x\|S_w)$, so the reweighting, not the cross-token terms, separates the two.
+
+At the last step (layer 3 / layer 11; effective rank is $\exp$ of the spectral entropy):
+
+| module | $\mathrm{KL}(S_x\|T_A)$ | $\mathrm{KL}(T_A\|S_x)$ | eff. rank $S_x$ | eff. rank $T_A$ |
+|---|---|---|---|---|
+| q | 587 / 482 | 59 / 88 | 72 / 134 | 70 / 165 |
+| k | 621 / 441 | 355 / 231 | 72 / 134 | 73 / 225 |
+| v | 664 / 475 | 1099 / 913 | 72 / 134 | 6 / 20 |
+| o | 58 / 75 | 45 / 65 | 150 / 251 | 94 / 257 |
+
+- For q, and likewise gate, up and down, the divergence runs one way: $T_A$ is $S_x$ with some directions suppressed.
+- For k and especially v it runs both ways, and the value input's $T_A$ collapses onto a handful of directions.
+- The earlier poor k/v tracking of Gauss–Newton curvature is therefore a property of the gradient second moment the estimator targets, not an estimation error (`scripts/diag/dside_kl_fit.py`, `scripts/diag/dside_step_err.py`; `results/dside_kl_fit/summary.txt`, `step_err_summary.txt`).
+
+**Would an $S_x$ metric on k/v pick higher-SNR directions?** Let $\mathrm{SNR}_j$ be the batch signal-to-noise ratio of the gradient along direction $e_j$, estimated as in `scripts/diag/rside_snr.py`. The recipe's step $\Delta = \operatorname{msign}(\bar G_AW)W$ with $W = M^{-1/2}$ places on $e_j$ the energy share $s_j = \|\Delta e_j\|^2/\|\Delta\|^2$, and its SNR-weighted energy is
+$$E_{\rm snr}(M) = \sum_j s_j\,\mathrm{SNR}_j.$$
+The ratio $E_{\rm snr}(S_x)/E_{\rm snr}(T_A)$, averaged over both layers and the last two checkpoints, in two bases ($e_j$ from $S_x$, and from the $T_A$ of a held-out half of the data):
+
+| module | basis $S_x$ | basis $T_A$ (held out) |
+|---|---|---|
+| q | 0.96 | 1.04 |
+| k | 0.99 | 1.15 |
+| v | 0.76 | 0.94 |
+| o | 0.95 | 0.99 |
+
+The $S_x$ metric moves the value step toward lower-SNR directions in both bases. On the key input it gains in only one basis, and it loses to Nyström's applied metric in both (ratio 0.66–0.80), so the idea is dropped (`scripts/diag/dside_snr.py`, `results/dside_kl_fit/snr_summary.txt`).
+
 **Effective preconditioning power.** For each side, let $\lambda_j, v_j$ be the eigenpairs of the dense K-FAC factor, $g_j = \|Gv_j\|^2$ the gradient energy and $d_j = \|\Delta v_j\|^2$ the energy of one realized optimizer step. Fitting
 $$g_j \propto \lambda_j^{\gamma}, \qquad d_j/g_j \propto \lambda_j^{-2p}$$
 gives the gradient's tilt $\gamma$ and the step's effective power $p$; the step's own tilt is $s = \gamma - 2p$.

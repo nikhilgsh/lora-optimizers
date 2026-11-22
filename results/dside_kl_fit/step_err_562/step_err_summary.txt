@@ -1,0 +1,31 @@
+DEFINITIONS (scripts/diag/dside_step_err.py). T̃ = damped truth of dside_kl_fit (summary.txt). The step applies M^-1/2, so: operator error E = T̃^1/4 M^-1/2 T̃^1/4 at the best scalar scale, sd_log = std of log eig(E) (0 iff M ∝ T̃), out2 = fraction of eig(E) outside [1/2, 2] after centring; step agreement 1−cos between Δ_M and Δ_T (A: Ḡ_A M^-1/2, B: M^-1/2 Ḡ_B; merged rule fixes the norm), Ḡ = B128 mean gradient (mean), median over single microbatch gradients (mb), and the recipe's polar direction msign(ḠW)W (polar). KL = KL(T̃‖M) from summary.txt. Metrics: nys = Nystrom applied, nys_D = its diagonal, diagT = diag(T̃), orc256 = diag + rank-256 oracle, I.
+
+TABLE S1. Nystrom against diag T̃ by measure: medians over the 14 matrices of a side (layers 3, 11). Each cell nys / diagT; ratio = nys/diagT.
+ step  s |              KL  ratio |        sd_log  ratio |        out2 |      1-cos mean  ratio |        1-cos mb  ratio |     1-cos polar
+  562  A |     388/    959  0.404 |  0.429/ 0.535  0.801 | 0.086/0.148 |  0.0943/ 0.3415  0.276 |  0.0850/ 0.2539  0.335 |  0.2449/ 0.3585
+  562  B |     269/    501  0.538 |  0.354/ 0.442  0.803 | 0.034/0.097 |  0.1067/ 0.1681  0.635 |  0.0619/ 0.1226  0.505 |  0.1883/ 0.2614
+
+TABLE S2. All metrics, medians per step x side: sd_log | 1-cos mean | 1-cos mb.
+ step  s |                     nys |                   nys_D |                   diagT |                  orc256 |                       I
+  562  A |  0.429  0.0943  0.0850 |  0.539  0.3419  0.2550 |  0.535  0.3415  0.2539 |  0.332  0.0472  0.0561 |  0.532  0.4394  0.3429
+  562  B |  0.354  0.1067  0.0619 |  0.442  0.1687  0.1226 |  0.442  0.1681  0.1226 |  0.282  0.0313  0.0385 |  0.562  0.2232  0.2132
+
+TABLE S3 (step 562). Per module type x side, mean of layers 3 and 11: KL ratio nys/diagT, sd_log nys/diagT/orc, 1-cos mean nys/diagT/orc, 1-cos mb nys/diagT.
+  mod  s | KLratio |         sd_log n/d/o |        1-cos mean n/d/o |    1-cos mb n/d
+    q  A |   0.359 |  0.402  0.511  0.315 |  0.0860  0.3366  0.0428 |  0.0809  0.2627
+    q  B |   0.626 |  0.589  0.602  0.390 |  0.1672  0.3224  0.0561 |  0.1015  0.2351
+    k  A |   0.383 |  0.427  0.544  0.335 |  0.0937  0.3078  0.0464 |  0.0871  0.2577
+    k  B |   0.480 |  0.601  0.637  0.156 |  0.1316  0.3152  0.0110 |  0.0915  0.2617
+    v  A |   0.373 |  0.414  0.440  0.225 |  0.1086  0.4521  0.0255 |  0.0808  0.3054
+    v  B |   0.751 |  0.262  0.275  0.077 |  0.0820  0.0991  0.0024 |  0.0286  0.0411
+    o  A |   0.511 |  0.487  0.550  0.355 |  0.1670  0.3904  0.0502 |  0.1150  0.2698
+    o  B |   0.554 |  0.354  0.442  0.305 |  0.1125  0.1800  0.0331 |  0.0619  0.1174
+ gate  A |   0.408 |  0.433  0.554  0.356 |  0.0821  0.2913  0.0487 |  0.0862  0.2395
+ gate  B |   0.779 |  0.240  0.256  0.210 |  0.0941  0.1132  0.0296 |  0.0372  0.0524
+   up  A |   0.397 |  0.431  0.548  0.343 |  0.0891  0.3248  0.0455 |  0.0865  0.2485
+   up  B |   0.700 |  0.460  0.500  0.438 |  0.1275  0.1872  0.0826 |  0.1019  0.1572
+ down  A |   0.434 |  0.354  0.409  0.323 |  0.1150  0.3548  0.0725 |  0.0916  0.2389
+ down  B |   0.523 |  0.328  0.417  0.282 |  0.0856  0.1496  0.0288 |  0.0541  0.1100
+
+ORDERING. Fraction of the 28 sides on which a measure ranks the five metrics exactly as KL does: sd_log 0.54, 1mcos 0.61, 1mcos_mb_med 0.43
+Fraction of sides on which nys beats diagT: sd_log 0.89, 1mcos 1.00, 1mcos_polar 0.86, 1mcos_mb_med 1.00, KL 1.00
