@@ -1613,6 +1613,106 @@ def _head_split_dims(model, adapter_name, pairs):
     return dims
 
 
+def _head_block_layout(model, adapter_name, pairs):
+    """head_block_base="on": per pair, {side: head_dim} for the head-structured d sides --
+    the OUTPUT side (B, d_out = heads x head_dim) of q_proj / k_proj / v_proj and the INPUT
+    side (A, d_in = num_attention_heads x head_dim) of o_proj -- and {} for every other pair.
+    Heads from the model config (num_attention_heads; num_key_value_heads for k / v; head_dim
+    or hidden_size / num_attention_heads). Raises if no config is found, no such pair exists,
+    or a side's width is not heads x head_dim."""
+    import re
+    cfg = None
+    for obj in (model, getattr(model, "base_model", None),
+                getattr(getattr(model, "base_model", None), "model", None)):
+        c = getattr(obj, "config", None) if obj is not None else None
+        if c is not None and getattr(c, "num_attention_heads", None):
+            cfg = c
+            break
+    if cfg is None:
+        raise ValueError("head_block_base needs a model config with num_attention_heads.")
+    n_q = int(cfg.num_attention_heads)
+    n_kv = int(getattr(cfg, "num_key_value_heads", None) or n_q)
+    h = int(getattr(cfg, "head_dim", None) or cfg.hidden_size // n_q)
+    named = collect_lora_pairs_named(model, adapter_name)
+    if len(named) != len(pairs) or any(a is not A or b is not B for (a, b, _), (A, B) in zip(named, pairs)):
+        raise ValueError("head_block_base: named LoRA pairs do not match the optimizer's pairs.")
+    out = []
+    for A, B, name in named:
+        m = re.search(r"(?:^|\.)(q_proj|k_proj|v_proj|o_proj)(?:\[|$)", name)
+        if m is None:
+            out.append({})
+            continue
+        mod = m.group(1)
+        side, width, heads = (("A", A.shape[1], n_q) if mod == "o_proj"
+                              else ("B", B.shape[0], n_q if mod == "q_proj" else n_kv))
+        if width != heads * h:
+            raise ValueError(f"head_block_base: {name} side {side} width {width} != {heads} heads x {h}")
+        out.append({side: h})
+    if not any(out):
+        raise ValueError("head_block_base='on' found no q/k/v/o_proj LoRA pair.")
+    return out
+
+
+def head_block_damped_isqrt(Hraw, qdiag, delta, power=-0.5, fp64_retry=True, V=None):
+    """The head-block base's damped metric blocks and a power of them, the block analogue of
+    `_rdinv` variant "A" ((x/x_max + δ)^-1/2 on the diagonal):
+
+        H̃_b = H_b / x_max + δ I,   H_b = the raw h x h block with its diagonal set to qdiag's,
+        x_max = max(qdiag)  (the diagonal's own normalizer, so diag(H̃) = the diagonal base D),
+
+    returned as H̃^power (power -1/2 or 1/2), symmetric, via a batched eigh in fp32 of
+    H_b / x_max (PSD) with eigenvalues clamped at 0 before adding δ. A block whose smallest
+    eigenvalue is below -1e-4 (fp32 rounding is ~1e-6 here) is redone in fp64; an fp64 failure
+    raises. Hraw: (..., nh, h, h); qdiag: (..., nh*h). Where x_max < 1e-30 (an uninitialized
+    factor) the result is the identity, as `_rdinv` returns ones. With V (a held eigenbasis,
+    (..., nh, h, h)) no eigh runs: the eigenvalues are the Rayleigh quotients diag(Vᵀ H V)
+    (SOAP's stale-basis / live-spectrum split; exact when V diagonalizes H, e.g. h = 1).
+    Returns (H̃^power, eigenvalues of H̃ (..., nh, h), V)."""
+    *lead, nh, h, _ = Hraw.shape
+    qd = qdiag.float().reshape(*lead, nh, h)
+    xmax = qd.flatten(-2).amax(-1).view(*lead, 1, 1, 1).clamp_min(1e-30)
+    Hn = Hraw.float().clone()
+    Hn.diagonal(dim1=-2, dim2=-1).copy_(qd)
+    Hn = 0.5 * (Hn + Hn.transpose(-2, -1)) / xmax
+    if V is not None:
+        lam = (V * (Hn @ V)).sum(-2)
+        bad = torch.zeros((), dtype=torch.bool)
+    else:
+        lam, V = torch.linalg.eigh(Hn)
+        bad = lam[..., 0] < -1e-4
+    if bool(bad.any()):
+        if not fp64_retry:
+            raise torch.linalg.LinAlgError("head_block_base: a block is indefinite")
+        l64, V64 = torch.linalg.eigh(Hn.double())
+        if bool((l64[..., 0] < -1e-6 * l64[..., -1].abs().clamp_min(1.0)).any()):
+            raise torch.linalg.LinAlgError(
+                f"head_block_base: indefinite block in fp64, min eig {l64[..., 0].min().item():.3e}")
+        lam = torch.where(bad.unsqueeze(-1), l64.float(), lam)
+        V = torch.where(bad.unsqueeze(-1).unsqueeze(-1), V64.float(), V)
+    lam_d = lam.clamp_min(0.0) + delta
+    out = (V * lam_d.pow(power).unsqueeze(-2)) @ V.transpose(-2, -1)
+    zero = (qd.flatten(-2).amax(-1) < 1e-30).view(*lead, 1, 1, 1)
+    eye = torch.eye(h, dtype=out.dtype, device=out.device)
+    return torch.where(zero, eye, out), torch.where(zero.squeeze(-1), torch.ones_like(lam_d), lam_d), V
+
+
+def head_block_raw_pow(Hraw, qdiag, floor, power):
+    """The sketch's (unnormalized) whitening base at a refresh: the raw block H_b with its
+    diagonal set to qdiag's, eigenvalues clamped at `floor` (..., 1) (the diagonal path's
+    raw.clamp_min(floor)), to `power`. Hraw (..., nh, h, h), qdiag (..., nh*h)."""
+    *lead, nh, h, _ = Hraw.shape
+    Hn = Hraw.float().clone()
+    Hn.diagonal(dim1=-2, dim2=-1).copy_(qdiag.float().reshape(*lead, nh, h))
+    Hn = 0.5 * (Hn + Hn.transpose(-2, -1))
+    lam, V = torch.linalg.eigh(Hn)
+    fl = floor.reshape(*lead, 1, 1)
+    if bool((lam[..., 0] < -1e-4 * lam[..., -1].abs()).any()):
+        l64, V64 = torch.linalg.eigh(Hn.double())
+        lam, V = l64.float(), V64.float()
+    lam = torch.maximum(lam, fl.expand_as(lam))
+    return (V * lam.pow(power).unsqueeze(-2)) @ V.transpose(-2, -1)
+
+
 class CurvatureWhitenLoRA(Optimizer):
     """SOAP-on-momentum in the affordable S⊗D curvature basis.
 
@@ -1725,6 +1825,8 @@ class CurvatureWhitenLoRA(Optimizer):
     # Revision 2 is the post-7792797 factorwise free-slot initialization and
     # normalization semantics recorded by the versioned run schema.
     IMPLEMENTATION_REVISION = 2
+
+    _hb_on = False      # head_block_base (LowRankCurvatureWhitenLoRA only)
 
     def __init__(self, model, lr=2e-4, betas=(0.9, 0.999), delta=1e-3, eps=1e-8,
                  curvature_beta=0.99, use_polar=False, ns_steps=5,
@@ -2684,6 +2786,9 @@ class CurvatureWhitenLoRA(Optimizer):
         if getattr(self, "head_split_msign", "off") != "off":
             raise ValueError("head_split_msign is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
+        if getattr(self, "head_block_base", "off") != "off":
+            raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
+                             "(run with STEP_COMPILE_MODE=off / no --step_compile).")
         cudagraphs = mode in ("reduce-overhead", "max-autotune")
         self._static_step = cudagraphs if static_step is None else bool(static_step)
         if self._static_step:
@@ -3612,6 +3717,8 @@ class CurvatureWhitenLoRA(Optimizer):
                 P_isqrt = self._rdinv(P, partner_trace=Q.sum(dim=-1, keepdim=True))
             Q_dmp = Q_isqrt.square().reciprocal()
             P_dmp = P_isqrt.square().reciprocal()
+            if self._hb_on:     # head-block base: H̃^-1/2 of this group's head sides (head_block_base)
+                self._hb_prepare(idxs, Q, P)
             ss_A, ss_B = self._small_side_sides(
                 idxs, Aw.shape[-2], Aw.shape[-1], Bw.shape[-2])
             if self.rr_identity:
@@ -3982,6 +4089,9 @@ class CurvatureWhitenLoRA(Optimizer):
                     zB = _whB(inB) * P_isqrt.unsqueeze(-1)
                     if self.diag_metric and self._lowrank_group(idxs) is not None:
                         _lr = self._lowrank_group(idxs)
+                        if self._hb_on:     # head-block base on q/k/v B and o A sides (head_block_base)
+                            zA = self._hb_apply(idxs, "A", _whA(inA), zA)
+                            zB = self._hb_apply(idxs, "B", _whB(inB), zB)
                         zA = self._lowrank_isqrt(_lr, "A", zA)
                         zB = self._lowrank_isqrt(_lr, "B", zB)
                     if _inn is not None:     # the innovated metric's d-side whitening
@@ -4019,8 +4129,14 @@ class CurvatureWhitenLoRA(Optimizer):
                         WA = _inn["A_out"](_whA(zA)); WB = _inn["B_out"](_whB(zB))
                     elif self.diag_metric and self._lowrank_group(idxs) is not None:
                         _lr = self._lowrank_group(idxs)
-                        WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
-                        WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
+                        if self._hb_on:     # W = R̂^-1/2 φ(z) H̃^-1/2 on the head sides (head_block_base)
+                            VA = self._lowrank_isqrt(_lr, "A", _whA(zA))
+                            VB = self._lowrank_isqrt(_lr, "B", _whB(zB))
+                            WA = self._hb_apply(idxs, "A", VA, VA * Q_isqrt.unsqueeze(1))
+                            WB = self._hb_apply(idxs, "B", VB, VB * P_isqrt.unsqueeze(-1))
+                        else:
+                            WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
+                            WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
                     elif ss_A or ss_B:
                         WA = _unA(zA) * Q_isqrt.unsqueeze(1)
                         WB = _unB(zB) * P_isqrt.unsqueeze(-1)
@@ -4817,7 +4933,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
-                 dump_stream_dir=None, dump_query_pairs=None, **kwargs):
+                 dump_stream_dir=None, dump_query_pairs=None, head_block_base="off", **kwargs):
         super().__init__(model, *args, **kwargs)
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
@@ -4943,6 +5059,205 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     st = self.pair_state[i]
                     for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
+        self._hb_init(model, kwargs.get("adapter_name"), head_block_base)
+
+    # ── head-block base (head_block_base="on") ─────────────────────────────────
+    # On the head-structured d sides (q/k/v_proj B: d_out = heads x h; o_proj A: d_in = 32 x h)
+    # the diagonal base D of Q̂ = D^1/2 R̂ D^1/2 is replaced by the head-block-diagonal
+    #     H̃ = blockdiag_b(H_b / x_max + δ I),   H_b = EMA of the h x h diagonal blocks of the SAME
+    # one-sided statistic Zᵀ Z the diagonal Q / P estimates (Z = g_A / √r, g_Bᵀ / √r; diag(H_b) := the
+    # diagonal's entries, so diag(H̃) = D), and the rank-k Nyström part lives in H-whitened coordinates:
+    #     metric = H̃^1/2 (I + U (K - I) Uᵀ) H̃^1/2,
+    #     z = m̂ H̃^-1/2 R̂^-1/2 (A; B mirrored on the left),  W = msign(z) R̂^-1/2 H̃^-1/2,
+    # the sketch observes Z Hw^-1/2 (Hw = the raw block base at the last refresh, the block analogue
+    # of Dw) and a refresh re-bases by Hn^-1/2 Hw^1/2. H̃^-1/2 is a batched h x h eigh every step
+    # (`head_block_damped_isqrt`). Every other side is unchanged. Requires precond="one-sided",
+    # lowrank_rank > 0, lowrank_innovation="off", rdinv_variant="A"; eager step only.
+    # State per head side (pair_state): hbH_<side> (nh, h, h) the block EMA, hbHw_<side> the raw
+    # block base at the last refresh, hb_seeded (0 until seeded from Q/P and Dw at the first step,
+    # so a run resumed from a head_block_base="off" checkpoint starts from the diagonal it had).
+    def _hb_init(self, model, adapter_name, head_block_base):
+        if head_block_base not in {"off", "on"}:
+            raise ValueError(f"head_block_base must be 'off' or 'on', got {head_block_base!r}")
+        self.head_block_base = str(head_block_base)
+        self._hb_on = self.head_block_base == "on"
+        self._hb_cur = {}
+        self._hb_wcache = {}
+        self._hb_marker_pending = self._hb_on
+        self._hb_refresh_printed = None
+        self._hb_all_seeded = False
+        if not self._hb_on:
+            return
+        if not self.rr_est_identity:
+            raise ValueError("head_block_base requires precond='one-sided'.")
+        if self.lowrank_rank <= 0 or self.lowrank_innovation != "off":
+            raise ValueError("head_block_base requires lowrank_rank > 0 and lowrank_innovation='off'.")
+        if self.rdinv_variant != "A":
+            raise ValueError("head_block_base supports rdinv_variant='A' only.")
+        self._hb_layout = _head_block_layout(model, adapter_name, self.pairs)
+        for i, ((A, B), lay) in enumerate(zip(self.pairs, self._hb_layout)):
+            if not lay:
+                continue
+            if A.shape[0] > min(A.shape[1], B.shape[0]):
+                raise ValueError("head_block_base: LoRA rank exceeds a head side's width (small-side path).")
+            st = self.pair_state[i]
+            for side, h in lay.items():
+                d = A.shape[1] if side == "A" else B.shape[0]
+                st[f"hbH_{side}"] = torch.zeros((d // h, h, h), dtype=torch.float32, device=A.device)
+                st[f"hbHw_{side}"] = torch.zeros((d // h, h, h), dtype=torch.float32, device=A.device)
+            st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
+
+    def enable_step_compile(self, *a, **kw):
+        if self._hb_on:
+            raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
+                             "(run with STEP_COMPILE_MODE=off / no --step_compile).")
+        return super().enable_step_compile(*a, **kw)
+
+    def _hb_sel(self, idxs, side):
+        return [j for j, i in enumerate(idxs) if self._hb_layout[i].get(side)]
+
+    @staticmethod
+    def _hb_right(x, M):
+        """x (s, r, d) times blockdiag(M) on the right; M (s, nh, h, h) symmetric."""
+        s_, r, d = x.shape
+        nh, h = M.shape[1], M.shape[2]
+        return torch.einsum("srnh,snhk->srnk", x.reshape(s_, r, nh, h), M).reshape(s_, r, d)
+
+    @staticmethod
+    def _hb_left(M, x):
+        """blockdiag(M) times x (s, d, r) on the left."""
+        s_, d, r = x.shape
+        nh, h = M.shape[1], M.shape[2]
+        return (M @ x.reshape(s_, nh, h, r)).reshape(s_, d, r)
+
+    @torch.no_grad()
+    def _hb_seed(self):
+        """Seed unseeded pairs: H := diag(Q or P) blockwise, Hw := diag(Dw) blockwise (the
+        diagonal metric and sketch coordinates the pair had), then mark seeded."""
+        for idxs, gkey in self._lr_groups.items():
+            for side, dkey in (("A", "Q"), ("B", "P")):
+                s = self._lr_store[(gkey, side)]
+                for j in self._hb_sel(idxs, side):
+                    st = self.pair_state[idxs[j]]
+                    if float(st["hb_seeded"]) > 0:
+                        continue
+                    nh, h = st[f"hbH_{side}"].shape[:2]
+                    st[f"hbH_{side}"].copy_(torch.diag_embed(st[dkey].float().view(nh, h)))
+                    st[f"hbHw_{side}"].copy_(torch.diag_embed(s["Dw"][j].float().view(nh, h)))
+        for st in self.pair_state.values():
+            if "hb_seeded" in st:
+                st["hb_seeded"].fill_(1.0)
+        self._hb_all_seeded = True
+
+    def _hb_delta(self):
+        return self.delta if self.rdinv_delta is None else self.rdinv_delta
+
+    # H̃'s eigenbasis V (batched h x h eigh) is recomputed at steps t with (t - 1) % HB_EIG_EVERY == 0, on the
+    # first step after construction, and whenever the held one is older than HB_EIG_EVERY (a checkpoint load);
+    # in between V is held and the eigenvalues are the live Rayleigh quotients diag(Vᵀ H̃ V) (two batched
+    # matmuls), so the scale tracks the EMA every step and h = 1 is exactly the diagonal base. Measured on an
+    # RTX A6000, Llama-3.2-1B (q / o: 512 blocks each, k / v: 256, 64 x 64): one full eigh pass 0.95 s
+    # (cusolver fp32; magma 0.34 s, CPU 0.31 s) against ~12 s per B128 step -- ~8% if every step, ~0.8% at 10.
+    HB_EIG_EVERY = 10
+
+    def _hb_prepare(self, idxs, Q, P):
+        """H̃^-1/2 for this group's head sides from the (stale-by-one, like Q / P) block EMA."""
+        t = int(self.pair_state[idxs[0]]["step"])
+        for side, diag in (("A", Q), ("B", P)):
+            sel = self._hb_sel(idxs, side)
+            if not sel:
+                self._hb_cur[(tuple(idxs), side)] = None
+                continue
+            held = self._hb_cur.get((tuple(idxs), side))
+            fresh = (held is None or (t - 1) % self.HB_EIG_EVERY == 0
+                     or not 0 <= t - held[3] < self.HB_EIG_EVERY)
+            Hraw = torch.stack([self.pair_state[idxs[j]][f"hbH_{side}"] for j in sel])
+            isq, lam, V = head_block_damped_isqrt(Hraw, diag[sel], self._hb_delta(),
+                                                  V=None if fresh else held[2])
+            self._hb_cur[(tuple(idxs), side)] = (sel, isq, V, t if fresh else held[3])
+            if self._hb_marker_pending:
+                self._hb_marker("step", idxs[sel[0]], side, lam[0], Hraw[0])
+
+    def _hb_marker(self, where, i, side, lam, Hraw):
+        """Proof the head-block branch ran: one pair's damped blocks' eigen-range and the
+        off-diagonal share of the raw blocks' Frobenius energy (0 = still the diagonal)."""
+        self._hb_marker_pending = False
+        off = Hraw - torch.diag_embed(Hraw.diagonal(dim1=-2, dim2=-1))
+        share = (off.square().sum() / Hraw.square().sum().clamp_min(1e-30)).item()
+        print(f"[head_block_base] {where} step={int(self.pair_state[0]['step'])} pair={i} side={side} "
+              f"blocks={Hraw.shape[0]} head_dim={Hraw.shape[1]} eig(H~) min={lam.min().item():.3e} "
+              f"max={lam.max().item():.3e} block0 cond={(lam[0].max() / lam[0].min()).item():.3e} "
+              f"offdiag_energy_share={share:.4f}", flush=True)
+
+    def _hb_apply(self, idxs, side, x, out):
+        """`out` (the diagonal path's x * D^-1/2) with the head pairs' entries replaced by
+        x H̃^-1/2 (A: x r x d, right) / H̃^-1/2 x (B: x d x r, left)."""
+        cur = self._hb_cur.get((tuple(idxs), side))
+        if cur is None:
+            return out
+        sel, isq = cur[0], cur[1]
+        out = out.clone()
+        out[sel] = (self._hb_right(x[sel], isq) if side == "A" else self._hb_left(isq, x[sel])).to(out.dtype)
+        return out
+
+    def _hb_w_isqrt(self, idxs, side, sel):
+        """Hw^-1/2 (the sketch's whitening) for the selected pairs, cached until hbHw changes."""
+        ts = [self.pair_state[idxs[j]][f"hbHw_{side}"] for j in sel]
+        tag = tuple((id(t), t._version) for t in ts)
+        key = (tuple(idxs), side)
+        held = self._hb_wcache.get(key)
+        if held is not None and held[0] == tag:
+            return held[1]
+        Hw = torch.stack(ts)
+        dg = Hw.diagonal(dim1=-2, dim2=-1).flatten(1)
+        floor = dg.amax(-1, keepdim=True) * 1e-12 + 1e-30
+        out = head_block_raw_pow(Hw, dg, floor, -0.5)
+        self._hb_wcache[key] = (tag, out)
+        return out
+
+    @torch.no_grad()
+    def _hb_observe_side(self, idxs, side, Z, Zw, cb):
+        """EMA of the h x h diagonal blocks of ZᵀZ (Z: n x r x d) on the head pairs, and the
+        sketch input Zw with those pairs whitened by Hw^-1/2 instead of Dw^-1/2."""
+        sel = self._hb_sel(idxs, side)
+        if not sel:
+            return Zw
+        h = self._hb_layout[idxs[sel[0]]][side]
+        Zs = Z[sel]
+        n_, r, d = Zs.shape
+        Zh = Zs.reshape(n_, r, d // h, h)
+        blk = torch.einsum("srnh,srnk->snhk", Zh, Zh)
+        for t, j in enumerate(sel):
+            self.pair_state[idxs[j]][f"hbH_{side}"].mul_(cb).add_(blk[t], alpha=1.0 - cb)
+        Zw = Zw.clone()
+        Zw[sel] = self._hb_right(Zs, self._hb_w_isqrt(idxs, side, sel))
+        return Zw
+
+    @torch.no_grad()
+    def realized_dside_metric(self, i, side):
+        """Dense d x d metric pair i's next step applies on `side` (fp64, CPU):
+        B̃^1/2 (I + U (K - I) Uᵀ) B̃^1/2 with B̃ = H̃ (head-block base) or diag(D). For analysis."""
+        S = self.pair_state[i]
+        Q, P = S["Q"].float(), S["P"].float()
+        x, other = (Q, P) if side == "A" else (P, Q)
+        D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
+        R = torch.eye(D.shape[0], dtype=torch.float64)
+        for idxs, _ in self._lr_groups.items():
+            if i in idxs:
+                g = self._lowrank_group(list(idxs))
+                if g is not None:
+                    U, km1, _ = g[side]
+                    j = list(idxs).index(i)
+                    U = U[j].double().cpu()
+                    R = R + (U * km1[j].double().cpu()) @ U.T
+        self._lr_cache = {}
+        if self._hb_on and self._hb_layout[i].get(side):
+            hs, _, _ = head_block_damped_isqrt(S[f"hbH_{side}"].unsqueeze(0), x.unsqueeze(0), self._hb_delta(),
+                                               power=0.5)
+            Hs = torch.block_diag(*hs[0].double().cpu())
+            return Hs @ R @ Hs
+        sq = D.double().cpu().sqrt()
+        return sq.unsqueeze(1) * R * sq.unsqueeze(0)
 
     @staticmethod
     def _probe_columns(i, side, step, d, p):
@@ -5149,6 +5464,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side, Z in Zs.items():
             s = self._store(idxs, side)
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
+            if self._hb_on:     # head-block base: block EMA + Hw^-1/2 sketch whitening on head sides
+                Zw = self._hb_observe_side(idxs, side, Z, Zw, cb)
             U, G = self._U(s), self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
@@ -5345,6 +5662,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
         sc = (Dw / raw.clamp_min(floor)).sqrt()
         G = sc.unsqueeze(-1) * Uf
+        hb_t = ([t for t, j in enumerate(js) if self._hb_layout[idxs[j]].get(side)] if self._hb_on else [])
+        if hb_t:
+            # head-block base: R in the new coordinates is Hn^-1/2 Hw^1/2 R_old Hw^1/2 Hn^-1/2
+            # (Hn = the block EMA with its diagonal set to raw, the block analogue of re-basing
+            # Dw -> raw), so the basis maps by Hn^-1/2 Hw^1/2; Hn becomes the new Hw.
+            sts = [self.pair_state[idxs[js[t]]] for t in hb_t]
+            Hw = torch.stack([st[f"hbHw_{side}"] for st in sts])
+            Hn = torch.stack([st[f"hbH_{side}"] for st in sts]).clone()
+            Hn.diagonal(dim1=-2, dim2=-1).copy_(raw[hb_t].view(Hn.shape[0], Hn.shape[1], -1))
+            dgw = Hw.diagonal(dim1=-2, dim2=-1).flatten(1)
+            Hw_h = head_block_raw_pow(Hw, dgw, dgw.amax(-1, keepdim=True) * 1e-12 + 1e-30, 0.5)
+            Hn_ih = head_block_raw_pow(Hn, raw[hb_t], floor[hb_t], -0.5)
+            Ufh = Uf[hb_t]
+            G = G.clone()
+            G[hb_t] = self._hb_left(Hn_ih, self._hb_left(Hw_h, Ufh))
+            for t, st in zip(hb_t, sts):
+                st[f"hbHw_{side}"].copy_(Hn[hb_t.index(t)])
+            if self._hb_refresh_printed != step:      # one line per refresh step
+                self._hb_refresh_printed = step
+                _, lam, _ = head_block_damped_isqrt(Hn[:1], raw[hb_t[:1]], self._hb_delta())
+                self._hb_marker(f"refresh@{step}", idxs[js[hb_t[0]]], side, lam[0], Hn[0])
         Gg = G.transpose(-2, -1) @ G
         Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
         Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
@@ -5386,6 +5724,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def step(self, closure=None):
         self._lr_cache = {}
         self._migrate_to_compact()
+        if self._hb_on and not self._hb_all_seeded:
+            self._hb_seed()
         self._stream = {} if self.dump_stream_dir else None
         loss = super().step(closure)
         if self._stream is not None:
@@ -15077,6 +15417,7 @@ def build_optimizer(
     cw_merged_lora_scale: float = 1.0,
     cw_merged_keep_split: bool = False,
     head_split_msign: str = "off",
+    head_block_base: str = "off",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

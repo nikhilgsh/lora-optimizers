@@ -1470,6 +1470,13 @@ def make_parser():
                              "the q_proj / k_proj pairs by a per-attention-head msign over each head's head_dim x r "
                              "row block (layout from the model config); every other pair, the A side, the metric and "
                              "the magnitude rule unchanged. Eager optimizer step only. Default off.")
+    parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
+                        help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
+                             "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
+                             "head_dim x head_dim blocks of the same statistic) on the q/k/v_proj output (B) and "
+                             "o_proj input (A) sides, the Nystrom rank-k part estimated in its whitened coordinates "
+                             "(head layout from the model config). Every other side unchanged. Eager optimizer step "
+                             "only. Default off.")
     parser.add_argument("--cw_merged_keep_split", action=argparse.BooleanOptionalAction, default=False,
                         help="With --cw_merged_fro: apply the merged rule's one per-pair scalar to the STANDARD rule's "
                              "dA, dB (spectral normalization and c_A, c_B kept), so ||(lora_alpha/r)(B dA + dB A)||_F = lr "
@@ -2102,6 +2109,8 @@ def rside_switch_step(args):
 def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targets, svd_rank):
     """build_optimizer with every CLI knob forwarded. Returns (optimizer, svd_niter)."""
     svd_niter = None if args.svd_niter < 0 else args.svd_niter
+    if getattr(args, "head_block_base", "off") != "off" and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--head_block_base is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
     # lora_A/lora_B traversal works regardless of wrapping. The pair_state
     # tensors hold direct references to the underlying nn.Parameter objects,
@@ -2187,6 +2196,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_merged_lora_scale=args.lora_alpha / args.lora_r,
         cw_merged_keep_split=args.cw_merged_keep_split,
         head_split_msign=args.head_split_msign,
+        head_block_base=args.head_block_base,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2389,6 +2399,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_merged_fro": getattr(optimizer, "cw_merged_fro", args.cw_merged_fro),
             "cw_merged_keep_split": getattr(optimizer, "cw_merged_keep_split", args.cw_merged_keep_split),
             "head_split_msign": getattr(optimizer, "head_split_msign", args.head_split_msign),
+            "head_block_base": getattr(optimizer, "head_block_base", args.head_block_base),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),

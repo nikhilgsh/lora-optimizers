@@ -53,6 +53,9 @@
 #      the Llama attention/MLP LoRA projections; always passed explicitly as --fused_lora)
 #  43: head_split_msign (OPTIONAL — default off; off | qk: per-attention-head msign of the q_proj/k_proj B direction,
 #      eager optimizer step only (set STEP_COMPILE_MODE=off); always passed explicitly as --head_split_msign)
+#  44: head_block_base (OPTIONAL — default off; off | on: head-block-diagonal base under the Nystrom rank-k part on the
+#      q/k/v_proj B and o_proj A sides, needs precond one-sided; eager optimizer step only (set STEP_COMPILE_MODE=off);
+#      always passed explicitly as --head_block_base)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -146,6 +149,11 @@ head_split_msign=${43:-off}
 case "$head_split_msign" in
     off|qk) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: head_split_msign (43) must be off or qk, got '$head_split_msign'" >&2; exit 2 ;;
+esac
+head_block_base=${44:-off}
+case "$head_block_base" in
+    off|on) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: head_block_base (44) must be off or on, got '$head_block_base'" >&2; exit 2 ;;
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
@@ -257,6 +265,7 @@ python train_lora.py \
     "${rwarm_args[@]}" \
     --fused_lora "$fused_lora" \
     --head_split_msign "$head_split_msign" \
+    --head_block_base "$head_block_base" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \

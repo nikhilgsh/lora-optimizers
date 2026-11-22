@@ -156,6 +156,8 @@ class OptimizerConfig:
     cw_merged_keep_split: bool = False
     # CurvatureWhitenLoRA: "qk" = per-attention-head msign of the q_proj / k_proj B direction; "off" = unchanged.
     head_split_msign: str = "off"
+    # kl-lowrank-polar-lora: "on" = head-block-diagonal base (q/k/v B, o A sides) under the Nystrom rank-k part.
+    head_block_base: str = "off"
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0
