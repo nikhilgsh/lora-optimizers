@@ -1,0 +1,5 @@
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh: line 230: ank_rank: command not found

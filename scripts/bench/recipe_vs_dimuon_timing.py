@@ -239,7 +239,7 @@ def report(out_dir: Path, txt: Path | None, diag_ref: Path | None = None):
             w(f"  B{B}: s_dimuon/s_recipe = {amort[f'dimuon_b{B}']:.3f}/{amort[f'recipe_b{B}']:.3f} = {ratio:.3f}; "
               f"step speedup {lo:.2f}-{hi:.2f}x -> wall speedup {lo * ratio:.3f}-{hi * ratio:.3f}x")
     w("  Same-card model (forward/backward identical across arms, so the arms differ only by optimizer work):")
-    w("    s_recipe = s_dimuon + (opt_recipe - opt_dimuon) + (diag_recipe - diag_dimuon)/100 + refresh/200")
+    w("    s_recipe = s_dimuon + (opt_recipe - opt_dimuon) + diag_recipe/D_recipe - diag_dimuon/D_dimuon + refresh/200")
     for B in (16, 128):
         rn, dn = f"recipe_b{B}", f"dimuon_b{B}"
         if rn in S and dn in S:

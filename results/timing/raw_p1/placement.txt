@@ -1,0 +1,10 @@
+recipe_b16 workergpu192 7519918 gpu0
+dimuon_b16 workergpu192 7519918 gpu1
+recipe_b128 workergpu192 7519918 gpu2
+dimuon_b128 workergpu192 7519918 gpu3
+dimuon_b128 (rerun) workergpu192 7519918 gpu3
+ALLDONE
+recipe_b16_rep (rerun) workergpu192 7519918 gpu0
+recipe_b16_eighbasis (diag) workergpu192 7519918 gpu1
+DIAGDONE
+RERUNDONE

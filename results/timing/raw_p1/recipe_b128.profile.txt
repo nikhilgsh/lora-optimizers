@@ -1,0 +1,38 @@
+===== step 30 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         0.00%       0.000us         0.00%       0.000us       0.000us     128.337ms       147.67%     128.337ms     128.337ms             1  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step        19.25%      25.204ms       100.00%     130.953ms     130.953ms       0.000us         0.00%      87.912ms      87.912ms             1  
+                                              aten::bmm         4.87%       6.379ms         7.20%       9.426ms      12.146us      39.651ms        45.62%      39.651ms      51.096us           776  
+                                           aten::matmul         1.58%       2.076ms         8.93%      11.691ms      22.483us       0.000us         0.00%      33.406ms      64.242us           520  
+                                              aten::mul         1.21%       1.579ms         2.39%       3.124ms       7.657us       8.288ms         9.54%       8.288ms      20.314us           408  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us       7.375ms         8.49%       7.375ms      45.523us           162  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us       7.050ms         8.11%       7.050ms      46.079us           153  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       6.354ms         7.31%       6.354ms      30.993us           205  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       5.425ms         6.24%       5.425ms      84.761us            64  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       5.172ms         5.95%       5.172ms      31.540us           164  
+                                            aten::copy_         1.10%       1.436ms        12.19%      15.957ms      22.040us       5.010ms         5.77%       5.010ms       6.920us           724  
+                                             aten::add_         0.49%     638.701us         1.20%       1.566ms       6.116us       4.683ms         5.39%       4.683ms      18.293us           256  
+                                           aten::square         0.05%      66.771us         0.72%     945.914us      14.780us       0.000us         0.00%       4.486ms      70.088us            64  
+                                              aten::pow         0.42%     552.025us         0.67%     879.143us      13.737us       4.486ms         5.16%       4.486ms      70.088us            64  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       4.486ms         5.16%       4.486ms      70.088us            64  
+                                              aten::add         0.81%       1.059ms         1.57%       2.062ms       7.582us       4.239ms         4.88%       4.239ms      15.585us           272  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us       4.195ms         4.83%       4.195ms      66.595us            63  
+                             Torch-Compiled Region: 1/1         1.13%       1.480ms         2.72%       3.561ms     890.221us       0.000us         0.00%       4.064ms       1.016ms             4  
+std::enable_if<!(false), void>::type internal::gemvx...         0.00%       0.000us         0.00%       0.000us       0.000us       4.017ms         4.62%       4.017ms     111.586us            36  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       3.527ms         4.06%       3.527ms      26.721us           132  
+                             Torch-Compiled Region: 1/0         1.22%       1.599ms         2.90%       3.798ms     949.592us       0.000us         0.00%       3.342ms     835.581us             4  
+                               aten::linalg_vector_norm         3.10%       4.057ms         5.93%       7.768ms      10.441us       3.195ms         3.68%       3.195ms       4.294us           744  
+                                            aten::stack         0.23%     295.891us         2.68%       3.508ms      48.728us       0.000us         0.00%       3.128ms      43.450us            72  
+                                              aten::cat         0.65%     847.232us         2.42%       3.174ms      44.081us       3.056ms         3.52%       3.128ms      43.450us            72  
+void at::native::(anonymous namespace)::CatArrayBatc...         0.00%       0.000us         0.00%       0.000us       0.000us       2.984ms         3.43%       2.984ms      74.604us            40  
+                                         aten::isfinite         0.78%       1.016ms         7.81%      10.227ms      37.600us       0.000us         0.00%       2.979ms      10.951us           272  
+                                              aten::div         1.49%       1.955ms         2.88%       3.769ms       7.853us       2.793ms         3.21%       2.793ms       5.819us           480  
+                                              aten::sum         0.52%     686.656us         0.87%       1.146ms      15.076us       2.685ms         3.09%       2.685ms      35.332us            76  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       2.135ms         2.46%       2.135ms      73.628us            29  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       2.095ms         2.41%       2.095ms      30.810us            68  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 130.955ms
+Self CUDA time total: 86.909ms
+

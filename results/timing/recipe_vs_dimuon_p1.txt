@@ -1,0 +1,96 @@
+Per-step wall time and optimizer.step share: Nystrom recipe vs DiMuon, Llama-3.2-1B OpenMath r256 packed_v1
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (exclusive card), cells run back to back.
+Driver: scripts/bench/recipe_vs_dimuon_timing.py (argv = production config event; overrides: checkpoint
+args dropped, --halt_after_step N, --optim_step_timing [+profile steps]); raw logs in results/timing/raw_p1
+
+Definitions
+  s/step      median synced wall between consecutive step ends, steps > 5, excluding profiled steps,
+              diagnostics/merged-step logging steps (step % D == 0) and Nystrom refresh steps
+  opt ms      median synced optimizer.step() time on the same steps
+  opt share   opt ms / s/step
+  refresh s   extra optimizer time of one Nystrom refresh (every 200 steps; measured in recipe_b16 at
+              step 200, reused at B128); amortized = refresh s / 200
+  diag excess step_sec of a step-%100 step (optimizer diagnostics + merged-step logging) minus s/step;
+              measured per arm in a B16 run reaching step 100, reused at B128
+  amort s/step  s/step + (diag excess)/D + refresh s/200, D = the cell's --optim_diagnostics_every
+              (= its merged_step cadence)  -- the production-comparable rate
+  cadence D: dimuon_b16 1000/1000, recipe_b16 1000/1000, recipe_b128 1000/1000, dimuon_b128 1000/1000
+
+arm         B    n   s/step   opt ms opt share refresh s refr/step ms diag excess s amort s/step
+------------------------------------------------------------------------------------------------
+recipe     16  202    1.531    104.8      6.8%      2.66         13.3         5.307        1.550
+dimuon     16   53    1.475     33.1      2.2%      0.00          0.0         0.044        1.475
+recipe    128   39   11.532    108.7      0.9%      2.66         13.3         5.307       11.550
+dimuon    128   39   11.377     33.1      0.3%      0.00          0.0         0.044       11.377
+
+Nystrom refresh step(s) observed (step, optim_sec, refresh_sec, step_sec):
+  recipe_b16: [(200, 2.768, 2.663, 4.199)]
+  recipe_b128: []
+Diagnostics/merged-step logging steps (step, optim_sec, step_sec):
+  dimuon_b16: []
+  recipe_b16: []
+  recipe_b128: []
+  dimuon_b128: []
+  dimuon_b16_d100: [(100, 0.033, 1.509)]
+  recipe_b16_ref: [(100, 5.371, 6.836)]
+
+Wall speedup of the recipe over DiMuon implied by the measured per-step speedups
+  wall = step_speedup * s_dimuon / s_recipe   (leaderboard.wall_speedup_from_frac form, DiMuon as reference)
+  B16: s_dimuon/s_recipe = 1.475/1.550 = 0.951; step speedup 1.09-1.12x -> wall speedup 1.037-1.066x
+  B128: s_dimuon/s_recipe = 11.377/11.550 = 0.985; step speedup 1.06-1.09x -> wall speedup 1.044-1.074x
+  Same-card model (forward/backward identical across arms, so the arms differ only by optimizer work):
+    s_recipe = s_dimuon + (opt_recipe - opt_dimuon) + diag_recipe/D_recipe - diag_dimuon/D_dimuon + refresh/200
+    B16: s_recipe = 1.475 + 0.090 = 1.565 (measured 1.550); ratio 0.942 -> wall speedup 1.027-1.055x
+    B128: s_recipe = 11.377 + 0.094 = 11.471 (measured 11.550); ratio 0.992 -> wall speedup 1.051-1.081x
+
+SANITY 1: train loss windows vs production (same seed, data order, lr schedule; window = last 10 steps)
+  dimuon_b16: step 10: 0.68291 vs 0.68290 (d=+0.00001)  [windows with differing token counts (resumed production) omitted]
+  recipe_b16: step 10: 0.66859 vs 0.66853 (d=+0.00006); step 20: 0.64007 vs 0.64002 (d=+0.00005); step 30: 0.62893 vs 0.62876 (d=+0.00016); step 40: 0.59843 vs 0.59865 (d=-0.00022)  [windows with differing token counts (resumed production) omitted]
+  recipe_b128: step 10: 0.75442 vs 0.75457 (d=-0.00015); step 20: 0.59903 vs 0.60237 (d=-0.00335); step 30: 0.57108 vs 0.57394 (d=-0.00286); step 40: 0.55565 vs 0.55817 (d=-0.00253)  [windows with differing token counts (resumed production) omitted]
+  dimuon_b128: step 10: 0.64549 vs 0.64540 (d=+0.00009)  [windows with differing token counts (resumed production) omitted]
+SANITY 2: s/step vs production logs on the same GPU class (timing.steady_state_s_per_step, 250..max_steps)
+  recipe_b16: bench amort 1.550 vs production 1.599, 1.598, 1.606 (bench/prod median = 0.969)
+  dimuon_b16: production ran on H100 (workergpu205/151/154); no same-GPU production rate to compare
+  recipe_b128: production ran on H100 (tmpl_h100_6h); no same-GPU production rate to compare
+  dimuon_b128: bench amort 11.377 vs production 11.522, 11.424, 10.959 (bench/prod median = 0.996)
+
+Placement (cell, node, slurm job, GPU index/uuid/name at launch); timed cells never shared a card
+  recipe_b16 workergpu192 7519918 gpu0
+  dimuon_b16 workergpu192 7519918 gpu1
+  recipe_b128 workergpu192 7519918 gpu2
+  dimuon_b128 workergpu192 7519918 gpu3
+  dimuon_b128 (rerun) workergpu192 7519918 gpu3
+  ALLDONE
+  recipe_b16_rep (rerun) workergpu192 7519918 gpu0
+  recipe_b16_eighbasis (diag) workergpu192 7519918 gpu1
+  DIAGDONE
+  RERUNDONE
+
+Pass 1 (commit b2b08eff) vs before (results/timing/recipe_vs_dimuon.txt, commit ba103f1b)
+  Changes: production wrappers log optimizer diagnostics and merged_step every 1000 steps (was 100), both arms;
+  Nystrom refresh basis by Cholesky-QR of F instead of eigh(FtF) (eigh(Kfull) unchanged). The normal step is untouched.
+  arm     B    amort s/step before -> after   diag ms/step before -> after   refresh ms/step before -> after
+  recipe  16   1.600 -> 1.550 (-3.1%)          53.1 -> 5.3                     18.1 -> 13.3
+  dimuon  16   1.461 -> 1.475 (+1.0%, node)    0.44 -> 0.04                    -
+  recipe  128  11.553 -> 11.550                53.1 -> 5.3                     18.1 -> 13.3
+  dimuon  128  11.625 -> 11.377 (-2.1%, node)  0.44 -> 0.04                    -
+  The steady s/step and opt ms move by node-to-node noise only (different node, workergpu192 vs 178/180).
+  Implied wall speedup of the recipe over DiMuon (measured ratio form): B16 0.995-1.023x -> 1.037-1.066x;
+  B128 1.067-1.097x -> 1.044-1.074x (the B128 shift is the DiMuon cell's -2.1% node difference, not pass 1).
+
+Notes
+  * Diagnostics excess per diagnostics step is reused from the cadence-100 runs in results/timing/raw (recipe
+    5.307 s, dimuon 0.044 s; pass 1 does not change the diagnostics code), amortized over D = 1000.
+  * Refresh like-for-like on this node, concurrent on separate cards (recipe_b16 vs recipe_b16_eighbasis, the
+    same argv with the refresh basis forced to eigh through ~/.tmp_scripts/train_with_refresh_basis.py):
+    cholqr 2.66 s vs eigh 4.05 s per refresh. Synthetic-state microbench at the same shapes
+    (scripts/bench/nystrom_refresh_basis_timing.py, refresh_basis_bench.txt): 0.75 s vs 1.34 s.
+  * recipe_b16_contended.out: the first pass-1 recipe_b16 run, refresh 9.10 s and opt 113 ms, taken while the
+    node was crowded (three other jobs started on it, plus a misplaced launch of mine); superseded by the rerun.
+  * dimuon_b128.killed_step32.*: the first dimuon_b128 run was SIGTERMed at step 32 by a name-based pkill in my
+    sanity script; rerun alone on GPU3.
+  * Loss sanity, production wrappers at their new defaults, B16, 40 steps (sanity_*.out, config confirms
+    optim_diagnostics_every 1000 / merged_step_every 1000): recipe 0.66857 / 0.64015 / 0.62903 / 0.59869 vs
+    production 0.66853 / 0.64002 / 0.62876 / 0.59865 (steps 10/20/30/40); DiMuon 0.68295 at step 10 vs 0.68290.
+    Post-refresh window (step 210, recipe B16): cholqr 0.54426 and 0.54477, eigh-basis 0.54475, old bench
+    0.54408, production 0.54491 -- the spread among identical-code runs (8e-4) covers the cholqr runs.

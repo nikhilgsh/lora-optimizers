@@ -1,0 +1,4 @@
+1, 0 MiB
+NVIDIA RTX PRO 6000 Blackwell Server Edition 112 pairs
+refresh basis=eigh    s: 2.826 1.344 1.348   min 1.344
+refresh basis=cholqr  s: 0.746 0.755 0.755   min 0.746
