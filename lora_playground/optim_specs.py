@@ -119,14 +119,14 @@ _CW = _optim.CurvatureWhitenLoRA
 _CW_PRECOND_SKIP: set = set()
 _CW_SOAP_SKIP = {"cw_nesterov", "cw_picard_iters", "cw_no_radius", "cw_no_diag_curv",
                  "precond", "msign",
-                 "cw_unpinned", "cw_solved_rho", "cw_fro_magnitude", "cw_merged_fro", "cw_merged_lora_scale", "cw_merged_keep_split", "cw_rebalance_every", "cw_step_schedule", "cw_factor_a", "cw_factor_b"} | _CW_PRECOND_SKIP  # soap_v=True: all cw_* invalid
+                 "cw_unpinned", "cw_solved_rho", "cw_fro_magnitude", "cw_merged_fro", "cw_merged_lora_scale", "cw_merged_keep_split", "cw_rebalance_every", "cw_step_schedule", "cw_factor_a", "cw_factor_b", "head_split_msign"} | _CW_PRECOND_SKIP  # soap_v=True: all cw_* invalid
 # `precond` and `msign` are NOT skipped here: both are defined on every branch of
 # this family. `precond` selects what fills (C_B, C_A) and subsumes what these specs
 # pin as diag_metric — product where True, factorwise where False — so forwarding it
 # is what lets one optimizer name reach all three. `msign` is orthogonal to it and
 # valid wherever a matrix sign is applied at all (use_polar=True).
 _CW_ABL_SKIP = {"cw_no_radius", "cw_no_diag_curv", "cw_unpinned", "cw_solved_rho", "cw_fro_magnitude", "cw_merged_fro", "cw_merged_lora_scale", "cw_merged_keep_split", "cw_rebalance_every", "cw_step_schedule",
-                "cw_factor_a", "cw_factor_b"} | _CW_PRECOND_SKIP  # kl-shampoo/flatout
+                "cw_factor_a", "cw_factor_b", "head_split_msign"} | _CW_PRECOND_SKIP  # kl-shampoo/flatout
 
 spec("curvature-whiten-lora", _CW, skip=_CW_SOAP_SKIP,
      fixed={"kl_coupled": False, "soap_v": True, "diag_metric": False, "use_polar": False, "cw_nesterov": False})

@@ -1577,6 +1577,42 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
     return -s.view(-1, 1, 1) * dA, -s.view(-1, 1, 1) * dB, s, hit
 
 
+def _head_split_dims(model, adapter_name, pairs):
+    """head_split_msign="qk": per pair, the attention head_dim h for q_proj / k_proj pairs
+    (0 elsewhere), from the model config (num_attention_heads, num_key_value_heads,
+    head_dim or hidden_size / num_attention_heads). Raises if no config is found, no q/k
+    pair exists, or a pair's d_out is not heads x head_dim."""
+    import re
+    cfg = None
+    for obj in (model, getattr(model, "base_model", None),
+                getattr(getattr(model, "base_model", None), "model", None)):
+        c = getattr(obj, "config", None) if obj is not None else None
+        if c is not None and getattr(c, "num_attention_heads", None):
+            cfg = c
+            break
+    if cfg is None:
+        raise ValueError("head_split_msign needs a model config with num_attention_heads.")
+    n_q = int(cfg.num_attention_heads)
+    n_kv = int(getattr(cfg, "num_key_value_heads", None) or n_q)
+    h = int(getattr(cfg, "head_dim", None) or cfg.hidden_size // n_q)
+    named = collect_lora_pairs_named(model, adapter_name)
+    if len(named) != len(pairs) or any(a is not A or b is not B for (a, b, _), (A, B) in zip(named, pairs)):
+        raise ValueError("head_split_msign: named LoRA pairs do not match the optimizer's pairs.")
+    dims = []
+    for _, B, name in named:
+        m = re.search(r"(?:^|\.)(q_proj|k_proj)(?:\[|$)", name)
+        if m is None:
+            dims.append(0)
+            continue
+        heads = n_q if m.group(1) == "q_proj" else n_kv
+        if B.shape[0] != heads * h:
+            raise ValueError(f"head_split_msign: {name} d_out={B.shape[0]} != {heads} heads x {h}")
+        dims.append(h)
+    if not any(dims):
+        raise ValueError("head_split_msign='qk' found no q_proj / k_proj LoRA pair.")
+    return dims
+
+
 class CurvatureWhitenLoRA(Optimizer):
     """SOAP-on-momentum in the affordable S⊗D curvature basis.
 
@@ -1707,7 +1743,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
                  cw_small_side=True, center_stats=False, cw_rside_switch_step=None,
                  cw_rside_estimator=None, cw_rside_direction=None, cw_rside_switch_kind="both",
-                 cw_rside_ramp_steps=0):
+                 cw_rside_ramp_steps=0, head_split_msign="off"):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -1715,6 +1751,16 @@ class CurvatureWhitenLoRA(Optimizer):
         super().__init__([{"params": params, "lr": lr}], {})
         self.pairs = pairs
         self.eps = eps
+        # head_split_msign (default "off" = unchanged): "qk" replaces the B-side msign of the q_proj
+        # and k_proj pairs by a per-attention-head msign over each head's (head_dim x r) row block
+        # of z_B (`_head_split_B`); every other pair, the A side, the metric and the magnitude rule
+        # are unchanged. Head layout from the model config (`_head_split_dims`).
+        if head_split_msign not in {"off", "qk"}:
+            raise ValueError(f"head_split_msign must be 'off' or 'qk', got {head_split_msign!r}")
+        self.head_split_msign = str(head_split_msign)
+        self._head_split_dim = ([0] * len(pairs) if self.head_split_msign == "off"
+                                else _head_split_dims(model, adapter_name, pairs))
+        self._head_split_marker_pending = self.head_split_msign != "off"
         # cw_small_side: when r exceeds a layer's width, do the product-metric
         # whitening on the d x d side instead of the rank-deficient r x r Gram
         # (see `_small_side_sides`). Inert for every pair with r <= min(d_in, d_out).
@@ -1735,6 +1781,9 @@ class CurvatureWhitenLoRA(Optimizer):
                 f"CurvatureWhitenLoRA polar_method must be 'ns' or 'polar_express', "
                 f"got {polar_method!r}")
         self.polar_method = str(polar_method)
+        if self.head_split_msign != "off" and not (self.use_polar and msign == "full"
+                                                   and self.polar_method == "polar_express"):
+            raise ValueError("head_split_msign requires use_polar, msign='full' and polar_method='polar_express'.")
         # Small-side Shampoo inverse-sqrt S^{-1/2} method, computed fresh every step
         # on the small-side Gram (form-once: S^{-1} = S^{-1/2} @ S^{-1/2}):
         #   'eigh'     = the QR eigenbasis (SOAP Alg 4, the validated default);
@@ -2632,6 +2681,9 @@ class CurvatureWhitenLoRA(Optimizer):
         eager body instead (`_compiled_step_needs_eager`). Configs whose traced math
         would read the counter or store graph outputs across steps are refused
         (`_static_step_unsupported`)."""
+        if getattr(self, "head_split_msign", "off") != "off":
+            raise ValueError("head_split_msign is eager-only: the compiled optimizer step is not supported "
+                             "(run with STEP_COMPILE_MODE=off / no --step_compile).")
         cudagraphs = mode in ("reduce-overhead", "max-autotune")
         self._static_step = cudagraphs if static_step is None else bool(static_step)
         if self._static_step:
@@ -3125,6 +3177,47 @@ class CurvatureWhitenLoRA(Optimizer):
         Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in (zA, zB)]
         outA, outB = _polar_express_gram_multi(Xs, nsteps=self.ns_steps, dtype=torch.float32)
         return outA, outB
+
+    def _head_split_B(self, zB_pre, zB_out, idxs):
+        """head_split_msign: for the pairs of this shape group with a head layout
+        (``_head_split_dim[i] = h > 0``: q_proj / k_proj), replace the B-side direction
+        msign(Z_B) (Z_B: d_out x r, the whitened momentum `_cw_apply_grouped` feeds the
+        polar) by the per-head msign over its row blocks,
+
+            [msign(Z_B[0:h]); msign(Z_B[h:2h]); ...],   each block h x r,
+
+        each block Frobenius-normalized on its own then PolarExpress (`_polar_ns_guarded`'s
+        polar_express branch), so every head block has all h singular values 1. Rows of the
+        other pairs keep ``zB_out``. Downstream (un-whiten, merged_fro_step's Frobenius
+        normalization of W_B and its single per-pair scale s) is unchanged, so the total
+        merged step size is set exactly as before."""
+        hd = [self._head_split_dim[i] for i in idxs]
+        sel = [j for j, h in enumerate(hd) if h]
+        if not sel:
+            return zB_out
+        h = hd[sel[0]]
+        if any(hd[j] != h for j in sel):
+            raise RuntimeError(f"head_split_msign: mixed head_dim {sorted(set(hd[j] for j in sel))} in one shape group")
+        Z = zB_pre[sel]                                   # (s, d_out, r)
+        ns, d, r = Z.shape
+        Zh = Z.reshape(ns * (d // h), h, r)
+        Xh = Zh / (Zh.flatten(1).norm(dim=1).view(-1, 1, 1) + self.eps)
+        Oh = self._polar_poly_batched(Xh)                 # (ns * H, h, r), rows orthonormal
+        if self._head_split_marker_pending and not torch.compiler.is_compiling():
+            self._head_split_marker(idxs[sel[0]], Oh[: d // h])
+        out = zB_out.clone()
+        out[sel] = Oh.reshape(ns, d, r).to(zB_out.dtype)
+        return out
+
+    def _head_split_marker(self, gi, Oh):
+        """One-time proof the head-split branch ran: per-head singular values of the
+        first q/k pair's direction blocks (sqrt of the h x h Gram's eigenvalues)."""
+        self._head_split_marker_pending = False
+        with torch.no_grad():
+            sv = torch.linalg.eigvalsh(Oh.float() @ Oh.float().transpose(-2, -1)).clamp_min(0).sqrt()
+        print(f"[head_split_msign] pair={gi} heads={Oh.shape[0]} head_dim={Oh.shape[1]} "
+              f"per-head sv min={sv.amin().item():.4f} max={sv.amax().item():.4f} "
+              f"head0 sv[:4]={[round(v, 4) for v in sv[0, :4].tolist()]}", flush=True)
 
     def _validate_factorwise_shadow_config(self):
         """Fail closed when the heavy factorwise shadow is not the paper path.
@@ -3906,6 +3999,7 @@ class CurvatureWhitenLoRA(Optimizer):
                     if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
                     # Small-side z has a different shape than the r-side z, so its
                     # warm σ_max start vector is cached under its own key.
+                    zB_pre = zB
                     if self._polar_pair_ok(zA, zB, grp):
                         zA, zB = self._polar_pair(zA, zB)
                     else:
@@ -3913,6 +4007,8 @@ class CurvatureWhitenLoRA(Optimizer):
                             zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
                         zB = self._split_direction_op(
                             zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
+                    if self.head_split_msign != "off":     # q/k B sides: per-head msign (head_split_msign)
+                        zB = self._head_split_B(zB_pre, zB, idxs)
                     if timer: timer.stop()
                 if self.flat_outer:
                     # flat_outer: skip the un-whiten (flat-spectrum probe).
@@ -14980,6 +15076,7 @@ def build_optimizer(
     cw_merged_fro: bool = False,
     cw_merged_lora_scale: float = 1.0,
     cw_merged_keep_split: bool = False,
+    head_split_msign: str = "off",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

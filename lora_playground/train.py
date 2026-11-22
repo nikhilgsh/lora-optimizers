@@ -1465,6 +1465,11 @@ def make_parser():
                              "scalar so ||(lora_alpha/r)(B dA + dB A)||_F = lr (dB dA excluded); no radius, no "
                              "sigma_max(W) pin, no rank factor. Incompatible with --cw_unpinned/--cw_no_radius/"
                              "--cw_fro_magnitude/--cw_solved_rho/--cw_step_schedule. Forces the eager optimizer step.")
+    parser.add_argument("--head_split_msign", choices=["off", "qk"], default="off",
+                        help="CurvatureWhitenLoRA (kl-*-polar-lora, PolarExpress): 'qk' replaces the B-side msign of "
+                             "the q_proj / k_proj pairs by a per-attention-head msign over each head's head_dim x r "
+                             "row block (layout from the model config); every other pair, the A side, the metric and "
+                             "the magnitude rule unchanged. Eager optimizer step only. Default off.")
     parser.add_argument("--cw_merged_keep_split", action=argparse.BooleanOptionalAction, default=False,
                         help="With --cw_merged_fro: apply the merged rule's one per-pair scalar to the STANDARD rule's "
                              "dA, dB (spectral normalization and c_A, c_B kept), so ||(lora_alpha/r)(B dA + dB A)||_F = lr "
@@ -2181,6 +2186,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_merged_fro=args.cw_merged_fro,
         cw_merged_lora_scale=args.lora_alpha / args.lora_r,
         cw_merged_keep_split=args.cw_merged_keep_split,
+        head_split_msign=args.head_split_msign,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2382,6 +2388,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_fro_magnitude": getattr(optimizer, "cw_fro_magnitude", args.cw_fro_magnitude),
             "cw_merged_fro": getattr(optimizer, "cw_merged_fro", args.cw_merged_fro),
             "cw_merged_keep_split": getattr(optimizer, "cw_merged_keep_split", args.cw_merged_keep_split),
+            "head_split_msign": getattr(optimizer, "head_split_msign", args.head_split_msign),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),

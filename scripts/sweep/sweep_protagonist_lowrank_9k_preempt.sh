@@ -51,6 +51,8 @@
 #      at steps 1, 2, 4, ... below lowrank_refresh_every), 0 = --no-lowrank_refresh_warmup, always explicit)
 #  42: fused_lora (OPTIONAL — default off; off | bf16 | fp32: lorakit.layers.fused_lora autograd Functions for
 #      the Llama attention/MLP LoRA projections; always passed explicitly as --fused_lora)
+#  43: head_split_msign (OPTIONAL — default off; off | qk: per-attention-head msign of the q_proj/k_proj B direction,
+#      eager optimizer step only (set STEP_COMPILE_MODE=off); always passed explicitly as --head_split_msign)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -139,6 +141,11 @@ fused_lora=${42:-off}
 case "$fused_lora" in
     off|bf16|fp32) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: fused_lora (42) must be off, bf16 or fp32, got '$fused_lora'" >&2; exit 2 ;;
+esac
+head_split_msign=${43:-off}
+case "$head_split_msign" in
+    off|qk) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: head_split_msign (43) must be off or qk, got '$head_split_msign'" >&2; exit 2 ;;
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
@@ -249,6 +256,7 @@ python train_lora.py \
     "${live_args[@]}" \
     "${rwarm_args[@]}" \
     --fused_lora "$fused_lora" \
+    --head_split_msign "$head_split_msign" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
