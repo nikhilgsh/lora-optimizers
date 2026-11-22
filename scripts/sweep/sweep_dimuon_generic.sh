@@ -61,9 +61,19 @@ fi
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/inductor_${USER:-u}_$$}"
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
-# Opt-in whole-step compiled optimizer step (off unless STEP_COMPILE_MODE is set): reduce-overhead replays the
-# normal step as one CUDA graph (train.py --step_compile_mode). Unset = the eager step, as before.
-[ -n "${STEP_COMPILE_MODE:-}" ] && compile_args+=(--step_compile --step_compile_mode "$STEP_COMPILE_MODE")
+# Compiled optimizer step, ON by default for dimuon-lora: reduce-overhead replays the whole step (all shape
+# groups) as one CUDA graph (train.py --step_compile_mode; results/timing/recipe_vs_dimuon_final.txt).
+# dimuon-split-lora has no compiled path (step_compile.supports_step_compile), so it defaults to eager.
+# STEP_COMPILE_MODE=off (or none/eager/0) runs the eager step; any other value is passed as the mode.
+if [ "$optimizer" = "dimuon-lora" ]; then
+    step_compile_mode="${STEP_COMPILE_MODE:-reduce-overhead}"
+else
+    step_compile_mode="${STEP_COMPILE_MODE:-off}"
+fi
+case "$step_compile_mode" in
+    off|none|eager|0) ;;
+    *) compile_args+=(--step_compile --step_compile_mode "$step_compile_mode") ;;
+esac
 
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
