@@ -13,8 +13,9 @@ state and see the same batches), so every comparison below is at one truth.
 
 KL(T̃‖M) at M's best overall scale (head_tail.kl_best_scale), nats. Step error as dside_step_err: Ḡ = B128 mean
 gradient, W = M^-1/2; lin = 1 - cos(Ḡ W, Ḡ T̃^-1/2) (A; B: W Ḡ), polar = 1 - cos(msign(ḠW)W, same with T̃).
-retained = (KL nys - KL hblk) / (KL orc256 - KL head_r256): the fraction of the oracle advantage of the head-block
-base (same rank-256 construction, base swapped) that the realized metrics keep.
+closed = (KL nys - KL hblk) / (KL nys - KL head_r256): the fraction of realized Nystrom's gap to the head-block +
+rank-256 oracle that the realized head-block metric closes; adv (json "retained") = (KL nys - KL hblk) /
+(KL orc256 - KL head_r256): the realized gain over the oracles' gain from the same base swap.
 
 Usage (GPU):  python scripts/diag/head_block_score.py gpu --ckpt <ckpt_step600> --acc_out <ceph .pt> --n_draws 48
        (CPU/GPU) python scripts/diag/head_block_score.py score --acc on=<a.pt>,off=<b.pt> --out <json>
@@ -166,8 +167,9 @@ def summarize(a):
     w("Oracles from T̃: diagT = diag T̃; head = blockdiag_64 T̃; orc256 = diag T̃ + top-256 KL-mass correction "
       "(structure_kl.lowrank); head_r256 = blockdiag_64(T̃) base + rank-256 correction in its whitened coordinates.")
     w("KL = KL(T̃‖M) at M's best overall scale (nats). nys/hblk = KL(nys)/KL(hblk) (>1: head-block base better). "
-      "retained = (KL nys - KL hblk)/(KL orc256 - KL head_r256): fraction of the oracle advantage of swapping the "
-      "diagonal base for the head-block base that the realized metrics keep.")
+      "closed = (KL nys - KL hblk)/(KL nys - KL head_r256): fraction of realized Nystrom's gap to the head-block + "
+      "rank-256 oracle that the realized head-block metric closes. adv = (KL nys - KL hblk)/(KL orc256 - KL head_r256): "
+      "realized gain over the oracles' gain from the same base swap (> 1 when realized Nystrom sits far above its oracle).")
     w("Step: Ḡ = B128 mean gradient, W = M^-1/2; lin = 1-cos(ḠW, ḠT̃^-1/2) (A; B: WḠ), polar = 1-cos of "
       "msign(ḠW)W vs the same with T̃ (dside_step_err definitions).")
     w("Each truth (on-branch state, off-branch state) scores BOTH realized metrics.")
@@ -178,14 +180,14 @@ def summarize(a):
     w("")
     w("TABLE 1. KL(T̃‖M), nats.")
     w(f"{'truth':>5} {'L':>3} {'side':>5} {'d':>5} | {'hblk':>8} {'nys':>8} {'nys/hblk':>8} | {'diagT':>8} {'head':>8} "
-      f"{'orc256':>8} {'head_r256':>9} | {'retained':>8}")
+      f"{'orc256':>8} {'head_r256':>9} | {'closed':>6} {'adv':>6}")
     gate = []
     for r in rows:
         k = {n: v["kl"] for n, v in r["scores"].items()}
         sd = f"{r['module'][0]}_{r['side']}"
         w(f"{r['truth']:>5} {r['layer']:>3} {sd:>5} {r['d']:>5} | {k['hblk']:8.1f} {k['nys']:8.1f} "
           f"{r['kl_ratio_nys_over_hblk']:8.2f} | {k['diagT']:8.1f} {k['head']:8.1f} {k['orc256']:8.1f} "
-          f"{k['head_r256']:9.1f} | {r['retained']:8.2f}")
+          f"{k['head_r256']:9.1f} | {(k['nys'] - k['hblk']) / (k['nys'] - k['head_r256']):6.2f} {r['retained']:6.2f}")
         if sd in ("q_B", "k_B"):
             gate.append(r["kl_ratio_nys_over_hblk"])
     w("")

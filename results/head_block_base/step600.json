@@ -1,0 +1,828 @@
+{
+ "args": {
+  "cmd": "score",
+  "acc": "on=/mnt/ceph/users/nghosh/head_block_base/acc_on.pt,off=/mnt/ceph/users/nghosh/head_block_base/acc_off.pt",
+  "out": "results/head_block_base/step600.json"
+ },
+ "meta": {
+  "on": {
+   "step": 600,
+   "N": 48,
+   "M": 1536,
+   "accum": 32,
+   "hook_relerr": 1.2800846604932303e-07,
+   "clip_draws": 0,
+   "rows_per_draw": 128,
+   "tokens_per_module": 12582912,
+   "delta": 0.0001,
+   "stored_metric_relerr": 0.0,
+   "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --no-lowrank_refresh_warmup --fused_lora off --head_split_msign off --head_block_base on --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --cw_rside_estimator none --cw_rside_direction none --cw_rside_switch_kind both --cw_rside_ramp_steps 0 --halt_after_step 600 --eval_extra_steps 600 --merged_step_every 1000 --train_loss_every 1 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step281 --resume_branch --resume_replay_original_dataloader --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/hblk_branch/on --checkpoint_keep_last 0 --keep_checkpoints --checkpoint_every 100000 --checkpoint_extra_steps 600",
+   "data_start": 300000,
+   "lora_r": 256,
+   "head_block_base": "on"
+  },
+  "off": {
+   "step": 600,
+   "N": 48,
+   "M": 1536,
+   "accum": 32,
+   "hook_relerr": 1.2880131805559358e-07,
+   "clip_draws": 0,
+   "rows_per_draw": 128,
+   "tokens_per_module": 12582912,
+   "delta": 0.0001,
+   "stored_metric_relerr": 0.0,
+   "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --no-lowrank_refresh_warmup --fused_lora off --head_split_msign off --head_block_base off --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --cw_rside_estimator none --cw_rside_direction none --cw_rside_switch_kind both --cw_rside_ramp_steps 0 --halt_after_step 600 --eval_extra_steps 600 --merged_step_every 1000 --train_loss_every 1 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step281 --resume_branch --resume_replay_original_dataloader --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/hblk_branch/off --checkpoint_keep_last 0 --keep_checkpoints --checkpoint_every 100000 --checkpoint_extra_steps 600",
+   "data_start": 300000,
+   "lora_r": 256,
+   "head_block_base": "off"
+  }
+ },
+ "git_commit": "c985fc6f8f637fb64e418d744c99603b1cda0e76",
+ "rows": [
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 214.54847784019967,
+     "lin": 0.12825669996482136,
+     "polar": 0.14085533104832182,
+     "closed": 0.774058609294433
+    },
+    "nys": {
+     "kl": 595.1063810738779,
+     "lin": 0.17295565403234459,
+     "polar": 0.29754958050462954,
+     "closed": 0.3732923919519152
+    },
+    "diagT": {
+     "kl": 949.5758044606628,
+     "lin": 0.34300148610787096,
+     "polar": 0.3044403757741748,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 39.0799359384946,
+     "lin": 0.07129821736370423,
+     "polar": 0.029835692433277328,
+     "closed": 0.9588448486630394
+    },
+    "orc256": {
+     "kl": 300.32821498573685,
+     "lin": 0.06402269057333088,
+     "polar": 0.18762378939594593,
+     "closed": 0.6837238127014869
+    },
+    "head_r256": {
+     "kl": 11.061530923250757,
+     "lin": 0.0036767906635222225,
+     "polar": 0.01244350037625197,
+     "closed": 0.9883510817448288
+    }
+   },
+   "kl_ratio_nys_over_hblk": 2.773761841914003,
+   "retained": 1.315595345751852
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 25.102796610691257,
+     "lin": 0.05989927905038617,
+     "polar": 0.057948035521763086,
+     "closed": 0.9208550898882442
+    },
+    "nys": {
+     "kl": 159.44049230938026,
+     "lin": 0.12974217872769744,
+     "polar": 0.23972492883172591,
+     "closed": 0.4973108523444112
+    },
+    "diagT": {
+     "kl": 317.17512314114833,
+     "lin": 0.3339628928050279,
+     "polar": 0.2597708862171606,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 3.4716422133376454,
+     "lin": 0.022320282474910358,
+     "polar": 0.005930754218705925,
+     "closed": 0.989054494000172
+    },
+    "orc256": {
+     "kl": 17.01405999093322,
+     "lin": 0.014414638177103978,
+     "polar": 0.0496590853042268,
+     "closed": 0.9463575206578806
+    },
+    "head_r256": {
+     "kl": 0.13853751675696913,
+     "lin": 0.00010258104717153493,
+     "polar": 0.0004629524628145809,
+     "closed": 0.9995632144306118
+    }
+   },
+   "kl_ratio_nys_over_hblk": 6.351503172418435,
+   "retained": 7.960505869033632
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 22.0597878757967,
+     "lin": 0.10393819024380058,
+     "polar": 0.04148692718395941,
+     "closed": 0.5130757941095482
+    },
+    "nys": {
+     "kl": 26.122604392639346,
+     "lin": 0.10519065032156372,
+     "polar": 0.05173104501250758,
+     "closed": 0.4233975198994536
+    },
+    "diagT": {
+     "kl": 45.30435663073138,
+     "lin": 0.13810729053234183,
+     "polar": 0.0757179831291217,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 19.90408494912026,
+     "lin": 0.04566725071765054,
+     "polar": 0.04062284298562102,
+     "closed": 0.5606584790210067
+    },
+    "orc256": {
+     "kl": 2.7886175229406263,
+     "lin": 0.002247550119805819,
+     "polar": 0.0070290143168487695,
+     "closed": 0.9384470340088878
+    },
+    "head_r256": {
+     "kl": 1.2741202061299646,
+     "lin": 0.0010498421128807278,
+     "polar": 0.0035070891663275816,
+     "closed": 0.9718764308581818
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.1841729639340839,
+   "retained": 2.682617177162399
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 429.44537434986705,
+     "lin": 0.14688349828008707,
+     "polar": 0.3101953640341132,
+     "closed": 0.5655019023357755
+    },
+    "nys": {
+     "kl": 459.2300580509818,
+     "lin": 0.1422067186069157,
+     "polar": 0.3356167532774541,
+     "closed": 0.5353667811291334
+    },
+    "diagT": {
+     "kl": 988.3711267287017,
+     "lin": 0.4297193076125627,
+     "polar": 0.34245547592725933,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 480.18377263478396,
+     "lin": 0.20308787515440863,
+     "polar": 0.2504912237349486,
+     "closed": 0.5141665315294164
+    },
+    "orc256": {
+     "kl": 223.09801472449635,
+     "lin": 0.046512632025591194,
+     "polar": 0.18115687519259227,
+     "closed": 0.77427708206845
+    },
+    "head_r256": {
+     "kl": 144.12744331872818,
+     "lin": 0.04058111002745102,
+     "polar": 0.12685944716971376,
+     "closed": 0.8541767971351415
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.0693561637407447,
+   "retained": 0.37716181067089555
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 129.88107096422755,
+     "lin": 0.0759509076397642,
+     "polar": 0.10358428344319459,
+     "closed": 0.8139118606078439
+    },
+    "nys": {
+     "kl": 395.87757437175605,
+     "lin": 0.11658033537802759,
+     "polar": 0.24210617467891293,
+     "closed": 0.4328032507353593
+    },
+    "diagT": {
+     "kl": 697.9545896287373,
+     "lin": 0.28168171485419713,
+     "polar": 0.27073388354878725,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 70.27695248842156,
+     "lin": 0.05426668443937133,
+     "polar": 0.04440908360180007,
+     "closed": 0.89931013631445
+    },
+    "orc256": {
+     "kl": 220.7042986573815,
+     "lin": 0.04945921300804923,
+     "polar": 0.15658512422529347,
+     "closed": 0.6837841573980039
+    },
+    "head_r256": {
+     "kl": 22.971846034911323,
+     "lin": 0.006916153128111779,
+     "polar": 0.02226084199325251,
+     "closed": 0.9670869045404076
+    }
+   },
+   "kl_ratio_nys_over_hblk": 3.0480005395150345,
+   "retained": 1.3452344310693127
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 14.991581535894284,
+     "lin": 0.049524389643023636,
+     "polar": 0.04406421401449767,
+     "closed": 0.9230030735897472
+    },
+    "nys": {
+     "kl": 86.75861096141739,
+     "lin": 0.09896862916893634,
+     "polar": 0.16791100673876036,
+     "closed": 0.5544068270810683
+    },
+    "diagT": {
+     "kl": 194.70363603887995,
+     "lin": 0.2884268404872734,
+     "polar": 0.18378785948594156,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 3.325743319136336,
+     "lin": 0.01851160588937062,
+     "polar": 0.005334621959556585,
+     "closed": 0.982918946010478
+    },
+    "orc256": {
+     "kl": 8.659686173306909,
+     "lin": 0.007828399842582212,
+     "polar": 0.026424970843296647,
+     "closed": 0.9555237572883453
+    },
+    "head_r256": {
+     "kl": 0.10455958321426806,
+     "lin": 7.681761266575826e-05,
+     "polar": 0.00038906141807026895,
+     "closed": 0.9994629808392824
+    }
+   },
+   "kl_ratio_nys_over_hblk": 5.787155328054721,
+   "retained": 8.388774691964665
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 11.374000074518676,
+     "lin": 0.023640291696344073,
+     "polar": 0.028540041943830863,
+     "closed": 0.7395560384713803
+    },
+    "nys": {
+     "kl": 18.782075576905754,
+     "lin": 0.03021660269219384,
+     "polar": 0.04623599757534458,
+     "closed": 0.5699245527579905
+    },
+    "diagT": {
+     "kl": 43.67158296841069,
+     "lin": 0.06191999512328117,
+     "polar": 0.07794971190637501,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 10.25242186102264,
+     "lin": 0.0164378189958031,
+     "polar": 0.021480216543597663,
+     "closed": 0.7652381442541571
+    },
+    "orc256": {
+     "kl": 3.138429788332587,
+     "lin": 0.0025839309031261415,
+     "polar": 0.00827775321611346,
+     "closed": 0.9281356530949947
+    },
+    "head_r256": {
+     "kl": 0.7137566841715852,
+     "lin": 0.0005821547766401425,
+     "polar": 0.0020028822512369038,
+     "closed": 0.9836562671729149
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.6513166391640428,
+   "retained": 3.055288356056747
+  },
+  {
+   "truth": "on",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 421.70870311089584,
+     "lin": 0.12051393762105556,
+     "polar": 0.36640193207150784,
+     "closed": 0.5541826169923258
+    },
+    "nys": {
+     "kl": 445.9519568308597,
+     "lin": 0.11433412650199981,
+     "polar": 0.38946221522276137,
+     "closed": 0.5285533998353273
+    },
+    "diagT": {
+     "kl": 945.9225216070963,
+     "lin": 0.3546277873641782,
+     "polar": 0.37185643436193083,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 548.6405392884362,
+     "lin": 0.19110683714874932,
+     "polar": 0.27198655380489156,
+     "closed": 0.41999421014280214
+    },
+    "orc256": {
+     "kl": 264.0954439208508,
+     "lin": 0.052767983646961225,
+     "polar": 0.20973011166650524,
+     "closed": 0.7208064742214194
+    },
+    "head_r256": {
+     "kl": 185.00959809647065,
+     "lin": 0.045434487743095,
+     "polar": 0.1512734738707615,
+     "closed": 0.8044135815879038
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.0574881512786531,
+   "retained": 0.30654352200770485
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 219.2233077658948,
+     "lin": 0.13013150595091638,
+     "polar": 0.14365053728042798,
+     "closed": 0.7670881573446786
+    },
+    "nys": {
+     "kl": 595.82889336673,
+     "lin": 0.17376110983197812,
+     "polar": 0.2973078948083381,
+     "closed": 0.3669669211928759
+    },
+    "diagT": {
+     "kl": 941.228686642251,
+     "lin": 0.3457401478177712,
+     "polar": 0.3009442416972883,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 39.42075724135793,
+     "lin": 0.07367771250385069,
+     "polar": 0.030175251088825572,
+     "closed": 0.9581177690386935
+    },
+    "orc256": {
+     "kl": 295.827740997649,
+     "lin": 0.06290444300890263,
+     "polar": 0.18500321383238538,
+     "closed": 0.685700462389233
+    },
+    "head_r256": {
+     "kl": 11.05658941814363,
+     "lin": 0.003662750027817241,
+     "polar": 0.012408599702308232,
+     "closed": 0.9882530254601706
+    }
+   },
+   "kl_ratio_nys_over_hblk": 2.7179085081728926,
+   "retained": 1.3224850323214377
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 25.48408664234603,
+     "lin": 0.06390197521692709,
+     "polar": 0.05935230441576744,
+     "closed": 0.9195155787759475
+    },
+    "nys": {
+     "kl": 159.69560218051652,
+     "lin": 0.1338109708229963,
+     "polar": 0.24227344740941847,
+     "closed": 0.49564572221442627
+    },
+    "diagT": {
+     "kl": 316.6337814793178,
+     "lin": 0.3315252314165381,
+     "polar": 0.26143213215491035,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 3.5998950628936655,
+     "lin": 0.023691501001610882,
+     "polar": 0.0062509156649223074,
+     "closed": 0.9886307296521714
+    },
+    "orc256": {
+     "kl": 16.848665842253922,
+     "lin": 0.014475335113938836,
+     "polar": 0.04941329663284322,
+     "closed": 0.9467881608729912
+    },
+    "head_r256": {
+     "kl": 0.13921560867083826,
+     "lin": 0.00010228667315581585,
+     "polar": 0.00047350362926124046,
+     "closed": 0.9995603261028548
+    }
+   },
+   "kl_ratio_nys_over_hblk": 6.266483253716295,
+   "retained": 8.032072489639948
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 22.166538424582768,
+     "lin": 0.09675441505662696,
+     "polar": 0.04322008969665603,
+     "closed": 0.5213011405894634
+    },
+    "nys": {
+     "kl": 26.04486611878019,
+     "lin": 0.09886224237027663,
+     "polar": 0.053056385322628796,
+     "closed": 0.43754647361928445
+    },
+    "diagT": {
+     "kl": 46.305809986425174,
+     "lin": 0.13824612094157196,
+     "polar": 0.07747718653957203,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 19.85242164773115,
+     "lin": 0.04571105398587638,
+     "polar": 0.04027440029683971,
+     "closed": 0.5712757933928592
+    },
+    "orc256": {
+     "kl": 2.8465717606726457,
+     "lin": 0.002285949625457362,
+     "polar": 0.00709232398730697,
+     "closed": 0.9385266824723045
+    },
+    "head_r256": {
+     "kl": 1.2663855259870616,
+     "lin": 0.0010427538936368386,
+     "polar": 0.0035158583459729,
+     "closed": 0.9726516925984383
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.174963163842323,
+   "retained": 2.454348486948508
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 439.7761993642989,
+     "lin": 0.17297375387386427,
+     "polar": 0.3161412318029967,
+     "closed": 0.5524829777432212
+    },
+    "nys": {
+     "kl": 451.4542809962677,
+     "lin": 0.13405830719888145,
+     "polar": 0.33048733323844115,
+     "closed": 0.5405993416456683
+    },
+    "diagT": {
+     "kl": 982.7027297119475,
+     "lin": 0.42662926217271546,
+     "polar": 0.3423383279499662,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 483.774557648203,
+     "lin": 0.20437916735952877,
+     "polar": 0.2530683226350686,
+     "closed": 0.5077101721392305
+    },
+    "orc256": {
+     "kl": 224.086407438469,
+     "lin": 0.04688521558833847,
+     "polar": 0.18196543666023035,
+     "closed": 0.7719692836264394
+    },
+    "head_r256": {
+     "kl": 145.14725150165395,
+     "lin": 0.04068633482845452,
+     "polar": 0.12805745579088723,
+     "closed": 0.852297905446747
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.0265546012923155,
+   "retained": 0.14793775653385782
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 130.0772903184261,
+     "lin": 0.07616947622759407,
+     "polar": 0.10396749143817874,
+     "closed": 0.8126931349895068
+    },
+    "nys": {
+     "kl": 394.7814220489363,
+     "lin": 0.11511694049651355,
+     "polar": 0.2413579264689506,
+     "closed": 0.4315282064428435
+    },
+    "diagT": {
+     "kl": 694.4608800704609,
+     "lin": 0.28181290687603877,
+     "polar": 0.2701044739911128,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 70.05356547525116,
+     "lin": 0.054945289494099714,
+     "polar": 0.04429831057424383,
+     "closed": 0.8991252531486822
+    },
+    "orc256": {
+     "kl": 219.32540763464476,
+     "lin": 0.04934165891505182,
+     "polar": 0.1559309701736431,
+     "closed": 0.6841788876395865
+    },
+    "head_r256": {
+     "kl": 22.805372619516675,
+     "lin": 0.0068441589348932075,
+     "polar": 0.022119316590862415,
+     "closed": 0.967161040637447
+    }
+   },
+   "kl_ratio_nys_over_hblk": 3.034975752358623,
+   "retained": 1.3469574830379676
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 15.148812747298507,
+     "lin": 0.04909500928432409,
+     "polar": 0.04505755112306331,
+     "closed": 0.9220757099428074
+    },
+    "nys": {
+     "kl": 87.04524968080955,
+     "lin": 0.09761080698283353,
+     "polar": 0.16840122569959282,
+     "closed": 0.5522461464554204
+    },
+    "diagT": {
+     "kl": 194.40424463514546,
+     "lin": 0.2862665857877438,
+     "polar": 0.18219476327179374,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 3.3084636057799344,
+     "lin": 0.01837326712696774,
+     "polar": 0.005301467447372921,
+     "closed": 0.9829815258818592
+    },
+    "orc256": {
+     "kl": 8.654457916335332,
+     "lin": 0.007712822725239876,
+     "polar": 0.026718528395327734,
+     "closed": 0.9554821555847308
+    },
+    "head_r256": {
+     "kl": 0.10358412702407804,
+     "lin": 7.581804917633495e-05,
+     "polar": 0.0003881904433976624,
+     "closed": 0.9994671714744784
+    }
+   },
+   "kl_ratio_nys_over_hblk": 5.746011329919723,
+   "retained": 8.408080706720625
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "scores": {
+    "hblk": {
+     "kl": 11.586790654490414,
+     "lin": 0.023750202233854267,
+     "polar": 0.029805156984967884,
+     "closed": 0.7360595251151805
+    },
+    "nys": {
+     "kl": 18.7934976640247,
+     "lin": 0.029898212259711898,
+     "polar": 0.047155130734700346,
+     "closed": 0.571894854571567
+    },
+    "diagT": {
+     "kl": 43.89925667727448,
+     "lin": 0.06341619936110332,
+     "polar": 0.07877327939700063,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 10.184886244534027,
+     "lin": 0.016511343280870117,
+     "polar": 0.021382699336701116,
+     "closed": 0.7679941070663622
+    },
+    "orc256": {
+     "kl": 3.176625048975552,
+     "lin": 0.002608910324336744,
+     "polar": 0.008376516380378396,
+     "closed": 0.9276382952830268
+    },
+    "head_r256": {
+     "kl": 0.7078137956864339,
+     "lin": 0.0005790512966016292,
+     "polar": 0.0020089894901125227,
+     "closed": 0.9838764059061426
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.6219761126642391,
+   "retained": 2.9191000324277603
+  },
+  {
+   "truth": "off",
+   "step": 600,
+   "M": 1536,
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "scores": {
+    "hblk": {
+     "kl": 422.6439454314768,
+     "lin": 0.12415689112043748,
+     "polar": 0.364358467044574,
+     "closed": 0.5513994457012424
+    },
+    "nys": {
+     "kl": 438.55505911761975,
+     "lin": 0.10673049726444561,
+     "polar": 0.37833961345405365,
+     "closed": 0.5345111535672398
+    },
+    "diagT": {
+     "kl": 942.1387053169037,
+     "lin": 0.3521793255620481,
+     "polar": 0.37057056028768554,
+     "closed": 0.0
+    },
+    "head": {
+     "kl": 550.473451506643,
+     "lin": 0.19158397363097757,
+     "polar": 0.2735664144092491,
+     "closed": 0.41571931139217744
+    },
+    "orc256": {
+     "kl": 265.1279930818755,
+     "lin": 0.05270668473517737,
+     "polar": 0.21050815379034626,
+     "closed": 0.7185892145332302
+    },
+    "head_r256": {
+     "kl": 185.58622874940738,
+     "lin": 0.04553878977260983,
+     "polar": 0.15188409837761474,
+     "closed": 0.8030160233285581
+    }
+   },
+   "kl_ratio_nys_over_hblk": 1.0376466145040817,
+   "retained": 0.20003470905721632
+  }
+ ]
+}

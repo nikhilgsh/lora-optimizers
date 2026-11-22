@@ -1,0 +1,15 @@
+SMOKE (.tmp_launch/headblock/smoke.sh <arm>): production wrapper scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh,
+B128 recipe positionals with grad_accum 4 (B16), lr 0.2 hold_power, max_steps 40, eval_every 20, Nystrom refresh every 15,
+STEP_COMPILE_MODE=off, local RTX A6000, fresh start. Correctness smoke only (A6000 numbers are not quoted elsewhere).
+                        on        off
+train loss, steps 1-10  0.6877    0.6877
+train loss, steps 11-20 0.6596    0.6620
+train loss, steps 21-30 0.6439    0.6460
+train loss, steps 31-40 0.5989    0.6004
+eval loss, step 20      0.61712   0.61896
+eval loss, step 40      0.58540   0.58702
+tokens/s (eval event)   4263      4395     (on -3.0%, B16; eigh every 10 steps + per-step block EMA)
+non-finite              none      none
+Branch markers (on log): step 1  eig(H~) [1.0, 1.0] offdiag share 0 (seeded diagonal);
+  refresh@15 o_proj A blocks=32 head_dim=64 eig(H~) [8.1e-4, 1.62] block0 cond 276, offdiag energy share 0.52;
+  refresh@30 eig(H~) [3.0e-4, 1.67] cond 339, share 0.54. The off log has no marker.

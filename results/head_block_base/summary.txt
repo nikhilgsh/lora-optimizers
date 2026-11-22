@@ -1,0 +1,77 @@
+DEFINITIONS (scripts/diag/head_block_score.py). Truth T = E[g gᵀ]/r of the B128 factor gradient at a frozen checkpoint (one-sided recipe; dside_kl_fit.ustat_T, M microbatches), T̃ = T/λ_max + δI (δ = 1e-4).
+Branches: from the B128 Nystrom WSD50 lr0.20 recipe's task_1 ckpt_step281, steps 282-600 on the parent's own batches (--resume_replay_original_dataloader), head_block_base on vs off, Nystrom refreshes at 400 and 600; scored at each branch's ckpt_step600 (the metric step 601 applies).
+Realized metrics (LowRankCurvatureWhitenLoRA.realized_dside_metric): hblk = H̃^1/2 (I + U(K-I)Uᵀ) H̃^1/2, H̃ = blockdiag_64(H_b/x_max + δI) (on branch); nys = D^1/2 (I + U(K-I)Uᵀ) D^1/2 (off branch).
+Oracles from T̃: diagT = diag T̃; head = blockdiag_64 T̃; orc256 = diag T̃ + top-256 KL-mass correction (structure_kl.lowrank); head_r256 = blockdiag_64(T̃) base + rank-256 correction in its whitened coordinates.
+KL = KL(T̃‖M) at M's best overall scale (nats). nys/hblk = KL(nys)/KL(hblk) (>1: head-block base better). closed = (KL nys - KL hblk)/(KL nys - KL head_r256): fraction of realized Nystrom's gap to the head-block + rank-256 oracle that the realized head-block metric closes. adv = (KL nys - KL hblk)/(KL orc256 - KL head_r256): realized gain over the oracles' gain from the same base swap (> 1 when realized Nystrom sits far above its oracle).
+Step: Ḡ = B128 mean gradient, W = M^-1/2; lin = 1-cos(ḠW, ḠT̃^-1/2) (A; B: WḠ), polar = 1-cos of msign(ḠW)W vs the same with T̃ (dside_step_err definitions).
+Each truth (on-branch state, off-branch state) scores BOTH realized metrics.
+git_commit c985fc6f8f637fb64e418d744c99603b1cda0e76; M = 1536 microbatches per truth.
+
+GATE (stated before the run): proceed to an LLM run only if the realized metric cuts KL by >= 2x on q_B and k_B vs realized Nystrom (nys/hblk >= 2).
+
+TABLE 1. KL(T̃‖M), nats.
+truth   L  side     d |     hblk      nys nys/hblk |    diagT     head   orc256 head_r256 | closed    adv
+   on   3   q_B  2048 |    214.5    595.1     2.77 |    949.6     39.1    300.3      11.1 |   0.65   1.32
+   on   3   k_B   512 |     25.1    159.4     6.35 |    317.2      3.5     17.0       0.1 |   0.84   7.96
+   on   3   v_B   512 |     22.1     26.1     1.18 |     45.3     19.9      2.8       1.3 |   0.16   2.68
+   on   3   o_A  2048 |    429.4    459.2     1.07 |    988.4    480.2    223.1     144.1 |   0.09   0.38
+   on  11   q_B  2048 |    129.9    395.9     3.05 |    698.0     70.3    220.7      23.0 |   0.71   1.35
+   on  11   k_B   512 |     15.0     86.8     5.79 |    194.7      3.3      8.7       0.1 |   0.83   8.39
+   on  11   v_B   512 |     11.4     18.8     1.65 |     43.7     10.3      3.1       0.7 |   0.41   3.06
+   on  11   o_A  2048 |    421.7    446.0     1.06 |    945.9    548.6    264.1     185.0 |   0.09   0.31
+  off   3   q_B  2048 |    219.2    595.8     2.72 |    941.2     39.4    295.8      11.1 |   0.64   1.32
+  off   3   k_B   512 |     25.5    159.7     6.27 |    316.6      3.6     16.8       0.1 |   0.84   8.03
+  off   3   v_B   512 |     22.2     26.0     1.17 |     46.3     19.9      2.8       1.3 |   0.16   2.45
+  off   3   o_A  2048 |    439.8    451.5     1.03 |    982.7    483.8    224.1     145.1 |   0.04   0.15
+  off  11   q_B  2048 |    130.1    394.8     3.03 |    694.5     70.1    219.3      22.8 |   0.71   1.35
+  off  11   k_B   512 |     15.1     87.0     5.75 |    194.4      3.3      8.7       0.1 |   0.83   8.41
+  off  11   v_B   512 |     11.6     18.8     1.62 |     43.9     10.2      3.2       0.7 |   0.40   2.92
+  off  11   o_A  2048 |    422.6    438.6     1.04 |    942.1    550.5    265.1     185.6 |   0.06   0.20
+
+TABLE 2. Step error 1-cos against T̃ (lin / polar).
+truth   L  side |                hblk                 nys           head_r256              orc256
+   on   3   q_B |   1.28e-01/1.41e-01   1.73e-01/2.98e-01   3.68e-03/1.24e-02   6.40e-02/1.88e-01
+   on   3   k_B |   5.99e-02/5.79e-02   1.30e-01/2.40e-01   1.03e-04/4.63e-04   1.44e-02/4.97e-02
+   on   3   v_B |   1.04e-01/4.15e-02   1.05e-01/5.17e-02   1.05e-03/3.51e-03   2.25e-03/7.03e-03
+   on   3   o_A |   1.47e-01/3.10e-01   1.42e-01/3.36e-01   4.06e-02/1.27e-01   4.65e-02/1.81e-01
+   on  11   q_B |   7.60e-02/1.04e-01   1.17e-01/2.42e-01   6.92e-03/2.23e-02   4.95e-02/1.57e-01
+   on  11   k_B |   4.95e-02/4.41e-02   9.90e-02/1.68e-01   7.68e-05/3.89e-04   7.83e-03/2.64e-02
+   on  11   v_B |   2.36e-02/2.85e-02   3.02e-02/4.62e-02   5.82e-04/2.00e-03   2.58e-03/8.28e-03
+   on  11   o_A |   1.21e-01/3.66e-01   1.14e-01/3.89e-01   4.54e-02/1.51e-01   5.28e-02/2.10e-01
+  off   3   q_B |   1.30e-01/1.44e-01   1.74e-01/2.97e-01   3.66e-03/1.24e-02   6.29e-02/1.85e-01
+  off   3   k_B |   6.39e-02/5.94e-02   1.34e-01/2.42e-01   1.02e-04/4.74e-04   1.45e-02/4.94e-02
+  off   3   v_B |   9.68e-02/4.32e-02   9.89e-02/5.31e-02   1.04e-03/3.52e-03   2.29e-03/7.09e-03
+  off   3   o_A |   1.73e-01/3.16e-01   1.34e-01/3.30e-01   4.07e-02/1.28e-01   4.69e-02/1.82e-01
+  off  11   q_B |   7.62e-02/1.04e-01   1.15e-01/2.41e-01   6.84e-03/2.21e-02   4.93e-02/1.56e-01
+  off  11   k_B |   4.91e-02/4.51e-02   9.76e-02/1.68e-01   7.58e-05/3.88e-04   7.71e-03/2.67e-02
+  off  11   v_B |   2.38e-02/2.98e-02   2.99e-02/4.72e-02   5.79e-04/2.01e-03   2.61e-03/8.38e-03
+  off  11   o_A |   1.24e-01/3.64e-01   1.07e-01/3.78e-01   4.55e-02/1.52e-01   5.27e-02/2.11e-01
+
+TABLE 3. Branch losses (same batches). eval = held-out eval_loss; train = mean train_loss over the window.
+  eval step 375: on 0.40965  off 0.41025  on-off -0.00060
+  eval step 500: on 0.39649  off 0.39734  on-off -0.00085
+  eval step 600: on 0.38836  off 0.38942  on-off -0.00106
+  train 282-400: on 0.42290  off 0.42319  on-off -0.00030 (n=119)
+  train 401-500: on 0.40924  off 0.40988  on-off -0.00064 (n=100)
+  train 501-600: on 0.39958  off 0.40039  on-off -0.00082 (n=100)
+
+GATE VERDICT: min over q_B, k_B rows of nys/hblk = 2.72 -> PASS (threshold 2).
+
+NOTES (hand-written from the tables above; commands: .tmp_launch/headblock/branch_and_truth.sh <arm> <gpu>, then
+scripts/diag/head_block_score.py score / summarize; the losses in TABLE 3 are from the branch logs, not committed).
+1. Gate passes on both truths and both layers: nys/hblk is 2.72-3.05 on q_B and 5.75-6.35 on k_B. The choice of truth
+   (on-branch or off-branch state at step 600) moves each ratio by <= 0.09, so the comparison does not depend on which
+   trajectory's state is scored.
+2. The realized head-block metric sits well above the head-block oracles: q_B 130-219 nats against 39-70 for the bare
+   blockdiag_64(T̃) and 11-23 for head_r256. It closes 0.64-0.71 (q_B) and 0.83-0.84 (k_B) of realized Nystrom's gap
+   to head_r256. Why it falls short of the bare block oracle (EMA over a moving trajectory, one rank-256 sample per
+   step, H~ eigenbasis held for up to 10 steps, rank-k part fit by the sketch) is not measured here.
+3. v_B gains 1.17-1.65x, o_A 1.03-1.07x, matching the offline head tables (heads coupled on v, strongly on o).
+4. Step error follows KL: polar 1-cos on q_B 0.10-0.14 (hblk) against 0.24-0.30 (nys), on k_B 0.044-0.059 against
+   0.17-0.24; on o_A the two differ by <= 0.04.
+5. Losses on the same batches (one seed, paired): on - off eval = -0.0006 / -0.0009 / -0.0011 at steps 375 / 500 / 600,
+   train-window means -0.0003 / -0.0006 / -0.0008. The off branch reproduces the parent run (eval 0.410251 vs 0.410245
+   at step 375; 0.39734 vs 0.39705 at 500).
+6. Cost: both branches ran 46 steps in the same wall time on RTX PRO 6000 Blackwell (~11.4 s/step, eager); the B16 A6000
+   smoke showed -3% tokens/s (results/head_block_base/smoke.txt). One full batched 64x64 eigh pass is 0.95 s on A6000
+   (cusolver fp32), hence the eigenbasis every 10 steps with live Rayleigh eigenvalues in between.
