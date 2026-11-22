@@ -3997,11 +3997,16 @@ class CurvatureWhitenLoRA(Optimizer):
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
                 # the group's pair indices on the device, built once: a fresh host-to-device
-                # copy every step blocked the host until the queued kernels finished
-                ix_cache = self.__dict__.setdefault("_merged_fro_ix", {})
-                ix = ix_cache.get((tuple(idxs), hit.device))
-                if ix is None:
-                    ix = ix_cache[(tuple(idxs), hit.device)] = torch.as_tensor(idxs, device=hit.device)
+                # copy every step blocked the host until the queued kernels finished. A traced
+                # (compiled) step bakes the indices into the graph as a constant instead: dynamo
+                # cannot trace the __dict__ cache (fullgraph error, else a graph break).
+                if self._step_compiled is not None and torch.compiler.is_compiling():
+                    ix = torch.as_tensor(idxs, device=hit.device)
+                else:
+                    ix_cache = self.__dict__.setdefault("_merged_fro_ix", {})
+                    ix = ix_cache.get((tuple(idxs), hit.device))
+                    if ix is None:
+                        ix = ix_cache[(tuple(idxs), hit.device)] = torch.as_tensor(idxs, device=hit.device)
                 self.merged_fro_floor_hits.index_add_(0, ix, hit.float())
                 self.merged_fro_steps.index_add_(0, ix, torch.ones_like(hit, dtype=torch.float32))
                 rho = s_m  # diagnostics record the per-pair scale
