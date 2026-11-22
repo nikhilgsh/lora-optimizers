@@ -1,0 +1,5 @@
+steps 30  max rel diff of per-step update ||du||/||du_ref||: 0.000e+00 (step 2)
+max rel diff of params: 0.000e+00;  max abs elementwise param diff 0.000e+00
+bitwise identical trajectory: True
+state keys common 2464; only base ['0/v_sigma_A', '0/v_sigma_B', '0/v_sigma_WA', '0/v_sigma_WB', '0/v_sigma_zA', '0/v_sigma_zB']; only new []
+worst state rel diff 0.000e+00 at 99/m_B
