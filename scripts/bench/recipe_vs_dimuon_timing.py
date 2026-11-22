@@ -84,7 +84,9 @@ def run(out_dir: Path, only: list[str], halt_override=None, prof_override=None, 
         (out_dir / f"{name}.profile.txt").unlink(missing_ok=True)
         cmd = [sys.executable, "-u", "train_lora.py", *argv]
         print(f"[{name}] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
-        env = dict(os.environ, TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_{name}")
+        # BENCH_INDUCTOR_CACHE: reuse a named cache (a warm-cache rerun); default a fresh per-cell cache
+        cache = os.environ.get("BENCH_INDUCTOR_CACHE") or f"/tmp/inductor_{os.environ.get('USER', 'u')}_{name}"
+        env = dict(os.environ, TORCHINDUCTOR_CACHE_DIR=cache)
         with open(out_dir / f"{name}.out", "w") as fo, open(out_dir / f"{name}.err", "w") as fe:
             rc = subprocess.call(cmd, cwd=ROOT, stdout=fo, stderr=fe, env=env)
         print(f"[{name}] exit {rc}", flush=True)
