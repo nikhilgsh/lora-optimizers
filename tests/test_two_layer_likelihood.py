@@ -89,3 +89,18 @@ def test_whitened_two_stage_gain_and_null():
     for k in ("c'-b'I_own", "c'-b'S_own", "c'-b'I_nys", "c'-b'S_nys"):
         assert out[k]["mean"] > 5 * out[k]["se"], (k, out[k])
         assert abs(out[k + "0"]["mean"]) < 4 * out[k + "0"]["se"] + 0.5, (k, out[k + "0"])
+
+
+def test_normalized_scores_remove_shared_loudness():
+    """Static mean directions plus independent noise, times a shared per-microbatch loudness: raw CKA > 0 (through the
+    mean), N1 / N2 CKA ~ 0; c-b ~ 0 on normalized data."""
+    m, d, r = 192, 8, 3
+    g = torch.Generator().manual_seed(4)
+    s = torch.exp(torch.randn(m, generator=g))[:, None, None]
+    B, A, F = ((2 * torch.randn(1, d, r, generator=g) + torch.randn(m, d, r, generator=g)) * s for _ in range(3))
+    raw = tl.cka_pair(B, A)
+    assert raw["cka"] > 0.3, raw
+    for mode in ("N1", "N2"):
+        o = tl.normalized_scores(B, A, F, mode, nysB=torch.eye(d), nysA=torch.eye(d))
+        assert abs(o["cka"]) < 0.1 and abs(o["cka_far"]) < 0.1, (mode, o["cka"], o["cka_far"])
+        assert o["gains"]["c-b"]["mean"] < 3 * o["gains"]["c-b"]["se"] + 1.0, o["gains"]["c-b"]

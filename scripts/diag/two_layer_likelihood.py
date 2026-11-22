@@ -275,6 +275,49 @@ def directional(GL, GH, GF, shift=SHIFT):
     return res
 
 
+# ── scale-normalized gradients (coordinator addition) ───────────────────────────
+
+def norms(G):
+    return G.float().square().sum((1, 2)).sqrt()
+
+
+def normalize_pair(GL, GH, mode):
+    """N1: each layer's g_i / ‖g_i‖_F; N2: both layers' g_i / sqrt(‖g_L,i‖² + ‖g_H,i‖²) (shared per-microbatch scale)."""
+    nL, nH = norms(GL), norms(GH)
+    if mode == "N1":
+        return GL / nL[:, None, None], GH / nH[:, None, None]
+    s = (nL.square() + nH.square()).sqrt()[:, None, None]
+    return GL / s, GH / s
+
+
+def cka_pair(GL, GH, shift=SHIFT):
+    from cross_layer_fit import rv
+    from cross_layer_structure import gram_of
+    KL, KH = gram_of(GL).cpu().double(), gram_of(GH).cpu().double()
+    return dict(cka=rv(KL, KH, offdiag=True), cka_shift=rv(KL, KH, shift, offdiag=True))
+
+
+def normalized_scores(B, A, F, mode, likelihood=True, nysB=None, nysA=None):
+    """B: base layer, A: adjacent partner, F: far partner (M, d, r). Returns CKA (adjacent, i+32 null, far null),
+    directional co-fluctuation on normalized gradients (far comparison normalized with its own pair scale) and the
+    likelihood gains c-b / kron-dP and the two-stage c'-b' on the normalized adjacent pair (order as in the raw rows)."""
+    Ba, Aa = normalize_pair(B, A, mode)
+    Bf, Ff = normalize_pair(B, F, mode)
+    out = dict(mode=mode)
+    ca, cf = cka_pair(Ba, Aa), cka_pair(Bf, Ff)
+    out.update(cka=ca["cka"], cka_shift=ca["cka_shift"], cka_far=cf["cka"])
+    da, df = directional(Ba, Aa, Aa), directional(Bf, Ff, Ff)
+    out["directional"] = {**{k: v for k, v in da.items() if k.startswith("adj")},
+                          **{"far" + k[3:]: v for k, v in df.items() if k.startswith("adj")}}
+    if likelihood:
+        sc = (0.5 * (Ba.square().mean() + Aa.square().mean())).sqrt()
+        g = gains(pair_ll(Ba / sc, Aa / sc, vertical=False)[0])
+        out["gains"] = {k: g[k] for k in ("c-b", "c0-b0", "b-a", "kron-dP", "kron-dQ", "kron-dd")}
+        out["frac_P"] = g["frac_P"]
+        out["whitened"] = pair_ll_whitened(Ba / sc, Aa / sc, nysB, nysA)
+    return out
+
+
 # ── consistency with the dense-KL fit (coordinator addition; CPU-testable) ────────
 
 def mean_ll_q_identity(Sbar, M, r, scale=None):
@@ -376,12 +419,32 @@ def run(a, t0):
             GF = G[(far, mod)].float() / sc
             nys = {X: used_dense(*(None if x is None else x.to(GL.device).double() for x in
                                    pay["used"][f"{idx[(X, mod)]}|B"])) for X in (L, H)}
+            if a.norm:
+                base, far = FAR[(L, H)]
+                GF = G[(far, mod)].float() / sc
+                raw = cka_pair(GL, GH)
+                raw["cka_far"] = cka_pair(GL if base == L else GH, GF)["cka"]
+                nrm = {}
+                for nm in ("N1", "N2"):
+                    o = normalized_scores(GL, GH, GF, nm, nysB=nys[L], nysA=nys[H]) if base == L else \
+                        normalized_scores(GH, GL, GF, nm, nysB=nys[H], nysA=nys[L])
+                    nrm[nm] = o
+                    print(json.dumps({"event": "norm", "pair": f"{L}-{H}", "module": mod, "mode": nm,
+                                      "cka": o["cka"], "cka_shift": o["cka_shift"], "cka_far": o["cka_far"],
+                                      "raw_cka": raw, "c-b": o["gains"]["c-b"]["mean"],
+                                      "c0-b0": o["gains"]["c0-b0"]["mean"], "kron-dP": o["gains"]["kron-dP"]["mean"],
+                                      "frac_P": o["frac_P"],
+                                      "whit": {k: round(v["mean"], 1) for k, v in o["whitened"].items()}}), flush=True)
+                del GF
             whit = pair_ll_whitened(GL, GH, nys[L], nys[H])
             print(json.dumps({"event": "whitened", "pair": f"{L}-{H}", "module": mod,
                               **{k: round(v["mean"], 1) for k, v in whit.items()}}), flush=True)
             if a.whiten_only:
                 rows.append(dict(step=meta["step"], pair=f"{L}-{H}", module=mod, M=GL.shape[0], whitened=whit,
-                                 data_start=meta["data_start"], sec=round(time.time() - tq, 1)))
+                                 data_start=meta["data_start"], sec=round(time.time() - tq, 1),
+                                 **(dict(raw_cka=raw, normalized=nrm) if a.norm else {})))
+                commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+                json.dump(dict(args=vars(a), git_commit=commit, rows=rows), open(a.out + ".partial", "w"), indent=1)
                 del GL, GH
                 torch.cuda.empty_cache()
                 continue
@@ -411,7 +474,7 @@ def run(a, t0):
 # ── summary ────────────────────────────────────────────────────────────────────
 
 def summarize(dd):
-    files = sorted(f for f in glob.glob(os.path.join(dd, "*.json")) if not os.path.basename(f).startswith("klcheck"))
+    files = sorted(f for f in glob.glob(os.path.join(dd, "*.json")) if not os.path.basename(f).startswith(("klcheck", "w_")))
     R = [json.load(open(f)) for f in files]
     L = []
     w = L.append
@@ -462,6 +525,27 @@ def summarize(dd):
               f"{g['c0-b0']['mean']:7.1f}±{g['c0-b0']['se']:5.1f} | {g['b-a']['mean']:9.1f}±{g['b-a']['se']:6.1f} "
               f"{g['c-a']['mean']:12.1f} | {g['kron-dP']['mean']:9.1f} {g['kron-dQ']['mean']:9.1f} "
               f"{g['kron-dd']['mean']:9.1f} | {g['frac_P']:7.4f} {g['frac_Q']:7.4f} {g['frac_dd']:7.4f}")
+    w("")
+    w("TABLE 1b (two-stage, per-layer whitening first). Z_X = W_X G_X, W_X = P_X^-1/2 with P_X the damped one-sided MLE "
+      "of the fit half (own) or the checkpoint's Nyström metric (nys); on [Z_L | Z_L+1]: c'-b' = full Q̃ minus "
+      "blockdiag(Q_L, Q_L+1), d side I (I) or a refit shared S' (S). nats per microbatch ± bootstrap SE; frac = "
+      "(c'-b')/kron-dP of the same data block (TABLE 1); *0 = i+32 null. Sources: w_*.json (or the whitened field).")
+    keys = ("I_own", "S_own", "I_nys", "S_nys")
+    w(f"{'file':>17} {'pair':>6} {'mod':>5} | " + " ".join(f"{'c-b ' + k:>15} {'null':>6} {'frac':>6}" for k in keys))
+    main = {(os.path.basename(f)[:-5], x["pair"], x["module"]): x for f, r in zip(files, R) for x in r["rows"]}
+    wfiles = sorted(glob.glob(os.path.join(dd, "w_*.json")))
+    src = [(os.path.basename(f)[2:-5], x) for f in wfiles for x in json.load(open(f))["rows"]]
+    have = {(t, x["pair"], x["module"]) for t, x in src}
+    src += [(t, x) for (t, p_, m_), x in main.items() if "whitened" in x and (t, p_, m_) not in have]
+    for t, x in src:
+        W = x["whitened"]
+        ref = main.get((t, x["pair"], x["module"]))
+        den = ref["gains"]["kron-dP"]["mean"] if ref else float("nan")
+        cells = []
+        for k in keys:
+            g, g0 = W["c'-b'" + k], W["c'-b'" + k + "0"]
+            cells.append(f"{g['mean']:8.1f}±{g['se']:5.1f} {g0['mean']:6.1f} {g['mean'] / den:6.4f}")
+        w(f"{t:>17} {x['pair']:>6} {x['module'][:4]:>5} | " + " ".join(cells))
     w("")
     w("TABLE 2. Within-layer reference, nats per microbatch, per layer (L / L+1): kron minus each restricted model. "
       "Ponly = the recipe's one-sided I ⊗ P.")
@@ -525,6 +609,7 @@ def main():
     ap.add_argument("--acc_out", default="")
     ap.add_argument("--no_vertical", action="store_true")
     ap.add_argument("--whiten_only", action="store_true", help="only the two-stage whitened models (pair_ll_whitened)")
+    ap.add_argument("--norm", action="store_true", help="also the scale-normalized (N1, N2) CKA / directional / C rows")
     ap.add_argument("--out")
     ap.add_argument("--summarize", default="")
     ap.add_argument("--kl_check", default="", help="comma list of dside_kl_fit accumulators (same step)")
