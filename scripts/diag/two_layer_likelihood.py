@@ -46,7 +46,16 @@ from metric_vs_truth import used_dense  # noqa: E402
 from nlalib.matnormal import matnormal_loglik, matnormal_mle  # noqa: E402
 
 PAIRS = ((3, 4), (11, 12))
-FAR = {(3, 4): (3, 11), (11, 12): (12, 4)}
+
+
+def far_of(pairs):
+    """Far-layer null partner per pair (a, b), (c, d): (a, b) -> (a, c), (c, d) -> (d, b) (Llama: (3,4)->(3,11),
+    (11,12)->(12,4)); both far layers are already in the gathered set."""
+    (a, b), (c, d) = pairs
+    return {(a, b): (a, c), (c, d): (d, b)}
+
+
+FAR = far_of(PAIRS)
 MODS = ("o_proj", "down_proj")
 SHIFT = 32
 DELTA = 1e-4
@@ -643,7 +652,12 @@ def main():
     ap.add_argument("--summarize", default="")
     ap.add_argument("--kl_check", default="", help="comma list of dside_kl_fit accumulators (same step)")
     ap.add_argument("--dside_json", default="results/dside_kl_fit/step1125.json")
+    ap.add_argument("--pairs", default="3-4,11-12", help="two adjacent layer pairs L-H (Qwen2.5-1.5B: 3-4,23-24)")
     a = ap.parse_args()
+    global PAIRS, FAR
+    PAIRS = tuple(tuple(int(x) for x in p.split("-")) for p in a.pairs.split(","))
+    assert len(PAIRS) == 2 and all(H == L + 1 for L, H in PAIRS), PAIRS
+    FAR = far_of(PAIRS)
     if a.summarize:
         return summarize(a.summarize)
     if a.kl_check:

@@ -104,3 +104,8 @@ def test_normalized_scores_remove_shared_loudness():
         o = tl.normalized_scores(B, A, F, mode, nysB=torch.eye(d), nysA=torch.eye(d))
         assert abs(o["cka"]) < 0.1 and abs(o["cka_far"]) < 0.1, (mode, o["cka"], o["cka_far"])
         assert o["gains"]["c-b"]["mean"] < 3 * o["gains"]["c-b"]["se"] + 1.0, o["gains"]["c-b"]
+
+
+def test_far_of_reproduces_llama_nulls_and_generalizes():
+    assert tl.far_of(((3, 4), (11, 12))) == {(3, 4): (3, 11), (11, 12): (12, 4)}
+    assert tl.far_of(((3, 4), (23, 24))) == {(3, 4): (3, 23), (23, 24): (24, 4)}
