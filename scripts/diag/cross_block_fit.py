@@ -211,11 +211,16 @@ def head_scores(T, delta, head_dim, nys=None, halves=None):
 
 # ── GPU pass ───────────────────────────────────────────────────────────────────
 
-def gpu_pass(a, t0, spec=None, keep_gram=0):
+def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False):
     """Gather stacked factor-gradient second moments. spec: {group name: [(layer, module, side), ...]} (side "B": the
     member contributes g_B (d_out x r); side "A": g_Aᵀ (d_in x r)); default = GROUPS' B sides at a.layers, keyed
     "L|g". keep_gram > 0: also store each member's per-microbatch Gram K[i, i'] = <g_i, g_i'> over the first keep_gram
-    microbatches (bf16 store, fp32 product), for rotation-invariant dependence measures (cross_layer_fit.rv)."""
+    microbatches (bf16 store, fp32 product), for rotation-invariant dependence measures (cross_layer_fit.rv).
+    tap(i, side, z, e): called per member and microbatch with the token-level input z of the lora_A / lora_B Linear and
+    the gradient e at its output (fp32, tokens x features), for token-level statistics (cross_layer_structure);
+    tap.bind({(i, side): (group, layer, module)}), if defined, is called once before the pass.
+    keep_store (with keep_gram): also return the per-microbatch stacked gradients pay["store"][group] (GPU, bf16,
+    keep_gram x Σd x r; never saved) and the members' factors pay["factors"][i] = (A, B) (fp32)."""
     from datasets import load_from_disk
     from torch.utils.data import DataLoader
 
@@ -226,6 +231,7 @@ def gpu_pass(a, t0, spec=None, keep_gram=0):
     from lora_playground.utils import collect_lora_pairs_named
 
     dev = torch.device("cuda")
+    assert not (keep_store and getattr(a, "acc_out", "")), "keep_store payloads are GPU-only, never saved"
     ra, cmd = run_args(a.ckpt)
     assert ra.precond == "one-sided" and not ra.cw_center_stats, (ra.precond, ra.cw_center_stats)
     peft, _, svd_rank = build_model(ra, device=dev, dtype=torch.bfloat16, world_size=1, local_rank=0)
@@ -243,6 +249,8 @@ def gpu_pass(a, t0, spec=None, keep_gram=0):
         if m:
             where[(int(m.group(1)), m.group(2))] = i
     groups = {gk: [(where[(L, mod)], side) for L, mod, side in mem] for gk, mem in spec.items()}
+    if tap is not None and hasattr(tap, "bind"):      # tap learns which (pair index, side) is which spec member
+        tap.bind({(where[(L, mod)], side): (gk, L, mod) for gk, mem in spec.items() for L, mod, side in mem})
     ck = read_checkpoint(a.ckpt)
     apply_checkpoint(ck, bare_model=bare, optimizer=opt)
     del ck
@@ -306,6 +314,8 @@ def gpu_pass(a, t0, spec=None, keep_gram=0):
             if out.requires_grad:
                 def bwd(g, z=z, i=i, side=side):
                     e = g.detach().reshape(-1, g.shape[-1]).float()
+                    if tap is not None:
+                        tap(i, side, z, e)
                     arrive((i, side), mm32(e.T, z) if side == "B" else mm32(z.T, e))
                 out.register_hook(bwd)
         handles.append(mod.register_forward_hook(fwd))
@@ -350,7 +360,12 @@ def gpu_pass(a, t0, spec=None, keep_gram=0):
                 o += d
                 del X
         meta["n_gram"] = n_keep
-        store.clear()
+        if keep_store:
+            pay["store"] = {gk: store[gk][:n_keep] for gk in groups}
+            pay["factors"] = {i: (opt.pairs[i][0].detach().float().clone(), opt.pairs[i][1].detach().float().clone())
+                              for i, _ in member}
+        else:
+            store.clear()
     if a.acc_out:
         os.makedirs(os.path.dirname(a.acc_out), exist_ok=True)
         torch.save(pay, a.acc_out)

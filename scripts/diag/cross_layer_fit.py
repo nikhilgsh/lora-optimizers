@@ -146,6 +146,16 @@ def reuse_scores(Tt, Ts, nys=None):
     return out
 
 
+def hsic_u(K, L):
+    """Unbiased HSIC U-statistic (Song et al. 2012) of two n x n Grams: an unbiased estimate of ‖Cov(x, y)‖_F² for
+    linear kernels, invariant to a constant shift of either feature map."""
+    n = K.shape[0]
+    K, L = K - torch.diag(K.diagonal()), L - torch.diag(L.diagonal())
+    o = torch.ones(n, dtype=K.dtype, device=K.device)
+    return ((K * L).sum() + (o @ K @ o) * (o @ L @ o) / ((n - 1) * (n - 2))
+            - 2 / (n - 2) * (o @ K @ (L @ o))) / (n * (n - 3))
+
+
 def rv(Ka, Kb, shift=0, cos=False, offdiag=False):
     """RV coefficient of centered Grams; shift > 0 pairs microbatch i of a with i + shift of b (null).
     cos: unit-normalize each microbatch gradient first (K -> D^-1/2 K D^-1/2), removing the per-microbatch gradient
@@ -159,12 +169,7 @@ def rv(Ka, Kb, shift=0, cos=False, offdiag=False):
         Kb = Kb[p][:, p]
     n = Ka.shape[0]
     if offdiag:     # unbiased HSIC U-statistic (Song et al. 2012) on zero-diagonal Grams -> unbiased linear CKA
-        def hs(K, L):
-            K, L = K - torch.diag(K.diagonal()), L - torch.diag(L.diagonal())
-            o = torch.ones(n, dtype=K.dtype)
-            return ((K * L).sum() + (o @ K @ o) * (o @ L @ o) / ((n - 1) * (n - 2))
-                    - 2 / (n - 2) * (o @ K @ (L @ o))) / (n * (n - 3))
-        return (hs(Ka, Kb) / (hs(Ka, Ka) * hs(Kb, Kb)).sqrt()).item()
+        return (hsic_u(Ka, Kb) / (hsic_u(Ka, Ka) * hsic_u(Kb, Kb)).sqrt()).item()
     H = torch.eye(n, dtype=Ka.dtype) - 1.0 / n
     A, B = H @ Ka @ H, H @ Kb @ H
     return ((A * B).sum() / ((A * A).sum() * (B * B).sum()).sqrt()).item()

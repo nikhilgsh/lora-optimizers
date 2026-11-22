@@ -227,6 +227,13 @@ The $S_x$ metric moves the value step toward lower-SNR directions in both bases.
 
 See `scripts/diag/cross_layer_fit.py` and `results/cross_layer_fit/summary.txt`.
 
+**Structure of the cross-layer coupling.** Write each member gradient as a token sum $g = \sum_t u_t v_t^\top$, with $u_t$ the residual-side vector ($\delta_t = \partial L/\partial(\text{module output})$ for o_B, down_B; the normed residual $x_t$ for q_A, gate_A) and $v_t$ the rank-side vector. At step 1125 the writers' $\delta_t$ is moderately shared between adjacent layers: the median per-token cosine is 0.54–0.68 against a null of 0.00. The rank coupling is a rotation $g_{L+1} \approx g_L R$. The orthogonal Procrustes $R$, fit on half the microbatches, reaches a held-out correlation of 0.17–0.22, while $R = I$ and a null-fit $R$ give 0. The rotation predicted from the shared $\delta$, $\mathrm{polar}(\sum_t \langle\delta^L_t, \delta^{L+1}_t\rangle z^L_t z^{L+1\top}_t)$, overlaps it at 0.89–0.94 and gives the same correlation. The rotation recovers little. Its squared correlation is 0.03–0.05 against a CKA of 0.34–0.61. After rotating, the Kronecker cross share is 0.03–0.07, below the 0.1 threshold. The readers and writer → reader pairs stay at ${\sim}0$. The $\Sigma\otimes I_r$ block sees only $|\mathrm{tr}\,C|/(\sqrt r\|C\|_F) \le 0.007$ of the rank cross moment $C = \mathbb E[g_L^\top g_{L+1}]$. After alignment, the cross block is close to $C\otimes S$ with $S$ the layer's own residual-side moment (Frobenius cosine 0.70–0.93).
+- Stacking does not change the step. $\mathrm{msign}([g_L \mid g_{L+1}])$ and $[\mathrm{msign}\,g_L \mid \mathrm{msign}\,g_{L+1}]$ agree at cosine 0.94–0.97, the same as for gradients of two unrelated batches.
+- TEON's alignment criterion (left = residual side) holds only for the readers. There $|\langle u_1^L, u_1^{L+1}\rangle| = 0.78$–0.90 equals its unrelated-batch null, a static direction that CKA centers out. The rank side is at chance.
+- Within a layer, vec($g_B$) co-varies too (CKA gate|up 0.48–0.50, q|k 0.24–0.31). For gate|up no rank rotation captures it ($|\mathrm{tr}\,C|/(\sqrt r\|C\|_F) = 0.003$, Procrustes correlation $\le 0.006$).
+
+See `scripts/diag/cross_layer_structure.py` and `results/cross_layer_structure/summary.txt`.
+
 **Effective preconditioning power.** For each side, let $\lambda_j, v_j$ be the eigenpairs of the dense K-FAC factor, $g_j = \|Gv_j\|^2$ the gradient energy and $d_j = \|\Delta v_j\|^2$ the energy of one realized optimizer step. Fitting
 $$g_j \propto \lambda_j^{\gamma}, \qquad d_j/g_j \propto \lambda_j^{-2p}$$
 gives the gradient's tilt $\gamma$ and the step's effective power $p$; the step's own tilt is $s = \gamma - 2p$.

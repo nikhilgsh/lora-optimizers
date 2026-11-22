@@ -1,0 +1,200 @@
+DEFINITIONS (scripts/diag/cross_layer_structure.py). Per member the B128 factor gradient as a token sum g = Σ_t u_t v_tᵀ (2048 x r, r = 256): output side (o_B, down_B) u_t = δ_t = ∂L/∂(module output), the residual-stream gradient (o_proj/down_proj outputs add to the residual), v_t = z_t = A h_t; input side (q_A, gate_A) u_t = x_t, the normed residual the module reads, v_t = e_t = ∂L/∂(A x_t). L = lower layer, H = L+1.
+Table 1 (d side, no rank, token level over all microbatches): cos = per-token cos(u^L_t, u^H_t) (q50 median, wmean = mean weighted by ‖u^L_t‖‖u^H_t‖); CKAs = unbiased linear CKA of per-microbatch sums s_i = Σ_t u_t (768 microbatches); ov_k = ‖U_kᵀV_k‖_F²/k for the top-k eigvecs of E[u^L u^Lᵀ] and E[u^H u^Hᵀ] (chance k/2048; ceil = the same layer's even- vs odd-microbatch estimates, averaged over L and H); RVtok = ‖Σ_LH‖_F²/(‖Σ_LL‖_F‖Σ_HH‖_F) on token covariances. *0 = null: u^L of microbatch i against u^H of microbatch i-32 (CKA: i vs i+32).
+Table 2 (rank alignment, two-fold cross-fit, fit on even microbatches, evaluated on odd and reverse, m = 384 each): C = Σ_i g̃_L,iᵀ g̃_H,i (r x r, centered), R = polar(C) = argmin_R Σ‖g_L R - g_H‖ (orthogonal Procrustes). corr(X) = <X, C_eval>/sqrt(Σ‖g̃_L‖²Σ‖g̃_H‖²): held-out vec correlation of g_L X with g_H (corr² is on CKA's scale). X: I (no rotation); R; Rnull (Procrustes fit on the i ↔ i+32 pairing); tok = polar(Σ_t <u^L_t,u^H_t> v^L_t v^H_tᵀ), the token-diagonal part of C, i.e. the rotation the d-side sharing predicts; fac = polar(Mᵀ), M = A_H A_L^+ (output side) or B_Hᵀ(B_Lᵀ)^+ (input side), the map between rank sides if the two modules saw the same input / output gradient. ins = in-sample max corr (nuclear norm of C_eval; selection-biased upper bound). R@null = R evaluated on the shifted pairing. ov(X,Y) = tr(XᵀY)/r (1 equal, 0 unrelated); ovF = R fold 0 vs fold 1.
+share(X) = Kronecker cross information of the stack [g_L X; g_H] as cross_layer_fit (member blocks λ_max = 1, +1e-4 I; I_db = 2 I(384) - mean I(192); share = I_db / KL_db(T̃‖diag T̃)) on the held-out fold.
+Table 3 (shape, from cross_layer_fit's per-member Grams of vec g over 768 microbatches per data block): singular values σ_k of the centered cross-covariance X_Lᵀ X_H on one fold; in_k = Σ_top-k σ² / Σσ² in sample; PR = (Σσ²)²/Σσ⁴; xf_k = held-out cross energy (unbiased HSIC) inside the fit fold's top-k singular subspaces / held-out total; *0 = the same on the i ↔ i+32 pairing.
+PREDICTIONS stated before the run. Confirm: (i) d side shared: o_B/down_B per-token cos median >= 0.7 and CKAs >= 0.5 against nulls ~0; (ii) cross-fit Procrustes recovers dependence: corr(R)² of the order of the CKA (>= half of it) and share(R) >= 0.05 and >= 10x |share(I)|; (iii) tok close to R (ov(R,tok) well above ov(R,Rnull)). Refute: cos median < 0.3, or share(R) < 0.01 with corr(R)² << CKA (coupling not an orthogonal rank rotation).
+Run: mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128 task_1 (lr 0.20), Llama-3.2-1B r256 OpenMath; layer pairs (3,4), (11,12); data rows as cross_layer_fit (b1 from 300000, b2 from 303072, 24 B128 = 768 microbatches each).
+  b1_step1125.json: step 1125, M = 768, rows from 300000, hook-sum vs .grad 3.9e-07, per-member Gram vs cross_layer_fit's (same rows) max relerr 7.4e-03, git 4527ddb6
+  b1_step562.json: step 562, M = 768, rows from 300000, hook-sum vs .grad 3.8e-07, per-member Gram vs cross_layer_fit's (same rows) max relerr 8.7e-03, git 4527ddb6
+  b2_step1125.json: step 1125, M = 768, rows from 303072, hook-sum vs .grad 3.9e-07, per-member Gram vs cross_layer_fit's (same rows) max relerr 8.7e-03, git 4527ddb6
+Rows are averaged over the data blocks of a step (b1, b2 where present).
+
+TABLE 1. d-side sharing of u between layers L and L+1 (case a pairs).
+ step                   pair | cos q10    q50    q90  wmean  q50_0 |   CKAs  CKAs0 |   ov1   ov8  ov64 ceil64 |  RVtok RVtok0  mean%
+  562          q_A(3)|q_A(4) |    0.72   0.79   0.83  0.780   0.25 |  0.999 -0.001 |  0.76  0.68  0.58   1.00 |  0.988  0.207   27.2
+  562    gate_A(3)|gate_A(4) |    0.64   0.69   0.82  0.709   0.11 |  0.999 -0.001 |  0.66  0.55  0.48   0.99 |  0.991  0.231   14.7
+  562          o_B(3)|o_B(4) |    0.47   0.59   0.71  0.628   0.00 |  0.802 -0.001 |  0.83  0.59  0.54   0.97 |  0.660  0.000    0.0
+  562    down_B(3)|down_B(4) |    0.41   0.56   0.68  0.577   0.00 |  0.557  0.002 |  0.03  0.56  0.47   0.97 |  0.370  0.000    0.0
+  562        q_A(11)|q_A(12) |    0.81   0.85   0.90  0.852   0.17 |  0.998  0.000 |  0.80  0.73  0.75   0.99 |  0.978  0.188   18.2
+  562  gate_A(11)|gate_A(12) |    0.77   0.81   0.86  0.816   0.13 |  0.999 -0.000 |  0.68  0.65  0.65   1.00 |  0.992  0.222   14.4
+  562        o_B(11)|o_B(12) |    0.42   0.66   0.78  0.693   0.00 |  0.717  0.000 |  0.61  0.51  0.54   0.99 |  0.629  0.000    0.0
+  562  down_B(11)|down_B(12) |    0.42   0.68   0.81  0.733   0.00 |  0.669  0.001 |  0.78  0.53  0.59   0.99 |  0.560  0.000    0.0
+ 1125          q_A(3)|q_A(4) |    0.72   0.78   0.83  0.775   0.25 |  0.999 -0.001 |  0.76  0.68  0.58   1.00 |  0.988  0.208   27.2
+ 1125    gate_A(3)|gate_A(4) |    0.62   0.68   0.81  0.703   0.11 |  0.999 -0.001 |  0.66  0.56  0.47   0.99 |  0.992  0.230   14.6
+ 1125          o_B(3)|o_B(4) |    0.46   0.57   0.70  0.616   0.00 |  0.822  0.002 |  0.83  0.61  0.53   0.96 |  0.657  0.000    0.0
+ 1125    down_B(3)|down_B(4) |    0.40   0.54   0.67  0.566   0.00 |  0.600  0.001 |  0.04  0.55  0.47   0.96 |  0.376  0.000    0.0
+ 1125        q_A(11)|q_A(12) |    0.81   0.85   0.90  0.851   0.17 |  0.998  0.000 |  0.79  0.73  0.74   1.00 |  0.979  0.191   18.4
+ 1125  gate_A(11)|gate_A(12) |    0.77   0.81   0.86  0.812   0.13 |  0.999 -0.000 |  0.66  0.65  0.64   0.99 |  0.992  0.224   14.4
+ 1125        o_B(11)|o_B(12) |    0.41   0.65   0.77  0.691   0.00 |  0.739  0.001 |  0.61  0.55  0.54   0.99 |  0.635  0.000    0.0
+ 1125  down_B(11)|down_B(12) |    0.41   0.68   0.81  0.731   0.00 |  0.701  0.001 |  0.78  0.54  0.59   0.99 |  0.571  0.000    0.0
+
+TABLE 2 (HEADLINE). Rank alignment: held-out corr and Kronecker cross share after rotating layer L's rank basis.
+ step cs                   pair |     cI     cR  cRnul  R@nul   ctok   cfac    ins |     shI     shR  shRnul   shtok   shfac |   ovF ovRtok ovRfac ovRnul
+  562  a          q_A(3)|q_A(4) | -0.001  0.051  0.001  0.000  0.081  0.001  0.201 | -0.0008  0.0003 -0.0004  0.0015 -0.0008 |  0.11   0.24   0.00  -0.01
+  562  a    gate_A(3)|gate_A(4) | -0.001  0.047  0.000 -0.000  0.067 -0.001  0.136 | -0.0019 -0.0012 -0.0019 -0.0003 -0.0019 |  0.23   0.40  -0.00   0.00
+  562  a          o_B(3)|o_B(4) |  0.003  0.236 -0.003 -0.000  0.235  0.000  0.242 | -0.0041  0.0777 -0.0026  0.0766 -0.0042 |  0.86   0.92  -0.00  -0.01
+  562  a    down_B(3)|down_B(4) | -0.001  0.188 -0.004 -0.000  0.186 -0.001  0.194 | -0.0032  0.0592 -0.0028  0.0579 -0.0032 |  0.88   0.90  -0.00  -0.01
+  562  b         o_B(3)->q_A(4) |  0.000  0.001  0.000 -0.000    nan    nan  0.025 | -0.0016 -0.0007 -0.0010     nan     nan |  0.01    nan    nan  -0.00
+  562  b      o_B(3)->gate_A(4) |  0.000  0.000  0.000  0.000    nan    nan  0.023 | -0.0025 -0.0025 -0.0025     nan     nan |  0.00    nan    nan   0.00
+  562  b      down_B(3)->q_A(4) |  0.000  0.001 -0.000  0.000    nan    nan  0.031 | -0.0016 -0.0010 -0.0011     nan     nan |  0.01    nan    nan  -0.01
+  562  b   down_B(3)->gate_A(4) | -0.000  0.000 -0.000 -0.000    nan    nan  0.026 | -0.0023 -0.0023 -0.0023     nan     nan |  0.00    nan    nan   0.00
+  562 b0      o_B(3)->gate_A(3) |  0.000  0.001  0.000  0.000    nan    nan  0.023 | -0.0025 -0.0024 -0.0024     nan     nan |  0.01    nan    nan  -0.00
+  562  a        q_A(11)|q_A(12) |  0.002  0.065  0.001  0.000  0.093 -0.001  0.170 | -0.0009  0.0009 -0.0006  0.0023 -0.0009 |  0.20   0.40  -0.00  -0.00
+  562  a  gate_A(11)|gate_A(12) |  0.000  0.094 -0.000  0.000  0.120 -0.000  0.173 | -0.0008  0.0022 -0.0008  0.0043 -0.0008 |  0.38   0.57   0.00  -0.00
+  562  a        o_B(11)|o_B(12) |  0.001  0.178 -0.004 -0.000  0.181  0.000  0.191 | -0.0026  0.0390 -0.0019  0.0399 -0.0026 |  0.79   0.93  -0.00  -0.01
+  562  a  down_B(11)|down_B(12) | -0.001  0.215 -0.005 -0.000  0.217  0.000  0.224 |  0.0000  0.0570  0.0003  0.0580  0.0000 |  0.86   0.94   0.00  -0.01
+  562  b       o_B(11)->q_A(12) |  0.000  0.000  0.000  0.000    nan    nan  0.025 | -0.0013 -0.0009 -0.0009     nan     nan |  0.01    nan    nan  -0.00
+  562  b    o_B(11)->gate_A(12) | -0.000  0.000  0.000  0.000    nan    nan  0.024 | -0.0015 -0.0014 -0.0014     nan     nan | -0.00    nan    nan  -0.00
+  562  b    down_B(11)->q_A(12) |  0.000  0.001  0.000  0.000    nan    nan  0.028 | -0.0009 -0.0004 -0.0005     nan     nan |  0.01    nan    nan  -0.01
+  562  b down_B(11)->gate_A(12) | -0.000  0.000  0.000 -0.000    nan    nan  0.025 | -0.0007 -0.0006 -0.0006     nan     nan |  0.00    nan    nan  -0.00
+  562 b0    o_B(11)->gate_A(11) |  0.000  0.000 -0.000 -0.000    nan    nan  0.023 | -0.0016 -0.0015 -0.0015     nan     nan |  0.01    nan    nan  -0.01
+ 1125  a          q_A(3)|q_A(4) | -0.001  0.046  0.000  0.000  0.076  0.000  0.204 | -0.0016 -0.0008 -0.0013  0.0003 -0.0016 |  0.10   0.24  -0.00  -0.00
+ 1125  a    gate_A(3)|gate_A(4) | -0.001  0.042 -0.000  0.000  0.062  0.000  0.133 | -0.0039 -0.0034 -0.0039 -0.0025 -0.0039 |  0.21   0.39  -0.00  -0.00
+ 1125  a          o_B(3)|o_B(4) |  0.002  0.218 -0.010 -0.001  0.217 -0.000  0.225 | -0.0097  0.0680 -0.0085  0.0668 -0.0097 |  0.86   0.92  -0.00  -0.02
+ 1125  a    down_B(3)|down_B(4) | -0.002  0.168 -0.004 -0.000  0.167  0.001  0.175 | -0.0112  0.0440 -0.0111  0.0429 -0.0113 |  0.87   0.89   0.00  -0.01
+ 1125  b         o_B(3)->q_A(4) | -0.000  0.001 -0.000 -0.000    nan    nan  0.025 | -0.0034 -0.0028 -0.0030     nan     nan |  0.00    nan    nan  -0.00
+ 1125  b      o_B(3)->gate_A(4) |  0.000  0.000  0.000  0.000    nan    nan  0.023 | -0.0055 -0.0053 -0.0054     nan     nan |  0.00    nan    nan  -0.00
+ 1125  b      down_B(3)->q_A(4) |  0.000  0.001 -0.000 -0.000    nan    nan  0.031 | -0.0038 -0.0035 -0.0036     nan     nan |  0.01    nan    nan   0.00
+ 1125  b   down_B(3)->gate_A(4) |  0.000  0.000 -0.000  0.000    nan    nan  0.027 | -0.0059 -0.0059 -0.0058     nan     nan |  0.01    nan    nan   0.00
+ 1125 b0      o_B(3)->gate_A(3) |  0.000  0.001  0.000  0.000    nan    nan  0.023 | -0.0056 -0.0055 -0.0056     nan     nan |  0.01    nan    nan  -0.00
+ 1125  a        q_A(11)|q_A(12) |  0.001  0.062 -0.000 -0.000  0.089 -0.000  0.165 | -0.0022 -0.0007 -0.0020  0.0007 -0.0023 |  0.20   0.39  -0.00   0.00
+ 1125  a  gate_A(11)|gate_A(12) |  0.001  0.084  0.000  0.000  0.111  0.000  0.167 | -0.0039 -0.0014 -0.0039  0.0005 -0.0039 |  0.35   0.55   0.00   0.00
+ 1125  a        o_B(11)|o_B(12) |  0.001  0.172 -0.003 -0.000  0.174 -0.003  0.184 | -0.0087  0.0327 -0.0082  0.0334 -0.0087 |  0.79   0.93  -0.01  -0.01
+ 1125  a  down_B(11)|down_B(12) | -0.000  0.200 -0.005 -0.001  0.202 -0.000  0.209 | -0.0098  0.0435 -0.0096  0.0444 -0.0098 |  0.86   0.94   0.00  -0.02
+ 1125  b       o_B(11)->q_A(12) | -0.000  0.000  0.000  0.000    nan    nan  0.025 | -0.0040 -0.0036 -0.0037     nan     nan |  0.00    nan    nan   0.00
+ 1125  b    o_B(11)->gate_A(12) |  0.000  0.000  0.000  0.000    nan    nan  0.024 | -0.0052 -0.0052 -0.0052     nan     nan | -0.00    nan    nan  -0.00
+ 1125  b    down_B(11)->q_A(12) | -0.000  0.000  0.000  0.000    nan    nan  0.028 | -0.0044 -0.0040 -0.0042     nan     nan |  0.01    nan    nan   0.00
+ 1125  b down_B(11)->gate_A(12) |  0.000  0.000  0.000  0.000    nan    nan  0.025 | -0.0057 -0.0057 -0.0057     nan     nan | -0.00    nan    nan  -0.00
+ 1125 b0    o_B(11)->gate_A(11) |  0.000  0.000  0.000  0.000    nan    nan  0.023 | -0.0055 -0.0054 -0.0054     nan     nan |  0.01    nan    nan  -0.00
+
+TABLE 2b (separability, coordinator addition A). trF = |tr C|/(sqrt(r)‖C‖_F): the share of the rank cross moment C the Σ⊗I_r cross block sees (1 if C ∝ I; ~1/sqrt(r) = 0.06 for an unaligned C); nuc = ‖C‖_*/(sqrt(r)‖C‖_F) (1 if C is a scaled rotation); *0 = shifted pairing. On the held-out B128 truth T of the stack [g_L X; g_H]: xmag(X) = ‖T_LH‖_F/sqrt(‖T_LL‖_F‖T_HH‖_F) (cross-block magnitude); sepL/sepH(X) = Frobenius cosine of sym(T_LH) with T_LL / T_HH (1 = the rotated cross block is the layers' own d-side moment: C ⊗ S separable with shared S); septok = the same against the token-level E[u^L u^Hᵀ].
+ step                   pair |    trF   trF0    nuc   nuc0 |  xmagI  xmagR xmagRn | sepL_I sepL_R sepH_R septokR sepL_Rn
+  562          q_A(3)|q_A(4) |  0.002  0.003  0.593  0.640 |  0.023  0.110  0.025 |  -0.50   0.91   0.91    0.85   -0.01
+  562    gate_A(3)|gate_A(4) |  0.004  0.000  0.761  0.780 |  0.044  0.120  0.040 |  -0.36   0.83   0.83    0.54    0.03
+  562          o_B(3)|o_B(4) |  0.004  0.003  0.320  0.724 |  0.176  0.618  0.210 |   0.18   0.73   0.73    0.42    0.08
+  562    down_B(3)|down_B(4) |  0.003  0.002  0.565  0.783 |  0.147  0.314  0.153 |  -0.01   0.68   0.49    0.67   -0.03
+  562        q_A(11)|q_A(12) |  0.007  0.002  0.623  0.691 |  0.037  0.116  0.051 |  -0.07   0.88   0.89    0.72    0.67
+  562  gate_A(11)|gate_A(12) |  0.002  0.004  0.770  0.784 |  0.052  0.171  0.055 |  -0.41   0.92   0.91    0.60   -0.40
+  562        o_B(11)|o_B(12) |  0.003  0.003  0.485  0.757 |  0.170  0.394  0.178 |   0.05   0.69   0.61    0.54   -0.08
+  562  down_B(11)|down_B(12) |  0.002  0.005  0.501  0.793 |  0.170  0.403  0.173 |   0.03   0.73   0.61    0.58   -0.04
+ 1125          q_A(3)|q_A(4) |  0.003  0.003  0.589  0.650 |  0.019  0.089  0.021 |  -0.16   0.90   0.90    0.84   -0.29
+ 1125    gate_A(3)|gate_A(4) |  0.007  0.004  0.766  0.780 |  0.034  0.106  0.033 |  -0.19   0.84   0.84    0.54    0.04
+ 1125          o_B(3)|o_B(4) |  0.003  0.003  0.351  0.731 |  0.152  0.468  0.171 |   0.07   0.74   0.73    0.56   -0.15
+ 1125    down_B(3)|down_B(4) |  0.007  0.002  0.580  0.791 |  0.124  0.258  0.126 |  -0.04   0.70   0.53    0.74   -0.05
+ 1125        q_A(11)|q_A(12) |  0.004  0.005  0.659  0.705 |  0.032  0.117  0.033 |   0.36   0.92   0.91    0.74    0.11
+ 1125  gate_A(11)|gate_A(12) |  0.003  0.002  0.778  0.786 |  0.038  0.148  0.038 |  -0.13   0.93   0.93    0.59    0.01
+ 1125        o_B(11)|o_B(12) |  0.004  0.003  0.503  0.763 |  0.145  0.346  0.150 |   0.11   0.72   0.63    0.60   -0.07
+ 1125  down_B(11)|down_B(12) |  0.001  0.004  0.516  0.800 |  0.133  0.355  0.137 |   0.07   0.74   0.61    0.61   -0.05
+
+TABLE 4 (coordinator additions C, D; per B128 gradient g = sum of 32 microbatches, 24 per data block). C: mcos = Frobenius cosine of msign([g_L | g_H]) (d x 2r, horizontal stack = TEON mode-2) with [msign g_L | msign g_H]; svd = ‖σ(stack) - σ(blocks' union)‖/‖σ(union)‖. D (TEON Prop. 4.6): u1 = |<u1^L, u1^H>| of the leading LEFT singular vectors = d side (rows: d_out of g_B, d_in of g_Aᵀ), v1 = RIGHT = r side; ovU8/ovV8 = top-8 subspace overlap. *0 = g_H of the next B128 draw; ceil = layer L, first vs second 16 microbatches of a draw; chance u1 0.018 (d = 2048), v1 0.050 (r = 256), ovU8 0.004, ovV8 0.031. k_A/v_A are not in these stacks (not measured).
+ step                   pair |   mcos  mcos0   svd  svd0 |    u1  u1_0  u1cl |    v1  v1_0  v1cl |  ovU8 ovU8_0 ovU8cl |  ovV8 ovV8_0 ovV8cl
+  562          q_A(3)|q_A(4) |  0.951  0.952 0.227 0.230 |  0.85  0.85  0.98 |  0.04  0.04  0.08 |  0.33   0.32   0.44 |  0.03   0.03   0.16
+  562    gate_A(3)|gate_A(4) |  0.963  0.964 0.158 0.158 |  0.78  0.78  0.98 |  0.06  0.04  0.06 |  0.33   0.32   0.53 |  0.03   0.03   0.04
+  562          o_B(3)|o_B(4) |  0.965  0.971 0.090 0.046 |  0.61  0.17  0.12 |  0.07  0.07  0.94 |  0.16   0.06   0.07 |  0.03   0.03   0.38
+  562    down_B(3)|down_B(4) |  0.969  0.974 0.065 0.051 |  0.18  0.10  0.11 |  0.05  0.04  0.87 |  0.18   0.12   0.17 |  0.03   0.03   0.27
+  562        q_A(11)|q_A(12) |  0.942  0.945 0.137 0.137 |  0.87  0.86  0.95 |  0.04  0.04  0.07 |  0.39   0.38   0.44 |  0.03   0.03   0.12
+  562  gate_A(11)|gate_A(12) |  0.956  0.959 0.145 0.143 |  0.90  0.90  0.97 |  0.05  0.05  0.10 |  0.45   0.43   0.53 |  0.03   0.03   0.04
+  562        o_B(11)|o_B(12) |  0.965  0.971 0.063 0.048 |  0.51  0.18  0.14 |  0.07  0.08  0.80 |  0.13   0.06   0.07 |  0.03   0.03   0.27
+  562  down_B(11)|down_B(12) |  0.963  0.970 0.076 0.060 |  0.30  0.13  0.15 |  0.06  0.06  0.91 |  0.21   0.12   0.13 |  0.03   0.03   0.22
+ 1125          q_A(3)|q_A(4) |  0.952  0.953 0.229 0.228 |  0.85  0.85  0.98 |  0.05  0.05  0.09 |  0.34   0.33   0.46 |  0.03   0.03   0.14
+ 1125    gate_A(3)|gate_A(4) |  0.964  0.965 0.155 0.155 |  0.78  0.78  0.98 |  0.06  0.05  0.06 |  0.32   0.31   0.53 |  0.03   0.03   0.04
+ 1125          o_B(3)|o_B(4) |  0.967  0.972 0.075 0.047 |  0.58  0.10  0.07 |  0.05  0.05  0.93 |  0.15   0.06   0.07 |  0.03   0.03   0.36
+ 1125    down_B(3)|down_B(4) |  0.970  0.974 0.065 0.053 |  0.26  0.21  0.12 |  0.05  0.06  0.81 |  0.17   0.13   0.18 |  0.03   0.03   0.24
+ 1125        q_A(11)|q_A(12) |  0.944  0.946 0.136 0.135 |  0.87  0.87  0.96 |  0.05  0.06  0.06 |  0.39   0.38   0.45 |  0.03   0.03   0.10
+ 1125  gate_A(11)|gate_A(12) |  0.957  0.959 0.149 0.147 |  0.90  0.90  0.97 |  0.04  0.05  0.06 |  0.46   0.44   0.54 |  0.03   0.03   0.04
+ 1125        o_B(11)|o_B(12) |  0.966  0.972 0.062 0.049 |  0.36  0.16  0.16 |  0.07  0.07  0.83 |  0.12   0.05   0.06 |  0.03   0.03   0.26
+ 1125  down_B(11)|down_B(12) |  0.965  0.971 0.078 0.061 |  0.29  0.18  0.17 |  0.05  0.05  0.91 |  0.20   0.12   0.14 |  0.03   0.03   0.20
+
+TABLE 5 (coordinator addition B, within-layer output sides g_B of q/k/v and gate/up, layers 3 and 11). CKA = unbiased linear CKA of per-microbatch vec(g) over 768 microbatches (CKA0: i+32 null); in64/xf64 as Table 3; for gate|up (same 8192 channels) the rank cross moment C: trF, nuc, and held-out corr after R (Table 2 definitions); q vs k/v have different d sides (2048 vs 512), so C is undefined there.
+ step               pair |    CKA   CKA0 |  in64 in64_0   xf64 |    trF   trF0    nuc   nuc0 |     cI     cR  cRnul
+  562    gate_B|up_B(11) |  0.496 -0.001 |  0.28   0.25  0.002 |  0.001  0.003  0.702  0.750 | -0.000  0.006 -0.000
+  562     gate_B|up_B(3) |  0.492 -0.002 |  0.31   0.27  0.017 |  0.003  0.003  0.682  0.715 | -0.000  0.002  0.000
+  562        k_B|v_B(11) |  0.066  0.003 |  0.44   0.41  0.015 |  0.002  0.004  0.712  0.713 |  0.000  0.001  0.000
+  562         k_B|v_B(3) |  0.159 -0.000 |  0.51   0.48  0.131 |  0.002  0.004  0.625  0.657 | -0.000  0.001  0.000
+  562        q_B|k_B(11) |  0.257  0.001 |  0.53   0.46  0.378 |    nan    nan    nan    nan |    nan    nan    nan
+  562         q_B|k_B(3) |  0.295  0.001 |  0.68   0.56  0.543 |    nan    nan    nan    nan |    nan    nan    nan
+  562        q_B|v_B(11) |  0.079  0.002 |  0.37   0.34  0.012 |    nan    nan    nan    nan |    nan    nan    nan
+  562         q_B|v_B(3) |  0.173  0.001 |  0.47   0.43  0.166 |    nan    nan    nan    nan |    nan    nan    nan
+ 1125    gate_B|up_B(11) |  0.502  0.000 |  0.28   0.25  0.001 |  0.004  0.003  0.709  0.760 |  0.000  0.006 -0.000
+ 1125     gate_B|up_B(3) |  0.482 -0.001 |  0.32   0.26  0.016 |  0.003  0.002  0.652  0.724 | -0.000  0.002 -0.000
+ 1125        k_B|v_B(11) |  0.068 -0.001 |  0.42   0.40  0.014 |  0.004  0.002  0.724  0.723 |  0.000  0.001 -0.000
+ 1125         k_B|v_B(3) |  0.158  0.001 |  0.53   0.47  0.113 |  0.002  0.003  0.636  0.671 |  0.000  0.001  0.000
+ 1125        q_B|k_B(11) |  0.242  0.003 |  0.51   0.44  0.340 |    nan    nan    nan    nan |    nan    nan    nan
+ 1125         q_B|k_B(3) |  0.310  0.001 |  0.70   0.55  0.555 |    nan    nan    nan    nan |    nan    nan    nan
+ 1125        q_B|v_B(11) |  0.081  0.003 |  0.36   0.34  0.012 |    nan    nan    nan    nan |    nan    nan    nan
+ 1125         q_B|v_B(3) |  0.173  0.001 |  0.47   0.42  0.161 |    nan    nan    nan    nan |    nan    nan    nan
+
+TABLE 3. Shape of the cross-covariance of vec(g_L), vec(g_H) (averaged over folds and data blocks).
+ step                   pair |    CKA   CKA0 |   in1   in8  in64     PR | in1_0 in64_0    PR0 |    xf1    xf8   xf64 | xf64_0
+  562          q_A(3)|q_A(4) |  0.061  0.003 |  0.03  0.16  0.55  134.8 |  0.02   0.52  162.3 |  0.009  0.064  0.208 | -0.500
+  562    gate_A(3)|gate_A(4) |  0.162 -0.000 |  0.01  0.07  0.35  273.9 |  0.01   0.32  309.4 |  0.000  0.013  0.040 | -0.028
+  562          o_B(3)|o_B(4) |  0.620 -0.002 |  0.01  0.07  0.31  301.7 |  0.01   0.26  344.6 |  0.005  0.026  0.040 |  0.014
+  562    down_B(3)|down_B(4) |  0.348  0.000 |  0.01  0.06  0.29  312.0 |  0.01   0.25  349.6 |  0.000  0.001  0.007 | -0.017
+  562         o_B(3)->q_A(4) |  0.161 -0.002 |  0.02  0.11  0.44  201.1 |  0.01   0.41  230.9 |  0.001  0.021  0.062 | -0.166
+  562      o_B(3)->gate_A(4) |  0.260 -0.001 |  0.01  0.07  0.33  291.9 |  0.01   0.29  326.8 |  0.002  0.015  0.034 | -0.027
+  562      down_B(3)->q_A(4) |  0.176  0.002 |  0.02  0.11  0.44  203.3 |  0.01   0.41  232.1 |  0.001  0.012  0.038 |  0.060
+  562   down_B(3)->gate_A(4) |  0.267  0.000 |  0.01  0.06  0.32  294.2 |  0.01   0.29  329.5 |  0.000  0.006  0.018 | -0.042
+  562      o_B(3)->gate_A(3) |  0.309 -0.001 |  0.02  0.07  0.33  283.4 |  0.01   0.29  323.5 |  0.003  0.020  0.040 | -0.044
+  562        q_A(11)|q_A(12) |  0.046 -0.000 |  0.02  0.10  0.42  214.4 |  0.01   0.39  250.5 |  0.000  0.015  0.076 |  0.308
+  562  gate_A(11)|gate_A(12) |  0.173  0.002 |  0.01  0.06  0.34  288.7 |  0.01   0.30  319.6 |  0.000  0.002  0.014 | -0.160
+  562        o_B(11)|o_B(12) |  0.354 -0.001 |  0.02  0.07  0.29  298.5 |  0.01   0.26  347.1 |  0.000  0.000  0.002 |  0.004
+  562  down_B(11)|down_B(12) |  0.510  0.001 |  0.01  0.06  0.30  318.0 |  0.01   0.25  349.6 |  0.000  0.000  0.003 |  0.009
+  562       o_B(11)->q_A(12) |  0.109  0.001 |  0.02  0.09  0.36  250.3 |  0.01   0.34  289.7 |  0.000  0.002  0.008 | -0.003
+  562    o_B(11)->gate_A(12) |  0.197  0.000 |  0.01  0.06  0.31  308.6 |  0.01   0.28  335.3 |  0.000  0.000  0.003 |  0.006
+  562    down_B(11)->q_A(12) |  0.141  0.003 |  0.02  0.08  0.36  260.3 |  0.01   0.34  288.3 |  0.000  0.002  0.012 |  0.019
+  562 down_B(11)->gate_A(12) |  0.284 -0.001 |  0.01  0.06  0.31  305.2 |  0.01   0.28  335.0 |  0.000  0.000  0.004 |  0.017
+  562    o_B(11)->gate_A(11) |  0.223  0.003 |  0.01  0.06  0.31  307.1 |  0.01   0.28  336.0 |  0.000  0.000  0.004 |  0.004
+ 1125          q_A(3)|q_A(4) |  0.062  0.002 |  0.08  0.20  0.56  115.1 |  0.02   0.51  162.6 |  0.009  0.082  0.250 | -0.265
+ 1125    gate_A(3)|gate_A(4) |  0.154 -0.001 |  0.02  0.08  0.36  260.4 |  0.01   0.32  306.9 |  0.003  0.015  0.039 |  0.036
+ 1125          o_B(3)|o_B(4) |  0.614 -0.001 |  0.02  0.07  0.31  288.0 |  0.01   0.26  343.7 |  0.007  0.036  0.052 | -0.248
+ 1125    down_B(3)|down_B(4) |  0.339 -0.001 |  0.02  0.07  0.30  289.3 |  0.01   0.26  345.2 |  0.000  0.002  0.008 |  0.155
+ 1125         o_B(3)->q_A(4) |  0.161  0.002 |  0.04  0.12  0.44  182.9 |  0.02   0.41  233.2 |  0.012  0.036  0.079 | -0.078
+ 1125      o_B(3)->gate_A(4) |  0.256  0.001 |  0.02  0.07  0.33  277.4 |  0.01   0.29  324.7 |  0.007  0.028  0.046 | -0.044
+ 1125      down_B(3)->q_A(4) |  0.166  0.005 |  0.04  0.12  0.44  182.2 |  0.02   0.41  233.6 |  0.004  0.018  0.048 |  0.004
+ 1125   down_B(3)->gate_A(4) |  0.257  0.002 |  0.02  0.07  0.33  275.9 |  0.01   0.29  325.6 |  0.001  0.011  0.023 | -0.001
+ 1125      o_B(3)->gate_A(3) |  0.294  0.000 |  0.02  0.08  0.34  262.8 |  0.01   0.29  322.1 |  0.006  0.025  0.043 |  0.024
+ 1125        q_A(11)|q_A(12) |  0.045  0.001 |  0.02  0.09  0.40  238.3 |  0.01   0.38  261.0 |  0.002  0.016  0.055 | -0.269
+ 1125  gate_A(11)|gate_A(12) |  0.151  0.000 |  0.01  0.06  0.33  288.8 |  0.01   0.30  320.5 |  0.000  0.001  0.012 | -0.024
+ 1125        o_B(11)|o_B(12) |  0.348  0.002 |  0.01  0.06  0.29  312.1 |  0.01   0.25  350.3 |  0.000  0.000  0.002 |  0.001
+ 1125  down_B(11)|down_B(12) |  0.497  0.002 |  0.01  0.06  0.30  317.4 |  0.01   0.25  349.7 |  0.000  0.000  0.003 |  0.001
+ 1125       o_B(11)->q_A(12) |  0.110  0.002 |  0.01  0.07  0.35  275.8 |  0.01   0.33  300.3 |  0.000  0.002  0.009 |  0.084
+ 1125    o_B(11)->gate_A(12) |  0.178  0.003 |  0.01  0.06  0.31  309.4 |  0.01   0.28  336.4 |  0.000  0.000  0.003 |  0.003
+ 1125    down_B(11)->q_A(12) |  0.141  0.004 |  0.01  0.07  0.35  276.0 |  0.01   0.33  299.5 |  0.000  0.002  0.012 |  0.008
+ 1125 down_B(11)->gate_A(12) |  0.257 -0.001 |  0.01  0.06  0.31  306.0 |  0.01   0.28  335.7 |  0.000  0.000  0.004 |  0.171
+ 1125    o_B(11)->gate_A(11) |  0.210  0.000 |  0.01  0.06  0.31  305.4 |  0.01   0.28  336.2 |  0.000  0.000  0.004 |  0.011
+(xf64_0 is a ratio of two near-zero held-out HSICs on the null pairing and is unstable; read in64 against in64_0 and PR against PR0 for the null.)
+
+NOTES
+Verdicts (step 1125, blocks b1 + b2; step 562 from b1 alone agrees to ~0.02):
+HEADLINE (writers o_B / down_B, layer pairs 3|4, 11|12):
+  per-token cos(δ^L, δ^H) median 0.54-0.68 (null 0.00) | held-out Procrustes corr(R) 0.17-0.22 (corr(I), corr(Rnull) ~0)
+  | corr(R_tok) = corr(R), ov(R, R_tok) 0.89-0.94 | corr(R)² 0.03-0.05 vs CKA 0.34-0.61 | share(R) 0.033-0.068 vs
+  share(I) -0.01 | |tr C|/(sqrt(r)‖C‖_F) <= 0.007 | after R, cos(sym T_LH, T_LL) 0.70-0.74.
+1. The hypothesis holds in form, not in size. The residual-stream gradient is moderately shared across adjacent
+   layers (token cos ~0.6, top-8 eigvec overlap 0.54-0.61 vs split-half ceiling ~0.97). The rank coupling is a rotation,
+   and it is the rotation the d-side sharing predicts: R_tok (token-diagonal part of C) reproduces the fitted R
+   (overlap 0.89-0.94, same held-out corr). The factor-only map A_H A_L^+ predicts nothing (overlap 0.00): the two o/down
+   modules read different inputs.
+2. The rotation recovers little. Held-out corr(R)² is ~10% of the CKA, and no orthogonal map does better in sample
+   (0.18-0.23). The Kronecker cross share after rotating is 0.03-0.07, below the 0.1 "nothing to build" threshold
+   of cross_layer_fit. Readers (q_A, gate_A): corr(R) 0.04-0.08, share ~0. Writer -> reader: no rotation couples them
+   (corr <= 0.001). Why the CKA (Frobenius-weighted, rotation-invariant over all of vec g) is so much larger than the
+   best orthogonal-rank-map correlation is not resolved here; Table 3 says the vec(g) cross-covariance is broad
+   (top-64 fitted directions hold <= 5% of held-out cross energy, PR ~290-320 of 384 vs ~345 null).
+3. (A) Separability. The Σ⊗I_r cross block sees essentially none of the rank cross moment C (|tr C|/(sqrt(r)‖C‖_F)
+   0.001-0.007, below an unaligned C's 0.06; C is concentrated, ‖C‖_*/(sqrt(r)‖C‖_F) 0.35-0.58 vs null 0.73-0.80).
+   After R the cross block is close to C ⊗ S with S the layer's own d-side moment (cosine 0.70-0.74 writers, 0.84-0.93
+   readers; ~0 unrotated or with Rnull), cross magnitude 0.26-0.47 vs a 0.12-0.17 floor.
+4. (C, D) Stacking. msign of [g_L | g_H] vs blockwise: cosine 0.944-0.970, equal to the unrelated-draw null
+   (0.946-0.972): stacked orthogonalization does not differ from stacking independent gradients. TEON's criterion: only
+   the d side (left singular vector) aligns. Readers' u1 0.78-0.90 equals its null (a static direction, the activation
+   mean, which CKA centers out); writers' u1 0.36-0.58 (o_B) and 0.26-0.29 (down_B) vs null 0.10-0.21; v1 (r side) at
+   chance 0.05 everywhere. No module/side reaches the aligned regime of Prop. 4.6; k_A / v_A not measured (not in
+   these stacks).
+5. (B) Within-layer output sides, CKA of vec(g_B): gate|up 0.48-0.50, q|k 0.24-0.31, k|v 0.07-0.16, q|v 0.08-0.17 (nulls
+   ~0). For gate|up (same channels) no rank rotation captures it (|tr C|/(sqrt(r)‖C‖_F) 0.003, Procrustes corr <= 0.006),
+   unlike the cross-layer writers. q|k at layer 3 is the one concentrated pair (top-64 held-out cross energy 0.55).
+Checks: per-member Grams of this pass vs cross_layer_fit's on the same rows relerr <= 8.7e-3 (bf16 store, backward
+nondeterminism); hook-sum vs .grad 3.9e-7.
+

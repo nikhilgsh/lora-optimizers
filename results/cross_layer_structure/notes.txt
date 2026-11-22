@@ -1,0 +1,31 @@
+Verdicts (step 1125, blocks b1 + b2; step 562 from b1 alone agrees to ~0.02):
+HEADLINE (writers o_B / down_B, layer pairs 3|4, 11|12):
+  per-token cos(δ^L, δ^H) median 0.54-0.68 (null 0.00) | held-out Procrustes corr(R) 0.17-0.22 (corr(I), corr(Rnull) ~0)
+  | corr(R_tok) = corr(R), ov(R, R_tok) 0.89-0.94 | corr(R)² 0.03-0.05 vs CKA 0.34-0.61 | share(R) 0.033-0.068 vs
+  share(I) -0.01 | |tr C|/(sqrt(r)‖C‖_F) <= 0.007 | after R, cos(sym T_LH, T_LL) 0.70-0.74.
+1. The hypothesis holds in form, not in size. The residual-stream gradient is moderately shared across adjacent
+   layers (token cos ~0.6, top-8 eigvec overlap 0.54-0.61 vs split-half ceiling ~0.97). The rank coupling is a rotation,
+   and it is the rotation the d-side sharing predicts: R_tok (token-diagonal part of C) reproduces the fitted R
+   (overlap 0.89-0.94, same held-out corr). The factor-only map A_H A_L^+ predicts nothing (overlap 0.00): the two o/down
+   modules read different inputs.
+2. The rotation recovers little. Held-out corr(R)² is ~10% of the CKA, and no orthogonal map does better in sample
+   (0.18-0.23). The Kronecker cross share after rotating is 0.03-0.07, below the 0.1 "nothing to build" threshold
+   of cross_layer_fit. Readers (q_A, gate_A): corr(R) 0.04-0.08, share ~0. Writer -> reader: no rotation couples them
+   (corr <= 0.001). Why the CKA (Frobenius-weighted, rotation-invariant over all of vec g) is so much larger than the
+   best orthogonal-rank-map correlation is not resolved here; Table 3 says the vec(g) cross-covariance is broad
+   (top-64 fitted directions hold <= 5% of held-out cross energy, PR ~290-320 of 384 vs ~345 null).
+3. (A) Separability. The Σ⊗I_r cross block sees essentially none of the rank cross moment C (|tr C|/(sqrt(r)‖C‖_F)
+   0.001-0.007, below an unaligned C's 0.06; C is concentrated, ‖C‖_*/(sqrt(r)‖C‖_F) 0.35-0.58 vs null 0.73-0.80).
+   After R the cross block is close to C ⊗ S with S the layer's own d-side moment (cosine 0.70-0.74 writers, 0.84-0.93
+   readers; ~0 unrotated or with Rnull), cross magnitude 0.26-0.47 vs a 0.12-0.17 floor.
+4. (C, D) Stacking. msign of [g_L | g_H] vs blockwise: cosine 0.944-0.970, equal to the unrelated-draw null
+   (0.946-0.972): stacked orthogonalization does not differ from stacking independent gradients. TEON's criterion: only
+   the d side (left singular vector) aligns. Readers' u1 0.78-0.90 equals its null (a static direction, the activation
+   mean, which CKA centers out); writers' u1 0.36-0.58 (o_B) and 0.26-0.29 (down_B) vs null 0.10-0.21; v1 (r side) at
+   chance 0.05 everywhere. No module/side reaches the aligned regime of Prop. 4.6; k_A / v_A not measured (not in
+   these stacks).
+5. (B) Within-layer output sides, CKA of vec(g_B): gate|up 0.48-0.50, q|k 0.24-0.31, k|v 0.07-0.16, q|v 0.08-0.17 (nulls
+   ~0). For gate|up (same channels) no rank rotation captures it (|tr C|/(sqrt(r)‖C‖_F) 0.003, Procrustes corr <= 0.006),
+   unlike the cross-layer writers. q|k at layer 3 is the one concentrated pair (top-64 held-out cross energy 0.55).
+Checks: per-member Grams of this pass vs cross_layer_fit's on the same rows relerr <= 8.7e-3 (bf16 store, backward
+nondeterminism); hook-sum vs .grad 3.9e-7.
