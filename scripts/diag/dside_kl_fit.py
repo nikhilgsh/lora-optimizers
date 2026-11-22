@@ -302,9 +302,9 @@ def ustat_T(H, S, m, accum, r):
     """B128 second moment from m microbatch gradients g_i (each = 1/accum of a microbatch-mean gradient):
     E[g gᵀ]_B = accum E[g_i g_iᵀ] + accum (accum-1) E[g_i g_jᵀ]_(i≠j), estimated by H/m and (SᵀS - H)/(m(m-1)),
     then /r (the estimator's 1/r). H = Σ g_iᵀ g_i (A; g_i g_iᵀ for B with S passed as Sᵀ), S = Σ g_i (r x d)."""
-    cross = (S.T @ S - H) / (m * (m - 1))
+    cross = (S.mT @ S - H) / (m * (m - 1))          # .mT: batched over leading axes (per-head stacks)
     T = accum * H / m + accum * (accum - 1) * cross
-    return 0.5 * (T + T.T) / r
+    return 0.5 * (T + T.mT) / r
 
 
 def score(pay, a, t0):
