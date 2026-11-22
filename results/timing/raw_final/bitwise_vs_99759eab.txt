@@ -1,0 +1,4 @@
+steps 30  trajectory bitwise identical: False  max abs diff 2.990e-04
+state keys common 2912; only base ['v_sigma_zA', 'v_sigma_zB']; only merged []
+state tensors not bitwise equal: 1343 ['0/lrK_A', '0/lrK_B', '0/lrNy_A', '0/lrNy_B', '0/lrUq_A', '0/lrUq_B', '0/lrUs_A', '0/lrUs_B', '0/v_sigma_A', '0/v_sigma_B']
+VERDICT DIFFERS

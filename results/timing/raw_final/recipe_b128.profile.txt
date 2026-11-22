@@ -1,0 +1,38 @@
+===== step 30 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         0.00%       0.000us         0.00%       0.000us       0.000us      35.918ms       106.71%      35.918ms      35.918ms             1  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         1.88%     729.689us        99.99%      38.878ms      38.878ms       0.000us         0.00%      33.661ms      33.661ms             1  
+                             Torch-Compiled Region: 2/0         2.52%     979.407us         6.51%       2.530ms       2.530ms      31.959ms        94.94%      33.210ms      33.210ms             1  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       6.392ms        18.99%       6.392ms      43.481us           147  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       2.011ms         5.98%       2.011ms      74.492us            27  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.766ms         5.25%       1.766ms     441.531us             4  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.666ms         4.95%       1.666ms     238.045us             7  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.586ms         4.71%       1.586ms      99.125us            16  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.570ms         4.67%       1.570ms     261.730us             6  
+                                   aten::_foreach_copy_         0.25%      98.462us         0.43%     166.062us     166.062us       1.251ms         3.72%       1.251ms       1.251ms             1  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.251ms         3.72%       1.251ms     113.731us            11  
+                                   triton_for_fused_121         0.00%       0.000us         0.00%       0.000us       0.000us       1.041ms         3.09%       1.041ms     346.882us             3  
+                                    triton_for_fused_39         0.00%       0.000us         0.00%       0.000us       0.000us     938.565us         2.79%     938.565us      78.214us            12  
+        triton_red_fused_add_linalg_vector_norm_mul_136         0.00%       0.000us         0.00%       0.000us       0.000us     688.420us         2.05%     688.420us     688.420us             1  
+                                    triton_for_fused_48         0.00%       0.000us         0.00%       0.000us       0.000us     559.876us         1.66%     559.876us     139.969us             4  
+                           triton_poi_fused_add_mul_125         0.00%       0.000us         0.00%       0.000us       0.000us     548.931us         1.63%     548.931us     548.931us             1  
+                                   triton_for_fused_129         0.00%       0.000us         0.00%       0.000us       0.000us     542.787us         1.61%     542.787us     542.787us             1  
+                                    triton_for_fused_90         0.00%       0.000us         0.00%       0.000us       0.000us     513.635us         1.53%     513.635us     171.212us             3  
+triton_poi_fused_add_clamp_min_div_linalg_vector_nor...         0.00%       0.000us         0.00%       0.000us       0.000us     497.443us         1.48%     497.443us     497.443us             1  
+                               triton_poi_fused_div_128         0.00%       0.000us         0.00%       0.000us       0.000us     496.675us         1.48%     496.675us     496.675us             1  
+             triton_poi_fused__to_copy_add_copy_mul_143         0.00%       0.000us         0.00%       0.000us       0.000us     457.346us         1.36%     457.346us     457.346us             1  
+                                   aten::_foreach_zero_         0.12%      44.880us         0.24%      92.682us      92.682us     449.890us         1.34%     449.890us     449.890us             1  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     449.890us         1.34%     449.890us      49.988us             9  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us     445.155us         1.32%     445.155us     445.155us             1  
+                                   triton_for_fused_138         0.00%       0.000us         0.00%       0.000us       0.000us     421.411us         1.25%     421.411us     421.411us             1  
+                triton_red_fused_linalg_vector_norm_126         0.00%       0.000us         0.00%       0.000us       0.000us     406.722us         1.21%     406.722us     406.722us             1  
+                      triton_poi_fused__to_copy_mul_135         0.00%       0.000us         0.00%       0.000us       0.000us     398.755us         1.18%     398.755us     398.755us             1  
+                           triton_poi_fused_div_mul_130         0.00%       0.000us         0.00%       0.000us       0.000us     347.747us         1.03%     347.747us     347.747us             1  
+                       triton_poi_fused__to_copy_mul_77         0.00%       0.000us         0.00%       0.000us       0.000us     340.322us         1.01%     340.322us      85.081us             4  
+              triton_poi_fused__to_copy_add_copy_mul_80         0.00%       0.000us         0.00%       0.000us       0.000us     317.185us         0.94%     317.185us      79.296us             4  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 38.882ms
+Self CUDA time total: 33.661ms
+

@@ -1,0 +1,7 @@
+recipe_b16 workergpu192 7520142 gpu0 GPU-5917cad5-35d9-41b9-1244-2ee0a4fe849c, NVIDIA RTX PRO 6000 Blackwell Server Edition
+dimuon_b16 workergpu192 7520142 gpu1 GPU-5917cad5-35d9-41b9-1244-2ee0a4fe849c, NVIDIA RTX PRO 6000 Blackwell Server Edition
+dimuon_b128 workergpu192 7520142 gpu1 GPU-5917cad5-35d9-41b9-1244-2ee0a4fe849c, NVIDIA RTX PRO 6000 Blackwell Server Edition
+recipe_b128 workergpu192 7520142 gpu0 GPU-5917cad5-35d9-41b9-1244-2ee0a4fe849c, NVIDIA RTX PRO 6000 Blackwell Server Edition
+CARD1DONE
+recipe_b16_warm workergpu192 7520142 gpu0 GPU-5917cad5-35d9-41b9-1244-2ee0a4fe849c, NVIDIA RTX PRO 6000 Blackwell Server Edition
+CARD0DONE

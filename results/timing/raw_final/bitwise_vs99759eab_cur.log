@@ -1,0 +1,1 @@
+{"mode": "dump", "steps": 30, "optim_ms_median": 189.60935302311555, "optim_ms_min": 187.58812302257866, "n_timed": 25, "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}

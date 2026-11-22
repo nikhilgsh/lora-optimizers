@@ -1,0 +1,6 @@
+base /mnt/ceph/users/nghosh/final_timing_scratch/base_99759eab vs merged f5b730c8; extra='--optim_diagnostics_every 7'; layers=4; 30 steps
+first differing step: None; differing steps []
+steps 30  trajectory bitwise identical: True  max abs diff 0.000e+00
+state keys common 728; only base ['v_sigma_zA', 'v_sigma_zB']; only merged []
+state tensors not bitwise equal: 112 ['0/v_sigma_A', '0/v_sigma_B', '0/v_sigma_WA', '0/v_sigma_WB', '1/v_sigma_A', '1/v_sigma_B', '1/v_sigma_WA', '1/v_sigma_WB', '10/v_sigma_A', '10/v_sigma_B']
+VERDICT DIFFERS
