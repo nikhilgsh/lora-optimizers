@@ -244,7 +244,71 @@ Tuned batch-128 finals:
 | 16, 1125 | 0.42440 | 0.42472 | +0.0003 |
 | 128, 1125 | 0.34742 | 0.34578 | −0.0016 |
 
-(`logs/mfro_lowrank_{lin0,wsd50}_onesided{,_lo,_ms1125,_ms1125_lo}_k256_llama32_openmath_r256_b16`.) At equal step count, only the larger batch makes holding the peak lr pay off. The schedule preference follows the noise per step, not the number of steps. DiMuon prefers linear decay at both batches: WSD50 − linear is +0.0018 at batch 16 and +0.0014 at batch 128 (`logs/rebuttal_wsd50_dimuon_*`, `logs/bsz_dimuon_wsd50{,_lo}_*`). The tuned peak lr from batch 16 to 128 grows by 2.5× (WSD50) and about 2.3× (linear), against $\sqrt 8 \approx 2.83$.
+(`logs/mfro_lowrank_{lin0,wsd50}_onesided{,_lo,_ms1125,_ms1125_lo}_k256_llama32_openmath_r256_b16`.) At equal step count, only the larger batch makes holding the peak lr pay off, so the schedule preference follows the noise per step, not the number of steps.
+- DiMuon prefers linear decay at batch 16, where WSD50 − linear is +0.0018 (`logs/rebuttal_wsd50_dimuon_*`).
+- From the smaller batch to the larger, the tuned peak lr grows by less than $\sqrt 8$: 2.5× under WSD50 and about 2.3× under linear decay.
+
+**Hold fraction at batch 128.** The schedule holds the peak lr $\eta$ for $t < hT$ and then decays it linearly to 0 at $T$, so $h = 0$ is linear decay and $h = 0.5$ is WSD50. Both optimizers are bracketed in $h$ and in lr, and their optima differ (bold = each row's optimum, final eval loss at the canonical horizon).
+
+Nyström with the merged rule, identity r side and $k = 256$ (`logs/mfro_lowrank_lin0_onesided{,_lrbr}_k256_llama32_openmath_r256_b128`, `logs/mfro_lowrank_wsd{25,50,75}_onesided_k256_llama32_openmath_r256_b128`):
+
+| $h$ | lr 0.10 | lr 0.14 | lr 0.20 | lr 0.28 | lr 0.34 | lr 0.6 | tuned final |
+|---|---|---|---|---|---|---|---|
+| 0 | | | 0.34745 | | **0.34742** | 0.35505 | 0.34742 |
+| 0.25 | | 0.34838 | **0.34617** | 0.34675 | | | 0.34617 |
+| 0.5 | | 0.34691 | **0.34578** | 0.34743 | | | 0.34578 |
+| 0.75 | 0.34933 | **0.34788** | 0.34807 | | | | 0.34788 |
+
+DiMuon, standard rule (`logs/bsz_dimuon_{lin0,wsd25,wsd50,wsd50_lo,cos}_llama32_openmath_r256_b128`):
+
+| schedule | lr 2.5e-3 | lr 3.5e-3 | lr 5e-3 | lr 5.5e-3 | lr 7e-3 | lr 1e-2 | lr 1.7e-2 | tuned final |
+|---|---|---|---|---|---|---|---|---|
+| $h = 0$ | | | | 0.35292 | | **0.34946** | 0.36617 | 0.34946 |
+| $h = 0.25$ | | | 0.35109 | | **0.34910** | 0.35398 | | 0.34910 |
+| $h = 0.5$ | 0.36062 | 0.35429 | **0.35085** | | 0.35190 | 0.36084 | | 0.35085 |
+| cosine | | | | 0.35436 | | **0.35306** | 0.37475 | 0.35306 |
+
+- Nyström is best at WSD50. The shortest hold is within 1σ of it, and the longest trails it by 0.0021.
+- DiMuon is best with the shortest hold, which ties linear decay within 1σ. Both beat WSD50 and cosine.
+- At each optimizer's best schedule, Nyström leads DiMuon by 0.0033, about 8σ.
+
+**Low-rank size and refresh warmup** (Nyström, WSD50, batch 128). The rank $k$ is `--lowrank_rank`, the rank of the Nyström part of the input-side metric. Refresh warmup (`--lowrank_refresh_warmup`) adds refreshes of that part at steps 1, 2, 4, … before the first periodic refresh at step 200 (`logs/mfro_lowrank_wsd50_onesided_kscan_llama32_openmath_r256_b128`, `logs/mfro_lowrank_wsd50_onesided_rwarm_k256_llama32_openmath_r256_b128`):
+
+| arm | lr 0.14 | lr 0.20 | lr 0.28 | tuned final |
+|---|---|---|---|---|
+| $k = 128$ | 0.34743 | **0.34659** | 0.34870 | 0.34659 |
+| $k = 256$ | 0.34691 | **0.34578** | 0.34743 | 0.34578 |
+| $k = 512$ | 0.34675 | **0.34519** | 0.34751 | 0.34519 |
+| $k = 256$, refresh warmup | 0.34652 | **0.34602** | 0.34648 | 0.34602 |
+
+- The tuned final improves monotonically with $k$, but each step is at most 2σ (single seed), and at lr 0.28 $k = 512$ does not beat $k = 256$.
+- Refresh warmup leaves the tuned final within 1σ and flattens the lr curve (table).
+- The largest $k$ adds 9.7 ms/step over $k = 256$ (optimizer step plus steady refresh, `results/timing/k512_vs_k256.txt`), under 0.1% of a step at the larger batch.
+
+**Horizon-matched step speedup at batch 128.** The question is how many steps Nyström needs to reach DiMuon's best batch-128 final, $L^\star_\text{DiMuon} = 0.34910$ ($h = 0.25$). Nyström WSD50 runs at shorter horizons $T$ (`logs/mfro_lowrank_wsd50_onesided_hzn_k256_llama32_openmath_r256_b128`; $T = 1125$ from the hold-fraction table):
+
+| lr | $T = 800$ | $T = 900$ | $T = 1000$ | $T = 1125$ |
+|---|---|---|---|---|
+| 0.20 | 0.35879 | 0.35386 | 0.35032 | 0.34578 |
+| 0.28 | 0.36071 | 0.35588 | 0.35217 | 0.34743 |
+
+Linear interpolation of the lr-0.20 row between $T = 1000$ and $T = 1125$ gives the horizon $T^\star$ at which Nyström reaches $L^\star_\text{DiMuon}$, and the step speedup $S$:
+
+$$T^\star = 1000 + 125\,\frac{0.35032 - 0.34910}{0.35032 - 0.34578} \approx 1034,\qquad S = \frac{1125}{T^\star} \approx 1.09.$$
+
+- $S$ is a lower bound, because the lr is not tuned at $T < 1125$: lr 0.20 beats lr 0.28 at every horizon, and the lower edge is unbracketed.
+- The bracketing arm (lr 0.14 at $T = 900$ and $1000$, `params/mfro_lowrank_wsd50_onesided_hznlo_k256_llama32_openmath_r256_b128.json`) is queued.
+
+**Per-step overhead over DiMuon.** With diagnostics off, the recipe's extra time per step over DiMuon is the optimizer step plus the amortized low-rank refresh (every 200 steps):
+
+| term | ms/step | source |
+|---|---|---|
+| optimizer step, recipe − DiMuon (compiled step) | 14 | `results/timing/recipe_vs_dimuon_final.txt` |
+| steady refresh, $k = 256$, 1.12 s / 200 | 6 | `results/timing/k512_vs_k256.txt` |
+| total | 20 | |
+
+- The total is about 0.2% of the 11.455 s batch-128 DiMuon step, so the wall-clock speedup equals $S$ to that precision.
+- The first refresh of each process can take several seconds longer than later ones, which is a one-time cost and is excluded. The steady refresh is dominated by `eigh(Kfull)` (80–88% of it).
 
 **Best tuned finals** (same tokens at both batches; every optimum interior unless marked):
 
@@ -252,7 +316,7 @@ Tuned batch-128 finals:
 |---|---|---|
 | Nyström, merged rule, identity r side | 0.34405 (linear) | 0.34578 (WSD50) |
 | Nyström, standard rule | 0.34551 | 0.35077 |
-| DiMuon, standard rule | 0.34751 | 0.34946 |
+| DiMuon, standard rule | 0.34751 | 0.34910 ($h = 0.25$) |
 | PoLoRA, standard rule | 0.34774 (whitened) | 0.34870 (identity r side) |
 | AdamW | 0.35314 | 0.36260 ($\beta_2$ scaled) |
 
@@ -274,10 +338,11 @@ In no variant does the strong preconditioner's batch-128 gain disappear (at most
 
 ## 8. Open
 
-1. Why Nyström reaches the progress-limited side at batch 128 while DiMuon stays noise-limited at both batches (`results/schedule_fsl/theory_phase_summary.txt`), and whether a longer hold than 50% helps further at batch 128.
+1. Why Nyström reaches the progress-limited side at batch 128 while DiMuon stays noise-limited at both batches (`results/schedule_fsl/theory_phase_summary.txt`).
 2. The merged rule helps Nyström at batch 16 too (0.34405 with identity r side against 0.34551 standard). The identity r side and the merged rule have not been separated at batch 16.
 3. Which configuration difference turns $\rho$ negative in the batch-16 Nyström run but not in the batch-128 merged-rule run (`lora_effective_schedule.md` §8).
 4. Why a larger batch during the decay erases more of the lead at equal tokens (§2).
 5. Why the merged rule is pathological on the exact quadratic at batch 128 (K).
 6. The toy's noise structure is assumed Fisher-aligned and has not been checked against the Gauss–Newton structure measured in the LLM (`sstar_rank_invariance.md` §9).
 7. The low-rank refresh can fail with an ill-conditioned eigendecomposition; seen, not fixed.
+8. Pending: the lower lr edge of the horizon-matched speedup (§6), lr 0.14 at $T = 900$ and $1000$ (job 7522794, group `logs/mfro_lowrank_wsd50_onesided_hznlo_k256_llama32_openmath_r256_b128`).

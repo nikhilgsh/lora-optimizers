@@ -215,8 +215,8 @@ As a proxy, take the loss drop during the decay phase divided by the hold-phase 
 | Nyström, merged rule, identity r side | 0.59 | 0.43 |
 
 The schedule preferences follow the proxy:
-- DiMuon prefers linear decay at both batches.
-- Nyström ties at batch 16, with or without 8× fewer steps, and prefers WSD50 at batch 128 (`preconditioner_batch_mystery.md` §6).
+- DiMuon prefers linear decay at batch 16. At batch 128, a 25% hold and linear decay tie within 1σ, and WSD50 is worse than both.
+- Nyström ties at batch 16, with or without 8× fewer steps. At batch 128 it prefers a hold, and WSD50 is the best of the hold fractions tested (`preconditioner_batch_mystery.md` §6, hold-fraction table).
 
 The theory's prediction that a batch change at fixed tokens costs nothing fails here: Nyström's best final rises by 0.0017 from batch 16 to 128.
 
