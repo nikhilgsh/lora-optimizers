@@ -1,0 +1,15 @@
+{"event": "loaded", "step": 1125, "used_match": 0.0, "scale": 1.0, "lora_plus": 1.0, "beta1": 0.9, "delta": 0.0001, "gbar_M": 1536, "sec": 22.7}
+{"event": "draw", "n": 1, "gnorm": 0.12128911167383194, "sec": 31.8}
+{"event": "draw", "n": 8, "gnorm": 0.12880156934261322, "sec": 173.7}
+{"event": "draw", "n": 16, "gnorm": 0.1293681263923645, "sec": 336.3}
+{"event": "draw", "n": 24, "gnorm": 0.12553368508815765, "sec": 498.7}
+{"event": "numerators", "sec": 555.2, "recipe_single_mean": -0.00015106516512967497, "cos_real": {"recipe": {"21": 1.0000001192092896, "23": 1.0, "24": 0.9999998807907104, "27": 1.0, "77": 1.0000001192092896, "79": 1.0, "80": 1.0, "83": 0.9999999403953552}, "rwhite": {"21": 0.9999998807907104, "23": 1.0, "24": 1.0, "27": 1.0000001192092896, "77": 1.0, "79": 1.0000001192092896, "80": 1.0, "83": 1.0}}}
+{"event": "smoke_jvp", "hook": [0.0009308128501288593, 0.0009308128501288593, 0.0], "ref": 0.0009220190113410354, "rel": 0.009537589441928828, "zero_tangent": 0.0, "ntok": [951.0, 951.0, 1627.0]}
+{"event": "jvp", "done": 16, "of": 432, "sec": 5.8, "eta_min": 2.5, "peak_gb": 51.8}
+{"event": "jvp", "done": 336, "of": 432, "sec": 123.1, "eta_min": 0.6, "peak_gb": 51.9}
+{"event": "phase_done", "phase": 0, "rules": ["recipe", "rwhite", "diag"], "out": "results/step_rule_efficiency/step1125.json", "sec": 715.5}
+{"event": "jvp", "done": 16, "of": 1008, "sec": 5.8, "eta_min": 6.0, "peak_gb": 51.9}
+{"event": "jvp", "done": 336, "of": 1008, "sec": 123.2, "eta_min": 4.1, "peak_gb": 51.9}
+{"event": "jvp", "done": 656, "of": 1008, "sec": 240.5, "eta_min": 2.2, "peak_gb": 51.9}
+{"event": "jvp", "done": 976, "of": 1008, "sec": 357.8, "eta_min": 0.2, "peak_gb": 51.9}
+{"event": "phase_done", "phase": 1, "rules": ["recipe", "rwhite", "diag", "nom_rwhite", "nom_rwhite_f", "nom_rid", "nom_rid_f", "gate_pre", "gate_post", "muon"], "out": "results/step_rule_efficiency/step1125.json", "sec": 1085.1}

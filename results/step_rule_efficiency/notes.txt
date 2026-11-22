@@ -1,0 +1,12 @@
+Scope: checkpoint 1125 only (end of the WSD decay), layers 3 and 11, q/v/o/down (8 pairs), 24 B128 draws, H on 4 draws x 2 contexts.
+
+PREMISE CHECK (required orderings from the LLM finals: D(recipe) > D(diag), D(recipe) >= D(rwhite)): FAILS.
+  momentum input (the real step):  diag 0.685 [0.642, 0.725] (holds); rwhite 1.019 [1.011, 1.026] (fails: r-whitened above recipe)
+  single draw g:                   diag 1.159 [1.068, 1.287] (fails: diagonal above recipe); rwhite 0.925 [0.908, 0.939] (holds)
+  Neither input reproduces both orderings, so this one-step measure cannot adjudicate the rules; rules 4-7 are tabulated
+  but not interpreted.
+Context for the failure: at step 1125 the per-draw gradient is noise-dominated (median r-side SNR per B128 draw ~0.003;
+cos(Ḡ, mean of 24 fresh draws) median 0.54), and the single-draw ranking tracks which rules keep step energy on the few
+high-signal directions. Untested here: step 562 (hold phase, lr 0.20), where the 1125 caveat does not apply.
+Checks: own recipe / rwhite steps vs the optimizer's realized step from the checkpoint, cos 1.0000 on all 8 pairs; tangent
+hook JVP vs parameter-tangent JVP rel diff 0.95% (bf16); merged-rule floor never hit; no clipping.
