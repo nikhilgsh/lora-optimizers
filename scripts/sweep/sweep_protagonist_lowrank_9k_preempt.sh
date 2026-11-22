@@ -222,6 +222,13 @@ fi
 if [ "$branch_from" != "none" ]; then
     # A branch resumes ANOTHER run's checkpoint and writes none of its own.
     ckpt_args=(--resume_from "$branch_from" --resume_branch --resume_replay_original_dataloader)
+    # Env BRANCH_CHECKPOINT_DIR (optional, analysis replays): the branch also saves its own checkpoints there,
+    # all kept, at --checkpoint_every ${CHECKPOINT_EVERY:-100000} and the steps in env CHECKPOINT_EXTRA_STEPS.
+    if [ -n "${BRANCH_CHECKPOINT_DIR:-}" ]; then
+        ckpt_args+=(--checkpoint_dir "$BRANCH_CHECKPOINT_DIR" --checkpoint_keep_last 0 --keep_checkpoints
+                    --checkpoint_every "${CHECKPOINT_EVERY:-100000}")
+        [ -n "${CHECKPOINT_EXTRA_STEPS:-}" ] && ckpt_args+=(--checkpoint_extra_steps "$CHECKPOINT_EXTRA_STEPS")
+    fi
 fi
 
 python train_lora.py \
