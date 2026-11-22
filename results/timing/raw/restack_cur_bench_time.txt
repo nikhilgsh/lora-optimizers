@@ -1,0 +1,5 @@
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"mode": "time", "steps": 60, "optim_ms_median": 47.32259199954569, "optim_ms_min": 46.872771985363215, "n_timed": 55, "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}

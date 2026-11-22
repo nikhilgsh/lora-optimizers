@@ -1,0 +1,20 @@
+optimizer.step() of the Nystrom recipe (kl-lowrank-polar-lora k256, one-sided, cw_merged_fro), Llama-3.2-1B r256,
+before (99759eab) and after (commit 7b9c3de9), one RTX PRO 6000 Blackwell card, cells back to back.
+
+bench   = scripts/bench/lowrank_step_bench.py (optimizer from the production argv, real LoRA shapes, synthetic grads,
+          TF32 + enable_kernel_compile as train.py); opt ms = median synced optimizer.step, steps 6..60
+train   = train_lora.py production argv + --halt_after_step 45 --optim_step_timing (B16); medians over steps 6..45
+kernels = CUDA kernels launched in one profiled normal step (bench prof mode, step 20)
+
+                         bench opt ms   kernels   GPU kernel ms   train opt ms   train s/step
+before (99759eab)            108.9        7457        89.1            107.6          1.525
+sigma_max skip only           58.7        3219        51.7              -              -
+after (all rewrites)          47.3        1031        47.3             47.2          1.476
+
+"sigma_max skip only" = 99759eab plus the two sigma_max skips (merged-rule radius/rescale, PolarExpress polar) alone.
+
+Equivalence: 30 bench steps on GPU at real shapes, before vs after: parameter trajectory bitwise identical, every
+optimizer state tensor except the sigma_max warm-start vectors bitwise identical (raw/restack_gpu_equiv.txt).
+CPU, 35 steps on a 2-layer model at width/32 with refreshes every 10 steps and diagnostics every 7: bitwise
+identical, one-sided and product.
+Raw: raw/restack_{base,smaxonly,cur}_bench_{time,prof}.txt, raw/restack_{base,cur}_train.out

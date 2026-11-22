@@ -1,0 +1,60 @@
+kernels 3219  gpu_ms 51.68
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         0.00%       0.000us         0.00%       0.000us       0.000us      73.837ms       145.97%      73.837ms      73.837ms             1  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         9.68%       7.309ms        99.98%      75.492ms      75.492ms       0.000us         0.00%      51.683ms      51.683ms             1  
+                                   src:_lowrank_observe         0.00%       0.000us         0.00%       0.000us       0.000us      20.760ms        41.04%      20.760ms       5.190ms             4  
+                                              aten::bmm         4.14%       3.125ms         6.16%       4.648ms      13.511us      17.592ms        34.78%      17.592ms      51.138us           344  
+                                   src:_lowrank_observe         1.60%       1.211ms        24.39%      18.419ms       4.605ms       0.000us         0.00%      12.514ms       3.128ms             4  
+                                           aten::matmul         0.54%     410.949us         3.85%       2.905ms      33.012us       0.000us         0.00%      11.009ms     125.101us            88  
+                                                 src:_G         0.00%       0.000us         0.00%       0.000us       0.000us      10.632ms        21.02%      10.632ms       1.329ms             8  
+                                src:_split_direction_op         0.38%     290.586us        14.81%      11.183ms       1.398ms       0.000us         0.00%       9.070ms       1.134ms             8  
+                                      src:_direction_op         0.20%     152.485us        14.43%      10.893ms       1.362ms       0.000us         0.00%       9.070ms       1.134ms             8  
+                                  src:_polar_ns_guarded         0.73%     549.448us        14.22%      10.740ms       1.343ms       0.000us         0.00%       9.070ms       1.134ms             8  
+                        src:_polar_express_gram_batched         0.00%       0.000us         0.00%       0.000us       0.000us       8.338ms        16.48%       8.338ms       1.042ms             8  
+                                src:_polar_poly_batched         0.31%     231.555us        12.57%       9.495ms       1.187ms       0.000us         0.00%       7.744ms     968.025us             8  
+                        src:_polar_express_gram_batched         1.08%     811.860us        12.27%       9.263ms       1.158ms       0.000us         0.00%       7.744ms     968.025us             8  
+                                     src:_lowrank_isqrt         0.00%       0.000us         0.00%       0.000us       0.000us       7.296ms        14.42%       7.296ms     456.022us            16  
+                                     src:_lowrank_isqrt         0.63%     477.616us         2.77%       2.088ms     130.504us       0.000us         0.00%       7.281ms     455.044us            16  
+                                              aten::mul         0.68%     511.455us         1.36%       1.029ms       9.895us       6.961ms        13.76%       6.961ms      66.935us           104  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       6.605ms        13.06%       6.605ms      32.219us           205  
+                                    src:merged_fro_step         0.00%       0.000us         0.00%       0.000us       0.000us       6.033ms        11.93%       6.033ms       1.508ms             4  
+                                    src:merged_fro_step         1.02%     770.695us         4.11%       3.105ms     776.360us       0.000us         0.00%       5.961ms       1.490ms             4  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       5.131ms        10.14%       5.131ms      32.069us           160  
+                                             aten::add_         0.98%     737.963us         2.49%       1.880ms       7.342us       4.723ms         9.34%       4.723ms      18.448us           256  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       4.619ms         9.13%       4.619ms      82.487us            56  
+                                            aten::copy_         1.94%       1.463ms        32.89%      24.835ms      34.493us       4.326ms         8.55%       4.326ms       6.008us           720  
+                             Torch-Compiled Region: 0/1         2.14%       1.616ms         5.01%       3.783ms     945.833us       0.000us         0.00%       4.250ms       1.063ms             4  
+                                              aten::add         0.39%     296.600us         0.70%     532.045us      10.232us       4.040ms         7.99%       4.040ms      77.700us            52  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us       3.615ms         7.15%       3.615ms      27.383us           132  
+                             Torch-Compiled Region: 0/0         2.48%       1.870ms         5.49%       4.142ms       1.036ms       0.000us         0.00%       3.494ms     873.481us             4  
+                                                 src:_G         4.21%       3.179ms        19.33%      14.594ms       1.824ms       0.000us         0.00%       3.241ms     405.079us             8  
+                                            aten::stack         0.28%     209.574us         2.08%       1.570ms      32.708us       0.000us         0.00%       3.065ms      63.858us            48  
+                                              aten::cat         0.71%     533.670us         1.76%       1.326ms      27.629us       2.990ms         5.91%       3.065ms      63.858us            48  
+void at::native::(anonymous namespace)::CatArrayBatc...         0.00%       0.000us         0.00%       0.000us       0.000us       2.969ms         5.87%       2.969ms      74.225us            40  
+                                              aten::div         1.42%       1.076ms         2.94%       2.223ms       8.685us       2.553ms         5.05%       2.553ms       9.974us           256  
+                               aten::linalg_vector_norm         2.25%       1.698ms         4.76%       3.593ms      14.971us       2.463ms         4.87%       2.463ms      10.261us           240  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       2.212ms         4.37%       2.212ms     276.472us             8  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       2.198ms         4.35%       2.198ms      75.801us            29  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us       2.066ms         4.08%       2.066ms      46.945us            44  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.853ms         3.66%       1.853ms     231.572us             8  
+                         Memcpy DtoD (Device -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us       1.819ms         3.60%       1.819ms       2.707us           672  
+                                               aten::to         0.12%      88.445us        26.94%      20.342ms      27.638us       0.000us         0.00%       1.742ms       2.366us           736  
+                                         aten::_to_copy         0.15%     111.559us        26.82%      20.253ms     632.921us       0.000us         0.00%       1.742ms      54.429us            32  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 75.509ms
+Self CUDA time total: 50.583ms
+
+
+===== kernels by innermost lora_playground source line =====
+  1325    15.035 ms  _cw_apply_grouped body (stack / EMA / write-back)
+   104     9.273 ms  _lowrank_observe
+   408     7.744 ms  _polar_express_gram_batched
+    64     7.281 ms  _lowrank_isqrt
+   180     5.961 ms  merged_fro_step
+   930     3.241 ms  _G
+    16     1.595 ms  _U
+    32     1.326 ms  _polar_ns_guarded
+    96     0.126 ms  _lowrank_group
+    64     0.102 ms  _rdinv
