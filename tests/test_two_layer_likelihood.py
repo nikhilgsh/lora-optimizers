@@ -59,3 +59,33 @@ def test_directional_shared_energy():
     assert D["adj|rand"]["corr"]["med"] > 0.4
     assert abs(D["adj|rand"]["corr_shift"]["med"]) < 0.2
     assert abs(D["far|rand"]["corr"]["med"]) < 0.2
+
+
+def test_q_identity_mean_ll_matches_matnormal_and_kl():
+    """mean_ll_q_identity equals the per-sample matrix-normal log-lik with Q = I (mean over samples), and at the
+    test-optimal scale the gap between two metrics is -r x the gap in best-scale KL(Sbar‖M)."""
+    from nlalib.matnormal import matnormal_loglik
+    m, d, r = 50, 6, 3
+    G = torch.randn(m, d, r, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    G = torch.linalg.cholesky(_spd(d, 1)) @ G
+    Sbar = torch.einsum("mij,mkj->ik", G, G) / (m * r)
+    M1, M2 = _spd(d, 2), torch.diag(torch.diagonal(_spd(d, 3)))
+    c = 1.7
+    ref = matnormal_loglik(G, c * M1, torch.eye(r, dtype=torch.float64)).mean().item()
+    assert abs(tl.mean_ll_q_identity(Sbar, M1, r, c) - ref) < 1e-8 * abs(ref)
+
+    def kl(S, M):
+        tr = torch.linalg.solve(M, S).diagonal().sum()
+        return 0.5 * (d * torch.log(tr / d) + torch.logdet(M) - torch.logdet(S)).item()
+    gap = tl.mean_ll_q_identity(Sbar, M1, r) - tl.mean_ll_q_identity(Sbar, M2, r)
+    assert abs(gap + r * (kl(Sbar, M1) - kl(Sbar, M2))) < 1e-8 * max(1.0, abs(gap))
+
+
+def test_whitened_two_stage_gain_and_null():
+    """Planted cross block: c'-b' > 0 after per-layer whitening (own and given metrics), i+32 null ~ 0."""
+    m, d, r = 256, 10, 3
+    GL, GH, P, *_ = _planted(m, d, r, 0.6, 0)
+    out = tl.pair_ll_whitened(GL, GH, P.float(), P.float(), delta=0.0, iters=200)
+    for k in ("c'-b'I_own", "c'-b'S_own", "c'-b'I_nys", "c'-b'S_nys"):
+        assert out[k]["mean"] > 5 * out[k]["se"], (k, out[k])
+        assert abs(out[k + "0"]["mean"]) < 4 * out[k + "0"]["se"] + 0.5, (k, out[k + "0"])

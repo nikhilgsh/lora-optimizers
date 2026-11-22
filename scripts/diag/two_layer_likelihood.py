@@ -41,6 +41,8 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
 from cross_block_fit import gpu_pass  # noqa: E402
 
+from metric_vs_truth import used_dense  # noqa: E402
+
 from nlalib.matnormal import matnormal_loglik, matnormal_mle  # noqa: E402
 
 PAIRS = ((3, 4), (11, 12))
@@ -106,6 +108,53 @@ def pair_ll(GL, GH, delta=DELTA, shift=SHIFT, iters=100, vertical=True):
     ll["a"] = a
     ll["a0"] = ll["kron_L"] + roll(ll["kron_H"], shift)      # same total; per-sample pairing of the null
     return ll, its
+
+
+def inv_sqrt(P):
+    lam, U = torch.linalg.eigh(0.5 * (P + P.T).double())
+    return ((U * lam.clamp_min(lam[-1] * 1e-12).rsqrt()) @ U.T).float()
+
+
+def pair_ll_whitened(GL, GH, nysL=None, nysH=None, delta=DELTA, shift=SHIFT, iters=100):
+    """Two-stage model (coordinator addition): whiten each layer by its own d-side factor, Z_X = W_X G_X with
+    W_X = P_X^-1/2, P_X = the damped one-sided MLE (Σ G Gᵀ/(m r), the recipe target) of the fit half ("own") or the
+    checkpoint's Nyström metric ("nys"); then on [Z_L | Z_H] fit Q̃ blockdiag (b') or full (c'), with the d side
+    I (suffix I) or a refit shared S' (suffix S). The whitening is a fixed linear map per fold, so its Jacobian is the
+    same for b' and c' and cancels in c'-b'."""
+    M, d, r = GL.shape
+    ll = {}
+
+    def put(name, f, v):
+        ll.setdefault(name, torch.empty(M, dtype=torch.float64, device=GL.device))[f::2] = v
+
+    whit = {"own": None}
+    if nysL is not None:
+        whit["nys"] = (inv_sqrt(nysL), inv_sqrt(nysH))
+    for f in (0, 1):
+        fi, ti = slice(1 - f, None, 2), slice(f, None, 2)
+        for wn, W in whit.items():
+            if W is None:
+                PL, _, _ = matnormal_mle(GL[fi], "full", "identity", rel_damp=delta)
+                PH, _, _ = matnormal_mle(GH[fi], "full", "identity", rel_damp=delta)
+                W = (inv_sqrt(PL), inv_sqrt(PH))
+            ZL, ZH = W[0] @ GL, W[1] @ GH
+            sc = (0.5 * (ZL.square().mean() + ZH.square().mean())).sqrt()
+            ZL, ZH = ZL / sc, ZH / sc
+            for tag, ZHs in (("", ZH), ("0", roll(ZH, shift))):
+                Zs = torch.cat([ZL, ZHs], 2)
+                for dn, ps in (("I", "identity"), ("S", "full")):
+                    v, _ = fit_ll(Zs[fi], Zs[ti], ps, "block", qb=[r, r], delta=delta, iters=iters)
+                    put(f"b{dn}_{wn}{tag}", f, v)
+                    v, _ = fit_ll(Zs[fi], Zs[ti], ps, "full", delta=delta, iters=iters)
+                    put(f"c{dn}_{wn}{tag}", f, v)
+                del Zs
+            del ZL, ZH
+    out = {}
+    for k in [k for k in ll if k.startswith("c")]:
+        dlt = ll[k] - ll["b" + k[1:]]
+        out[k.replace("c", "c'-b'", 1)] = dict(mean=dlt.mean().item(), se=boot_se(dlt), f0=dlt[0::2].mean().item(),
+                                               f1=dlt[1::2].mean().item())
+    return out
 
 
 GAINS = {"c-b": ("c", "b"), "b-a": ("b", "a"), "c-a": ("c", "a"), "c0-b0": ("c0", "b0"), "b0-a0": ("b0", "a0"),
@@ -226,6 +275,76 @@ def directional(GL, GH, GF, shift=SHIFT):
     return res
 
 
+# ── consistency with the dense-KL fit (coordinator addition; CPU-testable) ────────
+
+def mean_ll_q_identity(Sbar, M, r, scale=None):
+    """Mean per-microbatch log-lik of vec(G_i) ~ N(0, I_r ⊗ c M) given the test per-column second moment
+    Sbar = Σ_i G_i G_iᵀ / (m r): -(r/2)[d log 2π + log det(cM) + tr((cM)^-1 Sbar)]. scale None: c = tr(M^-1 Sbar)/d
+    (test-optimal; then the gap between two M is exactly -r x the gap in KL(Sbar‖M) at the best scale)."""
+    d = M.shape[0]
+    L = torch.linalg.cholesky(0.5 * (M + M.T))
+    tr = torch.cholesky_solve(Sbar, L).diagonal().sum()
+    c = tr / d if scale is None else torch.as_tensor(scale, dtype=M.dtype)
+    ld = 2 * L.diagonal().log().sum() + d * torch.log(c)
+    return (-0.5 * r * (d * torch.log(torch.tensor(2 * torch.pi, dtype=M.dtype)) + ld + tr / c)).item()
+
+
+def best_scale(Sbar, M):
+    L = torch.linalg.cholesky(0.5 * (M + M.T))
+    return (torch.cholesky_solve(Sbar, L).diagonal().sum() / M.shape[0]).item()
+
+
+def kl_check(files, dside_json, layers=(3, 11), mods=MODS):
+    """Within-layer Q = I models on dside_kl_fit accumulators (per block, folds even/odd: fit on one parity, test on the
+    other). Models M: diag = diag(T̃_fit), nys = checkpoint Nyström metric, T = T̃_fit (damped B128 truth of the fit
+    half, dside_kl_fit.ustat_T), mb = damped microbatch scatter of the fit half (the Ponly MLE). Gains vs diag:
+    ll_opt = held-out mean log-lik gap per microbatch at the test-optimal scale (= -r ΔKL(Sbar_test‖·));
+    ll_fit = the same with the scale fit on the fit half; klB = -r ΔKL(T̃_test‖·) (B128 damped truth of the test half);
+    klD = -r ΔKL from dside_kl_fit's json (T̃ on all M, in-sample, T-self KL = 0)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from dside_kl_fit import ustat_T
+    from head_tail import kl_best_scale
+    from metric_vs_truth import used_dense
+    from structure_kl import damp, logdet
+    J = {(x["layer"], x["module"]): x for x in json.load(open(dside_json))["rows"] if x["side"] == "B"}
+    pays = [torch.load(f, weights_only=False, mmap=True) for f in files]
+    out = []
+    for L in layers:
+        for mod in mods:
+            acc = {}
+            for p in pays:
+                meta = p["meta"]
+                i = [int(k) for k, v in meta["names"].items() if tuple(v) == (L, mod)][0]
+                M_, accum, r, delta = meta["M"], meta["accum"], meta["lora_r"], meta["delta"]
+                ms = ((M_ + 1) // 2, M_ // 2)
+                H = [p["acc"][f"{i}|HB{h}"].double() for h in (0, 1)]
+                S = [p["acc"][f"{i}|SB{h}"].double().T for h in (0, 1)]
+                nys = used_dense(*(None if x is None else x.double() for x in p["used"][f"{i}|B"][:3]))
+                for t in (0, 1):
+                    f = 1 - t
+                    Tf = damp(ustat_T(H[f], S[f], ms[f], accum, r), delta)
+                    Sf = H[f] / (ms[f] * r)
+                    mods_ = dict(diag=torch.diag(Tf.diagonal()), nys=nys, T=Tf, mb=damp(Sf, delta))
+                    St = H[t] / (ms[t] * r)
+                    Tt = damp(ustat_T(H[t], S[t], ms[t], accum, r), delta)
+                    ldT = logdet(Tt)
+                    for n, Mm in mods_.items():
+                        a = acc.setdefault(n, dict(ll_opt=[], ll_fit=[], klB=[]))
+                        a["ll_opt"].append(mean_ll_q_identity(St, Mm, r))
+                        a["ll_fit"].append(mean_ll_q_identity(St, Mm, r, best_scale(Sf, Mm)))
+                        a["klB"].append(-r * kl_best_scale(Tt, Mm, ldT))
+            mean = {n: {k: sum(v) / len(v) for k, v in a.items()} for n, a in acc.items()}
+            j = J[(L, mod)]
+            klD = dict(diag=-r * j["kl_diagT"], nys=-r * j["kl_nys"], T=-r * j["kl_self"])
+            row = dict(layer=L, module=mod, r=r, n_blocks=len(pays), M_per_block=M_)
+            for n in ("nys", "T", "mb"):
+                row[n] = {k: mean[n][k] - mean["diag"][k] for k in ("ll_opt", "ll_fit", "klB")}
+                row[n]["klD"] = klD[n] - klD["diag"] if n in klD else float("nan")
+            out.append(row)
+            print(json.dumps(row), flush=True)
+    return out
+
+
 # ── driver ─────────────────────────────────────────────────────────────────────
 
 def gather(a, t0):
@@ -245,6 +364,7 @@ def run(a, t0):
     meta = pay["meta"]
     print(json.dumps({"event": "gathered", "M": meta["M"], "sec": time.time() - t0}), flush=True)
     rows = []
+    idx = {(X, mod): i for mem in meta["members"].values() for X, mod, side, i, d in mem}
     for L, H in PAIRS:
         for mod in MODS:
             tq = time.time()
@@ -254,12 +374,23 @@ def run(a, t0):
             M, d, r = GL.shape
             base, far = FAR[(L, H)]           # base layer of the pair and its partner 8 layers away
             GF = G[(far, mod)].float() / sc
+            nys = {X: used_dense(*(None if x is None else x.to(GL.device).double() for x in
+                                   pay["used"][f"{idx[(X, mod)]}|B"])) for X in (L, H)}
+            whit = pair_ll_whitened(GL, GH, nys[L], nys[H])
+            print(json.dumps({"event": "whitened", "pair": f"{L}-{H}", "module": mod,
+                              **{k: round(v["mean"], 1) for k, v in whit.items()}}), flush=True)
+            if a.whiten_only:
+                rows.append(dict(step=meta["step"], pair=f"{L}-{H}", module=mod, M=GL.shape[0], whitened=whit,
+                                 data_start=meta["data_start"], sec=round(time.time() - tq, 1)))
+                del GL, GH
+                torch.cuda.empty_cache()
+                continue
             dirr = directional(GL, GH, GF) if base == L else directional(GH, GL, GF)
             torch.cuda.synchronize()
             td = time.time() - tq
             ll, its = pair_ll(GL, GH, delta=DELTA, shift=SHIFT, vertical=not a.no_vertical)
             row = dict(step=meta["step"], pair=f"{L}-{H}", module=mod, M=M, d=d, r=r, scale=sc.item(),
-                       mle_iters=its, gains=gains(ll), directional=dirr, sec_dir=round(td, 1),
+                       mle_iters=its, gains=gains(ll), whitened=whit, directional=dirr, sec_dir=round(td, 1),
                        sec=round(time.time() - tq, 1), data_start=meta["data_start"],
                        samples=dict(fit=M // 2, d_side=M // 2 * r, r_side_h=M // 2 * d, dims_P=d, dims_Qh=2 * r,
                                     dims_Pv=2 * d))
@@ -280,12 +411,31 @@ def run(a, t0):
 # ── summary ────────────────────────────────────────────────────────────────────
 
 def summarize(dd):
-    files = sorted(glob.glob(os.path.join(dd, "*.json")))
+    files = sorted(f for f in glob.glob(os.path.join(dd, "*.json")) if not os.path.basename(f).startswith("klcheck"))
     R = [json.load(open(f)) for f in files]
     L = []
     w = L.append
     w(__doc__.split("Usage:")[0].strip().replace("\n\n", "\n"))
     w("")
+    for f in sorted(glob.glob(os.path.join(dd, "klcheck*.json"))):
+        K = json.load(open(f))
+        w("TABLE 0 (consistency with the dense-KL fit, " + os.path.basename(f) + "). Within-layer Q = I models "
+          "Cov(vec G) = I_r ⊗ cM on dside_kl_fit's accumulators (" + ", ".join(os.path.basename(x) for x in
+          K["args"]["kl_check"].split(",")) + "; per block, fit on one microbatch parity, test on the other, "
+          "averaged over 2 folds x blocks). M: diag = diag T̃_fit, nys = checkpoint Nyström metric, T = T̃_fit (damped "
+          "B128 truth of the fit half), mb = damped microbatch scatter of the fit half (the Ponly MLE). Gains over diag, "
+          "nats per microbatch: ll_opt = held-out log-lik at the test-optimal scale c (identity: = -r ΔKL(S̄_test‖M), "
+          "S̄ = per-column microbatch second moment), ll_fit = scale fit on the fit half, klB = -r ΔKL(T̃_test‖M) "
+          "(B128 truth of the test half, damped), klD = -r ΔKL from results/dside_kl_fit (T̃ on all M, in-sample; "
+          "T-self KL = 0). ratio = ll_fit / klD.")
+        w(f"{'L':>3} {'mod':>5} {'M':>4} | {'ll_opt':>10} {'ll_fit':>10} {'klB':>10} {'klD':>10} | {'ratio':>6}")
+        for x in K["rows"]:
+            for n in ("nys", "T", "mb"):
+                v = x[n]
+                rat = v["ll_fit"] / v["klD"] if v["klD"] == v["klD"] and v["klD"] != 0 else float("nan")
+                w(f"{x['layer']:>3} {x['module'][:4]:>5} {n:>4} | {v['ll_opt']:10.0f} {v['ll_fit']:10.0f} "
+                  f"{v['klB']:10.0f} {v['klD']:10.0f} | {rat:6.2f}")
+        w("")
     w("Run: mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128 task_1 (lr 0.20), Llama-3.2-1B r256 OpenMath, "
       "frozen checkpoint; per-microbatch gradients stored bf16 (cross_block_fit.gpu_pass), scored in fp32 (fits) / "
       "fp64 (log-likelihoods); each stack divided by one common RMS (log-lik shifts by a constant shared by all models).")
@@ -374,11 +524,19 @@ def main():
     ap.add_argument("--data_offset", type=int, default=300_000)
     ap.add_argument("--acc_out", default="")
     ap.add_argument("--no_vertical", action="store_true")
+    ap.add_argument("--whiten_only", action="store_true", help="only the two-stage whitened models (pair_ll_whitened)")
     ap.add_argument("--out")
     ap.add_argument("--summarize", default="")
+    ap.add_argument("--kl_check", default="", help="comma list of dside_kl_fit accumulators (same step)")
+    ap.add_argument("--dside_json", default="results/dside_kl_fit/step1125.json")
     a = ap.parse_args()
     if a.summarize:
         return summarize(a.summarize)
+    if a.kl_check:
+        rows = kl_check(a.kl_check.split(","), a.dside_json)
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        json.dump(dict(args=vars(a), git_commit=commit, rows=rows), open(a.out, "w"), indent=1)
+        return
     run(a, time.time())
 
 
