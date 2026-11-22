@@ -211,7 +211,11 @@ def head_scores(T, delta, head_dim, nys=None, halves=None):
 
 # ── GPU pass ───────────────────────────────────────────────────────────────────
 
-def gpu_pass(a, t0):
+def gpu_pass(a, t0, spec=None, keep_gram=0):
+    """Gather stacked factor-gradient second moments. spec: {group name: [(layer, module, side), ...]} (side "B": the
+    member contributes g_B (d_out x r); side "A": g_Aᵀ (d_in x r)); default = GROUPS' B sides at a.layers, keyed
+    "L|g". keep_gram > 0: also store each member's per-microbatch Gram K[i, i'] = <g_i, g_i'> over the first keep_gram
+    microbatches (bf16 store, fp32 product), for rotation-invariant dependence measures (cross_layer_fit.rv)."""
     from datasets import load_from_disk
     from torch.utils.data import DataLoader
 
@@ -230,18 +234,20 @@ def gpu_pass(a, t0):
     opt, _ = build_optimizer_from_args(ra, bare, eff, peft.dense_targets, svd_rank)
     named = collect_lora_pairs_named(bare, "default")
     assert all(n[0] is p[0] for n, p in zip(named, opt.pairs)) and len(named) == len(opt.pairs)
-    layers = [int(x) for x in a.layers.split(",")]
+    if spec is None:
+        spec = {f"{L}|{g}": [(L, m, "B") for m in mods] for L in [int(x) for x in a.layers.split(",")]
+                for g, mods in GROUPS.items()}
     where = {}
     for i, (_, _, name) in enumerate(named):
         m = re.search(r"layers\.(\d+)\..*?(\w+_proj)", name)
-        if m and int(m.group(1)) in layers:
+        if m:
             where[(int(m.group(1)), m.group(2))] = i
-    groups = {(L, g): [where[(L, m)] for m in mods] for L in layers for g, mods in GROUPS.items()}
+    groups = {gk: [(where[(L, mod)], side) for L, mod, side in mem] for gk, mem in spec.items()}
     ck = read_checkpoint(a.ckpt)
     apply_checkpoint(ck, bare_model=bare, optimizer=opt)
     del ck
     step_T = int(opt.pair_state[0]["step"])
-    idx = sorted(i for v in groups.values() for i in v)
+    idx = sorted({i for v in groups.values() for i, _ in v})
     used = used_state(opt, idx)
     cfg = bare.config
     heads = dict(head_dim=getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads),
@@ -258,40 +264,51 @@ def gpu_pass(a, t0):
     it = iter(dl)
     model.train()
 
-    # lora_B hooks: z_t = A x_t (input), δ_t = ∂L/∂(B z_t), g_B,i = Σ_t δ_t z_tᵀ (d_out x r) per microbatch. A group's
-    # stacked g_i is formed once all its members' gradients of the same microbatch have arrived.
+    # Per-microbatch member gradients from hooks: lora_B: z_t = A x_t (input), δ_t = ∂L/∂(B z_t), g_B,i = Σ_t δ_t z_tᵀ
+    # (d_out x r); lora_A: x_t (input), e_t = ∂L/∂(A x_t), g_A,iᵀ = Σ_t x_t e_tᵀ (d_in x r). A group's stacked g_i is
+    # formed once all its members' gradients of the same microbatch have arrived.
     by_w = {id(m.weight): m for m in bare.modules() if isinstance(m, torch.nn.Linear)}
-    acc, buf, cnt = {}, {}, {}
-    member = {}
-    for gk, ids in groups.items():
-        d = sum(opt.pairs[i][1].shape[0] for i in ids)
-        r = opt.pairs[ids[0]][1].shape[1]
+    acc, buf, cnt, member, store = {}, {}, {}, {}, {}
+    pdim = lambda i, s: opt.pairs[i][1].shape[0] if s == "B" else opt.pairs[i][0].shape[1]
+    for gk, mem in groups.items():
+        d = sum(pdim(i, s) for i, s in mem)
+        r = opt.pairs[mem[0][0]][1].shape[1]
         for h in (0, 1):
             acc[(gk, f"H{h}")] = torch.zeros(d, d, device=dev)
             acc[(gk, f"S{h}")] = torch.zeros(d, r, device=dev)
+        if keep_gram:
+            store[gk] = torch.empty(keep_gram, d, r, device=dev, dtype=torch.bfloat16)
         buf[gk], cnt[gk] = {}, 0
-        for j, i in enumerate(ids):
-            member[i] = (gk, j)
-    handles = []
-    for i in idx:
-        modB = by_w[id(opt.pairs[i][1])]
+        for j, key in enumerate(mem):
+            assert key not in member, (key, "member in two groups")
+            member[key] = (gk, j)
 
-        def fwdB(m, inp, out, i=i):
+    def arrive(key, G):
+        gk, j = member[key]
+        assert j not in buf[gk], (gk, j, "member arrived twice in one microbatch")
+        buf[gk][j] = G
+        if len(buf[gk]) == len(groups[gk]):
+            G = torch.cat([buf[gk][jj] for jj in range(len(groups[gk]))], 0)
+            h = cnt[gk] % 2
+            acc[(gk, f"H{h}")].add_(mm32(G, G.T))
+            acc[(gk, f"S{h}")].add_(G)
+            if keep_gram and cnt[gk] < keep_gram:
+                store[gk][cnt[gk]].copy_(G)
+            cnt[gk] += 1
+            buf[gk] = {}
+
+    handles = []
+    for i, side in member:
+        mod = by_w[id(opt.pairs[i][1 if side == "B" else 0])]   # the lora_B / lora_A Linear
+
+        def fwd(m, inp, out, i=i, side=side):
             z = inp[0].detach().reshape(-1, inp[0].shape[-1]).float()
             if out.requires_grad:
-                def bwd(g, z=z, i=i):
-                    gk, j = member[i]
-                    assert j not in buf[gk], (gk, j, "member arrived twice in one microbatch")
-                    buf[gk][j] = mm32(g.detach().reshape(-1, g.shape[-1]).float().T, z)
-                    if len(buf[gk]) == len(groups[gk]):
-                        G = torch.cat([buf[gk][jj] for jj in range(len(groups[gk]))], 0)
-                        h = cnt[gk] % 2
-                        acc[(gk, f"H{h}")].add_(mm32(G, G.T))
-                        acc[(gk, f"S{h}")].add_(G)
-                        cnt[gk] += 1
-                        buf[gk] = {}
+                def bwd(g, z=z, i=i, side=side):
+                    e = g.detach().reshape(-1, g.shape[-1]).float()
+                    arrive((i, side), mm32(e.T, z) if side == "B" else mm32(z.T, e))
                 out.register_hook(bwd)
-        handles.append(modB.register_forward_hook(fwdB))
+        handles.append(mod.register_forward_hook(fwd))
 
     lora = [p for A, B in opt.pairs for p in (A, B)]
     nostep = _NoStep(lora)
@@ -301,9 +318,10 @@ def gpu_pass(a, t0):
         if n == 0:
             with torch.no_grad():
                 errs = []
-                for gk, ids in groups.items():
+                for gk, mem in groups.items():
                     S = acc[(gk, "S0")] + acc[(gk, "S1")]
-                    G = torch.cat([opt.pairs[i][1].grad.float() for i in ids], 0)
+                    G = torch.cat([opt.pairs[i][1].grad.float() if s == "B" else opt.pairs[i][0].grad.float().T
+                                   for i, s in mem], 0)
                     errs.append(((S - G).norm() / G.norm()).item())
                 hook_relerr = max(errs)
                 assert hook_relerr < 1e-3, hook_relerr
@@ -316,9 +334,23 @@ def gpu_pass(a, t0):
     assert len(ms) == 1, cnt
     meta = dict(step=step_T, N=a.n_draws, M=ms.pop(), accum=accum, hook_relerr=hook_relerr, data_start=start,
                 delta=float(ra.precond_delta), lora_r=ra.lora_r, command=cmd, heads=heads,
-                groups={f"{L}|{g}": ids for (L, g), ids in groups.items()})
-    pay = dict(meta=meta, acc={f"{L}|{g}|{k}": v.cpu() for ((L, g), k), v in acc.items()},
-               used={f"{i}|B": tuple(used[(i, "B")][:3]) for i in idx})
+                groups={gk: [i for i, _ in mem] for gk, mem in groups.items()},
+                members={gk: [[L, mod, side, i, pdim(i, side)] for (L, mod, side), (i, _) in zip(spec[gk], groups[gk])]
+                         for gk in groups})
+    pay = dict(meta=meta, acc={f"{gk}|{k}": v.cpu() for (gk, k), v in acc.items()},
+               used={f"{i}|{s}": tuple(used[(i, s)][:3]) for i, s in member})
+    if keep_gram:      # per-member Gram over the stored microbatches: K_m = X_m X_mᵀ, X_m = vec of the member's rows
+        n_keep = min(keep_gram, meta["M"])
+        pay["gram"] = {}
+        for gk, mem in groups.items():
+            o = 0
+            for L, mod, side, i, d in meta["members"][gk]:
+                X = store[gk][:n_keep, o:o + d].reshape(n_keep, -1).float()
+                pay["gram"][f"{gk}|{L}|{mod}|{side}"] = mm32(X, X.T).cpu()
+                o += d
+                del X
+        meta["n_gram"] = n_keep
+        store.clear()
     if a.acc_out:
         os.makedirs(os.path.dirname(a.acc_out), exist_ok=True)
         torch.save(pay, a.acc_out)

@@ -1,0 +1,27 @@
+Verdicts (steps 562 and 1125, layer pairs (3,4) and (11,12)):
+(a) Same module, same side, adjacent layers (q_A, gate_A, o_B, down_B). The r-contracted joint cross information is
+    pure 1/M noise: I doubles from M to M/2, and I_db runs -2.0..+3.5 nats against a joint KL(diag) of 775-1940, so
+    share <= 0.004 in all 16 rows. Verdict: nothing for a joint Kronecker (Σ⊗I_r) cross-layer metric on the current
+    factors.
+(b) Writer -> reader through the residual. Cross information is 1/M noise in the same way (share <= 0.0014).
+    Metric similarity: the writer's T_out(L) as the metric for the reader's T_in(L+1), and the reverse, is worse than
+    the target's own diagonal in all 32 rows (closed -0.05 to -0.73). Own diagonal plus borrowed correlation gives
+    readers at most +0.07 and writers -0.36..-0.91. Verdict: no shared residual-space metric.
+(c) Metric reuse T(L) -> T(L+1). At 3 -> 4 it is worse than or equal to the own diagonal (closed_db -0.16..+0.01).
+    At 11 -> 12 it closes 0.11-0.38 (down_B, gate_A best), below the recipe's own Nystrom metric (0.40-0.71) and far
+    below the layer's own metric from independent half data (0.85-0.98). This repeats share_lowrank's depth split
+    (k256_const_step9000: borrowed basis -0.01..0.11 at layers 0/1, 0.21-0.38 at 7/8, a different run). Verdict: reuse
+    beats the diagonal only in deeper layers, and it never approaches the layer's own metric, so it is not worth
+    building as a replacement. As a warm start it is untested.
+Caveat, measured: the rotation-invariant dependence of per-microbatch vec(g), unbiased linear CKA (RVm), is clearly
+nonzero against a shifted-pairing null of 0.000 +- 0.003: o_B(L)|o_B(L+1) 0.35-0.62, down_B 0.34-0.51, gate_A
+0.15-0.18, q_A 0.05-0.06, writer -> reader 0.11-0.28, within-layer o_B -> gate_A 0.21-0.31. The cosine variant (RVc)
+equals RVm to 0.005, so a shared per-microbatch gradient scale is not the source. Cross-layer co-variation exists,
+but in rank-mixed form. The rank coordinates of different LoRA pairs are unaligned, so the r-contracted cross block
+averages it to zero. Whether a rank-aligned (Q-rotated) cross term would recover usable information is not measured
+here. It needs a gather of the r x r cross moments.
+Plain RV is ~1 for every pair, null included: in high dimension each centered Gram is ~ cI. It is shown only to
+document that artifact.
+The 1125 json records git d5bb1bc3 and the 562 json 59aaa1c7 (HEAD moved between scorings from others' commits). The
+code that ran is scripts/diag/cross_layer_fit.py plus the generalized cross_block_fit.gpu_pass in the commit that adds
+these results.

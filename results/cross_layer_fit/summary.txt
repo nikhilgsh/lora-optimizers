@@ -1,0 +1,126 @@
+DEFINITIONS (scripts/diag/cross_layer_fit.py). Per side the B128 factor gradient as a (2048 x r) matrix: g_B (output side) or g_Aᵀ (input side). For two members a, b the joint truth T = E[g gᵀ]/r over the stack [g_a; g_b] (4096 x 4096; r index contracted, as cross_block_fit), each member block scaled to λ_max = 1, then + δI (δ = 1e-4). I = KL(T̃‖blockdiag) at best per-block scales = the cross information a joint Kronecker (Σ⊗I_r) metric adds over separate per-member metrics. I_db = 2 I(M) - mean I(M/2) (1/M bias removed; halves = even/odd microbatches). share = I_db / KL_db(T̃‖diag T̃) (fraction of the joint's total dependence that is cross-member). RV = rotation-invariant dependence of the per-microbatch vec(g_a), vec(g_b) (centered Gram RV coefficient, per data block of 768 microbatches, averaged); RVm = unbiased linear CKA (HSIC U-statistic on zero-diagonal Grams, Song et al. 2012; the plain RV is ≈ 1 for any two high-dimensional members, since near-orthogonal g_i make each centered Gram ≈ cI); RVc = RVm on unit-normalized g_i (removes the per-microbatch gradient scale every module shares); X0 = the same statistic with microbatch i of a paired with microbatch i+32 of b (next B128 draw: different data, the null).
+Metric reuse (target t, source s): closed(X) = 1 - KL(T̃_t‖X)/KL(T̃_t‖diag T̃_t), best scale; reuse X = T̃_s; corr X = D_t^1/2 R_s D_t^1/2 (own diagonal, source correlation); nys = the recipe's own Nystrom metric of t; split = t's own metric from the other half of the data (at M/2: the ceiling any reuse can approach). _db: each KL debiased as 2 KL(M) - mean KL(M/2), source and target from the same half.
+Thresholds stated up front: share (cross information) < 0.1 -> nothing to build; > 0.3 -> worth building. Reuse: closed_db > 0 means the borrowed metric beats the target's own diagonal.
+Run: mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128 task_1 (lr 0.20), Llama-3.2-1B r256 OpenMath; layer pairs (3,4), (11,12).
+  step 562: M = 1536 microbatches (48 B128, rows from [300000, 303072]), hook-sum vs .grad 3.8e-07, layer-3/11 member blocks vs dside_kl_fit H (relerr, n) [0.0015668481355533004, 16], git 59aaa1c7
+  step 1125: M = 1536 microbatches (48 B128, rows from [300000, 303072]), hook-sum vs .grad 3.9e-07, layer-3/11 member blocks vs dside_kl_fit H (relerr, n) [0.001335211913101375, 16], git d5bb1bc3
+
+TABLE 1 (HEADLINE, cases a and b). Cross information between two 2048-dim members.
+ step case                       pair |       I          I(M/2)    I_db KLdiag_db   share |     RV    RV0    RVm   RVm0    RVc   RVc0
+  562    a              q_A(3)|q_A(4) |    3.74    7.59/   7.65   -0.13    1826.4 -0.0001 |  0.489  0.439  0.058 -0.001  0.058 -0.001
+  562    a        gate_A(3)|gate_A(4) |    8.24   16.57/  16.73   -0.18    1919.6 -0.0001 |  0.886  0.835  0.161 -0.000  0.161 -0.000
+  562    a              o_B(3)|o_B(4) |   10.86   20.91/  21.05    0.74     889.0  0.0008 |  0.989  0.938  0.620 -0.001  0.621 -0.001
+  562    a        down_B(3)|down_B(4) |   12.60   23.58/  23.74    1.54     831.0  0.0019 |  0.986  0.947  0.348 -0.001  0.350 -0.001
+  562    b             o_B(3)->q_A(4) |    6.29   12.49/  12.57    0.05    1383.2  0.0000 |  0.706  0.662  0.161 -0.001  0.162 -0.001
+  562    b          o_B(3)->gate_A(4) |    9.33   18.42/  18.53    0.19    1420.8  0.0001 |  0.934  0.887  0.259 -0.000  0.260 -0.000
+  562    b          down_B(3)->q_A(4) |    6.73   13.21/  13.28    0.21    1350.3  0.0002 |  0.707  0.666  0.176 -0.001  0.177 -0.000
+  562    b       down_B(3)->gate_A(4) |   10.08   19.63/  19.81    0.45    1388.0  0.0003 |  0.936  0.893  0.266 -0.001  0.268 -0.001
+  562   b0          o_B(3)->gate_A(3) |    9.52   18.64/  18.85    0.29    1371.7  0.0002 |  0.934  0.882  0.307 -0.002  0.308 -0.002
+  562    a            q_A(11)|q_A(12) |    5.82   11.68/  11.77   -0.08    1891.3 -0.0000 |  0.727  0.688  0.046 -0.001  0.048 -0.001
+  562    a      gate_A(11)|gate_A(12) |   10.18   19.24/  19.36    1.05    1940.4  0.0005 |  0.912  0.863  0.174  0.001  0.177  0.001
+  562    a            o_B(11)|o_B(12) |   11.95   22.51/  22.61    1.34     984.9  0.0014 |  0.983  0.942  0.353 -0.001  0.357 -0.000
+  562    a      down_B(11)|down_B(12) |   14.93   26.26/  26.42    3.53     965.2  0.0037 |  0.989  0.944  0.510  0.001  0.514  0.001
+  562    b           o_B(11)->q_A(12) |    8.19   16.00/  16.04    0.36    1430.5  0.0003 |  0.835  0.799  0.108  0.001  0.110  0.000
+  562    b        o_B(11)->gate_A(12) |   10.88   20.68/  20.76    1.04    1498.3  0.0007 |  0.942  0.907  0.194  0.003  0.197  0.003
+  562    b        down_B(11)->q_A(12) |    9.13   17.24/  17.32    0.97    1391.0  0.0007 |  0.834  0.798  0.140  0.001  0.143  0.001
+  562    b     down_B(11)->gate_A(12) |   12.29   22.49/  22.62    2.02    1459.1  0.0014 |  0.948  0.904  0.283  0.001  0.286  0.001
+  562   b0        o_B(11)->gate_A(11) |   10.78   20.54/  20.64    0.97    1450.8  0.0007 |  0.946  0.908  0.224  0.001  0.226  0.000
+ 1125    a              q_A(3)|q_A(4) |    3.10    7.04/   6.93   -0.79    1792.8 -0.0004 |  0.523  0.444  0.061  0.001  0.061  0.001
+ 1125    a        gate_A(3)|gate_A(4) |    6.13   14.20/  14.05   -1.87    1868.6 -0.0010 |  0.888  0.831  0.151 -0.001  0.153 -0.001
+ 1125    a              o_B(3)|o_B(4) |    8.23   18.13/  18.08   -1.65     816.2 -0.0020 |  0.990  0.933  0.613 -0.000  0.615 -0.000
+ 1125    a        down_B(3)|down_B(4) |    8.60   19.20/  19.10   -1.95     774.6 -0.0025 |  0.987  0.937  0.339  0.000  0.342  0.000
+ 1125    b             o_B(3)->q_A(4) |    4.96   11.13/  11.00   -1.15    1323.5 -0.0009 |  0.721  0.664  0.162 -0.000  0.164  0.000
+ 1125    b          o_B(3)->gate_A(4) |    7.05   15.93/  15.83   -1.78    1353.9 -0.0013 |  0.935  0.882  0.255  0.001  0.257  0.001
+ 1125    b          down_B(3)->q_A(4) |    5.08   11.48/  11.36   -1.26    1298.2 -0.0010 |  0.723  0.667  0.169  0.002  0.171  0.002
+ 1125    b       down_B(3)->gate_A(4) |    7.25   16.48/  16.33   -1.91    1328.5 -0.0014 |  0.936  0.886  0.256  0.002  0.258  0.002
+ 1125   b0          o_B(3)->gate_A(3) |    7.11   16.08/  15.94   -1.78    1313.2 -0.0014 |  0.935  0.875  0.292  0.000  0.295  0.001
+ 1125    a            q_A(11)|q_A(12) |    4.62   10.52/  10.41   -1.23    1824.9 -0.0007 |  0.746  0.711  0.047  0.000  0.049  0.000
+ 1125    a      gate_A(11)|gate_A(12) |    6.51   15.03/  14.93   -1.96    1881.5 -0.0010 |  0.912  0.862  0.153 -0.000  0.156  0.000
+ 1125    a            o_B(11)|o_B(12) |    8.34   18.49/  18.48   -1.81     913.2 -0.0020 |  0.986  0.946  0.347  0.001  0.352  0.001
+ 1125    a      down_B(11)|down_B(12) |    8.74   19.41/  19.38   -1.92     886.9 -0.0022 |  0.990  0.944  0.495  0.001  0.500  0.001
+ 1125    b           o_B(11)->q_A(12) |    6.16   13.85/  13.78   -1.49    1366.2 -0.0011 |  0.850  0.817  0.106 -0.001  0.109 -0.001
+ 1125    b        o_B(11)->gate_A(12) |    7.35   16.63/  16.60   -1.92    1434.0 -0.0013 |  0.945  0.908  0.179  0.003  0.182  0.003
+ 1125    b        down_B(11)->q_A(12) |    6.27   14.12/  14.07   -1.55    1322.9 -0.0012 |  0.850  0.815  0.137  0.002  0.140  0.002
+ 1125    b     down_B(11)->gate_A(12) |    7.53   17.09/  17.05   -2.01    1390.6 -0.0014 |  0.949  0.905  0.257  0.002  0.260  0.002
+ 1125   b0        o_B(11)->gate_A(11) |    7.34   16.67/  16.58   -1.95    1391.3 -0.0014 |  0.947  0.907  0.209  0.000  0.212  0.000
+
+TABLE 2 (cases b and c). Metric reuse: closed(X) for target t from source s; KL(T̃_t‖diag) in nats.
+ step case           target from source |  KLdiag   reuse reuse_db    corr  corr_db |    nys  split
+  562    c                 q_A: 3 for 4 |   954.4   0.004    0.007   0.061    0.065 |  0.667  0.973
+  562    c              gate_A: 3 for 4 |   992.8  -0.138   -0.135   0.007    0.012 |  0.583  0.972
+  562    c                 o_B: 3 for 4 |   472.3  -0.079   -0.060  -0.073   -0.053 |  0.400  0.848
+  562    c              down_B: 3 for 4 |   439.7  -0.072   -0.054  -0.051   -0.033 |  0.473  0.898
+  562    b           q_A(4) from o_B(3) |   954.4  -0.568   -0.558  -0.010    0.004 |  0.667  0.973
+  562    b           o_B(3) from q_A(4) |   455.8  -0.287   -0.292  -0.644   -0.663 |  0.394  0.846
+  562    b        gate_A(4) from o_B(3) |   992.8  -0.234   -0.222  -0.028   -0.014 |  0.583  0.972
+  562    b        o_B(3) from gate_A(4) |   455.8  -0.575   -0.588  -0.709   -0.728 |  0.394  0.846
+  562    b        q_A(4) from down_B(3) |   954.4  -0.526   -0.519   0.046    0.057 |  0.667  0.973
+  562    b        down_B(3) from q_A(4) |   417.0  -0.423   -0.430  -0.807   -0.826 |  0.427  0.884
+  562    b     gate_A(4) from down_B(3) |   992.8  -0.169   -0.160   0.030    0.041 |  0.583  0.972
+  562    b     down_B(3) from gate_A(4) |   417.0  -0.652   -0.662  -0.828   -0.843 |  0.427  0.884
+  562    c               q_A: 11 for 12 |   938.9   0.241    0.249   0.295    0.304 |  0.635  0.951
+  562    c            gate_A: 11 for 12 |  1003.9   0.324    0.332   0.333    0.341 |  0.610  0.961
+  562    c               o_B: 11 for 12 |   501.1   0.085    0.109   0.102    0.127 |  0.515  0.847
+  562    c            down_B: 11 for 12 |   513.5   0.344    0.369   0.351    0.376 |  0.523  0.892
+  562    b         q_A(12) from o_B(11) |   938.9  -0.549   -0.543   0.053    0.069 |  0.635  0.951
+  562    b         o_B(11) from q_A(12) |   522.9  -0.342   -0.343  -0.360   -0.360 |  0.498  0.871
+  562    b      gate_A(12) from o_B(11) |  1003.9  -0.061   -0.047   0.056    0.072 |  0.610  0.961
+  562    b      o_B(11) from gate_A(12) |   522.9  -0.329   -0.327  -0.457   -0.461 |  0.498  0.871
+  562    b      q_A(12) from down_B(11) |   938.9  -0.429   -0.424   0.034    0.047 |  0.635  0.951
+  562    b      down_B(11) from q_A(12) |   479.1  -0.499   -0.504  -0.525   -0.529 |  0.527  0.887
+  562    b   gate_A(12) from down_B(11) |  1003.9  -0.109   -0.099   0.040    0.052 |  0.610  0.961
+  562    b   down_B(11) from gate_A(12) |   479.1  -0.508   -0.509  -0.610   -0.616 |  0.527  0.887
+ 1125    c                 q_A: 3 for 4 |   931.0  -0.013   -0.009   0.049    0.053 |  0.714  0.975
+ 1125    c              gate_A: 3 for 4 |   963.0  -0.159   -0.156  -0.007   -0.001 |  0.644  0.974
+ 1125    c                 o_B: 3 for 4 |   435.4  -0.117   -0.097  -0.109   -0.089 |  0.518  0.860
+ 1125    c              down_B: 3 for 4 |   413.2  -0.096   -0.079  -0.073   -0.055 |  0.575  0.909
+ 1125    b           q_A(4) from o_B(3) |   931.0  -0.602   -0.592  -0.021   -0.006 |  0.714  0.975
+ 1125    b           o_B(3) from q_A(4) |   417.8  -0.345   -0.352  -0.734   -0.758 |  0.509  0.855
+ 1125    b        gate_A(4) from o_B(3) |   963.0  -0.252   -0.240  -0.035   -0.021 |  0.644  0.974
+ 1125    b        o_B(3) from gate_A(4) |   417.8  -0.658   -0.673  -0.802   -0.825 |  0.509  0.855
+ 1125    b        q_A(4) from down_B(3) |   931.0  -0.549   -0.540   0.047    0.058 |  0.714  0.975
+ 1125    b        down_B(3) from q_A(4) |   386.9  -0.475   -0.483  -0.889   -0.909 |  0.542  0.895
+ 1125    b     gate_A(4) from down_B(3) |   963.0  -0.178   -0.170   0.030    0.041 |  0.644  0.974
+ 1125    b     down_B(3) from gate_A(4) |   386.9  -0.718   -0.727  -0.904   -0.918 |  0.542  0.895
+ 1125    c               q_A: 11 for 12 |   905.9   0.241    0.250   0.297    0.307 |  0.682  0.958
+ 1125    c            gate_A: 11 for 12 |   971.8   0.324    0.332   0.333    0.341 |  0.664  0.968
+ 1125    c               o_B: 11 for 12 |   460.6   0.079    0.105   0.095    0.122 |  0.608  0.861
+ 1125    c            down_B: 11 for 12 |   472.1   0.352    0.376   0.360    0.385 |  0.607  0.908
+ 1125    b         q_A(12) from o_B(11) |   905.9  -0.596   -0.588   0.053    0.070 |  0.682  0.958
+ 1125    b         o_B(11) from q_A(12) |   489.8  -0.393   -0.394  -0.399   -0.400 |  0.582  0.880
+ 1125    b      gate_A(12) from o_B(11) |   971.8  -0.062   -0.048   0.060    0.075 |  0.664  0.968
+ 1125    b      o_B(11) from gate_A(12) |   489.8  -0.363   -0.362  -0.494   -0.498 |  0.582  0.880
+ 1125    b      q_A(12) from down_B(11) |   905.9  -0.471   -0.465   0.041    0.054 |  0.682  0.958
+ 1125    b      down_B(11) from q_A(12) |   442.2  -0.565   -0.568  -0.582   -0.584 |  0.618  0.904
+ 1125    b   gate_A(12) from down_B(11) |   971.8  -0.103   -0.094   0.052    0.063 |  0.664  0.968
+ 1125    b   down_B(11) from gate_A(12) |   442.2  -0.561   -0.562  -0.668   -0.672 |  0.618  0.904
+
+NOTES
+Verdicts (steps 562 and 1125, layer pairs (3,4) and (11,12)):
+(a) Same module, same side, adjacent layers (q_A, gate_A, o_B, down_B). The r-contracted joint cross information is
+    pure 1/M noise: I doubles from M to M/2, and I_db runs -2.0..+3.5 nats against a joint KL(diag) of 775-1940, so
+    share <= 0.004 in all 16 rows. Verdict: nothing for a joint Kronecker (Σ⊗I_r) cross-layer metric on the current
+    factors.
+(b) Writer -> reader through the residual. Cross information is 1/M noise in the same way (share <= 0.0014).
+    Metric similarity: the writer's T_out(L) as the metric for the reader's T_in(L+1), and the reverse, is worse than
+    the target's own diagonal in all 32 rows (closed -0.05 to -0.73). Own diagonal plus borrowed correlation gives
+    readers at most +0.07 and writers -0.36..-0.91. Verdict: no shared residual-space metric.
+(c) Metric reuse T(L) -> T(L+1). At 3 -> 4 it is worse than or equal to the own diagonal (closed_db -0.16..+0.01).
+    At 11 -> 12 it closes 0.11-0.38 (down_B, gate_A best), below the recipe's own Nystrom metric (0.40-0.71) and far
+    below the layer's own metric from independent half data (0.85-0.98). This repeats share_lowrank's depth split
+    (k256_const_step9000: borrowed basis -0.01..0.11 at layers 0/1, 0.21-0.38 at 7/8, a different run). Verdict: reuse
+    beats the diagonal only in deeper layers, and it never approaches the layer's own metric, so it is not worth
+    building as a replacement. As a warm start it is untested.
+Caveat, measured: the rotation-invariant dependence of per-microbatch vec(g), unbiased linear CKA (RVm), is clearly
+nonzero against a shifted-pairing null of 0.000 +- 0.003: o_B(L)|o_B(L+1) 0.35-0.62, down_B 0.34-0.51, gate_A
+0.15-0.18, q_A 0.05-0.06, writer -> reader 0.11-0.28, within-layer o_B -> gate_A 0.21-0.31. The cosine variant (RVc)
+equals RVm to 0.005, so a shared per-microbatch gradient scale is not the source. Cross-layer co-variation exists,
+but in rank-mixed form. The rank coordinates of different LoRA pairs are unaligned, so the r-contracted cross block
+averages it to zero. Whether a rank-aligned (Q-rotated) cross term would recover usable information is not measured
+here. It needs a gather of the r x r cross moments.
+Plain RV is ~1 for every pair, null included: in high dimension each centered Gram is ~ cI. It is shown only to
+document that artifact.
+The 1125 json records git d5bb1bc3 and the 562 json 59aaa1c7 (HEAD moved between scorings from others' commits). The
+code that ran is scripts/diag/cross_layer_fit.py plus the generalized cross_block_fit.gpu_pass in the commit that adds
+these results.
+
