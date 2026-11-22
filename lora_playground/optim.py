@@ -1527,6 +1527,17 @@ class AdamLinLoRA(Optimizer):
             if step_count % self.diagnostics_every == 0:
                 _emit_optim_diagnostics(step_count, diag_records)
 
+def _foreach_add_cast(params, upd):
+    """params[j].add_(upd[j].to(params[j].dtype, params[j].device)) for every j, as one
+    multi-tensor add when every param already shares upd's dtype and device (the
+    per-pair cast is then a no-op), else per pair."""
+    if all(p.dtype == upd.dtype and p.device == upd.device for p in params):
+        torch._foreach_add_(params, list(upd.unbind(0)))
+    else:
+        for p, u in zip(params, upd.unbind(0)):
+            p.add_(u.to(dtype=p.dtype, device=p.device))
+
+
 MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
 
 
@@ -2988,25 +2999,27 @@ class CurvatureWhitenLoRA(Optimizer):
         safety_factor=1.05, so the polynomial sees σ_max ≤ 1/1.05 < 1. Cubic
         Newton–Schulz keeps the tight σ_max denominator (it needs σ≈1 to converge
         at ns=5/8 and degrades, not detonates, on over-compressed input). The
-        finiteness fallback stays as defense-in-depth for both. ``_smax_warm`` is
-        still called to keep the warm-start cache fresh for the other σ_max sites.
+        finiteness fallback stays as defense-in-depth for the cubic path.
+
+        Under PolarExpress the σ_max estimate is not read (its warm vector, cached
+        under ``key``, has no other reader), and the fallback's input Z/‖Z‖_F IS the
+        first pass's input, so it could only recompute the same output: both are
+        skipped, which also drops the host sync ``bool(bad.any())`` (the compiled
+        step already returned ``out`` here).
         """
         eps = self.eps
-        s = self._smax_warm(Z, states, key)          # (N,) warm σ_max, floored in the estimator
         if self.polar_method == "polar_express":
             s = Z.flatten(1).norm(dim=1)                              # ‖·‖_F ≥ σ_max (no detonation)
+            return self._polar_poly_batched(Z / (s.view(-1, 1, 1) + eps))
+        s = self._smax_warm(Z, states, key)          # (N,) warm σ_max, floored in the estimator
         Xn = Z / (s.view(-1, 1, 1) + eps)
         out = self._polar_poly_batched(Xn)
         bad = ~torch.isfinite(out.flatten(1)).all(dim=1)             # (N,) per-matrix
         if self._step_compiled is not None:
             # Compiled step (enable_step_compile): the same fallback without the
-            # host sync `bool(bad.any())`, which would split the graph. Under
-            # polar_express s IS the Frobenius norm, so the fallback input equals
-            # Xn and its output equals `out`: nothing to recompute. Otherwise the
+            # host sync `bool(bad.any())`, which would split the graph: the
             # Frobenius-normalized polar is formed for every matrix and selected
             # where the first pass was non-finite.
-            if self.polar_method == "polar_express":
-                return out
             fro = Z.flatten(1).norm(dim=1).view(-1, 1, 1)
             return torch.where(bad.view(-1, 1, 1), self._polar_poly_batched(Z / (fro + eps)), out)
         if bool(bad.any()):
@@ -3015,6 +3028,22 @@ class CurvatureWhitenLoRA(Optimizer):
             out = out.clone()
             out[bad] = self._polar_poly_batched(Xf)
         return out
+
+    def _polar_pair_ok(self, zA, zB, states):
+        """Whether both sides' direction op is the plain PolarExpress polar (full msign, no
+        head/tail split) on matrices with a common small side, so `_polar_pair` applies."""
+        return (self.msign == "full" and self.polar_method == "polar_express"
+                and min(zA.shape[-2:]) == min(zB.shape[-2:])
+                and not any(f"polar_head_{s}" in st for st in states for s in ("A", "B")))
+
+    def _polar_pair(self, zA, zB):
+        """`_polar_ns_guarded` (PolarExpress branch) on both sides at once: each side is
+        Frobenius-normalized on its own, and the r x r Gram iterations of the two run as one
+        batch (`_polar_express_gram_multi`)."""
+        eps = self.eps
+        Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in (zA, zB)]
+        outA, outB = _polar_express_gram_multi(Xs, nsteps=self.ns_steps, dtype=torch.float32)
+        return outA, outB
 
     def _validate_factorwise_shadow_config(self):
         """Fail closed when the heavy factorwise shadow is not the paper path.
@@ -3367,8 +3396,13 @@ class CurvatureWhitenLoRA(Optimizer):
             # step and silently change the effective beta2. On the product and
             # one-sided branches PA/QB are replaced wholesale (recomputed Gram,
             # pinned identity) and these aliases go unread.
-            PA = PA_raw = torch.stack([S[i]['P_A'] for i in idxs])
-            QB = QB_raw = torch.stack([S[i]['Q_B'] for i in idxs])
+            # One-sided (not factorwise): the slots are replaced by the pinned identity
+            # below and the raw stacks would go unread, so they are not formed.
+            if self.rr_factorwise or not self.rr_identity:
+                PA = PA_raw = torch.stack([S[i]['P_A'] for i in idxs])
+                QB = QB_raw = torch.stack([S[i]['Q_B'] for i in idxs])
+            else:
+                PA = PA_raw = QB = QB_raw = None
             if self.soap_v:
                 vA = torch.stack([S[i]['v_A'] for i in idxs])
                 vB = torch.stack([S[i]['v_B'] for i in idxs])
@@ -3416,11 +3450,11 @@ class CurvatureWhitenLoRA(Optimizer):
                 # precond="one-sided": C_B = C_A = I_r. Nothing forms the slots and
                 # nothing EMAs them (see the KL update below); PA/QB are pinned to
                 # the identity so the Rayleigh path and the write-back stay
-                # shape-correct and idempotent.
-                PA = torch.eye(PA.shape[-1], dtype=PA.dtype, device=PA.device
-                               ).expand_as(PA).clone()
-                QB = torch.eye(QB.shape[-1], dtype=QB.dtype, device=QB.device
-                               ).expand_as(QB).clone()
+                # shape-correct and idempotent. A read-only broadcast view: nothing on
+                # this branch writes into PA/QB (the EMA buffers are PA_raw/QB_raw).
+                _r = Aw.shape[-2]
+                _dt = S[idxs[0]]['P_A'].dtype
+                PA = QB = torch.eye(_r, dtype=_dt, device=Aw.device).expand(len(idxs), _r, _r)
             elif self.diag_metric:
                 # Option (b): small-side curvature = conjugate-diagonal-weighted
                 # geometric Gram, recomputed each step (replaces the dense S_curv
@@ -3715,17 +3749,29 @@ class CurvatureWhitenLoRA(Optimizer):
                     captured_aggregate_gA = captured_aggregate_gB = None
             # σ_max(A), σ_max(B) and ρ are loop-invariant (factors don't move until
             # the update is applied after the loop), so compute them once.
-            if timer: timer.start("op_sigmax_radius")   # σ_max(A),σ_max(B) for the operator-norm radius ρ
-            sA = self._smax_warm(Aw, grp, 'v_sigma_A')
-            sB = self._smax_warm(Bw, grp, 'v_sigma_B')
-            if timer: timer.stop()
+            # The σ_max estimates σ_max(A), σ_max(B), σ_max(W_A), σ_max(W_B) feed only ρ and the
+            # standard rule's dA = -c_A ρ/σ_max(W_A) W_A (mirror dB). The merged Frobenius rule
+            # (not keep_split) recomputes dA, dB from W_A, W_B alone (merged_fro_step), so at
+            # cw_picard_iters = 1 those four estimates (8 power iterations each) are read only by
+            # the diagnostics record, the factorwise shadow and cw_solved_rho; skip them otherwise.
+            diag_due = self.log_basic_diagnostics and t % self.diagnostics_every == 0
+            need_sigma = not (self.cw_merged_fro and not self.cw_merged_keep_split
+                              and self.cw_picard_iters == 1 and not self.cw_solved_rho
+                              and not shadow_due and not diag_due)
+            sA = sB = sWA = sWB = None
+            if need_sigma:
+                if timer: timer.start("op_sigmax_radius")   # σ_max(A),σ_max(B) for the operator-norm radius ρ
+                sA = self._smax_warm(Aw, grp, 'v_sigma_A')
+                sB = self._smax_warm(Bw, grp, 'v_sigma_B')
+                if timer: timer.stop()
             # c_A, c_B: per-factor shape scaling folded into ρ (shape-constant within
             # the group); merged cap ρ(c_A·σmax(B)+c_B·σmax(A))=η preserved.
             cA, cB = self._factor_scales(Aw.shape[-2], Aw.shape[-1], Bw.shape[-2])
             # cw_no_radius: plain η per group. Keep ρ a (ngroups,) tensor (not a
             # python float) so the per-group ρ[j] in the diagnostic record below and
             # the broadcast cA·ρ/σ rescale both stay shape-correct.
-            rho = (torch.full_like(sB, float(lr)) if (self.cw_no_radius or self.cw_unpinned)
+            rho = (None if not need_sigma
+                   else torch.full_like(sB, float(lr)) if (self.cw_no_radius or self.cw_unpinned)
                    else lr / (cA * sB + cB * sA))
             # No §2.5 pre-rescale: the σ_max momentum-normalization diluted the cross
             # by √(stable_rank) of the whitened momentum (σ_max=1 base has Frobenius
@@ -3779,10 +3825,13 @@ class CurvatureWhitenLoRA(Optimizer):
                     if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
                     # Small-side z has a different shape than the r-side z, so its
                     # warm σ_max start vector is cached under its own key.
-                    zA = self._split_direction_op(
-                        zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
-                    zB = self._split_direction_op(
-                        zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
+                    if self._polar_pair_ok(zA, zB, grp):
+                        zA, zB = self._polar_pair(zA, zB)
+                    else:
+                        zA = self._split_direction_op(
+                            zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
+                        zB = self._split_direction_op(
+                            zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
                     if timer: timer.stop()
                 if self.flat_outer:
                     # flat_outer: skip the un-whiten (flat-spectrum probe).
@@ -3802,30 +3851,31 @@ class CurvatureWhitenLoRA(Optimizer):
                         WA = _whA(zA) * Q_isqrt.unsqueeze(1)
                         WB = _whB(zB) * P_isqrt.unsqueeze(-1)
                     if timer: timer.stop()
-                if timer: timer.start("op_sigmax_rescale")  # σ_max(W_A),σ_max(W_B) for the ρ/σ_max operator-norm rescale
-                if mm_rescale:
-                    sWA = self._multi_moment_smax(WA)
-                    sWB = self._multi_moment_smax(WB)
-                else:
-                    sWA = self._smax_warm(WA, grp, 'v_sigma_WA')
-                    sWB = self._smax_warm(WB, grp, 'v_sigma_WB')
-                if self.cw_fro_magnitude:
-                    # Frobenius rule: rho = eta, divide by ||W||_F (see __init__).
-                    rho = torch.full_like(sB, float(lr))
-                    sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
-                    sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
-                if self._step_schedule is not None and self._sched_factor_fro:
-                    sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
-                    sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
-                if timer: timer.stop()
-                if self.cw_unpinned:
-                    # −pin: apply dX = −η·W RAW (no σ_max(W) rescale) = the family-core native
-                    # magnitude (‖Ȧ‖₂ ∝ 1/σ_min(B), unbounded at small B — needs symmetric init).
-                    dA = -(cA * rho).view(-1, 1, 1) * WA
-                    dB = -self.lora_plus_multiplier * (cB * rho).view(-1, 1, 1) * WB
-                else:
-                    dA = -(cA * rho / sWA.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WA
-                    dB = -self.lora_plus_multiplier * (cB * rho / sWB.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WB
+                if need_sigma:     # else merged_fro_step below forms dA, dB from W_A, W_B
+                    if timer: timer.start("op_sigmax_rescale")  # σ_max(W_A),σ_max(W_B) for the ρ/σ_max operator-norm rescale
+                    if mm_rescale:
+                        sWA = self._multi_moment_smax(WA)
+                        sWB = self._multi_moment_smax(WB)
+                    else:
+                        sWA = self._smax_warm(WA, grp, 'v_sigma_WA')
+                        sWB = self._smax_warm(WB, grp, 'v_sigma_WB')
+                    if self.cw_fro_magnitude:
+                        # Frobenius rule: rho = eta, divide by ||W||_F (see __init__).
+                        rho = torch.full_like(sB, float(lr))
+                        sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
+                        sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
+                    if self._step_schedule is not None and self._sched_factor_fro:
+                        sWA = WA.float().flatten(-2).norm(dim=-1).to(sWA.dtype)
+                        sWB = WB.float().flatten(-2).norm(dim=-1).to(sWB.dtype)
+                    if timer: timer.stop()
+                    if self.cw_unpinned:
+                        # −pin: apply dX = −η·W RAW (no σ_max(W) rescale) = the family-core native
+                        # magnitude (‖Ȧ‖₂ ∝ 1/σ_min(B), unbounded at small B — needs symmetric init).
+                        dA = -(cA * rho).view(-1, 1, 1) * WA
+                        dB = -self.lora_plus_multiplier * (cB * rho).view(-1, 1, 1) * WB
+                    else:
+                        dA = -(cA * rho / sWA.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WA
+                        dB = -self.lora_plus_multiplier * (cB * rho / sWB.clamp_min(self.alg1_magnitude_floor)).view(-1, 1, 1) * WB
             if timer: timer.stop()
             if not torch.compiler.is_compiling() and self._balance_capture is not None:
                 self._balance_capture_conds(idxs, _whA, _whB, Q_isqrt, P_isqrt, ss_A or ss_B, _inn)
@@ -3865,7 +3915,12 @@ class CurvatureWhitenLoRA(Optimizer):
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
-                ix = torch.as_tensor(idxs, device=hit.device)
+                # the group's pair indices on the device, built once: a fresh host-to-device
+                # copy every step blocked the host until the queued kernels finished
+                ix_cache = self.__dict__.setdefault("_merged_fro_ix", {})
+                ix = ix_cache.get((tuple(idxs), hit.device))
+                if ix is None:
+                    ix = ix_cache[(tuple(idxs), hit.device)] = torch.as_tensor(idxs, device=hit.device)
                 self.merged_fro_floor_hits.index_add_(0, ix, hit.float())
                 self.merged_fro_steps.index_add_(0, ix, torch.ones_like(hit, dtype=torch.float32))
                 rho = s_m  # diagnostics record the per-pair scale
@@ -4045,14 +4100,18 @@ class CurvatureWhitenLoRA(Optimizer):
                     + ((dBf.transpose(-2, -1) @ dBf) * (Af @ Af.transpose(-2, -1))).sum((-2, -1)) \
                     + 2.0 * ((Bf.transpose(-2, -1) @ dBf) * (dAf @ Af.transpose(-2, -1))).sum((-2, -1))
                 self._sched_buf.append((list(idxs), dA, dB, t2.clamp_min(0.0).sqrt()))
-            for j, i in enumerate(idxs):
-                A_, B_ = pairs[i]
-                A_.add_(dA[j].to(dtype=A_.dtype, device=A_.device))
-                B_.add_(dB[j].to(dtype=B_.dtype, device=B_.device))
-                if self.log_basic_diagnostics and t % self.diagnostics_every == 0:
+            # Write-back as multi-tensor (foreach) ops over the group's pairs: one launch per
+            # state tensor kind instead of one per pair. Elementwise and per pair, so the
+            # values are bitwise those of the per-pair add_/copy_.
+            As = [pairs[i][0] for i in idxs]
+            Bs = [pairs[i][1] for i in idxs]
+            _foreach_add_cast(As, dA)
+            _foreach_add_cast(Bs, dB)
+            if diag_due:
+                for j, i in enumerate(idxs):
                     self._last_cw_diag_records.append(self._cw_diag_record(
-                        A_post=A_,
-                        B_post=B_,
+                        A_post=As[j],
+                        B_post=Bs[j],
                         A_pre=Aw[j],
                         B_pre=Bw[j],
                         dA=dA[j],
@@ -4064,20 +4123,21 @@ class CurvatureWhitenLoRA(Optimizer):
                         sigma_WA=sWA[j],
                         sigma_WB=sWB[j],
                     ))
-                S[i]['m_A'].copy_(mA[j]); S[i]['m_B'].copy_(mB[j])
-                if self.soap_v:
-                    S[i]['v_A'].copy_(vA[j]); S[i]['v_B'].copy_(vB[j])
-                # A small-side group never forms the r x r Gram; its (write-only
-                # on the product+gram_ns path) slot keeps its stored value.
-                if not ss_A:
-                    S[i]['P_A'].copy_(PA_st[j])
-                if not ss_B:
-                    S[i]['Q_B'].copy_(QB_st[j])
-                if self.kl_coupled and self.center_stats:
-                    S[i]['gmean_A'].copy_(gmA[j]); S[i]['gmean_B'].copy_(gmB[j])
-                S[i]['Q'].copy_(Q[j]); S[i]['P'].copy_(P[j])
-                if not (self._step_compiled is not None and torch.compiler.is_compiling()):
-                    A_.grad.zero_(); B_.grad.zero_()     # compiled: zeroed after the graph
+            grp_copy = [('m_A', mA), ('m_B', mB), ('Q', Q), ('P', P)]
+            if self.soap_v:
+                grp_copy += [('v_A', vA), ('v_B', vB)]
+            # A small-side group never forms the r x r Gram; its (write-only
+            # on the product+gram_ns path) slot keeps its stored value.
+            if not ss_A:
+                grp_copy.append(('P_A', PA_st))
+            if not ss_B:
+                grp_copy.append(('Q_B', QB_st))
+            if self.kl_coupled and self.center_stats:
+                grp_copy += [('gmean_A', gmA), ('gmean_B', gmB)]
+            for key, src in grp_copy:
+                torch._foreach_copy_([S[i][key] for i in idxs], list(src.unbind(0)))
+            if not (self._step_compiled is not None and torch.compiler.is_compiling()):
+                torch._foreach_zero_([p.grad for p in As + Bs])     # compiled: zeroed after the graph
 
 
 
@@ -4769,8 +4829,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return s["G"]
         if self._step_compiled is not None and torch.compiler.is_compiling():
             return self._G_hold[s["_ckey"]]                          # built eagerly by _compile_prefill
-        key = ("G", id(s))
-        G = self._lr_cache.get(key)
+        # Held between steps, as the compiled step's `_G_hold` is (fp32, d x p per pair side):
+        # regenerating every step cost one generator + randn + norm per pair (~900 launches)
+        # and a host sync on `gstep`. G changes only where `gstep` is written (a refresh, a
+        # checkpoint load), which bumps its version counter, or a legacy lrG_ entry appears
+        # or is consumed; either changes the tag below and the columns are regenerated.
+        hold = self.__dict__.setdefault("_G_eager", {})
+        tag = (s["gstep"]._version, tuple(id(self.pair_state[i].get(f"lrG_{side}")) for i in idxs))
+        held = hold.get(id(s))
+        G = held[1] if held is not None and held[0] == tag else None
         if G is None:
             d, ell = s["Ny"].shape[1], s["Ny"].shape[2]
             p = ell - s["K"].shape[1]
@@ -4781,7 +4848,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 legacy = self.pair_state[i].get(f"lrG_{side}")
                 cols.append(legacy.to(dev) if legacy is not None
                             else self._gen_columns(i, side, steps[j], d, p, dev))
-            G = self._cache_put(key, torch.stack(cols))
+            G = torch.stack(cols)
+            hold[id(s)] = (tag, G)
         return G
 
     def _compile_reset(self):
@@ -4831,11 +4899,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lowrank_group(self, idxs):
         if self.lowrank_rank == 0:
             return None
+        # The step reads this up to three times per group (Gram, whiten, unwhiten); form it
+        # once per step (`_lr_cache` is cleared at both ends of step(), and K changes only in
+        # the refresh, which runs after the update).
+        traced = self._step_compiled is not None and torch.compiler.is_compiling()
+        key = ("grp", tuple(idxs))
+        out = None if traced else self._lr_cache.get(key)
+        if out is not None:
+            return out
         out = {}
         for side in ("A", "B"):
             s = self._store(idxs, side)
             lam = s["K"]
             out[side] = (self._U(s), lam - 1.0, lam.rsqrt() - 1.0)
+        if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
+            self._cache_put(key, out, keep=1)
         return out
 
     @staticmethod
@@ -4891,11 +4969,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 for j, i in enumerate(idxs):
                     Om = self._probe(self.pair_state[i], side, U[j], G[j])
                     Ny[j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
-            else:             # Ny = R [U | G], accumulated per block: no d x l probe temporary
-                k = U.shape[-1]
-                ZwT = Zw.transpose(-2, -1)
-                Ny[..., :k].mul_(cb).add_(ZwT @ (Zw @ U), alpha=1.0 - cb)
-                Ny[..., k:].mul_(cb).add_(ZwT @ (Zw @ G), alpha=1.0 - cb)
+            else:             # Ny = R [U | G] = Zwᵀ [Zw U | Zw G]: the probe [U | G] (d x l) is never formed
+                Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ torch.cat([Zw @ U, Zw @ G], -1), alpha=1.0 - cb)
             if self._compact:
                 s["Ny"].copy_(Ny)
             if self.lowrank_live_spectrum:     # only on pairs whose U has been estimated
@@ -7040,6 +7115,56 @@ def _polar_express_gram_batched(
     return out.transpose(-2, -1) if tall else out
 
 
+def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2):
+    """`_polar_express_gram_batched(X, nsteps, pre_norm="none")` for every X in `Xs`
+    (each (n_i, p_i, q_i), already normalized), with the r x r Gram-space iterations of
+    all of them run as ONE batch: every X must share its small side r = min(p_i, q_i).
+    Per matrix the arithmetic is the batched function's (Gram R = X Xᵀ, the same
+    coefficients, the restart re-forms R from Q X, out = Q X); only the batch axis of the
+    r x r products is longer. Returns the list of polar factors in the inputs' orientations."""
+    X0s, talls = [], []
+    for X in Xs:
+        X = X.float()
+        tall = X.shape[-2] > X.shape[-1]
+        X0s.append((X.transpose(-2, -1) if tall else X) / safety_factor)
+        talls.append(tall)
+    X0s = [x.to(dtype) for x in X0s]
+    r = X0s[0].shape[-2]
+    if any(x.shape[-2] != r for x in X0s):
+        raise ValueError("_polar_express_gram_multi needs a common small side")
+    sizes = [x.shape[0] for x in X0s]
+    coeffs = _polar_express_horizon_coeffs(nsteps)
+    use_tf32_guard = (dtype == torch.float32) and X0s[0].is_cuda
+    prev_tf32_matmul = None
+    if use_tf32_guard:
+        prev_tf32_matmul = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        eye_b = torch.eye(r, dtype=dtype, device=X0s[0].device).expand(sum(sizes), r, r)
+        R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+        Q = eye_b.clone()
+        for t, (a, b, c) in enumerate(coeffs, start=1):
+            if restart_at is not None and t == restart_at + 1:
+                X0s = [q @ x for q, x in zip(Q.split(sizes), X0s)]
+                R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+                Q = eye_b.clone()
+            R2 = R @ R
+            M = (b * R) + (c * R2)
+            M.diagonal(dim1=-2, dim2=-1).add_(a)
+            new_Q = M @ Q
+            MR = M @ R
+            R = MR @ M
+            Q = new_Q
+    finally:
+        if use_tf32_guard:
+            torch.backends.cuda.matmul.allow_tf32 = prev_tf32_matmul
+    outs = []
+    for q, x, tall in zip(Q.split(sizes), X0s, talls):
+        o = (q @ x).float()
+        outs.append(o.transpose(-2, -1) if tall else o)
+    return outs
+
+
 def _polar_express_gram(X, nsteps=5, eps=1e-7):
     """Non-batched alias for `_polar_express_gram_batched` — handles 2D
     input by adding/removing a singleton batch dim. Kept for parity with
@@ -7131,9 +7256,11 @@ def enable_kernel_compile():
     share one compile. Call once before training — wired to train.py ``--compile``.
     ~14% off the optimizer step at r=256, no accuracy change, no env vars. The
     bandwidth-bound power-iters are intentionally left uncompiled."""
-    global _polar_express_gram_batched, gram_ns_inv_sqrt
+    global _polar_express_gram_batched, _polar_express_gram_multi, gram_ns_inv_sqrt
     _polar_express_gram_batched = torch.compile(
         _polar_express_gram_batched, dynamic=True, fullgraph=False)
+    _polar_express_gram_multi = torch.compile(
+        _polar_express_gram_multi, dynamic=True, fullgraph=False)
     gram_ns_inv_sqrt = torch.compile(
         gram_ns_inv_sqrt, dynamic=True, fullgraph=False)
 
