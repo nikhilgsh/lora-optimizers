@@ -1,0 +1,47 @@
+Summarize the eager vs static-step compiled optimizer.step timing runs in results/timing/raw_step_compile
+(written by scripts/bench/recipe_vs_dimuon_timing.py run ... --tag _eager / _ro / _default).
+
+Definitions (synced per step, lora_playground/optim_step_timing.py):
+  opt ms      median optimizer.step() wall over steady steps: step > 5, step % 100 != 0 (eager diagnostics
+              steps), refresh_sec <= 5 ms (no Nystrom refresh)
+  step s      median wall between consecutive step ends over the same steps
+  overhead s  one-time cost of the compiled path: sum over steps 1..10 of (optim_sec - steady optim_sec)
+              for the compiled run minus the same sum for the eager run (compile + CUDA-graph capture)
+  amort ms    overhead s / 9000 steps
+  post-event  optim ms of the first normal step after a diagnostics step (101) and after a refresh (201):
+              a re-record or recompile there would show as a spike
+
+cell                    n   opt ms      opt IQR ms   step s overhead s  amort ms  d opt ms d step %
+recipe_b16_eager       55    104.4   103.7-104.9      1.548        0.0      0.00      +0.0    +0.00
+recipe_b16_default     55     65.2    64.5-65.4       1.510      132.5     14.72     -39.3    -2.43
+    train loss vs eager (same seed/data): step 10: 0.66850 vs 0.66844; step 20: 0.64018 vs 0.64010; step 30: 0.62897 vs 0.62890; step 40: 0.59852 vs 0.59860; step 50: 0.58566 vs 0.58557; step 60: 0.60086 vs 0.60073
+recipe_b16_ro         203     57.0    56.9-57.2       1.511      109.9     12.22     -47.4    -2.37
+    step 100: optim 4991.0 ms, refresh 0.1 ms
+    step 101: optim 58.4 ms, refresh 0.1 ms
+    step 200: optim 8029.8 ms, refresh 3268.8 ms
+    step 201: optim 63.8 ms, refresh 0.1 ms
+    train loss vs eager (same seed/data): step 10: 0.66853 vs 0.66844; step 20: 0.64007 vs 0.64010; step 30: 0.62894 vs 0.62890; step 40: 0.59854 vs 0.59860; step 50: 0.58553 vs 0.58557; step 60: 0.60068 vs 0.60073
+recipe_b16_ro_warm     25     56.4    56.2-56.7       1.491        8.0      0.89     -48.0    -3.64
+    train loss vs eager (same seed/data): step 10: 0.66852 vs 0.66844; step 20: 0.64020 vs 0.64010; step 30: 0.62908 vs 0.62890
+recipe_b128_eager       35    106.8   106.4-107.2     11.562        0.0      0.00      +0.0    +0.00
+recipe_b128_ro          35     57.6    57.2-58.3      11.514      103.2     11.47     -49.2    -0.41
+    train loss vs eager (same seed/data): step 10: 0.75454 vs 0.75474; step 20: 0.60344 vs 0.60224; step 30: 0.57509 vs 0.57170; step 40: 0.55643 vs 0.55578
+
+Setup: Llama-3.2-1B OpenMath r256, recipe = kl-lowrank-polar-lora k256 compact, one-sided, cw_merged_fro (production
+argv from the config event of logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b{16,128}), driver
+scripts/bench/recipe_vs_dimuon_timing.py run ... --tag _<cell> --extra_args="<flags>"; 1x RTX PRO 6000 Blackwell per
+cell (workergpu192, placement_*.txt), B16 and B128 cells on two separate cards, cells on one card sequential.
+  eager    production command (no --step_compile)
+  default  + --step_compile                                 (torch.compile default mode, no CUDA graphs)
+  ro       + --step_compile --step_compile_mode reduce-overhead   (static-step, one CUDA graph per normal step)
+  ro_warm  ro rerun with the ro cell's inductor cache (what a resumed segment on the same node pays)
+
+Notes
+  * overhead is the cold compile + capture of the optimizer step (steps 2-3); the model's own --compile is in
+    every cell and cancels. Amortized over one 9000-step segment it is ~12 ms/step cold, ~0.9 ms/step warm; a
+    run resumed k times on fresh nodes pays it k+1 times.
+  * steps 100 (optimizer diagnostics, eager body) and 200 (diagnostics + Nystrom refresh, eager) leave the graph
+    intact: the next normal steps (101, 201) run at the steady rate, no recompile and no re-record.
+  * train loss: B16 compiled vs eager differ by <= 1.3e-4 (60 steps); B128 by <= 3.4e-3, the same size as two
+    EAGER B128 runs of the same command differ (this eager cell vs results/timing/raw/recipe_b128.out:
+    step 20 0.60224 vs 0.59884, step 30 0.57170 vs 0.57115, step 40 0.55578 vs 0.55519).

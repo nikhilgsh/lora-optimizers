@@ -815,6 +815,12 @@ def make_parser():
     parser.add_argument("--step_compile", action="store_true",
                         help="torch.compile the whole optimizer step (lora_playground.step_compile: "
                              "kl-diag-polar-lora, kl-lowrank-polar-lora, dimuon-lora); default off")
+    parser.add_argument("--step_compile_mode", default=None,
+                        choices=["default", "reduce-overhead", "max-autotune", "max-autotune-no-cudagraphs"],
+                        help="torch.compile mode for --step_compile (default: torch's default mode, no CUDA "
+                             "graphs). reduce-overhead / max-autotune capture the whole normal step as one CUDA "
+                             "graph (static-step mode: optimizer-diagnostics, dump and balance-capture steps and "
+                             "the Nystrom refresh run eager; CurvatureWhitenLoRA.enable_step_compile)")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2700,9 +2706,12 @@ def main():
         )
         profiler.start()
 
+    if args.step_compile_mode is not None and not args.step_compile:
+        raise ValueError("--step_compile_mode needs --step_compile")
     if args.step_compile:
         from lora_playground.step_compile import enable_step_compile
-        enable_step_compile(optimizer)
+        enable_step_compile(optimizer, **({"mode": args.step_compile_mode}
+                                          if args.step_compile_mode not in (None, "default") else {}))
     # Resume from checkpoint if requested. Idempotent: missing path / empty
     # dir returns None, so the same launch command works on first submission
     # and on resubmission after wall-timeout. Resume MUST happen after

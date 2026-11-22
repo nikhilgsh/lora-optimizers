@@ -2571,6 +2571,11 @@ class CurvatureWhitenLoRA(Optimizer):
     # small shapes (the CE LoRA toy). The step counter, the eigh refresh, the
     # rebalance, the diagnostics and the low-rank refresh stay eager in step().
     _step_compiled = None
+    # Static-step compiled mode (enable_step_compile(static_step=...)): the step counter value the
+    # traced body sees; None = read the real counter (eager, and the non-static compiled step).
+    _graph_step = None
+    _static_step = False
+    _compile_cudagraphs = False
     # Balance probe capture (lora_playground/balance_probe.py): None = off (the default; nothing below reads or
     # writes it). Set to a dict before an EAGER step and _cw_apply_grouped fills {pair index: entry} with the
     # pre-polar matrices zA, zB and the conditioners the step used (_balance_capture_conds). Read-only on the
@@ -2603,7 +2608,8 @@ class CurvatureWhitenLoRA(Optimizer):
                 UB, _, kB = lowrank["B"]
                 ent["lowrank"] = tuple(x[j].detach().clone() for x in (UA, kA, UB, kB))
 
-    def enable_step_compile(self, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+    def enable_step_compile(self, mode=None, fullgraph=False, backend="inductor", dynamic=None,
+                            static_step=None):
         """Compile the per-step numeric body (`_cw_apply_grouped`).
 
         Differences from the eager step, all confined to the compiled path:
@@ -2614,13 +2620,60 @@ class CurvatureWhitenLoRA(Optimizer):
           * eager prefill of anything the trace cannot hold (`_compile_prefill`).
         Inductor fuses elementwise chains, so results agree with the eager step to
         float rounding, not bitwise. Off by default; call once after construction
-        (and after any checkpoint load)."""
+        and after any checkpoint load (a load replaces the state tensors the
+        compiled graph was built on).
+
+        static_step (default: on for the CUDA-graph modes "reduce-overhead" /
+        "max-autotune"): the trace never reads the step counter, so ONE graph serves
+        every step and a CUDA graph is recorded once and replayed, rather than
+        re-recorded per counter value. The counter only gates host-side work
+        (optimizer diagnostics, pre-polar dumps, the factorwise shadow); a step on
+        which any of that is due, or on which a balance capture is armed, runs the
+        eager body instead (`_compiled_step_needs_eager`). Configs whose traced math
+        would read the counter or store graph outputs across steps are refused
+        (`_static_step_unsupported`)."""
+        cudagraphs = mode in ("reduce-overhead", "max-autotune")
+        self._static_step = cudagraphs if static_step is None else bool(static_step)
+        if self._static_step:
+            why = self._static_step_unsupported()
+            if why:
+                raise ValueError(f"static-step compiled optimizer step does not support {why}")
         self._step_compiled = torch.compile(self._cw_apply_grouped, mode=mode, fullgraph=fullgraph,
                                             backend=backend, dynamic=dynamic)
         self._compile_reset()
         self._compile_warm = False
         self._compile_mode = mode
+        self._compile_cudagraphs = cudagraphs
         return self
+
+    def _static_step_unsupported(self):
+        """Reason a static-step (step-counter-free) trace would change the update, or None.
+        Bias correction 1/(1 - b^t) is the only counter-dependent number in the traced math;
+        cw_nesterov does not use it. The others store per-step tensors on the host side."""
+        checks = (
+            (self.soap_v, "soap_v (bias-corrected second moment)"),
+            (not self.cw_nesterov, "cw_nesterov=False (bias-corrected momentum)"),
+            (self.kl_coupled and self.center_stats, "center_stats (counter-dependent centering)"),
+            (self.cw_solved_rho, "cw_solved_rho (stores v_L by reassignment)"),
+            (self._step_schedule is not None, "cw_step_schedule (host-side buffer of step tensors)"),
+            (getattr(self, "lowrank_innovation", "off") == "previous", "lowrank_innovation='previous'"),
+            (getattr(self, "dump_stream_dir", None), "dump_stream_dir"),
+            (os.environ.get("LORA_SMAX_DEBUG") == "1", "LORA_SMAX_DEBUG=1"),
+        )
+        bad = [why for cond, why in checks if cond]
+        return ", ".join(bad) or None
+
+    def _compiled_step_needs_eager(self):
+        """Static-step mode: whether THIS step must run the eager body, because host-side
+        work keyed on the step counter is due (the counter was already bumped)."""
+        t = int(self.pair_state[0]['step'])
+        if self.log_basic_diagnostics and t % self.diagnostics_every == 0:
+            return True
+        if self.log_heavy_diagnostics and self.precond == "factorwise" and t % self.diagnostics_every == 0:
+            return True
+        if self.dump_pre_polar_every > 0 and self._dump_pair_idxs and t % self.dump_pre_polar_every == 0:
+            return True
+        return self._balance_capture is not None
 
     def _mark_static(self):
         """CUDA graphs replay only when every tensor the graph mutates has a fixed
@@ -2637,21 +2690,35 @@ class CurvatureWhitenLoRA(Optimizer):
             for v in store.values():
                 if isinstance(v, torch.Tensor):
                     torch._dynamo.mark_static_address(v)
+        for v in (self.merged_fro_floor_hits, self.merged_fro_steps, getattr(self, "_lr_buf", None)):
+            if isinstance(v, torch.Tensor):
+                torch._dynamo.mark_static_address(v)
 
     def _compile_reset(self):
         """Drop eager caches held for the compiled step (LowRankCurvatureWhitenLoRA)."""
         return None
 
     def _compile_prefill(self):
-        """Eager work done before each compiled step (LowRankCurvatureWhitenLoRA)."""
-        return None
+        """Eager work done before each compiled step. Base class: the merged-rule floor
+        counters, allocated here rather than lazily inside the trace, so the graph
+        updates one fixed buffer in place."""
+        if self.cw_merged_fro and self.merged_fro_floor_hits is None:
+            dev = self.pairs[0][0].device
+            self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=dev)
+            self.merged_fro_steps = torch.zeros(len(self.pairs), device=dev)
 
     def _cw_apply_grouped_compiled(self, lr, cb, b1, eps):
         dev = self.pairs[0][0].device
+        static = getattr(self, "_static_step", False)
         if isinstance(lr, torch.Tensor):
             lr_t = lr
         elif hasattr(lr, "as_tensor"):
             lr_t = lr.as_tensor(dev)
+        elif static:
+            # one persistent buffer (a fill_ launch, no host-to-device copy of a new tensor)
+            if getattr(self, "_lr_buf", None) is None:
+                self._lr_buf = torch.zeros((), dtype=torch.float32, device=dev)
+            lr_t = self._lr_buf.fill_(float(lr))
         else:
             lr_t = torch.tensor(float(lr), dtype=torch.float32, device=dev)
         self._compile_prefill()
@@ -2663,7 +2730,19 @@ class CurvatureWhitenLoRA(Optimizer):
             if self._compile_mode in ("reduce-overhead", "max-autotune"):
                 self._mark_static()
             return
-        self._step_compiled(lr_t, cb, b1, eps)
+        if static and self._compiled_step_needs_eager():
+            self._cw_apply_grouped(lr_t, cb, b1, eps)
+            return
+        if static:
+            if self._compile_cudagraphs:
+                torch.compiler.cudagraph_mark_step_begin()
+            self._graph_step = -1          # the trace never reads the counter (see enable_step_compile)
+            try:
+                self._step_compiled(lr_t, cb, b1, eps)
+            finally:
+                self._graph_step = None
+        else:
+            self._step_compiled(lr_t, cb, b1, eps)
         torch._foreach_zero_([p.grad for A, B in self.pairs for p in (A, B)])
 
     def _factor_scales(self, r, d_in, d_out):
@@ -2699,9 +2778,11 @@ class CurvatureWhitenLoRA(Optimizer):
         # worst on the polar arm, whose orthogonalized WA has a flat spectrum that
         # single-vector power iteration tracks poorly.
         s, v = _smax_b(M, v_init=vi, n_iters=int(os.environ.get("LORA_SMAX_NITERS", "8")))
-        if vi is not None and self._step_compiled is not None and torch.compiler.is_compiling():
+        if vi is not None and self._step_compiled is not None and (
+                torch.compiler.is_compiling() or self._static_step):
             # compiled step: write in place, so the cache never holds a graph output
-            # (a CUDA-graph replay overwrites those)
+            # (a CUDA-graph replay overwrites those). Static-step mode does the same on its
+            # eager steps, so the cached tensors the graph was recorded on stay the live ones.
             for j, st in enumerate(states):
                 st[key].copy_(v[j])
         else:
@@ -3378,7 +3459,7 @@ class CurvatureWhitenLoRA(Optimizer):
         for i, (A, B) in enumerate(pairs):
             groups[(A.shape[1], B.shape[0])].append(i)
         for idxs in groups.values():
-            t = S[idxs[0]]['step']
+            t = S[idxs[0]]['step'] if self._graph_step is None else self._graph_step
             bc1 = 1.0 - b1 ** t
             bc2 = 1.0 - beta2 ** t
             if timer: timer.start("op_gather")   # stack 112 pairs' grads/factors/state into 3 shape-group tensors + momentum EMA
@@ -4868,6 +4949,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         torch.Generators and a host read of `gstep`, neither of which a trace can
         hold. Build them eagerly here into `_G_hold`, which the traced `_G` reads. They are kept between steps because G
         changes only at a refresh, which drops the held copy (`_refresh_members`)."""
+        super()._compile_prefill()
         if self.lowrank_rank == 0 or not self._compact:
             return
         for idxs, gkey in self._lr_groups.items():

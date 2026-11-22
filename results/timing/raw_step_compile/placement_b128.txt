@@ -1,0 +1,2 @@
+0, GPU-5fab8579-9476-f761-80ec-c9f5e6377326, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB
+workergpu192
