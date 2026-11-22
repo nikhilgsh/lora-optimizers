@@ -1,0 +1,7 @@
+Readout (numbers from the tables above).
+- Value of the cross-layer rank-side block C, (c)-(b): 3.2-4.4% of the within-layer P-structure gain at step 1125 (3.4-4.9% at 562), the i+32 null is -76 to -82 nats, and the two data blocks agree within 1%. After per-layer d-side whitening (own one-sided P or the checkpoint's Nystrom metric) it is 3.5-5.2% (1125) / 3.6-5.8% (562).
+- One d-side P shared by both layers costs 30k-45k nats per microbatch, so the joint C⊗S model (c) loses to independent per-layer Kronecker models (a) everywhere.
+- Vertical stack with aligned ranks: the 2d x 2d d-side cross block equals its null (pure estimation cost); the coupling is rank-rotated, as found by cross_layer_structure.
+- Scale normalization (N1, N2) leaves CKA and C unchanged: linear CKA was not driven by the shared per-microbatch loudness. The loudness drives the energy co-fluctuation of TABLE 4 (ii) in random directions and with the far layer. After normalization, co-fluctuation remains mainly along the top d-side eigen-directions and, for o_B, the static mean direction.
+- KL consistency (TABLE 0): with Q = I, the held-out log-lik gap is exactly -r x the KL gap to the test fold's second moment. It reproduces dside_kl_fit's Nystrom-vs-diag KL gap to within 0.98-1.00, and the ranking diag < Nystrom < T̂ < microbatch scatter is the same in all columns. T's klD is in-sample (KL = 0 by construction) and is not comparable with a held-out T̂.
+- n_b2_step1125 holds 3 of 4 rows: the allocation reached its 1 h limit during down_B 11-12.

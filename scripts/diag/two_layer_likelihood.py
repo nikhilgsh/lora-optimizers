@@ -474,7 +474,7 @@ def run(a, t0):
 # ── summary ────────────────────────────────────────────────────────────────────
 
 def summarize(dd):
-    files = sorted(f for f in glob.glob(os.path.join(dd, "*.json")) if not os.path.basename(f).startswith(("klcheck", "w_")))
+    files = sorted(f for f in glob.glob(os.path.join(dd, "*.json")) if not os.path.basename(f).startswith(("klcheck", "w_", "n_")))
     R = [json.load(open(f)) for f in files]
     L = []
     w = L.append
@@ -547,6 +547,35 @@ def summarize(dd):
             cells.append(f"{g['mean']:8.1f}±{g['se']:5.1f} {g0['mean']:6.1f} {g['mean'] / den:6.4f}")
         w(f"{t:>17} {x['pair']:>6} {x['module'][:4]:>5} | " + " ".join(cells))
     w("")
+    nfiles = sorted(glob.glob(os.path.join(dd, "n_*.json")))
+    if nfiles:
+        w("TABLE 5 (scale-normalized, coordinator addition). N1: g_X,i / ‖g_X,i‖_F per layer; N2: both layers' g_i / "
+          "sqrt(‖g_L,i‖² + ‖g_L+1,i‖²) (removes the shared per-microbatch loudness, keeps the relative layer scale); "
+          "raw = unnormalized. CKA = unbiased linear CKA of per-microbatch vec(g) (cross_layer_fit.rv, offdiag), sh = i+32 "
+          "null, far = layer 8 away (normalized with its own pair scale). c-b, c0-b0 (null), kron-dP, frac_P as TABLE 1 "
+          "and c'-b' (own whitening, d side I / S') as TABLE 1b, all recomputed on the normalized data; frac' = "
+          "c'-b' I_own / kron-dP. corr = median per-direction energy correlation (TABLE 4 (ii)) on normalized data, "
+          "families eig / rand, mean1 = the first static-mean direction, sh = i+32 null (eig median), far = far-layer "
+          "median (eig). Whole-matrix energy is constant after normalization and not reported.")
+        w(f"{'file':>17} {'pair':>6} {'mod':>5} {'nm':>3} | {'CKA':>6} {'sh':>6} {'far':>6} | {'c-b':>8} {'c0-b0':>7} "
+          f"{'kron-dP':>9} {'frac_P':>7} | {'cbI_own':>8} {'cbS_own':>8} {'frac_I':>7} | {'eig':>6} {'rand':>6} "
+          f"{'mean1':>6} {'sh':>6} {'far':>6}")
+        for f in nfiles:
+            for x in json.load(open(f))["rows"]:
+                rc = x["raw_cka"]
+                w(f"{os.path.basename(f)[2:-5]:>17} {x['pair']:>6} {x['module'][:4]:>5} {'raw':>3} | {rc['cka']:6.3f} "
+                  f"{rc['cka_shift']:6.3f} {rc['cka_far']:6.3f} |")
+                for nm, o in x["normalized"].items():
+                    g, W, D = o["gains"], o["whitened"], o["directional"]
+                    wI, wS = W["c'-b'I_own"]["mean"], W["c'-b'S_own"]["mean"]
+                    med = lambda k: D[k]["corr"]["med"] if k in D and "corr" in D[k] else float("nan")
+                    w(f"{'':>17} {x['pair']:>6} {x['module'][:4]:>5} {nm:>3} | {o['cka']:6.3f} {o['cka_shift']:6.3f} "
+                      f"{o['cka_far']:6.3f} | {g['c-b']['mean']:8.1f} {g['c0-b0']['mean']:7.1f} {g['kron-dP']['mean']:9.1f} "
+                      f"{o['frac_P']:7.4f} | {wI:8.1f} {wS:8.1f} "
+                      f"{wI / g['kron-dP']['mean']:7.4f} | {med('adj|eig'):6.3f} "
+                      f"{med('adj|rand'):6.3f} {D['adj|mean']['corr']['vals'][0]:6.3f} "
+                      f"{D['adj|eig']['corr_shift']['med']:6.3f} {med('far|eig'):6.3f}")
+        w("")
     w("TABLE 2. Within-layer reference, nats per microbatch, per layer (L / L+1): kron minus each restricted model. "
       "Ponly = the recipe's one-sided I ⊗ P.")
     w(f"{'file':>17} {'pair':>6} {'mod':>5} | " + " ".join(f"{'kron-' + n:>17}" for n in SINGLE if n != "kron"))
