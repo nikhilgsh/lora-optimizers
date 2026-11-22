@@ -850,6 +850,12 @@ def make_parser():
     parser.add_argument("--profile_steps", type=int, default=0)
     parser.add_argument("--profile_dir", default="runs/profiles")
     parser.add_argument("--gradient_checkpointing", action="store_true")
+    parser.add_argument("--fused_lora", default="off", choices=["off", "bf16", "fp32"],
+                        help="Opt-in fused LoRA autograd Functions for Llama MLP "
+                             "(gate/up/down) and attention (qkv, o), from "
+                             "lorakit.layers.fused_lora. bf16: LoRA branch in the "
+                             "activation dtype (Unsloth style); fp32: LoRA branch in "
+                             "the adapter dtype (PEFT's precision). off: stock PEFT.")
     parser.add_argument("--num_workers", type=int, default=2)
     parser.add_argument("--target_eval_loss", type=float, default=None)
     parser.add_argument(
@@ -2018,6 +2024,7 @@ def build_model(args, *, device, dtype, world_size, local_rank):
         compile_mode=(args.compile_mode if args.compile else None),
         random_init_base=args.random_init_base,
         random_init_overrides=args.random_init_overrides,
+        fused_lora=args.fused_lora,
         device=device,
         world_size=world_size,
         local_rank=local_rank,

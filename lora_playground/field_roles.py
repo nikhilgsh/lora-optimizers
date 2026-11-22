@@ -223,7 +223,7 @@ _WORKLOAD_FIELDS: frozenset[str] = frozenset({
 #   * execution / kernel / precision choices — ``bf16``, ``compile``,
 #     ``compile_mode``, ``attn_implementation``, ``use_liger`` /
 #     ``liger_family`` (`:1446`, `:1709`), ``gradient_checkpointing``
-#     (`:1448`), ``num_workers``. Same kind as ``tf32`` / ``no_tf32`` /
+#     (`:1448`), ``num_workers``, ``fused_lora`` (fused LoRA kernels). Same kind as ``tf32`` / ``no_tf32`` /
 #     ``device``, which ``RUNTIME_FIELDS`` already owns: they move throughput
 #     and low-order numerics, not the algorithm.
 #   * resume mechanics — ``resume_debug_replay`` /
@@ -243,6 +243,7 @@ _EXTRA_PROVENANCE: frozenset[str] = frozenset({
     "optim_small_slot_microbatch_probe",
     "bf16", "compile", "compile_mode", "attn_implementation",
     "use_liger", "liger_family", "gradient_checkpointing", "num_workers",
+    "fused_lora",
     "resume_debug_replay", "resume_replay_original_dataloader",
     "event", "optimizer_config", "optimizer_effective",
     "optimizer_variant_semantics", "semantic_revisions",

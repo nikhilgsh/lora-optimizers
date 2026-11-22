@@ -1,0 +1,36 @@
+Fused LoRA layers (lorakit.layers.fused_lora, --fused_lora) vs stock PEFT, Llama-3.2-1B OpenMath r256 packed_v1.1
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (workergpu178, exclusive card), cells back to back.
+Code: base 4d32e621 + fused-LoRA commit. torch 2.7.0+cu128, transformers 4.57.1, peft 0.15.1.
+Config: all-linear, r = alpha = 256, dropout 0, bf16 base with fp32 adapters (PEFT autocast), sdpa,
+seq 2048, micro-batch 4, torch.compile default, TF32 on. Raw records in results/timing/raw_fused/.
+
+Arms
+  off   stock PEFT (flag default; build_peft_model untouched)
+  bf16  fused, LoRA branch in bf16 (Unsloth style; factor grads rounded to bf16, returned fp32)
+  fp32  fused, LoRA branch in the adapter dtype (fp32 / TF32), as PEFT computes it
+
+1. Full production step (scripts/bench/recipe_vs_dimuon_timing.py, DiMuon production cells, pass-1 cadence
+   --optim_diagnostics_every 1000 --merged_step_every 1000, no profiled steps; s/step = driver median over
+   steady steps; extra argv --fused_lora bf16 for the fused arm)
+  cell          n   off s/step  bf16 s/step   saved
+  dimuon_b16   55       1.445        1.370    5.2%
+  dimuon_b128  40      11.296       10.718    5.1%
+  optimizer.step 32.8 ms in both arms. results/timing/recipe_vs_dimuon_p1.txt (other node) has 1.475 / 11.377.
+  Train loss (same seed/data/lr): step 10/20/.../60 agree to <= 1.5e-4 (b16: 0.58057 vs 0.58059 at step 60).
+
+2. Forward+backward only (scripts/bench/bench_fused_lora.py --mode time; median of 20 synced steps after
+   5 (B16) / 1 (B128) warmup steps; peak = torch.cuda.max_memory_allocated over the timed steps)
+  arm   B16 s/step [q1,q3]        B128 s/step [q1,q3]          peak alloc GiB  peak reserved GiB
+  off   1.354 [1.350, 1.358]      10.982 [10.965, 10.984]      24.49           26.69
+  bf16  1.287 [1.284, 1.291]      10.426 [10.413, 10.433]      23.03           24.96
+  fp32  1.335 [1.332, 1.340]      10.820 [10.808, 10.824]      24.75           26.88
+  saved vs off: bf16 4.9% (B16) / 5.1% (B128); fp32 1.4% / 1.5%
+
+3. Equivalence on one real micro-batch (bench_fused_lora.py --mode equiv; lora_B set to N(0, 1e-3^2) so dA != 0;
+   per module type, max over the 16 layers and over {A, B} of ||g - g_ref|| / ||g_ref||; ref = PEFT eager)
+  arm                  loss rel   q     k     v     o     gate  up    down
+  peft_compiled        1.0e-03    7.0%  7.9%  5.2%  5.3%  6.3%  5.2%  5.3%   <- noise floor (same math, other kernels)
+  fused_fp32_eager     0          1.6%  1.8%  1.5%  1.3%  1.4%  1.4%  1.3%
+  fused_bf16_eager     7.6e-04    5.3%  6.1%  4.4%  4.3%  5.6%  4.8%  4.7%
+  fused_fp32_compiled  1.0e-03    7.0%  7.9%  5.2%  5.3%  6.3%  5.2%  5.3%   (identical to peft_compiled)
+  fused_bf16_compiled  2.7e-04    6.2%  7.0%  5.1%  5.2%  6.0%  5.1%  5.1%
