@@ -50,7 +50,20 @@ def kl(Q, S, logdet_Q):
     return 0.5 * (d * torch.log(tr / d) + 2 * L.diagonal().log().sum() - logdet_Q).item()
 
 
-def lowrank(Q, k):
+def lowrank(Q, k, base=None):
+    """Base + rank-k KL-sense correction. Default base = diag(Q); with base = (B^1/2, B^-1/2) (symmetric, e.g. a
+    block-diagonal part of Q) the correction is fit in B-whitened coordinates: B^1/2 g(I + V(ln-1)Vᵀ) B^1/2."""
+    if base is not None:
+        Bh, Bih = base
+        W = Bih @ Q @ Bih
+        lam, V = torch.linalg.eigh(0.5 * (W + W.T))
+        lam = lam.clamp_min(1e-12)
+        g = lam.log().mean().exp()
+        ln = lam / g
+        idx = torch.argsort(ln - 1 - ln.log(), descending=True)[:k]
+        Vk = V[:, idx]
+        M = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype) + (Vk * (ln[idx] - 1)) @ Vk.T
+        return g * Bh @ M @ Bh
     dvec = Q.diagonal()
     s = dvec.rsqrt()
     lam, V = torch.linalg.eigh(s.unsqueeze(1) * Q * s.unsqueeze(0))

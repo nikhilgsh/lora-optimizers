@@ -1,0 +1,130 @@
+DEFINITIONS (scripts/diag/cross_block_fit.py). Stacked output-side truth T = E[g gᵀ]/r, g = [g_B of each module in the group] (Σd_out x r), the B128 factor gradient at the frozen checkpoint (dside_kl_fit.ustat_T over M microbatches; one-sided C = I); T̃ = T/λ_max + δI (δ = 1e-4) over the stacked matrix. KL = KL(T̃‖M) at M's best scale, per-block scales free for block-diagonal M (nlalib.spd.gaussian_kl_block_scaled). Metrics: sep = blockdiag of the exact per-module blocks of T̃ (oracle-separate); sep_nys = blockdiag of the checkpoint's per-module Nystrom metrics (recipe); sep_orc = blockdiag of per-module diag+rank-256 oracles; diag = diag T̃; orc{k} = stacked diag + rank-k (structure_kl.lowrank); ch2 = sep + diagonal of the gate-up cross block (per-channel 2x2), ch2d = diag + the same cross diagonal; gqa = sep + q/k/v cross blocks kept only within each GQA group (q heads 4j..4j+3 with kv head j). Cross terms shrunk to 0.95 x the PD boundary when not PD (shrink s, 1 = untouched). cross_gain(M) = 1 - KL(M)/KL(sep). Step: 1-cos of M^-1/2 Ḡ vs T̃^-1/2 Ḡ (lin), and of the polar step W msign(WḠ) over the stack (stk) or per module block (blk). Noise: split = symmetric KL between even/odd-microbatch halves; sep_db = 2 KL_M(sep) - KL_(M/2)(sep) (1/M bias removed).
+Thresholds stated up front: cross_gain < 0.1 -> cross-block structure carries little; > 0.3 -> worth building.
+Run: mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128 task_1 (lr 0.20), Llama-3.2-1B r256 OpenMath.
+  step 562: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 6dd3f872
+  step 1125: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 6dd3f872
+  step 562: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 30d03968
+  step 562: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 6dd3f872
+  step 1125: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 30d03968
+  step 1125: M = 1536 microbatches (48 B128, rows from 300000), hook-sum vs .grad 1.3e-07, diagonal blocks vs dside_kl_fit HB None, git 6dd3f872
+
+TABLE 1. KL(T̃‖M) in nats per group x layer.
+ step  grp   L      d |      sep  sep_nys  sep_orc     diag   orc256   orc512   orc768      ch2     ch2d      gqa |   split   sep_db         shrink
+  562   gu   3  16384 |     98.7   2576.8   2123.9   3452.5   2379.4   2079.0        -     98.9   3452.4        - |  1411.6     12.3 ch2=1.00 ch2d=1.00
+ 1125   gu   3  16384 |     89.5   2275.5   2102.8   3318.6   2349.0   2071.1        -     89.5   3318.6        - |  1370.7     -1.2 ch2=1.00 ch2d=1.00
+  562  qkv   3   3072 |      3.6    820.7    318.1   1280.3    515.6        -    214.8        -        -      3.8 |    66.9      0.4 gqa=1.00
+  562  qkv  11   3072 |      4.7    536.3    235.8    918.5    365.4        -    144.9        -        -      4.6 |    66.4      0.5 gqa=1.00
+  562   gu  11  16384 |    107.1   2349.2   1958.6   3341.2   2244.9   1904.8        -    107.4   3341.1        - |  1563.0     14.9 ch2=1.00 ch2d=1.00
+ 1125  qkv   3   3072 |      2.5    726.0    319.5   1260.7    513.7        -    216.9        -        -      2.3 |    62.4     -0.6 gqa=1.00
+ 1125  qkv  11   3072 |      3.1    481.0    235.8    908.2    363.4        -    143.9        -        -      2.8 |    58.6     -0.8 gqa=1.00
+ 1125   gu  11  16384 |     93.9   1992.1   1865.1   3063.4   2137.1   1835.7        -     94.0   3063.3        - |  1485.7     -1.6 ch2=1.00 ch2d=1.00
+
+TABLE 2 (HEADLINE). cross_gain = 1 - KL(M)/KL(sep); step columns: 1-cos(M) / 1-cos(sep) ratio -> gain = 1 - ratio.
+ step  grp   L |       M  KL gain | lin gain stk gain blk gain |   1-cos lin M / sep   1-cos blk M / sep
+  562   gu   3 |  orc256  -23.110 |   -3.538   -3.270   -8.076 | 7.52e-02 / 1.66e-02  1.81e-01 / 2.00e-02
+  562   gu   3 |  orc512  -20.066 |   -2.565   -2.863   -7.060 | 5.91e-02 / 1.66e-02  1.61e-01 / 2.00e-02
+  562   gu   3 |     ch2   -0.002 |   -0.000   -0.001   -0.002 | 1.66e-02 / 1.66e-02  2.00e-02 / 2.00e-02
+  562   gu   3 | sep_nys  -25.111 |   -5.871   -3.607   -8.827 | 1.14e-01 / 1.66e-02  1.96e-01 / 2.00e-02
+  562   gu   3 | sep_orc  -20.521 |      nan      nan      nan | 
+  562   gu   3 |    diag  -33.984 |   -7.842   -4.116   -9.489 | 1.47e-01 / 1.66e-02  2.10e-01 / 2.00e-02
+ 1125   gu   3 |  orc256  -25.254 |   -5.544   -5.345   -9.925 | 6.70e-02 / 1.02e-02  1.71e-01 / 1.56e-02
+ 1125   gu   3 |  orc512  -22.148 |   -4.541   -4.885   -9.060 | 5.67e-02 / 1.02e-02  1.57e-01 / 1.56e-02
+ 1125   gu   3 |     ch2   -0.001 |   -0.000   -0.000   -0.001 | 1.02e-02 / 1.02e-02  1.56e-02 / 1.56e-02
+ 1125   gu   3 | sep_nys  -24.433 |   -6.757   -5.362  -10.116 | 7.94e-02 / 1.02e-02  1.74e-01 / 1.56e-02
+ 1125   gu   3 | sep_orc  -22.502 |      nan      nan      nan | 
+ 1125   gu   3 |    diag  -36.091 |  -10.539   -6.312  -11.384 | 1.18e-01 / 1.02e-02  1.93e-01 / 1.56e-02
+  562  qkv   3 |  orc256 -142.702 |  -10.707  -41.545  -20.340 | 6.64e-02 / 5.67e-03  2.05e-01 / 9.62e-03
+  562  qkv   3 |  orc768  -58.863 |   -3.906  -24.256  -11.642 | 2.78e-02 / 5.67e-03  1.22e-01 / 9.62e-03
+  562  qkv   3 |     gqa   -0.057 |    0.131   -0.035   -0.189 | 4.93e-03 / 5.67e-03  1.14e-02 / 9.62e-03
+  562  qkv   3 | sep_nys -227.743 |  -28.581  -58.320  -28.325 | 1.68e-01 / 5.67e-03  2.82e-01 / 9.62e-03
+  562  qkv   3 | sep_orc  -87.659 |   -5.798  -30.278  -12.221 | 3.85e-02 / 5.67e-03  1.27e-01 / 9.62e-03
+  562  qkv   3 |    diag -355.849 |  -51.476  -64.129  -26.980 | 2.98e-01 / 5.67e-03  2.69e-01 / 9.62e-03
+  562  qkv  11 |  orc256  -76.482 |   -9.383  -26.662  -17.356 | 5.08e-02 / 4.90e-03  1.56e-01 / 8.47e-03
+  562  qkv  11 |  orc768  -29.731 |   -2.854  -13.810   -9.029 | 1.89e-02 / 4.90e-03  8.50e-02 / 8.47e-03
+  562  qkv  11 |     gqa    0.027 |    0.146    0.035   -0.105 | 4.18e-03 / 4.90e-03  9.36e-03 / 8.47e-03
+  562  qkv  11 | sep_nys -112.733 |  -18.807  -39.024  -25.089 | 9.70e-02 / 4.90e-03  2.21e-01 / 8.47e-03
+  562  qkv  11 | sep_orc  -48.994 |   -5.361  -19.279  -10.097 | 3.12e-02 / 4.90e-03  9.40e-02 / 8.47e-03
+  562  qkv  11 |    diag -193.782 |  -45.281  -44.082  -24.132 | 2.27e-01 / 4.90e-03  2.13e-01 / 8.47e-03
+  562   gu  11 |  orc256  -19.961 |   -3.726   -3.618   -9.281 | 8.08e-02 / 1.71e-02  2.20e-01 / 2.14e-02
+  562   gu  11 |  orc512  -16.785 |   -2.483   -3.040   -7.879 | 5.96e-02 / 1.71e-02  1.90e-01 / 2.14e-02
+  562   gu  11 |     ch2   -0.002 |   -0.000   -0.001   -0.002 | 1.71e-02 / 1.71e-02  2.14e-02 / 2.14e-02
+  562   gu  11 | sep_nys  -20.935 |   -4.726   -3.816   -9.547 | 9.79e-02 / 1.71e-02  2.26e-01 / 2.14e-02
+  562   gu  11 | sep_orc  -17.288 |      nan      nan      nan | 
+  562   gu  11 |    diag  -30.197 |   -6.769   -4.858  -11.283 | 1.33e-01 / 1.71e-02  2.63e-01 / 2.14e-02
+ 1125  qkv   3 |  orc256 -207.930 |  -22.380  -77.092  -35.255 | 6.57e-02 / 2.81e-03  1.94e-01 / 5.34e-03
+ 1125  qkv   3 |  orc768  -87.216 |   -9.599  -45.603  -20.480 | 2.98e-02 / 2.81e-03  1.15e-01 / 5.34e-03
+ 1125  qkv   3 |     gqa    0.070 |    0.169    0.078    0.009 | 2.34e-03 / 2.81e-03  5.29e-03 / 5.34e-03
+ 1125  qkv   3 | sep_nys -294.276 |  -37.862  -97.854  -46.676 | 1.09e-01 / 2.81e-03  2.55e-01 / 5.34e-03
+ 1125  qkv   3 | sep_orc -128.950 |  -13.102  -57.095  -21.912 | 3.96e-02 / 2.81e-03  1.22e-01 / 5.34e-03
+ 1125  qkv   3 |    diag -511.715 |  -98.621 -117.373  -48.231 | 2.80e-01 / 2.81e-03  2.63e-01 / 5.34e-03
+ 1125  qkv  11 |  orc256 -117.118 |  -18.307  -50.590  -28.460 | 5.19e-02 / 2.69e-03  1.43e-01 / 4.86e-03
+ 1125  qkv  11 |  orc768  -45.756 |   -6.822  -27.130  -15.289 | 2.10e-02 / 2.69e-03  7.92e-02 / 4.86e-03
+ 1125  qkv  11 |     gqa    0.083 |    0.143    0.080   -0.023 | 2.30e-03 / 2.69e-03  4.98e-03 / 4.86e-03
+ 1125  qkv  11 | sep_nys -155.334 |  -28.560  -65.478  -38.869 | 7.95e-02 / 2.69e-03  1.94e-01 / 4.86e-03
+ 1125  qkv  11 | sep_orc  -75.645 |  -11.088  -37.618  -17.400 | 3.25e-02 / 2.69e-03  8.95e-02 / 4.86e-03
+ 1125  qkv  11 |    diag -294.180 |  -89.167  -79.891  -40.238 | 2.42e-01 / 2.69e-03  2.01e-01 / 4.86e-03
+ 1125   gu  11 |  orc256  -21.753 |   -5.739   -5.903  -11.681 | 6.41e-02 / 9.51e-03  1.91e-01 / 1.51e-02
+ 1125   gu  11 |  orc512  -18.543 |   -4.617   -5.279  -10.521 | 5.34e-02 / 9.51e-03  1.74e-01 / 1.51e-02
+ 1125   gu  11 |     ch2   -0.001 |    0.000   -0.000   -0.001 | 9.51e-03 / 9.51e-03  1.51e-02 / 1.51e-02
+ 1125   gu  11 | sep_nys  -20.209 |   -5.829   -5.678  -11.302 | 6.49e-02 / 9.51e-03  1.86e-01 / 1.51e-02
+ 1125   gu  11 | sep_orc  -18.857 |      nan      nan      nan | 
+ 1125   gu  11 |    diag  -31.614 |   -9.820   -7.288  -13.828 | 1.03e-01 / 9.51e-03  2.24e-01 / 1.51e-02
+
+TABLE 3 (noise). split/KL(sep) = noise floor of the cross information; sep_db/sep = share of KL(sep) left after removing the 1/M bias; orc halves = KL(orc_k) on each half (M/2) vs full M; gu per-channel |corr(g_i, u_i)| median/90%; qkv cross energy share of the normalized off-diagonal blocks, and the share of it inside GQA groups.
+  562   gu   3 | split/sep 14.304 sep_db/sep 0.125 | orc256: 2679.9/2681.5->2379.4 orc512: 2345.4/2343.8->2079.0 | chan|corr| 0.002/0.006
+ 1125   gu   3 | split/sep 15.320 sep_db/sep -0.013 | orc256: 2676.2/2663.3->2349.0 orc512: 2356.9/2350.0->2071.1 | chan|corr| 0.002/0.004
+  562  qkv   3 | split/sep 18.660 sep_db/sep 0.107 | orc256: 520.3/531.3->515.6 orc768: 216.9/222.4->214.8 | cross_energy 0.003 in_gqa 0.169
+  562  qkv  11 | split/sep 14.072 sep_db/sep 0.100 | orc256: 375.8/377.1->365.4 orc768: 149.9/150.5->144.9 | cross_energy 0.004 in_gqa 0.133
+  562   gu  11 | split/sep 14.594 sep_db/sep 0.139 | orc256: 2578.9/2579.1->2244.9 orc512: 2201.0/2203.9->1904.8 | chan|corr| 0.003/0.007
+ 1125  qkv   3 | split/sep 25.375 sep_db/sep -0.237 | orc256: 520.9/528.8->513.7 orc768: 219.8/224.9->216.9 | cross_energy 0.001 in_gqa 0.212
+ 1125  qkv  11 | split/sep 19.044 sep_db/sep -0.274 | orc256: 378.1/371.5->363.4 orc768: 151.0/147.8->143.9 | cross_energy 0.002 in_gqa 0.197
+ 1125   gu  11 | split/sep 15.818 sep_db/sep -0.017 | orc256: 2497.4/2490.3->2137.1 orc512: 2155.7/2151.0->1835.7 | chan|corr| 0.002/0.004
+
+TABLE 4 (heads, per module, step 1125). meta-llama/Llama-3.2-1B: head_dim 64, 32 q heads, 8 kv heads (model config); rows of B ordered head-major (HF view(.., n_heads, head_dim)). T̃ = dside_kl_fit's per-module T_B damped per module. E_x = ‖R - blockdiag_h R‖_F²/‖R‖_F², R = D^-1/2 T̃ D^-1/2 (E_x off = same over the off-diagonal of R only); KL head = KL(T̃‖blockdiag_h T̃) at one scale (head-block oracle, 64·d numbers); KL orc = diag + rank-256 oracle (structure_kl.lowrank, 256·d numbers); closed_head = 1 - KL head/KL diag; closed_nys likewise for nys; full T closes 1 by definition.
+  L  mod     d   h |    E_x  E_x off |  KL diag  KL head   KL nys   KL orc | cl_head  cl_nys  cl_orc |  KLhead M/2 KLhead db cl_head db
+  3   qB  2048  32 |  0.155    0.172 |    940.5     35.3    563.1    301.1 |   0.962   0.401   0.680 |        44.1      26.6      0.972
+  3   kB   512   8 |  0.024    0.027 |    318.2      2.7    156.4     17.3 |   0.992   0.509   0.946 |         4.1       1.3      0.996
+  3   vB   512   8 |  0.155    0.506 |     37.1     15.8     11.5      2.6 |   0.576   0.691   0.931 |        17.0      14.5      0.609
+  3   oA  2048  32 |  0.916    0.936 |    977.6    496.5    428.0    227.3 |   0.492   0.562   0.767 |       500.8     492.1      0.497
+ 11   qB  2048  32 |  0.191    0.222 |    694.3     66.0    381.6    222.9 |   0.905   0.450   0.679 |        74.4      57.6      0.917
+ 11   kB   512   8 |  0.026    0.030 |    191.8      2.7     83.0      8.7 |   0.986   0.567   0.955 |         3.7       1.8      0.991
+ 11   vB   512   8 |  0.074    0.246 |     39.9      8.9     11.2      2.9 |   0.776   0.719   0.927 |         9.8       8.1      0.798
+ 11   oA  2048  32 |  0.878    0.915 |    926.6    551.4    429.1    265.0 |   0.405   0.537   0.714 |       558.9     543.9      0.413
+
+TABLE 4b (same matrices). KL(T̃‖M) in nats for metrics of increasing size; params/row = numbers stored per row of B: diag 1, head-block 64 (= head_dim), diag+rank-k k+1, head-block+rank-k 64+k. head+r{k} = blockdiag_h(T̃)^1/2 (I + rank-k KL correction) blockdiag_h(T̃)^1/2 (structure_kl.lowrank with that base).
+  L  mod |  diag(1)  head(64)  orc256(257) |     head+r32(96)    head+r64(128)   head+r256(320)
+  3   qB |    940.5      35.3        301.1 |             26.6             22.8             10.9
+  3   kB |    318.2       2.7         17.3 |              1.3              1.0              0.1
+  3   vB |     37.1      15.8          2.6 |             10.1              7.5              1.1
+  3   oA |    977.6     496.5        227.3 |            376.1            317.7            152.5
+ 11   qB |    694.3      66.0        222.9 |             51.9             44.5             22.6
+ 11   kB |    191.8       2.7          8.7 |              1.3              0.9              0.1
+ 11   vB |     39.9       8.9          2.9 |              5.9              4.4              0.6
+ 11   oA |    926.6     551.4        265.0 |            436.2            377.5            186.6
+
+NOTES
+1. Cross-module output-side information is zero within noise in both groups. KL(T̃‖sep) is the whole cross information
+   (sep = exact per-module blocks). It doubles when M halves (TABLE 3: qkv 2.5 -> 5.5, gate/up 90 -> 180 nats at step
+   1125), the signature of pure 1/M estimation noise. The bias-removed value sep_db = 2 KL_M - KL_(M/2) is within ~2
+   nats of 0 for qkv at both steps (-0.8..0.5). For gate/up it is -1.6/-1.2 at step 1125 and 12/15 at step 562, against
+   KL(T̃‖diag) 900-3450 nats. This is a sharp bound, not a noise-limited one: more microbatches only shrink the noise
+   term. The gate/up truth itself is still noise-limited (split ≈ 0.45 KL(diag); KL(orc_k) drops ~11% from M/2 to M),
+   so the gate/up oracle KLs in TABLE 1 are upper bounds. The cross-information bound does not depend on them.
+2. Gate/up per-channel 2x2: |corr(g_i, u_i)| median 0.002, 90th percentile 0.004. ch2 = sep to 0.1 nat, ch2d = diag.
+   The cross term never needed shrinking (s = 1).
+3. qkv GQA-restricted cross blocks: KL 2.3/2.8 vs sep 2.5/3.1 at step 1125, inside the noise term. The normalized cross
+   energy share is 0.001-0.004.
+4. cross_gain of the stacked diag+rank-k oracles is strongly negative because sep holds the full dense per-module blocks.
+   At the same budget, fused beats separate on qkv: orc768 217/144 vs sep_orc (3 x rank 256) 320/236 nats at step 1125.
+   On gate/up it is nearly a tie: orc512 2071/1836 vs sep_orc (2 x 256) 2103/1865. There is no cross information to fit,
+   so the qkv gain must come from reallocating rank across modules (inference, not measured directly).
+5. Diagonal blocks of the stacked accumulators reproduce dside_kl_fit's per-module HB on the same rows to rel err
+   1.08e-3 (step 1125) / 1.26e-3 (step 562), bf16 nondeterminism. The check ran in the gathering pass before scoring
+   was split per case, so the summary header shows None.
+6. Heads (TABLE 4/4b, step 1125). On the q and k output sides the heads are nearly decoupled. A head-block-diagonal truth
+   (64 numbers per row) closes 0.90-0.99 of KL(T̃‖diag), against 0.68-0.96 for the diag + rank-256 oracle (257 per row)
+   and 0.40-0.57 for Nystrom; the bias-removed residual is 27/58 nats (q) and 1.3/1.8 (k). On the v output side the
+   heads are coupled: head-block closes 0.58/0.78, the rank-256 oracle 0.93. On the o input side they are strongly
+   coupled: cross-head energy share 0.92/0.88, head-block closes only 0.49/0.41, rank-256 0.77/0.71, Nystrom 0.56/0.54.
+   Head-block + rank-k beats both bases on every module (TABLE 4b).
+

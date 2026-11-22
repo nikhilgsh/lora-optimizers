@@ -1,0 +1,236 @@
+{
+ "args": {
+  "ckpt": null,
+  "layers": "3,11",
+  "n_draws": 48,
+  "data_offset": 300000,
+  "acc_out": "",
+  "acc_in": "/mnt/ceph/users/nghosh/cross_block_fit/acc_step562.pt",
+  "check_ref": "",
+  "groups": "qkv",
+  "no_split": false,
+  "no_score": false,
+  "heads": "",
+  "out": "results/cross_block_fit/step562_qkv_L3,11.json",
+  "summarize": ""
+ },
+ "meta": {
+  "step": 562,
+  "N": 48,
+  "M": 1536,
+  "accum": 32,
+  "hook_relerr": 1.2792385462034872e-07,
+  "data_start": 300000,
+  "delta": 0.0001,
+  "lora_r": 256,
+  "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --checkpoint_keep_last 2 --checkpoint_every 125 --checkpoint_keep_fracs 0.1,0.25,0.5,0.75,1.0 --persist_probe_modules layers.3.self_attn.q_proj,layers.3.self_attn.o_proj,layers.11.self_attn.q_proj,layers.11.self_attn.o_proj",
+  "heads": {
+   "head_dim": 64,
+   "num_heads": 32,
+   "num_kv_heads": 8
+  },
+  "groups": {
+   "3|qkv": [
+    21,
+    22,
+    23
+   ],
+   "3|gu": [
+    25,
+    26
+   ],
+   "11|qkv": [
+    77,
+    78,
+    79
+   ],
+   "11|gu": [
+    81,
+    82
+   ]
+  }
+ },
+ "diag_block_relerr": null,
+ "git_commit": "30d03968a304958521d3bcef36e48efa1ba4c77f",
+ "seconds": 21.829177856445312,
+ "rows": [
+  {
+   "layer": 3,
+   "group": "qkv",
+   "step": 562,
+   "M": 1536,
+   "d": 3072,
+   "sizes": [
+    2048,
+    512,
+    512
+   ],
+   "kl": {
+    "self": 0.0,
+    "sep": 3.5878524665622535,
+    "diag": 1280.323113838056,
+    "sep_orc": 318.0955710528051,
+    "sep_nys": 820.6959222212026,
+    "orc256": 515.580966792435,
+    "orc768": 214.7784191901883,
+    "gqa": 3.7910813694306853
+   },
+   "shrink": {
+    "gqa": 1.0
+   },
+   "cross_energy": 0.002587177559782145,
+   "cross_energy_in_gqa": 0.16869834845144333,
+   "cross_gain": {
+    "diag": -355.8494317339681,
+    "sep_orc": -87.65904437748311,
+    "sep_nys": -227.74294020444015,
+    "orc256": -142.70183043965724,
+    "orc768": -58.862667484758916,
+    "gqa": -0.056643606380827105
+   },
+   "stepm": {
+    "sep": {
+     "lin": 0.005669434073271029,
+     "polar_stk": 0.005189012448839292,
+     "polar_blk": 0.009615926553937282
+    },
+    "diag": {
+     "lin": 0.29750754904164434,
+     "polar_stk": 0.3379561696534452,
+     "polar_blk": 0.2690493687744837
+    },
+    "sep_orc": {
+     "lin": 0.0385403937261779,
+     "polar_stk": 0.16230421897971192,
+     "polar_blk": 0.12712820373141387
+    },
+    "sep_nys": {
+     "lin": 0.1677049363194254,
+     "polar_stk": 0.3078146237155748,
+     "polar_blk": 0.28199018035201473
+    },
+    "orc256": {
+     "lin": 0.06637359168488077,
+     "polar_stk": 0.22076409674556985,
+     "polar_blk": 0.20520651018567404
+    },
+    "orc768": {
+     "lin": 0.027811679706353676,
+     "polar_stk": 0.13105341697442152,
+     "polar_blk": 0.12156358529221578
+    },
+    "gqa": {
+     "lin": 0.004926075867047519,
+     "polar_stk": 0.0053717091270526485,
+     "polar_blk": 0.011428620882119933
+    }
+   },
+   "split_kl": 66.94801204871783,
+   "sep_half": [
+    6.680673559909337,
+    6.903535182047563
+   ],
+   "sep_debiased": 0.3836005621460572,
+   "orc_half": {
+    "orc256": [
+     520.3239906890194,
+     531.3051167524609
+    ],
+    "orc768": [
+     216.9431214372653,
+     222.36102987808408
+    ]
+   },
+   "sec": 11.1
+  },
+  {
+   "layer": 11,
+   "group": "qkv",
+   "step": 562,
+   "M": 1536,
+   "d": 3072,
+   "sizes": [
+    2048,
+    512,
+    512
+   ],
+   "kl": {
+    "self": 0.0,
+    "sep": 4.715577682100047,
+    "diag": 918.5085258229719,
+    "sep_orc": 235.7514786256852,
+    "sep_nys": 536.3155766525997,
+    "orc256": 365.37013232677236,
+    "orc768": 144.9121656969055,
+    "gqa": 4.587112932493255
+   },
+   "shrink": {
+    "gqa": 1.0
+   },
+   "cross_energy": 0.0035113064796842143,
+   "cross_energy_in_gqa": 0.13253409995644946,
+   "cross_gain": {
+    "diag": -193.78176116354868,
+    "sep_orc": -48.9941883092243,
+    "sep_nys": -112.73274131150684,
+    "orc256": -76.48152123836024,
+    "orc768": -29.73052242294309,
+    "gqa": 0.02724263245507197
+   },
+   "stepm": {
+    "sep": {
+     "lin": 0.004897293031224437,
+     "polar_stk": 0.00632050472604162,
+     "polar_blk": 0.00847348625073141
+    },
+    "diag": {
+     "lin": 0.22665252529586932,
+     "polar_stk": 0.2849411183109952,
+     "polar_blk": 0.21295476762491838
+    },
+    "sep_orc": {
+     "lin": 0.031154018853806642,
+     "polar_stk": 0.12817508538506006,
+     "polar_blk": 0.09402851428585846
+    },
+    "sep_nys": {
+     "lin": 0.09699941401248602,
+     "polar_stk": 0.25297446723998296,
+     "polar_blk": 0.2210662330934421
+    },
+    "orc256": {
+     "lin": 0.050849231433653386,
+     "polar_stk": 0.1748403069731027,
+     "polar_blk": 0.15553992967320063
+    },
+    "orc768": {
+     "lin": 0.01887586717519929,
+     "polar_stk": 0.09360502361376533,
+     "polar_blk": 0.08497871111397848
+    },
+    "gqa": {
+     "lin": 0.004184003274245507,
+     "polar_stk": 0.006098785174572963,
+     "polar_blk": 0.009364272089467995
+    }
+   },
+   "split_kl": 66.35674662626025,
+   "sep_half": [
+    8.90020583066871,
+    9.022931152183446
+   ],
+   "sep_debiased": 0.46958687277401623,
+   "orc_half": {
+    "orc256": [
+     375.84890742850257,
+     377.0533152703756
+    ],
+    "orc768": [
+     149.94201406048523,
+     150.4924666027182
+    ]
+   },
+   "sec": 10.6
+  }
+ ]
+}

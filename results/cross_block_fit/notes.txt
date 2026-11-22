@@ -1,0 +1,24 @@
+1. Cross-module output-side information is zero within noise in both groups. KL(T̃‖sep) is the whole cross information
+   (sep = exact per-module blocks). It doubles when M halves (TABLE 3: qkv 2.5 -> 5.5, gate/up 90 -> 180 nats at step
+   1125), the signature of pure 1/M estimation noise. The bias-removed value sep_db = 2 KL_M - KL_(M/2) is within ~2
+   nats of 0 for qkv at both steps (-0.8..0.5). For gate/up it is -1.6/-1.2 at step 1125 and 12/15 at step 562, against
+   KL(T̃‖diag) 900-3450 nats. This is a sharp bound, not a noise-limited one: more microbatches only shrink the noise
+   term. The gate/up truth itself is still noise-limited (split ≈ 0.45 KL(diag); KL(orc_k) drops ~11% from M/2 to M),
+   so the gate/up oracle KLs in TABLE 1 are upper bounds. The cross-information bound does not depend on them.
+2. Gate/up per-channel 2x2: |corr(g_i, u_i)| median 0.002, 90th percentile 0.004. ch2 = sep to 0.1 nat, ch2d = diag.
+   The cross term never needed shrinking (s = 1).
+3. qkv GQA-restricted cross blocks: KL 2.3/2.8 vs sep 2.5/3.1 at step 1125, inside the noise term. The normalized cross
+   energy share is 0.001-0.004.
+4. cross_gain of the stacked diag+rank-k oracles is strongly negative because sep holds the full dense per-module blocks.
+   At the same budget, fused beats separate on qkv: orc768 217/144 vs sep_orc (3 x rank 256) 320/236 nats at step 1125.
+   On gate/up it is nearly a tie: orc512 2071/1836 vs sep_orc (2 x 256) 2103/1865. There is no cross information to fit,
+   so the qkv gain must come from reallocating rank across modules (inference, not measured directly).
+5. Diagonal blocks of the stacked accumulators reproduce dside_kl_fit's per-module HB on the same rows to rel err
+   1.08e-3 (step 1125) / 1.26e-3 (step 562), bf16 nondeterminism. The check ran in the gathering pass before scoring
+   was split per case, so the summary header shows None.
+6. Heads (TABLE 4/4b, step 1125). On the q and k output sides the heads are nearly decoupled. A head-block-diagonal truth
+   (64 numbers per row) closes 0.90-0.99 of KL(T̃‖diag), against 0.68-0.96 for the diag + rank-256 oracle (257 per row)
+   and 0.40-0.57 for Nystrom; the bias-removed residual is 27/58 nats (q) and 1.3/1.8 (k). On the v output side the
+   heads are coupled: head-block closes 0.58/0.78, the rank-256 oracle 0.93. On the o input side they are strongly
+   coupled: cross-head energy share 0.92/0.88, head-block closes only 0.49/0.41, rank-256 0.77/0.71, Nystrom 0.56/0.54.
+   Head-block + rank-k beats both bases on every module (TABLE 4b).

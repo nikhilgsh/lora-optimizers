@@ -1,0 +1,149 @@
+{
+ "args": {
+  "ckpt": null,
+  "layers": "3",
+  "n_draws": 48,
+  "data_offset": 300000,
+  "acc_out": "",
+  "acc_in": "/mnt/ceph/users/nghosh/cross_block_fit/acc_step562.pt",
+  "check_ref": "",
+  "groups": "gu",
+  "no_split": false,
+  "no_score": false,
+  "heads": "",
+  "out": "results/cross_block_fit/step562_gu_L3.json",
+  "summarize": ""
+ },
+ "meta": {
+  "step": 562,
+  "N": 48,
+  "M": 1536,
+  "accum": 32,
+  "hook_relerr": 1.2792385462034872e-07,
+  "data_start": 300000,
+  "delta": 0.0001,
+  "lora_r": 256,
+  "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --checkpoint_keep_last 2 --checkpoint_every 125 --checkpoint_keep_fracs 0.1,0.25,0.5,0.75,1.0 --persist_probe_modules layers.3.self_attn.q_proj,layers.3.self_attn.o_proj,layers.11.self_attn.q_proj,layers.11.self_attn.o_proj",
+  "heads": {
+   "head_dim": 64,
+   "num_heads": 32,
+   "num_kv_heads": 8
+  },
+  "groups": {
+   "3|qkv": [
+    21,
+    22,
+    23
+   ],
+   "3|gu": [
+    25,
+    26
+   ],
+   "11|qkv": [
+    77,
+    78,
+    79
+   ],
+   "11|gu": [
+    81,
+    82
+   ]
+  }
+ },
+ "diag_block_relerr": null,
+ "git_commit": "6dd3f87237b68f08f373089a1d14c53b853844d0",
+ "seconds": 443.12228298187256,
+ "rows": [
+  {
+   "layer": 3,
+   "group": "gu",
+   "step": 562,
+   "M": 1536,
+   "d": 16384,
+   "sizes": [
+    8192,
+    8192
+   ],
+   "kl": {
+    "self": 0.0,
+    "sep": 98.68658080847672,
+    "diag": 3452.464705290615,
+    "sep_orc": 2123.8677524478044,
+    "sep_nys": 2576.7889801825368,
+    "orc256": 2379.3554932360203,
+    "orc512": 2078.9689447149067,
+    "ch2": 98.89343565615127,
+    "ch2d": 3452.4038880158405
+   },
+   "shrink": {
+    "ch2": 1.0,
+    "ch2d": 1.0
+   },
+   "chan_corr_absmed": 0.002419860300284364,
+   "chan_corr_abs90": 0.006221321653843957,
+   "cross_gain": {
+    "diag": -33.98413540125472,
+    "sep_orc": -20.52134297336375,
+    "sep_nys": -25.110834513391133,
+    "orc256": -23.11022323140052,
+    "orc512": -20.066379316045094,
+    "ch2": -0.002096078777680921,
+    "ch2d": -33.98351913433903
+   },
+   "stepm": {
+    "sep": {
+     "lin": 0.016571910532781065,
+     "polar_stk": 0.04457161237096541,
+     "polar_blk": 0.01997881829205661
+    },
+    "diag": {
+     "lin": 0.14652715014476592,
+     "polar_stk": 0.22801247533817848,
+     "polar_blk": 0.20955728129202322
+    },
+    "sep_nys": {
+     "lin": 0.11386630708124068,
+     "polar_stk": 0.2053344931609684,
+     "polar_blk": 0.19632911142315002
+    },
+    "orc256": {
+     "lin": 0.07520149432355139,
+     "polar_stk": 0.19032093447989207,
+     "polar_blk": 0.1813195901681549
+    },
+    "orc512": {
+     "lin": 0.05908593086115166,
+     "polar_stk": 0.17216039786782023,
+     "polar_blk": 0.16103074603698975
+    },
+    "ch2": {
+     "lin": 0.016573600315922365,
+     "polar_stk": 0.044606255409281426,
+     "polar_blk": 0.0200177444759575
+    },
+    "ch2d": {
+     "lin": 0.14650710232482989,
+     "polar_stk": 0.2280125618537151,
+     "polar_blk": 0.20954179660754457
+    }
+   },
+   "split_kl": 1411.6350145408906,
+   "sep_half": [
+    185.25403546109737,
+    184.8775152648741
+   ],
+   "sep_debiased": 12.307386253967707,
+   "orc_half": {
+    "orc256": [
+     2679.856341461804,
+     2681.4806776673504
+    ],
+    "orc512": [
+     2345.3534029802977,
+     2343.8135713576557
+    ]
+   },
+   "sec": 440.7
+  }
+ ]
+}

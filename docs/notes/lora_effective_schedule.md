@@ -212,6 +212,14 @@ The ratio $E_{\rm snr}(S_x)/E_{\rm snr}(T_A)$, averaged over both layers and the
 
 The $S_x$ metric moves the value step toward lower-SNR directions in both bases. On the key input it gains in only one basis, and it loses to Nyström's applied metric in both (ratio 0.66–0.80), so the idea is dropped (`scripts/diag/dside_snr.py`, `results/dside_kl_fit/snr_summary.txt`).
 
+**Cross-module output metrics.** The test stacks the output-side factor gradients of q, k, v ($d = 3072$) and of gate, up ($d = 16384$) in one layer. Its truth $T = \mathbb E[gg^\top]/r$ is the stacked analogue of $T_B$. The cross-module information is $I = \mathrm{KL}(\tilde T\|\mathrm{blockdiag}\,\tilde T)$, i.e. how far the exact separate truths fall short. It doubles when the microbatch count halves (qkv 2.5 → 5.5 nats, gate/up 90 → 180 at step 1125), which is pure $1/M$ estimation noise. With that bias removed, $2I(M) - I(M/2)$ is within 2 nats of zero for qkv at steps 562 and 1125 and for gate/up at step 1125 (12–15 at step 562), against $\mathrm{KL}(\tilde T\|\mathrm{diag})$ of 900–3450.
+
+- The per-channel gate–up correlation is $|\rho_i| \le 0.004$ at the 90th percentile.
+- Cross blocks kept inside each GQA group change nothing.
+- A fused diagonal + rank-768 oracle on qkv beats three separate rank-256 oracles: 217 / 144 nats against 320 / 236 at layers 3 / 11. There is no cross information to fit, so this gain can only come from moving rank between modules.
+
+**Attention heads.** On the q and k output sides a head-block-diagonal truth (64 numbers per row) closes 0.90–0.99 of the diagonal's KL. The diagonal + rank-256 oracle closes 0.68–0.96, and Nyström 0.40–0.57. The v output side is coupled across heads (head-block 0.58 / 0.78, rank-256 0.93), and the o input side strongly so (head-block 0.49 / 0.41, rank-256 0.77 / 0.71). See `scripts/diag/cross_block_fit.py` and `results/cross_block_fit/summary.txt`.
+
 **Effective preconditioning power.** For each side, let $\lambda_j, v_j$ be the eigenpairs of the dense K-FAC factor, $g_j = \|Gv_j\|^2$ the gradient energy and $d_j = \|\Delta v_j\|^2$ the energy of one realized optimizer step. Fitting
 $$g_j \propto \lambda_j^{\gamma}, \qquad d_j/g_j \propto \lambda_j^{-2p}$$
 gives the gradient's tilt $\gamma$ and the step's effective power $p$; the step's own tilt is $s = \gamma - 2p$.
