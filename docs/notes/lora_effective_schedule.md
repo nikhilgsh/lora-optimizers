@@ -234,6 +234,14 @@ See `scripts/diag/cross_layer_fit.py` and `results/cross_layer_fit/summary.txt`.
 
 See `scripts/diag/cross_layer_structure.py` and `results/cross_layer_structure/summary.txt`.
 
+**TEON joint msign along the static residual direction.** The readers' shared top residual-side singular vector $s$ is static: it overlaps the normalized activation mean at 0.82–0.95 for q, k and gate. TEON's rank-one lemma predicts that a joint msign over the layer stack, which keeps the residual side as the common dimension, pushes $s$ once in total. Per-layer msign pushes it once per layer. Let $r_E = \sum_L\|W^{\rm joint}_L s\|^2 / \sum_L\|W_L s\|^2$ and $f_s = \|W_L s\|^2/\|W_L\|_F^2$, where $W$ is the step direction before the magnitude rule.
+- On raw B128 gradients the readers hit TEON's bound, $r_E = 0.51$–0.55 for $K = 2$. Here $s$ carries 13–57% of the gradient energy. The unrelated-depth pair (3, 11) also reaches 0.53–0.71, so the effect does not depend on adjacency.
+- Exact msign caps $f_s$ at $1/r = 0.0039$. After the recipe's d-side metric (diag + Nyström, as the one-sided step whitens and un-whitens), the readers' $f_s$ is $10^{-5}$–$10^{-4}$, below a random direction's $5\times10^{-4}$, and their $r_E$ is 0.74–1.23. The writers reach $r_E = 0.72$–0.82 at adjacent pairs, against 0.88–0.95 at the far pair, with $f_s = 3$–$7\times10^{-4}$.
+- Under the per-pair Frobenius rule the joint and per-layer steps agree at cosine 0.96–0.98, for adjacent and far pairs alike.
+The metric already suppresses $s$, so TEON's mechanism has almost nothing left to act on (steps 562 and 1125, 12 B128 draws).
+
+See `scripts/diag/teon_static.py` and `results/teon_static/summary.txt`.
+
 **Effective preconditioning power.** For each side, let $\lambda_j, v_j$ be the eigenpairs of the dense K-FAC factor, $g_j = \|Gv_j\|^2$ the gradient energy and $d_j = \|\Delta v_j\|^2$ the energy of one realized optimizer step. Fitting
 $$g_j \propto \lambda_j^{\gamma}, \qquad d_j/g_j \propto \lambda_j^{-2p}$$
 gives the gradient's tilt $\gamma$ and the step's effective power $p$; the step's own tilt is $s = \gamma - 2p$.

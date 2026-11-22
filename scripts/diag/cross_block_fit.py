@@ -211,7 +211,7 @@ def head_scores(T, delta, head_dim, nys=None, halves=None):
 
 # ── GPU pass ───────────────────────────────────────────────────────────────────
 
-def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False):
+def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False, draw_cb=None):
     """Gather stacked factor-gradient second moments. spec: {group name: [(layer, module, side), ...]} (side "B": the
     member contributes g_B (d_out x r); side "A": g_Aᵀ (d_in x r)); default = GROUPS' B sides at a.layers, keyed
     "L|g". keep_gram > 0: also store each member's per-microbatch Gram K[i, i'] = <g_i, g_i'> over the first keep_gram
@@ -220,7 +220,9 @@ def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False):
     the gradient e at its output (fp32, tokens x features), for token-level statistics (cross_layer_structure);
     tap.bind({(i, side): (group, layer, module)}), if defined, is called once before the pass.
     keep_store (with keep_gram): also return the per-microbatch stacked gradients pay["store"][group] (GPU, bf16,
-    keep_gram x Σd x r; never saved) and the members' factors pay["factors"][i] = (A, B) (fp32)."""
+    keep_gram x Σd x r; never saved) and the members' factors pay["factors"][i] = (A, B) (fp32).
+    draw_cb(n, opt, used): called after each B128 draw n while .grad holds that draw's gradient (opt.pairs index
+    order; used = used_state of the spec members); its last return value is pay["draw_cb"] (teon_static)."""
     from datasets import load_from_disk
     from torch.utils.data import DataLoader
 
@@ -325,6 +327,8 @@ def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False):
     hook_relerr = None
     for n in range(a.n_draws):
         _, _, it, _ = run_one_train_step(model, nostep, it, dl, grad_accum_steps=accum, max_grad_norm=None, device=dev)
+        if draw_cb is not None:
+            cb_out = draw_cb(n, opt, used)
         if n == 0:
             with torch.no_grad():
                 errs = []
@@ -348,6 +352,7 @@ def gpu_pass(a, t0, spec=None, keep_gram=0, tap=None, keep_store=False):
                 members={gk: [[L, mod, side, i, pdim(i, side)] for (L, mod, side), (i, _) in zip(spec[gk], groups[gk])]
                          for gk in groups})
     pay = dict(meta=meta, acc={f"{gk}|{k}": v.cpu() for (gk, k), v in acc.items()},
+               draw_cb=cb_out if draw_cb is not None else None,
                used={f"{i}|{s}": tuple(used[(i, s)][:3]) for i, s in member})
     if keep_gram:      # per-member Gram over the stored microbatches: K_m = X_m X_mᵀ, X_m = vec of the member's rows
         n_keep = min(keep_gram, meta["M"])

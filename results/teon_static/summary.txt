@@ -1,0 +1,88 @@
+Does TEON-style joint msign over adjacent layers change the LoRA step along the shared STATIC residual direction?
+
+Context: results/cross_layer_structure (Table 4 D) found the residual-side top singular vectors of reader gradients
+(q_A, gate_A) aligned across adjacent layers at 0.78-0.90, equally for unrelated batches: a static shared direction s
+(activation mean / outlier dims). TEON (arXiv 2601.23261, Lemma 4.8) says: if the K stacked slices share one singular
+vector on the side that is NOT concatenated, per-layer msign pushes it once per layer and joint msign once in total.
+
+ORIENTATION. Each member as M (r x d), d = the residual side (2048): reader A factor M = g_A (r x d_in); writer B factor
+M = g_Bᵀ (r x d_out). The shared residual side is the right side, so the TEON stack that shares it is the VERTICAL
+stack X = [M_L; M_H] (2r x d) (for writers this is the horizontal stack [g_B,L | g_B,H] in PEFT orientation). Its
+right Gram XᵀX = M_LᵀM_L + M_HᵀM_H counts s's energy once, summed; the per-layer msigns normalise it per layer.
+
+INPUTS (pre-msign), per B128 draw:
+  raw    Z = M (B128 gradient).
+  recipe Z = (M D^-1/2) N, N = I + U (K^-1/2 - I) Uᵀ: the checkpoint's USED d-side metric (diag D + Nystrom U, K;
+         metric_vs_truth.used_state), the order of LowRankCurvatureWhitenLoRA's one-sided step (z = lowrank_isqrt(m q),
+         q = D^-1/2). Step direction W = (msign(Z) N) D^-1/2 (un-whitened), before the magnitude rule.
+  mom    recipe whitening applied to the checkpoint's momentum m (one sample; Nesterov mixing omitted).
+  Joint: Φ = msign([Z_L; Z_H]); W^j_L = un-whiten of Φ's block L with layer L's own metric.
+
+MEASURES (s unit, in the residual space; means over draws):
+  push = Σ_L ‖W_L s‖ (per-layer) vs Σ_L ‖W^j_L s‖ (joint); ratio rN = push_j / push_pl; rE the same with ‖·‖² (energy).
+  Expected (raw, exact msign): rank-one slices sharing s (TEON Lemma 4.8): rE = 1/K = 0.5, rN = 1/√K = 0.71; no shared
+  direction (row spaces orthogonal): rE = rN = 1. For full-rank r < d inputs ‖msign(M) s‖² = ‖P_row(M) s‖², so rE = 0.5
+  whenever s lies in both layers' row spaces, whatever else the slices share.
+  fs = ‖W s‖² / ‖W‖_F²: fraction of the step's energy along s (per-layer, mean over L). Raw exact msign: fs <= 1/r.
+  fin = ‖M s‖² / ‖M‖_F²: the gradient's energy fraction along s (what msign flattens).
+  After the recipe's per-pair Frobenius rule (cw_merged_fro, dA = W_A/‖W_A‖_F) only the DIRECTION of each pair's step
+  survives: cosW = <W_L, W^j_L>/(‖W_L‖‖W^j_L‖) and fs_j / fs_pl.
+s definitions: s_g = top right singular vector of [Ḡ_L/‖Ḡ_L‖; Ḡ_H/‖Ḡ_H‖] (Ḡ = mean raw B128 gradient over draws);
+s_a = normalised mean over tokens of the residual-side vector (reader: the module input x; writer: δ = ∂L/∂ output),
+averaged over the two layers after normalising each; ov = |<s_g, s_a>|; split = |<s_g(even draws), s_g(odd draws)>|.
+Baselines: s_r = a fixed random unit vector; a far pair (L, L+8) in place of (L, L+1).
+
+Runs:
+  step1125.json: ckpt step 1125, 12 B128 draws from row 300000, hook-sum vs .grad 7.5e-07, git 4054950b, 343 s
+  step 1125 adj readers: raw rE 0.5072-0.5512, rec rE 0.8625-1.233, rec fs_pl 5.829e-06-0.0001427 (random s 0.0004628-0.0004859), cosW 0.9662-0.9748, fin 0.1363-0.5752
+  step 1125 adj writers: raw rE 0.6133-0.6661, rec rE 0.7574-0.8201, rec fs_pl 0.0002788-0.0003945 (random s 0.0004679-0.0004728), cosW 0.9735-0.9767, fin 0.01512-0.0163
+  step 1125 far readers: raw rE 0.5314-0.7119, rec rE 0.8848-1.009, rec fs_pl 9.904e-06-0.0001784 (random s 0.0004597-0.0004757), cosW 0.9773-0.9798, fin 0.1232-0.4695
+  step 1125 far writers: raw rE 0.8457-0.8515, rec rE 0.906-0.9352, rec fs_pl 0.0003579-0.0003895 (random s 0.0004748-0.0004768), cosW 0.9798-0.9802, fin 0.01018-0.01078
+  step562.json: ckpt step 562, 12 B128 draws from row 300000, hook-sum vs .grad 7.5e-07, git 4054950b, 344 s
+  step 562 adj readers: raw rE 0.5068-0.552, rec rE 0.744-0.889, rec fs_pl 9.407e-06-5.584e-05 (random s 0.0004619-0.0004847), cosW 0.9636-0.9746, fin 0.1353-0.5591
+  step 562 adj writers: raw rE 0.63-0.704, rec rE 0.7234-0.7744, rec fs_pl 0.0005564-0.0007038 (random s 0.0004699-0.0004782), cosW 0.9719-0.9753, fin 0.009997-0.0246
+  step 562 far readers: raw rE 0.5297-0.7076, rec rE 0.8888-0.9659, rec fs_pl 1.119e-05-0.0001054 (random s 0.0004606-0.0004877), cosW 0.9774-0.9793, fin 0.1297-0.432
+  step 562 far writers: raw rE 0.8725-0.8731, rec rE 0.8811-0.9518, rec fs_pl 0.000559-0.000559 (random s 0.0004678-0.0004817), cosW 0.9799-0.98, fin 0.01069-0.01472
+
+VERDICT RULE (stated before the run): material iff rec rE <= 0.8 AND rec fs_pl >= 0.05.
+
+Columns: s = s_g unless headed s_a / s_r; raw / rec(ipe) / mom(entum) inputs; rE = joint/per-layer energy push along s, rN = the same for Σ‖W s‖, fs_pl = per-layer step energy fraction along s, rF = fs_j/fs_pl (survives the per-pair Frobenius rule), cosW = cosine of per-pair steps joint vs per-layer, fin_g = raw gradient energy fraction along s_g.
+
+ step kind   pair   mod | ov_ga split |  fin_g | raw rE    rN   fs_pl | rec rE    rN   fs_pl    rF  cosW | mom rE   fs_pl | s_a rec rE   fs_pl | s_r rec rE   fs_pl
+ 1125  adj  3,4       q |  0.95  0.99 |  0.349 |  0.530 0.727  0.0037 |  0.952 0.975  0.0000 0.942 0.974 |  0.941  0.0000 |      0.985  0.0001 |      1.019  0.0005
+ 1125  adj  3,4       k |  0.82  0.99 |  0.327 |  0.518 0.717  0.0038 |  0.915 0.956  0.0000 0.905 0.972 |  0.979  0.0000 |      0.955  0.0000 |      1.017  0.0005
+ 1125  adj  3,4       v |  0.26  0.99 |  0.575 |  0.508 0.712  0.0038 |  0.917 0.958  0.0000 0.909 0.972 |  0.970  0.0000 |      0.946  0.0001 |      1.015  0.0005
+ 1125  adj  3,4    gate |  0.87  0.99 |  0.166 |  0.551 0.742  0.0035 |  1.233 1.083  0.0001 1.189 0.975 |  1.164  0.0002 |      1.155  0.0002 |      1.024  0.0005
+ 1125  adj  3,4       o |  0.98  0.51 |  0.015 |  0.666 0.816  0.0020 |  0.799 0.893  0.0004 0.795 0.975 |  0.905  0.0003 |      0.802  0.0004 |      1.005  0.0005
+ 1125  adj  3,4    down |  0.94  0.64 |  0.015 |  0.637 0.797  0.0022 |  0.820 0.904  0.0004 0.815 0.977 |  0.941  0.0002 |      0.823  0.0005 |      1.004  0.0005
+ 1125  adj 11,12      q |  0.92  0.98 |  0.215 |  0.522 0.721  0.0037 |  0.916 0.957  0.0000 0.904 0.971 |  0.936  0.0000 |      0.959  0.0001 |      1.007  0.0005
+ 1125  adj 11,12      k |  0.85  0.97 |  0.136 |  0.519 0.720  0.0037 |  0.901 0.949  0.0000 0.890 0.970 |  0.923  0.0000 |      0.944  0.0001 |      1.002  0.0005
+ 1125  adj 11,12      v |  0.38  1.00 |  0.409 |  0.507 0.703  0.0038 |  0.862 0.929  0.0000 0.848 0.966 |  0.962  0.0000 |      0.951  0.0001 |      1.012  0.0005
+ 1125  adj 11,12   gate |  0.86  0.99 |  0.159 |  0.522 0.723  0.0037 |  0.907 0.951  0.0000 0.894 0.972 |  0.950  0.0000 |      0.979  0.0001 |      1.028  0.0005
+ 1125  adj 11,12      o |  0.98  0.74 |  0.015 |  0.613 0.780  0.0025 |  0.774 0.881  0.0003 0.777 0.974 |  0.915  0.0002 |      0.780  0.0003 |      1.019  0.0005
+ 1125  adj 11,12   down |  0.98  0.72 |  0.016 |  0.613 0.781  0.0025 |  0.757 0.871  0.0003 0.757 0.974 |  0.884  0.0002 |      0.766  0.0004 |      1.015  0.0005
+ 1125  far  3,11      q |  0.88  0.98 |  0.204 |  0.712 0.806  0.0027 |  0.952 0.973  0.0001 0.956 0.979 |  1.003  0.0001 |      0.954  0.0001 |      1.004  0.0005
+ 1125  far  3,11      k |  0.74  0.97 |  0.186 |  0.608 0.736  0.0032 |  0.922 0.960  0.0001 0.921 0.977 |  0.929  0.0001 |      0.924  0.0001 |      0.991  0.0005
+ 1125  far  3,11      v |  0.15  0.99 |  0.469 |  0.531 0.719  0.0037 |  0.885 0.938  0.0000 0.874 0.979 |  0.945  0.0000 |      0.936  0.0001 |      1.007  0.0005
+ 1125  far  3,11   gate |  0.88  0.99 |  0.123 |  0.684 0.826  0.0028 |  1.009 1.000  0.0002 1.002 0.980 |  1.005  0.0002 |      1.017  0.0002 |      1.000  0.0005
+ 1125  far  3,11      o |  0.96  0.51 |  0.010 |  0.846 0.919  0.0015 |  0.935 0.961  0.0004 0.911 0.980 |  0.965  0.0003 |      0.924  0.0004 |      1.005  0.0005
+ 1125  far  3,11   down |  0.83  0.69 |  0.011 |  0.852 0.882  0.0016 |  0.906 0.957  0.0004 0.927 0.980 |  0.995  0.0003 |      0.939  0.0004 |      1.013  0.0005
+ step kind   pair   mod | ov_ga split |  fin_g | raw rE    rN   fs_pl | rec rE    rN   fs_pl    rF  cosW | mom rE   fs_pl | s_a rec rE   fs_pl | s_r rec rE   fs_pl
+  562  adj  3,4       q |  0.95  0.99 |  0.344 |  0.530 0.727  0.0037 |  0.889 0.941  0.0000 0.879 0.973 |  0.952  0.0000 |      0.947  0.0001 |      1.007  0.0005
+  562  adj  3,4       k |  0.84  0.99 |  0.314 |  0.520 0.719  0.0038 |  0.879 0.937  0.0000 0.871 0.970 |  0.946  0.0000 |      0.920  0.0001 |      1.016  0.0005
+  562  adj  3,4       v |  0.34  1.00 |  0.559 |  0.510 0.714  0.0038 |  0.851 0.923  0.0000 0.845 0.969 |  0.911  0.0000 |      0.931  0.0001 |      1.021  0.0005
+  562  adj  3,4    gate |  0.88  0.99 |  0.177 |  0.552 0.743  0.0035 |  0.783 0.883  0.0001 0.771 0.975 |  0.848  0.0001 |      0.905  0.0001 |      1.016  0.0005
+  562  adj  3,4       o |  0.99  0.68 |  0.025 |  0.665 0.815  0.0020 |  0.750 0.866  0.0006 0.747 0.973 |  0.894  0.0004 |      0.752  0.0006 |      1.003  0.0005
+  562  adj  3,4    down |  0.97  0.62 |  0.010 |  0.704 0.836  0.0017 |  0.774 0.877  0.0007 0.766 0.975 |  0.920  0.0004 |      0.769  0.0007 |      1.009  0.0005
+  562  adj 11,12      q |  0.92  0.98 |  0.211 |  0.522 0.722  0.0037 |  0.864 0.930  0.0000 0.855 0.969 |  0.913  0.0000 |      0.949  0.0001 |      1.018  0.0005
+  562  adj 11,12      k |  0.88  0.96 |  0.135 |  0.521 0.720  0.0037 |  0.865 0.930  0.0000 0.855 0.969 |  0.899  0.0000 |      0.937  0.0001 |      1.005  0.0005
+  562  adj 11,12      v |  0.34  1.00 |  0.359 |  0.507 0.706  0.0039 |  0.744 0.863  0.0000 0.734 0.964 |  0.825  0.0000 |      0.931  0.0001 |      1.010  0.0005
+  562  adj 11,12   gate |  0.85  0.99 |  0.162 |  0.522 0.722  0.0037 |  0.834 0.913  0.0000 0.823 0.971 |  0.873  0.0000 |      0.945  0.0001 |      1.014  0.0005
+  562  adj 11,12      o |  0.98  0.75 |  0.015 |  0.639 0.797  0.0023 |  0.743 0.863  0.0006 0.743 0.973 |  0.854  0.0004 |      0.746  0.0006 |      1.005  0.0005
+  562  adj 11,12   down |  0.97  0.73 |  0.018 |  0.630 0.792  0.0023 |  0.723 0.852  0.0006 0.728 0.972 |  0.880  0.0003 |      0.730  0.0006 |      1.011  0.0005
+  562  far  3,11      q |  0.88  0.98 |  0.203 |  0.708 0.800  0.0027 |  0.966 0.981  0.0001 0.974 0.979 |  0.947  0.0001 |      0.968  0.0001 |      1.000  0.0005
+  562  far  3,11      k |  0.77  0.98 |  0.178 |  0.613 0.745  0.0032 |  0.944 0.969  0.0001 0.956 0.977 |  0.986  0.0001 |      0.941  0.0001 |      0.993  0.0005
+  562  far  3,11      v |  0.11  1.00 |  0.432 |  0.530 0.707  0.0037 |  0.889 0.946  0.0000 0.913 0.978 |  0.915  0.0000 |      0.959  0.0001 |      1.001  0.0005
+  562  far  3,11   gate |  0.88  0.98 |  0.130 |  0.685 0.827  0.0028 |  0.966 0.983  0.0001 0.964 0.979 |  0.953  0.0001 |      0.957  0.0002 |      1.000  0.0005
+  562  far  3,11      o |  0.83  0.66 |  0.015 |  0.873 0.902  0.0014 |  0.952 0.959  0.0006 0.899 0.980 |  1.005  0.0004 |      0.909  0.0006 |      1.004  0.0005
+  562  far  3,11   down |  0.88  0.70 |  0.011 |  0.873 0.909  0.0015 |  0.881 0.943  0.0006 0.905 0.980 |  0.968  0.0004 |      0.918  0.0006 |      1.002  0.0005
