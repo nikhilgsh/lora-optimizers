@@ -49,9 +49,21 @@ fi
 [ "$max_steps" = "env" ] && max_steps="${MAX_STEPS:-9000}"
 [ "$eval_every" = "env" ] && eval_every="${EVAL_EVERY:-250}"
 
+# A checkpointed task (CHECKPOINT_DIR set: one per sweep cell, its segments never concurrent) keeps its
+# cache on shared storage, keyed by that dir, so a resumed or migrated segment on any node reuses the
+# compiled graphs (cold model + optimizer-step compile ~110 s, warm ~8 s). One writer per cache dir, so
+# the concurrent-compile corruption above cannot occur. INDUCTOR_CACHE_ROOT moves the root.
+if [ -z "${TORCHINDUCTOR_CACHE_DIR:-}" ] && [ -n "${CHECKPOINT_DIR:-}" ]; then
+    _ic_key="$(basename "$CHECKPOINT_DIR")_$(printf '%s' "$CHECKPOINT_DIR" | md5sum | cut -c1-12)"
+    export TORCHINDUCTOR_CACHE_DIR="${INDUCTOR_CACHE_ROOT:-/mnt/ceph/users/${USER:-u}/inductor_cache}/$_ic_key"
+    mkdir -p "$TORCHINDUCTOR_CACHE_DIR"
+fi
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/tmp/inductor_${USER:-u}_$$}"
 compile_args=()
 [ "${COMPILE:-1}" = "1" ] && compile_args=(--compile)
+# Opt-in whole-step compiled optimizer step (off unless STEP_COMPILE_MODE is set): reduce-overhead replays the
+# normal step as one CUDA graph (train.py --step_compile_mode). Unset = the eager step, as before.
+[ -n "${STEP_COMPILE_MODE:-}" ] && compile_args+=(--step_compile --step_compile_mode "$STEP_COMPILE_MODE")
 
 diag_args=(--log_basic_diagnostics)
 [ "${LOG_DIAGNOSTICS:-1}" = "0" ] && diag_args=(--no-log_basic_diagnostics)
