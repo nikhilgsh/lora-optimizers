@@ -1,0 +1,51 @@
+{
+ "args": {
+  "cmd": "score_gate_ladder",
+  "gather": "/mnt/ceph/users/nghosh/mlp_wide_structure/gate_g0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/gate_g1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/gate_g2_step1125.pt",
+  "ladder": "/mnt/ceph/users/nghosh/mlp_wide_structure/gladder_l0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/gladder_l1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/gladder_l2_step1125.pt",
+  "layers": "11",
+  "out": "results/mlp_wide_structure/gate_ladder_L11.json"
+ },
+ "rows": [
+  {
+   "layer": 11,
+   "kl": {
+    "nys": 414.6177441074469,
+    "d1": 124.81541635072426,
+    "d2": 123.57463980553803,
+    "d3": 608.3930205088327,
+    "c": 622.1901361156124,
+    "c_u": 622.2829493919853,
+    "Tfit": 109.25906864779245
+   },
+   "how": {
+    "d1": "R",
+    "d2": "R",
+    "d3": "D",
+    "c": "D",
+    "c_u": "D"
+   },
+   "dep": {
+    "up": {
+     "token": 0.18889429771656732,
+     "chan_q10": -0.016179128802985356,
+     "chan_med": 0.018388185134954473,
+     "chan_q90": 0.04859102090125626
+    },
+    "gate": {
+     "token": 0.03774740073815776,
+     "chan_q10": -0.02598522986924193,
+     "chan_med": 0.009844321412419765,
+     "chan_q90": 0.03837729649311877
+    },
+    "down": {
+     "token": 0.6309509601888954,
+     "chan_q10": -0.1235792139794207,
+     "chan_med": 0.018979127126524095,
+     "chan_q90": 0.13999824892292484
+    }
+   },
+   "n_tok": 6291456
+  }
+ ]
+}

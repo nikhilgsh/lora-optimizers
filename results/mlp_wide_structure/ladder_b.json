@@ -1,0 +1,151 @@
+{
+ "args": {
+  "cmd": "score_ladder",
+  "ladder": "/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l2_step1125.pt",
+  "gather": "/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d2_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d3_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d4_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d5_step1125.pt",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125/adapter",
+  "layers": "3,4,5",
+  "out": "results/mlp_wide_structure/ladder_b.json"
+ },
+ "rows": [
+  {
+   "layer": 3,
+   "side": "up_B",
+   "kl": {
+    "nys": 1941.343761575732,
+    "d1": 380.2110742427212,
+    "d2": 385.6480578580995,
+    "d3": 926.9587654647112,
+    "c": 753.7765630379618,
+    "c_u": 756.1548894462612,
+    "mix4": 551.8603934657185,
+    "mix2": 560.0887423242166,
+    "u_d3": 815.1366392175551,
+    "u_mix2": 540.5624896901245,
+    "u_mix4": 534.6538599333908,
+    "u_c": 697.3772137191954,
+    "Tfit": 514.8937707271398
+   },
+   "how": {
+    "d1": "D",
+    "d2": "R",
+    "d3": "R",
+    "c": "D",
+    "c_u": "D",
+    "mix4": "D",
+    "mix2": "D"
+   },
+   "corr_dn2": {
+    "gm": -0.03364638486559822,
+    "gs2": 0.024994505755850303,
+    "wu": -0.03749428085337336
+   },
+   "group_frac": [
+    0.2581790288289388,
+    0.23822434743245444,
+    0.24066702524820963,
+    0.26292959849039715
+   ],
+   "delta_rel_up": 0.23038265621094042,
+   "delta_rel_down": 0.21248079152927934,
+   "delta_rel_gate": 0.20928633304797933
+  },
+  {
+   "layer": 3,
+   "side": "down_A",
+   "kl": {
+    "nys": 1161.823146627983,
+    "d1": 151.68861859777098,
+    "d2": 192.6143821207661,
+    "d3": 1290.81320688493,
+    "c": 1431.0172960253403,
+    "c_u": 1516.5996072230846
+   }
+  },
+  {
+   "layer": 4,
+   "side": "up_B",
+   "kl": {
+    "nys": 2017.3053204347088,
+    "d1": 300.8208442391988,
+    "d2": 306.33523492590393,
+    "d3": 804.5064824912115,
+    "c": 645.4382457441752,
+    "c_u": 645.1380393345098,
+    "mix4": 476.2771058499384,
+    "mix2": 484.8141308151171,
+    "u_d3": 689.0289400072324,
+    "u_mix2": 445.800142534561,
+    "u_mix4": 440.23100451472783,
+    "u_c": 565.4894280678636,
+    "Tfit": 408.3091936991332
+   },
+   "how": {
+    "d1": "R",
+    "d2": "R",
+    "d3": "R",
+    "c": "R",
+    "c_u": "R",
+    "mix4": "R",
+    "mix2": "R"
+   },
+   "corr_dn2": {
+    "gm": -0.03994784528954004,
+    "gs2": 0.039556123508690304,
+    "wu": -0.10144199699019824
+   },
+   "group_frac": [
+    0.2579073905944824,
+    0.23723999659220377,
+    0.24111461639404297,
+    0.2637379964192708
+   ],
+   "delta_rel_up": 0.2297041814069252,
+   "delta_rel_down": 0.21364317513619616,
+   "delta_rel_gate": 0.212382410014469
+  },
+  {
+   "layer": 5,
+   "side": "up_B",
+   "kl": {
+    "nys": 1923.9885113191267,
+    "d1": 355.46180609599105,
+    "d2": 356.4803316937687,
+    "d3": 789.3857710344637,
+    "c": 708.4548997800521,
+    "c_u": 709.2048449317517,
+    "mix4": 532.553065806027,
+    "mix2": 539.0237239119888,
+    "u_d3": 680.098227686296,
+    "u_mix2": 504.2508368489289,
+    "u_mix4": 500.4946784273234,
+    "u_c": 638.0382846886969,
+    "Tfit": 474.4826098511294
+   },
+   "how": {
+    "d1": "D",
+    "d2": "R",
+    "d3": "R",
+    "c": "D",
+    "c_u": "D",
+    "mix4": "D",
+    "mix2": "D"
+   },
+   "corr_dn2": {
+    "gm": -0.08024818440166329,
+    "gs2": 0.0495540252759699,
+    "wu": -0.13066240508045585
+   },
+   "group_frac": [
+    0.2588006655375163,
+    0.23571125666300455,
+    0.24254767100016275,
+    0.2629404067993164
+   ],
+   "delta_rel_up": 0.2383382371767304,
+   "delta_rel_down": 0.22210760166830962,
+   "delta_rel_gate": 0.23358400720768518
+  }
+ ]
+}

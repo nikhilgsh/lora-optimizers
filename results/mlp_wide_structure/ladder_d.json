@@ -1,0 +1,151 @@
+{
+ "args": {
+  "cmd": "score_ladder",
+  "ladder": "/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_l2_step1125.pt",
+  "gather": "/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d2_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d3_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d4_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d5_step1125.pt",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125/adapter",
+  "layers": "9,10,11",
+  "out": "results/mlp_wide_structure/ladder_d.json"
+ },
+ "rows": [
+  {
+   "layer": 9,
+   "side": "up_B",
+   "kl": {
+    "nys": 1936.2029533250388,
+    "d1": 306.53192893983214,
+    "d2": 307.33688206014267,
+    "d3": 1053.774785835165,
+    "c": 988.4974496591749,
+    "c_u": 993.3488312369736,
+    "mix4": 699.518152246601,
+    "mix2": 738.9442793719536,
+    "u_d3": 837.5292953592725,
+    "u_mix2": 602.1818957874129,
+    "u_mix4": 580.1715572624853,
+    "u_c": 784.7343299257991,
+    "Tfit": 433.2335820584376
+   },
+   "how": {
+    "d1": "R",
+    "d2": "R",
+    "d3": "R",
+    "c": "R",
+    "c_u": "D",
+    "mix4": "R",
+    "mix2": "R"
+   },
+   "corr_dn2": {
+    "gm": 0.018676181827642004,
+    "gs2": 0.11423612262143724,
+    "wu": -0.06665286360325756
+   },
+   "group_frac": [
+    0.25826597213745117,
+    0.23748540878295898,
+    0.24109856287638345,
+    0.26315005620320636
+   ],
+   "delta_rel_up": 0.23973850327120905,
+   "delta_rel_down": 0.21995844740124154,
+   "delta_rel_gate": 0.25349376994609
+  },
+  {
+   "layer": 10,
+   "side": "up_B",
+   "kl": {
+    "nys": 1972.2446735855192,
+    "d1": 375.10230545216837,
+    "d2": 375.1076901603592,
+    "d3": 1225.255012216443,
+    "c": 1176.6456917362084,
+    "c_u": 1177.0309185631122,
+    "mix4": 859.4961350408339,
+    "mix2": 907.125735784175,
+    "u_d3": 1032.9927791677328,
+    "u_mix2": 773.5220634738798,
+    "u_mix4": 744.7014423140208,
+    "u_c": 989.9778410093095,
+    "Tfit": 550.1904377161663
+   },
+   "how": {
+    "d1": "R",
+    "d2": "R",
+    "d3": "D",
+    "c": "D",
+    "c_u": "D",
+    "mix4": "D",
+    "mix2": "D"
+   },
+   "corr_dn2": {
+    "gm": -0.10952558749945876,
+    "gs2": 0.1943163379333429,
+    "wu": -0.03226618028275639
+   },
+   "group_frac": [
+    0.25934235254923504,
+    0.23559109369913736,
+    0.2417445182800293,
+    0.2633220354715983
+   ],
+   "delta_rel_up": 0.24230095296304535,
+   "delta_rel_down": 0.22317777500802896,
+   "delta_rel_gate": 0.2532037014781593
+  },
+  {
+   "layer": 11,
+   "side": "up_B",
+   "kl": {
+    "nys": 1566.9982765260647,
+    "d1": 372.3121874841927,
+    "d2": 370.4453325920513,
+    "d3": 1210.5966505236865,
+    "c": 1152.017918313275,
+    "c_u": 1152.2765221921509,
+    "mix4": 865.7462896067045,
+    "mix2": 899.6980667041898,
+    "u_d3": 1023.6419434763411,
+    "u_mix2": 764.9358207613877,
+    "u_mix4": 743.9876707571129,
+    "u_c": 971.0743317582783,
+    "Tfit": 552.0501502147381
+   },
+   "how": {
+    "d1": "R",
+    "d2": "R",
+    "d3": "D",
+    "c": "D",
+    "c_u": "D",
+    "mix4": "D",
+    "mix2": "D"
+   },
+   "corr_dn2": {
+    "gm": -0.13724272983304472,
+    "gs2": 0.18804274054071854,
+    "wu": -0.00840900255562368
+   },
+   "group_frac": [
+    0.26084232330322266,
+    0.23223241170247397,
+    0.2432084083557129,
+    0.2637168566385905
+   ],
+   "delta_rel_up": 0.24871216815293928,
+   "delta_rel_down": 0.22799918548771667,
+   "delta_rel_gate": 0.24328945691006393
+  },
+  {
+   "layer": 11,
+   "side": "down_A",
+   "kl": {
+    "nys": 1021.7205331303558,
+    "d1": 101.15432575305749,
+    "d2": 265.1424406489532,
+    "d3": 1137.7249175029865,
+    "c": 1374.6964082755403,
+    "c_u": 1538.9429803072417
+   }
+  }
+ ]
+}

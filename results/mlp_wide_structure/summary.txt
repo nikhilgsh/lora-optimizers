@@ -167,13 +167,79 @@ TABLE J (down_A joint Gaussian kernel, step 1125). KL(T̃‖M) vs the dside_kl_f
   3 |          1161.8          1051.8          1428.3          1135.0          1365.6          2682.8          2319.6          2020.8             inf | 0.65 / 3.28, 0.054
  11 |          1021.7           941.1          1372.6          1010.1          1457.2          2365.2          2075.7          1818.2             inf | 0.69 / 3.45, 0.049
 
+TABLE U (uniform rules, up_B, held-out, same folds as D1). u_<m> = base m + rank-256 KL-mass correction fit on the fit-half truth in base-whitened coordinates (the deterministic limit of the recipe's Nystrom sketch); c_base = c with the base W_down (no LoRA delta). Ratios to nys; delta = ‖BA‖/‖W_base‖.
+  L |      nys |   c_kernel_xnys      c_m1_reuse u_c_kernel_xnys    u_c_m1_reuse               c          c_base | Tfit/nys | delta up/down/gate
+  0 |    888.4 |            0.87            1.05            0.87            0.96            1.02            1.05 |     0.90 | 0.19/0.16/0.18
+  1 |    986.4 |            0.70            0.83            0.67            0.72            0.83            0.89 |     0.60 | 0.22/0.15/0.20
+  2 |   1462.8 |            0.52            0.58            0.49            0.51            0.57            0.66 |     0.38 | 0.23/0.21/0.21
+  3 |   1940.1 |            0.44            0.48            0.40            0.41            0.39            0.51 |     0.27 | 0.23/0.21/0.21
+  4 |   2009.2 |            0.41            0.46            0.36            0.38            0.32            0.43 |     0.20 | 0.23/0.21/0.21
+  5 |   1924.0 |            0.46            0.53            0.41            0.43            0.37            0.48 |     0.25 | 0.24/0.22/0.23
+  6 |   1947.7 |            0.49            0.59            0.44            0.46            0.40            0.53 |     0.27 | 0.25/0.23/0.24
+  7 |   1668.4 |            0.58            0.72            0.50            0.53            0.47            0.57 |     0.28 | 0.24/0.23/0.25
+  8 |   1965.6 |            0.59            0.75            0.50            0.54            0.50            0.63 |     0.26 | 0.25/0.23/0.26
+  9 |   1938.9 |            0.56            0.72            0.47            0.54            0.51            0.62 |     0.22 | 0.24/0.22/0.25
+ 10 |   1971.1 |            0.64            0.80            0.52            0.57            0.60            0.72 |     0.28 | 0.24/0.22/0.25
+ 11 |   1567.2 |            0.71            0.90            0.57            0.66            0.74            0.84 |     0.35 | 0.25/0.23/0.24
+ 12 |   1018.7 |            0.97            1.25            0.78            0.91            1.09            1.15 |     0.57 | 0.26/0.24/0.24
+ 13 |    937.6 |            1.12            1.43            0.88            1.00            1.36            1.42 |     0.58 | 0.25/0.23/0.24
+ 14 |   1095.0 |            1.26            1.59            0.96            1.06            1.61            1.66 |     0.52 | 0.24/0.22/0.22
+ 15 |    769.0 |            1.66            1.84            1.18            1.14            2.47            2.51 |     0.29 | 0.20/0.19/0.19
+sum |    24090 |            0.66            0.81            0.56            0.61            0.69            0.79 |     0.34 |
+  worst layer ratio: c_kernel_xnys 1.66, c_m1_reuse 1.84, u_c_kernel_xnys 1.18, u_c_m1_reuse 1.14, c 2.47, c_base 2.51
+
+TABLE L (assumption ladder, up_B, held-out fold 0: statistics on rows 320000-323071, scored on depth blocks d3-d5). Rungs: Tfit = truth (cross-token terms incl.); d1 = E[w δu δuᵀ] (drop cross-token; w = ‖A_up x‖², the token-diagonal weight of T_B); d2 = E[δu δuᵀ] (w -> mean); d3 = E[w aaᵀ] ⊙ E[w φφᵀ]/E[w] (weighted factorization, a = W_dᵀδ); c = E[w aaᵀ] ⊙ E[φφᵀ]; c_u = E[aaᵀ] ⊙ E[φφᵀ]; mix2/mix4 = Σ_c π_c E_c[w aaᵀ] ⊙ E_c[φφᵀ] over 2/4 quantile groups of ‖δ_t‖²; u_* = that base + rank-256 correction. KL, nats; corr = token-level corr(‖δ‖², ·) with gm = mean_i φ_i, gs2 = mean_i φ_i², w.
+  L |      nys     Tfit       d1       d2       d3        c      c_u     mix2     mix4      u_c     u_d3   u_mix2   u_mix4 | corr(‖δ‖²: gm, gs2, w) | delta down
+  0 |    897.8    814.2    583.7    606.2   1108.8    921.6    927.0    698.2    682.2    905.3   1035.2    716.9    702.2 |  0.011 -0.013 -0.015 | 0.16
+  1 |    999.6    608.3    448.0    465.2   1166.1    834.6    837.2    589.3    578.4    785.3   1028.9    577.9    568.4 | -0.028 -0.014 -0.025 | 0.15
+  2 |   1469.0    558.8    406.4    414.3   1223.6    838.9    842.0    573.8    562.2    777.3   1059.8    561.3    552.6 | -0.029 -0.012 -0.030 | 0.21
+  3 |   1941.3    514.9    380.2    385.6    927.0    753.8    756.2    560.1    551.9    697.4    815.1    540.6    534.7 | -0.034  0.025 -0.037 | 0.21
+  4 |   2017.3    408.3    300.8    306.3    804.5    645.4    645.1    484.8    476.3    565.5    689.0    445.8    440.2 | -0.040  0.040 -0.101 | 0.21
+  5 |   1924.0    474.5    355.5    356.5    789.4    708.5    709.2    539.0    532.6    638.0    680.1    504.3    500.5 | -0.080  0.050 -0.131 | 0.22
+  6 |   1947.5    517.4    398.6    400.9    801.8    776.0    775.6    599.1    587.6    683.8    701.4    545.1    537.9 | -0.140  0.123 -0.079 | 0.23
+  7 |   1662.3    465.4    359.3    362.0    843.1    779.8    780.5    612.7    593.4    658.0    704.4    548.4    521.7 | -0.113  0.143 -0.139 | 0.23
+  8 |   1967.0    515.2    397.7    397.2   1022.7    974.5    973.8    748.9    716.1    827.9    868.8    648.4    627.8 | -0.009  0.177 -0.069 | 0.23
+  9 |   1936.2    433.2    306.5    307.3   1053.8    988.5    993.3    738.9    699.5    784.7    837.5    602.2    580.2 |  0.019  0.114 -0.067 | 0.22
+ 10 |   1972.2    550.2    375.1    375.1   1225.3   1176.6   1177.0    907.1    859.5    990.0   1033.0    773.5    744.7 | -0.110  0.194 -0.032 | 0.22
+ 11 |   1567.0    552.1    372.3    370.4   1210.6   1152.0   1152.3    899.7    865.7    971.1   1023.6    764.9    744.0 | -0.137  0.188 -0.008 | 0.23
+ 12 |   1016.9    584.5    389.5    385.1   1159.0   1114.6   1114.7    886.0    861.4    943.2    981.7    755.5    741.5 | -0.170  0.060 -0.002 | 0.24
+ 13 |    937.0    538.7    387.5    383.1   1385.2   1282.9   1282.8    981.7    952.1   1061.9   1149.7    802.3    785.1 | -0.163 -0.048 -0.011 | 0.23
+ 14 |   1087.7    570.3    388.4    383.2   1984.0   1765.7   1768.3   1374.2   1339.6   1422.8   1604.2   1084.3   1069.3 | -0.190 -0.093 -0.067 | 0.22
+ 15 |    765.7    219.9    149.4    155.3   2384.3   1911.2   1914.4   1252.4   1229.1   1588.0   2007.4    922.7    925.6 | -0.187 -0.106 -0.075 | 0.19
+sum |    24109     8326     5999     6054    19089    16625    16649    12446    12088    14300    16220    10794    10576
+/ny |     1.00     0.35     0.25     0.25     0.79     0.69     0.69     0.52     0.50     0.59     0.67     0.45     0.44
+  worst layer ratio to nys: d1 0.65, d2 0.68, d3 3.11, c 2.50, c_u 2.50, mix2 1.64, mix4 1.61, u_c 2.07, u_d3 2.62, u_mix2 1.21, u_mix4 1.21
+  down_A ladder (raw models, rows 320000-323071 vs the dside truth on rows 300000-306143): d1 = E[w hhᵀ] (w = ‖e‖² = ‖B_dᵀδ‖²), d2 = E[hhᵀ], d3 = (W_u E[w xxᵀ] W_uᵀ) ⊙ E[w φφᵀ]/E[w], c = (W_u E[w xxᵀ] W_uᵀ) ⊙ E[φφᵀ], c_u unweighted.
+  3 | nys   1161.8 d1    151.7 d2    192.6 d3   1290.8 c   1431.0 c_u   1516.6
+ 11 | nys   1021.7 d1    101.2 d2    265.1 d3   1137.7 c   1374.7 c_u   1538.9
+
+TABLE GL (gate_B assumption ladder, held-out: per-token statistics from even draws of the gate rows, truth half = odd draws). Rungs as TABLE L with a = W_dᵀδ, ψ = u ⊙ SiLU'(g), w = ‖A_gate x‖². DEP = dependence: token = corr_t(‖x1‖², ‖x2‖²); chan = 10/50/90% over channels of corr_t(x1_i², x2_i²); up (a, φ), gate (a, ψ), down (u, φ).
+  L |      nys     Tfit       d1       d2       d3        c      c_u
+  3 |    300.7    101.0    117.6    123.5    571.7    437.3    437.3
+ 11 |    414.6    109.3    124.8    123.6    608.4    622.2    622.3
+  DEP L3   up: token  0.081, chan -0.031 /  0.010 /  0.038
+  DEP L3 gate: token -0.120, chan -0.040 /  0.007 /  0.026
+  DEP L3 down: token -0.040, chan -0.164 /  0.013 /  0.175
+  DEP L11   up: token  0.189, chan -0.016 /  0.018 /  0.049
+  DEP L11 gate: token  0.038, chan -0.026 /  0.010 /  0.038
+  DEP L11 down: token  0.631, chan -0.124 /  0.019 /  0.140
+
+TABLE G (gate_B, step 1125, held-out). Truth from 264 B128 draws on rows 340000-373791 split by draw parity (M per half listed); fit on one parity, score on the other, mean of 2 folds. Ψ = E[(u ⊙ SiLU'(g))(·)ᵀ] (δg = ψ ⊙ W_dᵀδ exactly); c = K ⊙ Ψ with K = W_dᵀ S_δ,w W_d; c_m{m} = Ψ top-m + diag; c_m1_reuse = S_δ := stored down_B metric; c_kernel = K ⊙ Ψ_kernel (joint Gaussian (g, u), SiLU').
+  L       M/half |         nys      orc256       diagT           c        c_m1       c_m16  c_m1_reuse    c_kernel        Tfit | ratios to nys
+  3 [4224, 4224] |       300.3       256.0       424.0       430.3       503.8       466.8       500.2       388.3       100.7 | orc256=0.85 diagT=1.41 c=1.43 c_m1=1.68 c_m16=1.55 c_m1_reuse=1.67 c_kernel=1.29
+        step lin |      0.0461      0.0341      0.0682      0.0597      0.0721      0.0621      0.0716      0.0574
+        step pol |      0.0588      0.0518      0.0673      0.1040      0.0923      0.1090      0.0919      0.0779
+ 11 [4224, 4224] |       414.8       382.7       711.1       615.7       698.4       653.6       699.1       577.7       109.3 | orc256=0.92 diagT=1.71 c=1.48 c_m1=1.68 c_m16=1.58 c_m1_reuse=1.69 c_kernel=1.39
+        step lin |      0.0419      0.0361      0.0779      0.0586      0.0731      0.0613      0.0730      0.0567
+        step pol |      0.0778      0.0727      0.1038      0.1184      0.1106      0.1235      0.1106      0.0982
+
 
 NOTES
 Verdicts (rule stated above: 'promising' = held-out KL ≤ KL(nys)/2 at the same or lower stored cost).
 1. up_B, layer 3: PROMISING. (c) K ⊙ E[φφᵀ] reaches 0.38 x nys held-out. The compact versions keep most of it: c_m1 (rank-1 Φ + diag, 4.2M) 0.42, c_m1_reuse (S_δ from the stored down_B Nystrom metric, 16k extra numbers) 0.47, c_reuse_kxnys (both S from stored Nystrom metrics plus μ_x, 2050 numbers, dense apply) 0.48.
 2. up_B, layer 11: NOT promising by the rule. Best compact held-out ratio 0.71 (c_kernel_xnys), c_m1_reuse 0.91; the full (c) reaches 0.74.
 3. down_A, both layers: NOT promising. Every Hadamard model is worse than nys (c: 1.22 / 1.33 x). The token-exact per-token moment (d) = E[‖e‖² h hᵀ] is 0.16 / 0.14 x nys, but it is a full 8192² statistic (no compact form found here).
-4. gate_B: not run. Its held-out noise floor (≈ split/2 ≈ 275-300 nats) exceeds nys/2 (200 / 260), so the 2x rule cannot be met by construction.
+4. gate_B (first pass) was noise-limited; re-measured with 5.5x the microbatches (TABLE G, item 15).
 5. The diag-gated family (b, b_lr, b_reuse_*) gains nothing over nys at either layer (1.01-1.29 x): with a diagonal calibrated to T, D_Φ^½ K D_Φ^½ has the same correlation matrix as K, so the gate's per-channel SCALE carries no information; the off-diagonal of E[φ_i φ_j] does.
 6. Structure in plain words (up_B): T_B ≈ E[‖z‖² δu δuᵀ] (cross-token terms small: (d) sits below the truth-half floor Tfit), and δu = φ ⊙ (W_dᵀδ) factorizes well as (W_dᵀ S_δ W_d) ⊙ E[φφᵀ] at L3 and less well at L11 ((d) 374 vs (c) 738 at L3; 402 vs 1159 at L11 = the independence error). The residual-stream gradient covariance pulled back through W_down, with each pair's correlation multiplied by the gate second moment E[φ_i φ_j].
 7. down_A: h = φ(W_g x) ⊙ (W_u x); gate and up read the same x, so E[hhᵀ] ≠ E[uuᵀ] ⊙ E[φφᵀ] (independence error 1467 vs 187 at L3).
@@ -182,6 +248,9 @@ Verdicts (rule stated above: 'promising' = held-out KL ≤ KL(nys)/2 at the same
 10. Depth sweep (TABLE D1, new rows 320000-326143): the up_B gain of the SwiGLU models is a mid-depth effect. Held-out ratio to nys of c_kernel_xnys: 0.87 (L0), 0.41-0.59 (L2-L9), 0.64-0.71 (L10-11), 0.97-1.66 (L12-15); c_m1_reuse ≤ 0.5 at L3-L4 only. Summed over 16 layers: c 0.69, c_kernel_xnys 0.66, c_m1_reuse 0.81 x nys; choosing per layer the better of nys and the structured model gives 0.58. The rank-256 oracle (out of sample) equals nys at every layer. L3 replicates the first run on disjoint rows (nys 1940 vs 1928, c 755 vs 738).
 11. Step check (TABLE D2): the KL ordering carries to the step. Polar-direction 1 − cos at L2-L10: nys 0.24-0.34, c 0.11-0.20, c_kernel_xnys 0.13-0.21; at L12-L15 nys is at or below the structured models.
 12. down_A joint Gaussian kernel (TABLE J): modelling the gate-up dependence through x lifts the product model (1428 -> 1135 at L3) only to parity with nys (0.98 / 0.99), and its top-m + diag compressions are 1.6-2.6 x nys. No compact down_A model.
+13. Assumption ladder (TABLE L, up_B, 16 layers; TABLE GL, gate_B): cross-token terms and the per-token weight are negligible (d1 ≈ d2, both below the truth-half floor); the break is the independence factorization E[δu δuᵀ] -> E[aaᵀ] ⊙ E[φφᵀ] (2x at L3 rising to 12x at L15 on up_B; 3.5x / 5x on gate_B). Weighted statistics (d3) make it worse. Token- and channel-level magnitude correlations between a = W_dᵀδ and φ (or ψ) are ≤ 0.2 / ≤ 0.05, so the dependence is directional, not in magnitudes; down_A's (u, φ) has a real magnitude coupling at L11 (token corr 0.63).
+14. Uniform rules (TABLE U): base + rank-256 correction, u_c_kernel_xnys = 0.56 x nys summed over 16 layers, but 1.18 x at L15; u_c_m1_reuse 0.61 x, 1.06 / 1.14 x at L14 / L15. The ‖δ‖²-bin mixture with correction (u_mix4) is 0.44 x summed, 1.21 x at L15. No variant beats nys at L15 (nys 769 vs floor 222 and rank-256 oracle 663). Late layers combine less headroom (Tfit/nys 0.52-0.58 at L12-14 vs 0.20-0.28 at L3-9) with a larger factorization error; the LoRA delta (0.15-0.26 of ‖W‖, flat in depth) is not the cause, and dropping it (c_base) is worse at every layer.
+15. gate_B with M = 4224 per half (TABLE G): floor 101 / 109 nats, nys 300 / 415, rank-256 oracle 0.85 / 0.92 x nys; every SwiGLU model is 1.3-1.7 x nys. Nystrom is near the floor there and the factorization error (3.5-5x) exceeds the whole remaining gap.
 
 
 TABLE R1. Leftover KL(T̃‖M) (nats) of the diag + rank-k oracle per side (KL-mass eigen-corrections of D^-1/2 T̃ D^-1/2 set exactly), k = 0 is diag T̃; nys = the checkpoint's Nystrom metric (k = 256).
