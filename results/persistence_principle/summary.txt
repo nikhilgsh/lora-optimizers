@@ -1,0 +1,44 @@
+# DEFINITIONS: per direction j of a fixed basis at the start state, step energy e_t,j; over a window of n steps E_j = Σ_t e_t,j, N_j = ||net displacement along j||², π_j = ΣN_j/(n ΣE_j) pooled over aligned windows (≈1/n random walk, 1 straight line; llm_persist.py definition). P_own = ΣN/(nΣE) over all j (basis-free). Cross-fitted P_x(arm|π) = Σ_j π_j ē_j/Σ_j ē_j with ē the arm's total replay step energy and π from a reference: pool (both arms pooled), other (the other arm), time (n = 8: even windows' π on odd windows' energy, same arm). ratio = P_x(arm1|π)/P_x(arm2|π) per matrix; median over matrices, [95% bootstrap CI over matrices].
+# Bases: r side = eigvecs of C_B = BᵀP̂B (A) / C_A = AQ̂Aᵀ (B), all 112 matrices; d side = eigvecs of Nyström's Q̂ (A, d_in) / P̂ (B, d_out), layers 3 and 11 (14 matrices). low_q = share of ē in the lowest-eigenvalue quarter of the basis; pi_lo/pi_hi = median pooled π in the lowest/highest quarter; rho = Spearman(π_pool, eigenvalue).
+# Arms replayed from the SAME checkpoint state with the same B128 batches (train tail), run lr schedule and clip, low-rank refresh frozen: recipe = one-sided (identity r), rwhite = product (whitened r), diag = one-sided with the Nyström rank-k part off (K = 1). Run: mfro_lowrank_wsd50_onesided_k256_..._b128 task_1 (lr 0.20). Script scripts/diag/persistence_replay.py, summary scripts/diag/persistence_principle.py.
+
+PREDICTION (stated before the run): r side ratio(identity/whitened) > 1; d side ratio(Nyström/diag) > 1.
+
+## step 281, r side: recipe (1) vs rwhite (2); 32 steps, base window 8; mean replay loss 0.4220 / 0.4202; lr 0.2x[1.000..1.000]
+   key  n  | n·P_own 1 / 2 | ratio own      | ratio pool             | ratio other            | ratio time             | low_q 1 / 2  | pi_lo / pi_hi (×n) | rho(π,λ)
+   rA   8 | 4.466 / 4.503 | 0.993          | 1.000 [1.000, 1.001] | 1.010 [1.006, 1.011] | 0.993 [0.993, 0.994] | 0.250 / 0.432 | 4.48 / 4.49       | +0.09
+   rA  16 | 6.653 / 6.741 | 0.989          | 1.000 [0.999, 1.001] | 1.012 [1.009, 1.014] |          --             | 0.250 / 0.432 | 6.69 / 6.68       | -0.02
+   rA  32 | 8.442 / 8.555 | 0.988          | 1.000 [0.999, 1.001] | 1.012 [1.009, 1.015] |          --             | 0.250 / 0.432 | 8.52 / 8.49       | -0.04
+   rB   8 | 4.477 / 4.503 | 0.993          | 0.999 [0.998, 1.000] | 1.005 [1.003, 1.007] | 0.993 [0.992, 0.994] | 0.250 / 0.437 | 4.50 / 4.48       | -0.14
+   rB  16 | 6.635 / 6.720 | 0.988          | 0.997 [0.997, 0.998] | 1.007 [1.005, 1.009] |          --             | 0.250 / 0.437 | 6.71 / 6.56       | -0.24
+   rB  32 | 8.344 / 8.500 | 0.986          | 0.995 [0.995, 0.996] | 1.007 [1.005, 1.009] |          --             | 0.250 / 0.437 | 8.55 / 8.33       | -0.25
+
+## step 281, d side: recipe (1) vs diag (2); 32 steps, base window 8; mean replay loss 0.4220 / 0.4294; lr 0.2x[1.000..1.000]
+   key  n  | n·P_own 1 / 2 | ratio own      | ratio pool             | ratio other            | ratio time             | low_q 1 / 2  | pi_lo / pi_hi (×n) | rho(π,λ)
+   dA   8 | 4.464 / 4.223 | 1.057          | 1.013 [1.010, 1.020] | 0.965 [0.963, 0.967] | 1.057 [1.050, 1.063] | 0.430 / 0.324 | 4.38 / 4.18       | -0.50
+   dA  16 | 6.633 / 6.197 | 1.073          | 1.020 [1.015, 1.030] | 0.959 [0.959, 0.965] |          --             | 0.430 / 0.324 | 6.50 / 5.99       | -0.50
+   dA  32 | 8.442 / 7.815 | 1.091          | 1.030 [1.023, 1.045] | 0.960 [0.957, 0.966] |          --             | 0.430 / 0.324 | 8.27 / 7.24       | -0.47
+   dB   8 | 4.477 / 4.325 | 1.032          | 1.008 [1.004, 1.011] | 0.980 [0.976, 0.983] | 1.032 [1.024, 1.037] | 0.582 / 0.479 | 4.44 / 4.25       | -0.49
+   dB  16 | 6.681 / 6.390 | 1.041          | 1.012 [1.006, 1.017] | 0.978 [0.973, 0.983] |          --             | 0.582 / 0.479 | 6.61 / 6.18       | -0.46
+   dB  32 | 8.485 / 8.010 | 1.046          | 1.015 [1.008, 1.023] | 0.978 [0.974, 0.988] |          --             | 0.582 / 0.479 | 8.46 / 7.55       | -0.41
+
+## step 562, r side: recipe (1) vs rwhite (2); 32 steps, base window 8; mean replay loss 0.3894 / 0.3882; lr 0.2x[1.000..0.946]
+   key  n  | n·P_own 1 / 2 | ratio own      | ratio pool             | ratio other            | ratio time             | low_q 1 / 2  | pi_lo / pi_hi (×n) | rho(π,λ)
+   rA   8 | 4.533 / 4.576 | 0.995          | 1.001 [1.000, 1.002] | 1.007 [1.006, 1.009] | 0.995 [0.995, 0.996] | 0.251 / 0.425 | 4.54 / 4.58       | +0.10
+   rA  16 | 6.824 / 6.911 | 0.992          | 1.000 [1.000, 1.001] | 1.009 [1.008, 1.011] |          --             | 0.251 / 0.425 | 6.86 / 6.90       | +0.02
+   rA  32 | 8.765 / 8.931 | 0.990          | 1.000 [0.999, 1.000] | 1.009 [1.009, 1.012] |          --             | 0.251 / 0.425 | 8.84 / 8.86       | -0.04
+   rB   8 | 4.554 / 4.579 | 0.994          | 0.999 [0.999, 1.001] | 1.005 [1.004, 1.007] | 0.994 [0.994, 0.995] | 0.250 / 0.441 | 4.56 / 4.56       | -0.08
+   rB  16 | 6.810 / 6.875 | 0.990          | 0.998 [0.997, 1.000] | 1.006 [1.005, 1.008] |          --             | 0.250 / 0.441 | 6.85 / 6.75       | -0.19
+   rB  32 | 8.644 / 8.768 | 0.987          | 0.996 [0.995, 0.998] | 1.007 [1.005, 1.009] |          --             | 0.250 / 0.441 | 8.80 / 8.51       | -0.24
+
+## step 562, d side: recipe (1) vs diag (2); 32 steps, base window 8; mean replay loss 0.3894 / 0.3974; lr 0.2x[1.000..0.946]
+   key  n  | n·P_own 1 / 2 | ratio own      | ratio pool             | ratio other            | ratio time             | low_q 1 / 2  | pi_lo / pi_hi (×n) | rho(π,λ)
+   dA   8 | 4.532 / 4.263 | 1.066          | 1.017 [1.012, 1.023] | 0.959 [0.952, 0.964] | 1.066 [1.060, 1.071] | 0.428 / 0.299 | 4.44 / 4.24       | -0.48
+   dA  16 | 6.841 / 6.261 | 1.094          | 1.027 [1.020, 1.036] | 0.952 [0.942, 0.958] |          --             | 0.428 / 0.299 | 6.64 / 6.18       | -0.49
+   dA  32 | 8.749 / 7.887 | 1.118          | 1.041 [1.031, 1.056] | 0.947 [0.939, 0.959] |          --             | 0.428 / 0.299 | 8.49 / 7.52       | -0.47
+   dB   8 | 4.556 / 4.372 | 1.036          | 1.004 [1.003, 1.010] | 0.975 [0.968, 0.977] | 1.036 [1.032, 1.043] | 0.519 / 0.459 | 4.49 / 4.33       | -0.37
+   dB  16 | 6.856 / 6.468 | 1.053          | 1.007 [1.005, 1.017] | 0.967 [0.961, 0.972] |          --             | 0.519 / 0.459 | 6.75 / 6.35       | -0.38
+   dB  32 | 8.748 / 8.144 | 1.068          | 1.011 [1.008, 1.027] | 0.964 [0.955, 0.973] |          --             | 0.519 / 0.459 | 8.68 / 7.81       | -0.37
+
+VERDICT: r side -- prediction ratio(identity/whitened) > 1 FAILS: pooled cross-fit ratio 0.995-1.001, own 0.986-0.995 (whitened trajectory as or slightly more persistent); whitening moves energy to the bottom C quarter (0.25 -> 0.43) but pi is flat there (A) or slightly higher (B). d side -- prediction ratio(Nystrom/diag) > 1 HOLDS but small: pooled 1.004-1.041 (CIs exclude 1), own 1.03-1.12; pi rises toward low Q̂ eigenvalues (rho -0.4..-0.5) and Nystrom puts more energy there (dA low_q 0.43 vs 0.30).
+CAVEATS: one 32-step replay per state (CIs are over matrices, not over batch sequences); arms branch from an identity-r-side recipe state with its momentum; low-rank refresh frozen; d-side bases on layers 3/11 only; the eigenvalue axis is the estimator's metric (gradient second moment), not Gauss-Newton curvature; at step 562 lr falls only 5% over the window. "other" column (pi from the other arm) mixes the arms' persistence LEVEL with allocation, so the pooled column is the allocation test. Raw npz (83 MB) are untracked in this dir.

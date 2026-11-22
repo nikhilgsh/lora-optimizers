@@ -1,0 +1,10 @@
+{"event": "setup", "d": 180355072, "pairs": 112, "n_ctx": 1, "ctx_docs": [0, 8], "target_tokens": 1787, "lora_dtype": "torch.float32", "sec": 49.1}
+{"event": "bases", "n_pairs": 112, "dside": ["layers.3.self_attn.q_proj", "layers.3.self_attn.k_proj", "layers.3.self_attn.v_proj", "layers.3.self_attn.o_proj", "layers.3.mlp.gate_proj", "layers.3.mlp.up_proj", "layers.3.mlp.down_proj", "layers.11.self_attn.q_proj", "layers.11.self_attn.k_proj", "layers.11.self_attn.v_proj", "layers.11.self_attn.o_proj", "layers.11.mlp.gate_proj", "layers.11.mlp.up_proj", "layers.11.mlp.down_proj"], "sec": 111.8}
+{"event": "setup", "arm": "rwhite", "step0": 562, "rows_lo": 508344, "precond": "product", "lr_base": 0.2}
+{"event": "step", "t": 0, "loss": 0.36938564872485097, "lr": 0.2, "clip": 0.12425679713487625, "sec_per_step": 27.21}
+{"event": "step", "t": 1, "loss": 0.37971714877620644, "lr": 0.19982222222222223, "clip": 0.1261955201625824, "sec_per_step": 24.11}
+{"event": "step", "t": 7, "loss": 0.38598860127262, "lr": 0.19768888888888891, "clip": 0.12680476903915405, "sec_per_step": 21.87}
+{"event": "step", "t": 15, "loss": 0.3812207389880313, "lr": 0.19484444444444446, "clip": 0.12399459630250931, "sec_per_step": 21.49}
+{"event": "step", "t": 23, "loss": 0.3903564827523719, "lr": 0.192, "clip": 0.1289016455411911, "sec_per_step": 21.36}
+{"event": "step", "t": 31, "loss": 0.3843326427653001, "lr": 0.18915555555555558, "clip": 0.12641166150569916, "sec_per_step": 21.3}
+{"event": "done", "out": "/mnt/home/nghosh/lora/results/persistence_principle/replay_s562_rwhite.npz", "sec": 798.8, "sec_per_step": 21.46, "peak_gb": 44.08768939971924}
