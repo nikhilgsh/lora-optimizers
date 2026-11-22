@@ -317,6 +317,20 @@ Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the ne
 - **d side.** The prediction holds, but the effect is small. $\pi_j$ rises toward low $\hat Q$ eigenvalues (Spearman −0.4 to −0.5), and Nyström puts more energy there than the diagonal (0.43 against 0.30 on the input side), which raises $P_x$ by 1–4%. Most of Nyström's 5–12% gain in its own persistence is a rise of $\pi_j$ within directions, not a change of allocation.
 - Persistence over 8–32 steps therefore does not explain the r-side ordering. The replay branches from an identity-r-side state, and at step 562 the lr fell only 5% over the window (`scripts/diag/persistence_replay.py`, `scripts/diag/persistence_principle.py`, `results/persistence_principle/summary.txt`).
 
+**Structure of the wide MLP d-side factors.** On the 8192-wide sides the checkpoint's Nyström metric leaves the most KL to the one-sided truth $T$ (step 1125, layers 3 and 11; `results/dside_kl_fit/summary.txt`). The SwiGLU algebra is exact per token: up's output gradient is $\delta u = \varphi\odot(W_d^\top\delta)$, with $\varphi = \mathrm{SiLU}(\text{gate preactivation})$, $\delta$ the gradient at the down-projection output, and $W_d$ including its LoRA delta (0.21–0.25 of $\|W\|$). This suggests $T_{\rm up_B}\approx(W_d^\top S_\delta W_d)\odot\mathbb E[\varphi\varphi^\top]$ with $S_\delta = \mathbb E[\|z\|^2\delta\delta^\top]$. Scored held-out (statistics and diagonal from disjoint rows; `scripts/diag/mlp_wide_structure.py`, `results/mlp_wide_structure/summary.txt`), KL relative to Nyström:
+
+| model (extra stored numbers per side) | up_B L3 | up_B L11 | down_A L3 | down_A L11 |
+|---|---|---|---|---|
+| diag + rank-1024 oracle | 0.70 | 0.70 | 0.49 | 0.52 |
+| diagonal gate only, $D_\Phi^{1/2}KD_\Phi^{1/2}$ (4.2M) | 1.01 | 1.29 | 1.97 | 2.18 |
+| full Hadamard $K\odot\mathbb E[\varphi\varphi^\top]$ (71M) | 0.38 | 0.74 | 1.22 | 1.33 |
+| rank-1 $\mathbb E[\varphi\varphi^\top]$, $S_\delta$ from the stored down_B metric (16k) | 0.47 | 0.91 | — | — |
+| token-exact per-token moment (67M) | 0.19 | 0.26 | 0.16 | 0.14 |
+
+- On up_B the gain comes from the off-diagonal gate correlations $\mathbb E[\varphi_i\varphi_j]$, not from the per-channel gate scale, which cancels against the truth's diagonal. A rank-1 $\Phi$ keeps most of it, and it meets the 2× bar at layer 3 only.
+- On down_A, gate and up read the same input, so the product form fails. The per-token moment $\mathbb E[\|e\|^2hh^\top]$ is close to $T$, but it has no compact form here.
+- The generic route needs rank ≈ 2048 on up_B: its diagonal-whitened spectrum is a broad power law (slope ≈ −0.6 to −0.7, $k_{50}\approx 270$).
+
 ## 9. Which schedule wins: progress-limited against noise-limited
 
 The functional scaling law for sign-like updates (arXiv 2611.16560, Thm 3.1) writes the loss of a schedule as a progress term, which decays with the intrinsic time $t = \sqrt B\sum\eta$, plus a noise term injected at rate $\eta/\sqrt B$. When the progress term dominates at the end of training, holding the peak lr (WSD) wins. When the noise term dominates, a longer decay wins (`results/schedule_fsl/theory_phase_summary.txt`, which also gives the phase diagram).

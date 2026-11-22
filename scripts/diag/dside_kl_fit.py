@@ -144,19 +144,14 @@ def check_stored_metric(opt, payload_ps, idx, used, LR):
     return worst
 
 
-def gpu_pass(a, t0):
-    from datasets import load_from_disk
-    from torch.utils.data import DataLoader
-
+def load_frozen(ckpt, layers, dev):
+    """Model + optimizer of the recipe run restored from ckpt (parameters frozen by the caller's _NoStep); pairs of the
+    selected layers. Returns dict(ra, cmd, peft, bare, model, opt, named, idx, names, ck)."""
     from lora_playground.checkpoint import apply_checkpoint, read_checkpoint
-    from lora_playground.data import PackingCollator
-    from lora_playground.optim import LowRankCurvatureWhitenLoRA as LR
     from lora_playground.train import build_model, build_optimizer_from_args, resolve_effective_optimizer
-    from lora_playground.training_kernel import run_one_train_step
     from lora_playground.utils import collect_lora_pairs_named
 
-    dev = torch.device("cuda")
-    ra, cmd = run_args(a.ckpt)
+    ra, cmd = run_args(ckpt)
     assert ra.precond == "one-sided" and not ra.cw_center_stats, (ra.precond, ra.cw_center_stats)
     peft, _, svd_rank = build_model(ra, device=dev, dtype=torch.bfloat16, world_size=1, local_rank=0)
     bare, model = peft.bare_model, peft.train_model
@@ -165,30 +160,54 @@ def gpu_pass(a, t0):
     assert type(opt).__name__ == "LowRankCurvatureWhitenLoRA" and opt.rr_est_identity, type(opt)
     named = collect_lora_pairs_named(bare, "default")
     assert all(n[0] is p[0] for n, p in zip(named, opt.pairs)) and len(named) == len(opt.pairs)
-    layers = [int(x) for x in a.layers.split(",")]
     idx, names = [], {}
     for i, (_, _, name) in enumerate(named):
         m = re.search(r"layers\.(\d+)\..*?(\w+_proj)", name)
         if m and int(m.group(1)) in layers:
             idx.append(i); names[i] = (int(m.group(1)), m.group(2), name)
     assert len(idx) == 7 * len(layers), len(idx)
-    ck = read_checkpoint(a.ckpt)
+    ck = read_checkpoint(ckpt)
     apply_checkpoint(ck, bare_model=bare, optimizer=opt)
+    return dict(ra=ra, cmd=cmd, peft=peft, bare=bare, model=model, opt=opt, named=named, idx=idx, names=names, ck=ck)
+
+
+def draw_loader(ra, n_draws, data_offset):
+    """The B128 draw stream of dside_kl_fit: rows [start, start + n_draws * batch * accum) of the train split, packed
+    per microbatch in order. Returns (dl, start)."""
+    from datasets import load_from_disk
+    from torch.utils.data import DataLoader
+
+    from lora_playground.data import PackingCollator
+
+    rows_per = ra.batch_size * ra.grad_accum_steps
+    ds = load_from_disk(os.path.join(ra.data_dir, "train"))
+    n_rows = n_draws * rows_per
+    start = min(data_offset, len(ds) - n_rows)
+    ds = ds.select(range(start, start + n_rows))
+    dl = DataLoader(ds, batch_size=ra.batch_size, shuffle=False, num_workers=2, drop_last=True,
+                    collate_fn=PackingCollator(seq_length=ra.max_seq_length, mask_dtype=torch.bfloat16))
+    return dl, start
+
+
+def gpu_pass(a, t0):
+    from lora_playground.optim import LowRankCurvatureWhitenLoRA as LR
+    from lora_playground.training_kernel import run_one_train_step
+
+    dev = torch.device("cuda")
+    layers = [int(x) for x in a.layers.split(",")]
+    fz = load_frozen(a.ckpt, layers, dev)
+    ra, cmd, peft, bare, model, opt, idx, names, ck = (fz[k] for k in ("ra", "cmd", "peft", "bare", "model", "opt",
+                                                                        "idx", "names", "ck"))
     step_T = int(opt.pair_state[0]["step"])
     used = used_state(opt, idx)
     relerr = check_stored_metric(opt, ck["payload"]["pair_state"], idx, used, LR)
     print(json.dumps({"event": "loaded", "step": step_T, "stored_metric_relerr": relerr,
                       "nref": {f"{i}{s}": used[(i, s)][3] for i in idx[:2] for s in "AB"}, "sec": time.time() - t0}),
           flush=True)
-    del ck
+    del ck, fz
 
     accum, rows_per = ra.grad_accum_steps, ra.batch_size * ra.grad_accum_steps
-    ds = load_from_disk(os.path.join(ra.data_dir, "train"))
-    n_rows = a.n_draws * rows_per
-    start = min(a.data_offset, len(ds) - n_rows)
-    ds = ds.select(range(start, start + n_rows))
-    dl = DataLoader(ds, batch_size=ra.batch_size, shuffle=False, num_workers=2, drop_last=True,
-                    collate_fn=PackingCollator(seq_length=ra.max_seq_length, mask_dtype=torch.bfloat16))
+    dl, start = draw_loader(ra, a.n_draws, a.data_offset)
     it = iter(dl)
     model.train()
 

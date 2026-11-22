@@ -1,0 +1,258 @@
+{
+ "args": {
+  "cmd": "score",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "gather": "/mnt/ceph/users/nghosh/mlp_wide_structure/b0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/b1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/b2_step1125.pt",
+  "kl_json": "results/dside_kl_fit/step1125.json",
+  "layers": "11",
+  "only": "11up",
+  "part": "ho",
+  "gate_stats": "/mnt/ceph/users/nghosh/mlp_wide_structure/gate_stats_step1125.pt",
+  "fold": 1,
+  "out": "results/mlp_wide_structure/score_11up_ho1.json"
+ },
+ "gather_meta": [
+  {
+   "step": 1125,
+   "n_draws": 16,
+   "data_start": 300000,
+   "rows": 2048,
+   "ntok": {
+    "3": 4194304,
+    "11": 4194304
+   },
+   "checks": {
+    "3|up_delta_rel": 0.2301420122385025,
+    "3|down_delta_rel": 0.21229101717472076,
+    "11|up_delta_rel": 0.24845245480537415,
+    "11|down_delta_rel": 0.22782598435878754,
+    "11|du_identity_rel": 0.0034886146895587444,
+    "3|du_identity_rel": 0.0034230356104671955,
+    "3|hook_gB_up_rel": 0.0,
+    "3|hook_gA_down_rel": 0.0020314855501055717,
+    "11|hook_gB_up_rel": 0.0,
+    "11|hook_gA_down_rel": 0.0021886357571929693
+   },
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125",
+   "layers": [
+    3,
+    11
+   ]
+  },
+  {
+   "step": 1125,
+   "n_draws": 16,
+   "data_start": 302048,
+   "rows": 2048,
+   "ntok": {
+    "3": 4194304,
+    "11": 4194304
+   },
+   "checks": {
+    "3|up_delta_rel": 0.2301420122385025,
+    "3|down_delta_rel": 0.21229101717472076,
+    "11|up_delta_rel": 0.24845245480537415,
+    "11|down_delta_rel": 0.22782598435878754,
+    "11|du_identity_rel": 0.0034538893960416317,
+    "3|du_identity_rel": 0.0033990489318966866,
+    "3|hook_gB_up_rel": 0.0,
+    "3|hook_gA_down_rel": 0.0019397636642679572,
+    "11|hook_gB_up_rel": 0.0,
+    "11|hook_gA_down_rel": 0.0022087369579821825
+   },
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125",
+   "layers": [
+    3,
+    11
+   ]
+  },
+  {
+   "step": 1125,
+   "n_draws": 16,
+   "data_start": 304096,
+   "rows": 2048,
+   "ntok": {
+    "3": 4194304,
+    "11": 4194304
+   },
+   "checks": {
+    "3|up_delta_rel": 0.2301420122385025,
+    "3|down_delta_rel": 0.21229101717472076,
+    "11|up_delta_rel": 0.24845245480537415,
+    "11|down_delta_rel": 0.22782598435878754,
+    "11|du_identity_rel": 0.0034689689055085182,
+    "3|du_identity_rel": 0.003396238200366497,
+    "3|hook_gB_up_rel": 0.0,
+    "3|hook_gA_down_rel": 0.0019176604691892862,
+    "11|hook_gB_up_rel": 0.0,
+    "11|hook_gA_down_rel": 0.0021726214326918125
+   },
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125",
+   "layers": [
+    3,
+    11
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "pair": 82,
+   "layer": 11,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "data_starts": [
+    300000,
+    302048,
+    304096
+   ],
+   "folds": [
+    [
+     0,
+     0,
+     1
+    ],
+    [
+     2,
+     1,
+     0
+    ]
+   ],
+   "kl_ref_nys": 1409.7365962995755,
+   "kl_diagT": 2194.7860722116275,
+   "split_kl": 560.243976945414,
+   "kl_ho": {
+    "a": 2075.805767549111,
+    "b": 2026.7145921454648,
+    "c": 1161.4589645932283,
+    "c_alt": 1218.6304282349665,
+    "c_base": 1324.1054675270425,
+    "d": 403.30507740033863,
+    "b_lr": 2039.4480703404915,
+    "b_reuse_nys": 2022.5137021732298,
+    "b_reuse_T": 2026.9654025234413,
+    "c_m1": 1336.2143633218002,
+    "c_m4": 1267.4566740701775,
+    "c_m16": 1205.7326400323582,
+    "c_m64": 1178.6138284584958,
+    "c_m1_reuse": 1421.175092780486,
+    "c_m4_reuse": 1358.415829926922,
+    "c_m16_reuse": 1300.1641173351236,
+    "c_m64_reuse": 1274.597629246051,
+    "c_Slr64": 1326.5901302842612,
+    "c_Slr256": 1237.6128295067138,
+    "c_kernel": 1292.309703938241,
+    "c_kernel_reuse": 1384.8379050233707,
+    "c_kernel_xlr": 1290.3975804890579,
+    "c_kernel_xnys": 1116.8292355097801,
+    "c_Slr256_m16": 1279.9736309333748,
+    "c_Slr256_kxlr": 1360.3069946841752,
+    "c_reuse_kxnys": 1209.095158361546,
+    "diagT": 2354.5279384028217,
+    "orc256": 1570.9388667926069,
+    "orc1024": 1100.6076155859846,
+    "nys": 1565.9192968860225,
+    "e": 978.8009211376993,
+    "self_fit_half": 559.5636519667387
+   },
+   "kl_ho_folds": {
+    "a": [
+     2075.805767549111
+    ],
+    "b": [
+     2026.7145921454648
+    ],
+    "c": [
+     1161.4589645932283
+    ],
+    "c_alt": [
+     1218.6304282349665
+    ],
+    "c_base": [
+     1324.1054675270425
+    ],
+    "d": [
+     403.30507740033863
+    ],
+    "b_lr": [
+     2039.4480703404915
+    ],
+    "b_reuse_nys": [
+     2022.5137021732298
+    ],
+    "b_reuse_T": [
+     2026.9654025234413
+    ],
+    "c_m1": [
+     1336.2143633218002
+    ],
+    "c_m4": [
+     1267.4566740701775
+    ],
+    "c_m16": [
+     1205.7326400323582
+    ],
+    "c_m64": [
+     1178.6138284584958
+    ],
+    "c_m1_reuse": [
+     1421.175092780486
+    ],
+    "c_m4_reuse": [
+     1358.415829926922
+    ],
+    "c_m16_reuse": [
+     1300.1641173351236
+    ],
+    "c_m64_reuse": [
+     1274.597629246051
+    ],
+    "c_Slr64": [
+     1326.5901302842612
+    ],
+    "c_Slr256": [
+     1237.6128295067138
+    ],
+    "c_kernel": [
+     1292.309703938241
+    ],
+    "c_kernel_reuse": [
+     1384.8379050233707
+    ],
+    "c_kernel_xlr": [
+     1290.3975804890579
+    ],
+    "c_kernel_xnys": [
+     1116.8292355097801
+    ],
+    "c_Slr256_m16": [
+     1279.9736309333748
+    ],
+    "c_Slr256_kxlr": [
+     1360.3069946841752
+    ],
+    "c_reuse_kxnys": [
+     1209.095158361546
+    ],
+    "diagT": [
+     2354.5279384028217
+    ],
+    "orc256": [
+     1570.9388667926069
+    ],
+    "orc1024": [
+     1100.6076155859846
+    ],
+    "nys": [
+     1565.9192968860225
+    ],
+    "e": [
+     978.8009211376993
+    ],
+    "self_fit_half": [
+     559.5636519667387
+    ]
+   }
+  }
+ ]
+}
