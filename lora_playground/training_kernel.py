@@ -126,6 +126,7 @@ def build_peft_model(
     compile_mode: str | None = None,
     random_init_base: bool = False,
     random_init_overrides: str | None = None,
+    fused_lora: str = "off",
     device: torch.device,
     world_size: int = 1,
     local_rank: int = 0,
@@ -145,6 +146,10 @@ def build_peft_model(
       8. DDP wrap (if world_size > 1) — BEFORE compile (PyTorch 2.x
          recommended order).
       9. torch.compile (if compile_mode is not None).
+
+    `fused_lora` ("off" | "bf16" | "fp32"): after the PEFT wrap, swap Llama
+    MLP/attention modules to lorakit's fused-LoRA subclasses (lora mode only).
+    "off" touches nothing.
 
     `compile_mode=None` means no compile. `compile_mode="default"` runs
     torch.compile with default mode. Other strings forward to
@@ -216,6 +221,10 @@ def build_peft_model(
         )
         model = get_peft_model(model, peft_config)
         model.to(device)
+        if fused_lora != "off":
+            from lorakit.layers.fused_lora import apply_fused_lora
+            counts = apply_fused_lora(model, mode=fused_lora)
+            print(f"# fused_lora={fused_lora}: patched {counts}", flush=True)
     elif training_mode == "ucv":
         model.to(device)
         ucv_injected = inject_ucv_adapters(
@@ -232,6 +241,11 @@ def build_peft_model(
         model.to(device)
         dense_targets = collect_dense_target_weights(model, target_modules)
         freeze_all_except_targets(model, dense_targets)
+
+    if fused_lora != "off" and training_mode != "lora":
+        raise ValueError(
+            f"--fused_lora {fused_lora} requires --training_mode lora "
+            f"(got {training_mode})")
 
     # 6.
     if gradient_checkpointing:
