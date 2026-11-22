@@ -1,0 +1,4 @@
+0, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB, 0 %
+[b16_graphs] /mnt/home/nghosh/miniforge3/envs/ffcv-pl/bin/python -u train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir /mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 4 --max_steps 9000 --eval_every 250 --lr 3e-3 --optimizer dimuon-lora --seed 0 --lora_r 256 --lora_alpha 256 --lr_scheduler_type linear --log_basic_diagnostics --optim_diagnostics_every 100 --halt_after_step 40 --optim_step_timing --step_compile --step_compile_mode reduce-overhead --optim_step_profile_steps 30 --optim_step_profile_out results/timing/raw_dimuon_compile/b16_graphs.profile.txt
+[b16_graphs] exit -15
+srun: error: workergpu192: task 0: Exited with exit code 241

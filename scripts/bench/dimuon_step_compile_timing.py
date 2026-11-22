@@ -84,7 +84,7 @@ def report(a):
     rows = []
     for f in sorted(out.glob("*.out")):
         t = [e for e in events(f) if e.get("event") == "optim_step_time"]
-        steady = [e for e in t if e["step"] > WARMUP_STEPS and e["step"] % PERIODIC != 0]
+        steady = [e for e in t if e["step"] > WARMUP_STEPS and e["step"] % PERIODIC != 0 and not e.get("profiled")]
         if not steady:
             continue
         ms = [1e3 * e["optim_sec"] for e in steady]

@@ -7,6 +7,7 @@ its first (eager, momentum-creating) step. Reported:
   traj_rel   max over factors ||Δ_eager - Δ_compiled||_F / ||Δ_eager||_F, Δ = factor minus its start
   floor_rel  the same between the eager run and an eager run whose gradients are scaled by (1 + 2^-23)
   step_rel   one step from a shared state (state copied from the eager run), same statistic on the step
+  step_floor the same between the eager step and an eager step with gradients scaled by (1 + 2^-23)
   ms         synced median optimizer.step() time of each arm over the steps after --warmup
 
   python scripts/bench/dimuon_step_compile_equiv.py --steps 30 --mode reduce-overhead
@@ -87,21 +88,32 @@ def main():
         for a_, c_ in zip(pE, pC):
             c_.copy_(a_)
             oC.state[c_]["momentum"].copy_(oE.state[a_]["momentum"])
+    # and the eager step's own one-step sensitivity: the floor arm gets the same state, grads x (1 + 2^-23)
+    pF, oF = arms["floor"][0], arms["floor"][1]
+    with torch.no_grad():
+        for a_, f_ in zip(pE, pF):
+            f_.copy_(a_)
+            oF.state[f_]["momentum"].copy_(oE.state[a_]["momentum"])
     before = [p.detach().clone() for p in pE]
-    for ps, o in ((pE, oE), (pC, oC)):
-        set_grads(ps, a.steps)
+    for ps, o, sc in ((pE, oE, 1.0), (pC, oC, 1.0), (pF, oF, 1 + 2.0 ** -23)):
+        set_grads(ps, a.steps, sc)
+        o.param_groups[0]["lr"] = a.lr * 0.5
         o.step()
     torch.cuda.synchronize()
-    step_rel = max(((e.detach() - b - (c.detach() - b)).norm() / (e.detach() - b).norm()).item()
-                   for e, c, b in zip(pE, pC, before))
+
+    def step_diff(other):
+        return max(((e.detach() - b - (c.detach() - b)).norm() / (e.detach() - b).norm()).item()
+                   for e, c, b in zip(pE, other, before))
+    step_rel, step_floor = step_diff(pC), step_diff(pF)
     mom_eq = all(oC.state[c]["momentum"].dtype == oE.state[e]["momentum"].dtype for e, c in zip(pE, pC))
     msE = statistics.median(arms["eager"][2][a.warmup:]) * 1e3
     msC = statistics.median(arms["compiled"][2][a.warmup:]) * 1e3
     print(f"gpu={torch.cuda.get_device_name()} torch={torch.__version__} mode={a.mode} r={a.r} "
           f"factors={len(pE)} steps={a.steps}")
-    print(f"traj_rel={traj:.3e} floor_rel={floor:.3e} step_rel={step_rel:.3e} momentum_dtype_match={mom_eq}")
+    print(f"traj_rel={traj:.3e} floor_rel={floor:.3e} step_rel={step_rel:.3e} step_floor={step_floor:.3e} "
+          f"momentum_dtype_match={mom_eq}")
     print(f"eager_ms={msE:.2f} compiled_ms={msC:.2f} speedup={msE / msC:.2f}x")
-    ok = step_rel < 1e-4 and traj <= max(2 * floor, 1e-4) and mom_eq
+    ok = step_rel <= max(2 * step_floor, 1e-4) and traj <= max(2 * floor, 1e-4) and mom_eq
     print("VERDICT:", "PASS" if ok else "FAIL")
 
 

@@ -1,0 +1,4 @@
+gpu=NVIDIA RTX PRO 6000 Blackwell Server Edition torch=2.7.0+cu128 mode=max-autotune r=256 factors=224 steps=30
+traj_rel=3.475e-04 floor_rel=3.734e-04 step_rel=1.118e-03 step_floor=1.087e-03 momentum_dtype_match=True
+eager_ms=32.98 compiled_ms=21.27 speedup=1.55x
+VERDICT: PASS
