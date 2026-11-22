@@ -39,7 +39,7 @@ from nlalib.spd import effective_rank, whitened_lowrank_kl_curve  # noqa: E402
 
 SHORT = {"q_proj": "q", "k_proj": "k", "v_proj": "v", "o_proj": "o", "gate_proj": "gate", "up_proj": "up",
          "down_proj": "down"}
-RANKS = (0, 256, 512, 1024, 2048, 4096)
+RANKS = (0, 64, 128, 256, 512, 1024, 2048, 4096)
 
 
 def load_acc(paths):
