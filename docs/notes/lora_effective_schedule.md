@@ -330,6 +330,7 @@ Steps along steep directions cancel ($s_\pi \approx -1$) in every arm, so the ne
 - On up_B the gain comes from the off-diagonal gate correlations $\mathbb E[\varphi_i\varphi_j]$, not from the per-channel gate scale, which cancels against the truth's diagonal. A rank-1 $\Phi$ keeps most of it, and it meets the 2× bar at layer 3 only.
 - On down_A, gate and up read the same input, so the product form fails. The per-token moment $\mathbb E[\|e\|^2hh^\top]$ is close to $T$, but it has no compact form here.
 - The generic route needs rank ≈ 2048 on up_B: its diagonal-whitened spectrum is a broad power law (slope ≈ −0.6 to −0.7, $k_{50}\approx 270$).
+- Over all 16 layers the up_B gain is a mid-depth effect: the Hadamard model with $\Phi$ from a Gaussian pre-activation kernel reaches 0.41–0.59 × Nyström at layers 2–9 but 0.97–1.66 × at layers 12–15, and 0.66 × summed over layers. The polar-step error follows the KL ordering (layers 2–10: 1 − cos 0.13–0.21 against Nyström's 0.24–0.34). A joint Gaussian kernel for down_A, which models the shared input, only matches Nyström.
 
 ## 9. Which schedule wins: progress-limited against noise-limited
 

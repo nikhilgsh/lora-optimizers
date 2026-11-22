@@ -1,0 +1,75 @@
+{
+ "args": {
+  "cmd": "score_down_joint",
+  "gather": "/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d0_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d1_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d2_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d3_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d4_step1125.pt,/mnt/ceph/users/nghosh/mlp_wide_structure/depth_d5_step1125.pt",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "layers": "3,11",
+  "out": "results/mlp_wide_structure/down_joint.json"
+ },
+ "rows": [
+  {
+   "layer": 3,
+   "kl": {
+    "nys": 1161.823146627983,
+    "orc256_insample": 1051.7687994085427,
+    "c": 1428.2827078268056,
+    "jk_m1": 2682.767243577753,
+    "jk_m16": 2319.6484604992256,
+    "jk_m64": 2020.7724215686467,
+    "jk_xlr": Infinity,
+    "jk_w": 1134.9709108675452,
+    "jk_u": 1365.571519852405
+   },
+   "how": {
+    "nys": "as_is",
+    "orc256_insample": "as_is",
+    "c": "R",
+    "jk_m1": "D",
+    "jk_m16": "D",
+    "jk_m64": "D",
+    "jk_xlr": "D",
+    "jk_w": "R",
+    "jk_u": "R"
+   },
+   "kernel_sec_w": 3.124290943145752,
+   "mc": {
+    "med_abs_over_se": 0.6531345248222351,
+    "max_abs_over_se": 3.2818028926849365,
+    "med_rel": 0.05396861955523491
+   },
+   "kernel_sec_u": 2.996521472930908
+  },
+  {
+   "layer": 11,
+   "kl": {
+    "nys": 1021.7205331303558,
+    "orc256_insample": 941.0919324015813,
+    "c": 1372.6206999165515,
+    "jk_m1": 2365.1953832405015,
+    "jk_m16": 2075.7414971321523,
+    "jk_m64": 1818.241829300514,
+    "jk_xlr": Infinity,
+    "jk_w": 1010.0889140961517,
+    "jk_u": 1457.1827298611606
+   },
+   "how": {
+    "nys": "as_is",
+    "orc256_insample": "as_is",
+    "c": "R",
+    "jk_m1": "D",
+    "jk_m16": "D",
+    "jk_m64": "D",
+    "jk_xlr": "D",
+    "jk_w": "R",
+    "jk_u": "R"
+   },
+   "kernel_sec_w": 1.400627613067627,
+   "mc": {
+    "med_abs_over_se": 0.6893578171730042,
+    "max_abs_over_se": 3.446335554122925,
+    "med_rel": 0.04885496944189072
+   },
+   "kernel_sec_u": 2.9259402751922607
+  }
+ ]
+}

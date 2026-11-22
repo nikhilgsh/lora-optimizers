@@ -147,3 +147,23 @@ def test_silu_kernel_matches_monte_carlo():
     a = mu[i] + Sig[i, i].sqrt() * z
     ref = ((a * torch.sigmoid(a)) ** 2 * pdf).sum() * (z[1] - z[0])
     assert abs(Phi[i, i] - ref) / ref < 1e-4         # 16-node Gauss-Hermite: ~6e-6
+
+
+def test_silu_joint_kernel_matches_monte_carlo_and_reduces_to_product():
+    """h = SiLU(g) ⊙ u with (g, u) = (W_g x, W_u x), x Gaussian: the GH joint kernel matches 4-d Monte Carlo; with u
+    independent of g (Sug = 0) it equals E[φφᵀ] ⊙ (Suu + μ_u μ_uᵀ)."""
+    from mlp_wide_structure import joint_kernel_mc_check, silu_joint_kernel, silu_kernel
+    g = torch.Generator().manual_seed(5)
+    h, d = 5, 8
+    Wg, Wu = torch.randn(d, h, generator=g, dtype=DT) * 0.6, torch.randn(d, h, generator=g, dtype=DT) * 0.6
+    X = torch.randn(h, 3 * h, generator=g, dtype=DT)
+    C = X @ X.T / (3 * h) + 0.1 * torch.eye(h, dtype=DT)
+    mu = torch.randn(h, generator=g, dtype=DT) * 0.5
+    args = (Wg @ mu, Wu @ mu, Wg @ C @ Wg.T, Wu @ C @ Wg.T, Wu @ C @ Wu.T)
+    Kh = silu_joint_kernel(*args, n=16, tile=3)
+    chk = joint_kernel_mc_check(*args, Kh, n_pairs=100, n_mc=200_000)
+    assert chk["max_abs_over_se"] < 5, chk
+    Suu = args[4]
+    K0 = silu_joint_kernel(args[0], args[1], args[2], torch.zeros_like(args[3]), Suu, n=16, tile=3)
+    ref = silu_kernel(args[0], args[2], n=16) * (Suu + args[1][:, None] * args[1][None, :])
+    torch.testing.assert_close(K0, ref, rtol=1e-8, atol=1e-10)

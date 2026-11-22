@@ -138,11 +138,12 @@ def cmd_gather(a):
             W[f"{L}|W_{m}_base"] = base.cpu()
             W[f"{L}|W_{m}"] = (base + sc[m] * (B.detach().float() @ A.detach().float())).cpu()
             chk[f"{L}|{m}_delta_rel"] = ((W[f"{L}|W_{m}"] - W[f"{L}|W_{m}_base"]).norm() / base.norm().cpu()).item()
-        acc[L] = {k: torch.zeros(8192, 8192, device=dev) for k in BIG}
-        acc[L].update({k: torch.zeros(2048, 2048, device=dev) for k in SMALL})
+        d_model, d_ff = W[f"{L}|W_down"].shape          # Llama-3.2-1B 2048 x 8192, Qwen2.5-1.5B 1536 x 8960
+        acc[L] = {k: torch.zeros(d_ff, d_ff, device=dev) for k in BIG}
+        acc[L].update({k: torch.zeros(d_model, d_model, device=dev) for k in SMALL})
         acc[L]["ntok"] = 0
-        acc[L]["gB_up"] = torch.zeros(8192, ra.lora_r, device=dev)
-        acc[L]["gA_down"] = torch.zeros(ra.lora_r, 8192, device=dev)
+        acc[L]["gB_up"] = torch.zeros(d_ff, ra.lora_r, device=dev)
+        acc[L]["gA_down"] = torch.zeros(ra.lora_r, d_ff, device=dev)
         st[L] = {"first": True}
         Wd = W[f"{L}|W_down"].to(dev)
 
@@ -418,7 +419,8 @@ def cmd_score(a):
                 mu_g, Sig_g = gate_gaussian(gs, L, gsum("Sx"), dev)
                 st["Phi_kernel"] = silu_kernel(mu_g.float(), Sig_g.float()).double()
                 Sx2 = gsum("Sx")
-                Sx_lr = lowrank(Sx2 + 1e-8 * Sx2.diagonal().mean() * torch.eye(2048, dtype=Sx2.dtype, device=dev), 256)
+                Sx_lr = lowrank(Sx2 + 1e-8 * Sx2.diagonal().mean() * torch.eye(Sx2.shape[0], dtype=Sx2.dtype, device=dev),
+                                256)
                 st["Phi_kernel_xlr"] = silu_kernel(*(v.float() for v in gate_gaussian(gs, L, Sx_lr, dev))).double()
                 ua = tuple(x.to(dev).double() for x in pays[0]["used"][f"{pair[(L, 'up_proj')]}|A"])
                 Snys = used_dense(*ua)
@@ -592,8 +594,8 @@ def cmd_gate_stats(a):
         base = g.base_layer.weight.detach().float()
         W[f"{L}|W_gate"] = (base + float(g.scaling["default"]) * (B.detach().float() @ A.detach().float())).cpu()
         W[f"{L}|W_gate_delta_rel"] = ((W[f"{L}|W_gate"] - base.cpu()).norm() / base.norm().cpu()).item()
-        acc[L] = dict(x=torch.zeros(2048, device=dev, dtype=torch.float64), n=0,
-                      **{f"g{k}": torch.zeros(8192, device=dev, dtype=torch.float64) for k in (1, 2, 3, 4)})
+        acc[L] = dict(x=torch.zeros(base.shape[1], device=dev, dtype=torch.float64), n=0,
+                      **{f"g{k}": torch.zeros(base.shape[0], device=dev, dtype=torch.float64) for k in (1, 2, 3, 4)})
 
         def fg(m, inp, out, L=L):
             x = inp[0].detach().reshape(-1, inp[0].shape[-1]).double()
@@ -637,6 +639,590 @@ def gate_kurtosis(gs, L):
     var = m2 - m1 ** 2
     c4 = m4 - 4 * m1 * m3 + 6 * m1 ** 2 * m2 - 3 * m1 ** 4
     return c4 / var ** 2 - 3, m1 / var.sqrt()
+
+
+# ── depth sweep (all layers, up_B) and the down_A joint kernel ─────────────────
+
+DEPTH_DOWN = (3, 11)
+
+
+def cmd_gather_depth(a):
+    """One pass over a row block hooking every layer's MLP: up_B truth accumulators (H = Σ_mb g_B g_Bᵀ, S = Σ_mb g_B,
+    g_B = Σ_t δu_t z_tᵀ per microbatch, as dside_kl_fit's lora_B hook) and the SwiGLU statistics PP = Σ φφᵀ,
+    Sdw = Σ ‖z‖² δδᵀ, Sx = Σ xxᵀ, mx = Σ x; at DEPTH_DOWN layers also down_A's weighted x moments Sxwd = Σ ‖e‖² xxᵀ,
+    mxwd = Σ ‖e‖² x, swd = Σ ‖e‖². Block 0 (--save_w) also stores W_gate/W_up/W_down (eff.) and the stored
+    Nystrom metrics of up_B, down_B, up_A."""
+    import torch.nn.functional as F
+
+    from dside_kl_fit import draw_loader, load_frozen
+    from metric_vs_truth import _NoStep, used_state
+    from lora_playground.training_kernel import run_one_train_step
+
+    t0 = time.time()
+    dev = torch.device("cuda")
+    layers = list(range(a.n_layers))
+    fz = load_frozen(a.ckpt, layers, dev)
+    ra, bare, model, opt, names = fz["ra"], fz["bare"], fz["model"], fz["opt"], fz["names"]
+    step_T = int(opt.pair_state[0]["step"])
+    del fz["ck"]
+    mods = dict(bare.named_modules())
+    wrap = lambda L, m: next(v for k, v in mods.items() if k.endswith(f"layers.{L}.mlp.{m}"))
+    pair_of = {id(A): (A, B) for A, B in opt.pairs}
+    pidx = {(L, mod): i for i, (L, mod, _) in names.items()}
+    acc, st, extra, handles = {}, {}, {}, []
+    r = ra.lora_r
+    for L in layers:
+        g, u, dn = wrap(L, "gate_proj"), wrap(L, "up_proj"), wrap(L, "down_proj")
+        acc[L] = dict(H=torch.zeros(8192, 8192, device=dev), S=torch.zeros(8192, r, device=dev),
+                      PP=torch.zeros(8192, 8192, device=dev), Sdw=torch.zeros(2048, 2048, device=dev),
+                      Sx=torch.zeros(2048, 2048, device=dev), mx=torch.zeros(2048, device=dev, dtype=torch.float64),
+                      n=0, M=0)
+        if L in DEPTH_DOWN:
+            acc[L].update(Sxwd=torch.zeros(2048, 2048, device=dev), mxwd=torch.zeros(2048, device=dev,
+                          dtype=torch.float64), swd=0.0)
+        st[L] = {}
+
+        def fg(m, inp, out, L=L):
+            st[L]["phi"] = F.silu(out.detach().reshape(-1, out.shape[-1]).float())
+
+        def fu(m, inp, out, L=L):
+            x = inp[0].detach().reshape(-1, inp[0].shape[-1]).float()
+            st[L]["x"] = x
+            A_ = acc[L]
+            A_["Sx"].add_(_mm(x.T, x)); A_["mx"] += x.double().sum(0); A_["n"] += x.shape[0]
+            A_["PP"].add_(_mm(st[L]["phi"].T, st[L]["phi"]))
+
+            def bu(gr, L=L):
+                S_ = st[L]
+                du = gr.detach().reshape(-1, gr.shape[-1]).float()
+                gB = _mm(du.T, S_["z"])
+                A_ = acc[L]
+                A_["H"].add_(_mm(gB, gB.T)); A_["S"].add_(gB); A_["M"] += 1
+                d_ = S_["delta"]
+                A_["Sdw"].add_(_mm((d_ * S_["wu"][:, None]).T, d_))
+                if L in DEPTH_DOWN:
+                    wd = S_["wd"]
+                    A_["Sxwd"].add_(_mm((S_["x"] * wd[:, None]).T, S_["x"]))
+                    A_["mxwd"] += (S_["x"] * wd[:, None]).double().sum(0)
+                    A_["swd"] += wd.double().sum().item()
+            out.register_hook(bu)
+
+        def fuA(m, inp, out, L=L):
+            z = out.detach().reshape(-1, out.shape[-1]).float()
+            st[L]["z"], st[L]["wu"] = z, z.square().sum(1)
+
+        def fd(m, inp, out, L=L):
+            def bd(gr, L=L):
+                st[L]["delta"] = gr.detach().reshape(-1, gr.shape[-1]).float()
+            out.register_hook(bd)
+
+        def fdA(m, inp, out, L=L):
+            def bdA(gr, L=L):
+                st[L]["wd"] = gr.detach().reshape(-1, gr.shape[-1]).float().square().sum(1)
+            out.register_hook(bdA)
+        handles += [g.register_forward_hook(fg), u.register_forward_hook(fu),
+                    u.lora_A["default"].register_forward_hook(fuA), dn.register_forward_hook(fd)]
+        if L in DEPTH_DOWN:
+            handles.append(dn.lora_A["default"].register_forward_hook(fdA))
+        if a.save_w:
+            for m, w in (("gate", g), ("up", u), ("down", dn)):
+                A_, B_ = pair_of[id(w.lora_A["default"].weight)]
+                extra[f"{L}|W_{m}"] = (w.base_layer.weight.detach().float() + float(w.scaling["default"])
+                                       * (B_.detach().float() @ A_.detach().float())).cpu()
+    if a.save_w:
+        idx = sorted(pidx[(L, m)] for L in layers for m in ("up_proj", "down_proj"))
+        us = used_state(opt, idx)
+        for L in layers:
+            for m, s in (("up_proj", "B"), ("down_proj", "B"), ("up_proj", "A")):
+                extra[f"{L}|used_{m}_{s}"] = tuple(us[(pidx[(L, m)], s)][:3])
+    lora = [p for A_, B_ in opt.pairs for p in (A_, B_)]
+    nostep = _NoStep(lora)
+    dl, start = draw_loader(ra, a.n_draws, a.data_offset)
+    it = iter(dl)
+    model.train()
+    chk = None
+    for n in range(a.n_draws):
+        _, _, it, _ = run_one_train_step(model, nostep, it, dl, grad_accum_steps=ra.grad_accum_steps,
+                                         max_grad_norm=None, device=dev)
+        if n == 0:          # hook sum of g_B must equal B_up.grad (layer 0 and the last layer)
+            chk = {}
+            for L in (0, layers[-1]):
+                _, Bu = pair_of[id(wrap(L, "up_proj").lora_A["default"].weight)]
+                chk[L] = ((acc[L]["S"] - Bu.grad.float()).norm() / Bu.grad.float().norm()).item()
+            print(json.dumps({"event": "check", "hook_gB_rel": chk, "sec": time.time() - t0}), flush=True)
+            assert all(v < 1e-3 for v in chk.values()), chk
+        if (n + 1) % 2 == 0:
+            print(json.dumps({"event": "draw", "n": n + 1, "sec": time.time() - t0}), flush=True)
+    for hd in handles:
+        hd.remove()
+    meta = dict(step=step_T, n_draws=a.n_draws, data_start=start, accum=ra.grad_accum_steps, lora_r=r,
+                delta=float(ra.precond_delta), hook_gB_rel=chk, ckpt=a.ckpt, layers=layers)
+    pay = dict(meta=meta, extra=extra,
+               acc={f"{L}|{k}": (v.cpu() if torch.is_tensor(v) else v) for L in layers for k, v in acc[L].items()})
+    os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    torch.save(pay, a.out)
+    print(json.dumps({"event": "done", "out": a.out, "sec": time.time() - t0}), flush=True)
+
+
+def silu_joint_kernel(mu_g, mu_u, Sgg, Sug, Suu, n=12, tile=128, fn=None):
+    """E[h_i h_j], h = SiLU(g) ⊙ u, (g, u) jointly Gaussian (means mu_g, mu_u; Cov(g,g) = Sgg, Cov(u,g) = Sug with
+    Sug[i, j] = Cov(u_i, g_j), Cov(u,u) = Suu). Per pair: g_i = μ_i + s_i z1, g_j = μ_j + s_j(ρ z1 + c z2) (z1, z2 iid
+    N(0,1), c = sqrt(1-ρ²)); u given (z1, z2) is Gaussian with mean μ_u + α z1 + β z2 (α, β = Cov(u, z1), Cov(u, z2))
+    and covariance Suu - ααᵀ - ββᵀ, so E[h_i h_j] = E_z[f(g_i) f(g_j) (m_i m_j + C_ij)], evaluated by n x n
+    Gauss-Hermite nodes, vectorized over (tile x d) blocks. On the diagonal (c = 0) β = 0. fn replaces SiLU (e.g.
+    silu_prime for gate_B's Ψ = E[(u ⊙ SiLU'(g))(·)ᵀ])."""
+    import numpy as np
+    x, w = np.polynomial.hermite_e.hermegauss(n)
+    x = torch.tensor(x, dtype=mu_g.dtype, device=mu_g.device)
+    w = torch.tensor(w / w.sum(), dtype=mu_g.dtype, device=mu_g.device)
+    f = fn if fn is not None else (lambda z: z * torch.sigmoid(z))
+    sd = Sgg.diagonal().clamp_min(1e-30).sqrt()
+    d = mu_g.numel()
+    out = torch.empty(d, d, dtype=mu_g.dtype, device=mu_g.device)
+    X1, X2 = x[:, None], x[None, :]                         # node grids (k, l)
+    W2 = w[:, None] * w[None, :]
+    for i0 in range(0, d, tile):
+        i1 = min(d, i0 + tile)
+        I = slice(i0, i1)
+        rho = (Sgg[I] / (sd[I, None] * sd[None, :])).clamp(-1, 1)                     # (t, d)
+        c = (1 - rho.square()).clamp_min(0).sqrt()
+        live = c > 1e-6
+        cs = torch.where(live, c, torch.ones_like(c))
+        a_i = Sug[I, I].diagonal()[:, None] / sd[I, None]                               # α_i = Cov(u_i, g_i)/s_i  (t,1)
+        b_i = torch.where(live, (Sug[I, :] / sd[None, :] - rho * a_i) / cs, torch.zeros_like(c))   # β_i (t, d)
+        a_j = Sug[:, I].T / sd[I, None]                                                  # α_j = Cov(u_j, g_i)/s_i (t,d)
+        b_j = torch.where(live, (Sug.diagonal()[None, :] / sd[None, :] - rho * a_j) / cs, torch.zeros_like(c))
+        Cij = Suu[I] - a_i * a_j - b_i * b_j
+        gi = mu_g[I, None, None, None] + sd[I, None, None, None] * X1[None, None]        # (t,1,n,1)
+        gj = mu_g[None, :, None, None] + sd[None, :, None, None] * (rho[..., None, None] * X1 + c[..., None, None] * X2)
+        mi = mu_u[I, None, None, None] + a_i[..., None, None] * X1 + b_i[..., None, None] * X2
+        mj = mu_u[None, :, None, None] + a_j[..., None, None] * X1 + b_j[..., None, None] * X2
+        val = f(gi) * f(gj) * (mi * mj + Cij[..., None, None])
+        out[I] = (val * W2).sum((-2, -1))
+        del gi, gj, mi, mj, val
+    return 0.5 * (out + out.T)
+
+
+def joint_kernel_mc_check(mu_g, mu_u, Sgg, Sug, Suu, Kh, n_pairs=1000, n_mc=100_000, seed=0):
+    """silu_joint_kernel against Monte Carlo of the 4-d Gaussian (g_i, g_j, u_i, u_j), random pairs (10% diagonal)."""
+    gen = torch.Generator(device=mu_g.device).manual_seed(seed)
+    d = mu_g.numel()
+    I = torch.randint(0, d, (n_pairs,), generator=gen, device=mu_g.device)
+    J = torch.randint(0, d, (n_pairs,), generator=gen, device=mu_g.device)
+    J[: n_pairs // 10] = I[: n_pairs // 10]
+    ids = torch.stack([I, J], 1)
+    mean = torch.cat([mu_g[ids], mu_u[ids]], 1)                                           # (p, 4)
+    C = torch.empty(n_pairs, 4, 4, dtype=mu_g.dtype, device=mu_g.device)
+    for p_, (A_, B_) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
+        a_, b_ = ids[:, A_], ids[:, B_]
+        C[:, A_, B_] = Sgg[a_, b_]
+        C[:, 2 + A_, 2 + B_] = Suu[a_, b_]
+        C[:, 2 + A_, B_] = Sug[a_, b_]
+        C[:, B_, 2 + A_] = Sug[a_, b_]
+    eye = torch.eye(4, dtype=C.dtype, device=C.device)
+    Lc = torch.linalg.cholesky(C + 1e-6 * C.diagonal(dim1=1, dim2=2).mean(1)[:, None, None] * eye)
+    z = torch.randn(n_pairs, n_mc, 4, generator=gen, device=mu_g.device, dtype=mu_g.dtype)
+    s = mean[:, None, :] + z @ Lc.mT
+    f = lambda q: q * torch.sigmoid(q)
+    prod = f(s[..., 0]) * s[..., 2] * f(s[..., 1]) * s[..., 3]
+    mc, se = prod.mean(1), prod.std(1) / n_mc ** 0.5
+    q = Kh[I, J]
+    return dict(med_abs_over_se=((q - mc).abs() / se).median().item(),
+                max_abs_over_se=((q - mc).abs() / se).max().item(),
+                med_rel=((q - mc).abs() / mc.abs().clamp_min(1e-30)).median().item())
+
+
+def _depth_T(blocks, L, dev):
+    """Undamped up_B truth T of layer L from a list of gather_depth payloads (ustat_T of their pooled H, S)."""
+    H = sum(b["acc"][f"{L}|H"].to(dev).double() for b in blocks)
+    S = sum(b["acc"][f"{L}|S"].to(dev).double() for b in blocks)
+    m0 = blocks[0]["meta"]
+    M = sum(b["acc"][f"{L}|M"] for b in blocks)
+    return ustat_T(H, S.T, M, m0["accum"], m0["lora_r"]), S, M
+
+
+def cmd_score_depth(a):
+    """Held-out up_B models per layer: fit on one half of the gather_depth blocks, score on the other (and swap).
+    Models: nys (checkpoint), orc256 (fit-half truth), c = K ⊙ Φ, c_m1, c_m1_reuse (S_δ := stored down_B metric),
+    c_kernel_xnys (Φ from the Gaussian kernel on the stored up_A metric, rescaled to tr Cov_x). Plus the step check:
+    1 − cos of M^-½ Ḡ against T̃^-½ Ḡ (lin) and of the polar direction W msign(W Ḡ) (pol), Ḡ and T̃ of the SCORE half."""
+    from dside_step_err import cos, msign, psd_pow
+    from head_tail import kl_best_scale
+    from metric_vs_truth import used_dense
+    from structure_kl import logdet, lowrank
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    t0 = time.time()
+    B = sorted((torch.load(f, weights_only=False, mmap=True) for f in a.gather.split(",")),
+               key=lambda b: b["meta"]["data_start"])
+    w0 = next(b for b in B if b["extra"])["extra"]
+    h = len(B) // 2
+    halves = [B[:h], B[h:]]
+    delta = B[0]["meta"]["delta"]
+    rows = []
+    for L in [int(x) for x in a.layers.split(",")]:
+        Wd, Wg = w0[f"{L}|W_down"].to(dev).double(), w0[f"{L}|W_gate"].to(dev).double()
+        nys = used_dense(*(x.to(dev).double() for x in w0[f"{L}|used_up_proj_B"]))
+        Sreuse = used_dense(*(x.to(dev).double() for x in w0[f"{L}|used_down_proj_B"]))
+        SupA = used_dense(*(x.to(dev).double() for x in w0[f"{L}|used_up_proj_A"]))
+        res = {}
+        for fi, (fit, sco) in enumerate(((halves[0], halves[1]), (halves[1], halves[0]))):
+            Tf, _, _ = _depth_T(fit, L, dev)
+            Ts, Ss, Ms = _depth_T(sco, L, dev)
+            Tf, Ts = damp(Tf, delta), damp(Ts, delta)
+            ldf, lds = logdet(Tf), logdet(Ts)
+            N = sum(b["acc"][f"{L}|n"] for b in fit)
+            g = lambda k: sum(b["acc"][f"{L}|{k}"].to(dev).double() for b in fit) / N
+            PP, Sdw, Sx = g("PP"), g("Sdw"), g("Sx")
+            mx = sum(b["acc"][f"{L}|mx"].to(dev) for b in fit) / N
+            trc = Sx.diagonal().mean() - mx.square().mean()
+            Cn = SupA * (trc / SupA.diagonal().mean())
+            Phik = silu_kernel((Wg @ mx).float(), (Wg @ Cn @ Wg.T).float()).double()
+            K = Wd.T @ Sdw @ Wd
+            hc = hadamard_compressed(Wd, Sdw, Sreuse, PP, "B", (1,))
+            P = {"c": K * PP, "c_m1": hc["c_m1"], "c_m1_reuse": hc["c_m1_reuse"], "c_kernel_xnys": K * Phik}
+            M = {"nys": nys, "orc256": lowrank(Tf, 256), "diagT": torch.diag(Tf.diagonal())}
+            for n_, X in P.items():
+                X = 0.5 * (X + X.T)
+                cand = {"D": corr_cal(X, Tf.diagonal()), "R": damp(X, delta)}
+                kk = {}
+                for hh, Mx in cand.items():
+                    try:
+                        kk[hh] = kl_best_scale(Tf, Mx, ldf)
+                    except torch.linalg.LinAlgError:
+                        kk[hh] = float("inf")
+                M[n_] = cand[min(kk, key=kk.get)]
+            kl = {n_: kl_best_scale(Ts, Mx, lds) for n_, Mx in M.items()}
+            kl["Tfit"] = kl_best_scale(Ts, Tf, lds)
+            Gbar = B[0]["meta"]["accum"] * Ss / Ms                              # d_out x r, score half
+            WT = psd_pow(Ts, -0.5)
+            step = {}
+            for n_, Mx in M.items():
+                Wm = psd_pow(Mx, -0.5)
+                step[n_] = {"lin": 1 - cos(Wm @ Gbar, WT @ Gbar),
+                            "pol": 1 - cos(Wm @ msign(Wm @ Gbar), WT @ msign(WT @ Gbar))}
+            res[fi] = dict(kl=kl, step=step)
+            print(json.dumps({"L": L, "fold": fi, "kl": {k: round(v, 1) for k, v in kl.items()},
+                              "pol": {k: round(v["pol"], 4) for k, v in step.items()},
+                              "sec": round(time.time() - t0, 1)}), flush=True)
+            del Tf, Ts, M, P, PP, K, Phik
+            torch.cuda.empty_cache()
+        avg = lambda f: {k: sum(f(res[i], k) for i in res) / len(res) for k in res[0]["kl"]}
+        rows.append(dict(layer=L, kl_ho=avg(lambda r_, k: r_["kl"][k]), folds=res))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(args=vars(a), meta=[b["meta"] for b in B], rows=rows), open(a.out, "w"), indent=1)
+    print(json.dumps({"event": "done", "rows": len(rows), "sec": time.time() - t0}), flush=True)
+
+
+def cmd_score_down_joint(a):
+    """down_A at DEPTH_DOWN layers: Gaussian joint kernel E[w h hᵀ] from gather_depth statistics (rows disjoint from
+    the dside_kl_fit truth, so held-out), with x ~ N(μ_w, C_w) the ‖e‖²-weighted moments (the estimator's per-token
+    weight: g_A = Σ_t e_t h_tᵀ). Also the unweighted-x version, top-m + diag compressions, and c = (W_u S_w W_uᵀ) ⊙ Φ
+    from the same rows, against the checkpoint Nystrom metric."""
+    from head_tail import kl_best_scale
+    from metric_vs_truth import used_dense
+    from structure_kl import logdet, lowrank
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    t0 = time.time()
+    B = [torch.load(f, weights_only=False, mmap=True) for f in a.gather.split(",")]
+    w0 = next(b for b in B if b["extra"])["extra"]
+    pays, meta = load_acc(a.acc)
+    pair = {(L, mod): int(i) for i, (L, mod) in meta["names"].items()}
+    rows = []
+    for L in [int(x) for x in a.layers.split(",")]:
+        i = pair[(L, "down_proj")]
+        Tt = damp(truth(pays, meta, i, "A", dev), meta["delta"])
+        ldT = logdet(Tt)
+        D, U, K_ = (x.to(dev).double() for x in pays[0]["used"][f"{i}|A"])
+        Wg, Wu = w0[f"{L}|W_gate"].to(dev).double(), w0[f"{L}|W_up"].to(dev).double()
+        N = sum(b["acc"][f"{L}|n"] for b in B)
+        g = lambda k: sum(b["acc"][f"{L}|{k}"].to(dev).double() for b in B)
+        sw = sum(b["acc"][f"{L}|swd"] for b in B)
+        PP, Sx, mx = g("PP") / N, g("Sx") / N, g("mx") / N
+        Sxw, mxw = g("Sxwd") / sw, g("mxwd") / sw
+        out = {}
+        M = {"nys": used_dense(D, U, K_), "orc256_insample": lowrank(Tt, 256)}
+        M["c"] = (Wu @ (g("Sxwd") / N) @ Wu.T) * PP
+        for tag, (mu, S2) in (("w", (mxw, Sxw)), ("u", (mx, Sx))):
+            C = S2 - mu[:, None] * mu[None, :]
+            tk = time.time()
+            Kh = silu_joint_kernel((Wg @ mu).float(), (Wu @ mu).float(), (Wg @ C @ Wg.T).float(),
+                                   (Wu @ C @ Wg.T).float(), (Wu @ C @ Wu.T).float()).double()
+            out[f"kernel_sec_{tag}"] = time.time() - tk
+            if tag == "w":
+                out["mc"] = joint_kernel_mc_check((Wg @ mu).float(), (Wu @ mu).float(), (Wg @ C @ Wg.T).float(),
+                                                  (Wu @ C @ Wg.T).float(), (Wu @ C @ Wu.T).float(), Kh.float())
+                for m in (1, 16, 64):
+                    M[f"jk_m{m}"] = phi_compressed(Kh, m)
+                Clr = lowrank(S2 + 1e-8 * S2.diagonal().mean() * torch.eye(2048, dtype=S2.dtype, device=dev), 256) \
+                    - mu[:, None] * mu[None, :]
+                M["jk_xlr"] = silu_joint_kernel((Wg @ mu).float(), (Wu @ mu).float(), (Wg @ Clr @ Wg.T).float(),
+                                                (Wu @ Clr @ Wg.T).float(), (Wu @ Clr @ Wu.T).float()).double()
+            M[f"jk_{tag}"] = Kh
+        kl, how = {}, {}
+        for n_, X in M.items():
+            X = 0.5 * (X + X.T)
+            cand = {"as_is": X} if n_ in ("nys", "orc256_insample") else {"D": corr_cal(X, Tt.diagonal()),
+                                                                          "R": damp(X, meta["delta"])}
+            kk = {}
+            for hh, Mx in cand.items():
+                try:
+                    kk[hh] = kl_best_scale(Tt, Mx, ldT)
+                except torch.linalg.LinAlgError:
+                    kk[hh] = float("inf")
+            how[n_] = min(kk, key=kk.get)
+            kl[n_] = kk[how[n_]]
+        rows.append(dict(layer=L, kl=kl, how=how, **out))
+        print(json.dumps({"L": L, "kl": {k: round(v, 1) for k, v in kl.items()}, "how": how, "mc": out["mc"],
+                          "sec": round(time.time() - t0, 1)}), flush=True)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(args=vars(a), rows=rows), open(a.out, "w"), indent=1)
+
+
+def silu_prime(z):
+    s = torch.sigmoid(z)
+    return s * (1 + z * (1 - s))
+
+
+def cmd_gather_gate(a):
+    """gate_B at the selected layers, accumulated separately for even / odd B128 draws (disjoint rows -> the two
+    held-out halves): truth H = Σ_mb g_B g_Bᵀ, S = Σ_mb g_B (g_B = Σ_t δg_t z_tᵀ, δg = ∂L/∂(gate output), z = A_gate x),
+    Ψ = Σ ψψᵀ with ψ = u ⊙ SiLU'(g) (so δg = ψ ⊙ (W_dᵀ δ) exactly), Sdw = Σ ‖z‖² δδᵀ, Sx = Σ xxᵀ, mx = Σ x."""
+    from dside_kl_fit import draw_loader, load_frozen
+    from metric_vs_truth import _NoStep, used_state
+    from lora_playground.training_kernel import run_one_train_step
+
+    t0 = time.time()
+    dev = torch.device("cuda")
+    layers = [int(x) for x in a.layers.split(",")]
+    fz = load_frozen(a.ckpt, layers, dev)
+    ra, bare, model, opt, names = fz["ra"], fz["bare"], fz["model"], fz["opt"], fz["names"]
+    del fz["ck"]
+    mods = dict(bare.named_modules())
+    wrap = lambda L, m: next(v for k, v in mods.items() if k.endswith(f"layers.{L}.mlp.{m}"))
+    pair_of = {id(A): (A, B) for A, B in opt.pairs}
+    pidx = {(L, mod): i for i, (L, mod, _) in names.items()}
+    r = ra.lora_r
+    par = [0]
+    acc, st, extra, handles, chk = {}, {}, {}, [], {}
+    for L in layers:
+        g, u, dn = wrap(L, "gate_proj"), wrap(L, "up_proj"), wrap(L, "down_proj")
+        acc[L] = {h: dict(H=torch.zeros(8192, 8192, device=dev), S=torch.zeros(8192, r, device=dev),
+                          Psi=torch.zeros(8192, 8192, device=dev), Sdw=torch.zeros(2048, 2048, device=dev),
+                          Sx=torch.zeros(2048, 2048, device=dev), mx=torch.zeros(2048, device=dev, dtype=torch.float64),
+                          n=0, M=0) for h in (0, 1)}
+        st[L] = {}
+
+        def fg(m, inp, out, L=L):
+            st[L]["gp"] = silu_prime(out.detach().reshape(-1, out.shape[-1]).float())
+
+            def bg(gr, L=L):
+                S_ = st[L]
+                dg = gr.detach().reshape(-1, gr.shape[-1]).float()
+                gB = _mm(dg.T, S_["z"])
+                A_ = acc[L][par[0]]
+                A_["H"].add_(_mm(gB, gB.T)); A_["S"].add_(gB); A_["M"] += 1
+                psi = S_["u"] * S_["gp"]
+                A_["Psi"].add_(_mm(psi.T, psi))
+                d_ = S_["delta"]
+                A_["Sdw"].add_(_mm((d_ * S_["w"][:, None]).T, d_))
+                if "dg_rel" not in chk.get(L, {}):
+                    Wd = extra[f"{L}|W_down"].to(dev)
+                    chk.setdefault(L, {})["dg_rel"] = ((psi * _mm(d_, Wd) - dg).norm() / dg.norm()).item()
+            out.register_hook(bg)
+
+        def fgA(m, inp, out, L=L):
+            z = out.detach().reshape(-1, out.shape[-1]).float()
+            st[L]["z"], st[L]["w"] = z, z.square().sum(1)
+
+        def fu(m, inp, out, L=L):
+            x = inp[0].detach().reshape(-1, inp[0].shape[-1]).float()
+            st[L]["u"] = out.detach().reshape(-1, out.shape[-1]).float()
+            A_ = acc[L][par[0]]
+            A_["Sx"].add_(_mm(x.T, x)); A_["mx"] += x.double().sum(0); A_["n"] += x.shape[0]
+
+        def fd(m, inp, out, L=L):
+            def bd(gr, L=L):
+                st[L]["delta"] = gr.detach().reshape(-1, gr.shape[-1]).float()
+            out.register_hook(bd)
+        handles += [g.register_forward_hook(fg), g.lora_A["default"].register_forward_hook(fgA),
+                    u.register_forward_hook(fu), dn.register_forward_hook(fd)]
+        for m, w in (("gate", g), ("up", u), ("down", dn)):
+            A_, B_ = pair_of[id(w.lora_A["default"].weight)]
+            extra[f"{L}|W_{m}"] = (w.base_layer.weight.detach().float() + float(w.scaling["default"])
+                                   * (B_.detach().float() @ A_.detach().float())).cpu()
+    idx = sorted(pidx[(L, m)] for L in layers for m in ("gate_proj", "down_proj"))
+    us = used_state(opt, idx)
+    for L in layers:
+        for m in ("gate_proj", "down_proj"):
+            extra[f"{L}|used_{m}_B"] = tuple(us[(pidx[(L, m)], "B")][:3])
+    lora = [p for A_, B_ in opt.pairs for p in (A_, B_)]
+    nostep = _NoStep(lora)
+    dl, start = draw_loader(ra, a.n_draws, a.data_offset)
+    it = iter(dl)
+    model.train()
+    for n in range(a.n_draws):
+        par[0] = n % 2
+        _, _, it, _ = run_one_train_step(model, nostep, it, dl, grad_accum_steps=ra.grad_accum_steps,
+                                         max_grad_norm=None, device=dev)
+        if n == 0:
+            for L in layers:
+                _, Bg = pair_of[id(wrap(L, "gate_proj").lora_A["default"].weight)]
+                chk[L]["hook_gB_rel"] = ((acc[L][0]["S"] - Bg.grad.float()).norm() / Bg.grad.float().norm()).item()
+            print(json.dumps({"event": "check", "chk": chk, "sec": time.time() - t0}), flush=True)
+            assert all(v["hook_gB_rel"] < 1e-3 and v["dg_rel"] < 2e-2 for v in chk.values()), chk
+        if (n + 1) % 8 == 0:
+            print(json.dumps({"event": "draw", "n": n + 1, "sec": time.time() - t0}), flush=True)
+    for hd in handles:
+        hd.remove()
+    meta = dict(n_draws=a.n_draws, data_start=start, accum=ra.grad_accum_steps, lora_r=r,
+                delta=float(ra.precond_delta), checks=chk, ckpt=a.ckpt, layers=layers)
+    pay = dict(meta=meta, extra=extra, acc={f"{L}|{h}|{k}": (v.cpu() if torch.is_tensor(v) else v)
+                                            for L in layers for h in (0, 1) for k, v in acc[L][h].items()})
+    torch.save(pay, a.out)
+    print(json.dumps({"event": "done", "out": a.out, "sec": time.time() - t0}), flush=True)
+
+
+def cmd_score_gate(a):
+    """Held-out gate_B: fit on even draws of every block, score on odd (and swap). Models: nys (checkpoint), orc256,
+    diagT, c = K ⊙ Ψ (K = W_dᵀ S_δ,w W_d), Ψ rank-1 + diag, rank-1 with S_δ := stored down_B metric, and the kernel
+    Ψ_k = E[(u ⊙ SiLU'(g))(·)ᵀ] under the joint Gaussian (g, u) = (W_g x, W_u x), x ~ N(mean, cov) of the fit rows."""
+    from dside_step_err import cos, msign, psd_pow
+    from head_tail import kl_best_scale
+    from metric_vs_truth import used_dense
+    from structure_kl import logdet, lowrank
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    t0 = time.time()
+    B = [torch.load(f, weights_only=False, mmap=True) for f in a.gather.split(",")]
+    m0 = B[0]["meta"]
+    ex = B[0]["extra"]
+    rows = []
+    for L in [int(x) for x in a.layers.split(",")]:
+        get = lambda h, k: sum(b["acc"][f"{L}|{h}|{k}"].to(dev).double() if torch.is_tensor(b["acc"][f"{L}|{h}|{k}"])
+                               else b["acc"][f"{L}|{h}|{k}"] for b in B)
+        T = {}
+        for h in (0, 1):
+            T[h] = damp(ustat_T(get(h, "H"), get(h, "S").T, get(h, "M"), m0["accum"], m0["lora_r"]), m0["delta"])
+        Wd, Wg, Wu = (ex[f"{L}|W_{m}"].to(dev).double() for m in ("down", "gate", "up"))
+        nys = used_dense(*(x.to(dev).double() for x in ex[f"{L}|used_gate_proj_B"]))
+        Sre = used_dense(*(x.to(dev).double() for x in ex[f"{L}|used_down_proj_B"]))
+        res = {}
+        for fh in (0, 1):
+            Tf, Ts = T[fh], T[1 - fh]
+            ldf, lds = logdet(Tf), logdet(Ts)
+            N = get(fh, "n")
+            Psi, Sdw, Sx, mx = get(fh, "Psi") / N, get(fh, "Sdw") / N, get(fh, "Sx") / N, get(fh, "mx") / N
+            C = Sx - mx[:, None] * mx[None, :]
+            tk = time.time()
+            Psik = silu_joint_kernel((Wg @ mx).float(), (Wu @ mx).float(), (Wg @ C @ Wg.T).float(),
+                                     (Wu @ C @ Wg.T).float(), (Wu @ C @ Wu.T).float(), fn=silu_prime).double()
+            ksec = time.time() - tk
+            K = Wd.T @ Sdw @ Wd
+            hc = hadamard_compressed(Wd, Sdw, Sre, Psi, "B", (1, 16))
+            P = {"c": K * Psi, "c_m1": hc["c_m1"], "c_m16": hc["c_m16"], "c_m1_reuse": hc["c_m1_reuse"],
+                 "c_kernel": K * Psik}
+            M = {"nys": nys, "orc256": lowrank(Tf, 256), "diagT": torch.diag(Tf.diagonal())}
+            for n_, X in P.items():
+                X = 0.5 * (X + X.T)
+                cand = {"D": corr_cal(X, Tf.diagonal()), "R": damp(X, m0["delta"])}
+                kk = {}
+                for hh, Mx in cand.items():
+                    try:
+                        kk[hh] = kl_best_scale(Tf, Mx, ldf)
+                    except torch.linalg.LinAlgError:
+                        kk[hh] = float("inf")
+                M[n_] = cand[min(kk, key=kk.get)]
+            kl = {n_: kl_best_scale(Ts, Mx, lds) for n_, Mx in M.items()}
+            kl["Tfit"] = kl_best_scale(Ts, Tf, lds)
+            Ss = get(1 - fh, "S")
+            Gbar = m0["accum"] * Ss / get(1 - fh, "M")
+            WT = psd_pow(Ts, -0.5)
+            step = {}
+            for n_, Mx in M.items():
+                Wm = psd_pow(Mx, -0.5)
+                step[n_] = {"lin": 1 - cos(Wm @ Gbar, WT @ Gbar),
+                            "pol": 1 - cos(Wm @ msign(Wm @ Gbar), WT @ msign(WT @ Gbar))}
+            res[fh] = dict(kl=kl, step=step, kernel_vs_emp=((Psik - Psi).norm() / Psi.norm()).item(), kernel_sec=ksec)
+            print(json.dumps({"L": L, "fold": fh, "kl": {k: round(v, 1) for k, v in kl.items()},
+                              "kernel_vs_emp": res[fh]["kernel_vs_emp"], "sec": round(time.time() - t0, 1)}), flush=True)
+        rows.append(dict(layer=L, M_half=[get(h, "M") for h in (0, 1)],
+                         kl_ho={k: sum(res[i]["kl"][k] for i in res) / 2 for k in res[0]["kl"]}, folds=res))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(args=vars(a), meta=[b["meta"] for b in B], rows=rows), open(a.out, "w"), indent=1)
+    print(json.dumps({"event": "done", "sec": time.time() - t0}), flush=True)
+
+
+def depth_tables(d):
+    """Text tables for the depth sweep (depth_*.json), the down_A joint kernel (down_joint.json) and gate_B
+    (gate.json), whichever exist."""
+    import glob
+    L_ = []
+    w = L_.append
+    rows = sorted((r for f in glob.glob(os.path.join(d, "depth_s*.json")) for r in json.load(open(f))["rows"]),
+                  key=lambda r: r["layer"])
+    ms = ["nys", "orc256", "diagT", "c", "c_m1", "c_m1_reuse", "c_kernel_xnys"]
+    if rows:
+        w("TABLE D1 (depth sweep, up_B, step 1125, held-out). KL(T̃_score‖M) nats, mean of 2 folds over 6 row blocks "
+          "(rows 320000-326143, 8 B128 draws each; fit = 3 blocks, score = the other 3). Models fitted on the fit half "
+          "(c = K ⊙ E[φφᵀ]; c_m1 = rank-1 Φ + diag; c_m1_reuse = c_m1 with S_δ := stored down_B Nystrom metric; "
+          "c_kernel_xnys = K ⊙ Φ_kernel, Φ_kernel from the Gaussian pre-activation on the stored up_A metric). "
+          "Tfit = fit-half truth as metric (noise floor). ratio = KL / KL(nys).")
+        w(f"{'L':>3} | " + " ".join(f"{m:>13}" for m in ms + ["Tfit"]) + " | " + " ".join(f"{m:>13}" for m in ms[3:]))
+        for r in rows:
+            k = r["kl_ho"]
+            w(f"{r['layer']:>3} | " + " ".join(f"{k[m]:13.1f}" for m in ms + ["Tfit"]) + " | "
+              + " ".join(f"{k[m] / k['nys']:13.2f}" for m in ms[3:]))
+        tot = {m: sum(r["kl_ho"][m] for r in rows) for m in ms + ["Tfit"]}
+        w(f"{'sum':>3} | " + " ".join(f"{tot[m]:13.0f}" for m in ms + ["Tfit"]) + " | "
+          + " ".join(f"{tot[m] / tot['nys']:13.2f}" for m in ms[3:]))
+        best = {r["layer"]: min(ms[3:], key=lambda m: r["kl_ho"][m]) for r in rows}
+        tb = sum(min(r["kl_ho"]["nys"], r["kl_ho"][best[r["layer"]]]) for r in rows)
+        w(f"  per-layer best of (nys, structured): sum {tb:.0f} = {tb / tot['nys']:.2f} x nys; removable above the "
+          f"floor: nys - Tfit = {tot['nys'] - tot['Tfit']:.0f}")
+        w("")
+        w("TABLE D2 (step check, same folds). 1 − cos between the d-side step with M and with T̃_score on the score-half "
+          "B128 mean gradient Ḡ: lin = M^-½ Ḡ; pol = M^-½ msign(M^-½ Ḡ) (the recipe's one-sided d-side polar direction; "
+          "the merged-rule Frobenius normalization cancels in the cosine). Mean of 2 folds.")
+        w(f"{'L':>3} {'':>4} | " + " ".join(f"{m:>13}" for m in ms))
+        for r in rows:
+            for kk in ("lin", "pol"):
+                v = {m: sum(f["step"][m][kk] for f in r["folds"].values()) / len(r["folds"]) for m in ms}
+                w(f"{r['layer']:>3} {kk:>4} | " + " ".join(f"{v[m]:13.4f}" for m in ms))
+        w("")
+    fj = os.path.join(d, "down_joint.json")
+    if os.path.exists(fj):
+        R = json.load(open(fj))["rows"]
+        cols = ["nys", "orc256_insample", "c", "jk_w", "jk_u", "jk_m1", "jk_m16", "jk_m64", "jk_xlr"]
+        w("TABLE J (down_A joint Gaussian kernel, step 1125). KL(T̃‖M) vs the dside_kl_fit truth (rows 300000-306143); "
+          "model statistics from the depth-gather rows 320000-326143 (held-out). jk_w = E[h hᵀ] with h = SiLU(W_g x) ⊙ "
+          "(W_u x), x ~ N(μ_w, C_w) the ‖e‖²-weighted moments (the estimator's per-token weight); jk_u = unweighted x; "
+          "jk_m{m} = jk_w compressed to top-m eigenpairs + diag; jk_xlr = jk_w with S_x as diag + rank 256 (inf = not "
+          "PD); c = (W_u S_x,w W_uᵀ) ⊙ E[φφᵀ]; orc256 is in-sample (oracle).")
+        w(f"{'L':>3} | " + " ".join(f"{c:>15}" for c in cols) + " | MC check (1000 pairs): med/max |err|/se, med rel")
+        for r in R:
+            w(f"{r['layer']:>3} | " + " ".join(f"{r['kl'][c]:15.1f}" for c in cols)
+              + f" | {r['mc']['med_abs_over_se']:.2f} / {r['mc']['max_abs_over_se']:.2f}, {r['mc']['med_rel']:.3f}")
+        w("")
+    fg = os.path.join(d, "gate.json")
+    if os.path.exists(fg):
+        R = json.load(open(fg))["rows"]
+        cols = ["nys", "orc256", "diagT", "c", "c_m1", "c_m16", "c_m1_reuse", "c_kernel", "Tfit"]
+        w("TABLE G (gate_B, step 1125, held-out). Truth from 264 B128 draws on rows 340000-373791 split by draw "
+          "parity (M per half listed); fit on one parity, score on the other, mean of 2 folds. Ψ = E[(u ⊙ SiLU'(g))"
+          "(·)ᵀ] (δg = ψ ⊙ W_dᵀδ exactly); c = K ⊙ Ψ with K = W_dᵀ S_δ,w W_d; c_m{m} = Ψ top-m + diag; c_m1_reuse "
+          "= S_δ := stored down_B metric; c_kernel = K ⊙ Ψ_kernel (joint Gaussian (g, u), SiLU').")
+        w(f"{'L':>3} {'M/half':>12} | " + " ".join(f"{c:>11}" for c in cols) + " | ratios to nys")
+        for r in R:
+            k = r["kl_ho"]
+            w(f"{r['layer']:>3} {str(r['M_half']):>12} | " + " ".join(f"{k[c]:11.1f}" for c in cols) + " | "
+              + " ".join(f"{c}={k[c] / k['nys']:.2f}" for c in cols[1:-1]))
+            for kk in ("lin", "pol"):
+                v = {m: sum(f["step"][m][kk] for f in r["folds"].values()) / 2 for m in cols[:-1]}
+                w(f"{'':>3} {'step ' + kk:>12} | " + " ".join(f"{v[c]:11.4f}" for c in cols[:-1]))
+        w("")
+    return L_
 
 
 def cmd_rank(a):
@@ -875,6 +1461,7 @@ def summarize(d):
     for g in sc["gather_meta"]:
         w(f"  block start {g['data_start']}: rows {g['rows']}, checks " + ", ".join(
             f"{k} {v:.1e}" for k, v in g["checks"].items() if "delta" not in k))
+    L += [""] + depth_tables(d)
     notes = os.path.join(d, "notes.txt")
     if os.path.exists(notes):
         L += ["", "NOTES", open(notes).read()]
@@ -913,6 +1500,34 @@ def main():
     p.add_argument("--n_draws", type=int, default=1)
     p.add_argument("--data_offset", type=int, default=310_000)
     p.add_argument("--out", required=True)
+    p = sub.add_parser("gather_depth")
+    p.add_argument("--ckpt", required=True)
+    p.add_argument("--n_layers", type=int, default=16)
+    p.add_argument("--n_draws", type=int, default=8)
+    p.add_argument("--data_offset", type=int, default=320_000)
+    p.add_argument("--save_w", action="store_true")
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("score_depth")
+    p.add_argument("--gather", required=True)
+    p.add_argument("--layers", required=True)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("score_down_joint")
+    p.add_argument("--gather", required=True)
+    p.add_argument("--acc", required=True)
+    p.add_argument("--layers", default="3,11")
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("gather_gate")
+    p.add_argument("--ckpt", required=True)
+    p.add_argument("--layers", default="3,11")
+    p.add_argument("--n_draws", type=int, default=88)
+    p.add_argument("--data_offset", type=int, default=340_000)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("score_gate")
+    p.add_argument("--gather", required=True)
+    p.add_argument("--layers", default="3,11")
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("depth_tables")
+    p.add_argument("--dir", required=True)
     p = sub.add_parser("summarize")
     p.add_argument("--dir", required=True)
     p = sub.add_parser("rank_table")
@@ -926,6 +1541,18 @@ def main():
         cmd_score(a)
     elif a.cmd == "gate_stats":
         cmd_gate_stats(a)
+    elif a.cmd == "gather_depth":
+        cmd_gather_depth(a)
+    elif a.cmd == "score_depth":
+        cmd_score_depth(a)
+    elif a.cmd == "score_down_joint":
+        cmd_score_down_joint(a)
+    elif a.cmd == "gather_gate":
+        cmd_gather_gate(a)
+    elif a.cmd == "score_gate":
+        cmd_score_gate(a)
+    elif a.cmd == "depth_tables":
+        print("\n".join(depth_tables(a.dir)))
     elif a.cmd == "summarize":
         summarize(a.dir)
     elif a.cmd == "rank_table":
