@@ -1,0 +1,50 @@
+DiMuon optimizer.step: vendored eager step vs the opt-in compiled step, Llama-3.2-1B OpenMath r256 packed_v1
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (exclusive card, workergpu192), torch 2.7.0+cu128.
+Driver: scripts/bench/dimuon_step_compile_timing.py (argv = DiMuon production config event, data_dir made absolute,
+checkpoint args dropped, --halt_after_step 40 (B16) / 25 (B128), --optim_step_timing, + variant flags); raw logs in
+results/timing/raw_dimuon_compile. Cells ran one at a time on the card.
+
+Variants
+  eager    the vendored third_party/dimuon.py Dimuon.step (production)
+  compile  --step_compile: one torch.compile (Inductor, default mode) call per shape group (5 groups)
+  whole    --step_compile --step_compile_mode default: all 5 shape groups traced into ONE graph
+  graphs   --step_compile --step_compile_mode reduce-overhead: the one graph replayed as a CUDA graph
+           (params, momenta and the lr buffer marked static; gradients are copied into the graph's inputs)
+
+opt ms = median synced optimizer.step() time over steps > 5, excluding profiled step 30
+s/step = median synced wall between consecutive step ends on the same steps
+
+cell           n  opt ms med    min    max   s/step
+b16_eager     34      33.03   32.85  33.84    1.487
+b16_compile   35      25.02   23.95  29.01    1.469
+b16_whole     35      23.67   22.39  25.92    1.471
+b16_graphs    34      21.23   20.94  21.76    1.461
+b128_eager    20      33.10   32.97  33.20   11.578
+b128_graphs   20      22.55   22.06  22.97   11.561
+
+Compile cost: the whole-step graph compiles once at step 2 (~58 s in b16_graphs; step 1 is the eager,
+momentum-creating step). Steady state from step 4 on; no recompile and no CUDA-graph re-record was logged.
+max-autotune (GEMM autotuning) on the same graph: 21.27 ms vs 21.14 ms for reduce-overhead in the synthetic
+bench below, i.e. no gain.
+
+Profile of the graphs step (b16_graphs.profile.txt, step 30): 19.7 ms CUDA inside the compiled region; the fp16
+Polar Express GEMMs (cutlass f16 kernels) ~6.8 ms; copying the gradients into the CUDA graph's inputs ~1 ms;
+the rest is fused Triton elementwise/reduction kernels over the 180M adapter entries (memory-bound).
+
+Equivalence (the compiled step must equal the vendored eager step to fp32 rounding)
+  CPU, tests/test_step_compile_dimuon_whole.py (6 linears, r 4, 12 factors in 4 shape groups, one dead factor,
+  32 steps, decaying lr):
+    aot_eager trace: cumulative update identical (max rel diff 0.0); Inductor: 1.72e-4 against an eager
+    1-ulp floor of 2.37e-4 (eager re-run with every gradient x (1 + 2^-23)); single step from a shared state
+    3.9e-6. One graph, no recompile as the lr moves; the dead factor (zero grad, zero momentum: eager's
+    `if not live.any(): continue` branch) stays bit-identical to its start.
+  GPU, scripts/bench/dimuon_step_compile_equiv.py (production shapes: 224 factors, r 256, 30 steps):
+    reduce-overhead: traj rel 3.47e-4 vs 1-ulp floor 3.73e-4; single step 1.11e-3 vs the eager step's own
+    1-ulp sensitivity 1.09e-3 (the fp16 Polar Express amplifies a last-bit fp32 difference in its input to
+    ~1e-3 of the step, for the eager step itself as much as for the compiled one). VERDICT PASS.
+  Training loss vs eager, same seed and data (window means of 10 steps):
+    B16  step 10/20/30/40: eager 0.68290 0.64132 0.61811 0.58377; graphs 0.68295 0.64125 0.61816 0.58375
+    B128 step 10/20:       eager 0.64550 0.56237;                 graphs 0.64547 0.56224
+
+Per-step wall effect: B16 1.487 -> 1.461 s/step, B128 11.578 -> 11.561. The optimizer step accounts for
+~12 ms (B16) / ~11 ms (B128) of those differences; the rest is run-to-run spread between separate launches.

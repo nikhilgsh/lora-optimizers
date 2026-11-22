@@ -1,0 +1,5 @@
+0, NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 MiB, 0 %
+gpu=NVIDIA RTX PRO 6000 Blackwell Server Edition torch=2.7.0+cu128 mode=reduce-overhead r=256 factors=224 steps=30
+traj_rel=3.472e-04 floor_rel=3.734e-04 step_rel=1.111e-03 step_floor=1.087e-03 momentum_dtype_match=True
+eager_ms=33.09 compiled_ms=21.14 speedup=1.57x
+VERDICT: PASS
