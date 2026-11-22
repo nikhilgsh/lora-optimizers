@@ -1,0 +1,87 @@
+Nystrom recipe timing, lowrank_rank k=512 vs k=256: Llama-3.2-1B OpenMath r256 B16 packed_v1.1 (wsd50 production config)
+Driver: scripts/bench/k512_vs_k256_timing.py (argv = logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b16/run_info/logs/log_0.out config event, checkpoint args dropped)
+  overrides: --step_compile --step_compile_mode reduce-overhead --optim_diagnostics_every 100000 --merged_step_every 100000 --eval_every 100000 --lowrank_rank K --halt_after_step 610 --optim_step_timing
+  entry: scripts/bench/refresh_split_entry.py (instruments the eager Nystrom refresh only); raw: results/timing/raw_k512
+Hardware: RTX PRO 6000 Blackwell, one cell per card, two cells concurrently on two cards of one node;
+  wave 1 k256 on card A / k512 on card B, wave 2 swapped.
+
+Definitions
+  s/step      median synced wall between consecutive step ends, steps > 5, refresh steps excluded
+  opt ms      median synced optimizer.step() on the same steps (CUDA-graph replay of the static step)
+  refresh s   refresh_sec of a refresh step = synced wall of _lowrank_refresh (all 112 pairs x 2 sides)
+  refr ms/step  mean refresh s / 200  (amortized over the refresh cadence)
+  amort s/step  s/step + refr ms/step   (no diagnostics/eval term: none fell in the window, and both are
+              identical across k except the diagnostics step, which production runs every 100 steps)
+
+cell          k card                          n  s/step  opt ms   opt min-max  refresh s (200/400/600) refr ms/step amort s/step
+--------------------------------------------------------------------------------------------------------------------------------
+k256_c0     256 workergpu180 job7520881 cv  602   1.480    35.8   35.5-41.5         1.94 / 1.24 / 1.16          7.2        1.487
+k256_c1     256 workergpu180 job7520881 cv  602   1.471    35.7   35.4-41.4         6.64 / 1.07 / 1.02         14.6        1.486
+k512_c0     512 workergpu180 job7520881 cv  602   1.489    43.1   42.6-49.0         8.41 / 1.57 / 1.60         19.3        1.508
+k512_c1     512 workergpu180 job7520881 cv  602   1.479    43.0   42.6-48.8         2.18 / 1.64 / 1.67          9.1        1.488
+
+k512 - k256 overhead (means over the cells of each k)
+  optimizer step (graph replay)         +7.25 ms/step   (k256 35.8, k512 43.0 ms)
+  refresh, amortized /200               +3.34 ms/step   (k256 2.18 s, k512 2.85 s per refresh)
+  total (opt + refresh)                +10.58 ms/step
+    = +0.73% of the B16 DiMuon step (1.458 s), +0.72% of the B16 k256 recipe step (1.476 s, mean here), +0.09% of the B128 DiMuon step (11.455 s)
+  steady refresh only (steps 400/600; the step-200 one-time excess below is per PROCESS, not per 200 steps):
+    refresh k256 1.12 s, k512 1.62 s -> +2.49 ms/step; total opt + steady refresh +9.74 ms/step = +0.67% of B16 DiMuon, +0.09% of B128 DiMuon
+    first-refresh excess over the cell's steady refresh, s: k256 0.74, 5.59; k512 6.82, 0.52
+  measured s/step difference            +7.96 ms/step   (card-to-card noise included; the opt+refresh sum is the estimate, forward/backward being identical)
+
+Per-refresh split (instrumented: synced wall per bucket, seconds)
+  matmul     every Tensor @ inside the refresh (Nystrom core Om^T(Y+nu Om), F^T F, G^T G, Qg^T res Qg, Qg V,
+             and the per-pair re-seed products U(U^T On))
+  chol_trsm  torch.linalg.cholesky / cholesky_ex / solve_triangular (Nystrom core + the two Cholesky-QRs)
+  eigh       torch.linalg.eigh(Kfull), one batched call per (shape group, side), ell x ell
+  probe_rng  _U/_G/_probe/_gen_columns/_set_U (probe assembly, per-pair Gaussian re-seed columns)
+  due_check  _lowrank_refresh outside _refresh_members: per-pair `.abs().max() > 0` host syncs
+  other      the rest (stack/index_select/cat/copies, the per-pair Python write-back loop, bool() syncs)
+  n_sync     syncs the instrumentation added (bounds its own cost)
+cell        step refresh_sec instr wall    matmul chol_trsm      eigh probe_rng due_check     other n_sync allocs
+-----------------------------------------------------------------------------------------------------------------
+k256_c0      200       1.939      1.929     0.043     0.058     1.524     0.083     0.013     0.208   2197      2
+k256_c0      600       1.165      1.156     0.022     0.034     1.024     0.021     0.013     0.042   2129      0
+k256_c1      200       6.639      6.627     0.044     1.576     1.703     0.086     0.013     3.205   2197      2
+k256_c1      600       1.018      1.011     0.022     0.033     0.879     0.022     0.013     0.043   2129      0
+k512_c0      200       8.411      8.399     0.078     0.810     4.016     0.075     0.014     3.408   2217      1
+k512_c0      600       1.602      1.595     0.043     0.190     1.256     0.034     0.013     0.059   2141      0
+k512_c1      200       2.177      2.160     0.077     0.301     1.484     0.072     0.014     0.212   2217      1
+k512_c1      600       1.673      1.667     0.043     0.201     1.317     0.034     0.013     0.059   2153      0
+
+eigh(Kfull) per call (cell, step: group(d_in,d_out)/side n x ell -> s)
+  k256_c0 200: (2048, 2048)/A 32x320 0.255; (2048, 2048)/B 32x320 0.211; (2048, 512)/A 32x320 0.214; (2048, 512)/B 32x320 0.212; (2048, 8192)/A 32x320 0.206; (2048, 8192)/B 32x320 0.217; (8192, 2048)/A 16x320 0.105; (8192, 2048)/B 16x320 0.105
+  k256_c0 600: (2048, 2048)/A 32x320 0.136; (2048, 2048)/B 32x320 0.144; (2048, 512)/A 32x320 0.145; (2048, 512)/B 32x320 0.195; (2048, 8192)/A 32x320 0.128; (2048, 8192)/B 32x320 0.145; (8192, 2048)/A 16x320 0.062; (8192, 2048)/B 16x320 0.069
+  k256_c1 200: (2048, 2048)/A 32x320 0.623; (2048, 2048)/B 32x320 0.180; (2048, 512)/A 32x320 0.181; (2048, 512)/B 32x320 0.180; (2048, 8192)/A 32x320 0.176; (2048, 8192)/B 32x320 0.185; (8192, 2048)/A 16x320 0.090; (8192, 2048)/B 16x320 0.089
+  k256_c1 600: (2048, 2048)/A 32x320 0.116; (2048, 2048)/B 32x320 0.124; (2048, 512)/A 32x320 0.124; (2048, 512)/B 32x320 0.166; (2048, 8192)/A 32x320 0.110; (2048, 8192)/B 32x320 0.125; (8192, 2048)/A 16x320 0.054; (8192, 2048)/B 16x320 0.059
+  k512_c0 200: (2048, 2048)/A 32x576 2.901; (2048, 2048)/B 32x576 0.180; (2048, 512)/A 32x576 0.184; (2048, 512)/B 32x320 0.205; (2048, 8192)/A 32x576 0.183; (2048, 8192)/B 32x576 0.180; (8192, 2048)/A 16x576 0.092; (8192, 2048)/B 16x576 0.090
+  k512_c0 600: (2048, 2048)/A 32x576 0.183; (2048, 2048)/B 32x576 0.180; (2048, 512)/A 32x576 0.183; (2048, 512)/B 32x320 0.167; (2048, 8192)/A 32x576 0.182; (2048, 8192)/B 32x576 0.180; (8192, 2048)/A 16x576 0.091; (8192, 2048)/B 16x576 0.090
+  k512_c1 200: (2048, 2048)/A 32x576 0.329; (2048, 2048)/B 32x576 0.185; (2048, 512)/A 32x576 0.190; (2048, 512)/B 32x320 0.219; (2048, 8192)/A 32x576 0.189; (2048, 8192)/B 32x576 0.185; (8192, 2048)/A 16x576 0.095; (8192, 2048)/B 16x576 0.093
+  k512_c1 600: (2048, 2048)/A 32x576 0.189; (2048, 2048)/B 32x576 0.185; (2048, 512)/A 32x576 0.189; (2048, 512)/B 32x320 0.196; (2048, 8192)/A 32x576 0.187; (2048, 8192)/B 32x576 0.185; (8192, 2048)/A 16x576 0.094; (8192, 2048)/B 16x576 0.093
+
+Notes
+  Instrumentation cost: step 400 ran UNinstrumented in every cell (REFRESH_SPLIT_SKIP=400). Its refresh_sec vs the
+    instrumented step 600 of the same cell: k256 1.24/1.16, 1.07/1.02; k512 1.57/1.60, 1.64/1.67 s -> the ~2.1k
+    added syncs cost < 0.1 s, below the step-to-step spread.
+  Card effect: card0 (GPU-44b2...) s/step 1.480 (k256) / 1.489 (k512), card1 (GPU-c439...) 1.471 / 1.479: card0 is
+    ~9 ms/step slower for both k; opt ms is card-independent (35.8/35.7, 43.1/43.0). Same-card k512 - k256 s/step:
+    +9 ms (card0), +8 ms (card1), consistent with the opt + steady refresh estimate (+9.7 ms).
+  B128: opt ms and refresh act on optimizer state only (shapes independent of batch), so the B16 deltas are used
+    for the B128 percentage (as in recipe_vs_dimuon_final.txt); not measured at B128 here.
+  Refresh-time swing: reproduced (step-200 refresh 1.94 / 2.18 s in wave 1, 6.64 / 8.41 s in wave 2, same node and
+    cards, cards swapped). It is confined to the FIRST refresh of each process; refreshes at 400/600 are 1.02-1.24 s
+    (k256) and 1.57-1.67 s (k512) in all four cells. The excess of a slow first refresh sits in three buckets:
+    'other' 3.2-3.4 s (vs 0.21 s in a fast first refresh), chol_trsm 0.8-1.6 s (vs 0.06-0.30 s), and the very
+    first eigh call of the process ((2048,2048)/A: 2.90 s and 0.62 s vs 0.18-0.33 s); every later eigh call in
+    the same refresh is at its steady value. The caching allocator is not the cause: 1-2 device allocs and 0
+    alloc retries in every first refresh. Matmuls (0.04-0.08 s) never vary. Steady refresh is eigh-bound:
+    eigh(Kfull) is 80-88% of it, ~0.18 s per batch of 32 at ell 576 and 0.11-0.15 s at ell 320 (k512's refresh
+    costs +0.5 s mostly through eigh 1.0 -> 1.3 s and chol_trsm 0.03 -> 0.20 s).
+  Mechanism of the first-call excess: UNVERIFIED. It is a one-time-per-process cost on the first linalg calls
+    (pattern of a lazy library / kernel-module load whose latency varies, e.g. cuSOLVER/cuBLAS kernels loaded
+    on first use from the env on GPFS). Discriminating test: CUDA_MODULE_LOADING=EAGER, or one warm-up
+    eigh/cholesky/solve_triangular at optimizer construction, then compare the step-200 refresh across >= 4 processes.
+    Since it is paid once per process (per resumed segment), it does not belong in the /200 amortization: the
+    steady-refresh row above is the production-comparable rate; the one-time cost (0.5-6.8 s) amortizes to
+    < 1 ms/step over a multi-thousand-step segment.

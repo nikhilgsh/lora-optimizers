@@ -1,0 +1,4 @@
+k512_c1 workergpu180 job7520881 cvd=1 GPU-c439f550-931d-37ec-cb88-3a0840d70568
+k256_c0 workergpu180 job7520881 cvd=0 GPU-44b262f8-4dcf-d6b0-6f82-5ccb58045dbc
+k512_c0 workergpu180 job7520881 cvd=0 GPU-44b262f8-4dcf-d6b0-6f82-5ccb58045dbc
+k256_c1 workergpu180 job7520881 cvd=1 GPU-c439f550-931d-37ec-cb88-3a0840d70568
