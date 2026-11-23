@@ -1,0 +1,84 @@
+{
+ "args": {
+  "cmd": "ho",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "layers": "3",
+  "mod": "down_proj",
+  "side": "A",
+  "out": "results/damping_rescore/sens/downA_L3_ds1e-4.json",
+  "delta_score": 0.0001
+ },
+ "delta": 0.0001,
+ "rows": [
+  {
+   "kl": {
+    "as_is": {
+     "fit": 1209.1463091914484,
+     "score": 1189.4552371589743
+    },
+    "D": {
+     "fit": 1115.6074160100325,
+     "score": 1095.7618535002694
+    },
+    "R": {
+     "fit": 1124.6623032490024,
+     "score": 1102.6640974654729
+    },
+    "Tfit": {
+     "fit": 0.0,
+     "score": 124.96663350277959
+    },
+    "diagTfit": {
+     "fit": 3000.8619412800363,
+     "score": 2968.2909477955764
+    }
+   },
+   "pick_DR": "D",
+   "pick3": "D",
+   "kl_DR": 1095.7618535002694,
+   "kl_3": 1095.7618535002694,
+   "kl_as_is": 1189.4552371589743,
+   "layer": 3,
+   "fold": 0,
+   "delta_score": 0.0001,
+   "fit_block": 0,
+   "score_block": 1,
+   "sec": 179.6
+  },
+  {
+   "kl": {
+    "as_is": {
+     "fit": 1189.4552371589743,
+     "score": 1209.1463091914484
+    },
+    "D": {
+     "fit": 1094.5074599898435,
+     "score": 1116.2181833838185
+    },
+    "R": {
+     "fit": 1102.6640974654729,
+     "score": 1124.6623032490024
+    },
+    "Tfit": {
+     "fit": 0.0,
+     "score": 129.89889295761532
+    },
+    "diagTfit": {
+     "fit": 2967.4760130723043,
+     "score": 3001.7041437299667
+    }
+   },
+   "pick_DR": "D",
+   "pick3": "D",
+   "kl_DR": 1116.2181833838185,
+   "kl_3": 1116.2181833838185,
+   "kl_as_is": 1209.1463091914484,
+   "layer": 3,
+   "fold": 1,
+   "delta_score": 0.0001,
+   "fit_block": 1,
+   "score_block": 0,
+   "sec": 184.8
+  }
+ ]
+}

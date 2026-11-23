@@ -1,0 +1,44 @@
+{
+ "args": {
+  "cmd": "depth",
+  "gdir": "/mnt/ceph/users/nghosh/mlp_wide_structure",
+  "layers": "15",
+  "out": "results/damping_rescore/sens/upB_L15_ds1e-4.json",
+  "delta_score": 0.0001
+ },
+ "delta": 0.0001,
+ "rows": [
+  {
+   "kl": {
+    "as_is": {
+     "fit": 772.2645434152364,
+     "score": 765.7396090338225
+    },
+    "D": {
+     "fit": 636.9872996152262,
+     "score": 651.0872928126337
+    },
+    "R": {
+     "fit": 644.2012717611142,
+     "score": 633.5454508370021
+    },
+    "Tfit": {
+     "fit": 0.0,
+     "score": 219.93087527655007
+    },
+    "diagTfit": {
+     "fit": 1192.1458236727049,
+     "score": 1210.6961373515805
+    }
+   },
+   "pick_DR": "D",
+   "pick3": "D",
+   "kl_DR": 651.0872928126337,
+   "kl_3": 651.0872928126337,
+   "kl_as_is": 765.7396090338225,
+   "layer": 15,
+   "delta_score": 0.0001,
+   "sec": 117.0
+  }
+ ]
+}

@@ -1,0 +1,219 @@
+CHANGED VERDICTS (ratio vs matched Nystrom at δ_score = 1e-4; as-stored ratio in brackets)
+ 1. up_B depth (step 1125): "u_sk_dw passes ≤ 1.05 x nys at every layer" -> FALSE at L15: 1.153 (0.980); L14 1.002 still
+    passes. Every up_B candidate now fails at L15 (u_sk_dw_reuse 1.256, u_dw 1.393, u_dw_mu_reuse 1.304); u_dw_mu_reuse also
+    fails L14 (1.057), sk_dw L12 (1.077). L0-L14 ratios rise only 2-4% (matched nys = 0.97-0.98 x as stored, 0.85 at L15).
+ 2. down_A L15 (q2): "best deployable form u_lr512_x16_m1k32 = 0.13 x nys" -> 0.616 (0.131); best L15 model is now
+    u_phi16_full 0.351 (0.074). L15 models below 1x halve in every q2 table.
+ 3. down_A L3/L11: u_lr512_x16_m1k32 0.871 / 0.931 (0.803 / 0.868); q3 u_jk_w_m512 0.865 / 0.895 (0.798 / 0.834);
+    q1q4_q4 u_sub_dmass2048 1.043 / 1.032 (0.962 / 0.962): no q4 model beats nys any more; q2_lr_phix u_lrdiag_*
+    1.012 / 1.027 (0.933 / 0.956): diag + rank-256 no longer beats nys; q2_lr_wq L11 best 0.991 (2 of 34 below 1x, was 17).
+ 4. orc k (down_A): orc256 ≈ matched nys at L3/L11 (1.012 / 1.027, was 0.933 / 0.956). "Nystrom is short of the rank-256
+    oracle" no longer holds at L3/L11; the rank-k gain (orc512 0.750 / 0.776, orc768 0.614 / 0.643) is relative to the
+    rank-256 level. orc k was NOT given D/R (downA_q4.py:69 scores lowrank(T̃_fit, k) as is); it is built from the
+    damped T̃_fit so it carries the δ·λ_max(T) floor. At L15 D/R does help it: orc256 0.853 as is, 0.600 with D/R.
+UNCHANGED
+ 5. TABLE D/F (Llama L3/L11, Qwen L3/L23, step 562): matched nys = 0.973 / 0.983 / 1.006 / 0.988 x as stored; u_sk_dw
+    0.308 / 0.503 / 0.373 / 0.640 still passes; c_u / u_c_u still fail at Q3 (1.196 / 1.14); all δ-weighted forms ≤ 0.75.
+ 6. down_A d / u_d (0.10-0.17), jk mixtures (u_jkm8_*_full 0.527 / 0.478), q3_kernel u_jk_w (0.66 / 0.65) stay well below 1x.
+CAVEAT (δ_score sensitivity, table at the end): the matched-vs-as-stored gap is a property of the score's truth damping.
+ matched/as-stored nys = 0.987 / 0.805 / 0.972 at δ_score 1e-5 (down_A L3 / down_A L15 / up_B L15), 0.922 / 0.212 / 0.850 at
+ 1e-4, 0.313 / 0.121 / 0.229 at 1e-3. Structured models could not be rescored at other δ_score (up_B dweight parts deleted;
+ down_A builders need their gathers re-run), so whether verdicts 1-2 survive at δ_score = 1e-5 is open.
+NOT DONE HERE: TABLE A/A2 closed fractions (item 2) and the dside_kl_fit calibration (item 4) were reassigned to another
+ agent; TABLE A already carried nysδ = damp(nys) (results/qwen_robustness/summary.txt); the partial L3 in-sample pass is in
+ closed_1125_partial.jsonl.
+
+NYSTROM DAMPING RESCORE. Structured models in the d-side structure studies were scored as the better ON THE FIT HALF of
+D = corr_cal(X, diag T̃_fit) and R = damp(X, δ) = X/λ_max(X) + δI (δ = 1e-4). The Nystrom baseline 'nys' was scored as
+stored (metric_vs_truth.used_dense). Here nys gets the same rule: "matched" = the better of D/R on the fit half, scored on
+the held-out half. Ratio = KL(T̃_score‖M)/KL(T̃_score‖nys), KL at the best overall scale, mean over folds.
+Scripts: scripts/diag/damping_rescore.py (ho / q2own / depth / closed), scripts/diag/damping_floor_probe.py,
+scripts/diag/damping_rescore_summary.py (tables below). Data: results/damping_rescore/*.json.
+Items 2 (TABLE A/A2 closed fractions) and 4 (dside_kl_fit calibration) and the pseudoinverse analysis were handed to
+other agents mid-task (calib_*, pinv_* files in this directory are theirs).
+
+DEPLOYED METRIC = AS STORED (not damped).
+  Diagonal: Q_isqrt = _rdinv(Q) (lora_playground/optim.py:3716-3717); variant "A" = (q/q_max + δ)^-1/2 (optim.py:2470-2500):
+  D = q/q_max + δ, floor relative to D's own max diagonal entry. Rank-k: R̂^-1/2 = I + U(K^-1/2 - 1)Uᵀ applied after the
+  diagonal (_lowrank_isqrt optim.py:5482-5488, called optim.py:4095-4096, 4138-4139); K clamped at 1e-8 at refresh
+  (optim.py:5741). No λ_max-relative damping of the full D^1/2 R̂ D^1/2. lowrank_innovation defaults "off"
+  (train.py:1246); when on, D' = D/μ + δ(1 - 1/μ) damps only the diagonal part (optim.py:5704-5711).
+  down_A step 1125 floors (floor_downA.json): max diag T/λ_max(T) = 0.52 / 0.43 / 0.039 (L3/L11/L15), so the deployed
+  floor δ·q_max ≈ δ·{0.52, 0.43, 0.039}·λ_max(T) (if q ∝ diag T): 26x below the score's δ·λ_max(T) at L15.
+  λ_min(N)/λ_max(N) = 0.85e-4 / 1.5e-4 / 3.8e-6; eigenvalues of N below δ·λ_max(N): 8 / 0 / 6294 of 8192
+  (T: 4824 / 3398 / 7274). K_min = 4.2 / 4.1 / 3.1 (not at the clamp); at L15 λ_max(N) = 14 x max diag N, so D's floor is
+  14x below δ·λ_max(N).
+
+TABLE U/B (up_B depth, step 1125, one fold: fit d0-d2, score d3-d5). per layer: KL nys as stored, matched [pick], then ratio as-stored -> matched for u_sk_dw, u_sk_dw_reuse, u_dw, u_dw_mu_reuse, sk_dw, dw
+   L |  nys_as  nys_mt pk |         u_sk_dw |   u_sk_dw_reuse |            u_dw |   u_dw_mu_reuse |           sk_dw |              dw
+   0 |   897.8   872.8  D |  0.825 -> 0.849 |  0.861 -> 0.886 |  0.777 -> 0.799 |  0.866 -> 0.890 |  0.858 -> 0.883 |  0.756 -> 0.778
+   1 |   999.6   952.6  D |  0.602 -> 0.632 |  0.666 -> 0.699 |  0.564 -> 0.592 |  0.671 -> 0.704 |  0.655 -> 0.688 |  0.575 -> 0.604
+   2 |  1469.0  1422.9  D |  0.410 -> 0.423 |  0.457 -> 0.472 |  0.373 -> 0.385 |  0.459 -> 0.474 |  0.458 -> 0.473 |  0.379 -> 0.391
+   3 |  1941.3  1870.9  D |  0.310 -> 0.322 |  0.354 -> 0.367 |  0.274 -> 0.284 |  0.357 -> 0.371 |  0.360 -> 0.374 |  0.283 -> 0.294
+   4 |  2017.3  1932.0  D |  0.278 -> 0.290 |  0.325 -> 0.339 |  0.219 -> 0.228 |  0.316 -> 0.330 |  0.344 -> 0.359 |  0.236 -> 0.246
+   5 |  1924.0  1851.1  D |  0.334 -> 0.347 |  0.377 -> 0.392 |  0.254 -> 0.264 |  0.381 -> 0.396 |  0.424 -> 0.440 |  0.276 -> 0.287
+   6 |  1947.5  1873.9  D |  0.370 -> 0.384 |  0.410 -> 0.426 |  0.275 -> 0.285 |  0.415 -> 0.431 |  0.482 -> 0.501 |  0.302 -> 0.314
+   7 |  1662.3  1590.3  D |  0.436 -> 0.456 |  0.484 -> 0.506 |  0.315 -> 0.329 |  0.489 -> 0.512 |  0.596 -> 0.623 |  0.358 -> 0.374
+   8 |  1967.0  1919.4  D |  0.416 -> 0.426 |  0.468 -> 0.480 |  0.318 -> 0.326 |  0.473 -> 0.485 |  0.573 -> 0.587 |  0.361 -> 0.370
+   9 |  1936.2  1875.6  D |  0.378 -> 0.390 |  0.432 -> 0.446 |  0.296 -> 0.305 |  0.451 -> 0.466 |  0.506 -> 0.523 |  0.358 -> 0.370
+  10 |  1972.2  1937.6  D |  0.428 -> 0.436 |  0.475 -> 0.483 |  0.371 -> 0.378 |  0.482 -> 0.491 |  0.589 -> 0.600 |  0.426 -> 0.434
+  11 |  1567.0  1532.6  D |  0.504 -> 0.515 |  0.547 -> 0.560 |  0.464 -> 0.474 |  0.556 -> 0.568 |  0.677 -> 0.692 |  0.537 -> 0.549
+  12 |  1016.9   989.4  D |  0.789 -> 0.811 |  0.821 -> 0.844 |  0.715 -> 0.735 |  0.823 -> 0.846 |  1.048 -> 1.077 |  0.834 -> 0.857
+  13 |   937.0   905.0  D |  0.873 -> 0.904 |  0.902 -> 0.934 |  0.817 -> 0.846 |  0.905 -> 0.937 |  1.197 -> 1.239 |  1.001 -> 1.036
+  14 |  1087.7  1055.6  D |  0.973 -> 1.002 |  1.011 -> 1.041 |  0.961 -> 0.991 |  1.026 -> 1.057 |  1.348 -> 1.389 |  1.210 -> 1.247
+  15 |   765.7   651.1  D |  0.980 -> 1.153 |  1.068 -> 1.256 |  1.185 -> 1.393 |  1.109 -> 1.304 |  1.457 -> 1.713 |  1.576 -> 1.854
+  worst | u_sk_dw: 0.980 -> 1.153 | u_sk_dw_reuse: 1.068 -> 1.256 | u_dw: 1.185 -> 1.393 | u_dw_mu_reuse: 1.109 -> 1.304 | sk_dw: 1.457 -> 1.713 | dw: 1.576 -> 1.854
+  layers > 1.05 | u_sk_dw: 0 -> 1 | u_sk_dw_reuse: 1 -> 1 | u_dw: 1 -> 1 | u_dw_mu_reuse: 1 -> 2 | sk_dw: 3 -> 4 | dw: 2 -> 2
+
+TABLE D/F (up_B, step 562, two folds). nys as stored vs matched; ratio = KL(model)/KL(nys_*).
+  llama L3: KL nys as stored 2121.5 (table 2121.5), matched 2064.1 [D/D] = 0.973 x as stored
+     D              c   0.376 ->   0.387
+     D           c_m1   0.418 ->   0.430
+     D     c_m1_reuse   0.483 ->   0.496
+     D        orc1024   0.649 ->   0.667
+     D  self_fit_half   0.251 ->   0.258
+     F            c_u   0.377 ->   0.387
+     F             dw   0.283 ->   0.291
+     F          sk_dw   0.358 ->   0.368
+     F    sk_dw_reuse   0.422 ->   0.434
+     F           u_dw   0.265 ->   0.272
+     F        u_sk_dw   0.300 ->   0.308
+     F  u_sk_dw_reuse   0.351 ->   0.361
+     F  u_dw_mu_reuse   0.355 ->   0.364
+     F             d2   0.201 ->   0.206
+     F           Tfit   0.251 ->   0.258
+  llama L11: KL nys as stored 1756.1 (table 1756.1), matched 1725.7 [D/D] = 0.983 x as stored
+     D              c   0.701 ->   0.714
+     D           c_m1   0.807 ->   0.821
+     D     c_m1_reuse   0.871 ->   0.886
+     D        orc1024   0.655 ->   0.666
+     D  self_fit_half   0.335 ->   0.341
+     F            c_u   0.701 ->   0.714
+     F             dw   0.538 ->   0.548
+     F          sk_dw   0.668 ->   0.680
+     F    sk_dw_reuse   0.738 ->   0.751
+     F           u_dw   0.457 ->   0.465
+     F        u_sk_dw   0.494 ->   0.503
+     F  u_sk_dw_reuse   0.541 ->   0.550
+     F  u_dw_mu_reuse   0.550 ->   0.559
+     F             d2   0.252 ->   0.257
+     F           Tfit   0.335 ->   0.341
+  qwen L3: KL nys as stored 2818.3 (table 2818.3), matched 2835.3 [D/D] = 1.006 x as stored
+     D              c   1.204 ->   1.196
+     D           c_m1   1.799 ->   1.789
+     D     c_m1_reuse   1.818 ->   1.807
+     D        orc1024   0.552 ->   0.548
+     D  self_fit_half   0.403 ->   0.400
+     F            c_u   1.203 ->   1.196
+     F             dw   0.359 ->   0.357
+     F          sk_dw   0.390 ->   0.387
+     F    sk_dw_reuse   0.412 ->   0.409
+     F           u_dw   0.363 ->   0.361
+     F        u_sk_dw   0.375 ->   0.373
+     F  u_sk_dw_reuse   0.391 ->   0.389
+     F  u_dw_mu_reuse   0.394 ->   0.392
+     F             d2   0.326 ->   0.324
+     F           Tfit   0.403 ->   0.400
+  qwen L23: KL nys as stored 2179.0 (table 2179.0), matched 2153.2 [D/D] = 0.988 x as stored
+     D              c   0.972 ->   0.984
+     D           c_m1   0.889 ->   0.899
+     D     c_m1_reuse   0.930 ->   0.941
+     D        orc1024   0.728 ->   0.736
+     D  self_fit_half   0.586 ->   0.593
+     F            c_u   0.970 ->   0.982
+     F             dw   0.646 ->   0.654
+     F          sk_dw   0.676 ->   0.684
+     F    sk_dw_reuse   0.722 ->   0.731
+     F           u_dw   0.644 ->   0.652
+     F        u_sk_dw   0.633 ->   0.641
+     F  u_sk_dw_reuse   0.667 ->   0.675
+     F  u_dw_mu_reuse   0.695 ->   0.704
+     F             d2   0.499 ->   0.505
+     F           Tfit   0.586 ->   0.593
+
+DOWN_A (step 1125; L3/L11 dside blocks, L15 q2 own truth). Per layer: nys as stored / matched [picks].
+  L3: as stored 1199.3, matched 1106.0 [D/D] = 0.922x; R-only 1113.7
+  L11: as stored 1075.0, matched 1001.4 [D/D] = 0.932x; R-only 1027.1
+  L15: as stored 1695.1, matched 359.9 [R/R] = 0.212x; R-only 359.9
+Per table and layer: models (excluding Tfit/diag/oracle refs) with mean-over-folds ratio < 1, as-stored -> matched; best model and its ratio before -> after. Ratios use the fold-matched nys of the same fit fold.
+  mix                    L3  (nys  1209.1; folds [1]): <1x nys  23 ->  20 of  40; best u_jk_mix8_x 0.486 -> 0.527
+  mix                    L11 (nys  1075.0; folds [0, 1]): <1x nys  26 ->  22 of  40; best u_jk_mix8_phi 0.446 -> 0.478
+  q1q4_jkmix             L3  (nys  1199.3; folds [0, 1]): <1x nys  20 ->  15 of  40; best u_jkm8_x_full 0.486 -> 0.527
+  q1q4_jkmix             L11 (nys  1075.0; folds [0, 1]): <1x nys  31 ->  26 of  40; best u_jkm8_phi_full 0.446 -> 0.478
+  q1q4_jkxnys            L3  (nys  1199.3; folds [0, 1]): <1x nys   4 ->   3 of   6; best u_jk_w 0.610 -> 0.661
+  q1q4_jkxnys            L11 (nys  1075.0; folds [0, 1]): <1x nys   4 ->   2 of   6; best u_jk_w 0.606 -> 0.651
+  q1q4_lowrank           L3  (nys  1199.3; folds [0, 1]): <1x nys  10 ->  10 of  42; best u_eig64_x8 0.752 -> 0.816
+  q1q4_lowrank           L11 (nys  1075.0; folds [0, 1]): <1x nys  21 ->  21 of  42; best u_eig64_phi8 0.754 -> 0.810
+  q1q4_q4                L3  (nys  1199.3; folds [0, 1]): <1x nys   4 ->   0 of  20; best u_sub_dmass2048 0.962 -> 1.043
+  q1q4_q4                L11 (nys  1075.0; folds [0, 1]): <1x nys   4 ->   0 of  20; best u_sub_dmass2048 0.962 -> 1.032
+  q1q4_score_d           L3  (nys  1199.3; folds [0, 1]): <1x nys   9 ->   7 of  21; best u_d 0.155 -> 0.168
+  q1q4_score_d           L11 (nys  1075.0; folds [0, 1]): <1x nys   9 ->   8 of  21; best d 0.144 -> 0.154
+  q2_lr_phi              L3  (nys  1199.3; folds [0, 1]): <1x nys  25 ->  17 of  50; best u_lr512_phi16_m1k34 0.809 -> 0.878
+  q2_lr_phi              L11 (nys  1075.0; folds [0, 1]): <1x nys  25 ->  12 of  50; best u_lr512_phi16_m1k32 0.869 -> 0.932
+  q2_lr_phi              L15 (nys  1695.1; folds [0, 1]): <1x nys  20 ->  10 of  20; best u_lr256_phi16_m2k8 0.124 -> 0.584
+  q2_lr_phix             L3  (nys  1199.3; folds [0, 1]): <1x nys   1 ->   0 of   2; best u_lrdiag_phix16 0.933 -> 1.012
+  q2_lr_phix             L11 (nys  1075.0; folds [0, 1]): <1x nys   1 ->   0 of   2; best u_lrdiag_phix16 0.956 -> 1.027
+  q2_lr_phix             L15 (nys  1695.1; folds [0, 1]): <1x nys   2 ->   1 of   2; best u_lrdiag_phix16 0.181 -> 0.853
+  q2_lr_wq               L3  (nys  1199.3; folds [0, 1]): <1x nys  17 ->  12 of  34; best u_lr512_wpos1_m1k512 0.849 -> 0.921
+  q2_lr_wq               L11 (nys  1075.0; folds [0, 1]): <1x nys  17 ->   2 of  34; best u_lr512_wpos1_m1k512 0.923 -> 0.991
+  q2_lr_wq               L15 (nys  1695.1; folds [0, 1]): <1x nys  42 ->  21 of  42; best u_lr512_wpos1_m2k256 0.122 -> 0.574
+  q2_lr_x                L3  (nys  1199.3; folds [0, 1]): <1x nys  16 ->  12 of  32; best u_lr512_x16_m1k34 0.803 -> 0.871
+  q2_lr_x                L11 (nys  1075.0; folds [0, 1]): <1x nys  20 ->  14 of  40; best u_lr512_x16_m1k32 0.868 -> 0.931
+  q2_lr_x                L15 (nys  1695.1; folds [0, 1]): <1x nys  40 ->  20 of  40; best u_lr512_x16_m2k16 0.126 -> 0.592
+  q2_phi                 L11 (nys  1075.0; folds [0, 1]): <1x nys  30 ->  27 of  80; best u_phi16_full 0.616 -> 0.662
+  q2_phi                 L15 (nys  1695.1; folds [0, 1]): <1x nys  80 ->  38 of  80; best u_phi16_full 0.074 -> 0.351
+  q2_phix                L11 (nys  1075.0; folds [0, 1]): <1x nys   8 ->   7 of  16; best u_phix16_full 0.664 -> 0.713
+  q2_phix                L15 (nys  1695.1; folds [0, 1]): <1x nys  16 ->   8 of  16; best u_phix16_full 0.082 -> 0.386
+  q2_wq                  L11 (nys  1075.0; folds [0, 1]): <1x nys  28 ->  28 of  64; best u_wq16_full 0.713 -> 0.765
+  q2_wq                  L15 (nys  1695.1; folds [0, 1]): <1x nys  64 ->  34 of  64; best u_wq4_full 0.083 -> 0.392
+  q2_x                   L11 (nys  1075.0; folds [0, 1]): <1x nys  29 ->  25 of  64; best u_x16_full 0.621 -> 0.667
+  q2_x                   L15 (nys  1695.1; folds [0, 1]): <1x nys  64 ->  32 of  64; best u_x16_full 0.076 -> 0.356
+  q3_blocks_a            L3  (nys  1199.3; folds [0, 1]): <1x nys   6 ->   6 of 144; best d 0.095 -> 0.103
+  q3_blocks_a            L11 (nys  1075.0; folds [0, 1]): <1x nys   6 ->   6 of 144; best d 0.121 -> 0.130
+  q3_blocks_b            L3  (nys  1199.3; folds [0, 1]): <1x nys   3 ->   3 of 157; best d 0.095 -> 0.103
+  q3_blocks_b            L11 (nys  1075.0; folds [0, 1]): <1x nys   3 ->   3 of 157; best d 0.121 -> 0.130
+  q3_kernel              L3  (nys  1199.3; folds [0, 1]): <1x nys   8 ->   7 of  16; best u_jk_w 0.610 -> 0.661
+  q3_kernel              L11 (nys  1075.0; folds [0, 1]): <1x nys   7 ->   6 of  16; best u_jk_w 0.606 -> 0.651
+  q3_kernel_predamp      L3  (nys  1199.3; folds [0, 1]): <1x nys   9 ->   8 of  16; best u_jk_w 0.598 -> 0.649
+  q3_kernel_predamp      L11 (nys  1075.0; folds [0, 1]): <1x nys   9 ->   9 of  16; best u_jk_w 0.552 -> 0.593
+  q3_lowrank             L3  (nys  1199.3; folds [0, 1]): <1x nys   8 ->   3 of  16; best u_jk_w_m512 0.798 -> 0.865
+  q3_lowrank             L11 (nys  1075.0; folds [0, 1]): <1x nys   8 ->   3 of  16; best u_jk_w_m512 0.834 -> 0.895
+Best model per layer over all down_A tables (ratio vs matched nys; as-stored in brackets):
+  L3: q3_blocks_a:d 0.103 (0.095)
+  L3: q3_blocks_b:d 0.103 (0.095)
+  L3: q1q4_score_d:u_d 0.168 (0.155)
+  L3: q1q4_jkmix:u_jkm8_x_full 0.527 (0.486)
+  L3: mix:u_jk_mix8_x 0.527 (0.486)
+  L11: q3_blocks_a:d 0.130 (0.121)
+  L11: q3_blocks_b:d 0.130 (0.121)
+  L11: q1q4_score_d:d 0.154 (0.144)
+  L11: mix:u_jk_mix8_phi 0.478 (0.446)
+  L11: q1q4_jkmix:u_jkm8_phi_full 0.478 (0.446)
+  L15: q2_phi:u_phi16_full 0.351 (0.074)
+  L15: q2_x:u_x16_full 0.356 (0.076)
+  L15: q2_phix:u_phix16_full 0.386 (0.082)
+  L15: q2_wq:u_wq4_full 0.392 (0.083)
+  L15: q2_lr_wq:u_lr512_wpos1_m2k256 0.574 (0.122)
+  headline u_lr512_x16_m1k32 L11 (q2_lr_x): 0.868 -> 0.931
+  headline u_lr512_x16_m1k32 L15 (q2_lr_x): 0.131 -> 0.616
+  headline u_jk_w_m512 L3 (q3_lowrank): 0.798 -> 0.865
+  headline u_jk_w_m512 L11 (q3_lowrank): 0.834 -> 0.895
+
+ORC k (down_A, diag + rank-k of the fit-half truth) as ratio to nys: as stored -> matched
+  q1q4_q4    L3 : orc256 0.933->1.012  orc384 0.789->0.855  orc512 0.692->0.750  orc640 0.621->0.673  orc768 0.566->0.614
+  q1q4_q4    L11: orc256 0.956->1.027  orc384 0.817->0.877  orc512 0.723->0.776  orc640 0.653->0.701  orc768 0.599->0.643
+  q3_lowrank L3 : orc256 0.933->1.012  orc320 0.852->0.924  orc512 0.692->0.750  orc768 0.566->0.614
+  q3_lowrank L11: orc256 0.956->1.027  orc320 0.879->0.944  orc512 0.723->0.776  orc768 0.599->0.643
+  q2own      L15: orc256 0.181->0.853 (D/R-matched orc 0.600)  orc384 0.147->0.691 (D/R-matched orc 0.489)  orc512 0.123->0.579 (D/R-matched orc 0.400)  orc640 0.106->0.499 (D/R-matched orc 0.338)  orc768 0.093->0.439 (D/R-matched orc 0.295)
+
+SENSITIVITY to the score's truth damping δ_score (T̃ = T/λ_max + δ_score I; nys R option keeps δ = 1e-4, R_s uses δ_score). KL nats, mean over folds: as_is | D | R | R_s | matched(D/R) | Tfit | diag(T̃_fit); matched/as_is; diag/matched
+  downA_L3  δs=1e-5:   2507.6   2476.1   2528.0   2504.5   2476.1[D/D]    368.1   5053.2 | 0.987 | 2.041
+  downA_L3  δs=1e-4:   1199.3   1106.0   1113.7      nan   1106.0[D/D]    127.4   2985.0 | 0.922 | 2.699
+  downA_L3  δs=1e-3:    650.9    203.5    405.1    130.0    203.5[D/D]     15.4    679.2 | 0.313 | 3.338
+  downA_L15 δs=1e-5:   1359.6   1094.6   1224.4   1091.3   1094.6[D/D]    261.4   2842.3 | 0.805 | 2.597
+  downA_L15 δs=1e-4:   1695.1    478.8    359.9      nan    359.9[R/R]     41.1   1059.7 | 0.212 | 2.944
+  downA_L15 δs=1e-3:   2231.0    270.1    601.5     82.0    270.1[D/D]      3.5    278.3 | 0.121 | 1.030
+  upB_L15   δs=1e-5:   1561.8   1518.4   1760.1   1572.4   1518.4[D]    699.9   2540.0 | 0.972 | 1.673
+  upB_L15   δs=1e-4:    765.7    651.1    633.5      nan    651.1[D]    219.9   1210.7 | 0.850 | 1.859
+  upB_L15   δs=1e-3:    990.5    226.8    525.4    108.4    226.8[D]     28.6    257.4 | 0.229 | 1.135
+
