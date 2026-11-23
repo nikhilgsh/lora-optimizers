@@ -213,6 +213,13 @@ sum |    24109     8326     5999     6054    19089    16625    16649    12446   
   3 | nys   1161.8 d1    151.7 d2    192.6 d3   1290.8 c   1431.0 c_u   1516.6
  11 | nys   1021.7 d1    101.2 d2    265.1 d3   1137.7 c   1374.7 c_u   1538.9
 
+TABLE F (KL-optimal diagonal, up_B, held-out, 2 folds). dfit_<m> = D P D with D the KL-optimal diagonal for the fit-half truth (nlalib.spd.gaussian_kl_diag_rescale: symmetric balancing of P^-1 ⊙ T); u_ = + rank-256 correction. <m> alone = the truth-diagonal calibration (D variant) or raw, as before. Ratios to nys.
+  L |      nys |           c      dfit_c    u_dfit_c  c_m1_reuse dfit_c_m1_reuse u_dfit_c_m1_reuse c_kernel_xnys dfit_c_kernel_xnys u_dfit_c_kernel_xnys
+ 14 |   1095.0 |        1.61        7.16        1.28        1.59        2.90        1.06        1.26        4.65        0.95
+ 15 |    769.0 |        2.47       14.97        1.97        1.84       12.20        1.11        1.66        2.91        1.16
+sum |     1864 |        1.97       10.38        1.57        1.70        6.74        1.08        1.42        3.93        1.04
+  worst layer: c 2.47, dfit_c 14.97, u_dfit_c 1.97, c_m1_reuse 1.84, dfit_c_m1_reuse 12.20, u_dfit_c_m1_reuse 1.11, c_kernel_xnys 1.66, dfit_c_kernel_xnys 4.65, u_dfit_c_kernel_xnys 1.16
+
 TABLE GL (gate_B assumption ladder, held-out: per-token statistics from even draws of the gate rows, truth half = odd draws). Rungs as TABLE L with a = W_dᵀδ, ψ = u ⊙ SiLU'(g), w = ‖A_gate x‖². DEP = dependence: token = corr_t(‖x1‖², ‖x2‖²); chan = 10/50/90% over channels of corr_t(x1_i², x2_i²); up (a, φ), gate (a, ψ), down (u, φ).
   L |      nys     Tfit       d1       d2       d3        c      c_u
   3 |    300.7    101.0    117.6    123.5    571.7    437.3    437.3
@@ -223,6 +230,48 @@ TABLE GL (gate_B assumption ladder, held-out: per-token statistics from even dra
   DEP L11   up: token  0.189, chan -0.016 /  0.018 /  0.049
   DEP L11 gate: token  0.038, chan -0.026 /  0.010 /  0.038
   DEP L11 down: token  0.631, chan -0.124 /  0.019 /  0.140
+
+TABLE K (mixtures over token groups, up_B, held-out fold 0 as TABLE L). Groups from spherical k-means (C = 8) on a pilot draw (rows 330000+, disjoint): kind phi = gate pattern φ_t, kind a = a_t = W_dᵀδ_t in its top-32 PC coordinates; C = 4 merges the 8 centroids (coarser than a fresh 4-means). Model Σ_c π_c E_c[w aaᵀ] ⊙ E_c[φφᵀ]; u_ = + rank-256 correction. Ratios to nys; stored per side: C x (2048² + 8192²) for the dense per-group Φ_c (C = 8: 570M numbers), or C x (2048² + (m+1)·8192) if each Φ_c is compressed.
+  L |      nys |       mix4_a     mix4_phi       mix8_a     mix8_phi     u_mix4_a   u_mix4_phi     u_mix8_a   u_mix8_phi | u_mix4(δ)
+  0 |    897.8 |         0.96         0.76         0.92         0.73         0.96         0.78         0.92         0.76 |      0.78
+  1 |    999.6 |         0.75         0.62         0.72         0.57         0.71         0.61         0.69         0.57 |      0.57
+  2 |   1469.0 |         0.52         0.38         0.47         0.35         0.48         0.38         0.45         0.35 |      0.38
+  3 |   1941.3 |         0.35         0.28         0.34         0.25         0.33         0.27         0.32         0.25 |      0.28
+  4 |   2017.3 |         0.30         0.24         0.30         0.21         0.26         0.22         0.26         0.21 |      0.22
+  5 |   1924.0 |         0.36         0.27         0.33         0.25         0.32         0.26         0.30         0.24 |      0.26
+  6 |   1947.5 |         0.37         0.30         0.35         0.28         0.33         0.28         0.32         0.26 |      0.28
+  7 |   1662.3 |         0.46         0.36         0.41         0.32         0.40         0.33         0.36         0.30 |      0.31
+  8 |   1967.0 |         0.47         0.37         0.43         0.32         0.40         0.32         0.37         0.29 |      0.32
+  9 |   1936.2 |         0.48         0.35         0.43         0.32         0.42         0.32         0.38         0.30 |      0.30
+ 10 |   1972.2 |         0.58         0.41         0.48         0.38         0.49         0.36         0.41         0.34 |      0.38
+ 11 |   1567.0 |         0.74         0.51         0.72         0.47         0.62         0.45         0.61         0.43 |      0.47
+ 12 |   1016.9 |         1.12         0.79         1.09         0.71         0.95         0.70         0.94         0.66 |      0.73
+ 13 |    937.0 |         1.33         0.94         1.22         0.86         1.11         0.80         1.02         0.75 |      0.84
+ 14 |   1087.7 |         1.53         1.17         1.50         1.06         1.23         0.95         1.22         0.89 |      0.98
+ 15 |    765.7 |         2.43         1.50         1.69         1.41         2.02         1.16         1.29         1.11 |      1.21
+sum |    24109 |         0.66         0.49         0.60         0.44         0.57         0.43         0.52         0.41
+  worst layer: mix4_a 2.43, mix4_phi 1.50, mix8_a 1.69, mix8_phi 1.41, u_mix4_a 2.02, u_mix4_phi 1.16, u_mix8_a 1.29, u_mix8_phi 1.11
+
+TABLE KD (deployable gate-pattern mixtures, up_B, held-out fold 0). Groups = φ k-means (C = 8, or 4 merged); each Φ_c compressed to rank-1 + diag. pg = per-group S_δ: Σ_c (W_dᵀ S_c W_d) ⊙ Φ_c,1; sh = shared S_δ: (W_dᵀ S_δ W_d) ⊙ Σ_c π_c Φ_c,1 (a single Hadamard); re = S_δ := stored down_B Nystrom metric; u_ = + rank-256 correction. Ratios to nys. Extra stored numbers per side: pg C·(2048² + 2·8192) (C = 8: 33.7M; C = 4: 16.8M); sh 2048² + 2C·8192 (C = 8: 4.33M); re 2C·8192 (C = 8: 0.13M; C = 4: 66k); plus C centroids (C·8192) to assign tokens.
+  L |      nys |    dep_pg8_phi  u_dep_pg8_phi    dep_pg4_phi  u_dep_pg4_phi  u_dep_sh8_phi  u_dep_sh4_phi  u_dep_re8_phi  u_dep_re4_phi
+  0 |    897.8 |           0.80           0.80           0.83           0.82           1.02           1.02           1.07           1.07
+  1 |    999.6 |           0.63           0.60           0.69           0.64           0.81           0.82           0.88           0.89
+  2 |   1469.0 |           0.40           0.38           0.45           0.41           0.55           0.56           0.60           0.61
+  3 |   1941.3 |           0.30           0.28           0.34           0.30           0.38           0.39           0.43           0.44
+  4 |   2017.3 |           0.28           0.24           0.32           0.26           0.31           0.32           0.36           0.37
+  5 |   1924.0 |           0.34           0.30           0.38           0.32           0.38           0.39           0.42           0.43
+  6 |   1947.5 |           0.39           0.33           0.44           0.36           0.41           0.42           0.45           0.46
+  7 |   1662.3 |           0.46           0.38           0.55           0.42           0.47           0.49           0.52           0.53
+  8 |   1967.0 |           0.44           0.36           0.53           0.40           0.47           0.49           0.53           0.54
+  9 |   1936.2 |           0.41           0.34           0.47           0.37           0.48           0.49           0.53           0.54
+ 10 |   1972.2 |           0.48           0.38           0.54           0.41           0.53           0.54           0.58           0.58
+ 11 |   1567.0 |           0.56           0.47           0.61           0.49           0.64           0.65           0.68           0.69
+ 12 |   1016.9 |           0.84           0.72           0.95           0.76           0.96           0.97           0.98           0.98
+ 13 |    937.0 |           1.00           0.81           1.12           0.86           1.15           1.15           1.14           1.15
+ 14 |   1087.7 |           1.20           0.94           1.35           1.00           1.31           1.31           1.29           1.29
+ 15 |    765.7 |           1.47           1.05           1.58           1.08           1.94           1.90           1.92           1.89
+sum |    24109 |           0.54           0.45           0.61           0.49           0.63           0.63           0.67           0.67
+  worst layer: dep_pg8_phi 1.47, u_dep_pg8_phi 1.05, dep_pg4_phi 1.58, u_dep_pg4_phi 1.08, u_dep_sh8_phi 1.94, u_dep_sh4_phi 1.90, u_dep_re8_phi 1.92, u_dep_re4_phi 1.89
 
 TABLE G (gate_B, step 1125, held-out). Truth from 264 B128 draws on rows 340000-373791 split by draw parity (M per half listed); fit on one parity, score on the other, mean of 2 folds. Ψ = E[(u ⊙ SiLU'(g))(·)ᵀ] (δg = ψ ⊙ W_dᵀδ exactly); c = K ⊙ Ψ with K = W_dᵀ S_δ,w W_d; c_m{m} = Ψ top-m + diag; c_m1_reuse = S_δ := stored down_B metric; c_kernel = K ⊙ Ψ_kernel (joint Gaussian (g, u), SiLU').
   L       M/half |         nys      orc256       diagT           c        c_m1       c_m16  c_m1_reuse    c_kernel        Tfit | ratios to nys
@@ -251,6 +300,10 @@ Verdicts (rule stated above: 'promising' = held-out KL ≤ KL(nys)/2 at the same
 13. Assumption ladder (TABLE L, up_B, 16 layers; TABLE GL, gate_B): cross-token terms and the per-token weight are negligible (d1 ≈ d2, both below the truth-half floor); the break is the independence factorization E[δu δuᵀ] -> E[aaᵀ] ⊙ E[φφᵀ] (2x at L3 rising to 12x at L15 on up_B; 3.5x / 5x on gate_B). Weighted statistics (d3) make it worse. Token- and channel-level magnitude correlations between a = W_dᵀδ and φ (or ψ) are ≤ 0.2 / ≤ 0.05, so the dependence is directional, not in magnitudes; down_A's (u, φ) has a real magnitude coupling at L11 (token corr 0.63).
 14. Uniform rules (TABLE U): base + rank-256 correction, u_c_kernel_xnys = 0.56 x nys summed over 16 layers, but 1.18 x at L15; u_c_m1_reuse 0.61 x, 1.06 / 1.14 x at L14 / L15. The ‖δ‖²-bin mixture with correction (u_mix4) is 0.44 x summed, 1.21 x at L15. No variant beats nys at L15 (nys 769 vs floor 222 and rank-256 oracle 663). Late layers combine less headroom (Tfit/nys 0.52-0.58 at L12-14 vs 0.20-0.28 at L3-9) with a larger factorization error; the LoRA delta (0.15-0.26 of ‖W‖, flat in depth) is not the cause, and dropping it (c_base) is worse at every layer.
 15. gate_B with M = 4224 per half (TABLE G): floor 101 / 109 nats, nys 300 / 415, rank-256 oracle 0.85 / 0.92 x nys; every SwiGLU model is 1.3-1.7 x nys. Nystrom is near the floor there and the factorization error (3.5-5x) exceeds the whole remaining gap.
+16. Isserlis (TABLE I; layers 3, 4 scored before the scope change): the Gaussian cross terms r rᵀ + R ⊙ Rᵀ − 2 m mᵀ are 1e-5 to 4e-5 of ‖A ⊙ B‖ (corr(a_i, φ_j) ≤ 0.03, mean of a ≈ 0.2% of its rms), so the model equals c_u and closes none of the factorization gap. a = W_dᵀδ and φ are uncorrelated at second order; the coupling is fourth-order (the covariance of a depends on the gate pattern), so no model built from joint second moments of (a, φ) can repair the factorization.
+17. Token-group mixtures (TABLE K, KD): grouping by gate pattern (φ k-means) beats ‖δ‖² bins and a-direction groups at every layer. Deployable form (each Φ_c rank-1 + diag, per-group S_δ, C = 8, + rank-256 correction) = 0.45 x nys summed over 16 layers, worst layer 1.05 (L15), at 33.7M extra numbers per side; with C = 4: 0.49, worst 1.08, 16.8M. Sharing S_δ across groups (one Hadamard with a mixed Φ) or reusing the stored down_B metric loses the gain (0.63-0.67, worst 1.9).
+18. Simplest viable form: rank-1 Φ with S_δ from the stored down_B metric under the rank-256 correction (u_c_m1_reuse, TABLE U): 0.61 x nys summed, 16k extra numbers per side; it loses at L14-15 (1.06 / 1.14).
+19. KL-optimal diagonal (nlalib.spd.gaussian_kl_diag_rescale): the first version had a defect (it could return a non-improving step with the previous KL; on L3 it claimed fit KL 930 for a d whose fit KL is 3655), fixed in nla d18194e. The dfit runs made with the defective version were discarded. With the fix, on L3 the KL-optimal diagonal of c_m1_reuse gives held-out 915 against 929 for diagonal matching (1.5%); not run on other layers.
 
 
 TABLE R1. Leftover KL(T̃‖M) (nats) of the diag + rank-k oracle per side (KL-mass eigen-corrections of D^-1/2 T̃ D^-1/2 set exactly), k = 0 is diag T̃; nys = the checkpoint's Nystrom metric (k = 256).

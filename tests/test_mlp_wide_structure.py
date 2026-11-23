@@ -167,3 +167,23 @@ def test_silu_joint_kernel_matches_monte_carlo_and_reduces_to_product():
     K0 = silu_joint_kernel(args[0], args[1], args[2], torch.zeros_like(args[3]), Suu, n=16, tile=3)
     ref = silu_kernel(args[0], args[2], n=16) * (Suu + args[1][:, None] * args[1][None, :])
     torch.testing.assert_close(K0, ref, rtol=1e-8, atol=1e-10)
+
+
+def test_isserlis_hadamard_matches_gaussian_monte_carlo():
+    """E[(a ⊙ b)(a ⊙ b)ᵀ] for jointly Gaussian (a, b) with means: the Isserlis form equals the sample moment, and with
+    zero cross-covariance it reduces to E[aaᵀ] ⊙ E[bbᵀ]."""
+    from mlp_wide_structure import isserlis_hadamard
+    g = torch.Generator().manual_seed(7)
+    d = 6
+    X = torch.randn(2 * d, 3 * d, generator=g, dtype=DT)
+    C = X @ X.T / (3 * d) + 0.1 * torch.eye(2 * d, dtype=DT)
+    mu = torch.randn(2 * d, generator=g, dtype=DT) * 0.7
+    z = mu + torch.randn(400_000, 2 * d, generator=g, dtype=DT) @ torch.linalg.cholesky(C).T
+    a_, b_ = z[:, :d], z[:, d:]
+    e = a_ * b_
+    emp = e.T @ e / z.shape[0]
+    A, B, R = a_.T @ a_ / z.shape[0], b_.T @ b_ / z.shape[0], a_.T @ b_ / z.shape[0]
+    model = isserlis_hadamard(A, B, R, a_.mean(0), b_.mean(0))
+    assert ((model - emp).norm() / emp.norm()).item() < 0.02
+    m0 = isserlis_hadamard(A, B, a_.mean(0)[:, None] * b_.mean(0)[None, :], a_.mean(0), b_.mean(0))
+    torch.testing.assert_close(m0, A * B, rtol=1e-10, atol=1e-10)

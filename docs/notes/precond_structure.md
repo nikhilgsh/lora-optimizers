@@ -121,6 +121,16 @@ with $S_\delta = \mathbb{E}[\delta\delta^\top]$ ($2048 \times 2048$), $\phi = \m
 
 Source: `results/mlp_wide_structure/summary.txt`.
 
+Over all 16 layers (held-out on new rows; `results/mlp_wide_structure/summary.txt`, tables U, L, K, KD, I), the product form fails at the independence step itself. The per-token moment sits below the noise floor, while factorizing it costs 2× at layer 3 and 12× at layer 15. The two factors are uncorrelated at second order (cross-correlations ≤ 0.03), so the dependence is fourth-order: the covariance of $W_{\mathrm{down}}^\top\delta$ changes with the gate pattern. A Gaussian (Isserlis) correction therefore adds nothing, and mixtures over gate-pattern groups recover most of the gap.
+
+| up output side, ratio to Nyström | sum over 16 layers | worst layer | extra numbers per side |
+|---|---|---|---|
+| rank-one $\Phi$, stored $S_\delta$, + rank-256 correction | 0.61 | 1.14 (layer 15) | 16k |
+| 8 gate-pattern groups, rank-one $\Phi_c$, per-group $S_\delta$, + rank-256 correction | 0.45 | 1.05 (layer 15) | 34M |
+
+- The simplest viable form is the first row. It reuses the stored down-side factor, adds one vector, and keeps Nyström's rank-256 correction on top. It helps most at layers 2–11 and loses slightly at layers 14–15, where the factorization error is largest.
+- Gate_B, measured with 5.5× more microbatches, gives the same picture with less headroom: Nyström is within 3× of the floor and every product model loses.
+
 At the last layer the product form fails most (held-out KL 1914 against 155 for the exact per-token moment, Nyström 766). A target-token dependence explains only part of that failure. Splitting tokens by their target id (63 most frequent targets, other, loss-masked) and fitting the product form per group, $\sum_g \pi_g K_g \odot \Phi_g$, lowers the held-out KL to 1071, still 1.4× Nyström and 7× the exact moment. The same split gives a similar relative gain at layer 3 (756 to 604), so the failure is not specific to the last block. Part of the gain at layer 15 may come from the loss-masked tokens alone, whose $\delta$ is exactly zero there; that split was not isolated (`results/mlp_klfit/summary.txt`).
 
 ## 4. Principle and its limits
