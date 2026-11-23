@@ -297,3 +297,20 @@ def test_amuse_beta_schedule():
                                 warmup_steps=10, step_mode="fixed")
     assert o._beta_at(5) == 0.6 and o._beta_at(10) == 0.6
     assert math.isclose(o._beta_at(40), 1 - (10 / 40) ** 0.8 * 0.4)
+
+
+def test_merged_probe_is_zero_while_x_tracks_z_and_positive_after():
+    torch.manual_seed(0)
+    m = _ToyModel()
+    o = sfm.from_args(_ns(schedule_free="on", sf_step="fixed", sf_c_warmup=2), _make("adamw", m))
+    pairs = [(m.l1.lora_A["default"].weight, m.l1.lora_B["default"].weight)]
+    probe = sfm.MergedAverageProbe(o, pairs)
+    for _ in range(2):                                  # c = 1: x = z, M = B_z A_z
+        _step(m, o)
+        probe.update()
+    assert probe.gaps()["merged_gap_x"] < 1e-6
+    for _ in range(4):
+        _step(m, o)
+        probe.update()
+    g = probe.gaps()
+    assert 0 < g["merged_gap_x"] < 1

@@ -2785,6 +2785,12 @@ def main():
     # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
     optimizer = schedule_free.from_args(args, optimizer)
     sf = optimizer if isinstance(optimizer, schedule_free.ScheduleFreeWrapper) else None
+    sf_probe = None
+    if sf is not None and args.sf_merged_probe_pairs > 0:
+        _pairs = [(A, B) for A, B, _ in collect_lora_pairs_named(model)]
+        _n = min(args.sf_merged_probe_pairs, len(_pairs))
+        sf_probe = schedule_free.MergedAverageProbe(
+            sf, [_pairs[round(i * (len(_pairs) - 1) / max(_n - 1, 1))] for i in range(_n)])
     if sf is not None:
         log_event({"event": "schedule_free_start", "base_optimizer": type(sf.base).__name__,
                    "n_params": sum(z.numel() for z in sf.z), "momentum_changed": sf.momentum_changed,
@@ -3526,6 +3532,8 @@ def main():
             })
             loss_probe_pre = loss_probe_factors = post = None
         scheduler.step()
+        if sf_probe is not None:
+            sf_probe.update()
         if sf is not None:
             for _ev in sf.drain_events():
                 log_event({"event": "sf_step", **_ev})
@@ -3596,7 +3604,8 @@ def main():
             log_event(eval_payload)
             if sf is not None:
                 log_event({"event": "sf_eval", "step": step, "eval_loss_x": eval_loss, "eval_loss_y": sf_eval_y,
-                           **{k: v for k, v in sf.last.items() if k != "step"}})
+                           **{k: v for k, v in sf.last.items() if k != "step"},
+                           **(sf_probe.gaps() if sf_probe is not None else {})})
             if weight_ema is not None and weight_ema.n > 0:
                 for _b, _l in weight_ema.evaluate(lambda: evaluate_rng_neutral(model, eval_loader, device)).items():
                     log_event({"event": "ema_eval", "averager": "ema", "step": step, "beta": _b,

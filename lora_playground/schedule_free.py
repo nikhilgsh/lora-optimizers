@@ -73,6 +73,7 @@ FLAGS = {
     "sf_base_momentum": dict(choices=BASE_MOMENTUM, default="keep"),
     "sf_eval_y": dict(choices=ON_OFF, default="on"),
     "sf_log_every": dict(type=int, default=10),
+    "sf_merged_probe_pairs": dict(type=int, default=0),
 }
 
 HELP = {
@@ -97,6 +98,8 @@ HELP = {
     "sf_base_momentum": "keep: base inner momentum unchanged. zero: set the base's beta1/momentum to 0.",
     "sf_eval_y": "Also evaluate at y each eval (sf_eval event); eval_loss itself is at x.",
     "sf_log_every": "Cadence of the per-step sf_step event (alpha, <g,d>, F, I, nuclear-norm proxy).",
+    "sf_merged_probe_pairs": "Diagnostic: dense average of B_z A_z over this many LoRA pairs (spread over depth), "
+                             "logged at eval as merged_gap_x = ||B_x A_x - avg(BA)|| / ||avg(BA)||. 0 = off.",
 }
 
 
@@ -432,14 +435,35 @@ class ScheduleFreeWrapper:
             p.copy_(x.mul(self.beta_y).add_(z, alpha=1 - self.beta_y))
 
 
-def merged_average_gap(pairs_x, pairs_avg_ba) -> float:
-    """sum_j ||B_x A_x - avg(BA)_j||_F^2 / sum_j ||avg(BA)_j||_F^2, square-rooted: how far the product of the
-    averaged factors is from the average of the products (the LoRA factor-averaging caveat)."""
-    num = den = 0.0
-    for (A, B), M in zip(pairs_x, pairs_avg_ba):
-        num += (B.float() @ A.float() - M).square().sum().item()
-        den += M.square().sum().item()
-    return math.sqrt(num / max(den, 1e-300))
+class MergedAverageProbe:
+    """The LoRA factor-averaging caveat, measured: x averages A and B separately, so B_x A_x is not the average
+    of the merged products. For a few pairs this keeps the dense M_j = sum_t c-weighted (B_z A_z)_j with the
+    SAME weights c_t as x (M <- (1-c) M + c B_z A_z after each step) and reports
+    gap = sqrt(sum_j ||B_x A_x - M_j||^2 / sum_j ||M_j||^2), plus the same for y (B_y A_y vs M)."""
+
+    def __init__(self, sf: "ScheduleFreeWrapper", pairs):
+        idx = {id(p): i for i, p in enumerate(sf.params)}
+        self.sf, self.ij = sf, [(idx[id(A)], idx[id(B)]) for A, B in pairs]
+        self.M = [sf.z[j] @ sf.z[i] for i, j in self.ij]           # step 0: x = z = init
+
+    @torch.no_grad()
+    def update(self):
+        c = self.sf.last["c"]
+        for M, (i, j) in zip(self.M, self.ij):
+            M.mul_(1 - c).add_(self.sf.z[j] @ self.sf.z[i], alpha=c)
+
+    @torch.no_grad()
+    def gaps(self) -> dict:
+        sf, num_x, num_y, den = self.sf, 0.0, 0.0, 0.0
+        b = sf.beta_y
+        for M, (i, j) in zip(self.M, self.ij):
+            yA = b * sf.x[i] + (1 - b) * sf.z[i]
+            yB = b * sf.x[j] + (1 - b) * sf.z[j]
+            num_x += (sf.x[j] @ sf.x[i] - M).square().sum().item()
+            num_y += (yB @ yA - M).square().sum().item()
+            den += M.square().sum().item()
+        return {"merged_gap_x": math.sqrt(num_x / max(den, 1e-300)),
+                "merged_gap_y": math.sqrt(num_y / max(den, 1e-300)), "merged_probe_pairs": len(self.M)}
 
 
 if __name__ == "__main__":                       # `python -m lora_playground.schedule_free argv <spec>`
