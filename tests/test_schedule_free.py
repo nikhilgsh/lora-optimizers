@@ -268,7 +268,8 @@ def test_resume_mismatch_raises(tmp_path):
 # (5) argv round trip: spec -> values -> explicit argv -> the TRAINER's parser -> same values
 @pytest.mark.parametrize("spec", ["off", "step=polyak,m=1,beta=0.9,include_I=on",
                                   "step=polyak,m=1.82,include_I=off,warmup_steps=50,c_warmup=100,alpha_max=0.5",
-                                  "step=fixed,beta=0.6,beta_schedule=amuse,beta_rho=0.8,base_momentum=zero"])
+                                  "step=fixed,beta=0.6,beta_schedule=amuse,beta_rho=0.8,base_momentum=zero",
+                                  "step=polyak,m=1,include_I=on,polyak_lag=on"])
 def test_argv_round_trip(spec):
     from lora_playground.train import make_parser
     vals = sfm.spec_to_values(spec)
@@ -343,3 +344,49 @@ def test_polyak_alpha_and_trajectory_do_not_depend_on_lr(opt_type):
     torch.testing.assert_close(a1, a0, rtol=tol, atol=0)
     for a, b in zip(runs[0][1], runs[1][1]):
         assert ((b - a).norm() / a.norm()).item() < 5 * tol
+
+
+def _quad_temperature(B, *, include_I, m_mult, lag, T=30000, beta=0.9, seed=0):
+    """gap_y / L* on linear regression with label noise (sigma = 1), SGD base, Polyak step (the note's setup)."""
+    torch.manual_seed(seed)
+    d = 10
+    lam = torch.linspace(0.5, 2.0, d)
+    w_star = torch.randn(d)
+    w = nn.Parameter(torch.zeros(d))
+    o = sfm.ScheduleFreeWrapper(torch.optim.SGD([w], lr=1.0), lr=1.0, beta=beta, step_mode="polyak", m=m_mult,
+                                include_I=include_I, polyak_beta=0.9, log_every=0, polyak_lag=lag)
+    gaps = []
+    for t in range(T):
+        X = torch.randn(B, d) * lam.sqrt()
+        yv = X @ w_star + torch.randn(B)
+        w.grad = None
+        loss = 0.5 * (X @ w - yv).pow(2).mean()
+        loss.backward()
+        o.set_step_loss(loss.item())
+        o.step()
+        if t > T // 3:
+            with torch.no_grad():
+                gaps.append(0.5 * (lam * (w - w_star).pow(2)).sum().item())
+    return sum(gaps) / len(gaps) / 0.5
+
+
+@pytest.mark.parametrize("B", [1, 8])
+def test_lagged_sfplus_reaches_the_predicted_temperature(B):
+    """SF+ (I on, m = 1) runs cold at small B because alpha_t and the step share a minibatch (lag off, seed 0:
+    0.40x / 0.86x of the prediction at B = 1 / 8). With the lag the cold bias is gone: B = 8 sits at 1.12x of
+    gap_y / L* = (1 - beta)/(3 - beta) = 0.0476, and B = 1 overshoots to 1.67x, the per-run noisy-step inflation
+    the note reports (+81% at B = 1 with I_t)."""
+    rho = _quad_temperature(B, include_I=True, m_mult=1.0, lag=True)
+    hi = 2.0 if B == 1 else 1.3
+    assert 0.9 * 0.0476 < rho < hi * 0.0476, rho
+
+
+def test_lag_first_step_takes_no_step():
+    m = _ToyModel()
+    o = sfm.from_args(_ns(schedule_free="on", sf_polyak_lag="on"), _make("adamw", m))
+    z0 = [z.clone() for z in o.z]
+    _step(m, o)
+    assert o.last["alpha"] == 0.0 and o.guard_hits == 0
+    assert all(torch.equal(a, b) for a, b in zip(o.z, z0))
+    _step(m, o)
+    assert o.last["alpha"] > 0

@@ -23,7 +23,8 @@ Outer rule (ScheduleFree+, Defazio arXiv 2605.19095 Algorithm 1; AMUSE, arXiv 26
                                      sf_include_I on: the paper's SF+; off is the user's I-free m-variant)
                   e_t = <g, d>      summed over every LoRA parameter (one global scalar, so a per-pair
                                      normalized base keeps its per-pair weights)
-                  N_hat, e_hat: bias-corrected EMAs with coefficient sf_polyak_beta (N only if sf_ema_numerator)
+                  N_hat, e_hat: bias-corrected EMAs with coefficient sf_polyak_beta (N only if sf_ema_numerator),
+                  through step t (published SF+) or through step t-1 (sf_polyak_lag on; alpha_1 = 0)
   warmup_t = min(1, t / sf_warmup_steps)                                                  (t = 1, 2, ...)
   c_t      = 1 for t <= sf_c_warmup, else w_t / sum_{s<=t} w_s with w_t = t^r * gmax_t^p,
              gmax_t = running max of alpha (sf_weight_source gamma_max, the paper) or warmup_t (user's note)
@@ -63,6 +64,7 @@ FLAGS = {
     "sf_include_I": dict(choices=ON_OFF, default="on"),
     "sf_polyak_beta": dict(type=float, default=0.9),
     "sf_ema_numerator": dict(choices=ON_OFF, default="on"),
+    "sf_polyak_lag": dict(choices=ON_OFF, default="off"),
     "sf_warmup_steps": dict(type=int, default=0),
     "sf_c_warmup": dict(type=int, default=0),
     "sf_weight_power": dict(type=float, default=0.0),
@@ -88,6 +90,9 @@ HELP = {
     "sf_include_I": "Add I_t = beta <g, z - x> to the Polyak numerator (on = ScheduleFree+).",
     "sf_polyak_beta": "EMA coefficient of the Polyak denominator (and numerator); 0 = raw per-step values.",
     "sf_ema_numerator": "Also EMA-smooth the Polyak numerator F + I.",
+    "sf_polyak_lag": "on: alpha_t uses the Polyak EMAs through step t-1, so the step size is independent of the "
+                     "minibatch it multiplies (removes the same-batch <g, z-x> drift that cools SF+ at small B); "
+                     "alpha_1 = 0. off: ScheduleFree+ as published (EMAs include step t).",
     "sf_warmup_steps": "Linear warmup length of alpha (t/T, t = 1..T); also AMUSE's T0.",
     "sf_c_warmup": "Averaging weight c_t = 1 (x tracks z) for t <= this many steps (paper: 2x warmup).",
     "sf_weight_power": "r in w_t = t^r * gmax^p.",
@@ -162,6 +167,8 @@ def validate_args(args) -> None:
         raise ValueError("--sf_m / --sf_alpha_max apply only to --sf_step polyak")
     if not 0.0 <= args.sf_polyak_beta < 1.0:
         raise ValueError("--sf_polyak_beta must be in [0, 1)")
+    if args.sf_step == "fixed" and args.sf_polyak_lag == "on":
+        raise ValueError("--sf_polyak_lag applies only to --sf_step polyak")
 
 
 def from_args(args, base):
@@ -175,7 +182,7 @@ def from_args(args, base):
         warmup_steps=args.sf_warmup_steps, c_warmup=args.sf_c_warmup, weight_power=args.sf_weight_power,
         weight_lr_power=args.sf_weight_lr_power, weight_source=args.sf_weight_source,
         alpha_max=args.sf_alpha_max, weight_decay=args.sf_weight_decay, base_momentum=args.sf_base_momentum,
-        log_every=args.sf_log_every)
+        log_every=args.sf_log_every, polyak_lag=args.sf_polyak_lag == "on")
 
 
 def _zero_base_momentum(base) -> list:
@@ -206,7 +213,7 @@ class ScheduleFreeWrapper:
     def __init__(self, base, *, lr, beta=0.9, beta_schedule="fixed", beta_rho=0.0, step_mode="polyak", m=1.0,
                  include_I=True, polyak_beta=0.9, ema_numerator=True, warmup_steps=0, c_warmup=0,
                  weight_power=0.0, weight_lr_power=2.0, weight_source="gamma_max", alpha_max=None,
-                 weight_decay=0.0, base_momentum="keep", log_every=10):
+                 weight_decay=0.0, base_momentum="keep", log_every=10, polyak_lag=False):
         if step_mode not in STEP_MODES or beta_schedule not in BETA_SCHEDULES:
             raise ValueError(f"bad step_mode {step_mode!r} / beta_schedule {beta_schedule!r}")
         if weight_source not in WEIGHT_SOURCES or base_momentum not in BASE_MOMENTUM:
@@ -220,6 +227,7 @@ class ScheduleFreeWrapper:
         self.weight_power, self.weight_lr_power, self.weight_source = float(weight_power), float(weight_lr_power), weight_source
         self.alpha_max = None if alpha_max is None else float(alpha_max)
         self.weight_decay, self.log_every = float(weight_decay), int(log_every)
+        self.polyak_lag = bool(polyak_lag)
         self.momentum_changed = _zero_base_momentum(base) if base_momentum == "zero" else []
         self.base_momentum = base_momentum
         for g in base.param_groups:
@@ -237,6 +245,7 @@ class ScheduleFreeWrapper:
         self.gmax = 0.0
         self.e_ema = 0.0                                         # raw EMA of <g, d>
         self.n_ema = 0.0                                         # raw EMA of F + I
+        self.n_last = 0.0                                        # last raw F + I (lag with ema_numerator off)
         self.beta_y = self._beta_at(1)                           # beta that produced the current y
         self.guard_hits = 0
         self.gd_nonpos = 0
@@ -344,16 +353,25 @@ class ScheduleFreeWrapper:
             I = self.beta_y * gzx
             num = F + (I if self.include_I else 0.0)
             bp = self.polyak_beta
+            if self.polyak_lag:
+                # alpha_t from the EMAs through step t-1 only, so it is independent of step t's minibatch; step 1
+                # has no estimate yet and takes no step (alpha_1 = 0)
+                if t == 1:
+                    e_hat = n_hat = None
+                else:
+                    e_hat = self.e_ema / (1 - bp ** (t - 1))
+                    n_hat = self.n_ema / (1 - bp ** (t - 1)) if self.ema_numerator else self.n_last
             self.e_ema = bp * self.e_ema + (1 - bp) * gd
-            e_hat = self.e_ema / (1 - bp ** t)
-            if self.ema_numerator:
-                self.n_ema = bp * self.n_ema + (1 - bp) * num
-                n_hat = self.n_ema / (1 - bp ** t)
-            else:
-                n_hat = num
+            self.n_ema = bp * self.n_ema + (1 - bp) * num
+            self.n_last = num
+            if not self.polyak_lag:
+                e_hat = self.e_ema / (1 - bp ** t)
+                n_hat = self.n_ema / (1 - bp ** t) if self.ema_numerator else num
             if gd <= 0:
                 self.gd_nonpos += 1
-            if not (e_hat > 0 and math.isfinite(e_hat) and math.isfinite(n_hat)):
+            if e_hat is None:
+                alpha = 0.0
+            elif not (e_hat > 0 and math.isfinite(e_hat) and math.isfinite(n_hat)):
                 self.guard_hits += 1
                 alpha = 0.0
             else:
@@ -420,7 +438,7 @@ class ScheduleFreeWrapper:
         return h
 
     # ── persistence ────────────────────────────────────────────────────────
-    SCALARS = ("k", "weight_sum", "gmax", "e_ema", "n_ema", "beta_y", "guard_hits", "gd_nonpos")
+    SCALARS = ("k", "weight_sum", "gmax", "e_ema", "n_ema", "n_last", "beta_y", "guard_hits", "gd_nonpos")
 
     def sf_state_dict(self) -> dict:
         return {"z": {str(i): z for i, z in enumerate(self.z)},
@@ -438,7 +456,7 @@ class ScheduleFreeWrapper:
             for i, t in enumerate(dst):
                 t.copy_(src[str(i)].to(t.device, t.dtype))
         for k in self.SCALARS:
-            v = sd[k]
+            v = sd.get(k, 0.0) if k == "n_last" else sd[k]          # n_last postdates the first checkpoints
             setattr(self, k, v.item() if isinstance(v, torch.Tensor) else v)
         self.k, self.guard_hits, self.gd_nonpos = int(self.k), int(self.guard_hits), int(self.gd_nonpos)
         for p, z, x in zip(self.params, self.z, self.x):

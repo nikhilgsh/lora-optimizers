@@ -148,7 +148,7 @@ _EXTRA_ALGORITHM: frozenset[str] = frozenset({
     "effective_polar_pre_norm",
     # Schedule-Free outer loop (lora_playground/schedule_free.py): every knob changes the update.
     "schedule_free", "sf_beta", "sf_beta_schedule", "sf_beta_rho", "sf_step", "sf_m", "sf_include_I",
-    "sf_polyak_beta", "sf_ema_numerator", "sf_warmup_steps", "sf_c_warmup", "sf_weight_power",
+    "sf_polyak_beta", "sf_ema_numerator", "sf_polyak_lag", "sf_warmup_steps", "sf_c_warmup", "sf_weight_power",
     "sf_weight_lr_power", "sf_weight_source", "sf_alpha_max", "sf_weight_decay", "sf_base_momentum",
 })
 
