@@ -25,7 +25,8 @@
 #      positional so a batch-size sweep records them as cell params)
 #  25: curvature_beta (OPTIONAL — default 0.99; EMA of the P/Q metric and Nyström sketch; a batch-size
 #      sweep scales it as 0.99^(B/16) to keep its half-life in samples)
-#  26: precond_refresh_every (OPTIONAL — default 10; read only on the precond_method=eigh path)
+#  26: precond_refresh_every (OPTIONAL — default 10; read only on the precond_method=eigh path, so inert under
+#      the default gram_ns: the rank-k cadence is lowrank_refresh_every (14). Kept for old params' key order)
 #  27: center_stats (OPTIONAL — default 0; 1 = --cw_center_stats, 0 = --no-cw_center_stats, always explicit)
 #  28: merged_fro (OPTIONAL — default 0; 1 = --cw_merged_fro (merged Frobenius magnitude rule:
 #      ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
@@ -173,8 +174,9 @@ solved_args=()
 [ "$cw_solved_rho" = "1" ] && solved_args=(--cw_solved_rho)
 
 # Inverse-sqrt method. Default gram_ns (protagonist). Pass an explicit "eigh"/"higham" at
-# positional 9 to override; pass the empty string to fall through to train.py default None
-# -> curvature-whiten family default eigh (the legacy 8-positional behavior).
+# positional 9 to override. An empty positional 9 also gives gram_ns (${9:-gram_ns} substitutes
+# for empty as well as unset), so the train.py None -> eigh fallthrough is unreachable here.
+# --higham_iters (env HIGHAM_ITERS, default 8) is also gram_ns's Newton-Schulz iteration count.
 precond_args=()
 [ -n "$precond_method" ] && precond_args=(--precond_method "$precond_method" --higham_iters "${HIGHAM_ITERS:-8}")
 
