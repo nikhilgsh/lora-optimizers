@@ -76,6 +76,9 @@
 #  50: lowrank_dside_power (OPTIONAL — default 1; 1 | 0.5: net d-side power of the direction, 1 = msign(M S) Sᵀ with
 #      S Sᵀ = Q̂^-1 (today), 0.5 = DiMuon's split S½ = D^-1/4 (I + U(K^-1/4 - I)Uᵀ); always passed explicitly as
 #      --lowrank_dside_power)
+#  51: lowrank_refresh_core (OPTIONAL — default eigh; eigh | ns: how a Nystrom refresh forms the rank-k part, eigh = top-k
+#      eigenpairs of the l x l Ritz matrix, ns = eigendecomposition-free subspace iteration + k x k matrix core with a
+#      Gram-NS inverse sqrt; always passed explicitly as --lowrank_refresh_core)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -203,6 +206,11 @@ case "$lowrank_dside_power" in
     1|1.0) lowrank_dside_power=1.0 ;;
     0.5) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_dside_power (50) must be 1 or 0.5, got '$lowrank_dside_power'" >&2; exit 2 ;;
+esac
+lowrank_refresh_core=${51:-eigh}
+case "$lowrank_refresh_core" in
+    eigh|ns) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_refresh_core (51) must be eigh or ns, got '$lowrank_refresh_core'" >&2; exit 2 ;;
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
@@ -332,6 +340,7 @@ python train_lora.py \
     --lowrank_floor_pq_every "$lowrank_floor_pq_every" \
     --lowrank_dside_power "$lowrank_dside_power" \
     --cw_rside_whiten "$cw_rside_whiten" \
+    --lowrank_refresh_core "$lowrank_refresh_core" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \

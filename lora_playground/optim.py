@@ -4969,6 +4969,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     """
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
+                 lowrank_refresh_core="eigh",
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
@@ -4982,6 +4983,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if lowrank_refresh_basis not in {"cholqr", "eigh"}:
             raise ValueError(f"lowrank_refresh_basis must be cholqr/eigh, got {lowrank_refresh_basis!r}")
         self.lowrank_refresh_basis = str(lowrank_refresh_basis)
+        # Refresh core: how the l x l Rayleigh-Ritz matrix Kfull becomes the step's rank-k part
+        # (see _refresh_members). "eigh" (default): its eigenpairs, top k by KL mass -> U (d x k)
+        # orthonormal, K (k) diagonal. "ns": no eigendecomposition -- a k-dim subspace Z of span(Qg)
+        # by warm-started subspace iteration on (Kfull^1/2 - Kfull^-1/2)^2, U = Qg Z, and the
+        # compressed core Kc = Zᵀ Kfull Z kept as a k x k matrix with Kh = Kc^-1/2 from the Gram
+        # Newton-Schulz (gram_ns_inv_sqrt); the step applies I + U (Kc - I) Uᵀ and I + U (Kh - I) Uᵀ.
+        if lowrank_refresh_core not in {"eigh", "ns"}:
+            raise ValueError(f"lowrank_refresh_core must be eigh/ns, got {lowrank_refresh_core!r}")
+        self.lowrank_refresh_core = str(lowrank_refresh_core)
+        self._core_mat = self.lowrank_refresh_core == "ns"
+        if self._core_mat and (lowrank_live_spectrum or lowrank_innovation != "off"
+                               or lowrank_floor_ref != "diag_max"
+                               or float(lowrank_dside_power) != 1.0):
+            raise ValueError("lowrank_refresh_core='ns' (matrix core) supports lowrank_live_spectrum=False, "
+                             "lowrank_innovation='off', lowrank_floor_ref='diag_max', lowrank_dside_power=1 only (those read a diagonal K)")
         if not (self.kl_coupled and not self.soap_v and self.use_polar and self.diag_metric):
             raise ValueError("LowRankCurvatureWhitenLoRA supports the kl-diag-polar product branch only.")
         # Streaming dump (scripts/diag/refresh_samples.py): EVERY step, for the
@@ -5095,6 +5111,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["G"] = torch.stack([self._probe_columns(i, side, 0, d, ell - k)
                                               for i in idxs]).to(dev)
                     names = ("U", "K", "Ny", "Dw", "G", "nref")
+                if self._core_mat:     # k x k cores Kc, Kh = Kc^-1/2 (I = no rank-k part yet)
+                    eye_k = torch.eye(k, dtype=torch.float32, device=dev).expand(n, k, k)
+                    store["Kc"], store["Kh"] = eye_k.clone(), eye_k.clone()
+                    names = names + ("Kc", "Kh")
                 self._lr_store[((d_in, d_out), side)] = store
                 for j, i in enumerate(idxs):
                     st = self.pair_state[i]
@@ -5171,6 +5191,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """Called by checkpoint.apply_checkpoint. A checkpoint written with lowrank_floor_ref="lambda_max"
         carries lrF*_<side> state; resuming it with "diag_max" would silently change the step's metric
         mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
+        self._core_after_load()
         self._pq_after_load()
         self._rsw_after_load()
         if self._lf_on:
@@ -5187,6 +5208,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             f"checkpoint carries lowrank_floor_ref='lambda_max' state ({', '.join(found[:5])}...) but this run has "
             f"lowrank_floor_ref={self.lowrank_floor_ref!r}: resume with --lowrank_floor_ref lambda_max, or set "
             "LOWRANK_FLOOR_ALLOW_DROP=1 to discard it and switch the floor to diag_max.")
+
+    def _core_after_load(self):
+        """lowrank_refresh_core: an "ns" checkpoint (lrKc_/lrKh_ entries) cannot resume an "eigh" run (its K is
+        not the step's operator); an "eigh" checkpoint resumes an "ns" run exactly as Kc = diag(K), Kh = diag(K^-1/2)
+        on the pairs it refreshed (their cores are still I after the load)."""
+        if not self._core_mat:
+            found = sorted({k for st in self.pair_state.values() for k in st if k.startswith(("lrKc_", "lrKh_"))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_refresh_core='ns' state ({', '.join(found[:4])}...); "
+                                 "resume with --lowrank_refresh_core ns")
+            return
+        for s in self._lr_store.values():
+            k = s["K"].shape[1]
+            eye = torch.eye(k, dtype=torch.float32, device=s["Kc"].device)
+            ident = (s["Kc"] - eye).abs().flatten(1).amax(-1) == 0
+            conv = ident & (s["nref"] > 0)
+            if bool(conv.any()):
+                Kd = s["K"].clamp_min(1e-8)
+                s["Kc"].copy_(torch.where(conv.view(-1, 1, 1), torch.diag_embed(Kd), s["Kc"]))
+                s["Kh"].copy_(torch.where(conv.view(-1, 1, 1), torch.diag_embed(Kd.rsqrt()), s["Kh"]))
+        self._lr_cache = {}
 
     def _lf_esqrt(self, Dw, c):
         """E^1/2 = (D0/(D0 + c))^1/2 with D0 = Dw/max Dw (the diagonal of the last refresh), c (n,) = _lf_c."""
@@ -5566,6 +5608,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """(D, U, K) on CPU, fp32: the step applies D^1/2 (I + U(K - I)Uᵀ) D^1/2 on pair i's `side`
         (U: d x k, None without a rank-k part). The scoring hook for offline checks
         (scripts/diag/metric_vs_truth.used_state)."""
+        if self._core_mat:
+            raise NotImplementedError("applied_dside_factors returns a diagonal K; lowrank_refresh_core='ns' has a "
+                                      "k x k core (use realized_dside_metric)")
         S = self.pair_state[i]
         Q, P = S["Q"].float(), S["P"].float()
         x, other = (Q, P) if side == "A" else (P, Q)
@@ -5783,6 +5828,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 torch.linalg.solve_triangular(Ci, Y.transpose(-2, -1), upper=False)
                 torch.linalg.solve_triangular(Ci.transpose(-2, -1), Y, upper=True, left=False)
             Mb.index_select(0, torch.arange(n, device=dev))
+            if self._core_mat:      # lowrank_refresh_core="ns" runs no eigh
+                continue
             lam, V = torch.linalg.eigh(Mb)
             lam = lam.clamp_min(1e-8)
             sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
@@ -5985,7 +6032,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     U, km1, _ = g[side]
                     j = list(idxs).index(i)
                     U = U[j].double().cpu()
-                    R = R + (U * km1[j].double().cpu()) @ U.T
+                    if km1.dim() == 3:      # matrix core (lowrank_refresh_core="ns")
+                        R = R + U @ km1[j].double().cpu() @ U.T
+                    else:
+                        R = R + (U * km1[j].double().cpu()) @ U.T
         self._lr_cache = {}
         if self._hb_on and self._hb_layout[i].get(side):
             hs, _, _ = head_block_damped_isqrt(S[f"hbH_{side}"].unsqueeze(0), x.unsqueeze(0), self._hb_delta(),
@@ -6156,6 +6206,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._lf_on:     # lowrank_floor_ref="lambda_max": U' = E^1/2 U T, K' (see the class docstring)
                 U = (self._lf_esqrt(s["Dw"], self._lf_c(s)).unsqueeze(-1) * self._U(s)) @ s["FT"]
                 lam = s["FK"]
+            elif self._core_mat:   # lowrank_refresh_core="ns": k x k cores Kc - I, Kh - I
+                eye = torch.eye(s["Kc"].shape[-1], dtype=s["Kc"].dtype, device=s["Kc"].device)
+                out[side] = (self._U(s), s["Kc"] - eye, s["Kh"] - eye)
+                continue
             else:
                 U, lam = self._U(s), s["K"]
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
@@ -6214,8 +6268,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         sq = dmp.sqrt()
         if side == "A":                     # F = A (r x d_in): Ã = A * sqrt(Q_dmp)
             FU = (F * sq.unsqueeze(1)) @ U                                   # n x r x k
+            if km1.dim() == 3:                                               # matrix core (refresh_core="ns")
+                return (FU @ km1) @ FU.transpose(-2, -1)
             return (FU * km1.unsqueeze(1)) @ FU.transpose(-2, -1)
         FU = U.transpose(-2, -1) @ (sq.unsqueeze(-1) * F)                      # n x k x r   (F = B, d_out x r)
+        if km1.dim() == 3:
+            return FU.transpose(-2, -1) @ (km1 @ FU)
         return FU.transpose(-2, -1) @ (km1.unsqueeze(-1) * FU)
 
     @staticmethod
@@ -6223,6 +6281,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """Apply R̂^-1/2 = I + U (K^-1/2 - I) Uᵀ: on the right for A (z: r x d),
         on the left for B (z: d x r)."""
         U, _, kmh = lr[side]
+        if kmh.dim() == 3:                  # matrix core (refresh_core="ns"): I + U (Kh - I) Uᵀ
+            if side == "A":
+                return z + ((z @ U) @ kmh) @ U.transpose(-2, -1)
+            return z + U @ (kmh @ (U.transpose(-2, -1) @ z))
         if side == "A":
             return z + ((z @ U) * kmh.unsqueeze(1)) @ U.transpose(-2, -1)
         return z + U @ (kmh.unsqueeze(-1) * (U.transpose(-2, -1) @ z))
@@ -6393,9 +6455,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s = self._lr_store[(gkey, side)]
                 # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
                 # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
-                js = [j for j, i in enumerate(idxs)
-                      if (force or self._due(i, step))
-                      and self.pair_state[i][dkey].abs().max() > 0 and s["Ny"][j].abs().max() > 0]
+                due = [j for j, i in enumerate(idxs) if force or self._due(i, step)]
+                if not due:
+                    continue
+                # one device check (one host sync) per (group, side) for all due members
+                dt = torch.tensor(due, device=s["Ny"].device)
+                seen = ((torch.stack([self.pair_state[idxs[j]][dkey] for j in due]).abs().amax(-1) > 0)
+                        & (s["Ny"].index_select(0, dt).abs().flatten(1).amax(-1) > 0))
+                js = [j for j, ok in zip(due, seen.tolist()) if ok]
                 if js:
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
@@ -6479,6 +6546,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
         res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
         Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
+        if self._core_mat:     # lowrank_refresh_core="ns": no eigendecomposition
+            # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
+            Uw = sc.unsqueeze(-1) * U_all.index_select(0, jt).float()
+            U, Kc, Kh = self._ns_core(Qg, Kfull, Uw)
+            self._refresh_write_ns(idxs, js, jt, side, s, step, U, Kc, Kh, raw.clamp_min(floor), d, k, ell)
+            return
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
         sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
@@ -6511,6 +6584,132 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
         if self._lf_on:
             self._lf_refit(s, js)
+
+    # lowrank_refresh_core="ns" (see _ns_core): inverse subspace iterations for the dropped (l - k)-subspace, the
+    # shift c of H + cI, and the relative damping of the Gram-NS inverse square roots (the eigh core clamps at 1e-8).
+    NS_SUBSPACE_ITERS = 24
+    NS_SHIFT = 0.05
+    NS_ISQRT_EPS = 1e-8
+
+    @torch.no_grad()
+    def _ns_core(self, Qg, Kfull, Uw):
+        """Eigendecomposition-free rank-k core from the refresh's Rayleigh-Ritz matrix.
+
+        Qg (n, d, l) orthonormal, Kfull (n, l, l) SPD: the refreshed metric on span(Qg) is
+        R_l = I + Qg (Kfull - I) Qgᵀ. The "eigh" core keeps the k eigenpairs of Kfull with the largest KL mass
+        f(λ) = λ - 1 - log λ. Here h(λ) = (λ^1/2 - λ^-1/2)^2 = λ - 2 + 1/λ orders the eigenvalues as f does on each
+        side of λ = 1 (both are 0 at 1 and increase with |log λ|), and
+            H = Kfull + Kfull^-1 - 2I = (Kfull^1/2 - Kfull^-1/2)^2,      Kfull^-1 = (Kfull^-1/2)^2  (Gram NS),
+        the DROPPED (l - k)-subspace (smallest h) is found by inverse subspace iteration with a Cholesky factor of
+        H + cI (c = NS_SHIFT; the iterated map (H + cI)^-1 is bounded by 1/c, so its Cholesky-QR stays conditioned):
+            Z_w = orth(Qgᵀ Uw)  (Uw: the previous U re-based to the new coordinates -- the warm top-k guess),
+            W_0 = orth((I - Z_w Z_wᵀ) G0),   W_{t+1} = orth((H + cI)^-1 W_t),   t < NS_SUBSPACE_ITERS,
+            ((H + cI)^-1 = Lh^-ᵀ Lh^-1 from its Cholesky factor, formed once),
+            Z = orth((I - W Wᵀ) Z_w)   (the kept k-subspace, orthonormal in l coordinates),
+            U = Qg Z (d x k, Uᵀ U = I),   Kc = Zᵀ Kfull Z,   Kh = Kc^-1/2  (Gram NS),
+        and the step applies R̂ = I + U (Kc - I) Uᵀ and R̂^-1/2 = I + U (Kh - I) Uᵀ (exact for Uᵀ U = I): the
+        compression of R_l onto span(U). When span(Z) is the top-k invariant subspace of H this is the eigh core's
+        operator exactly (Kc = Vᵀ diag(λ) V for an orthonormal basis V of that subspace); otherwise it differs by the
+        directions near the selection boundary. G0 (l x (l - k)) is a fixed Gaussian. orth = Cholesky-QR.
+        Returns U (n, d, k), Kc, Kh (n, k, k), fp32; TF32 off for these l x l, l x k products.
+
+        Cost per (group, side): two Gram-NS inverse square roots (l x l, k x k), one l x l Cholesky and
+        NS_SUBSPACE_ITERS (l x l) @ (l x (l - k)) products with a (l - k) Cholesky-QR each; host syncs: one per
+        Cholesky PD check (see `pd`)."""
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            Kfull = self._sym(Kfull.float())
+            n, ell = Kfull.shape[0], Kfull.shape[-1]
+            k = Uw.shape[-1]
+            dev, dt = Kfull.device, Kfull.dtype
+
+            def orth(X):     # Cholesky-QR with a relative jitter
+                G = X.transpose(-2, -1) @ X
+                G = self._sym(G) + 1e-7 * G.diagonal(dim1=-2, dim2=-1).mean(-1).clamp_min(1e-30).view(-1, 1, 1) \
+                    * torch.eye(G.shape[-1], dtype=dt, device=dev)
+                L, _ = torch.linalg.cholesky_ex(G)
+                return torch.linalg.solve_triangular(L, X.transpose(-2, -1), upper=False).transpose(-2, -1)
+            def pd(M):       # (M + sI, chol): s = 0 unless M is not numerically PD (s raised x10 per failing member)
+                eye_m = torch.eye(M.shape[-1], dtype=dt, device=dev)
+                s0 = 1e-7 * M.diagonal(dim1=-2, dim2=-1).abs().mean(-1).clamp_min(1e-30).view(-1, 1, 1)
+                sh = torch.zeros_like(s0)
+                for _ in range(10):
+                    L, info = torch.linalg.cholesky_ex(M + sh * eye_m)
+                    bad = (info != 0).view(-1, 1, 1)
+                    if not bool(bad.any()):           # one host sync per call; retries only on a failing batch
+                        return M + sh * eye_m, L
+                    sh = torch.where(bad, torch.maximum(sh * 10.0, s0), sh)
+                raise torch.linalg.LinAlgError("lowrank_refresh_core='ns': matrix not PD after shift retries")
+            # Kfull is PSD in exact arithmetic; in fp32 the Nystrom shift subtraction can leave it slightly
+            # indefinite (the eigh core clamps those eigenvalues at 1e-8): shift the failing members just enough
+            # for a Cholesky factor to exist.
+            Kfull, _ = pd(Kfull)
+            Zw = orth(Qg.transpose(-2, -1) @ Uw)
+            p = ell - k
+            if p > 0:
+                Kih = gram_ns_inv_sqrt(Kfull, nsteps=self.higham_iters, eps=self.NS_ISQRT_EPS, eps_relative=True)
+                H = self._sym(Kfull + Kih @ Kih)
+                H.diagonal(dim1=-2, dim2=-1).add_(self.NS_SHIFT - 2.0)                         # H + cI
+                _, Lh = pd(H)
+                # (H + cI)^-1 = Lh^-ᵀ Lh^-1 formed once (eigenvalues in [1/(h_max + c), 1/c]; the wanted top end is
+                # the accurate one), so each iteration is one l x l x (l - k) matmul and a Cholesky-QR, no solver call
+                Li = torch.linalg.solve_triangular(Lh, torch.eye(ell, dtype=dt, device=dev).expand(n, ell, ell),
+                                                   upper=False)
+                Minv = self._sym(Li.transpose(-2, -1) @ Li)
+                gen = torch.Generator(device="cpu").manual_seed(7919)
+                G0 = torch.randn(ell, p, generator=gen).to(device=dev, dtype=dt).expand(n, ell, p)
+                W = orth(G0 - Zw @ (Zw.transpose(-2, -1) @ G0))
+                for _ in range(self.NS_SUBSPACE_ITERS):
+                    W = orth(Minv @ W)
+                Z = Zw - W @ (W.transpose(-2, -1) @ Zw)
+                Z = orth(orth(Z))                                                               # CholQR2
+            else:
+                Z = Zw
+            Kc = self._sym(Z.transpose(-2, -1) @ Kfull @ Z)
+            Kh = self._sym(gram_ns_inv_sqrt(Kc, nsteps=self.higham_iters, eps=self.NS_ISQRT_EPS, eps_relative=True))
+            U = Qg @ Z
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+        return U, Kc, Kh
+
+    def _refresh_write_ns(self, idxs, js, jt, side, s, step, U, Kc, Kh, Dw_new, d, k, ell):
+        """Write a "ns" refresh of members js: U, the cores, K = diag(Kc) (a record only; the step reads Kc, Kh),
+        Dw, nref, and the re-seeded probe sketch Ny = R̂ [U | G] -- batched over the members (G per pair from its
+        seed, as the "eigh" path)."""
+        if not bool(torch.isfinite(Kh).all() & torch.isfinite(U).all()):    # one host sync per (group, side)
+            raise torch.linalg.LinAlgError("lowrank_refresh_core='ns': non-finite core")
+        self._set_U(s, js, U)
+        if self._compact:          # the probe must be built from the U the step will read
+            if self._step_compiled is not None:
+                self._G_hold.pop(s["_ckey"], None)
+            U = self._U(s).index_select(0, jt)
+        s["Kc"].index_copy_(0, jt, Kc)
+        s["Kh"].index_copy_(0, jt, Kh)
+        s["K"].index_copy_(0, jt, Kc.diagonal(dim1=-2, dim2=-1).contiguous())
+        s["Dw"].index_copy_(0, jt, Dw_new)
+        s["nref"].index_add_(0, jt, torch.ones_like(jt, dtype=s["nref"].dtype))
+        cols = []
+        for t, j in enumerate(js):
+            i = idxs[j]
+            st = self.pair_state[i]
+            st.pop(f"lrOm_{side}", None)
+            if self._compact:
+                st.pop(f"lrG_{side}", None)
+                cols.append(self._gen_columns(i, side, step, d, ell - k, U.device))
+            else:
+                cols.append(self._probe_columns(i, side, step, d, ell - k).to(U.device))
+        Gn = torch.stack(cols)
+        if self._compact:
+            s["gstep"].index_fill_(0, jt, step)
+        else:
+            s["G"].index_copy_(0, jt, Gn)
+        On = torch.cat([U, Gn], -1)
+        eye = torch.eye(k, dtype=Kc.dtype, device=Kc.device)
+        Ny = On + U @ ((Kc - eye) @ (U.transpose(-2, -1) @ On))                                  # R̂ Om
+        s["Ny"].index_copy_(0, jt, Ny.to(s["Ny"].dtype))
 
     def step(self, closure=None):
         self._lr_cache = {}
@@ -16219,6 +16418,7 @@ def build_optimizer(
     lowrank_floor_pq_every: int = 1,
     cw_rside_whiten: str = "msign",
     lowrank_dside_power: float = 1.0,
+    lowrank_refresh_core: str = "eigh",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

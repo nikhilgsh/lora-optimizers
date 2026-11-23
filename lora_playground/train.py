@@ -1501,6 +1501,13 @@ def make_parser():
                         help="kl-lowrank-polar-lora, --lowrank_floor_ref prequential only: add the step's gradient "
                              "to the selector's window (moments, or the first window's CV folds) only on steps "
                              "t with t %% N == 0 (default 1 = every step).")
+    parser.add_argument("--lowrank_refresh_core", choices=["eigh", "ns"], default="eigh",
+                        help="kl-lowrank-polar-lora: how a Nystrom refresh turns the l x l Rayleigh-Ritz matrix into "
+                             "the step's rank-k part. eigh (default): its top-k eigenpairs by KL mass (U, diagonal K). "
+                             "ns: no eigendecomposition -- warm-started subspace iteration on "
+                             "(K^1/2 - K^-1/2)^2 for the k-subspace, a k x k core Kc and Kc^-1/2 by Gram Newton-Schulz; "
+                             "the step applies I + U(Kc^-1/2 - I)U^T. Needs --lowrank_floor_ref diag_max, "
+                             "--no-lowrank_live_spectrum, --lowrank_innovation off, --lowrank_dside_power 1.")
     parser.add_argument("--lowrank_dside_power", type=float, choices=[1.0, 0.5], default=1.0,
                         help="kl-lowrank-polar-lora: net d-side power of the direction. 1 (default): "
                              "msign(M S) S^T with S S^T = D^-1/2 R^-1 D^-1/2 (the full metric inverse). 0.5: DiMuon's "
@@ -2177,6 +2184,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
                       ("cw_rside_whiten", "msign")):
         if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
             raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if getattr(args, "lowrank_refresh_core", "eigh") != "eigh" and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--lowrank_refresh_core is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
@@ -2270,6 +2279,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_floor_pq_every=args.lowrank_floor_pq_every,
         lowrank_dside_power=getattr(args, "lowrank_dside_power", 1.0),
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
+        lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2502,6 +2512,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_floor_pq_every": getattr(optimizer, "lowrank_floor_pq_every", args.lowrank_floor_pq_every),
             "lowrank_dside_power": getattr(optimizer, "lowrank_dside_power", getattr(args, "lowrank_dside_power", 1.0)),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
+            "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),

@@ -170,6 +170,9 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora, precond one-sided: r-side whitening of the direction. "msign" = msign(M S) (instantaneous
     # Gram); "expected_gram" = L^-1/2 M S with L the EMA of the whitened gradients' r x r Gram plus a held-out ridge.
     cw_rside_whiten: str = "msign"
+    # kl-lowrank-polar-lora: Nystrom refresh core. "eigh" = top-k eigenpairs of the l x l Ritz matrix (U, diagonal K);
+    # "ns" = eigendecomposition-free: subspace-iteration k-subspace + k x k matrix core and its Gram-NS inverse sqrt.
+    lowrank_refresh_core: str = "eigh"
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0
