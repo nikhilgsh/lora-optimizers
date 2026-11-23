@@ -173,6 +173,12 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora: Nystrom refresh core. "eigh" = top-k eigenpairs of the l x l Ritz matrix (U, diagonal K);
     # "ns" = eigendecomposition-free: subspace-iteration k-subspace + k x k matrix core and its Gram-NS inverse sqrt.
     lowrank_refresh_core: str = "eigh"
+    # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
+    # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
+    msign_precision: str = "fp32"
+    # dimuon-lora: "vendored" = third_party.dimuon._polar_express (fp16, its own 5 steps; unchanged), "gram" = the
+    # recipe's routine (optim.msign_gram_shared) at muon_ns_steps iterations and msign_precision.
+    dimuon_msign: str = "vendored"
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0

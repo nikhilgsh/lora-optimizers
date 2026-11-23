@@ -18,6 +18,12 @@
 #      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
 #  17: warmup_steps (OPTIONAL — default 0; linear lr warmup, update t uses peak*min(1, t/W); accepted only with
 #      lr_scheduler hold_power, linear or cosine (HF constant ignores it); always passed explicitly as --warmup_steps)
+#  18: dimuon_msign (OPTIONAL — default vendored; vendored = third_party.dimuon._polar_express (fp16, 5 steps), gram =
+#      the Nystrom recipe's routine optim.msign_gram_shared (dimuon-lora only); always passed explicitly)
+#  19: msign_precision (OPTIONAL — default fp32; fp32 | fp16 | bf16 GEMM operands of the gram routine; must stay fp32
+#      with dimuon_msign vendored; always passed explicitly as --msign_precision)
+#  20: msign_iters (OPTIONAL — default 5; PolarExpress iterations of the gram routine; always passed explicitly as
+#      --muon_ns_steps, which the vendored routine does not read)
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
@@ -118,6 +124,20 @@ case "$lr_scheduler:$warmup_steps" in
 esac
 # Schedule-Free outer loop (lora_playground/schedule_free.py): "off" or a comma key=val spec without the sf_
 # prefix (e.g. step=polyak,m=1,beta=0.9,warmup_steps=50). Every --schedule_free/--sf_* flag is rendered explicitly.
+dimuon_msign=${18:-vendored}
+msign_precision=${19:-fp32}
+msign_iters=${20:-5}
+case "$dimuon_msign:$msign_precision" in
+    vendored:fp32|gram:fp32|gram:fp16|gram:bf16) ;;
+    *) echo "sweep_dimuon_generic: dimuon_msign (18) / msign_precision (19) must be vendored:fp32 or gram:{fp32,fp16,bf16}, got '$dimuon_msign:$msign_precision'" >&2; exit 2 ;;
+esac
+if [ "$dimuon_msign" = "gram" ] && [ "$optimizer" != "dimuon-lora" ]; then
+    echo "sweep_dimuon_generic: dimuon_msign=gram needs dimuon-lora, got '$optimizer'" >&2; exit 2
+fi
+case "$msign_iters" in
+    ''|*[!0-9]*|0) echo "sweep_dimuon_generic: msign_iters (20) must be a positive integer, got '$msign_iters'" >&2; exit 2 ;;
+esac
+msign_args=(--dimuon_msign "$dimuon_msign" --msign_precision "$msign_precision" --muon_ns_steps "$msign_iters")
 sf_args=($(python -m lora_playground.schedule_free argv "$sf")) || { echo "sweep_dimuon_generic: bad sf spec '$sf'" >&2; exit 2; }
 
 python train_lora.py \
@@ -148,4 +168,5 @@ python train_lora.py \
     "${geom_args[@]}" \
     "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
+    "${msign_args[@]}" \
     "${sf_args[@]}"

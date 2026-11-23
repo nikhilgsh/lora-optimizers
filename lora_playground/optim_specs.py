@@ -388,12 +388,26 @@ def _build_dimuon(model, config):
     hyperparameters are the reference defaults (no grad clipping, fp16 Polar
     Express, damping 1e-4, bf16 stored momentum); lr and beta1 (plain EMA
     momentum, reference default 0.9 = the CLI default) come from the run.
-    Per-factor step: ||dW||_F = lr * sqrt(r) * (r/32)^0.175."""
+    Per-factor step: ||dW||_F = lr * sqrt(r) * (r/32)^0.175.
+    config.dimuon_msign="gram": the same update with the recipe's msign (dimuon_gram.DimuonGramMsign) at
+    config.muon_ns_steps iterations and config.msign_precision operands; "vendored" (default) is unchanged."""
     pairs = _collect_lora_pairs(model)
     if not pairs:
         raise ValueError("No LoRA (A,B) tensors found on model for dimuon-lora.")
+    params = [p for A, B in pairs for p in (A, B)]
+    if config.dimuon_msign == "gram":
+        from .dimuon_gram import DimuonGramMsign
+        print(f"[dimuon-lora] msign=gram precision={config.msign_precision} ns_steps={config.muon_ns_steps}",
+              flush=True)
+        return DimuonGramMsign(params, lr=config.lr, beta1=config.beta1, ns_steps=config.muon_ns_steps,
+                               msign_precision=config.msign_precision)
+    if config.dimuon_msign != "vendored":
+        raise ValueError(f"dimuon_msign must be 'vendored' or 'gram', got {config.dimuon_msign!r}")
+    if config.msign_precision != "fp32":
+        raise ValueError("msign_precision applies to dimuon-lora only with dimuon_msign='gram' "
+                         "(the vendored routine is fp16 by construction)")
     from .third_party.dimuon import Dimuon as _DimuonRef
-    return _DimuonRef([p for A, B in pairs for p in (A, B)], lr=config.lr, beta1=config.beta1)
+    return _DimuonRef(params, lr=config.lr, beta1=config.beta1)
 
 
 spec("dimuon-lora", build=_build_dimuon)

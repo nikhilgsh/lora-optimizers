@@ -29,7 +29,7 @@ def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", d
     """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
     optimizer without a compiled path (so a caller cannot silently run eager).
     whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`."""
-    if type(optim) is _dm.Dimuon:
+    if is_dimuon_ref(optim):
         return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
                                whole_step=whole_step)
     if whole_step:
@@ -42,7 +42,25 @@ def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", d
 def supports_step_compile(optim):
     # cw_merged_fro is not traced here: an optimizer with it on runs the eager step
     return (isinstance(optim, CurvatureWhitenLoRA) and not getattr(optim, "cw_merged_fro", False)) \
-        or type(optim) is _dm.Dimuon
+        or is_dimuon_ref(optim)
+
+
+def is_dimuon_ref(optim):
+    """The vendored Dimuon, or `dimuon_gram.DimuonGramMsign` (the same step with the shared msign): the two
+    optimizers `_install_dimuon` compiles."""
+    from .dimuon_gram import DimuonGramMsign
+    return type(optim) in (_dm.Dimuon, DimuonGramMsign)
+
+
+def _dimuon_polar(inner, precision):
+    """The msign of one DiMuon shape group. `precision` is the vendored routine's ("fp16" / "fp32" / "fp64"), or
+    "gram:<msign_precision>:<nsteps>" for the shared Gram-space routine (`optim.msign_gram_shared`;
+    `DimuonGramMsign.polar_key`)."""
+    if precision.startswith("gram:"):
+        from .optim import msign_gram_shared
+        _, mp, nsteps = precision.split(":")
+        return msign_gram_shared((inner,), int(nsteps), mp)[0].to(inner.dtype)
+    return _dm._polar_express(inner, precision)
 
 
 # ── Dimuon ──────────────────────────────────────────────────────────────────
@@ -67,7 +85,7 @@ def _dimuon_group(ps, gs, moms, neg_target, *, beta1, damping, precision, state_
         m.copy_(stored[i])
     inner = left[..., :, None] * m_new * right[..., None, :]
     live = torch.linalg.vector_norm(inner, dim=(-2, -1)) > 0
-    polar = _dm._polar_express(inner, precision)
+    polar = _dimuon_polar(inner, precision)
     d = left[..., :, None] * polar * right[..., None, :]
     dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
     delta = torch.where(live[:, None, None], neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny),
@@ -109,7 +127,7 @@ def _install_dimuon(optim, mode=None, fullgraph=False, backend="inductor", dynam
         if f is None:
             def body(ps, gs, moms, neg_target):
                 _dimuon_group(ps, gs, moms, neg_target, beta1=beta1, damping=optim.damping,
-                              precision=optim.precision, state_dtype=optim.state_dtype,
+                              precision=getattr(optim, "polar_key", optim.precision), state_dtype=optim.state_dtype,
                               momentum_dtype=optim.momentum_dtype)
             f = fns[beta1] = torch.compile(body, mode=mode, fullgraph=fullgraph, backend=backend,
                                            dynamic=dynamic)
@@ -169,7 +187,8 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         f = fns.get(beta1)
         if f is None:
             def body(groups):
-                _dimuon_whole(groups, beta1=beta1, damping=optim.damping, precision=optim.precision,
+                _dimuon_whole(groups, beta1=beta1, damping=optim.damping,
+                              precision=getattr(optim, "polar_key", optim.precision),
                               state_dtype=optim.state_dtype, momentum_dtype=optim.momentum_dtype)
             f = fns[beta1] = torch.compile(body, mode=mode, fullgraph=fullgraph, backend=backend,
                                            dynamic=dynamic)

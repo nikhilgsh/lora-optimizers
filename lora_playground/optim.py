@@ -1845,7 +1845,7 @@ class CurvatureWhitenLoRA(Optimizer):
                  dump_pre_polar_pairs=None, dump_pre_polar_max_pairs=6,
                  cw_small_side=True, center_stats=False, cw_rside_switch_step=None,
                  cw_rside_estimator=None, cw_rside_direction=None, cw_rside_switch_kind="both",
-                 cw_rside_ramp_steps=0, head_split_msign="off"):
+                 cw_rside_ramp_steps=0, head_split_msign="off", msign_precision="fp32"):
         pairs = collect_lora_pairs(model, adapter_name)
         if not pairs:
             raise ValueError("No LoRA (A,B) tensors found on model.")
@@ -2059,6 +2059,16 @@ class CurvatureWhitenLoRA(Optimizer):
                 "use_polar=True (an optimizer that applies one at all). On a "
                 "no-msign spec it would silently do nothing.")
         self.msign = msign
+        # msign_precision: GEMM operand precision of the paired PolarExpress msign (`_polar_pair`);
+        # "fp32" (default) is the unchanged path. Half precision reaches only `_polar_pair`, so a
+        # configuration that routes the polar elsewhere is refused rather than left silently fp32.
+        if msign_precision not in MSIGN_PRECISIONS:
+            raise ValueError(f"msign_precision must be one of {MSIGN_PRECISIONS}, got {msign_precision!r}")
+        if msign_precision != "fp32" and not (use_polar and polar_method == "polar_express"
+                                              and msign == "full" and head_split_msign == "off"):
+            raise ValueError("msign_precision != 'fp32' applies to the paired PolarExpress msign only: needs "
+                             "use_polar, polar_method='polar_express', msign='full', head_split_msign='off'")
+        self.msign_precision = str(msign_precision)
         if rdinv_variant not in {"A", "B", "VN"}:
             raise ValueError(f"rdinv_variant must be 'A', 'B', or 'VN', got {rdinv_variant!r}")
         if rdinv_variant == "VN" and not diag_metric:
@@ -3289,7 +3299,11 @@ class CurvatureWhitenLoRA(Optimizer):
     def _polar_pair(self, zA, zB):
         """`_polar_ns_guarded` (PolarExpress branch) on both sides at once: each side is
         Frobenius-normalized on its own, and the r x r Gram iterations of the two run as one
-        batch (`_polar_express_gram_multi`)."""
+        batch (`_polar_express_gram_multi`). msign_precision != "fp32": half-precision GEMM operands
+        (`msign_gram_shared`, the routine DiMuon runs under dimuon_msign="gram")."""
+        if self.msign_precision != "fp32":
+            outA, outB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps)
+            return outA, outB
         eps = self.eps
         Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in (zA, zB)]
         outA, outB = _polar_express_gram_multi(Xs, nsteps=self.ns_steps, dtype=torch.float32)
@@ -5657,6 +5671,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError(f"cw_rside_whiten must be 'msign' or 'expected_gram', got {cw_rside_whiten!r}")
         self.cw_rside_whiten = str(cw_rside_whiten)
         self._rsw_on = self.cw_rside_whiten == "expected_gram"
+        if self._rsw_on and self.msign_precision != "fp32":
+            raise ValueError("cw_rside_whiten='expected_gram' replaces the msign, so msign_precision would do nothing")
         self._rsw_have_tau = None
         if not self._rsw_on:
             return
@@ -8667,13 +8683,23 @@ def _polar_express_gram_batched(
     return out.transpose(-2, -1) if tall else out
 
 
-def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2):
+MSIGN_PRECISIONS = ("fp32", "fp16", "bf16")
+
+
+def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2,
+                              precision="fp32"):
     """`_polar_express_gram_batched(X, nsteps, pre_norm="none")` for every X in `Xs`
     (each (n_i, p_i, q_i), already normalized), with the r x r Gram-space iterations of
     all of them run as ONE batch: every X must share its small side r = min(p_i, q_i).
     Per matrix the arithmetic is the batched function's (Gram R = X Xᵀ, the same
     coefficients, the restart re-forms R from Q X, out = Q X); only the batch axis of the
-    r x r products is longer. Returns the list of polar factors in the inputs' orientations."""
+    r x r products is longer. Returns the list of polar factors in the inputs' orientations.
+
+    precision="fp32" (default): every product in `dtype` (fp32 with TF32 off). "fp16" / "bf16":
+    `_polar_express_gram_multi_half` (half-precision GEMM operands, fp32 accumulation)."""
+    if precision != "fp32":
+        return _polar_express_gram_multi_half(Xs, nsteps=nsteps, safety_factor=safety_factor,
+                                              restart_at=restart_at, precision=precision)
     X0s, talls = [], []
     for X in Xs:
         X = X.float()
@@ -8715,6 +8741,78 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         o = (q @ x).float()
         outs.append(o.transpose(-2, -1) if tall else o)
     return outs
+
+
+def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=2, precision="fp16"):
+    """`_polar_express_gram_multi` with every matrix product's OPERANDS in half precision
+    (fp16 or bf16) and its accumulation in fp32 (cuBLAS half GEMMs accumulate in fp32; the
+    product is rounded to half once, then upcast). The elementwise polynomial
+    M = a I + b R + c R², the symmetrization of R and the output are fp32. Same coefficients,
+    restart and orientation handling as the fp32 path (Gram NS, Dao 2026, Algorithm 3):
+
+        X0 = h(X / safety),  R = f(X0 X0ᵀ),  Q = I
+        t = 1..nsteps:  [t = restart_at + 1: X0 = h(Q X0), R = f(X0 X0ᵀ), Q = I]
+                        M = a I + b R + c f(R R),  Q = f(M Q),  R = sym(f(f(M R) M))
+        out = f(Q X0)
+
+    h = round to half, f(.) = half-operand product upcast to fp32, sym(R) = (R + Rᵀ)/2.
+    The restart is load-bearing: a half-rounded Gram carries spurious eigenvalues that the
+    R <- M R M recursion amplifies, and re-forming R from the current iterate resets them.
+    Measured on the Llama-3.2-1B r256 step-562 momenta (scripts/bench/msign_shared_routine.py):
+    at fp16 the output agrees with the fp32 path at the same nsteps to cos >= 0.99996 per
+    factor; without the restart the worst factor falls to cos 0.96; bf16 (7-bit mantissa vs
+    fp16's 10) is ~8x further from fp32 (worst cos 0.9977). Inputs are Frobenius-normalized
+    by the caller (entries <= 1), so fp16's range is not binding."""
+    if precision not in ("fp16", "bf16"):
+        raise ValueError(f"precision must be one of {MSIGN_PRECISIONS}, got {precision!r}")
+    h = torch.float16 if precision == "fp16" else torch.bfloat16
+
+    def f(a, b):
+        return (a.to(h) @ b.to(h)).float()
+
+    X0s, talls = [], []
+    for X in Xs:
+        X = X.float()
+        tall = X.shape[-2] > X.shape[-1]
+        X0s.append(((X.transpose(-2, -1) if tall else X) / safety_factor).to(h))
+        talls.append(tall)
+    r = X0s[0].shape[-2]
+    if any(x.shape[-2] != r for x in X0s):
+        raise ValueError("_polar_express_gram_multi needs a common small side")
+    sizes = [x.shape[0] for x in X0s]
+    coeffs = _polar_express_horizon_coeffs(nsteps)
+
+    def gram(xs):
+        R = torch.cat([(x @ x.transpose(-2, -1)).float() for x in xs])
+        return 0.5 * (R + R.transpose(-2, -1))
+
+    eye_b = torch.eye(r, dtype=torch.float32, device=X0s[0].device).expand(sum(sizes), r, r)
+    R = gram(X0s)
+    Q = eye_b.clone()
+    for t, (a, b, c) in enumerate(coeffs, start=1):
+        if restart_at is not None and t == restart_at + 1:
+            X0s = [(q.to(h) @ x) for q, x in zip(Q.split(sizes), X0s)]
+            R = gram(X0s)
+            Q = eye_b.clone()
+        M = (b * R) + (c * f(R, R))
+        M.diagonal(dim1=-2, dim2=-1).add_(a)
+        Q = f(M, Q)
+        R = f(f(M, R), M)
+        R = 0.5 * (R + R.transpose(-2, -1))
+    outs = []
+    for q, x, tall in zip(Q.split(sizes), X0s, talls):
+        o = (q.to(h) @ x).float()
+        outs.append(o.transpose(-2, -1) if tall else o)
+    return outs
+
+
+def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8):
+    """The shared msign of the Nystrom recipe (`CurvatureWhitenLoRA._polar_pair`) and of DiMuon under
+    `dimuon_msign="gram"`: each Z in `Zs` ((n_i, p_i, q_i), common small side) Frobenius-normalized per matrix,
+    Z / (‖Z‖_F + eps), then one `_polar_express_gram_multi` call (module global, so the
+    `enable_kernel_compile` rebinding applies). Returns fp32 polar factors in the inputs' orientations."""
+    Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in Zs]
+    return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision)
 
 
 def _polar_express_gram(X, nsteps=5, eps=1e-7):
@@ -16432,6 +16530,8 @@ def build_optimizer(
     cw_rside_whiten: str = "msign",
     lowrank_dside_power: float = 1.0,
     lowrank_refresh_core: str = "eigh",
+    msign_precision: str = "fp32",
+    dimuon_msign: str = "vendored",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

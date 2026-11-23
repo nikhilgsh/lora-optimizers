@@ -1520,6 +1520,15 @@ def make_parser():
                              "'expected_gram' = L^-1/2 M S, L the EMA (curvature_beta) of the whitened gradients' "
                              "r x r Gram plus a two-fold held-out ridge (LowRankCurvatureWhitenLoRA._rsw_*). "
                              "Eager optimizer step only.")
+    parser.add_argument("--msign_precision", choices=["fp32", "fp16", "bf16"], default="fp32",
+                        help="GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared; "
+                             "fp32 accumulation either way): the curvature-whiten family's paired msign (kl-lowrank-"
+                             "polar-lora with --polar_method polar_express) and dimuon-lora with --dimuon_msign gram. "
+                             "fp32 (default) = unchanged. Iterations: --muon_ns_steps.")
+    parser.add_argument("--dimuon_msign", choices=["vendored", "gram"], default="vendored",
+                        help="dimuon-lora's matrix sign. vendored (default, unchanged) = third_party.dimuon."
+                             "_polar_express (fp16, 5 steps); gram = the recipe's routine (optim.msign_gram_shared) "
+                             "at --muon_ns_steps iterations and --msign_precision (dimuon_gram.DimuonGramMsign).")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
@@ -2280,6 +2289,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_dside_power=getattr(args, "lowrank_dside_power", 1.0),
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
         lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
+        msign_precision=getattr(args, "msign_precision", "fp32"),
+        dimuon_msign=getattr(args, "dimuon_msign", "vendored"),
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2331,6 +2342,12 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
             != (None, None, "both", 0) and not getattr(optimizer, "_rside_decoupled", False)):
         raise ValueError(f"--cw_rside_estimator/direction/switch_kind/ramp_steps not supported by "
                          f"{type(optimizer).__name__}")
+    # --msign_precision / --dimuon_msign reach only optimizers that read them; anything else would run fp32 silently
+    if getattr(args, "dimuon_msign", "vendored") != "vendored" and effective_optimizer != "dimuon-lora":
+        raise ValueError(f"--dimuon_msign is a dimuon-lora option, not {effective_optimizer}'s")
+    if getattr(optimizer, "msign_precision", "fp32") != getattr(args, "msign_precision", "fp32"):
+        raise ValueError(f"--msign_precision {args.msign_precision} does not reach {type(optimizer).__name__} "
+                         "(curvature-whiten paired PolarExpress msign, or dimuon-lora --dimuon_msign gram)")
     note_inert_refresh_flag(args, optimizer)
     return optimizer, svd_niter
 
@@ -2513,6 +2530,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_dside_power": getattr(optimizer, "lowrank_dside_power", getattr(args, "lowrank_dside_power", 1.0)),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
+            "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
+            "dimuon_msign": args.dimuon_msign,
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),
@@ -2857,9 +2876,9 @@ def main():
         if args.step_compile_mode is None:
             enable_step_compile(optimizer)
         else:
-            from lora_playground.third_party.dimuon import Dimuon as _DimuonRef
             mode = None if args.step_compile_mode == "default" else args.step_compile_mode
-            enable_step_compile(optimizer, mode=mode, whole_step=type(optimizer) is _DimuonRef)
+            from lora_playground.step_compile import is_dimuon_ref
+            enable_step_compile(optimizer, mode=mode, whole_step=is_dimuon_ref(optimizer))
     # Schedule-Free outer loop (--schedule_free on): wraps the built (and step-compiled) optimizer; off returns it
     # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
     optimizer = schedule_free.from_args(args, optimizer)

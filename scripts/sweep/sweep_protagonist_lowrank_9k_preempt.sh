@@ -79,6 +79,10 @@
 #  51: lowrank_refresh_core (OPTIONAL — default eigh; eigh | ns: how a Nystrom refresh forms the rank-k part, eigh = top-k
 #      eigenpairs of the l x l Ritz matrix, ns = eigendecomposition-free subspace iteration + k x k matrix core with a
 #      Gram-NS inverse sqrt; always passed explicitly as --lowrank_refresh_core)
+#  52: msign_precision (OPTIONAL — default fp32; fp32 | fp16 | bf16: GEMM operand precision of the paired Gram-space
+#      PolarExpress msign, optim.msign_gram_shared; fp32 = today; always passed explicitly as --msign_precision)
+#  53: msign_iters (OPTIONAL — default 8; PolarExpress iterations of the msign, 8 = today, 5 = DiMuon's count; always
+#      passed explicitly as --muon_ns_steps)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -212,6 +216,15 @@ case "$lowrank_refresh_core" in
     eigh|ns) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_refresh_core (51) must be eigh or ns, got '$lowrank_refresh_core'" >&2; exit 2 ;;
 esac
+msign_precision=${52:-fp32}
+case "$msign_precision" in
+    fp32|fp16|bf16) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: msign_precision (52) must be fp32, fp16 or bf16, got '$msign_precision'" >&2; exit 2 ;;
+esac
+msign_iters=${53:-8}
+case "$msign_iters" in
+    ''|*[!0-9]*|0) echo "sweep_protagonist_lowrank_9k_preempt: msign_iters (53) must be a positive integer, got '$msign_iters'" >&2; exit 2 ;;
+esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 extra_args=()
@@ -320,7 +333,8 @@ python train_lora.py \
     --precond_refresh_every "$precond_refresh_every" \
     --precond_delta "$precond_delta" \
     --polar_method polar_express \
-    --muon_ns_steps 8 \
+    --muon_ns_steps "$msign_iters" \
+    --msign_precision "$msign_precision" \
     --cw_picard_iters 1 \
     --cw_nesterov \
     --cw_metric_init "$cw_metric_init" \
