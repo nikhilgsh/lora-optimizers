@@ -879,13 +879,18 @@ def make_parser():
     parser.add_argument("--precond_ema_beta", type=float, default=0.99,
                         help="EMA smoothing for PSI-LoRA/KFAC-LoRA K-FAC statistics.")
     parser.add_argument("--precond_delta", type=float, default=1e-6,
-                        help="Damping floor for PSI-LoRA/KFAC-LoRA K-FAC statistics.")
+                        help="Damping floor for PSI-LoRA/KFAC-LoRA K-FAC statistics; for the "
+                             "curvature-whiten family (kl-diag/kl-lowrank-polar-lora, ...) it is the "
+                             "relative damping delta of the small-side inverse-sqrt and (unless "
+                             "--rdinv_delta) of the P/Q diagonal metric.")
     parser.add_argument("--curvature_whitening", action="store_true",
                         help="Chord-tight: whiten by an EMA of the factor-gradient "
                              "second moment (BᵀHB) instead of the geometric Gram (BᵀB).")
     parser.add_argument("--curvature_beta", type=float, default=0.99,
                         help="EMA decay for the curvature whitening metric "
-                             "(matches SOAP tuned β_shampoo=0.99).")
+                             "(matches SOAP tuned β_shampoo=0.99). Curvature-whiten family: the "
+                             "P/Q diagonal EMA, and on kl-lowrank-polar-lora also the Nystrom sketch, "
+                             "the --cw_center_stats mean and the --head_block_base block EMA.")
     parser.add_argument("--precond_delta_relative", action="store_true",
                         help="σ_max-relative damping: replace absolute δ in "
                              "(S+δI)^{-1/2} with δ·σ_max(S). Currently honored "
@@ -900,7 +905,9 @@ def make_parser():
     parser.add_argument("--psi_momentum_rank", type=int, default=None,
                         help="Rank r_m for PSI-LoRA low-rank momentum (default: lora_r).")
     parser.add_argument("--muon_ns_steps", type=int, default=5,
-                        help="Newton-Schulz iterations for Muon-family optimizers; 0 disables NS (Tier-2 sanity).")
+                        help="Newton-Schulz iterations for Muon-family optimizers; 0 disables NS (Tier-2 sanity). "
+                             "Curvature-whiten family: the msign iteration count (ns_steps; PolarExpress "
+                             "steps under --polar_method polar_express).")
     parser.add_argument("--ns_form", type=str, default="gram",
                         choices=["rect", "gram", "gram-norestart"],
                         help="Newton-Schulz kernel form for the clean polar pipeline. "
@@ -1211,10 +1218,12 @@ def make_parser():
     parser.add_argument("--dump_query_every", type=int, default=0,
                         help="kl-rotdiag-polar-lora diagnostic: save A, B, M, Z = Q^-1 M every N steps.")
     parser.add_argument("--dump_query_dir", default=None)
-    parser.add_argument("--dump_query_pairs", default=None, help="comma list of LoRA pair indices")
+    parser.add_argument("--dump_query_pairs", default=None,
+                        help="comma list of LoRA pair indices (--dump_query_every / --dump_stream_dir)")
     parser.add_argument("--dump_stream_dir", default=None,
-                        help="kl-rotdiag-polar-lora diagnostic: every step, save the dense-EMA update inputs "
-                             "(g_A, g_B, C_B^-1, C_A^-1), factors and momenta for --dump_query_pairs.")
+                        help="kl-rotdiag-polar-lora / kl-lowrank-polar-lora diagnostic: every step, save the "
+                             "curvature-EMA update inputs (g_A, g_B, C_B^-1, C_A^-1) for --dump_query_pairs "
+                             "(rotdiag also saves factors and momenta).")
     parser.add_argument("--basis_rank_k", type=int, default=0,
                         help="kl-rotdiag-polar-lora: truncate the dense metric to diagonal + rank k "
                              "at each basis refresh (0 = no truncation).")
@@ -1247,7 +1256,8 @@ def make_parser():
                              "(g - EMA mean of g, decay curvature_beta, bias-corrected) instead of g into "
                              "the curvature statistics (diagonal Q/P and the rank-k sketch). Update direction unchanged.")
     parser.add_argument("--lowrank_refresh_every", type=int, default=200,
-                        help="kl-lowrank-polar-lora: steps between re-estimates of U, K.")
+                        help="kl-lowrank-polar-lora: steps between re-estimates of U, K (the rank-k "
+                             "metric's refresh cadence; --precond_refresh_every does not affect it).")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-rotdiag-polar-lora: run the Nyström sketch in coordinates whitened by the "
                              "exact diagonal at the last refresh.")
@@ -1291,7 +1301,9 @@ def make_parser():
                              "Passing it explicitly for curvature-whiten now reaches the optimizer (it used "
                              "to be silently dropped by the spec skip).")
     parser.add_argument("--higham_iters", type=int, default=10,
-                        help="Newton-Schulz iterations when --precond_method=higham. "
+                        help="Newton-Schulz iterations when --precond_method=higham, and the "
+                             "Gram-NS iteration count (gram_ns_inv_sqrt nsteps) when "
+                             "--precond_method=gram_ns (the curvature-whiten production path). "
                              "10 is needed for κ ≈ 200 (the worst case observed for SB "
                              "during training); 5 is fine on well-conditioned SA only.")
     parser.add_argument("--higham_compute_dtype", choices=["fp32", "fp16"],
@@ -1376,9 +1388,9 @@ def make_parser():
                         default=True,
                         help="Use Nesterov-lookahead momentum (ĝ + β₁·m, Muon "
                              "convention) into the CurvatureWhitenLoRA whiten→polar "
-                             "core instead of plain bias-corrected EMA. Ablation for "
-                             "diag-shampoo[-polar]-lora; the operator-norm rescale "
-                             "makes this a direction-only change.")
+                             "core instead of plain bias-corrected EMA. Default on (Alg 1 "
+                             "line 423, the protagonist); --no-cw_nesterov is the ablation. "
+                             "The operator-norm rescale makes this a direction-only change.")
     parser.add_argument("--cw_no_radius", action="store_true",
                         help="LEGACY ablation (−adaptive-radius): ρ=lr (flat) instead of "
                              "ρ=lr/(σmax(A)+σmax(B)). The σ_max(W) pin is KEPT — this does NOT "
@@ -1548,7 +1560,8 @@ def make_parser():
                              "for polar-pipeline upstream).")
     parser.add_argument("--polar_method", type=str, default="ns",
                         choices=["ns", "ns_hybrid", "polar_express", "ssc"],
-                        help="Polar approximation method in adam-polar-product-lora's _polar_pipeline. "
+                        help="Polar approximation method in adam-polar-product-lora's _polar_pipeline; "
+                             "the curvature-whiten family accepts 'ns' and 'polar_express' for its msign. "
                              "'ns' = standard degree-3 Newton-Schulz (default). "
                              "'ns_hybrid' = DeepSeek-V4 §2.4 two-stage degree-5 (8 aggressive + 2 refine). "
                              "'polar_express' = Amsel et al. arXiv:2505.16932 per-iteration optimal degree-5. "
@@ -2248,7 +2261,26 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
             != (None, None, "both", 0) and not getattr(optimizer, "_rside_decoupled", False)):
         raise ValueError(f"--cw_rside_estimator/direction/switch_kind/ramp_steps not supported by "
                          f"{type(optimizer).__name__}")
+    note_inert_refresh_flag(args, optimizer)
     return optimizer, svd_niter
+
+
+def note_inert_refresh_flag(args, optimizer):
+    """Print one line when --precond_refresh_every is set but cannot act: on the curvature-whiten
+    family it gates only the precond_method='eigh' eigenbasis refresh (optim.py, the
+    `self.precond_method == "eigh" and (` gate in CurvatureWhitenLoRA.step), so under gram_ns /
+    higham it is inert. Informational only: the run is unchanged. Returns the message or None."""
+    from .optim import CurvatureWhitenLoRA
+    K = getattr(args, "precond_refresh_every", 1)
+    if (K == 1 or not isinstance(optimizer, CurvatureWhitenLoRA)
+            or getattr(optimizer, "precond_method", "eigh") == "eigh"):
+        return None
+    msg = (f"[note] --precond_refresh_every {K} has no effect on {type(optimizer).__name__} with "
+           f"precond_method={optimizer.precond_method!r} (it gates only the 'eigh' eigenbasis refresh)")
+    if getattr(optimizer, "lowrank_refresh_every", None) is not None:
+        msg += f"; the Nystrom rank-k refresh cadence is --lowrank_refresh_every {optimizer.lowrank_refresh_every}"
+    print(msg, flush=True)
+    return msg
 
 
 def hold_power_lambda(step, *, max_steps, hold_frac, decay_power):
