@@ -1,0 +1,67 @@
+{
+ "layer": 3,
+ "fold": 0,
+ "fit_start": 300000,
+ "truth": "dside block 0 fit / 1 score",
+ "kl": {
+  "nys": 1189.4551106452636,
+  "Tfit": 124.96662063525582,
+  "lr256_phix16_m1k16": 2072.3471464675276,
+  "u_lr256_phix16_m1k16": 1059.7881291410085,
+  "lr256_phix16_m2k8": 2129.7059863560316,
+  "u_lr256_phix16_m2k8": 1070.854924034611,
+  "lr512_phix16_m1k32": 1919.7367084292928,
+  "u_lr512_phix16_m1k32": 1046.9371636500218,
+  "lr512_phix16_m2k16": 1977.4471165436516,
+  "u_lr512_phix16_m2k16": 1066.5772344575162,
+  "lrdiag_phix16": 2968.2906819798045,
+  "u_lrdiag_phix16": 1111.4941173361585
+ },
+ "how": {
+  "lr256_phix16_m1k16": "D",
+  "lr256_phix16_m2k8": "D",
+  "lr512_phix16_m1k32": "D",
+  "lr512_phix16_m2k16": "D",
+  "lrdiag_phix16": "D"
+ },
+ "stored": {
+  "nys": 2105344,
+  "lr256_phix16_m1k16": 764304,
+  "u_lr256_phix16_m1k16": 764304,
+  "lr256_phix16_m2k8": 633120,
+  "u_lr256_phix16_m2k8": 633120,
+  "lr512_phix16_m1k32": 1288848,
+  "u_lr512_phix16_m1k32": 1288848,
+  "lr512_phix16_m2k16": 895392,
+  "u_lr512_phix16_m2k16": 895392,
+  "lrdiag_phix16": 108672,
+  "u_lrdiag_phix16": 108672
+ },
+ "ratio": {
+  "nys": 1.0,
+  "Tfit": 0.10506207381585261,
+  "lr256_phix16_m1k16": 1.7422659568407812,
+  "u_lr256_phix16_m1k16": 0.8909862336596187,
+  "lr256_phix16_m2k8": 1.7904887433714876,
+  "u_lr256_phix16_m2k8": 0.9002903215520983,
+  "lr512_phix16_m1k32": 1.6139631426593821,
+  "u_lr512_phix16_m1k32": 0.8801821559134521,
+  "lr512_phix16_m2k16": 1.6624815000129873,
+  "u_lr512_phix16_m2k16": 0.8966939776978319,
+  "lrdiag_phix16": 2.495504584758601,
+  "u_lrdiag_phix16": 0.9344565485394297
+ },
+ "group_frac": {},
+ "args": {
+  "cmd": "score",
+  "acc": "/mnt/ceph/users/nghosh/dside_kl_fit/_step1125.pt,/mnt/ceph/users/nghosh/dside_kl_fit/b2__step1125.pt",
+  "gather": "/mnt/ceph/users/nghosh/downA_structure/q2_gather_L3_fA.pt,/mnt/ceph/users/nghosh/downA_structure/q2_gather_L3_fB.pt",
+  "fold": 0,
+  "layer": 3,
+  "kinds": "phix",
+  "Cs": "1,2,4,8,16",
+  "own_truth": false,
+  "lowrank": true,
+  "out": "results/downA_structure/q2_score_L3_f0_lr_phix.json"
+ }
+}

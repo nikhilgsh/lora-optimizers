@@ -1,0 +1,28 @@
+Q2 (down_A token-group mixtures, step 1125 ckpt, held-out two folds). Script: scripts/diag/downA_mixture.py
+(gather / score [--lowrank] [--own_truth] / table); damped-Nystrom check: scripts/diag/downA_nys_damp.py. Table:
+q2_summary.txt. Gathers (18.7 GB each): /mnt/ceph/users/nghosh/downA_structure/q2_gather_L{3,11,15}_f{A,B}.pt, rows
+300000+2048 and 304096+2048, 16 B128 draws each.
+
+Model: M = Σ_c (W_u S_c W_uᵀ) ⊙ Φ_c, S_c = Σ_{t∈c} w xxᵀ / n, Φ_c = E_c[φφᵀ]; groups phi (16-means of φ), x (16-means
+of x in its top-32 PCs), wq (16 quantile bins of w = ‖B_dᵀδ‖²), phix (phi4 x x4); C = 2/4/8 by merging centroids.
+Deployable lr{R}_{kind}{C}_m{m}k{k}: each Φ_c → top-m eigvecs + diag, each S_c → top-k eigvecs (R = C·m·k), so
+M = diag + F Fᵀ with F_c = √λ D_v W_u U_k Σ_k^½ and the diagonal of the full mixture. u_ = + rank-256 KL-mass
+correction fit on the fit-half truth (the recipe's Nystrom slot). Stored = d + C·(m(d+1) + k(p+1)) + group
+centroids per side. Inverse root: diag + rank ≤ 768 (with the correction), O(d·R²) per refresh.
+
+1. Deployable best, uniform across layers: u_lr512_x16_m1k32 (1.25M stored per side): KL / nys = 0.80 (L3), 0.87
+   (L11), 0.13 (L15); against damped Nystrom 0.86 / 0.91 / 0.58. No deployable form reaches ≤ 0.7 x nys at L3 or L11.
+   Without the rank-256 correction every deployable form is worse than nys at L3 / L11 (best 1.33 / 1.42).
+2. Fraction of the full mixture's gain kept at L11: (1 − 0.868)/(1 − 0.45) = 24% of agent 1's u_jk_mix8_phi;
+   (1 − 0.868)/(1 − 0.616) = 34% of the dense product mixture u_phi16_full (1.1G numbers).
+3. Dense product mixtures (not deployable): u_phi16_full 0.62 / u_x16_full 0.62 x nys at L11; raw phi16_full 0.87.
+   phi and x groupings tie at every C; joint phi x x keys (phix16) do not beat either; w-quantile groups are the
+   weakest (u_wq16_full 0.71). Gain grows monotonically with C up to 16.
+4. Tokens with w = 0 (no gradient reaches A_down): 14% of tokens at L11, 28% at L15. Restricting Φ to w > 0 tokens
+   (wpos1) gives the best deployable form at L15 (0.122) but not at L11 (0.92).
+5. Nystrom scored as stored vs damped: every structured 'R' model is damped by δ = 1e-4 (relative to λ_max) before
+   scoring while nys is scored as stored. Damping nys alone lowers its held-out KL by 7% (L3), 4.5% (L11) and 4.7x
+   (L15: 1695 -> 360; only 922 of 8192 eigenvalues of T exceed 1e-4·λ_max there). Whether the deployed optimizer
+   applies this damping to the Nystrom metric was not checked.
+6. Own-truth check: L11 with the truth rebuilt from the q2 gathers' own g_A accumulators gives nys 1104 vs 1058 on the
+   dside_kl_fit truth (fold 0), so the L15 truth (gathers only) is built the same way as L3/L11's.
