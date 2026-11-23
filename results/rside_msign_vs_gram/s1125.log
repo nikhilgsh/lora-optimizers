@@ -1,0 +1,14 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125", "step": 1125, "pairs": 112, "optimizer": "kl-lowrank-polar-lora", "lowrank_floor_ref": "diag_max", "sec": 43.1}
+{"event": "grad", "k": 0, "sec_grad": 35.9, "sec": 79.2}
+{"event": "grad", "k": 1, "sec_grad": 20.6, "sec": 99.8}
+{"event": "grad", "k": 2, "sec_grad": 20.7, "sec": 120.5}
+{"event": "grad", "k": 3, "sec_grad": 20.7, "sec": 141.2}
+{"event": "grad", "k": 4, "sec_grad": 20.7, "sec": 161.9}
+{"event": "grad", "k": 5, "sec_grad": 20.8, "sec": 182.7}
+{"event": "grad", "k": 6, "sec_grad": 20.8, "sec": 203.4}
+{"event": "grad", "k": 7, "sec_grad": 20.8, "sec": 224.2}
+{"event": "directions_done", "sec": 235.8}
+{"event": "null_done", "n": 42, "sec": 244.0}
+{"event": "check", "min_cos": 0.0, "median_cos": 0.0, "sec": 244.7}
+{"event": "done", "out": "results/rside_msign_vs_gram/s1125.json", "sec": 244.8}
