@@ -162,6 +162,8 @@ class OptimizerConfig:
     # "lambda_max" = M0 + δ·λ_max(M0)·I with M0 the full diag + rank-k metric; "prequential" = M0 + c·I with c per
     # pair side chosen from held-out gradients (no δ).
     lowrank_floor_ref: str = "diag_max"
+    # "prequential" only: observe the window sample on every N-th step (1 = every step).
+    lowrank_floor_pq_every: int = 1
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0

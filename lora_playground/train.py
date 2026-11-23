@@ -1256,9 +1256,14 @@ def make_parser():
                         help="kl-coupled curvature-whiten family (kl-diag/kl-lowrank-polar-lora): feed "
                              "(g - EMA mean of g, decay curvature_beta, bias-corrected) instead of g into "
                              "the curvature statistics (diagonal Q/P and the rank-k sketch). Update direction unchanged.")
-    parser.add_argument("--lowrank_refresh_every", type=int, default=200,
+    parser.add_argument("--lowrank_refresh_every", type=int, default=None,
                         help="kl-lowrank-polar-lora: steps between re-estimates of U, K (the rank-k "
-                             "metric's refresh cadence; --precond_refresh_every does not affect it).")
+                             "metric's refresh cadence; --precond_refresh_every does not affect it). Default 200, "
+                             "or from --lowrank_refresh_every_frac (resolved before the config event).")
+    parser.add_argument("--lowrank_refresh_every_frac", type=_float_or_none, default=None,
+                        help="kl-lowrank-polar-lora: horizon-relative refresh cadence F, refresh every "
+                             "max(1, round(F * max_steps)) steps; mutually exclusive with an explicit "
+                             "--lowrank_refresh_every. 'none' (default) = off.")
     parser.add_argument("--basis_nystrom_whiten", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-rotdiag-polar-lora: run the Nyström sketch in coordinates whitened by the "
                              "exact diagonal at the last refresh.")
@@ -1492,6 +1497,10 @@ def make_parser():
                              "per pair side chosen from held-out data (two-fold CV before the first refresh, then "
                              "one Newton step per refresh on the prequential Gaussian likelihood of the gradients "
                              "since the last refresh); --precond_delta does not enter. Needs --precond one-sided.")
+    parser.add_argument("--lowrank_floor_pq_every", type=int, default=1,
+                        help="kl-lowrank-polar-lora, --lowrank_floor_ref prequential only: add the step's gradient "
+                             "to the selector's window (moments, or the first window's CV folds) only on steps "
+                             "t with t %% N == 0 (default 1 = every step).")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
@@ -2121,6 +2130,20 @@ def _str_or_none(x):
     return None if str(x).lower() == "none" else str(x)
 
 
+def lowrank_refresh_every_from_args(args):
+    """The rank-k refresh cadence: --lowrank_refresh_every, or max(1, round(F * max_steps)) from
+    --lowrank_refresh_every_frac F (the two are mutually exclusive), else 200."""
+    K = getattr(args, "lowrank_refresh_every", None)
+    F = getattr(args, "lowrank_refresh_every_frac", None)
+    if F is None:
+        return 200 if K is None else int(K)
+    if K is not None:
+        raise ValueError("--lowrank_refresh_every_frac and --lowrank_refresh_every are mutually exclusive")
+    if not F > 0:
+        raise ValueError(f"--lowrank_refresh_every_frac must be > 0 or none; got {F}")
+    return max(1, int(round(F * args.max_steps)))
+
+
 def rside_switch_step(args):
     """S = round(cw_rside_switch_frac * max_steps), or None when the switch is off."""
     f = getattr(args, "cw_rside_switch_frac", None)
@@ -2138,6 +2161,9 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--head_block_base is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_floor_ref", "diag_max") != "diag_max" and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_floor_ref is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    for flag, off in (("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None)):
+        if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
+            raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
     # lora_A/lora_B traversal works regardless of wrapping. The pair_state
     # tensors hold direct references to the underlying nn.Parameter objects,
@@ -2181,7 +2207,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_center_stats=args.cw_center_stats,
         lowrank_rank=args.lowrank_rank,
         lowrank_oversample=args.lowrank_oversample,
-        lowrank_refresh_every=args.lowrank_refresh_every,
+        lowrank_refresh_every=(args.lowrank_refresh_every if args.lowrank_refresh_every is not None
+                               else lowrank_refresh_every_from_args(args)),
         lowrank_live_spectrum=args.lowrank_live_spectrum,
         lowrank_stagger=args.lowrank_stagger,
         lowrank_refresh_warmup=args.lowrank_refresh_warmup,
@@ -2225,6 +2252,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         head_split_msign=args.head_split_msign,
         head_block_base=args.head_block_base,
         lowrank_floor_ref=args.lowrank_floor_ref,
+        lowrank_floor_pq_every=args.lowrank_floor_pq_every,
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2454,6 +2482,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "head_split_msign": getattr(optimizer, "head_split_msign", args.head_split_msign),
             "head_block_base": getattr(optimizer, "head_block_base", args.head_block_base),
             "lowrank_floor_ref": getattr(optimizer, "lowrank_floor_ref", args.lowrank_floor_ref),
+            "lowrank_floor_pq_every": getattr(optimizer, "lowrank_floor_pq_every", args.lowrank_floor_pq_every),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),
@@ -2637,6 +2666,7 @@ def main():
     args = make_parser().parse_args()
     if args.lowrank_rank is None:        # k = r default, resolved before the config event is logged
         args.lowrank_rank = args.lora_r
+    args.lowrank_refresh_every = lowrank_refresh_every_from_args(args)   # likewise (200, or from the frac)
     if args.freeze_factorwise_slots and args.resume_from is None:
         raise ValueError("--freeze_factorwise_slots requires --resume_from.")
     validate_schedule_args(args)         # fail before the model load, not at build_scheduler

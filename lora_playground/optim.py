@@ -4961,7 +4961,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
-                 lowrank_floor_ref="diag_max", **kwargs):
+                 lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, **kwargs):
         super().__init__(model, *args, **kwargs)
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
@@ -5088,6 +5088,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
         self._hb_init(model, kwargs.get("adapter_name"), head_block_base)
+        # "prequential": observe the window sample (moments a1..a3, or the first window's CV fold sums) only on
+        # steps t with t % lowrank_floor_pq_every == 0 (1 = every step). The Newton step reads the window only
+        # through the ratios a2/a1, a3/a1, so a phase-subsampled window leaves them unchanged in expectation.
+        self.lowrank_floor_pq_every = int(lowrank_floor_pq_every)
+        if self.lowrank_floor_pq_every < 1:
+            raise ValueError(f"lowrank_floor_pq_every must be >= 1, got {lowrank_floor_pq_every!r}")
+        if self.lowrank_floor_pq_every != 1 and lowrank_floor_ref != "prequential":
+            raise ValueError("lowrank_floor_pq_every applies to lowrank_floor_ref='prequential' only")
+        self._pq_skipped = False      # this step was not sampled (set by _pq_observe, read by _pq_select_cv)
         self._lf_init(lowrank_floor_ref)
         self._warm_linalg()
 
@@ -5387,9 +5396,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _pq_observe(self):
         """Before the step body (it zeroes the gradients): add this step's sample to every pair side's window (fold
         sums before the first refresh, moments at the current c after it)."""
+        self._pq_skipped = False
         if not self._pq_on:
             return
         self._pq_fill()
+        N = self.lowrank_floor_pq_every
+        if N > 1 and (int(self.pair_state[0]["step"]) + 1) % N:      # the step about to be taken is not sampled
+            self._pq_skipped = True
+            return
         stores = [(idxs, gkey, side) for idxs, gkey in self._lr_groups.items() for side in ("A", "B")]
         flags = torch.stack([torch.stack([(s["nref"] == 0).any(), (s["nref"] > 0).any()])
                              for s in (self._lr_store[(g, sd)] for _, g, sd in stores)]).tolist()   # one host read
@@ -5422,8 +5436,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     @torch.no_grad()
     def _pq_select_cv(self):
-        """After the step body: re-select c on the sides still in their first window (two-fold CV, see above)."""
-        if not self._pq_on:
+        """After the step body: re-select c on the sides still in their first window (two-fold CV, see above).
+        Skipped on steps _pq_observe did not sample (lowrank_floor_pq_every): the CV data, hence its argmin, is
+        unchanged."""
+        if not self._pq_on or self._pq_skipped:
             return
         stores = list(self._lr_store.values())
         has = torch.stack([s["Pk"].sum() > 0 for s in stores]).tolist()      # one host read
@@ -15966,6 +15982,7 @@ def build_optimizer(
     head_split_msign: str = "off",
     head_block_base: str = "off",
     lowrank_floor_ref: str = "diag_max",
+    lowrank_floor_pq_every: int = 1,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

@@ -64,6 +64,12 @@
 #      floor is delta x max diag, delta x lambda_max of the full diag + rank-k metric, or a ridge c per pair side
 #      chosen from held-out gradients (needs precond one-sided); always passed explicitly as
 #      --lowrank_floor_ref)
+#  47: lowrank_floor_pq_every (OPTIONAL — default 1; N >= 1: with lowrank_floor_ref=prequential the ridge selector
+#      observes the gradient only on steps t % N == 0; always passed explicitly as --lowrank_floor_pq_every)
+#  48: lowrank_refresh_every_frac (OPTIONAL — default none; F > 0 refreshes U, K every max(1, round(F*max_steps))
+#      steps instead of positional 14; then 14 must be empty or its default 200 (the task generator writes the
+#      default literally), any other value exits 2. Always passed explicitly: --lowrank_refresh_every_frac none plus
+#      --lowrank_refresh_every N, or --lowrank_refresh_every_frac F alone)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -168,6 +174,19 @@ case "$lowrank_floor_ref" in
     diag_max|lambda_max|prequential) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_floor_ref (46) must be diag_max, lambda_max or prequential, got '$lowrank_floor_ref'" >&2; exit 2 ;;
 esac
+lowrank_floor_pq_every=${47:-1}
+case "$lowrank_floor_pq_every" in
+    ''|*[!0-9]*|0) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_floor_pq_every (47) must be an integer >= 1, got '$lowrank_floor_pq_every'" >&2; exit 2 ;;
+esac
+lowrank_refresh_every_frac=${48:-none}
+if [ "$lowrank_refresh_every_frac" = "none" ]; then
+    refresh_args=(--lowrank_refresh_every "$lowrank_refresh_every" --lowrank_refresh_every_frac none)
+else
+    if [ "$lowrank_refresh_every" != "200" ]; then
+        echo "sweep_protagonist_lowrank_9k_preempt: lowrank_refresh_every_frac (48) '$lowrank_refresh_every_frac' conflicts with lowrank_refresh_every (14) '$lowrank_refresh_every'" >&2; exit 2
+    fi
+    refresh_args=(--lowrank_refresh_every_frac "$lowrank_refresh_every_frac")
+fi
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 extra_args=()
@@ -286,13 +305,14 @@ python train_lora.py \
     --optim_diagnostics_every "${OPTIM_DIAGNOSTICS_EVERY:-1000}" \
     --lowrank_rank "$lowrank_rank" \
     --lowrank_oversample "$lowrank_oversample" \
-    --lowrank_refresh_every "$lowrank_refresh_every" \
+    "${refresh_args[@]}" \
     "${live_args[@]}" \
     "${rwarm_args[@]}" \
     --fused_lora "$fused_lora" \
     --head_split_msign "$head_split_msign" \
     --head_block_base "$head_block_base" \
     --lowrank_floor_ref "$lowrank_floor_ref" \
+    --lowrank_floor_pq_every "$lowrank_floor_pq_every" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
