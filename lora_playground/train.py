@@ -1524,7 +1524,8 @@ def make_parser():
                         help="GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared; "
                              "fp32 accumulation either way): the curvature-whiten family's paired msign (kl-lowrank-"
                              "polar-lora with --polar_method polar_express) and dimuon-lora with --dimuon_msign gram. "
-                             "fp32 (default) = unchanged. Iterations: --muon_ns_steps.")
+                             "fp32 (default) = unchanged. Iterations: --muon_ns_steps. Intended shared production "
+                             "setting for both optimizers: fp16 at 6 iterations (scripts/bench/msign_shared_routine.py).")
     parser.add_argument("--dimuon_msign", choices=["vendored", "gram"], default="vendored",
                         help="dimuon-lora's matrix sign. vendored (default, unchanged) = third_party.dimuon."
                              "_polar_express (fp16, 5 steps); gram = the recipe's routine (optim.msign_gram_shared) "

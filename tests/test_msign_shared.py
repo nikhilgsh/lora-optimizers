@@ -198,18 +198,19 @@ def test_recipe_wrapper_renders_explicitly(tmp_path, monkeypatch):
     from lora_playground.train import make_parser
     monkeypatch.setenv("PYTHON_REAL", sys.executable)
     W = "scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh"
-    pos = ["0.2", "kl-lowrank-polar-lora"] + [""] * 50
+    pos = ["0.2", "kl-lowrank-polar-lora"] + [""] * 51           # positionals 52 / 53 = msign_precision / msign_iters
     r, argv = _render(tmp_path, W, pos)
     assert r.returncode == 0, r.stderr
     assert _val(argv, "--msign_precision") == "fp32" and _val(argv, "--muon_ns_steps") == "8"
-    pos[50], pos[51] = "fp16", "5"
+    assert _val(argv, "--lowrank_refresh_core") == "eigh"            # 51 untouched
+    pos[51], pos[52] = "fp16", "6"
     r, argv = _render(tmp_path, W, pos)
     assert r.returncode == 0, r.stderr
     ns, _ = make_parser().parse_known_args(argv[1:])
-    assert ns.msign_precision == "fp16" and ns.muon_ns_steps == 5
-    pos[50] = "fp8"
+    assert ns.msign_precision == "fp16" and ns.muon_ns_steps == 6 and ns.lowrank_refresh_core == "eigh"
+    pos[51] = "fp8"
     r, _ = _render(tmp_path, W, pos)
-    assert r.returncode == 2 and "msign_precision (51)" in r.stderr
+    assert r.returncode == 2 and "msign_precision (52)" in r.stderr
 
 
 def test_dimuon_wrapper_renders_explicitly(tmp_path, monkeypatch):
