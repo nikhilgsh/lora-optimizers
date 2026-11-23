@@ -390,3 +390,73 @@ def test_lag_first_step_takes_no_step():
     assert all(torch.equal(a, b) for a, b in zip(o.z, z0))
     _step(m, o)
     assert o.last["alpha"] > 0
+
+
+def test_dimuon_wrapper_renders_sf_and_warmup_explicitly(tmp_path):
+    """scripts/sweep/sweep_dimuon_generic.sh positionals 16 (sf) and 17 (warmup_steps) reach train.py's parser
+    with the intended values, both off and on (a PATH shim prints the train_lora.py argv instead of training)."""
+    import json
+    import os
+    import shlex
+    from pathlib import Path
+    from lora_playground.train import make_parser
+    repo = Path(__file__).resolve().parents[1]
+    shim = tmp_path / "python"
+    shim.write_text(f'#!/bin/bash\nif [ "$1" = "train_lora.py" ]; then shift; printf "%s\\n" "$@"; exit 0; fi\n'
+                    f'exec {shlex.quote(sys.executable)} "$@"\n')
+    shim.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "COMPILE": "0"}
+
+    def argv(*pos):
+        out = subprocess.run(["bash", "scripts/sweep/sweep_dimuon_generic.sh", *pos], cwd=repo, env=env,
+                             capture_output=True, text=True, check=True).stdout.split("\n")
+        return make_parser().parse_args([a for a in out if a != ""])
+
+    common = ["1e-2", "dimuon-lora", "0", "m", "d", "256"]
+    off = argv(*common, "hold_power", "4", "60", "20", "0", "0.9", "0", "0.25", "1")
+    assert off.schedule_free == "off" and off.warmup_steps == 0
+    wsd = argv(*common, "hold_power", "4", "60", "20", "0", "0.9", "0", "0.25", "1", "off", "56")
+    assert wsd.schedule_free == "off" and wsd.warmup_steps == 56 and wsd.hold_frac == 0.25
+    sf = argv(*common, "constant", "4", "60", "20", "0", "0.9", "0", "none", "none",
+              "step=polyak,m=1.818,include_I=off,warmup_steps=56,c_warmup=112,polyak_lag=on")
+    assert (sf.schedule_free, sf.sf_m, sf.sf_include_I, sf.sf_warmup_steps, sf.sf_c_warmup, sf.sf_polyak_lag) == \
+        ("on", 1.818, "off", 56, 112, "on")
+    assert sf.warmup_steps == 0 and sf.lr_scheduler_type == "constant"
+    bad = subprocess.run(["bash", "scripts/sweep/sweep_dimuon_generic.sh", *common, "constant", "4", "60", "20",
+                          "0", "0.9", "0", "none", "none", "off", "56"], cwd=repo, env=env, capture_output=True)
+    assert bad.returncode == 2
+
+
+def test_recipe_wrapper_renders_sf_and_warmup_explicitly(tmp_path):
+    """scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh: positional 45 (sf) and 22 (warmup_steps, with
+    hold_power) reach train.py's parser; bound by name exactly as generate_task_file does."""
+    import os
+    import shlex
+    sys.path.insert(0, os.path.expanduser("~/hp_scaling"))
+    from generate_task_file import parse_bash_script
+    from pathlib import Path
+    from lora_playground.train import make_parser
+    repo = Path(__file__).resolve().parents[1]
+    wrapper = "scripts/sweep/sweep_protagonist_lowrank_9k_preempt.sh"
+    shim = tmp_path / "python"
+    shim.write_text(f'#!/bin/bash\nif [ "$1" = "train_lora.py" ]; then shift; printf "%s\\n" "$@"; exit 0; fi\n'
+                    f'exec {shlex.quote(sys.executable)} "$@"\n')
+    shim.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "COMPILE": "0"}
+    names = parse_bash_script(str(repo / wrapper))
+
+    def argv(cell):
+        pos = [str(cell.get(n, d)) for n, d in names]
+        out = subprocess.run(["bash", wrapper, *pos], cwd=repo, env=env, capture_output=True, text=True,
+                             check=True).stdout.split("\n")
+        return make_parser().parse_args([a for a in out if a != ""])
+
+    base = {"lr": "2e-1", "optimizer": "kl-lowrank-polar-lora", "max_steps": "1125", "keep_checkpoints": "0",
+            "lora_r": "256", "lowrank_rank": "256"}
+    ctl = argv({**base, "lr_scheduler": "hold_power", "hold_frac": "0.5", "decay_power": "1", "warmup_steps": "56"})
+    assert (ctl.lr_scheduler_type, ctl.hold_frac, ctl.warmup_steps, ctl.schedule_free) == ("hold_power", 0.5, 56, "off")
+    sf = argv({**base, "lr_scheduler": "constant",
+               "sf": "step=fixed,beta_schedule=amuse,beta=0.6,beta_rho=0.8,warmup_steps=56,c_warmup=0"})
+    assert (sf.schedule_free, sf.sf_step, sf.sf_beta_schedule, sf.sf_beta, sf.sf_beta_rho, sf.sf_warmup_steps) == \
+        ("on", "fixed", "amuse", 0.6, 0.8, 56)
+    assert sf.warmup_steps == 0 and sf.lr_scheduler_type == "constant"

@@ -239,7 +239,7 @@ _WORKLOAD_FIELDS: frozenset[str] = frozenset({
 #     are flattened onto the cfg and classified individually.
 _EXTRA_PROVENANCE: frozenset[str] = frozenset({
     "abort_on_nan_eval", "abort_on_eval_loss_above", "target_eval_loss",
-    "allow_multi_epoch", "sf_eval_y", "sf_log_every", "sf_merged_probe_pairs",
+    "allow_multi_epoch", "sf_eval_y", "sf_log_every", "sf_merged_probe_pairs", "sf_nuclear_every",
     "train_loss_every", "log_diagnostics", "debug_higham_residual",
     "snapshot_dir", "snapshot_steps",
     "optim_heldout_probe", "optim_heldout_probe_batches",

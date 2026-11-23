@@ -180,7 +180,10 @@ def test_schedule_args_validation():
     with pytest.raises(ValueError, match="only apply"):
         validate_schedule_args(_args(lr_scheduler_type="linear"))
     with pytest.raises(ValueError, match="warmup"):
-        validate_schedule_args(_args(warmup_steps=10))
+        validate_schedule_args(_args(warmup_steps=-1))
+    with pytest.raises(ValueError, match="warmup"):
+        validate_schedule_args(_args(warmup_steps=1125))
+    validate_schedule_args(_args(warmup_steps=56))
     validate_schedule_args(_args(lr_scheduler_type="linear", hold_frac=None, decay_power=None))
 
 
@@ -189,3 +192,35 @@ def test_loader_schedule_id():
     cfg = {"lr_scheduler_type": "hold_power", "warmup_steps": 0, "max_steps": 1125,
            "hold_frac": 0.25, "decay_power": 2.0}
     assert schedule_id(cfg) == "hold0.25_pow2/T1125"
+
+
+def _hold_power_reference(step, *, max_steps, hold_frac, decay_power):
+    """The schedule before warmup support, verbatim."""
+    H = hold_frac * max_steps
+    if step < H:
+        return 1.0
+    u = (step - H) / max(max_steps - H, 1e-12)
+    return max(0.0, 1.0 - u) ** decay_power
+
+
+@pytest.mark.parametrize("hold_frac,decay_power", [(0.25, 1.0), (0.5, 1.0), (0.25, 2.0), (0.0, 1.0)])
+def test_hold_power_warmup0_is_bitwise_the_old_schedule(hold_frac, decay_power):
+    T = 1125
+    for step in range(T + 2):
+        assert hold_power_lambda(step, max_steps=T, hold_frac=hold_frac, decay_power=decay_power, warmup_steps=0) \
+            == _hold_power_reference(step, max_steps=T, hold_frac=hold_frac, decay_power=decay_power)
+    tr, _, _ = _trace(_args(hold_frac=hold_frac, decay_power=decay_power))
+    ref = [0.34 * _hold_power_reference(s, max_steps=T, hold_frac=hold_frac, decay_power=decay_power)
+           for s in range(T)]
+    assert tr == ref
+
+
+def test_hold_power_warmup_ramp():
+    """W = 56: update t = step + 1 uses peak * t / 56 for t <= 56 (schedule_free's sf_warmup_steps convention),
+    then the unchanged hold/decay."""
+    T, W = 1125, 56
+    tr, _, _ = _trace(_args(hold_frac=0.25, decay_power=1.0, warmup_steps=W))
+    assert tr[0] == pytest.approx(0.34 / W) and tr[W - 1] == pytest.approx(0.34) and tr[W] == pytest.approx(0.34)
+    assert tr[9] == pytest.approx(0.34 * 10 / W)
+    old = [0.34 * _hold_power_reference(s, max_steps=T, hold_frac=0.25, decay_power=1.0) for s in range(T)]
+    assert tr[W:] == old[W:]

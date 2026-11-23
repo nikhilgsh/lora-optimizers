@@ -16,6 +16,8 @@
 #      lr_scheduler=hold_power: lr = peak for t < hold_frac*max_steps, then peak*(1-u)^decay_power)
 #  16: sf (OPTIONAL — default off; Schedule-Free spec, "off" or key=val,... e.g. step=polyak,m=1,beta=0.9;
 #      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
+#  17: warmup_steps (OPTIONAL — default 0; linear lr warmup, update t uses peak*min(1, t/W); accepted only with
+#      lr_scheduler hold_power, linear or cosine (HF constant ignores it); always passed explicitly as --warmup_steps)
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
@@ -109,6 +111,11 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
 fi
 
 sf=${16:-off}
+warmup_steps=${17:-0}
+case "$lr_scheduler:$warmup_steps" in
+    *:0|hold_power:*|linear:*|cosine:*) ;;
+    *) echo "sweep_dimuon_generic: warmup_steps=$warmup_steps needs lr_scheduler hold_power, linear or cosine, got '$lr_scheduler'" >&2; exit 2 ;;
+esac
 # Schedule-Free outer loop (lora_playground/schedule_free.py): "off" or a comma key=val spec without the sf_
 # prefix (e.g. step=polyak,m=1,beta=0.9,warmup_steps=50). Every --schedule_free/--sf_* flag is rendered explicitly.
 sf_args=($(python -m lora_playground.schedule_free argv "$sf")) || { echo "sweep_dimuon_generic: bad sf spec '$sf'" >&2; exit 2; }
@@ -133,6 +140,7 @@ python train_lora.py \
     --lora_r "$lora_r" \
     --lora_alpha "$lora_r" \
     --lr_scheduler_type "$lr_scheduler" \
+    --warmup_steps "$warmup_steps" \
     "${sched_args[@]}" \
     "${diag_args[@]}" \
     --optim_diagnostics_every "${OPTIM_DIAGNOSTICS_EVERY:-1000}" \

@@ -75,6 +75,7 @@ FLAGS = {
     "sf_base_momentum": dict(choices=BASE_MOMENTUM, default="keep"),
     "sf_eval_y": dict(choices=ON_OFF, default="on"),
     "sf_log_every": dict(type=int, default=10),
+    "sf_nuclear_every": dict(type=int, default=50),
     "sf_merged_probe_pairs": dict(type=int, default=0),
 }
 
@@ -102,7 +103,9 @@ HELP = {
     "sf_weight_decay": "AdamC decoupled decay z -= alpha^2 lambda y (base --weight_decay must be 0).",
     "sf_base_momentum": "keep: base inner momentum unchanged. zero: set the base's beta1/momentum to 0.",
     "sf_eval_y": "Also evaluate at y each eval (sf_eval event); eval_loss itself is at x.",
-    "sf_log_every": "Cadence of the per-step sf_step event (alpha, <g,d>, F, I, nuclear-norm proxy).",
+    "sf_log_every": "Cadence of the per-step sf_step event (alpha, <g,d>, F, I, z/x norms).",
+    "sf_nuclear_every": "Cadence of grad_nuclear = sum_j ||G_j||_* (the <g, msign g> denominator proxy) in the "
+                        "sf_step event; ~2 s per evaluation at Llama-3.2-1B r256, so ~0.04 s/step at 50. 0 = off.",
     "sf_merged_probe_pairs": "Diagnostic: dense average of B_z A_z over this many LoRA pairs (spread over depth), "
                              "logged at eval as merged_gap_x = ||B_x A_x - avg(BA)|| / ||avg(BA)||. 0 = off.",
 }
@@ -182,7 +185,7 @@ def from_args(args, base):
         warmup_steps=args.sf_warmup_steps, c_warmup=args.sf_c_warmup, weight_power=args.sf_weight_power,
         weight_lr_power=args.sf_weight_lr_power, weight_source=args.sf_weight_source,
         alpha_max=args.sf_alpha_max, weight_decay=args.sf_weight_decay, base_momentum=args.sf_base_momentum,
-        log_every=args.sf_log_every, polyak_lag=args.sf_polyak_lag == "on")
+        log_every=args.sf_log_every, polyak_lag=args.sf_polyak_lag == "on", nuclear_every=args.sf_nuclear_every)
 
 
 def _zero_base_momentum(base) -> list:
@@ -213,7 +216,7 @@ class ScheduleFreeWrapper:
     def __init__(self, base, *, lr, beta=0.9, beta_schedule="fixed", beta_rho=0.0, step_mode="polyak", m=1.0,
                  include_I=True, polyak_beta=0.9, ema_numerator=True, warmup_steps=0, c_warmup=0,
                  weight_power=0.0, weight_lr_power=2.0, weight_source="gamma_max", alpha_max=None,
-                 weight_decay=0.0, base_momentum="keep", log_every=10, polyak_lag=False):
+                 weight_decay=0.0, base_momentum="keep", log_every=10, polyak_lag=False, nuclear_every=50):
         if step_mode not in STEP_MODES or beta_schedule not in BETA_SCHEDULES:
             raise ValueError(f"bad step_mode {step_mode!r} / beta_schedule {beta_schedule!r}")
         if weight_source not in WEIGHT_SOURCES or base_momentum not in BASE_MOMENTUM:
@@ -228,6 +231,7 @@ class ScheduleFreeWrapper:
         self.alpha_max = None if alpha_max is None else float(alpha_max)
         self.weight_decay, self.log_every = float(weight_decay), int(log_every)
         self.polyak_lag = bool(polyak_lag)
+        self.nuclear_every = int(nuclear_every)
         self.momentum_changed = _zero_base_momentum(base) if base_momentum == "zero" else []
         self.base_momentum = base_momentum
         for g in base.param_groups:
@@ -401,11 +405,13 @@ class ScheduleFreeWrapper:
                      "step_len": alpha * dnorm, "gzx": gzx, "F": F, "I": I, "e_hat": self.e_ema / (1 - self.polyak_beta ** t),
                      "c": c, "beta_y": beta_next, "gmax": self.gmax, "guard_hits": self.guard_hits,
                      "gd_nonpos": self.gd_nonpos}
-        if self.log_every > 0 and (t % self.log_every == 0 or t == 1):
+        want_nuc = self.nuclear_every > 0 and (t % self.nuclear_every == 0 or t == 1)
+        if want_nuc or (self.log_every > 0 and (t % self.log_every == 0 or t == 1)):
             ev = dict(self.last)
             ev.update(self.state_summary())
-            ev["grad_nuclear"] = sum(torch.linalg.matrix_norm(g, ord="nuc").item() if g.dim() == 2
-                                     else g.abs().sum().item() for g in grads if g is not None)
+            if want_nuc:
+                ev["grad_nuclear"] = sum(torch.linalg.matrix_norm(g, ord="nuc").item() if g.dim() == 2
+                                         else g.abs().sum().item() for g in grads if g is not None)
             self.history.append(ev)
         return None
 

@@ -2286,15 +2286,21 @@ def note_inert_refresh_flag(args, optimizer):
     return msg
 
 
-def hold_power_lambda(step, *, max_steps, hold_frac, decay_power):
+def hold_power_lambda(step, *, max_steps, hold_frac, decay_power, warmup_steps=0):
     """lr multiplier of the hold_power schedule at scheduler step `step` (0-indexed, the
     step whose update uses it): 1 for step < H = hold_frac * max_steps, then
-    (1 - u)^decay_power with u = (step - H) / (max_steps - H); 0 at and after max_steps."""
+    (1 - u)^decay_power with u = (step - H) / (max_steps - H); 0 at and after max_steps.
+    warmup_steps W > 0 multiplies by min(1, (step + 1) / W), the linear ramp t / W over update t = step + 1
+    that schedule_free's --sf_warmup_steps uses; W = 0 returns the schedule above unchanged."""
     H = hold_frac * max_steps
     if step < H:
-        return 1.0
-    u = (step - H) / max(max_steps - H, 1e-12)
-    return max(0.0, 1.0 - u) ** decay_power
+        lam = 1.0
+    else:
+        u = (step - H) / max(max_steps - H, 1e-12)
+        lam = max(0.0, 1.0 - u) ** decay_power
+    if warmup_steps > 0:
+        lam *= min(1.0, (step + 1) / warmup_steps)
+    return lam
 
 
 def validate_schedule_args(args):
@@ -2307,8 +2313,8 @@ def validate_schedule_args(args):
             raise ValueError(f"--lr_scheduler_type hold_power requires --{' --'.join(missing)}")
         if not 0.0 <= args.hold_frac < 1.0 or args.decay_power <= 0:
             raise ValueError("hold_power needs 0 <= hold_frac < 1 and decay_power > 0")
-        if args.warmup_steps:
-            raise ValueError("hold_power does not take warmup (--warmup_steps 0)")
+        if not 0 <= args.warmup_steps < args.max_steps:
+            raise ValueError("hold_power --warmup_steps must be in [0, max_steps)")
     elif given:
         raise ValueError(f"--{' --'.join(given)} only apply to --lr_scheduler_type hold_power")
 
@@ -2320,7 +2326,7 @@ def build_scheduler(args, optimizer):
         import functools
         return torch.optim.lr_scheduler.LambdaLR(optimizer, functools.partial(
             hold_power_lambda, max_steps=args.max_steps, hold_frac=args.hold_frac,
-            decay_power=args.decay_power))
+            decay_power=args.decay_power, warmup_steps=args.warmup_steps))
     return get_scheduler(
         name=args.lr_scheduler_type,
         optimizer=optimizer,
