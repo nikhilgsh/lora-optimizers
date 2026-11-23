@@ -158,3 +158,44 @@ Definitions
   Env vars (lora_playground/optim_step_timing.py, active only with --optim_step_timing): LORA_PROFILE_WINDOW=a:b,
   LORA_PROFILE_DIR, LORA_PROFILE_FORCE_REFRESH=<step>, LORA_PROFILE_METHODS, LORA_PROFILE_SECTIONS=1.
   Raw traces: /mnt/ceph/users/nghosh/timing_traces/profile_b16/{recipe_b16,dimuon_b16,refresh_ckpt1125}/
+
+6. After fixes (status). Commit 9b110c3c+ on branch worktree-agent-a5159066934849b41. Same card, back to back:
+   1x RTX PRO 6000 Blackwell (slurm 7530136, workergpu178). "before" = clean export of 9e411325.
+   Driver: scripts/bench/recipe_vs_dimuon_timing.py run (production argv + --optim_diagnostics_every 1000
+   --merged_step_every 1000 --step_compile --step_compile_mode reduce-overhead, --halt 45 or 60), stats via
+   scripts/bench/perf_fixes_stats.py results/timing/raw_perf <tags>.
+   step ms  = median synced step_sec, steps 8..halt, excluding refresh steps; optim ms = median optimizer.step.
+  run (tag)                       recipe step  recipe optim | DiMuon step  DiMuon optim | gap R-D
+  before (halt 45)                  1461.6        35.2      |   1449.3        21.2     |  +12.3
+  after, default flags (halt 45)    1446.3        34.5      |   1435.6        21.4     |  +10.7
+  before (halt 60, repeat)          1465.0        35.2      |   1451.3        21.1     |  +13.7
+  after, default flags (halt 60)    (see raw_perf/recipe_b16_after60_default.out) |   1437.1        21.3     |
+  after + --cw_lowp_gemms apply_fp16,sketch_fp16,mfro (halt 60)  1451.9  36.0
+  after + lowp parts alone (halt 45): apply_fp16 1445.1 / 34.5; sketch_fp16 1446.2 / 33.9; mfro(bf16) 1448.7 / 36.6;
+    all three 1448.0 / 35.9
+  Reading:
+  - Fix 1 (global-norm syncs 226 -> 1, loss syncs 4 -> 1, token count from the host batch): -15.3 ms recipe,
+    -13.7 ms DiMuon at halt 45 (-14.2 DiMuon at halt 60). It is not part of the gap, as predicted.
+  - Hoisting the group's low-rank factors once per group (compiled step dequantized int8 U once per reader):
+    optimizer.step 35.2 -> 34.5 ms (-0.7 ms).
+  - Low-precision GEMMs (fixes 2-4, opt-in --cw_lowp_gemms): no measurable saving. optimizer.step stays at
+    33.9-36.6 ms, within run-to-run spread. These products are reduction-heavy (K = d, 256 x 256 outputs) and the
+    added cast/scale passes cost about what the cheaper GEMM saves. Leave the default '' (fp32/TF32).
+  - Gap recipe - DiMuon: 12.3-13.7 ms before, 10.7 ms after. The fixes leave the gap unchanged within noise. What
+    remains is the fp32 msign (op_polar) and the elementwise work (section 2).
+  Equivalence (scripts/bench/perf_fixes_equiv.py, step-562 ckpt of mfro_lowrank_wsd50_onesided_k256 B128, one
+  fixed 8-microbatch gradient shared by both trees, eager; results/timing/perf_equiv/{before,after,after2}.json):
+    default path vs 9e411325: bitwise (step 1, step after a forced refresh, and the sketch Ny).
+    _compute_global_norms: bitwise vs the old form on CPU at the production shapes (tests/test_perf_fixes.py).
+      Loss logging: bitwise by construction (same floats, same summation order; tested).
+    cw_lowp_gemms part     min per-pair cos (step1 / after refresh)   max |norm ratio - 1|   verdict (cos>=0.9999, 1e-3)
+      apply (bf16)          0.99975 / 0.99962                           1.6e-4                 FAIL
+      apply_fp16            0.999993 / 0.999991                         9e-6                   pass
+      sketch (bf16)         1 (bitwise) / 0.99990                       5.8e-5                 FAIL (marginal)
+      sketch_fp16           1 (bitwise) / 0.99994                       9.0e-5                 pass
+      mfro (bf16)           1 (s only) / 1                              1.7e-4                 pass
+      apply_fp16+sketch_fp16+mfro  0.999993 / 0.99993                   1.7e-4                 pass
+  60-step smoke (compiled production argv): recipe train loss at steps 10..60, before / after + all lowp parts:
+    0.66855/0.66847, 0.64007/0.64012, 0.62892/0.62889, 0.59872/0.59853, 0.58542/0.58569, 0.60083/0.60050.
+    Across 8 recipe runs (before, after, and every lowp variant) the step-10..40 losses spread up to 1.9e-4. All
+    values are within that spread. DiMuon before/after: 0.68292/0.68295 ... 0.58068/0.58051.

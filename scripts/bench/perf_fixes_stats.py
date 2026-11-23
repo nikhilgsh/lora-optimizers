@@ -31,7 +31,10 @@ def main():
         for arm in ("recipe_b16", "dimuon_b16"):
             p = root / f"{arm}_{tag}.out"
             if p.exists():
-                S[(arm, tag)] = stats(p)
+                try:
+                    S[(arm, tag)] = stats(p)
+                except statistics.StatisticsError:      # run still in its warmup
+                    pass
     print(f"{'arm':<12} {'tag':<14} {'n':>3} {'steps':>8} {'step ms':>9} {'optim ms':>9}")
     for (arm, tag), r in S.items():
         print(f"{arm:<12} {tag:<14} {r['n']:>3} {r['steps'][0]:>3}-{r['steps'][1]:<4} {r['step_ms']:>9.1f} {r['optim_ms']:>9.1f}")
