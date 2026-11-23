@@ -4123,7 +4123,11 @@ class CurvatureWhitenLoRA(Optimizer):
                     # Small-side z has a different shape than the r-side z, so its
                     # warm σ_max start vector is cached under its own key.
                     zB_pre = zB
-                    if self._polar_pair_ok(zA, zB, grp):
+                    if getattr(self, "_rsw_on", False):
+                        # cw_rside_whiten="expected_gram" (LowRankCurvatureWhitenLoRA): the expected r x r Gram
+                        # L^-1/2 replaces msign's instantaneous one (_rsw_core).
+                        zA, zB = self._rsw_core(idxs, zA, zB, gA, gB, Q_isqrt, P_isqrt)
+                    elif self._polar_pair_ok(zA, zB, grp):
                         zA, zB = self._polar_pair(zA, zB)
                     else:
                         zA = self._split_direction_op(
@@ -4969,7 +4973,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
-                 lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1,
+                 lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, **kwargs):
         super().__init__(model, *args, **kwargs)
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
@@ -5107,6 +5111,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_floor_pq_every applies to lowrank_floor_ref='prequential' only")
         self._pq_skipped = False      # this step was not sampled (set by _pq_observe, read by _pq_select_cv)
         self._lf_init(lowrank_floor_ref)
+        self._rsw_init(cw_rside_whiten)
         self._dside_init(lowrank_dside_power)
         self._warm_linalg()
 
@@ -5167,6 +5172,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         carries lrF*_<side> state; resuming it with "diag_max" would silently change the step's metric
         mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
         self._pq_after_load()
+        self._rsw_after_load()
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -5578,6 +5584,177 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True))
         return D.square().reciprocal().cpu(), None, None
 
+    # ── r-side whitening of the one-sided direction (cw_rside_whiten) ─────────────────────────────────
+    # "msign" (default): the step's direction core is msign(Z), Z = M S the d-side-whitened momentum (A: r x d_in,
+    # S S^T = R^-1 the diag + rank-k metric's inverse; B mirrored), so W = msign(Z) S^T = (M R^-1 M^T)^-1/2 M R^-1,
+    # whitened on the r side by the INSTANTANEOUS Gram of the momentum.
+    # "expected_gram": the EXPECTED r x r Gram replaces it,
+    #     A:  W_A = L_A^-1/2 Z_A S_A^T = L_A^-1/2 M_A R_A^-1,   L_A = (1/d_in)  E[Z_g Z_g^T] + c_A I,  Z_g = G_A S_A,
+    #     B:  W_B = S_B Z_B L_B^-1/2   = R_B^-1 M_B L_B^-1/2,   L_B = (1/d_out) E[Z_g^T Z_g] + c_B I,  Z_g = S_B^T G_B,
+    # G the raw factor gradient whitened by the step's own d-side operators, E an EMA at curvature_beta that
+    # includes this step's gradient (as the momentum does). The merged Frobenius rule then sets the magnitude
+    # exactly as for msign (it normalizes each factor's direction). The EMA is kept as two interleaved folds
+    # (odd / even steps, each at curvature_beta^2, weight-normalized), L = their mean; the ridge c = tau tr(L)/r is
+    # chosen on the folds by the two-fold held-out Gaussian score of scripts/diag/rside_msign_vs_gram.ridge_select,
+    #     J(tau) = sum_f [log det(L_f + c I) + r log(tr((L_f + c I)^-1 L_f') / r)],
+    # over the grid RSW_TAUS, by Cholesky (no eigh), re-selected every RSW_SELECT_EVERY steps (and at the first
+    # step with both folds filled). L^-1/2 is gram_ns_inv_sqrt (fp32, higham_iters steps), recomputed every step.
+    # State per pair side (pair_state views into per-group stacks, serialized): rsG_<side> (2, r, r) the fold EMAs,
+    # rsW_<side> (2,) their weights, rsT_<side> () the selected tau (NaN before the first selection: RSW_TAU0).
+    RSW_TAUS = tuple(float(x) for x in torch.logspace(-6, 2, 49, dtype=torch.float64))
+    RSW_TAU0 = 0.068      # step 1 only: the median selected tau at the B128 recipe's step 562 (results/rside_msign_vs_gram)
+    RSW_SELECT_EVERY = 10
+
+    def _rsw_init(self, cw_rside_whiten):
+        if cw_rside_whiten not in {"msign", "expected_gram"}:
+            raise ValueError(f"cw_rside_whiten must be 'msign' or 'expected_gram', got {cw_rside_whiten!r}")
+        self.cw_rside_whiten = str(cw_rside_whiten)
+        self._rsw_on = self.cw_rside_whiten == "expected_gram"
+        self._rsw_have_tau = None
+        if not self._rsw_on:
+            return
+        if not (self.precond == "one-sided" and self.cw_rside_switch_step is None and not self._rside_decoupled
+                and self.cw_merged_fro and not self.cw_merged_keep_split and self.msign == "full"
+                and self.head_split_msign == "off" and not self._hb_on and self.lowrank_innovation == "off"
+                and not self.flat_outer):
+            raise ValueError("cw_rside_whiten='expected_gram' requires precond='one-sided' (no r-side switch or "
+                             "decoupling), cw_merged_fro (not keep_split), msign='full', head_split_msign='off', "
+                             "head_block_base='off', lowrank_innovation='off'")
+        self._rsw_marker = True
+        self._rsw_store = {}
+        for idxs in self._lr_groups:
+            n, r = len(idxs), self.pairs[idxs[0]][0].shape[0]
+            dev = self.pairs[idxs[0]][0].device
+            st = {}
+            for side in ("A", "B"):
+                s = {"G": torch.zeros((n, 2, r, r), dtype=torch.float32, device=dev),
+                     "W": torch.zeros((n, 2), dtype=torch.float32, device=dev),
+                     "T": torch.full((n,), float("nan"), dtype=torch.float32, device=dev)}
+                for j, i in enumerate(idxs):
+                    for name in ("G", "W", "T"):
+                        self.pair_state[i][f"rs{name}_{side}"] = s[name][j]
+                st[side] = s
+            self._rsw_store[idxs] = st
+
+    def _rsw_after_load(self):
+        """rs*_<side> state restored into a cw_rside_whiten='msign' run raises (it would be silently ignored)."""
+        self._rsw_have_tau = None
+        if self._rsw_on:
+            return
+        found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("rs") and k[2:3] in "GWT"
+                        and k[3:5] in ("_A", "_B")})
+        if found:
+            raise ValueError(f"checkpoint carries cw_rside_whiten='expected_gram' state ({', '.join(found[:4])}...) "
+                             "but this run has cw_rside_whiten='msign'")
+
+    @staticmethod
+    def _rsw_fp32():
+        prev = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        return prev
+
+    @staticmethod
+    def _rsw_restore(prev):
+        torch.set_float32_matmul_precision(prev[1])
+        torch.backends.cuda.matmul.allow_tf32 = prev[0]
+
+    def _rsw_whiten_grads(self, idxs, gA, gB, Q_isqrt, P_isqrt):
+        """Z_g = G_A S_A (n, r, d_in) and S_B^T G_B (n, d_out, r): the step's own d-side whitening of the gradient."""
+        XA = gA * Q_isqrt.unsqueeze(1)
+        XB = P_isqrt.unsqueeze(-1) * gB
+        lr = self._lowrank_group(idxs)
+        if lr is not None:
+            XA = self._lowrank_isqrt(lr, "A", XA)
+            XB = self._lowrank_isqrt(lr, "B", XB)
+        return XA, XB
+
+    @torch.no_grad()
+    def _rsw_observe(self, idxs, ZA, ZB, fold):
+        """Add this step's r x r Grams (1/d_in) Z_A Z_A^T and (1/d_out) Z_B^T Z_B to fold `fold` (EMA at beta^2)."""
+        st = self._rsw_store[tuple(idxs)]
+        b = self.curvature_beta ** 2
+        for side, X in (("A", ZA @ ZA.transpose(-2, -1) / ZA.shape[-1]),
+                        ("B", ZB.transpose(-2, -1) @ ZB / ZB.shape[-2])):
+            s = st[side]
+            s["G"][:, fold].mul_(b).add_(X, alpha=1.0 - b)
+            s["W"][:, fold].mul_(b).add_(1.0 - b)
+
+    @staticmethod
+    def _rsw_folds(s):
+        W = s["W"]
+        Lf = s["G"] / W.clamp_min(1e-30).unsqueeze(-1).unsqueeze(-1)              # n x 2 x r x r
+        have = (W > 0).to(Lf.dtype)
+        L = (Lf * have.unsqueeze(-1).unsqueeze(-1)).sum(1) / have.sum(1).clamp_min(1.0).view(-1, 1, 1)
+        return Lf, L
+
+    @torch.no_grad()
+    def _rsw_select(self, s):
+        """tau on the grid RSW_TAUS minimizing the two-fold held-out score J (class comment); pairs without both
+        folds keep their tau. Returns (tau (n,), at-grid-edge (n,) bool)."""
+        Lf, _ = self._rsw_folds(s)
+        n, r = Lf.shape[0], Lf.shape[-1]
+        scale = (Lf[:, 0] + Lf[:, 1]).diagonal(dim1=-2, dim2=-1).sum(-1) / (2 * r)
+        eye = torch.eye(r, dtype=Lf.dtype, device=Lf.device)
+        Js = []
+        for tau in self.RSW_TAUS:
+            c = (tau * scale).view(-1, 1, 1)
+            j = torch.zeros(n, dtype=Lf.dtype, device=Lf.device)
+            bad = torch.zeros(n, dtype=torch.bool, device=Lf.device)
+            for fa, fb in ((0, 1), (1, 0)):
+                C, info = torch.linalg.cholesky_ex(Lf[:, fa] + c * eye)
+                ld = 2.0 * C.diagonal(dim1=-2, dim2=-1).log().sum(-1)
+                tr = torch.cholesky_solve(Lf[:, fb], C).diagonal(dim1=-2, dim2=-1).sum(-1)
+                j = j + ld + r * torch.log(tr.clamp_min(1e-30) / r)
+                bad = bad | (info != 0)
+            Js.append(torch.where(bad | ~torch.isfinite(j), torch.full_like(j, float("inf")), j))
+        k = torch.stack(Js, -1).argmin(-1)
+        taus = torch.tensor(self.RSW_TAUS, dtype=Lf.dtype, device=Lf.device)
+        ok = (s["W"] > 0).all(-1) & (scale > 0)
+        s["T"].copy_(torch.where(ok, taus[k], s["T"]))
+        return s["T"], ok & ((k == 0) | (k == len(self.RSW_TAUS) - 1))
+
+    @torch.no_grad()
+    def _rsw_apply(self, idxs, zA, zB):
+        """(L_A^-1/2 Z_A, Z_B L_B^-1/2) from the stored folds and tau."""
+        out = []
+        for side in ("A", "B"):
+            s = self._rsw_store[tuple(idxs)][side]
+            _, L = self._rsw_folds(s)
+            r = L.shape[-1]
+            tau = torch.where(torch.isnan(s["T"]), torch.full_like(s["T"], self.RSW_TAU0), s["T"])
+            c = (tau * L.diagonal(dim1=-2, dim2=-1).sum(-1) / r).clamp_min(1e-30)
+            Ld = L + c.view(-1, 1, 1) * torch.eye(r, dtype=L.dtype, device=L.device)
+            out.append(gram_ns_inv_sqrt(Ld, nsteps=self.higham_iters, eps=0.0))
+        return out[0] @ zA, zB @ out[1]
+
+    @torch.no_grad()
+    def _rsw_core(self, idxs, zA, zB, gA, gB, Q_isqrt, P_isqrt):
+        """The step's direction core under cw_rside_whiten='expected_gram' (replaces _polar_pair): observe this
+        step's gradient (fold = step parity), re-select tau when due, return (L_A^-1/2 Z_A, Z_B L_B^-1/2)."""
+        t = int(self.pair_state[idxs[0]]["step"])
+        prev = self._rsw_fp32()
+        try:
+            ZA, ZB = self._rsw_whiten_grads(idxs, gA.float(), gB.float(), Q_isqrt, P_isqrt)
+            self._rsw_observe(idxs, ZA, ZB, t % 2)
+            if self._rsw_have_tau is None:       # one host read after construction / load
+                self._rsw_have_tau = not any(bool(torch.isnan(s["T"]).any())
+                                             for st in self._rsw_store.values() for s in st.values())
+            if t >= 2 and (t % self.RSW_SELECT_EVERY == 0 or not self._rsw_have_tau):
+                for side in ("A", "B"):
+                    s = self._rsw_store[tuple(idxs)][side]
+                    tau, edge = self._rsw_select(s)
+                    if self._rsw_marker or t % 250 == 0:
+                        print(f"[cw_rside_whiten=expected_gram] step={t} group={tuple(zA.shape[1:])} side={side} "
+                              f"tau min/med/max={tau.min().item():.2e}/{tau.median().item():.2e}/"
+                              f"{tau.max().item():.2e} edge={int(edge.sum().item())}/{tau.numel()}", flush=True)
+                if tuple(idxs) == list(self._rsw_store)[-1]:       # the step's last shape group
+                    self._rsw_have_tau = True
+                    self._rsw_marker = False
+            return self._rsw_apply(idxs, zA.float(), zB.float())
+        finally:
+            self._rsw_restore(prev)
+
     @torch.no_grad()
     def _warm_linalg(self):
         """Run the Nystrom refresh's kernels once per (device, batch, d, l) store shape, on fixed
@@ -5661,6 +5838,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
 
     def enable_step_compile(self, *a, **kw):
+        if self._rsw_on:
+            raise ValueError("cw_rside_whiten='expected_gram' is eager-only: the compiled optimizer step is not "
+                             "supported (run with STEP_COMPILE_MODE=off / no --step_compile).")
         if self._hb_on:
             raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
@@ -16037,6 +16217,7 @@ def build_optimizer(
     head_block_base: str = "off",
     lowrank_floor_ref: str = "diag_max",
     lowrank_floor_pq_every: int = 1,
+    cw_rside_whiten: str = "msign",
     lowrank_dside_power: float = 1.0,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,

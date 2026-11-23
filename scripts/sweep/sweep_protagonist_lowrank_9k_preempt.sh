@@ -70,6 +70,9 @@
 #      steps instead of positional 14; then 14 must be empty or its default 200 (the task generator writes the
 #      default literally), any other value exits 2. Always passed explicitly: --lowrank_refresh_every_frac none plus
 #      --lowrank_refresh_every N, or --lowrank_refresh_every_frac F alone)
+#  49: cw_rside_whiten (OPTIONAL — default msign; expected_gram = L^-1/2 M S, the EMA r x r Gram of the whitened
+#      gradients plus a held-out ridge, in place of msign; needs precond one-sided + merged_fro and the eager step
+#      (STEP_COMPILE_MODE=off); always passed explicitly as --cw_rside_whiten)
 #  50: lowrank_dside_power (OPTIONAL — default 1; 1 | 0.5: net d-side power of the direction, 1 = msign(M S) Sᵀ with
 #      S Sᵀ = Q̂^-1 (today), 0.5 = DiMuon's split S½ = D^-1/4 (I + U(K^-1/4 - I)Uᵀ); always passed explicitly as
 #      --lowrank_dside_power)
@@ -190,6 +193,11 @@ else
     fi
     refresh_args=(--lowrank_refresh_every_frac "$lowrank_refresh_every_frac")
 fi
+cw_rside_whiten=${49:-msign}
+case "$cw_rside_whiten" in
+    msign|expected_gram) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: cw_rside_whiten (49) must be msign or expected_gram, got '$cw_rside_whiten'" >&2; exit 2 ;;
+esac
 lowrank_dside_power=${50:-1}
 case "$lowrank_dside_power" in
     1|1.0) lowrank_dside_power=1.0 ;;
@@ -323,6 +331,7 @@ python train_lora.py \
     --lowrank_floor_ref "$lowrank_floor_ref" \
     --lowrank_floor_pq_every "$lowrank_floor_pq_every" \
     --lowrank_dside_power "$lowrank_dside_power" \
+    --cw_rside_whiten "$cw_rside_whiten" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
