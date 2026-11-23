@@ -1541,7 +1541,8 @@ def _foreach_add_cast(params, upd):
 MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
 
 
-def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC, factor_norm="fro"):
+def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC, factor_norm="fro",
+                    gram_dtype=None):
     """Merged Frobenius magnitude rule for stacked LoRA pairs A (n, r, d_in), B (n, d_out, r) and pre-magnitude
     directions WA (n, r, d_in), WB (n, d_out, r):
         dA = WA / ||WA||_F,   dB = lora_plus * WB / ||WB||_F,          (factor_norm="fro")
@@ -1552,7 +1553,9 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         ||B dA + dB A||_F^2 = <BᵀB, dA dAᵀ> + <dBᵀdB, A Aᵀ> + 2 <Bᵀ dB, dA Aᵀ>.
     The relative floor stops cancellation between the two terms from blowing s up; at B = 0 the update is dB A
     alone and the floor is inactive. A pair with both terms zero takes no step (s = 0). `lr` may be a python float
-    or a per-pair object supporting `lr / tensor` (the toy runner's PerCellLR)."""
+    or a per-pair object supporting `lr / tensor` (the toy runner's PerCellLR).
+    gram_dtype: dtype of the six r x r Grams' inputs (None = float32; torch.bfloat16 = bf16 inputs, fp32
+    accumulation, the Grams and everything after them in fp32). Only s moves: dA, dB are formed in fp32."""
     tiny = torch.finfo(torch.float32).tiny
     WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
     if factor_norm == "fro":
@@ -1562,11 +1565,15 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         dA, dB = WA, lora_plus * WB
     else:
         raise ValueError(f"factor_norm must be 'fro' or 'keep', got {factor_norm!r}")
-    BtB = B.transpose(-2, -1) @ B                      # (n, r, r)
-    AAt = A @ A.transpose(-2, -1)
-    t1 = (BtB * (dA @ dA.transpose(-2, -1))).sum((-2, -1))        # ||B dA||^2
-    t2 = ((dB.transpose(-2, -1) @ dB) * AAt).sum((-2, -1))        # ||dB A||^2
-    t3 = ((B.transpose(-2, -1) @ dB) * (dA @ A.transpose(-2, -1))).sum((-2, -1))   # <B dA, dB A>
+    if gram_dtype is None:
+        gA_, gB_, gdA, gdB = A, B, dA, dB
+    else:
+        gA_, gB_, gdA, gdB = A.to(gram_dtype), B.to(gram_dtype), dA.to(gram_dtype), dB.to(gram_dtype)
+    BtB = (gB_.transpose(-2, -1) @ gB_).float()                      # (n, r, r)
+    AAt = (gA_ @ gA_.transpose(-2, -1)).float()
+    t1 = (BtB * (gdA @ gdA.transpose(-2, -1)).float()).sum((-2, -1))        # ||B dA||^2
+    t2 = ((gdB.transpose(-2, -1) @ gdB).float() * AAt).sum((-2, -1))        # ||dB A||^2
+    t3 = ((gB_.transpose(-2, -1) @ gdB).float() * (gdA @ gA_.transpose(-2, -1)).float()).sum((-2, -1))   # <B dA, dB A>
     sq = (t1 + t2 + 2 * t3).clamp_min(0)
     nrm = scale * sq.sqrt()
     floor = floor_frac * scale * (t1.clamp_min(0).sqrt() + t2.clamp_min(0).sqrt())
@@ -1827,6 +1834,8 @@ class CurvatureWhitenLoRA(Optimizer):
     IMPLEMENTATION_REVISION = 2
 
     _hb_on = False      # head_block_base (LowRankCurvatureWhitenLoRA only)
+    # cw_lowp_gemms: parts of the step whose GEMMs take bf16/fp16 inputs (LowRankCurvatureWhitenLoRA only; empty = fp32/TF32)
+    _lowp_parts = frozenset()
 
     def __init__(self, model, lr=2e-4, betas=(0.9, 0.999), delta=1e-3, eps=1e-8,
                  curvature_beta=0.99, use_polar=False, ns_steps=5,
@@ -3153,7 +3162,7 @@ class CurvatureWhitenLoRA(Optimizer):
     def _lowrank_group(self, idxs):
         return None
 
-    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
         return None
 
     def _innovation(self, idxs, **kw):
@@ -4098,6 +4107,11 @@ class CurvatureWhitenLoRA(Optimizer):
             # and there is no cross-iter normalization drift to track.
             dA = torch.zeros_like(gA)
             dB = torch.zeros_like(gB)
+            # The group's low-rank d-side factors (U, K - 1, K^-1/2 - 1), formed ONCE here and read by the whiten,
+            # the unwhiten and the sketch update. A traced (compiled) step has no cross-call cache, so each
+            # `_lowrank_group` call there re-dequantized the compact int8 U; the eager path read its cache, so
+            # the values are the same tensors either way.
+            _lrg = self._lowrank_group(idxs) if self.diag_metric else None
             if timer: timer.start("cw_picard")
             for _pic in range(self.cw_picard_iters):
                 if self.soap_v:
@@ -4114,8 +4128,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
                     zA = _whA(inA) * _Qw.unsqueeze(1)
                     zB = _whB(inB) * _Pw.unsqueeze(-1)
-                    if self.diag_metric and self._lowrank_group(idxs) is not None:
-                        _lr = self._lowrank_group(idxs)
+                    if _lrg is not None:
+                        _lr = _lrg
                         if self._hb_on:     # head-block base on q/k/v B and o A sides (head_block_base)
                             zA = self._hb_apply(idxs, "A", _whA(inA), zA)
                             zB = self._hb_apply(idxs, "B", _whB(inB), zB)
@@ -4158,8 +4172,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
                     if _inn is not None:
                         WA = _inn["A_out"](_whA(zA)); WB = _inn["B_out"](_whB(zB))
-                    elif self.diag_metric and self._lowrank_group(idxs) is not None:
-                        _lr = self._lowrank_group(idxs)
+                    elif _lrg is not None:
+                        _lr = _lrg
                         if self._hb_on:     # W = R̂^-1/2 φ(z) H̃^-1/2 on the head sides (head_block_base)
                             VA = self._lowrank_isqrt(_lr, "A", _whA(zA))
                             VB = self._lowrank_isqrt(_lr, "B", _whB(zB))
@@ -4235,7 +4249,9 @@ class CurvatureWhitenLoRA(Optimizer):
                                                        1.0, MERGED_FRO_FLOOR_FRAC, factor_norm="keep")
                 else:
                     dA, dB, s_m, hit = merged_fro_step(Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale,
-                                                       self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC)
+                                                       self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC,
+                                                       gram_dtype=(torch.bfloat16 if "mfro" in self._lowp_parts
+                                                                   else None))
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
@@ -4364,7 +4380,7 @@ class CurvatureWhitenLoRA(Optimizer):
                     P.mul_(cb).add_((gB_st * gB_st).sum(dim=2), alpha=(1.0 - cb) / r)
                     # Low-rank d-side sketch (LowRankCurvatureWhitenLoRA; a no-op here):
                     # PAinv/QBinv are the pinned identities.
-                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb)
+                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb, lr=_lrg)
                 elif self.rr_diagonal:
                     PAinv_diag = PAinv.diagonal(dim1=-2, dim2=-1)
                     QBinv_diag = QBinv.diagonal(dim1=-2, dim2=-1)
@@ -4390,7 +4406,7 @@ class CurvatureWhitenLoRA(Optimizer):
                 else:
                     Q.mul_(cb).add_((gA_st * (PAinv @ gA_st)).sum(dim=1), alpha=(1.0 - cb) / r)
                     P.mul_(cb).add_((gB_st * (gB_st @ QBinv)).sum(dim=2), alpha=(1.0 - cb) / r)
-                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb)
+                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb, lr=_lrg)
             else:
                 # diag_metric recomputes PA/QB from the diagonals each step (above), so
                 # do NOT clobber them with a Gram EMA — only accumulate the plain diagonals.
@@ -4989,8 +5005,24 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
-                 lowrank_dside_power=1.0, **kwargs):
+                 lowrank_dside_power=1.0, cw_lowp_gemms="", **kwargs):
         super().__init__(model, *args, **kwargs)
+        # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
+        # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
+        # max-scaled): the low-rank R^-1/2 applies before and after msign (_lowrank_isqrt); "sketch" (bf16) or
+        # "sketch_fp16" (fp16, per-pair max-scaled): the sketch increment Zwᵀ[Zw U | Zw G] (_lowrank_observe);
+        # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
+        # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
+        parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
+        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "mfro"}
+        if bad:
+            raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
+                             "sketch_fp16, mfro")
+        for x in ("apply", "sketch"):
+            if {x, x + "_fp16"} <= parts:
+                raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
+        self._lowp_parts = parts
+        self.cw_lowp_gemms = ",".join(sorted(parts))
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
         # original thin SVD of F through eigh(FᵀF), kept as the reference.
@@ -6231,6 +6263,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             else:
                 U, lam = self._U(s), s["K"]
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
+            if "apply_fp16" in self._lowp_parts:     # low-precision copy of U for `_lowrank_isqrt`
+                out[side + "_lp"] = U.to(torch.float16)
+            elif "apply" in self._lowp_parts:
+                out[side + "_lp"] = U.to(torch.bfloat16)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
         return out
@@ -6297,19 +6333,36 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     @staticmethod
     def _lowrank_isqrt(lr, side, z):
         """Apply R̂^-1/2 = I + U (K^-1/2 - I) Uᵀ: on the right for A (z: r x d),
-        on the left for B (z: d x r)."""
+        on the left for B (z: d x r).
+
+        cw_lowp_gemms="apply" / "apply_fp16" (lr carries "<side>_lp", U in bf16 / fp16): both
+        products take low-precision inputs (fp32 accumulation, low-precision output) and the
+        correction is added to z in fp32. fp16 (TF32's 10-bit mantissa, 5-bit exponent) first
+        scales each pair's z by 1 / max|z| so it cannot overflow; the scale is undone in fp32."""
         U, _, kmh = lr[side]
         if kmh.dim() == 3:                  # matrix core (refresh_core="ns"): I + U (Kh - I) Uᵀ
             if side == "A":
                 return z + ((z @ U) @ kmh) @ U.transpose(-2, -1)
             return z + U @ (kmh @ (U.transpose(-2, -1) @ z))
+        Ul = lr.get(side + "_lp")
+        if Ul is not None:
+            lp = Ul.dtype
+            sc = (z.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30) if lp == torch.float16 else None)
+            zs = z if sc is None else z / sc
+            if side == "A":
+                c = ((zs.to(lp) @ Ul).float() * kmh.unsqueeze(1)).to(lp)
+                corr = (c @ Ul.transpose(-2, -1)).float()
+            else:
+                c = (kmh.unsqueeze(-1) * (Ul.transpose(-2, -1) @ zs.to(lp)).float()).to(lp)
+                corr = (Ul @ c).float()
+            return z + (corr if sc is None else corr * sc)
         if side == "A":
             return z + ((z @ U) * kmh.unsqueeze(1)) @ U.transpose(-2, -1)
         return z + U @ (kmh.unsqueeze(-1) * (U.transpose(-2, -1) @ z))
 
     # ── estimator ──────────────────────────────────────────────────────────────
     @torch.no_grad()
-    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb):
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
         if self._stream is not None:
             for j, i in enumerate(idxs):
                 if self._stream_pairs is None or i in self._stream_pairs:
@@ -6333,15 +6386,29 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
             if self._hb_on:     # head-block base: block EMA + Hw^-1/2 sketch whitening on head sides
                 Zw = self._hb_observe_side(idxs, side, Z, Zw, cb)
-            U, G = self._U(s), self._G(s, idxs, side)
+            # U: the group's raw U as `_lowrank_group` already formed it this step (the caller passes it in), so a
+            # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
+            # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
+            U = lr[side][0] if (lr is not None and not self._lf_on) else self._U(s)
+            G = self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
             Ny = s["Ny"].float() if self._compact else s["Ny"]
-            if legacy:        # checkpoint from before G was stored: per-pair legacy probes
-                for j, i in enumerate(idxs):
-                    Om = self._probe(self.pair_state[i], side, U[j], G[j])
-                    Ny[j].mul_(cb).add_(Zw[j].T @ (Zw[j] @ Om), alpha=1.0 - cb)
+            if legacy:        # checkpoint from before G was stored: the legacy probes, one batched product
+                Om = torch.stack([self._probe(self.pair_state[i], side, U[j], G[j]) for j, i in enumerate(idxs)])
+                Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ (Zw @ Om), alpha=1.0 - cb)
+            elif "sketch" in self._lowp_parts or "sketch_fp16" in self._lowp_parts:
+                # cw_lowp_gemms="sketch" (bf16) / "sketch_fp16" (fp16, Zw scaled per pair by 1 / max|Zw|, so
+                # every product is bounded by r sqrt(d) < 65504; the increment is quadratic in Zw, so the scale
+                # comes back squared): low-precision inputs, fp32 accumulation, low-precision output.
+                lp = torch.float16 if "sketch_fp16" in self._lowp_parts else torch.bfloat16
+                sc = Zw.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30) if lp == torch.float16 else None
+                Zl = (Zw if sc is None else Zw / sc).to(lp)
+                Ul = lr.get(side + "_lp") if (lr is not None and not self._lf_on) else None
+                Ul = U.to(lp) if (Ul is None or Ul.dtype != lp) else Ul
+                inc = (Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.to(lp)], -1)).float()
+                Ny.mul_(cb).add_(inc if sc is None else inc * sc.square(), alpha=1.0 - cb)
             else:             # Ny = R [U | G] = Zwᵀ [Zw U | Zw G]: the probe [U | G] (d x l) is never formed
                 Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ torch.cat([Zw @ U, Zw @ G], -1), alpha=1.0 - cb)
             if self._compact:
@@ -16532,6 +16599,7 @@ def build_optimizer(
     lowrank_refresh_core: str = "eigh",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
+    cw_lowp_gemms: str = "",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

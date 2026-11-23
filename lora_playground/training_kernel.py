@@ -339,6 +339,7 @@ def run_one_train_step(
     step_tokens = 0
     grad_loss_sum = 0.0          # sum of microbatch mean losses: grad_loss_sum / G is the loss the gradient is of
     skipped_zero_token_microbatches = 0
+    mb_losses, mb_tokens = [], []     # device losses, read back with ONE sync after the loop
     for _ in range(grad_accum_steps):
         with prof_range("data"):
             try:
@@ -346,8 +347,11 @@ def run_one_train_step(
             except StopIteration:
                 train_iter = iter(train_loader)
                 batch = next(train_iter)
-            batch = batch_to_device(batch, device)
+            # Count on the host copy, before the device transfer: the same integer, and no
+            # per-microbatch device sync (a `.item()` on the device labels waited for the
+            # previous microbatch's backward before the next forward could be queued).
             tokens = count_tokens(batch)
+            batch = batch_to_device(batch, device)
         if tokens == 0:
             # Cross-entropy over an all-ignored-label batch is NaN in HF
             # causal-LM heads. It contributes no supervised objective, so skip
@@ -380,11 +384,20 @@ def run_one_train_step(
                 in zip(current_factor_grads, previous_factor_grads)
             ])
             previous_factor_grads = current_factor_grads
+        mb_losses.append(outputs.loss.detach())
+        mb_tokens.append(tokens)
+
+    if mb_losses:
+        # One host read for all microbatch losses. stack + tolist gives each loss's exact
+        # float value (same dtype, no arithmetic), and the sums below run in the original
+        # per-microbatch order, so the logged values are bitwise those of a float() per
+        # microbatch.
         with prof_range("loss_sync"):
-            mb_loss = float(outputs.loss.detach())
-        step_loss += mb_loss * tokens
-        grad_loss_sum += mb_loss
-        step_tokens += tokens
+            mb_vals = torch.stack(mb_losses).tolist()
+        for mb_loss, tokens in zip(mb_vals, mb_tokens):
+            step_loss += mb_loss * tokens
+            grad_loss_sum += mb_loss
+            step_tokens += tokens
 
     if step_tokens == 0:
         raise RuntimeError(
@@ -444,25 +457,39 @@ def _compute_global_norms(model: nn.Module) -> dict:
     """Global L2 norm of trainable params and their gradients, plus a
     count of non-finite grad entries. Returns a dict (may be empty if
     no trainable params have grads, e.g. the very first step before
-    backward). Cost: one foreach pass over trainable params; microseconds
-    on LoRA-sized parameter sets."""
+    backward).
+
+    One host sync per call (it was one per grad tensor): the per-tensor norms
+    are one multi-tensor (foreach) pass each, and the global norms are reduced
+    on the device and read back together. The non-finite count stays exact
+    without a per-tensor `isfinite().sum()`: a tensor with any NaN/inf entry
+    has a non-finite L2 norm, so a tensor whose norm is finite contributes 0,
+    and only tensors with a non-finite norm (rare) are counted entry by entry."""
     params = [p for p in model.parameters() if p.requires_grad]
     if not params:
         return {}
     grads = [p.grad for p in params if p.grad is not None]
-    out = {
-        "param_l2": float(torch.norm(torch.stack(
-            [p.detach().float().norm() for p in params]))),
-        "n_params_with_grad": len(grads),
-    }
-    if grads:
-        out["grad_l2"] = float(torch.norm(torch.stack(
-            [g.detach().float().norm() for g in grads])))
-        # Count non-finite ENTRIES across all grad tensors, not the number
-        # of grad tensors that contain any non-finite. (Earlier version
-        # used .any() which under-reported the count by orders of magnitude
-        # — capped at the number of trainable params, not entries.)
-        n_nonfinite = int(sum(
-            (~torch.isfinite(g)).sum().item() for g in grads))
-        out["n_non_finite_grads"] = n_nonfinite
+
+    def f32(ts):
+        return [t.detach() if t.dtype == torch.float32 else t.detach().float() for t in ts]
+
+    param_l2 = torch.linalg.vector_norm(torch.stack(torch._foreach_norm(f32(params))))
+    out = {"n_params_with_grad": len(grads)}
+    if not grads:
+        out["param_l2"] = float(param_l2)
+        return out
+    g_norms = torch.stack(torch._foreach_norm(f32(grads)))
+    grad_l2 = torch.linalg.vector_norm(g_norms)
+    finite = torch.isfinite(g_norms)
+    p_l2, g_l2, n_bad_tensors = torch.stack(
+        [param_l2, grad_l2, (~finite).sum().float()]).tolist()
+    out["param_l2"] = p_l2
+    out["grad_l2"] = g_l2
+    # Count non-finite ENTRIES across all grad tensors, not the number of
+    # grad tensors that contain any non-finite.
+    if n_bad_tensors == 0:
+        out["n_non_finite_grads"] = 0
+    else:
+        bad = [g for g, ok in zip(grads, finite.tolist()) if not ok]
+        out["n_non_finite_grads"] = int(sum((~torch.isfinite(g)).sum().item() for g in bad))
     return out

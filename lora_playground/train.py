@@ -1530,6 +1530,11 @@ def make_parser():
                         help="dimuon-lora's matrix sign. vendored (default, unchanged) = third_party.dimuon."
                              "_polar_express (fp16, 5 steps); gram = the recipe's routine (optim.msign_gram_shared) "
                              "at --muon_ns_steps iterations and --msign_precision (dimuon_gram.DimuonGramMsign).")
+    parser.add_argument("--cw_lowp_gemms", default="",
+                        help="kl-lowrank-polar-lora: comma list of step parts whose GEMMs take bf16 inputs with fp32 "
+                             "accumulation (default '' = none, every product fp32/TF32): 'apply' (the low-rank "
+                             "R^-1/2 applies before and after msign), 'sketch' (the sketch increment "
+                             "Zw^T [Zw U | Zw G]), 'mfro' (the r x r Grams of the merged-Frobenius magnitude rule).")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
@@ -2198,6 +2203,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--lowrank_refresh_core is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--cw_lowp_gemms is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
     # lora_A/lora_B traversal works regardless of wrapping. The pair_state
     # tensors hold direct references to the underlying nn.Parameter objects,
@@ -2288,6 +2295,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_floor_ref=args.lowrank_floor_ref,
         lowrank_floor_pq_every=args.lowrank_floor_pq_every,
         lowrank_dside_power=getattr(args, "lowrank_dside_power", 1.0),
+        cw_lowp_gemms=getattr(args, "cw_lowp_gemms", ""),
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
         lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
         msign_precision=getattr(args, "msign_precision", "fp32"),
@@ -2529,6 +2537,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_floor_ref": getattr(optimizer, "lowrank_floor_ref", args.lowrank_floor_ref),
             "lowrank_floor_pq_every": getattr(optimizer, "lowrank_floor_pq_every", args.lowrank_floor_pq_every),
             "lowrank_dside_power": getattr(optimizer, "lowrank_dside_power", getattr(args, "lowrank_dside_power", 1.0)),
+            "cw_lowp_gemms": getattr(optimizer, "cw_lowp_gemms", getattr(args, "cw_lowp_gemms", "")),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
