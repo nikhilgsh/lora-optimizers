@@ -1,0 +1,6 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "step": 562, "pairs": 112, "has_bf16_option": false, "param_dtype": "torch.float32", "sec": 40.5}
+{"event": "grad", "n_micro": 8, "grad_l2": 0.2416459172964096, "sec": 62.2}
+{"event": "variant", "v": "ref", "sec": 65.1}
+{"event": "variant", "v": "ref2", "sec": 67.7}
+{"event": "equiv", "v": "ref2", "step1": {"min_cos": 0.9999999999997948, "max_norm_dev": 0.0, "max_rel_err": 0.0, "median_rel_err": 0.0, "bitwise": true}, "step2_after_refresh": {"min_cos": 0.9999999999997927, "max_norm_dev": 0.0, "max_rel_err": 0.0, "median_rel_err": 0.0, "bitwise": true}, "ny_rel_err_max": 0.0, "sec": 69.4}
