@@ -5103,11 +5103,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     LF_GRAM_DTYPE = None
 
     def _lf_init(self, lowrank_floor_ref):
-        if lowrank_floor_ref not in {"diag_max", "lambda_max"}:
-            raise ValueError(f"lowrank_floor_ref must be 'diag_max' or 'lambda_max', got {lowrank_floor_ref!r}")
+        if lowrank_floor_ref not in {"diag_max", "lambda_max", "prequential"}:
+            raise ValueError("lowrank_floor_ref must be 'diag_max', 'lambda_max' or 'prequential', "
+                             f"got {lowrank_floor_ref!r}")
         self.lowrank_floor_ref = str(lowrank_floor_ref)
-        self._lf_on = self.lowrank_floor_ref == "lambda_max" and self.lowrank_rank > 0
+        # "prequential" applies M0 + c I in the same closed form, with c chosen per pair side by data (_pq_*)
+        self._lf_on = self.lowrank_floor_ref in ("lambda_max", "prequential") and self.lowrank_rank > 0
+        self._pq_on = False
         self._lf_tag = None
+        if self.lowrank_floor_ref == "prequential" and self.lowrank_rank <= 0:
+            raise ValueError("lowrank_floor_ref='prequential' requires lowrank_rank > 0")
         if self.lowrank_floor_ref == "diag_max":
             return
         if (self.lowrank_innovation != "off" or self._hb_on or self.rdinv_variant != "A"
@@ -5129,14 +5134,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 for j, i in enumerate(idxs):
                     for name in ("Fl", "FK", "FT", "Fv", "Fn"):
                         self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
+        self._pq_init()
 
     def _lf_delta(self):
         return self.delta if self.rdinv_delta is None else self.rdinv_delta
+
+    def _lf_c(self, s):
+        """The store's per-pair ridge c (n,): δ·λ_max(M0) ("lambda_max"), or the selected c ("prequential")."""
+        return s["Pc"] if self._pq_on else self._lf_delta() * s["Fl"]
 
     def after_checkpoint_load(self):
         """Called by checkpoint.apply_checkpoint. A checkpoint written with lowrank_floor_ref="lambda_max"
         carries lrF*_<side> state; resuming it with "diag_max" would silently change the step's metric
         mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
+        self._pq_after_load()
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -5152,16 +5163,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             f"lowrank_floor_ref={self.lowrank_floor_ref!r}: resume with --lowrank_floor_ref lambda_max, or set "
             "LOWRANK_FLOOR_ALLOW_DROP=1 to discard it and switch the floor to diag_max.")
 
-    def _lf_esqrt(self, Dw, Fl):
-        """E^1/2 = (D0/(D0 + c))^1/2 with D0 = Dw/max Dw (the diagonal of the last refresh), c = δ·Fl."""
+    def _lf_esqrt(self, Dw, c):
+        """E^1/2 = (D0/(D0 + c))^1/2 with D0 = Dw/max Dw (the diagonal of the last refresh), c (n,) = _lf_c."""
         D0 = Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)
-        return (D0 / (D0 + self._lf_delta() * Fl.unsqueeze(-1))).sqrt()
+        return (D0 / (D0 + c.unsqueeze(-1))).sqrt()
 
     def _rdinv_side(self, idxs, side, x, partner_trace=None):
         """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0)."""
         if not self._lf_on:
             return self._rdinv(x, partner_trace=partner_trace)
-        c = self._lf_delta() * self._store(idxs, side)["Fl"].unsqueeze(-1)
+        c = self._lf_c(self._store(idxs, side)).unsqueeze(-1)
         xmax = x.amax(dim=-1, keepdim=True)
         out = (x / xmax.clamp_min(1e-30) + c).rsqrt()
         return torch.where(xmax < 1e-30, torch.ones_like(out), out)
@@ -5204,10 +5215,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             def apply(V):                                                         # M0 V
                 W = sq * V
                 return sq * (W + mm(U, A @ mm(U.transpose(-2, -1), W)))
-            diag = D0 * (1.0 + (mm(U, A) * U).sum(-1))
-            lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
-                               v_init=s["Fv"].index_select(0, jt).float(), return_vec=True)
-            c = self._lf_delta() * lmax
+            if self._pq_on:     # "prequential": c is selected from data (_pq_select); no λ_max power iteration
+                lmax, v = s["Fl"].index_select(0, jt), s["Fv"].index_select(0, jt)
+                c = s["Pc"].index_select(0, jt)
+            else:
+                diag = D0 * (1.0 + (mm(U, A) * U).sum(-1))
+                lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
+                                   v_init=s["Fv"].index_select(0, jt).float(), return_vec=True)
+                c = self._lf_delta() * lmax
             e = D0 / (D0 + c.unsqueeze(-1))
             Ge = mm(U.transpose(-2, -1), e.unsqueeze(-1) * U)                    # Uᵀ E U
             Gv = Rinv.transpose(-2, -1) @ Ge @ Rinv                                # (E^1/2 Qu)ᵀ (E^1/2 Qu)
@@ -5246,6 +5261,273 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if js:
                 self._lf_refit(s, js)
         self._lf_tag = tuple((s["Fn"]._version, s["nref"]._version) for s in self._lr_store.values())
+
+    # ── prequential ridge (lowrank_floor_ref="prequential") ───────────────────────
+    # The step applies M_c = M0 + c I per pair side (the "lambda_max" closed form, Dc = D0 + c, U' = E^1/2 U T, K'),
+    # with c in absolute D0 units (max D0 = 1) chosen by held-out Gaussian likelihood, no anchor and no grid:
+    #   J(c) = log det M_c + d log(tr(M_c⁻¹ H) / d),   H = Σ_s X_sᵀ X_s,  X_s = g_A / √r (A), g_Bᵀ / √r (B)
+    # (-2 log-lik per row of N(0, κ M_c) at the best scale κ). H is ALWAYS data the metric was not built from:
+    #  * first window (pair side not yet refreshed; the metric is diagonal): two-fold cross-validation on alternate
+    #    steps. Per fold f the exact sufficient statistic is h_f = Σ_{s in f} diag(X_sᵀ X_s) (d) and the fold's
+    #    diagonal D_f = h_f / max h_f; J_CV(c) = Σ_f n_f' [Σ log(D_f + c) + d log Σ_i h_f',i / (D_f,i + c)], f' the
+    #    other fold, minimized every step from the second observed step on.
+    #  * after: prequential. The stored M0 (frozen between refreshes; M_c0 = the realized closed form at the
+    #    refresh's D0) is scored on the steps since the refresh that built it. Per step (two applications of M_c0⁻¹)
+    #      a1 += tr(M_c0⁻¹ X_sᵀX_s) = T(c0),   a2 += tr(M_c0⁻² X_sᵀX_s) = -T'(c0),   a3 += tr(M_c0⁻³ X_sᵀX_s) = T''/2
+    #    and at the refresh one exact Newton step on J in x = log c (_pq_select; log det derivatives closed form
+    #    from U', K'), clipped to ±PQ_MAX_STEP. Over refreshes this
+    #    walks c to a stationary point of the held-out J. (tr(M_c⁻¹ H) at ARBITRARY c has no compact c-free
+    #    statistic -- its rank-k part needs X D_c⁻¹ U for each c -- hence one local step per window.) Then the
+    #    Nystrom refresh runs and _lf_refit forms U', K' of the NEW M0 at the selected c (c does not enter U, K: the
+    #    sketch is whitened by the raw diagonal Dw).
+    # The window sample needs the step's gradient (read eagerly after the compiled or eager step body), so precond
+    # must be one-sided (X is exactly the sample the estimator observes). State per side (stacked per shape group,
+    # pair_state views lrP*_<side>): Pc c (n), Pn window step count, Pm (a1, a2, a3) (n, 3), Ph / Pk the first
+    # window's fold sums (n, 2, d) and fold counts (n, 2).
+    PQ_NUM_ULPS = 4.0      # numerics floor c >= 4 eps32 (D0 units): the refit's K' = c/(D0 + c) along M0's null
+    #                        directions comes out of 1 + s, which fp32 resolves only to ~eps32 (not a damping knob)
+    PQ_MAX_STEP = math.log(10.0)   # trust region of the refresh's Newton step in log c: one decade per refresh
+    PQ_SCAN_PER_E = 1.0    # first window's CV line search: bracketing scan density in log c (points per e-fold)
+    PQ_GOLDEN_ITERS = 20   # and its golden-section refinement: a 2 e-fold bracket shrinks to ~2e-4 e-folds
+
+    def _pq_init(self):
+        self._pq_on = self.lowrank_floor_ref == "prequential"
+        if not self._pq_on:
+            return
+        if self.lowrank_rank <= 0:
+            raise ValueError("lowrank_floor_ref='prequential' requires lowrank_rank > 0")
+        if not self.rr_est_identity or self.lowrank_live_spectrum or self.center_stats:
+            raise ValueError("lowrank_floor_ref='prequential' requires precond='one-sided' (the window sample is "
+                             "g/√r, the estimator's own), lowrank_live_spectrum=False (M0 frozen between refreshes) "
+                             "and center_stats=False")
+        self._pq_cnum = self.PQ_NUM_ULPS * torch.finfo(torch.float32).eps
+        self._pq_filled = False
+        self._pq_marker = True
+        self._pq_last = {}
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                n, d = len(idxs), s["Dw"].shape[1]
+                dev = s["K"].device
+                s["Pc"] = torch.full((n,), float("nan"), dtype=torch.float32, device=dev)   # filled by _pq_fill
+                s["Pn"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                s["Pm"] = torch.zeros((n, 3), dtype=torch.float32, device=dev)
+                s["Ph"] = torch.zeros((n, 2, d), dtype=torch.float32, device=dev)
+                s["Pk"] = torch.zeros((n, 2), dtype=torch.float32, device=dev)
+                for j, i in enumerate(idxs):
+                    for name in ("Pc", "Pn", "Pm", "Ph", "Pk"):
+                        self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
+
+    @torch.no_grad()
+    def _pq_fill(self):
+        """c for pair sides that have none (NaN): a fresh run starts at the numerics floor c_num (no ridge until the
+        first cross-validated choice); a run resumed from a "lambda_max" checkpoint continues at its c = δ·λ_max
+        (U', K' were refit at it); one resumed from "diag_max" (no floor state, refit at the first step) at its
+        floor scale δ (max D0 = 1)."""
+        if not self._pq_on or self._pq_filled:
+            return
+        self._pq_filled = True
+        for s in self._lr_store.values():
+            c = s["Pc"]
+            prior = torch.where(s["Fn"] > 0, self._lf_delta() * s["Fl"],
+                                torch.where(s["nref"] > 0, torch.full_like(c, self._lf_delta()),
+                                            torch.full_like(c, self._pq_cnum)))
+            c.copy_(torch.where(torch.isnan(c), prior, c).clamp_min(self._pq_cnum))
+
+    def _pq_after_load(self):
+        """Prequential state (lrP*) restored into a run that would ignore it raises (as the floor state does), unless
+        LOWRANK_FLOOR_ALLOW_DROP=1. In a prequential run, fill c where the checkpoint had none."""
+        if self._pq_on:
+            self._pq_filled = False
+            self._pq_fill()
+            return
+        found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrP")})
+        if not found:
+            return
+        if os.environ.get("LOWRANK_FLOOR_ALLOW_DROP") == "1":
+            for st in self.pair_state.values():
+                for k in found:
+                    st.pop(k, None)
+            return
+        raise ValueError(
+            f"checkpoint carries lowrank_floor_ref='prequential' state ({', '.join(found[:5])}...) but this run has "
+            f"lowrank_floor_ref={self.lowrank_floor_ref!r}: resume with --lowrank_floor_ref prequential, or set "
+            "LOWRANK_FLOOR_ALLOW_DROP=1 to discard it.")
+
+    def _pq_argmin(self, f, lo, hi):
+        """Per-row argmin over x ∈ [lo, hi] (n,) of f: (n, S) -> (n, S): a scan at PQ_SCAN_PER_E points per unit of
+        x brackets the minimum, golden-section search refines it. No host read beyond the scan size."""
+        rng = (hi - lo).clamp_min(1e-6)
+        S = int(math.ceil(float(rng.max()) * self.PQ_SCAN_PER_E)) + 1
+        t = torch.linspace(0.0, 1.0, S, device=lo.device, dtype=lo.dtype)
+        xs = lo.unsqueeze(-1) + rng.unsqueeze(-1) * t
+        F = torch.nan_to_num(f(xs), nan=float("inf"))
+        k = F.argmin(-1, keepdim=True)
+        bx, bF = xs.gather(1, k), F.gather(1, k)
+        a, b = xs.gather(1, (k - 1).clamp_min(0)), xs.gather(1, (k + 1).clamp_max(S - 1))
+        g = (math.sqrt(5.0) - 1.0) / 2.0
+
+        def fv(x):
+            return torch.nan_to_num(f(x), nan=float("inf"))
+        x1, x2 = b - g * (b - a), a + g * (b - a)
+        f1, f2 = fv(x1), fv(x2)
+        for _ in range(self.PQ_GOLDEN_ITERS):
+            left = f1 < f2                           # minimum in [a, x2]
+            b = torch.where(left, x2, b)
+            a = torch.where(left, a, x1)
+            xn = torch.where(left, b - g * (b - a), a + g * (b - a))
+            fn = fv(xn)
+            x2, f2, x1, f1 = (torch.where(left, x1, xn), torch.where(left, f1, fn),
+                              torch.where(left, xn, x2), torch.where(left, fn, f2))
+        xm = 0.5 * (a + b)
+        fm = fv(xm)
+        return torch.where(fm <= bF, xm, bx).squeeze(-1)
+
+    @torch.no_grad()
+    def _pq_observe(self):
+        """Before the step body (it zeroes the gradients): add this step's sample to every pair side's window (fold
+        sums before the first refresh, moments at the current c after it)."""
+        if not self._pq_on:
+            return
+        self._pq_fill()
+        stores = [(idxs, gkey, side) for idxs, gkey in self._lr_groups.items() for side in ("A", "B")]
+        flags = torch.stack([torch.stack([(s["nref"] == 0).any(), (s["nref"] > 0).any()])
+                             for s in (self._lr_store[(g, sd)] for _, g, sd in stores)]).tolist()   # one host read
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            for (idxs, gkey, side), (any_first, any_later) in zip(stores, flags):
+                grads = [self.pairs[i][0 if side == "A" else 1].grad for i in idxs]
+                if any(g is None for g in grads):
+                    continue
+                s = self._lr_store[(gkey, side)]
+                r = self.pairs[idxs[0]][0].shape[0]
+                X = torch.stack([g.float() for g in grads])
+                X = (X if side == "A" else X.transpose(-2, -1)) / r ** 0.5                        # n x r x d
+                if any_first:
+                    self._pq_observe_cv(s, X, s["nref"] == 0)
+                if any_later:
+                    self._pq_observe_moments(s, X, s["nref"] > 0)
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+
+    def _pq_observe_cv(self, s, X, first):
+        colsq = X.square().sum(-2)                                                              # n x d
+        fold = torch.nn.functional.one_hot((s["Pk"].sum(-1).round().long() % 2), 2).to(colsq.dtype)
+        w = fold * first.to(colsq.dtype).unsqueeze(-1)                                          # n x 2
+        s["Ph"].add_(w.unsqueeze(-1) * colsq.unsqueeze(1))
+        s["Pk"].add_(w)
+
+    @torch.no_grad()
+    def _pq_select_cv(self):
+        """After the step body: re-select c on the sides still in their first window (two-fold CV, see above)."""
+        if not self._pq_on:
+            return
+        stores = list(self._lr_store.values())
+        has = torch.stack([s["Pk"].sum() > 0 for s in stores]).tolist()      # one host read
+        for s, h in zip(stores, has):
+            if h:                             # a side with fold data (refreshed sides were reset to 0)
+                self._pq_cv_store(s, s["nref"] == 0)
+
+    def _pq_cv_store(self, s, first):
+        h, nk = s["Ph"], s["Pk"]
+        d = h.shape[-1]
+        hmax = h.amax(-1)
+        ok = first & (nk > 0).all(-1) & (hmax > 0).all(-1)
+        Dn = h / hmax.clamp_min(1e-30).unsqueeze(-1)
+
+        def J(x):                                                                               # x: n x S
+            c = x.exp().unsqueeze(-1)
+            tot = 0.0
+            for fa, fb in ((0, 1), (1, 0)):          # metric from fold fa, scored on fold fb
+                Da = Dn[:, fa].unsqueeze(1) + c
+                T = (h[:, fb].unsqueeze(1) / Da).sum(-1)
+                tot = tot + nk[:, fb].unsqueeze(-1) * (Da.log().sum(-1) + d * T.clamp_min(1e-30).log())
+            return tot
+        lo = torch.full_like(s["Pc"], math.log(self._pq_cnum))
+        hi = (Dn.sum(-1).amax(-1) / torch.finfo(torch.float32).eps).log()
+        c = self._pq_argmin(J, lo, hi).exp().clamp_min(self._pq_cnum)
+        s["Pc"].copy_(torch.where(ok, c, s["Pc"]))
+
+    def _pq_apply_ops(self, s, jt=None):
+        """(c0 (n,), Dc^-1/2 (n,d), U' (n,d,k), 1/K' - 1 (n,k)) of the stored M_c0 = M0 + c0 I at the refresh D0:
+        M_c0⁻¹ = Dc^-1/2 (I + U'(1/K' - 1)U'ᵀ) Dc^-1/2 (U' orthonormal by _lf_refit's construction)."""
+        sel = (lambda t: t) if jt is None else (lambda t: t.index_select(0, jt))
+        c0 = sel(s["Pc"])
+        Dw = sel(s["Dw"])
+        D0 = Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)
+        Up = (self._lf_esqrt(Dw, c0).unsqueeze(-1) * sel(self._U(s)).float()) @ sel(s["FT"])
+        return c0, (D0 + c0.unsqueeze(-1)).rsqrt(), Up, sel(s["FK"]).reciprocal() - 1.0
+
+    def _pq_observe_moments(self, s, X, later):
+        """a1 = tr(M_c0⁻¹ XᵀX) = <X, Y1>, a2 = tr(M_c0⁻² XᵀX) = |Y1|², a3 = tr(M_c0⁻³ XᵀX) = <Y1, Y2>,
+        Y1 = X M_c0⁻¹, Y2 = Y1 M_c0⁻¹ (two applications)."""
+        c0, dis, Up, kap = self._pq_apply_ops(s)
+
+        def app(Z):
+            W = Z * dis.unsqueeze(1)
+            W = W + ((W @ Up) * kap.unsqueeze(1)) @ Up.transpose(-2, -1)
+            return W * dis.unsqueeze(1)
+        Y1 = app(X)
+        a = torch.stack([(X * Y1).sum((-2, -1)), Y1.square().sum((-2, -1)), (Y1 * app(Y1)).sum((-2, -1))], -1)
+        lm = later.to(a.dtype)
+        s["Pm"].add_(lm.unsqueeze(-1) * a)
+        s["Pn"].add_(lm)
+
+    @torch.no_grad()
+    def _pq_select(self, s, js, step):
+        """At a refresh of store members js, before the Nystrom refit: one Newton step in x = log c on the closing
+        window's prequential J (pair sides refreshed at least once, with observations), then reset the window.
+        J(c) = log det M_c + d log T(c), T(c) = tr(M_c⁻¹ H); at c0 the window sums give T = a1, T' = -a2,
+        T'' = 2 a3 exactly; the log det derivatives are exact too: ld' = tr(M_c0⁻¹), ld'' = -|M_c0⁻¹|_F², from
+        M_c0⁻¹ = Dc⁻¹ + W κ Wᵀ, W = Dc^-1/2 U'. With r1 = a2/a1, r2 = a3/a1:
+            J_x = c (ld' - d r1),   J_xx = J_x + c² (ld'' + d (2 r2 - r1²)),
+            x ← x - J_x/J_xx (J_xx > 0), else x - sign(J_x)·PQ_MAX_STEP (J non-convex in log c there),
+        the step clipped to ±PQ_MAX_STEP. (Without a3, the one-node model 2 r2 ≈ 2 r1² under-estimates J_xx and is
+        negative near the optimum whenever M_c's spectrum is spread, so it overshoots: a planted c* was left by a
+        full decade.)"""
+        if not self._pq_on:
+            return
+        jt = torch.tensor(js, device=s["K"].device)
+        ok = (s["nref"].index_select(0, jt) > 0) & (s["Pn"].index_select(0, jt) > 0)
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            if bool(ok.any()):
+                c0, dis, Up, kap = self._pq_apply_ops(s, jt)
+                dinv = dis.square()                                                     # Dc⁻¹ (n, d)
+                W = dis.unsqueeze(-1) * Up                                              # Dc^-1/2 U' (n, d, k)
+                WDW = W.transpose(-2, -1) @ (dinv.unsqueeze(-1) * W)                   # Wᵀ Dc⁻¹ W
+                WW = W.transpose(-2, -1) @ W
+                l1 = dinv.sum(-1) + (kap * WW.diagonal(dim1=-2, dim2=-1)).sum(-1)
+                KW = kap.unsqueeze(-1) * WW
+                l2 = -(dinv.square().sum(-1) + 2.0 * (kap * WDW.diagonal(dim1=-2, dim2=-1)).sum(-1)
+                       + (KW * KW.transpose(-2, -1)).sum((-2, -1)))
+                a = s["Pm"].index_select(0, jt)
+                r1 = a[:, 1] / a[:, 0].clamp_min(1e-30)                                 # -T'/T
+                r2 = a[:, 2] / a[:, 0].clamp_min(1e-30)                                 # T''/(2T)
+                d = dinv.shape[-1]
+                Jx = c0 * (l1 - d * r1)
+                Jxx = Jx + c0 * c0 * (l2 + d * (2.0 * r2 - r1 * r1))
+                mx = self.PQ_MAX_STEP
+                dx = torch.where(Jxx > 0, -Jx / Jxx.clamp_min(1e-30), -torch.sign(Jx) * mx).clamp(-mx, mx)
+                cn = (c0 * dx.exp()).clamp_min(self._pq_cnum)
+                cn = torch.where(ok & torch.isfinite(cn), cn, c0)
+                s["Pc"].index_copy_(0, jt, cn)
+                self._pq_last[(id(s), step)] = (c0, cn)
+                if self._pq_marker:      # proof the branch ran: one line at the first prequential selection
+                    self._pq_marker = False
+                    print(f"[lowrank_floor_ref=prequential] refresh@{step} d={d} c0={c0[0].item():.3e} "
+                          f"-> c={cn[0].item():.3e} (J_x={Jx[0].item():.3e} J_xx={Jxx[0].item():.3e}, "
+                          f"window steps={int(s['Pn'][js[0]].item())})", flush=True)
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+        for name in ("Pm", "Pn", "Ph", "Pk"):
+            s[name].index_fill_(0, jt, 0.0)
 
     @torch.no_grad()
     def applied_dside_factors(self, i, side):
@@ -5666,7 +5948,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side in ("A", "B"):
             s = self._store(idxs, side)
             if self._lf_on:     # lowrank_floor_ref="lambda_max": U' = E^1/2 U T, K' (see the class docstring)
-                U = (self._lf_esqrt(s["Dw"], s["Fl"]).unsqueeze(-1) * self._U(s)) @ s["FT"]
+                U = (self._lf_esqrt(s["Dw"], self._lf_c(s)).unsqueeze(-1) * self._U(s)) @ s["FT"]
                 lam = s["FK"]
             else:
                 U, lam = self._U(s), s["K"]
@@ -5865,6 +6147,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                       if (force or self._due(i, step))
                       and self.pair_state[i][dkey].abs().max() > 0 and s["Ny"][j].abs().max() > 0]
                 if js:
+                    if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
+                        self._pq_select(s, js, step)
                     self._refresh_members(idxs, js, side, dkey, s, step)
 
     def _refresh_members(self, idxs, js, side, dkey, s, step):
@@ -5981,11 +6265,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def step(self, closure=None):
         self._lr_cache = {}
         self._migrate_to_compact()
+        self._pq_fill()
         self._lf_sync()
         if self._hb_on and not self._hb_all_seeded:
             self._hb_seed()
         self._stream = {} if self.dump_stream_dir else None
+        # lowrank_floor_ref="prequential": this step's sample into the window, read before the step body zeroes the
+        # gradients; the window's metric state (U, K, Dw, U', K', c) is not touched by the body (no-op otherwise)
+        self._pq_observe()
         loss = super().step(closure)
+        self._pq_select_cv()    # first-window sides: c for the NEXT step from the CV on the data so far
         if self._stream is not None:
             step = int(self.pair_state[0]["step"])
             os.makedirs(self.dump_stream_dir, exist_ok=True)

@@ -1483,12 +1483,15 @@ def make_parser():
                              "the q_proj / k_proj pairs by a per-attention-head msign over each head's head_dim x r "
                              "row block (layout from the model config); every other pair, the A side, the metric and "
                              "the magnitude rule unchanged. Eager optimizer step only. Default off.")
-    parser.add_argument("--lowrank_floor_ref", choices=["diag_max", "lambda_max"], default="diag_max",
+    parser.add_argument("--lowrank_floor_ref", choices=["diag_max", "lambda_max", "prequential"], default="diag_max",
                         help="kl-lowrank-polar-lora: reference scale of the d-side metric's damping floor. "
                              "'diag_max' (default): D = q/q_max + delta under the rank-k part (floor delta x max "
                              "diag). 'lambda_max': the step applies M0 + delta*lambda_max(M0)*I, M0 = D0^1/2 "
                              "(I + U(K-I)U^T) D0^1/2 with D0 = q/q_max undamped, lambda_max by power iteration "
-                             "at each refresh (same closed form, refitted U', K').")
+                             "at each refresh (same closed form, refitted U', K'). 'prequential': M0 + c*I with c "
+                             "per pair side chosen from held-out data (two-fold CV before the first refresh, then "
+                             "one Newton step per refresh on the prequential Gaussian likelihood of the gradients "
+                             "since the last refresh); --precond_delta does not enter. Needs --precond one-sided.")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "

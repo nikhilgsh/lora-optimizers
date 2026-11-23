@@ -60,8 +60,9 @@
 #      always passed explicitly as --head_block_base)
 #  45: sf (OPTIONAL — default off; Schedule-Free spec, "off" or key=val,... e.g. step=polyak,m=1,beta=0.9;
 #      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
-#  46: lowrank_floor_ref (OPTIONAL — default diag_max; diag_max | lambda_max: the d-side metric's damping floor is
-#      delta x max diag, or delta x lambda_max of the full diag + rank-k metric; always passed explicitly as
+#  46: lowrank_floor_ref (OPTIONAL — default diag_max; diag_max | lambda_max | prequential: the d-side metric's damping
+#      floor is delta x max diag, delta x lambda_max of the full diag + rank-k metric, or a ridge c per pair side
+#      chosen from held-out gradients (needs precond one-sided); always passed explicitly as
 #      --lowrank_floor_ref)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
@@ -164,8 +165,8 @@ case "$head_block_base" in
 esac
 lowrank_floor_ref=${46:-diag_max}
 case "$lowrank_floor_ref" in
-    diag_max|lambda_max) ;;
-    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_floor_ref (46) must be diag_max or lambda_max, got '$lowrank_floor_ref'" >&2; exit 2 ;;
+    diag_max|lambda_max|prequential) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_floor_ref (46) must be diag_max, lambda_max or prequential, got '$lowrank_floor_ref'" >&2; exit 2 ;;
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
