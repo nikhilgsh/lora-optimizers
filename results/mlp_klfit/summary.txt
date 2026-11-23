@@ -1,0 +1,58 @@
+up_B (LoRA B of up_proj, output side d = 8192): target-conditioned factorization (task c) and KL-fitted constrained
+Hadamard / Isserlis models (tasks a, a′). Builds on scripts/diag/mlp_wide_structure.py (same rows, truth, scoring).
+
+Notation (per token t, layer L): δ = ∂L/∂(down_proj output) (2048), a = W_dᵀ δ (8192; W_d = W_down incl. its LoRA
+delta), φ = SiLU(gate_proj(x)), δu = ∂L/∂u = a ⊙ φ. d2 = E[δu δuᵀ]; c_u = K ⊙ Φ with K = W_dᵀ S_δ W_d, S_δ = E[δδᵀ],
+Φ = E[φφᵀ] (the independence factorization of d2).
+
+Subcommands
+  gather_groups  (GPU) task (c): over the fit rows (320000-323071, = depth blocks d0-d2 = the ladder rows) with hooks
+                 on the MLP of the selected layers, accumulate per token group g: Σ δu δuᵀ, Σ φφᵀ (8192²), Σ δδᵀ
+                 (2048²), n_g. Two groupings:
+                   tgt: the token's target id (labels[t+1]): the 63 most frequent targets over the fit rows, 'other'
+                        supervised targets, and 'masked' (no target);
+                   lgt: the top-4 logit directions of δ: v_j = top-4 eigenvectors of the logit-space covariance
+                        W̃ S_δ W̃ᵀ (W̃ = lm_head · diag(final-norm weight), S_δ from one pilot draw at rows 330000+),
+                        mapped back to δ space (w_j = W̃ᵀ v_j); token group = argmax_j |w_jᵀδ|/sd_j with its sign (8
+                        groups) plus 'zero' for δ = 0.
+                 Then scores in the same process (writes json): per group KL(d̃2_g ‖ K_g ⊙ Φ_g) (in-sample
+                 factorization error), pooled KL(d̃2 ‖ K ⊙ Φ), the group mixture Σ π_g K_g ⊙ Φ_g against d̃2 and
+                 held-out against T̃_score (depth blocks d3-d5, D/R choice on T̃_fit as score_ladder).
+  klfit          task (a)/(a′), held-out fold 0: constrained families fitted by KL on T̃_fit (depth d0-d2), scored on
+                 T̃_score (d3-d5):
+                   had_r{r}[_slr]: M = K(S) ⊙ B,  B = Diag(b) + U Uᵀ (U: d x r), K(S) = W_dᵀ S W_d, S full 2048²
+                                   or diag + rank 256 (_slr).  ≡ Diag(b ⊙ diag K) + Σ_j D_{u_j} K D_{u_j}.
+                   iss_r{r}_c{diag|k}: + the Isserlis terms of jointly Gaussian (a, φ): r rᵀ + R ⊙ Rᵀ − 2 m mᵀ with
+                                   R = μ_a μ_φᵀ + C, r = diag R, m = μ_a ⊙ μ_φ, C diagonal or rank k (≤ 4).
+                 Init = moments (S = S_δ, U = top-r eigenpairs of Φ, b = diag(Φ − UUᵀ), C from the cross moment
+                 E[aφᵀ] − μ_a μ_φᵀ), diagonal-calibrated to diag T̃_fit if that is better (a member of the family);
+                 then L-BFGS steps on the best-scale KL(T̃_fit ‖ M) (nlalib.spd.gaussian_kl_best_scale_grad, chained
+                 by autograd through M(θ)). Held-out KL at steps 0/1/3/10/30, and + rank-256 correction (u_).
+                 cond{C}_r{r}: gate-pattern conditional model Σ_c K(S_c) ⊙ (Diag(b_c) + U_c U_cᵀ) over the φ-kmeans
+                 clusters of the depth_gphi gathers (C = 8, or 4 merged), KL-refined the same way.
+                 Status: built and CPU-tested (gradient vs finite differences, planted recovery); NOT run to results
+                 (stopped by scope change). Why B is constrained: with dense B the family K ⊙ B reaches any T ≻ 0
+                 (A = vvᵀ, B = D_v⁻¹ T D_v⁻¹), so a KL fit only reproduces T̃_fit. The Isserlis variants (iss_*) equal the
+                 independent model on up_B (cross terms ~1e-5 of ‖A⊙B‖, measured separately), so they add nothing.
+  tables         results/mlp_klfit/summary.txt from the json files.
+
+Scoring (all tables): KL = min_c KL(T̃‖cM), nats; T̃ = damped (T/λ_max + 1e-4 I). Held-out = statistics and fits on rows 320000-323071 (depth blocks d0-d2, = the ladder rows), scored against T̃_score of rows 323072-326143 (d3-d5); one fold. nys = the checkpoint's Nystrom metric. d2, c_u, Tfit as TABLE L of results/mlp_wide_structure/summary.txt (d2 = E[δu δuᵀ] token-exact, c_u = E[aaᵀ] ⊙ E[φφᵀ], Tfit = fit-half truth = the held-out floor). gap = (c_u − KL)/(c_u − d2): fraction of the independence gap closed.
+
+TABLE C (task c, up_B; groupings: tgt = target id, top-63 + other + masked; lgt = sign/argmax of the top-4 logit directions of δ, 8 + zero). In-sample against d̃2 on the same rows: cu = KL(d̃2‖K⊙Φ) pooled; mix = KL(d̃2‖Σ_g π_g K_g⊙Φ_g); grp_own = token-weighted mean over groups with n_g ≥ 20000 of KL(d̃2_g‖K_g⊙Φ_g); grp_pool = the same groups modelled by the pooled K⊙Φ. Held-out vs T̃_score: ho_cu, ho_mix, u_mix (+ rank-256), ho_d2, Tfit.
+  L kind |      cu     mix mix/cu | grp_own grp_pool cover |   ho_cu  ho_mix   u_mix   ho_d2    Tfit
+  3  tgt |   461.9   291.7   0.63 |   969.4   1373.1  0.94 |   756.2   603.8   578.9   385.7   514.9
+  3  lgt |   461.9   296.5   0.64 |   432.9    619.7  0.85 |   756.2   589.0   561.1   385.7   514.9
+ 15  tgt |  1841.5   975.1   0.53 |  1149.2   1901.9  0.66 |  1914.4  1071.1   842.5   155.3   219.9
+ 15  lgt |  1841.5  1187.0   0.64 |  1330.8   1921.0  0.71 |  1914.4  1274.0   941.0   155.3   219.9
+
+NOTES
+Task (c), L15 target hypothesis (TABLE C). Hypothesis: at the last block δ comes straight from the LM head, so δ and the gate pattern both depend on the target token, and that coupling causes the large independence error E[δu δuᵀ] ≠ K ⊙ Φ at L15.
+1. Sanity: the pooled numbers on these rows reproduce the ladder (TABLE L of results/mlp_wide_structure/summary.txt) exactly: L15 held-out c_u 1914.4, d2 155.3, Tfit 219.9; L3 c_u 756.2, d2 385.7. du identity δu = φ ⊙ (W_dᵀδ) rel. err 3.4e-3 on the first draw.
+2. Grouping by target id does NOT collapse the L15 error. In-sample against d̃2 the 65-group mixture Σ_g π_g K_g ⊙ Φ_g lowers KL from 1842 to 975 (0.53x), and held-out from 1914 to 1071; d2 is 155, Nystrom 766. The mixture stays 1.4x Nystrom held-out (with the rank-256 correction 842, 1.10x) and 6.9x d2.
+3. The relative gain is not specific to L15: at L3 the same grouping gives in-sample 462 -> 292 (0.63x), held-out 756 -> 604. L15 gains a little more (0.53x vs 0.63x), far from the collapse the hypothesis predicts.
+4. Within large groups (n_g >= 20000) each group's own factorization is still far from that group's d2 (token-weighted KL 1149 at L15), versus 1902 for the pooled K ⊙ Φ on the same groups: target id explains about 40% of the per-group error.
+5. Logit-direction grouping (8 groups + zero-δ) is weaker than target id at L15 (mixture 1187 in-sample, 1274 held-out) and equal at L3 (297 / 589).
+6. Caveat, unresolved: 28.6% of tokens are loss-masked (no target). At L15 their δ is exactly 0, so a = 0 while φ ≠ 0, a dependence by construction. Both groupings isolate these tokens (tgt group 64, lgt group 'zero'), so part of the L15 mixture gain is the masked/supervised split alone. Per-group Φ was not saved, so the 2-group (masked vs supervised) mixture was not computed; it needs a regather (one GPU, ~15 min) with only that split.
+7. One checkpoint (1125), one fold (statistics on rows 320000-323071, held-out truth on 323072-326143).
+
+Tasks (a)/(a′): built and CPU-tested only (no results; stopped by a scope change). mlp_klfit.py klfit fits the constrained family K(S) ⊙ (Diag(b) + UUᵀ), rank r ∈ {1, 2, 4}, S full or diag + rank 256, plus Isserlis and gate-pattern-conditional variants, by L-BFGS on the best-scale KL. The KL gradient comes from nlalib.spd.gaussian_kl_best_scale_grad and is chained by autograd. Tests: tests/test_mlp_klfit.py (finite-difference gradient for every parameter block, planted-member recovery to < 1e-3 of the initial KL, closed forms). B must be constrained: with a dense B the family reaches any T ≻ 0, so a KL fit would only reproduce T̃_fit.

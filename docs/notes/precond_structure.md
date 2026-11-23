@@ -121,6 +121,8 @@ with $S_\delta = \mathbb{E}[\delta\delta^\top]$ ($2048 \times 2048$), $\phi = \m
 
 Source: `results/mlp_wide_structure/summary.txt`.
 
+At the last layer the product form fails most (held-out KL 1914 against 155 for the exact per-token moment, Nyström 766). A target-token dependence explains only part of that failure. Splitting tokens by their target id (63 most frequent targets, other, loss-masked) and fitting the product form per group, $\sum_g \pi_g K_g \odot \Phi_g$, lowers the held-out KL to 1071, still 1.4× Nyström and 7× the exact moment. The same split gives a similar relative gain at layer 3 (756 to 604), so the failure is not specific to the last block. Part of the gain at layer 15 may come from the loss-masked tokens alone, whose $\delta$ is exactly zero there; that split was not isolated (`results/mlp_klfit/summary.txt`).
+
 ## 4. Principle and its limits
 
 The results fit one rule: whiten each axis of the gradient's second moment once, using the cheapest mechanism that can see it.
