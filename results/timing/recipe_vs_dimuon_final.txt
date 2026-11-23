@@ -1,3 +1,7 @@
+SUPERSEDED for the recipe-vs-DiMuon per-step gap: see results/timing/profile_recipe_vs_dimuon_b16.txt (canonical).
+The +34 ms B16 gap below mixes cards (recipe gpu0, DiMuon gpu1) and median windows (recipe steps 6-210, DiMuon 6-60);
+on ONE card over matched steps the gap is +14 ms/step, all in optimizer.step (no hooks; forward/backward equal).
+
 Per-step wall time and optimizer.step share: Nystrom recipe vs DiMuon, Llama-3.2-1B OpenMath r256 packed_v1
 Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (exclusive card), cells run back to back.
 Driver: scripts/bench/recipe_vs_dimuon_timing.py (argv = production config event; overrides: checkpoint

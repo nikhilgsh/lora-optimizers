@@ -69,6 +69,59 @@ with $\rho$ per pair-side chosen by likelihood on an inner split, is better than
 
 **Precision rule** (project CLAUDE.md): optimizer math in bf16/fp16 where it holds, fp32 only where needed, never fp64.
 
+## Timing and profiling
+
+Canonical reference: `results/timing/profile_recipe_vs_dimuon_b16.txt`. It supersedes the per-step gap in `results/timing/recipe_vs_dimuon_final.txt`, which mixed two cards and two median windows. All numbers are for Llama-3.2-1B OpenMath $r=256$, B16 (4×4), production flags plus `--step_compile reduce-overhead`, on one exclusive RTX PRO 6000 Blackwell.
+
+**Per-step, same card, steps 8–14.** CPU = main-thread wall; GPU = kernel time launched inside the range; ms/step; Δ = recipe − DiMuon.
+
+| range | GPU recipe | GPU DiMuon | ΔGPU | ΔCPU |
+|---|---|---|---|---|
+| forward | 523.9 | 525.4 | −1.6 | −0.5 |
+| backward | 847.6 | 852.0 | −4.4 | −2.0 |
+| global_norms (226 syncs) | 7.0 | 7.0 | 0 | +0.4 |
+| optimizer.step | 35.1 | 21.2 | +13.9 | +14 |
+| step_sec (median) | 1465.1 | 1450.8 | +14.3 | |
+
+The recipe registers no forward/backward hooks; the gap is all optimizer.step. In the eager step (47.3 vs 33.2 ms), the recipe-only work splits as follows:
+
+- d-side whitening/unwhitening: 10.7 ms, of which 7.2 ms is the low-rank $R^{-1/2}$ applies.
+- sketch accumulation (`_lowrank_observe`): 9.2 ms.
+- `merged_fro_step`: 5.9 ms.
+
+All three run fp32/TF32. Polar Express is not the gap: 8.9 ms fp32 for the recipe vs 11.6 ms bf16 for DiMuon.
+
+**Nyström refresh**: a forced refresh on the step-1125 optimizer state, all 224 pair-sides.
+
+| call | profiled wall | unprofiled wall | eigh share of GPU |
+|---|---|---|---|
+| first in process | 2.06 s | 0.72 s | 90% |
+| second | 1.65 s | 0.75 s | 87% |
+
+The steady refresh costs about 0.75 s, which is 3.8 ms/step at a refresh every 200 steps. The earlier 2.98 s predates the construction-time cuSOLVER warm-up (commit 7815ea37). The eigh is batched-Jacobi `syevj` on $6\times[32,320,320] + 2\times[16,320,320]$ fp32 matrices; CPU fp32 LAPACK runs it 2.1× faster. The corrected amortized gap is $14 + 3.8 + 5.3 \approx 23$ ms/step (1.6%).
+
+**Opportunities** (not implemented; estimated ms/step):
+
+1. Both arms: replace the per-grad `.item()` in `_compute_global_norms` with one sync (−20).
+2. Fuse/batch the low-rank $R^{-1/2}$ applies and the sketch update; use bf16 GEMM inputs with fp32 accumulation where it holds (−5 to −8, unverified).
+3. Move the refresh eigh to CPU LAPACK fp32 (−1.5 to −2).
+4. Batch the refresh's per-pair sync guards (−0.7 to −1.5).
+5. Polar Express in bf16 (≤ −2 to −3).
+
+**Rerun.** All modes need `--optim_step_timing` and are configured by env vars in `lora_playground/optim_step_timing.py`:
+
+- `LORA_PROFILE_WINDOW=a:b` with `LORA_PROFILE_DIR`: profile steps a..b.
+- `LORA_PROFILE_FORCE_REFRESH=<step>`: two forced refreshes after that step.
+- `LORA_PROFILE_SECTIONS=1` with `LORA_PROFILE_METHODS`: eager per-part CUDA-event sections.
+
+```
+python scripts/bench/profile_recipe_vs_dimuon.py run --only recipe_b16,dimuon_b16 --window 8:14 --halt 15 --force_refresh 15
+python scripts/bench/profile_recipe_vs_dimuon.py analyze --only recipe_b16,dimuon_b16
+LORA_PROFILE_SECTIONS=1 LORA_PROFILE_METHODS=lora_playground.optim:merged_fro_step,obj:_lowrank_observe,obj:_lowrank_isqrt,obj:_rdinv_side,lora_playground.third_party.dimuon:_polar_express,lora_playground.third_party.dimuon:_conditioner \
+  python scripts/bench/profile_recipe_vs_dimuon.py run --eager --only recipe_b16,dimuon_b16 --window 8:10 --halt 12 --force_refresh 0
+python scripts/bench/profile_recipe_vs_dimuon.py refresh_ckpt
+```
+
 ## 6. Open and parked
 
 | item | state |
