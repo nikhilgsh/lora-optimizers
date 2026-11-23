@@ -5067,6 +5067,43 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
         self._hb_init(model, kwargs.get("adapter_name"), head_block_base)
+        self._warm_linalg()
+
+    @torch.no_grad()
+    def _warm_linalg(self):
+        """Run the Nystrom refresh's kernels once per (device, batch, d, l) store shape, on fixed
+        synthetic inputs (an SPD Toeplitz matrix and ones; no RNG, no optimizer state read or
+        written), so the first refresh of a process does not also pay one-time kernel/library
+        loading (cuSOLVER syevd/potrf, cuBLAS trsm, and the sort/gather/index kernels only the
+        refresh uses). The outputs are discarded and later calls are unaffected: the kernels
+        are deterministic in their inputs. CPU stores are skipped."""
+        done = set()
+        for s in self._lr_store.values():
+            dev = s["Ny"].device
+            n, d, ell = s["Ny"].shape
+            k = s["K"].shape[1]
+            if dev.type != "cuda" or (dev, n, d, ell) in done:
+                continue
+            done.add((dev, n, d, ell))
+            i = torch.arange(ell, device=dev, dtype=torch.float32)
+            M = 0.5 ** (i.view(-1, 1) - i.view(1, -1)).abs() + torch.eye(ell, device=dev)   # SPD Toeplitz
+            Mb = M.expand(n, ell, ell).contiguous()
+            C, info = torch.linalg.cholesky_ex(0.5 * (Mb + Mb.transpose(-2, -1)))
+            bool((info != 0).any())
+            L = torch.linalg.cholesky(Mb)
+            Y1 = torch.ones((1, d, ell), device=dev)                   # one pair at full d
+            Yb = torch.ones((n, min(d, 64), ell), device=dev)          # the batch at small d
+            for Ci, Y in ((C[:1], Y1), (C, Yb), (L[:1], Y1), (L, Yb)):
+                torch.linalg.solve_triangular(Ci, Y.transpose(-2, -1), upper=False)
+                torch.linalg.solve_triangular(Ci.transpose(-2, -1), Y, upper=True, left=False)
+            Mb.index_select(0, torch.arange(n, device=dev))
+            lam, V = torch.linalg.eigh(Mb)
+            lam = lam.clamp_min(1e-8)
+            sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+            torch.gather(lam, 1, sel)
+            torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
+        if done:
+            torch.cuda.synchronize()
 
     # ── head-block base (head_block_base="on") ─────────────────────────────────
     # On the head-structured d sides (q/k/v_proj B: d_out = heads x h; o_proj A: d_in = 32 x h)
@@ -5267,12 +5304,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return sq.unsqueeze(1) * R * sq.unsqueeze(0)
 
     @staticmethod
-    def _probe_columns(i, side, step, d, p, dev="cpu"):
-        """p unit-norm Gaussian columns, deterministic in (pair, side, refresh step) and in the
-        generator's device (a CPU and a CUDA generator draw different values from one seed: the
-        fp32 state and the initial U use the CPU draw, the compact state the device draw)."""
-        g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
-        Gn = torch.randn(d, p, generator=g, device=dev)
+    def _probe_columns(i, side, step, d, p):
+        """p unit-norm Gaussian columns, deterministic in (pair, side, refresh step)."""
+        g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
+        Gn = torch.randn(d, p, generator=g)
         return Gn / Gn.norm(dim=0, keepdim=True)
 
     # ── compact state: int8 U, regenerated G ───────────────────────────────────
@@ -5330,7 +5365,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["U"][j].copy_(U[t])
 
     def _gen_columns(self, i, side, gstep, d, p, dev):
-        return self._probe_columns(i, side, gstep, d, p, dev)
+        # Same seed formula as _probe_columns, kept as a separate method on purpose:
+        # scripts/toy/lora_teacher_ce_batched.py and scripts/bench/refresh_split_entry.py patch
+        # the two independently (pair re-indexing, timing), so neither may call the other.
+        g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * gstep)
+        Gn = torch.randn(d, p, generator=g, device=dev)
+        return Gn / Gn.norm(dim=0, keepdim=True)
 
     def _G(self, s, idxs, side):
         """Probe columns G (n, d, p): stored, or (compact) regenerated. A G restored from an
