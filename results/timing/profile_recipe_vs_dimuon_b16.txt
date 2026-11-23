@@ -1,0 +1,111 @@
+Profile: Nystrom recipe (kl-lowrank-polar-lora k256, merged-fro, one-sided) vs DiMuon, Llama-3.2-1B OpenMath r256, B16 (4x4)
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition, exclusive (slurm 7529497, workergpu180, gpu partition, not
+preemptible); both arms back to back on the SAME card (results/timing/profile_b16_gpu.txt).
+
+Method
+  Driver: scripts/bench/profile_recipe_vs_dimuon.py run|analyze (argv = production config event via
+  recipe_vs_dimuon_timing.production_argv + the final-file flags --step_compile --step_compile_mode reduce-overhead
+  --optim_diagnostics_every 1000 --merged_step_every 1000; --compile on the model as in production; halt at step 15).
+  Profiler: env-gated window in lora_playground/optim_step_timing.py (LORA_PROFILE_WINDOW=8:14): one torch.profiler
+  session (CPU+CUDA, record_shapes) over steps 8..14 (7 steady steps: post-compile, no refresh, no diagnostics step).
+  Ranges: prof_range() in lora_playground/training_kernel.py (data, zero_grad, forward, backward, loss_sync,
+  global_norms; nullcontext unless the window is armed) + the timer's pre_opt/post_step + torch's Optimizer.step#.
+  Refresh: LORA_PROFILE_FORCE_REFRESH=15 -> after step 15, optimizer._lowrank_refresh(force=True) is called directly,
+  twice under the profiler (call 1 = first refresh of the process; call 2 = immediately after), each followed by one
+  unprofiled timing call.
+  Raw traces (Chrome JSON, 560 MB): /mnt/ceph/users/nghosh/timing_traces/profile_b16/{recipe_b16,dimuon_b16}/
+  Tables: results/timing/profile_b16/{recipe_b16,dimuon_b16}/tables.txt, recipe_b16/refresh{1,2}_tables.txt;
+  per-range analysis: results/timing/profile_b16/analysis_{recipe,dimuon}.json.txt.
+
+Definitions
+  CPU ms   main-thread wall inside the range, per step (includes time blocked in syncs)
+  GPU ms   kernel+memcpy time of GPU work LAUNCHED inside the range (any thread, so autograd-thread backward
+           launches count under `backward`), per step
+  busy     union of GPU activity per step; span = profiled window wall / 7
+  D        = recipe - DiMuon
+
+1. Per-step breakdown, steps 8..14
+  range                                   CPU R    CPU D    dCPU |   GPU R    GPU D    dGPU
+  data (next + H2D)                         8.0      3.6    +4.4 |     2.4      2.4     0.0
+  zero_grad                                 0.3      0.3     0.0 |     0.0      0.0     0.0
+  forward (4 microbatches)                 39.7     40.2    -0.5 |   523.9    525.4    -1.6
+  backward                                578.3    580.3    -2.0 |   847.6    852.0    -4.4
+  loss_sync (float(loss), 4/step)         762.7    766.5    -3.8 |     0.0      0.0     0.0
+  global_norms (226 syncs/step)            30.4     30.0    +0.4 |     7.0      7.0     0.0
+  optimizer.step (+1.5 ms pre-step foreach) 35.7    ~21     +14  |    35.1     21.2   +13.9
+  post_step (train.py logging)              1.5      0.2    +1.4 |     0.0      0.0     0.0
+  GPU busy / span                                                | 1415.9 / 1463.5   1408.1 / 1451.6
+  synced step_sec median (steps 8..14): recipe 1.4651, DiMuon 1.4508 s -> gap 14.3 ms
+  optimizer.step median: 35.8 vs 22.4 ms -> 13.4 ms
+  (DiMuon's whole-step CUDA graph is launched outside an Optimizer.step# range; its 21.2 GPU ms is the kernel
+  time between pre_opt and post_step.)
+
+  Reading:
+  - No forward/backward hooks: forward+backward GPU is equal across arms (D = -6 ms, noise). All low-rank
+    sketch/estimator work is inside optimizer.step.
+  - The "unattributed ~20 ms" of recipe_vs_dimuon_final.txt is a measurement artifact, not code:
+    (a) mismatched windows: recipe median over steps 6..210, DiMuon over 6..60; both arms slow ~+20 ms after the
+        first ~15 steps (raw_final medians: recipe 1.466 / 1.488 / 1.493 s at steps 6-15 / 16-60 / 61-130;
+        DiMuon 1.445 / 1.460 s at 6-15 / 16-60), so the longer recipe window sits higher;
+    (b) cards: recipe on gpu0, DiMuon on gpu1. Matched windows on the two cards give 21-27 ms; one card here 14 ms.
+  - Corrected amortized recipe overhead: 14 ms (step) + refresh/200 + 5.3 ms (diagnostics/1000).
+
+2. optimizer.step kernel classes (compiled graphs, per step)
+  class                        recipe ms (kernels)    DiMuon ms (kernels)    D ms
+  GEMM fp32/TF32 (cutlass s1688)  16.3 (224)              -                  +16.3
+  GEMM bf16                         -                    6.9 (75)            -6.9
+  triton fused elementwise/reduce 15.7 (511)            10.5 (744)           +5.2
+  foreach (multi_tensor)           1.7 (20)              1.0 (9)             +0.7
+  other aten                       0.0                   1.4 (55)            -1.4
+  total                           33.7                  19.8                +13.9
+  Subpart attribution (msign/Polar Express vs d-side apply vs merged-rule norm vs EMA) inside the recipe graph is NOT
+  resolved here: the step is one CUDA graph, so source ranges are lost. Next measurement (~4 min): eager step
+  (drop --step_compile) with LORA_PROFILE_METHODS=lora_playground.optim:msign,obj:_lowrank_observe,obj:_lowrank_isqrt,
+  obj:_lowrank_gram,obj:_smax_warm,obj:_rdinv_side,obj:_multi_moment_smax,obj:_factor_scales and scale the eager
+  shares to the 33.7 ms.
+
+3. Nystrom refresh (one forced refresh = all 112 pairs x 2 sides, 4 shape groups)
+                               profiled wall   next unprofiled call   GPU busy   span     eigh GPU
+  call 1 (first in process)      2.677 s           0.790 s             1314 ms   1578 ms  1217 ms (93%)
+  call 2                         1.575 s           0.802 s              735 ms    872 ms   647 ms (88%)
+  GPU time by class, call 1 / call 2 (ms): eigh batched Jacobi (syevj kernels) 1217 / 647; elementwise 43 / 40;
+    Cholesky + triangular solves 28 / 24; GEMM 21 / 18; memcpy 6 / 5.
+  eigh calls: 6 x [32,320,320] + 2 x [16,320,320] fp32 (the l x l Kfull per group-side, l = k + oversample = 320).
+  Cholesky retries (nu-shift loop): 41 cholesky_ex calls in call 1 vs 24 in call 2 -> value-dependent retries.
+  Host side: 3.2k / 2.5k cudaStreamSynchronize + 4.3k / 3.6k DtoH copies (per-pair `.abs().max() > 0` guards,
+    `bool(bad.any())`, Python per-member loop), 150k / 95k kernel launches (Jacobi sweeps); GPU idle = span - busy
+    = 264 / 138 ms.
+  First call vs later: "Lazy Function Loading" (CUDA module lazy load) only 0.9 ms total. The 2x larger eigh time of
+    call 1 is VALUE-dependent: call 2 runs on the sketch just re-seeded by call 1 (Ny = R_hat Om), so Jacobi converges
+    in fewer sweeps. Neither call reproduces production's refresh at step 200 (2.98 s, the first refresh of that
+    process): an older sketch is harder for Jacobi and for the Cholesky shift loop. The production per-refresh cost
+    is therefore 0.8-3.0 s depending on the sketch; the eigh share is 88-93% in both measured calls.
+    Discriminating measurement (not run): forced refresh on the step-1125 optimizer state
+    (/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125).
+
+  eigh backend microbench (scripts/bench/eigh_backend_bench.py, Kfull-like synthetic SPD, same card,
+  results/timing/profile_b16/eigh_backend_bench.txt):
+    batch   cuSOLVER batched syevj   cuSOLVER per-matrix   MAGMA     CPU fp32 LAPACK (16 cores)
+    32         260.5 ms               261.1 ms            352.0 ms     122.3 ms
+    16         135.1 ms               135.4 ms            180.1 ms      60.7 ms
+    max rel eigenvalue error vs fp64: syevj 2.9e-4, MAGMA 4.4e-5 (CPU LAPACK fp32 not measured).
+
+4. Optimization opportunities (not implemented), ranked by amortized savings on the recipe arm
+  (1) Optimizer GEMMs in bf16 inputs / fp32 accumulate where precision holds (Polar Express / msign iterations; keep
+      Gram/metric applies and statistics in fp32). Recipe runs all 224 step GEMMs as fp32/TF32 (16.3 ms) where DiMuon
+      runs bf16 (6.9 ms). Estimate -5..-8 ms/step if the polar GEMMs are most of the 16.3 (unverified until the eager
+      method-range run of section 2).
+  (2) Refresh eigh off cuSOLVER batched Jacobi: CPU fp32 LAPACK is 2.1x faster at these shapes (260 -> 122 ms per
+      32-batch) and frees the GPU; or overlap it on the host during the next step's forward. Refresh eigh = 0.65-1.2 s
+      measured (up to ~2.7 s if the step-200 refresh is eigh-dominated like these). Estimate -1.7..-3 ms/step
+      (forced sizes) up to ~-7 ms/step (production 2.98 s refresh). fp32 kept; no fp64.
+  (3) Refresh host syncs: replace the per-member `.abs().max() > 0` and per-member Python copies with one
+      batched check and indexed copies per (group, side). GPU idle 138-264 ms per refresh -> estimate -0.7..-1.3 ms/step.
+  (4) Triton elementwise in the step: +5.2 ms over DiMuon, 511 kernels. Attribution needs the eager method-range
+      run; candidates are compact-state (de)quantization and the per-side diagonal EMA updates. Estimate unknown,
+      at most -5 ms/step.
+  (5) Both arms, not part of the gap: _compute_global_norms (training_kernel.py) syncs once per grad tensor
+      (n_non_finite_grads uses `.item()` per grad: 226 syncs/step, 30 ms CPU vs 7 ms GPU). One stacked reduction
+      with a single sync is estimated at -20 ms/step on both arms, which is larger than the whole optimizer gap. The
+      4 per-microbatch float(loss) syncs could also accumulate on device and sync once per step.
+  Not profiled here: the 5.3 s diagnostics step every 1000 steps (5.3 ms/step amortized).

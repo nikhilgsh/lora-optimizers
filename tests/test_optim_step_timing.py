@@ -60,3 +60,12 @@ def test_timed_step_matches_untimed_and_reports_fields():
         assert e["event"] == "optim_step_time"
         assert e["step_sec"] >= e["optim_sec"] >= e["refresh_sec"] >= 0.0
         assert e["profiled"] is False
+
+
+def test_prof_range_default_is_noop(monkeypatch):
+    """Without LORA_PROFILE_WINDOW the kernel's ranges are a nullcontext (no profiler state touched)."""
+    import contextlib
+    from lora_playground import optim_step_timing as ost
+    monkeypatch.delenv("LORA_PROFILE_WINDOW", raising=False)
+    assert ost._RANGES_ON is False
+    assert isinstance(ost.prof_range("forward"), contextlib.nullcontext)

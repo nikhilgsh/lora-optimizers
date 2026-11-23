@@ -31,6 +31,7 @@ from peft import LoraConfig, get_peft_model
 from torch.nn.parallel import DistributedDataParallel as DDP
 from transformers import AutoModelForCausalLM
 
+from .optim_step_timing import prof_range
 from .ucv_layer import inject_ucv_adapters
 from .utils import collect_dense_target_weights, freeze_all_except_targets
 
@@ -322,7 +323,8 @@ def run_one_train_step(
     eval cadence, JSONL logging, wandb. Bench does NOT use this helper —
     its specialized timing harness is in scripts/bench/bench_optimizer_step.py.
     """
-    optimizer.zero_grad(set_to_none=True)
+    with prof_range("zero_grad"):
+        optimizer.zero_grad(set_to_none=True)
     factor_pairs = getattr(optimizer, "pairs", None)
     if capture_factor_microbatch_grads and not factor_pairs:
         raise ValueError(
@@ -338,13 +340,14 @@ def run_one_train_step(
     grad_loss_sum = 0.0          # sum of microbatch mean losses: grad_loss_sum / G is the loss the gradient is of
     skipped_zero_token_microbatches = 0
     for _ in range(grad_accum_steps):
-        try:
-            batch = next(train_iter)
-        except StopIteration:
-            train_iter = iter(train_loader)
-            batch = next(train_iter)
-        batch = batch_to_device(batch, device)
-        tokens = count_tokens(batch)
+        with prof_range("data"):
+            try:
+                batch = next(train_iter)
+            except StopIteration:
+                train_iter = iter(train_loader)
+                batch = next(train_iter)
+            batch = batch_to_device(batch, device)
+            tokens = count_tokens(batch)
         if tokens == 0:
             # Cross-entropy over an all-ignored-label batch is NaN in HF
             # causal-LM heads. It contributes no supervised objective, so skip
@@ -356,8 +359,10 @@ def run_one_train_step(
                     for gA, gB in previous_factor_grads
                 ])
             continue
-        outputs = train_model(**batch)
-        (outputs.loss / grad_accum_steps).backward()
+        with prof_range("forward"):
+            outputs = train_model(**batch)
+        with prof_range("backward"):
+            (outputs.loss / grad_accum_steps).backward()
         if capture_factor_microbatch_grads:
             current_factor_grads = [
                 (A.grad.detach().float().clone(), B.grad.detach().float().clone())
@@ -375,7 +380,8 @@ def run_one_train_step(
                 in zip(current_factor_grads, previous_factor_grads)
             ])
             previous_factor_grads = current_factor_grads
-        mb_loss = float(outputs.loss.detach())
+        with prof_range("loss_sync"):
+            mb_loss = float(outputs.loss.detach())
         step_loss += mb_loss * tokens
         grad_loss_sum += mb_loss
         step_tokens += tokens
@@ -390,7 +396,8 @@ def run_one_train_step(
     # L2, count of non-finite grad entries) regardless of optimizer family.
     # Caller decides whether to emit the returned dict; computation is cheap
     # (one foreach_norm pass over trainable params).
-    norm_stats = _compute_global_norms(train_model)
+    with prof_range("global_norms"):
+        norm_stats = _compute_global_norms(train_model)
     if skipped_zero_token_microbatches:
         norm_stats = dict(norm_stats)
         norm_stats["skipped_zero_token_microbatches"] = skipped_zero_token_microbatches

@@ -1,0 +1,14 @@
+0 MiB
+[W1123 01:41:45.353842323 Context.cpp:320] Warning: torch.backends.cuda.preferred_linalg_library is an experimental feature. If you see any error or unexpected behavior when this flag is set please file an issue on GitHub. (function operator())
+n=32 cusolver max rel eig err vs fp64 2.94e-04
+n=32 magma max rel eig err vs fp64 4.36e-05
+n= 32 cusolver default (batched syevj)        260.5 ms
+n= 32 cusolver per-matrix loop                261.1 ms
+n= 32 magma batched                           352.0 ms
+n= 32 cpu fp32 (LAPACK, all threads)          122.3 ms
+n=16 cusolver max rel eig err vs fp64 2.01e-04
+n=16 magma max rel eig err vs fp64 4.24e-05
+n= 16 cusolver default (batched syevj)        135.1 ms
+n= 16 cusolver per-matrix loop                135.4 ms
+n= 16 magma batched                           180.1 ms
+n= 16 cpu fp32 (LAPACK, all threads)           60.7 ms
