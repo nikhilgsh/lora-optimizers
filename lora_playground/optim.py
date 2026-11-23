@@ -6651,8 +6651,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             and not bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())):
                 path = (os.path.join(dump_all, f"ns_{step}_{side}_{idxs[js[0]]}.pt") if dump_all
                         else os.environ["LORA_NS_DUMP"])     # debug: inputs of a non-finite "ns" core
-                torch.save({"Qg": Qg.cpu(), "Kfull": Kfull.cpu(), "Uw": Uw.cpu(), "Y": Y.cpu(), "Om": Om.cpu(),
-                            "nu": nu.cpu(), "F": F.cpu(), "idxs": [idxs[j] for j in js], "side": side, "step": step,
+                big = {} if dump_all else {"Qg": Qg.cpu(), "Uw": Uw.cpu(), "Y": Y.cpu(), "Om": Om.cpu(), "F": F.cpu()}
+                torch.save({**big, "Kfull": Kfull.cpu(), "QtUw": (Qg.transpose(-2, -1) @ Uw).cpu(), "nu": nu.cpu(),
+                            "Qg_Uw_finite": bool(torch.isfinite(Qg).all() & torch.isfinite(Uw).all()),
+                            "idxs": [idxs[j] for j in js], "side": side, "step": step,
                             "finite": bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())}, path)
             self._refresh_write_ns(idxs, js, jt, side, s, step, U, Kc, Kh, raw.clamp_min(floor), d, k, ell)
             return
