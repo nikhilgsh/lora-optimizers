@@ -1,0 +1,16 @@
+NOTES (step 1125, one checkpoint; up_B one fold: fit depth d0-d2, score d3-d5; down_A L3/L11 two folds on the dside
+blocks, L15 two folds on the q2 gathers; gate vectors from 12 B128 draws at rows 320000-321535 = inside the up_B fit half)
+1. Verdict: no uniform weight-structured form beats matched nys AND the equal-memory rank oracle at every layer.
+   up_B u_wB: beats matched nys at L0-L13, ties at L14 (+0.5 nats), loses at L15 (+340.6); vs orc258 it loses at L14
+   (+5.9) and L15 (+301.7); at the λ_max floor it loses only at L15 (+82.1). down_A u_wA: beats nys and orc258 at
+   L3/L11, loses at L15 (+1279 vs nys, +160 vs orc258; floored +247).
+2. Without the rank-256 correction (wB/wA) the base never closes: up_B loses at L12-L15 (+260 to +1826), down_A at every
+   scored layer (+1593 to +3329).
+3. down_A L15 is noise-limited under J: the fit-half truth used as a metric (Tfit) is +1875 nats worse than nys, and
+   every truth-fitted arm (oracles, u_ corrections) inherits that; nys (an EMA over many steps) wins there.
+4. Every arm picked D (corr_cal with the UNDAMPED fit diagonal) or a small R_δ under J. At up_B L15 the undamped
+   diagonal has near-null channels, so the damped secondary KL of every picked arm is ~34000 nats (vs 651 for
+   D-with-damped-diagonal in damping_rescore): the J and damped-KL conventions disagree there.
+5. The correction and the oracles are fit on damp(T_fit, 1e-4) (fixed convention, not selected); nys's correction comes
+   from its own sketch, so u_* and orc_k use fit-half truth that nys does not.
+6. wq (stored Nystrom diagonal) equals w after the D option in almost every cell; it adds nothing.
