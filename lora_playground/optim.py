@@ -4921,12 +4921,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     Nyström reconstruction F Fᵀ of R, its Rayleigh-Ritz matrix
     Kf = Fᵀ(FFᵀ + Diag(res))F-form on span(F), the k eigenpairs with the largest
     KL mass lam - 1 - log lam give U and K; then Dw is re-based, Om re-seeded to
-    [U | fresh Gaussian columns] and Ny = R̂ Om. On a side with d <= 2 p the
-    rank is capped at d // 2.
+    [U | fresh Gaussian columns] and Ny = R̂ Om. Per side the rank is capped at
+    k = min(lowrank_rank, d // 2) and the probe width at l = min(k + p, d).
 
     Persistent state per side: U (d k), K (k), the sketch Ny (d l), the random probe
     columns G (d p), and O(d) diagonals; nothing else survives a step (the probe
     [U | G] is never materialized, and U is stored once, stacked per shape group).
+    With lowrank_state="compact" (the default) U is stored int8 with per-64-row
+    scales, Ny is bf16, and G is not stored: it is regenerated from the pair's
+    refresh step `gstep`.
+
+    The inherited `precond_refresh_every` has no effect here unless
+    precond_method="eigh" (see CurvatureWhitenLoRA); the rank-k part's cadence is
+    `lowrank_refresh_every`.
     """
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
@@ -4954,13 +4961,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._stream_pairs = ({int(x) for x in str(dump_query_pairs).split(",")}
                               if dump_query_pairs else None)
         self._stream = None
-        # precond: "product" (PoLoRA's C_B = BᵀQ̂-side Gram, C_A = A Q̂ Aᵀ) or "one-sided"
+        # precond: "product" (PoLoRA's C_B = Bᵀ P̂ B, C_A = A Q̂ Aᵀ) or "one-sided"
         # (C_B = C_A = I_r everywhere: the r x r whitening and the estimator's C⁻¹ both become
         # the identity, so the sketch observes Z_A = g_A / √r, Z_B = g_Bᵀ / √r). The d-side
         # diag + rank-k metric is unchanged on both branches.
         if self.rr_factorwise or self.cw_picard_iters != 1 or self.flat_outer:
             raise ValueError("LowRankCurvatureWhitenLoRA requires precond in {'product', 'one-sided'}, "
-                             "cw_picard_iters=1.")
+                             "cw_picard_iters=1, flat_outer=False.")
         # Default k = r (the LoRA rank): with the compact state the rank-k part then costs
         # ~(3.06 k + 128)/r bytes per LoRA parameter, so PoLoRA's total state is ~AdamW's.
         if lowrank_rank is None:
@@ -5260,10 +5267,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return sq.unsqueeze(1) * R * sq.unsqueeze(0)
 
     @staticmethod
-    def _probe_columns(i, side, step, d, p):
-        """p unit-norm Gaussian columns, deterministic in (pair, side, refresh step)."""
-        g = torch.Generator(device="cpu").manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
-        Gn = torch.randn(d, p, generator=g)
+    def _probe_columns(i, side, step, d, p, dev="cpu"):
+        """p unit-norm Gaussian columns, deterministic in (pair, side, refresh step) and in the
+        generator's device (a CPU and a CUDA generator draw different values from one seed: the
+        fp32 state and the initial U use the CPU draw, the compact state the device draw)."""
+        g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * step)
+        Gn = torch.randn(d, p, generator=g, device=dev)
         return Gn / Gn.norm(dim=0, keepdim=True)
 
     # ── compact state: int8 U, regenerated G ───────────────────────────────────
@@ -5321,9 +5330,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["U"][j].copy_(U[t])
 
     def _gen_columns(self, i, side, gstep, d, p, dev):
-        g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * gstep)
-        Gn = torch.randn(d, p, generator=g, device=dev)
-        return Gn / Gn.norm(dim=0, keepdim=True)
+        return self._probe_columns(i, side, gstep, d, p, dev)
 
     def _G(self, s, idxs, side):
         """Probe columns G (n, d, p): stored, or (compact) regenerated. A G restored from an
@@ -5698,7 +5705,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Dw_new = raw.clamp_min(floor)
         self._set_U(s, js, U)
         if self._compact:          # the probe must be built from the U the step will read
-            self._lr_cache.pop(("G", id(s)), None)
+            # (the eager G hold `_G_eager` is invalidated by the gstep write below)
             if self._step_compiled is not None:
                 self._G_hold.pop(s["_ckey"], None)
             U = self._U(s).index_select(0, jt)
