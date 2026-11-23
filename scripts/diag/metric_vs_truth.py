@@ -103,6 +103,19 @@ def run_args(ckpt):
     return a, cmd
 
 
+def applied_form(U, K):
+    """(U', K') with orthonormal U' such that I + U'(K'-1)U'ᵀ = X^-2, X = I + U(K^-1/2 - 1)Uᵀ the operator the step
+    applies (LowRankCurvatureWhitenLoRA._lowrank_isqrt). The stored U is int8-compressed (UᵀU = I to ~2e-3), so
+    used_dense's I + U(K-1)Uᵀ is not PD once K falls below that error (K clamps at 1e-8 on Qwen2.5-1.5B's k/v output
+    sides); X^-2 is the metric the step actually realizes and equals used_dense to O(‖UᵀU - I‖) otherwise."""
+    U, K = U.double(), K.double()
+    Q, Rr = torch.linalg.qr(U)
+    s, V = torch.linalg.eigh(Rr @ torch.diag(K.rsqrt() - 1.0) @ Rr.T)
+    lam = 1.0 + s
+    assert lam.min() > 0, lam.min().item()
+    return (Q @ V).to(torch.float32), lam.pow(-2).to(torch.float32)
+
+
 def used_state(opt, idx):
     """{(i, side): (D, U|None, K|None, nref, M)} on CPU for pairs idx, read from opt."""
     out = {}

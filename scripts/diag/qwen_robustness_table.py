@@ -5,6 +5,9 @@ Inputs (all produced by the existing scripts; this file only reads JSON):
                           2 layers of a side (A = input, B = output); nys = the checkpoint's Nystrom metric, orc256 = diag +
                           rank-256 oracle.
   rank curve              mlp_wide_structure.py rank rows: closed(k) = 1 - KL(diag+rank-k oracle)/KL(diag), median per side.
+  Nystrom form            every nys column uses the metric the step realizes, metric_vs_truth.applied_form (X^-2,
+                          X = I + U(K^-1/2 - 1)Uᵀ), on both models (scripts/diag/used_applied_form.py); the canonical
+                          Llama results/ tables used I + U(K-1)Uᵀ with the int8 U (differs by up to ~2% in the rank-k part).
   heads                   cross_block_fit.py --heads rows: closed_head = 1 - KL(head-block-diag T̃)/KL(diag) per module
                           (q_B, k_B, v_B, o_A), mean of the two layers; orc256 and nys likewise.
   up_B structure          mlp_wide_structure.py score --part ho rows: held-out KL(T̃_score‖M) / KL(T̃_score‖nys), mean of two
@@ -61,7 +64,7 @@ def main():
     a = ap.parse_args()
     S = a.step
     src = {
-        "dside": ("results/dside_kl_fit/step%d.json" % S, f"{Q}/dside_step{S}.json"),
+        "dside": (f"{Q}/llama_dside_step{S}.json", f"{Q}/dside_step{S}.json"),
         "rank": (f"{Q}/llama_rank_step{S}.json", f"{Q}/rank_step{S}.json"),
         "heads": (f"{Q}/llama_heads_step{S}.json", f"{Q}/heads_step{S}.json"),
         "upb": (f"{Q}/llama_mlp_up_ho_step{S}.json", f"{Q}/mlp_up_ho_step{S}.json"),

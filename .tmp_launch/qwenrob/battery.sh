@@ -39,6 +39,7 @@ wait_for() {     # give up after 75 min per file so a failed partner pass cannot
 }
 
 score_dside() {
+    run applied $D/used_applied_form.py --ckpt "$CK" "$C/dside_a.pt" "$C/dside_b.pt"   # metric the step realizes (PD)
     run dside_score $D/dside_kl_fit.py --acc_in "$C/dside_a.pt,$C/dside_b.pt" --out $R/dside_step$S.json
     run heads $D/cross_block_fit.py --heads "$S=$C/dside_a.pt,$C/dside_b.pt" --out $R/heads_step$S.json
     run rank $D/mlp_wide_structure.py rank --acc "$C/dside_a.pt,$C/dside_b.pt" --kl_json $R/dside_step$S.json \
