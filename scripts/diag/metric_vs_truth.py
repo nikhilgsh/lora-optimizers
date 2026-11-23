@@ -121,9 +121,12 @@ def used_state(opt, idx):
             nref = 0
             if lr is not None and lr[0] is not None:
                 g, j, idxs = lr
-                U, km1, _ = g[side]
-                U, K = U[j].float().cpu(), (km1[j] + 1.0).float().cpu()
-                nref = int(opt._store(list(idxs), side)["nref"][j])
+                U = g[side][0]
+                st = opt._store(list(idxs), side)
+                # K straight from the store: km1 + 1 (km1 = K - 1 in fp32) rounds K < ~6e-8 to 0, and the refresh
+                # clamps K at 1e-8 (seen on Qwen2.5-1.5B's 256-wide k/v output sides), which made M singular
+                U, K = U[j].float().cpu(), st["K"][j].float().cpu()
+                nref = int(st["nref"][j])
             out[(i, side)] = (D[side].cpu(), U, K, nref, S[i][f"m_{side}"].float().cpu())
     opt._lr_cache = {}
     return out

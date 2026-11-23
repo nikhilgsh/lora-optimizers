@@ -34,7 +34,9 @@ gather_block() {  # $1 = b0 | b2
     [ -f "$C/gather_$1.done" ] || { run gather_$1 $D/mlp_wide_structure.py gather --ckpt "$CK" --layers $LAYERS \
         --n_draws 16 --data_offset $off --out "$C/gather_$1.pt" && touch "$C/gather_$1.done"; }
 }
-wait_for() { for f in "$@"; do while [ ! -f "$f" ]; do sleep 30; done; done; }
+wait_for() {     # give up after 75 min per file so a failed partner pass cannot hold the GPU to the wall
+    for f in "$@"; do local n=0; while [ ! -f "$f" ]; do n=$((n+1)); [ $n -gt 150 ] && { echo "timeout waiting for $f"; exit 3; }; sleep 30; done; done
+}
 
 score_dside() {
     run dside_score $D/dside_kl_fit.py --acc_in "$C/dside_a.pt,$C/dside_b.pt" --out $R/dside_step$S.json
@@ -56,6 +58,12 @@ case "$role" in
             --gather "$C/gather_b0.pt,$C/gather_b2.pt" --kl_json $R/dside_step$S.json --layers $LAYERS \
             --only 3up,23up --part ho --out $R/mlp_up_ho_step$S.json ;;
     dside_only) dside_block a; dside_block b; score_dside ;;
+    smoke)      # Qwen code paths of the 562 battery on this checkpoint, 2 draws each (outputs discarded)
+        run smoke_gather $D/mlp_wide_structure.py gather --ckpt "$CK" --layers $LAYERS --n_draws 2 --data_offset 300000 \
+            --out "$C/smoke_gather.pt"
+        run smoke_two_layer $D/two_layer_likelihood.py --ckpt "$CK" --pairs 3-4,23-24 --n_draws 2 --data_offset 300000 \
+            --no_vertical --out "$C/smoke_two_layer.json"
+        rm -f "$C/smoke_gather.pt" ;;
     *) echo "unknown role $role"; exit 2 ;;
 esac
 echo "BATTERY_DONE $role $S"
