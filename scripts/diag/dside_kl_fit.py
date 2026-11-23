@@ -145,20 +145,21 @@ def check_stored_metric(opt, payload_ps, idx, used, LR):
     return worst
 
 
-def load_frozen(ckpt, layers, dev):
+def load_frozen(ckpt, layers, dev, allow_product=False):
     """Model + optimizer of the recipe run restored from ckpt (parameters frozen by the caller's _NoStep); pairs of the
-    selected layers. Returns dict(ra, cmd, peft, bare, model, opt, named, idx, names, ck)."""
+    selected layers. Returns dict(ra, cmd, peft, bare, model, opt, named, idx, names, ck). allow_product also accepts a
+    --precond product run (r-side slots C_B, C_A weight the d-side estimator; the caller must read them from the step)."""
     from lora_playground.checkpoint import apply_checkpoint, read_checkpoint
     from lora_playground.train import build_model, build_optimizer_from_args, resolve_effective_optimizer
     from lora_playground.utils import collect_lora_pairs_named
 
     ra, cmd = run_args(ckpt)
-    assert ra.precond == "one-sided" and not ra.cw_center_stats, (ra.precond, ra.cw_center_stats)
+    assert (ra.precond == "one-sided" or allow_product) and not ra.cw_center_stats, (ra.precond, ra.cw_center_stats)
     peft, _, svd_rank = build_model(ra, device=dev, dtype=torch.bfloat16, world_size=1, local_rank=0)
     bare, model = peft.bare_model, peft.train_model
     eff, _ = resolve_effective_optimizer(ra)
     opt, _ = build_optimizer_from_args(ra, bare, eff, peft.dense_targets, svd_rank)
-    assert type(opt).__name__ == "LowRankCurvatureWhitenLoRA" and opt.rr_est_identity, type(opt)
+    assert type(opt).__name__ == "LowRankCurvatureWhitenLoRA" and (opt.rr_est_identity or allow_product), type(opt)
     named = collect_lora_pairs_named(bare, "default")
     assert all(n[0] is p[0] for n, p in zip(named, opt.pairs)) and len(named) == len(opt.pairs)
     idx, names = [], {}
