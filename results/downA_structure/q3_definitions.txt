@@ -1,0 +1,16 @@
+Q3 DEFINITIONS (scripts/diag/downA_blocks.py; held-out protocol of downA_structure.score_d).
+  Side: down_A of Llama-3.2-1B OpenMath r256 recipe ckpt step 1125 (B128), 8192 channels. T̃_f / T̃_s = damped truth of
+  dside_kl_fit block f (fit) / the other block (score); KL = KL(T̃_s‖M) at M's best scale, nats, mean of the 2 folds;
+  every model's D/R choice (truth-diagonal calibrated correlation vs damped raw) and its rank-256 correction from T̃_f only.
+  nys = checkpoint Nystrom metric (d + 256d = 2.11M stored). Tfit = T̃_f used as the metric (held-out noise floor).
+  Statistics of the fit block: d = E[w h hᵀ] (w = ‖B_dᵀδ‖², dside 'Sw'); hh = E[h hᵀ] (dside '27|Sx'); Φ = E[φφᵀ],
+  on-rate = P(g_i > 0), μ_w, C_w = ‖e‖²-weighted x moments (downA_structure gather of 2048 rows inside block f);
+  S_x = E[xxᵀ] (dside '26|Sx'). jk = E[h hᵀ] for x ~ N(μ_w, C_w) (joint Gaussian SiLU-gate kernel; weights + 2048² x
+  moments only). u_<m> = m + rank-256 KL-mass correction (the recipe's Nystrom sketch limit) on base m.
+  Orderings: |corr| similarity keys -> recursive spectral bisection (Fiedler vector of the normalized |corr| graph,
+  median split, so blocks of every b are exact subtrees of size b): Tfit (oracle), dself (d), d562 (d at step 562, same
+  rows), hco (hh), phi (Φ), wu_sx (W_u S_x W_uᵀ), wg_sx (W_g S_x W_gᵀ), wgu_sx (|corr| sum of both), wu_cos / wg_cos (row
+  cosines, no statistics), jk. 1-D keys sorted into contiguous chunks: onrate, diagd (diag d), idx (identity), rand.
+  Block models (stored 8192·b per side; apply = one b x b eigh per block at refresh, (8192/b)·O(b³) ≈ 8192·b²·10 flop
+  (b = 256: 5e9), then 8192·b flop per gradient row): bd_d / bd_h / bd_T / bd_jk = the blocks of d / hh / T̃_f / jk.
+  hyb = corr(d) inside the blocks, corr(jk) outside, truth-diagonal calibrated (dense apply).
