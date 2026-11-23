@@ -14,7 +14,7 @@ minimised over a global scale; $\tfrac12\Delta J$ is a KL difference in nats. Th
 
 **Calibration** (`results/damping_rescore/calib_lossnat.json`). Final loss per nat per layer is $\approx 4.0\times10^{-7}$ to $4.3\times10^{-7}$: diagonal → Nyström 7796 nats (matched damping; 7243 before) ↔ −0.0031; rank 128 → 256: 1556 nats ↔ −0.0008; rank 256 → 512: 1544 nats ↔ −0.0006.
 
-## 2. Schedule and preconditioning (open: finals pending)
+## 2. Schedule and preconditioning (closed at 1125 steps)
 
 **Theory** (`docs/notes/precond_schedule_decoupling.md`). In a river–valley model with a frozen metric, a better metric is a faster river at matched temperature, a speed ratio $q$ that no schedule changes. Schedule-Free's shipped noise floor is metric-independent (Lemma 1), so the noise-floor part of a mid-run lead does not survive averaging. The surviving gap is $\Delta \approx -\ln q\cdot\varepsilon$ with $\varepsilon = -dL/d\ln\Phi$, and $\Delta_{\rm SF}/\Delta_{\rm WSD} \approx (\Phi_{\rm SF}/\Phi_{\rm WSD})^{b}$, $b = d\ln\varepsilon/d\ln\Phi$.
 
@@ -22,14 +22,17 @@ minimised over a global scale; $\tfrac12\Delta J$ is a KL difference in nats. Th
 
 **Implementation** (`lora_playground/schedule_free.py`, commits 5554c655 … 49e37e4f). A wrapper around any LoRA optimizer: fixed step (AMUSE β schedule, arXiv 2605.22432) or Polyak step (ScheduleFree+, arXiv 2605.19095); evaluation, checkpoints and saved adapters at the averaged weights $x$; resume restores state bitwise. Polyak variants diverged or drifted in the smoke and were cut. ScheduleFree+'s cold bias at small batch is a same-minibatch effect of its $I_t$ term (addendum in `docs/papers/schedulefree_polyak_central_flow_note.md`).
 
-**Runs** (jobs 7527685–7527691, AMUSE β_init 0.6, ρ 0.8, warmup 56; finals pending). Eval loss at step 250:
+**Runs** (jobs 7527685–7527691, AMUSE β_init 0.6, ρ 0.8, warmup 56). Final eval loss at step 1125 (AMUSE at the averaged weights $x$):
 
-| arm | best lr → loss | best WSD run at step 250 |
-|---|---|---|
-| DiMuon AMUSE | 1e-2 → 0.4205 (bracketed) | 0.4378 |
-| recipe AMUSE | 0.20 → 0.4194 (bracketed) | 0.4218 |
+| arm | AMUSE: lr → final | tuned WSD, no warmup | WSD + 56-step warmup |
+|---|---|---|---|
+| DiMuon | 5e-3 0.36595 · 7e-3 0.36595 · 1e-2 0.37168 · 1.4e-2 0.38582 · 2e-2 0.41092 | 0.34910 (WSD25) | 0.35004 |
+| recipe | 0.14 0.36234 · 0.20 0.36288 · 0.28 0.36579 | 0.34578 (WSD50) | 0.34634 |
 
-Recipe − DiMuon at step 250: −0.001 under AMUSE vs −0.016 under WSD. The mid-run read is provisional; if the final gap is near −0.001 the derivation overestimates the surviving gap ($q$ would shrink under Schedule-Free, plausibly because msign is nonlinear).
+- AMUSE is about 0.016 worse than tuned WSD on both optimizers. Both AMUSE ladders are best at or tied with their lowest lr, so their values are upper bounds; a lower lr is not expected to close a gap of this size. ScheduleFree+ (arXiv 2605.19095) likewise reports no advantage over a tuned decay at short horizons.
+- Recipe − DiMuon is −0.0036 under AMUSE and −0.0033 under WSD: the gap ratio is about 1.0, inside the predicted range, and the step speedup $q$ is unchanged by decoupling at this horizon.
+- A 56-step warmup worsens both WSD baselines slightly (+0.0009, +0.0006).
+- Long horizons (≥ 9k steps), where ScheduleFree+ reports its gains, are untested.
 
 ## 3. Damping of the Nyström metric (open: online rule being built)
 
@@ -126,7 +129,7 @@ python scripts/bench/profile_recipe_vs_dimuon.py refresh_ckpt
 
 | item | state |
 |---|---|
-| Schedule-Free finals (gap and step speedup under AMUSE, warmup controls) | open, runs finishing |
+| Schedule-Free at long horizons (≥ 9k steps) | parked; closed at 1125 steps (AMUSE −0.016 vs tuned WSD, gap unchanged) |
 | online prequential floor | open, being implemented |
 | robustness of the likelihood floor across Qwen, B16/9k, other $k$, moving parameters | open, offline |
 | whether the layer-15 post-msign step geometry costs loss | open, needs a training run |
