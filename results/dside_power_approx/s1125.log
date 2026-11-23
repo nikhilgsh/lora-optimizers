@@ -1,0 +1,12 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125", "step": 1125, "pairs": 112, "optimizer": "kl-lowrank-polar-lora", "sec": 22.5}
+{"event": "pair", "i": 0, "approx_merged_cos": 0.98749, "prod_merged_cos": 0.9875, "sec": 27.0}
+{"event": "pair", "i": 14, "approx_merged_cos": 0.99721, "prod_merged_cos": 0.99721, "sec": 140.6}
+{"event": "pair", "i": 28, "approx_merged_cos": 0.99734, "prod_merged_cos": 0.99734, "sec": 351.7}
+{"event": "pair", "i": 42, "approx_merged_cos": 0.99754, "prod_merged_cos": 0.99754, "sec": 558.1}
+{"event": "pair", "i": 56, "approx_merged_cos": 0.99831, "prod_merged_cos": 0.99831, "sec": 770.4}
+{"event": "pair", "i": 70, "approx_merged_cos": 0.99806, "prod_merged_cos": 0.99806, "sec": 882.8}
+{"event": "pair", "i": 84, "approx_merged_cos": 0.99816, "prod_merged_cos": 0.99816, "sec": 943.7}
+{"event": "pair", "i": 98, "approx_merged_cos": 0.99796, "prod_merged_cos": 0.99796, "sec": 1004.4}
+{"event": "check", "min_cos": 0.0, "p10_cos": 0.0, "median_cos": 0.0, "sec": 1070.6}
+{"event": "done", "out": "results/dside_power_approx/s1125.json", "sec": 1070.7}

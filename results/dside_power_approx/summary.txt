@@ -1,0 +1,114 @@
+
+===== step 562  (results/dside_power_approx/s562.json)  check (prod vs optimizer step, PolarExpress): {'min_cos': 0.9999999044950686, 'p10_cos': 0.9999999623141355, 'median_cos': 0.9999999957059009}
+KL reference per dim, eigenvalues off by (1+eps)^±1 on half the directions: {'0.01': '2.48e-05', '0.05': '5.95e-04', '0.1': '2.27e-03', '0.25': '1.23e-02', '0.5': '4.00e-02'}
+dense Q̂ vs opt.realized_dside_metric rel diff (int8 U vs orthonormal applied form): ['A2048:6.1e-03', 'B2048:4.0e-03', 'B512:4.0e-03', 'B8192:1.5e-03', 'A8192:9.3e-04']
+
+-- metric level, per module/side: median [max] over layers
+mod        sd     d            κ_μ             KL(Q½‖N)  KL(Q½‖diag)     ν_U  colspr std ½lnD
+q_proj      A  2048   4.79 [ 7.00]  3.66e-04 [6.72e-04]     2.06e-02   0.303   0.363    0.373
+q_proj      B  2048   2.96 [ 5.98]  7.10e-04 [9.49e-04]     1.89e-02   0.464   0.636    0.704
+k_proj      A  2048   4.08 [ 6.77]  3.86e-04 [7.60e-04]     2.11e-02   0.325   0.384    0.382
+k_proj      B   512   2.32 [ 6.00]  1.19e-03 [3.53e-03]     3.26e-02   0.346   0.554    0.664
+v_proj      A  2048   6.39 [10.05]  5.65e-04 [8.82e-04]     1.91e-02   0.303   0.414    0.417
+v_proj      B   512   1.44 [ 1.75]  6.75e-05 [2.27e-04]     1.28e-02   0.166   0.253    0.249
+o_proj      A  2048   6.29 [10.42]  5.82e-04 [9.29e-04]     1.98e-02   0.411   0.513    0.550
+o_proj      B  2048   1.34 [ 1.51]  2.31e-05 [4.97e-05]     1.68e-02   0.105   0.126    0.117
+gate_proj   A  2048   3.09 [ 3.73]  1.58e-04 [1.98e-04]     2.12e-02   0.153   0.215    0.232
+gate_proj   B  8192   2.09 [ 3.10]  1.61e-04 [3.52e-04]     5.43e-03   0.524   0.570    0.534
+up_proj     A  2048   3.40 [ 4.22]  1.83e-04 [2.17e-04]     2.13e-02   0.159   0.223    0.245
+up_proj     B  8192   2.31 [ 3.71]  1.55e-04 [5.45e-04]     1.16e-02   0.332   0.365    0.356
+down_proj   A  8192   5.82 [24.86]  2.88e-04 [8.64e-04]     1.64e-02   0.320   0.331    0.334
+down_proj   B  2048   1.34 [ 2.00]  2.23e-05 [8.98e-05]     1.57e-02   0.109   0.123    0.126
+
+-- metric level by depth: median κ_μ, median KL(Q½‖N), median ν_U
+L0-3    κ_μ   3.07  KL 2.12e-04  ν_U 0.330
+L4-7    κ_μ   3.31  KL 2.41e-04  ν_U 0.306
+L8-11   κ_μ   2.93  KL 2.19e-04  ν_U 0.277
+L12-15  κ_μ   2.77  KL 3.54e-04  ν_U 0.332
+all sides: KL(Q½‖N) median 2.36e-04 p90 8.60e-04 max 3.53e-03;  KL(Q½‖N)/KL(Q½‖diag) median 0.016 max 0.082;  κ_μ median 2.96 max 24.86
+
+-- step level (approx = idealized S½; prod = int8-U operator), per module: merged cos median / p10 / min; per-factor rel diff median / max
+approx q_proj     merged 0.9980/0.9967/0.9927  factor-min cos 0.9971/0.9951/0.9926  rel 0.077/0.098/0.122  ≥0.99: merged 1.00, both factors 1.00
+approx k_proj     merged 0.9985/0.9964/0.9940  factor-min cos 0.9982/0.9956/0.9932  rel 0.060/0.094/0.117  ≥0.99: merged 1.00, both factors 1.00
+approx v_proj     merged 0.9996/0.9994/0.9992  factor-min cos 0.9987/0.9982/0.9981  rel 0.051/0.060/0.061  ≥0.99: merged 1.00, both factors 1.00
+approx o_proj     merged 0.9986/0.9978/0.9976  factor-min cos 0.9965/0.9948/0.9942  rel 0.083/0.102/0.108  ≥0.99: merged 1.00, both factors 1.00
+approx gate_proj  merged 0.9994/0.9991/0.9989  factor-min cos 0.9991/0.9986/0.9983  rel 0.042/0.052/0.059  ≥0.99: merged 1.00, both factors 1.00
+approx up_proj    merged 0.9994/0.9991/0.9984  factor-min cos 0.9992/0.9986/0.9969  rel 0.039/0.052/0.078  ≥0.99: merged 1.00, both factors 1.00
+approx down_proj  merged 0.9993/0.9991/0.9979  factor-min cos 0.9981/0.9978/0.9951  rel 0.062/0.066/0.099  ≥0.99: merged 1.00, both factors 1.00
+approx all        merged 0.9992/0.9976/0.9927  factor-min cos 0.9983/0.9958/0.9926  rel 0.058/0.092/0.122  ≥0.99: merged 1.00, both factors 1.00
+prod   all        merged 0.9992/0.9976/0.9927  factor-min cos 0.9983/0.9958/0.9926  rel 0.058/0.092/0.122  ≥0.99: merged 1.00, both factors 1.00
+approx by depth: merged cos median / min
+  L0-3    0.9993 / 0.9927
+  L4-7    0.9992 / 0.9973
+  L8-11   0.9992 / 0.9980
+  L12-15  0.9991 / 0.9979
+worst pairs (approx merged cos; cos_A, cos_B; ν_U A, B; κ_μ A, B):
+  L 0 q_proj    0.9927  0.9926, 0.9931  ν 0.422, 0.636  κ 5.25, 2.97
+  L 0 k_proj    0.9940  0.9932, 0.9960  ν 0.402, 0.388  κ 5.62, 3.46
+  L 1 q_proj    0.9960  0.9980, 0.9943  ν 0.389, 0.621  κ 6.50, 3.06
+  L 2 k_proj    0.9964  0.9980, 0.9954  ν 0.388, 0.414  κ 6.77, 6.00
+  L 1 k_proj    0.9964  0.9979, 0.9957  ν 0.378, 0.442  κ 5.67, 3.09
+  L 3 q_proj    0.9973  0.9987, 0.9960  ν 0.295, 0.494  κ 5.44, 3.44
+Spearman(1 − factor cos, ν_U) = 0.79;  (1 − cos, κ_μ) = 0.73;  (κ_μ, ν_U) = 0.43
+near-null share (energy outside {λ ≥ c λ_max(Q̂)}), median / max:
+  c=1e-06   A exact: 0.00e+00/2.22e-16  A approx: 0.00e+00/2.22e-16  B exact: 0.00e+00/4.44e-16  B approx: 0.00e+00/2.22e-16
+  c=1e-05   A exact: 0.00e+00/8.87e-02  A approx: 0.00e+00/8.81e-02  B exact: 0.00e+00/4.44e-16  B approx: 0.00e+00/2.22e-16
+  c=0.0001  A exact: 6.31e-07/9.57e-01  A approx: 7.15e-06/9.57e-01  B exact: 0.00e+00/5.02e-01  B approx: 0.00e+00/5.03e-01
+  c=0.001   A exact: 5.77e-01/9.98e-01  A approx: 5.77e-01/9.98e-01  B exact: 5.06e-02/9.73e-01  B approx: 5.07e-02/9.71e-01
+
+===== step 1125  (results/dside_power_approx/s1125.json)  check (prod vs optimizer step, PolarExpress): {'min_cos': 0.0, 'p10_cos': 0.0, 'median_cos': 0.0}
+KL reference per dim, eigenvalues off by (1+eps)^±1 on half the directions: {'0.01': '2.48e-05', '0.05': '5.95e-04', '0.1': '2.27e-03', '0.25': '1.23e-02', '0.5': '4.00e-02'}
+dense Q̂ vs opt.realized_dside_metric rel diff (int8 U vs orthonormal applied form): ['A2048:6.3e-03', 'B2048:5.1e-03', 'B512:3.7e-03', 'B8192:1.9e-03', 'A8192:1.7e-03']
+
+-- metric level, per module/side: median [max] over layers
+mod        sd     d            κ_μ             KL(Q½‖N)  KL(Q½‖diag)     ν_U  colspr std ½lnD
+q_proj      A  2048   4.73 [ 7.16]  3.61e-04 [9.63e-04]     2.17e-02   0.291   0.356    0.368
+q_proj      B  2048   2.90 [ 3.60]  5.80e-04 [9.92e-04]     1.99e-02   0.411   0.631    0.705
+k_proj      A  2048   4.04 [ 7.13]  3.78e-04 [8.43e-04]     2.23e-02   0.311   0.374    0.380
+k_proj      B   512   2.27 [ 3.34]  1.06e-03 [3.17e-03]     3.12e-02   0.331   0.537    0.654
+v_proj      A  2048   6.78 [13.46]  5.74e-04 [9.88e-04]     2.15e-02   0.319   0.393    0.416
+v_proj      B   512   1.07 [ 1.23]  9.06e-06 [8.72e-05]     8.21e-03   0.171   0.273    0.285
+o_proj      A  2048   6.34 [15.83]  6.41e-04 [1.18e-03]     2.18e-02   0.402   0.529    0.559
+o_proj      B  2048   1.27 [ 1.41]  1.68e-05 [4.24e-05]     1.73e-02   0.095   0.115    0.108
+gate_proj   A  2048   3.16 [ 3.74]  1.63e-04 [2.03e-04]     2.25e-02   0.152   0.210    0.232
+gate_proj   B  8192   1.88 [ 2.95]  1.62e-04 [3.24e-04]     6.04e-03   0.498   0.548    0.532
+up_proj     A  2048   3.71 [ 4.31]  2.00e-04 [2.26e-04]     2.25e-02   0.155   0.218    0.242
+up_proj     B  8192   1.99 [ 3.65]  1.52e-04 [5.19e-04]     1.25e-02   0.314   0.347    0.351
+down_proj   A  8192   5.44 [22.33]  2.90e-04 [9.44e-04]     1.83e-02   0.309   0.322    0.329
+down_proj   B  2048   1.32 [ 1.62]  2.04e-05 [4.74e-05]     1.68e-02   0.106   0.117    0.123
+
+-- metric level by depth: median κ_μ, median KL(Q½‖N), median ν_U
+L0-3    κ_μ   3.13  KL 2.05e-04  ν_U 0.339
+L4-7    κ_μ   3.14  KL 2.46e-04  ν_U 0.298
+L8-11   κ_μ   2.88  KL 2.22e-04  ν_U 0.266
+L12-15  κ_μ   2.69  KL 3.38e-04  ν_U 0.319
+all sides: KL(Q½‖N) median 2.35e-04 p90 9.09e-04 max 3.17e-03;  KL(Q½‖N)/KL(Q½‖diag) median 0.015 max 0.067;  κ_μ median 2.95 max 22.33
+
+-- step level (approx = idealized S½; prod = int8-U operator), per module: merged cos median / p10 / min; per-factor rel diff median / max
+approx q_proj     merged 0.9979/0.9965/0.9875  factor-min cos 0.9970/0.9951/0.9842  rel 0.078/0.099/0.178  ≥0.99: merged 0.94, both factors 0.94
+approx k_proj     merged 0.9986/0.9966/0.9930  factor-min cos 0.9983/0.9958/0.9917  rel 0.059/0.091/0.129  ≥0.99: merged 1.00, both factors 1.00
+approx v_proj     merged 0.9995/0.9994/0.9993  factor-min cos 0.9986/0.9982/0.9976  rel 0.054/0.060/0.070  ≥0.99: merged 1.00, both factors 1.00
+approx o_proj     merged 0.9980/0.9970/0.9968  factor-min cos 0.9952/0.9928/0.9923  rel 0.098/0.120/0.124  ≥0.99: merged 1.00, both factors 1.00
+approx gate_proj  merged 0.9992/0.9988/0.9980  factor-min cos 0.9989/0.9979/0.9967  rel 0.048/0.065/0.082  ≥0.99: merged 1.00, both factors 1.00
+approx up_proj    merged 0.9992/0.9982/0.9980  factor-min cos 0.9990/0.9967/0.9965  rel 0.045/0.081/0.084  ≥0.99: merged 1.00, both factors 1.00
+approx down_proj  merged 0.9991/0.9989/0.9968  factor-min cos 0.9977/0.9973/0.9928  rel 0.068/0.073/0.120  ≥0.99: merged 1.00, both factors 1.00
+approx all        merged 0.9990/0.9972/0.9875  factor-min cos 0.9981/0.9944/0.9842  rel 0.062/0.106/0.178  ≥0.99: merged 0.99, both factors 0.99
+prod   all        merged 0.9990/0.9972/0.9875  factor-min cos 0.9981/0.9944/0.9842  rel 0.062/0.106/0.178  ≥0.99: merged 0.99, both factors 0.99
+approx by depth: merged cos median / min
+  L0-3    0.9982 / 0.9875
+  L4-7    0.9991 / 0.9968
+  L8-11   0.9991 / 0.9971
+  L12-15  0.9989 / 0.9968
+worst pairs (approx merged cos; cos_A, cos_B; ν_U A, B; κ_μ A, B):
+  L 0 q_proj    0.9875  0.9842, 0.9906  ν 0.484, 0.648  κ 6.49, 3.10
+  L 0 k_proj    0.9930  0.9917, 0.9956  ν 0.399, 0.406  κ 6.72, 3.34
+  L 1 k_proj    0.9954  0.9978, 0.9942  ν 0.365, 0.445  κ 5.68, 3.15
+  L 1 q_proj    0.9959  0.9978, 0.9943  ν 0.381, 0.495  κ 6.74, 2.92
+  L 4 o_proj    0.9968  0.9923, 1.0000  ν 0.489, 0.120  κ 10.21, 1.28
+  L15 down_proj 0.9968  0.9928, 0.9992  ν 0.601, 0.121  κ 22.33, 1.62
+Spearman(1 − factor cos, ν_U) = 0.73;  (1 − cos, κ_μ) = 0.74;  (κ_μ, ν_U) = 0.41
+near-null share (energy outside {λ ≥ c λ_max(Q̂)}), median / max:
+  c=1e-06   A exact: 0.00e+00/2.22e-16  A approx: 0.00e+00/2.22e-16  B exact: 0.00e+00/4.44e-16  B approx: 0.00e+00/2.22e-16
+  c=1e-05   A exact: 0.00e+00/5.56e-02  A approx: 0.00e+00/5.56e-02  B exact: 0.00e+00/4.44e-16  B approx: 0.00e+00/2.22e-16
+  c=0.0001  A exact: 8.10e-05/9.61e-01  A approx: 3.28e-04/9.61e-01  B exact: 0.00e+00/3.62e-01  B approx: 0.00e+00/3.63e-01
+  c=0.001   A exact: 5.69e-01/9.95e-01  A approx: 5.69e-01/9.95e-01  B exact: 3.32e-02/9.39e-01  B approx: 3.32e-02/9.37e-01
