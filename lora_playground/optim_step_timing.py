@@ -26,7 +26,12 @@ Window profile (env-gated, read only when the timer exists, i.e. with --optim_st
                               the timer's own `pre_opt` / `post_step` ranges are recorded.
   LORA_PROFILE_METHODS        comma list of "obj:<optimizer method>" or "<module>:<function>"
                               wrapped in a record_function of the same name (eager step only;
-                              a compiled step traces through them).
+                              a compiled step traces through them). With LORA_PROFILE_SECTIONS
+                              also CUDA-event timed as sections "m:<name>" / "f:<name>".
+  LORA_PROFILE_SECTIONS=1     eager step only: attach a _step_timer.CudaTimer as
+                              optimizer._step_timer, so the optimizer's own timer.start/stop
+                              sections (op_gather, op_polar, ...) are CUDA-event timed; each step's
+                              per-section totals go into the optim_step_time event as `sections`.
 None of these change any tensor computation.
 """
 from __future__ import annotations
@@ -50,10 +55,16 @@ def prof_range(name: str):
     return contextlib.nullcontext()
 
 
-def _wrap_ranged(fn, name):
+def _wrap_ranged(fn, name, timer=None):
     def wrapped(*a, **kw):
         with torch.profiler.record_function(name):
-            return fn(*a, **kw)
+            if timer is None:
+                return fn(*a, **kw)
+            timer.start(name)
+            try:
+                return fn(*a, **kw)
+            finally:
+                timer.stop()
     return wrapped
 
 
@@ -91,16 +102,24 @@ class OptimStepTimer:
         self._wprof = None
         self._post_rf = None
         self._head_rf = None
+        self.sec_timer = None
+        if os.environ.get("LORA_PROFILE_SECTIONS", "") == "1" and torch.cuda.is_available():
+            from lora_playground._step_timer import CudaTimer
+            self.sec_timer = CudaTimer(torch.device("cuda"))
+            optimizer._step_timer = self.sec_timer
         if self.window is not None:
             global _RANGES_ON
             _RANGES_ON = True
             for spec in [t.strip() for t in os.environ.get("LORA_PROFILE_METHODS", "").split(",") if t.strip()]:
                 owner, attr = spec.split(":")
+                tgt = optimizer if owner == "obj" else importlib.import_module(owner)
+                if not hasattr(tgt, attr):      # one list serves several optimizers: skip what is absent
+                    continue
                 if owner == "obj":
-                    setattr(optimizer, attr, _wrap_ranged(getattr(optimizer, attr), "m:" + attr))
+                    setattr(optimizer, attr, _wrap_ranged(getattr(optimizer, attr), "m:" + attr, self.sec_timer))
                 else:
                     mod = importlib.import_module(owner)
-                    setattr(mod, attr, _wrap_ranged(getattr(mod, attr), "f:" + attr))
+                    setattr(mod, attr, _wrap_ranged(getattr(mod, attr), "f:" + attr, self.sec_timer))
 
     def _range_open(self, name):
         if self._wprof is None:
@@ -168,6 +187,8 @@ class OptimStepTimer:
             self._range_close(self._head_rf)
             self._head_rf = None
             self._refresh_sec = 0.0
+            if self.sec_timer is not None:
+                self.sec_timer.reset()
             _sync()
             t0 = time.perf_counter()
             if step in self.profile_steps:
@@ -186,6 +207,9 @@ class OptimStepTimer:
             _sync()
             self.last = {"optim_sec": time.perf_counter() - t0, "refresh_sec": self._refresh_sec,
                          "profiled": step in self.profile_steps}
+            if self.sec_timer is not None:
+                self.last["sections"] = {k: [int(v["n"]), round(v["total_ms"], 4)]
+                                         for k, v in self.sec_timer.summary().items()}
             self._post_rf = self._range_open("post_step")
         return run
 

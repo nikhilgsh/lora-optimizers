@@ -48,6 +48,33 @@ def run(out_dir: Path, only, window, halt, force_refresh, eager):
         print(f"[{tag}] exit {rc}", flush=True)
 
 
+CKPT_LOG = "logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out"
+CKPT = "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125"
+
+
+def refresh_ckpt(out_dir: Path, log=CKPT_LOG, ckpt=CKPT):
+    """Forced refresh on a late production optimizer state: resume the step-1125 checkpoint, take one step
+    (max_steps 1125 -> 1126 so the loop runs; the lr schedule is irrelevant to the refresh cost), then
+    LORA_PROFILE_FORCE_REFRESH runs two profiled + two unprofiled forced refreshes."""
+    argv, _ = production_argv(log)
+    for flag in ("--checkpoint_keep_fracs", "--persist_probe_modules"):    # need --checkpoint_dir (dropped)
+        if flag in argv:
+            i = argv.index(flag)
+            del argv[i:i + 2]
+    argv += ["--resume_from", ckpt, "--max_steps", "1126", "--halt_after_step", "1126", "--optim_step_timing"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # The checkpoint's own lineage identity (its sweep task), so the resume is an ordinary continuation; no
+    # --checkpoint_dir is passed, so nothing is written back.
+    env = dict(os.environ, LORA_CHECKPOINT_IDENTITY="mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1",
+               LORA_PROFILE_DIR=str(out_dir / "refresh_ckpt1125"), LORA_PROFILE_FORCE_REFRESH="1126",
+               TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_refresh_ckpt")
+    cmd = [sys.executable, "-u", "train_lora.py", *argv]
+    print(f"[refresh_ckpt1125] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
+    with open(out_dir / "refresh_ckpt1125.out", "w") as fo, open(out_dir / "refresh_ckpt1125.err", "w") as fe:
+        rc = subprocess.call(cmd, cwd=ROOT, stdout=fo, stderr=fe, env=env)
+    print(f"[refresh_ckpt1125] exit {rc}", flush=True)
+
+
 def _top_name(n):
     if n.startswith("Optimizer.step#"):
         return "optimizer.step"
@@ -117,7 +144,7 @@ def analyze_trace(path: Path, n_steps: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["run", "analyze"])
+    ap.add_argument("cmd", choices=["run", "analyze", "refresh_ckpt"])
     ap.add_argument("--out_dir", default="results/timing/profile_b16")
     ap.add_argument("--only", default="recipe_b16,dimuon_b16")
     ap.add_argument("--window", default="8:14")
@@ -126,6 +153,9 @@ def main():
     ap.add_argument("--eager", action="store_true")
     a = ap.parse_args()
     out = ROOT / a.out_dir
+    if a.cmd == "refresh_ckpt":
+        refresh_ckpt(out)
+        return
     if a.cmd == "run":
         run(out, a.only.split(","), a.window, a.halt, a.force_refresh, a.eager)
         return
