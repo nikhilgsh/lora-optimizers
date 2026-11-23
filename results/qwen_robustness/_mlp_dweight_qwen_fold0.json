@@ -1,0 +1,295 @@
+{
+ "args": {
+  "cmd": "score_ho",
+  "acc": "/mnt/ceph/users/nghosh/qwen_robustness/step562/dside_a.pt,/mnt/ceph/users/nghosh/qwen_robustness/step562/dside_b.pt",
+  "parts": "/mnt/ceph/users/nghosh/qwen_robustness/step562/dweight_b0.pt,/mnt/ceph/users/nghosh/qwen_robustness/step562/dweight_b2.pt",
+  "ws_gather": "/mnt/ceph/users/nghosh/qwen_robustness/step562/gather_b0.pt,/mnt/ceph/users/nghosh/qwen_robustness/step562/gather_b2.pt",
+  "layers": "3,23",
+  "fold": 0,
+  "out": "results/qwen_robustness/_mlp_dweight_qwen_fold0.json"
+ },
+ "parts": [
+  {
+   "data_start": 300000,
+   "n_draws": 16,
+   "rows": 2048,
+   "du_identity_rel": 0.003298108698800206,
+   "masked_delta_max_lastL": 2.5331974029541016e-06,
+   "delta_max_lastL": 6.407499313354492e-06,
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/qwenrob_lowrank_wsd50_onesided_k256_qwen15_openmath_r256_b128/task_0/ckpt_step562",
+   "layers": [
+    3,
+    23
+   ]
+  },
+  {
+   "data_start": 304096,
+   "n_draws": 16,
+   "rows": 2048,
+   "du_identity_rel": 0.003347700461745262,
+   "masked_delta_max_lastL": 2.637505531311035e-06,
+   "delta_max_lastL": 2.86102294921875e-06,
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/qwenrob_lowrank_wsd50_onesided_k256_qwen15_openmath_r256_b128/task_0/ckpt_step562",
+   "layers": [
+    3,
+    23
+   ]
+  }
+ ],
+ "acc_meta": {
+  "step": 562,
+  "N": 24,
+  "M": 1536,
+  "accum": 32,
+  "hook_relerr": 1.329728860355317e-07,
+  "clip_draws": 0,
+  "rows_per_draw": 128,
+  "tokens_per_module": 12582912,
+  "delta": 0.0001,
+  "stored_metric_relerr": 0.0,
+  "command": "train_lora.py --model_name Qwen/Qwen2.5-1.5B --data_dir data/openmath_instruct_2_2m_packed_seq2048_qwen25 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 1000 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --no-lowrank_refresh_warmup --fused_lora off --head_split_msign off --head_block_base off --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --cw_rside_estimator none --cw_rside_direction none --cw_rside_switch_kind both --cw_rside_ramp_steps 0 --halt_after_step 562 --merged_step_every 1000 --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/qwenrob_lowrank_wsd50_onesided_k256_qwen15_openmath_r256_b128/task_0 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/qwenrob_lowrank_wsd50_onesided_k256_qwen15_openmath_r256_b128/task_0 --checkpoint_keep_last 2 --checkpoint_every 100000 --checkpoint_keep_fracs 0.25,0.5",
+  "data_start": 300000,
+  "names": {
+   "21": [
+    3,
+    "q_proj"
+   ],
+   "22": [
+    3,
+    "k_proj"
+   ],
+   "23": [
+    3,
+    "v_proj"
+   ],
+   "24": [
+    3,
+    "o_proj"
+   ],
+   "25": [
+    3,
+    "gate_proj"
+   ],
+   "26": [
+    3,
+    "up_proj"
+   ],
+   "27": [
+    3,
+    "down_proj"
+   ],
+   "161": [
+    23,
+    "q_proj"
+   ],
+   "162": [
+    23,
+    "k_proj"
+   ],
+   "163": [
+    23,
+    "v_proj"
+   ],
+   "164": [
+    23,
+    "o_proj"
+   ],
+   "165": [
+    23,
+    "gate_proj"
+   ],
+   "166": [
+    23,
+    "up_proj"
+   ],
+   "167": [
+    23,
+    "down_proj"
+   ]
+  },
+  "lora_r": 256,
+  "used_form": "applied64"
+ },
+ "rows": [
+  {
+   "layer": 3,
+   "fold": [
+    0,
+    0,
+    1
+   ],
+   "d": 8960,
+   "kl": {
+    "nys": 2786.0165440395176,
+    "sk_dw": 1069.4019016217353,
+    "sk_dw_reuse": 1132.5657107469087,
+    "c_u": 3344.6687903891398,
+    "dw": 983.9924512254802,
+    "sup": 1073.849836825928,
+    "mix2": 2880.61927253427,
+    "c_m1_reuse": 5085.81025469724,
+    "dw_m1_reuse": 1142.4055264943709,
+    "dw_mu_reuse": 1141.0071864594065,
+    "dw_mu": 1074.3099047745454,
+    "sup_m1_reuse": 1230.2613135211832,
+    "sup_mu_reuse": 1222.0001252000402,
+    "d2": 885.894392254002,
+    "c_tabD": 3346.7817479877594,
+    "d1": 896.8184341911438,
+    "Tfit": 1103.321921286355,
+    "u_c_u": 3198.8847561223956,
+    "u_dw": 997.2311500795186,
+    "u_sup": 1067.7047153613603,
+    "u_mix2": 2709.7620547819897,
+    "u_c_m1_reuse": 4147.02914972166,
+    "u_dw_m1_reuse": 1084.43258346734,
+    "u_dw_mu_reuse": 1081.5866485454826,
+    "u_sup_m1_reuse": 1151.6051790980928,
+    "u_sup_mu_reuse": 1144.3804483810563,
+    "u_sk_dw": 1027.41082167282,
+    "u_sk_dw_reuse": 1073.4058315704133
+   },
+   "how": {
+    "c_u": "R",
+    "dw": "D",
+    "sup": "D",
+    "mix2": "R",
+    "c_m1_reuse": "R",
+    "dw_m1_reuse": "D",
+    "dw_mu_reuse": "D",
+    "dw_mu": "D",
+    "sup_m1_reuse": "D",
+    "sup_mu_reuse": "D",
+    "d2": "R",
+    "c_tabD": "R",
+    "d1": "R"
+   },
+   "diag": {
+    "masked_frac": 0.2831583023071289,
+    "w_masked_frac": 0.13664909301206812,
+    "sd_masked_frac": 0.12947141489743996,
+    "rel_Phiw_Phi": 1.046491475888122,
+    "rel_Phis_Phi": 1.0690361021752266,
+    "rel_Phiw_Phis": 0.20038262598612575
+   },
+   "checks": {
+    "n": 4194304,
+    "data_start": 300000,
+    "Wd_rel_vs_ws": 0.0,
+    "PP_rel_vs_ws": 0.0
+   },
+   "sinkhorn": {
+    "sk_dw": {
+     "trace": {
+      "3": 1060.5236860076438,
+      "10": 1060.3128012139823,
+      "30": 1060.3124854473463,
+      "100": 1060.3124854473463,
+      "500": 1060.3124854473463
+     },
+     "at_box": 0.0
+    },
+    "sk_dw_reuse": {
+     "trace": {
+      "3": 1132.8088338939815,
+      "10": 1132.1119994347355,
+      "30": 1132.1119611541108,
+      "100": 1132.1119611541108,
+      "500": 1132.1119611541108
+     },
+     "at_box": 0.0
+    }
+   }
+  },
+  {
+   "layer": 23,
+   "fold": [
+    0,
+    0,
+    1
+   ],
+   "d": 8960,
+   "kl": {
+    "nys": 2180.2436777522453,
+    "sk_dw": 1470.7653965740283,
+    "sk_dw_reuse": 1572.5996706656988,
+    "c_u": 2113.2126163439098,
+    "dw": 1406.4734119490786,
+    "sup": 1624.3302486191496,
+    "mix2": 1626.9412971027123,
+    "c_m1_reuse": 2024.6384547321504,
+    "dw_m1_reuse": 1630.5935822320644,
+    "dw_mu_reuse": 1620.7197322719257,
+    "dw_mu": 1514.0042693610048,
+    "sup_m1_reuse": 1843.5119012449104,
+    "sup_mu_reuse": 1844.4263358102398,
+    "d2": 1089.0509751071986,
+    "c_tabD": 2117.8689448623736,
+    "d1": 1123.2016672343925,
+    "Tfit": 1270.223493865109,
+    "u_c_u": 1985.205183198872,
+    "u_dw": 1403.4813469837209,
+    "u_sup": 1590.2290674083051,
+    "u_mix2": 1590.3228223463957,
+    "u_c_m1_reuse": 1800.5311634155441,
+    "u_dw_m1_reuse": 1528.8605849607484,
+    "u_dw_mu_reuse": 1516.5773450825072,
+    "u_sup_m1_reuse": 1686.8614442035687,
+    "u_sup_mu_reuse": 1696.7114296253349,
+    "u_sk_dw": 1380.6590773123899,
+    "u_sk_dw_reuse": 1454.7041523909174
+   },
+   "how": {
+    "c_u": "D",
+    "dw": "D",
+    "sup": "D",
+    "mix2": "D",
+    "c_m1_reuse": "D",
+    "dw_m1_reuse": "D",
+    "dw_mu_reuse": "D",
+    "dw_mu": "D",
+    "sup_m1_reuse": "D",
+    "sup_mu_reuse": "D",
+    "d2": "R",
+    "c_tabD": "D",
+    "d1": "R"
+   },
+   "diag": {
+    "masked_frac": 0.2831583023071289,
+    "w_masked_frac": 0.007979542141317991,
+    "sd_masked_frac": 0.022449246548968738,
+    "rel_Phiw_Phi": 0.6800340632920012,
+    "rel_Phis_Phi": 0.5357007186985245,
+    "rel_Phiw_Phis": 0.46207538556114147
+   },
+   "checks": {
+    "n": 4194304,
+    "data_start": 300000,
+    "Wd_rel_vs_ws": 0.0,
+    "PP_rel_vs_ws": 0.0
+   },
+   "sinkhorn": {
+    "sk_dw": {
+     "trace": {
+      "3": 1452.5981508348777,
+      "10": 1452.2863436296757,
+      "30": 1452.2863027501153,
+      "100": 1452.2863027501153,
+      "500": 1452.2863027501153
+     },
+     "at_box": 0.0
+    },
+    "sk_dw_reuse": {
+     "trace": {
+      "3": 1557.973988784317,
+      "10": 1556.1108221869254,
+      "30": 1556.110782324653,
+      "100": 1556.110782324653,
+      "500": 1556.110782324653
+     },
+     "at_box": 0.0
+    }
+   }
+  }
+ ]
+}

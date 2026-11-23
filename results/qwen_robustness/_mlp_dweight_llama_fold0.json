@@ -1,0 +1,295 @@
+{
+ "args": {
+  "cmd": "score_ho",
+  "acc": "/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/dside_a.pt,/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/dside_b.pt",
+  "parts": "/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/dweight_b0.pt,/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/dweight_b2.pt",
+  "ws_gather": "/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/gather_b0.pt,/mnt/ceph/users/nghosh/qwen_robustness/llama_step562/gather_b2.pt",
+  "layers": "3,11",
+  "fold": 0,
+  "out": "results/qwen_robustness/_mlp_dweight_llama_fold0.json"
+ },
+ "parts": [
+  {
+   "data_start": 300000,
+   "n_draws": 16,
+   "rows": 2048,
+   "du_identity_rel": 0.00338046345859766,
+   "masked_delta_max_lastL": 2.3245811462402344e-05,
+   "delta_max_lastL": 5.8650970458984375e-05,
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562",
+   "layers": [
+    3,
+    11
+   ]
+  },
+  {
+   "data_start": 304096,
+   "n_draws": 16,
+   "rows": 2048,
+   "du_identity_rel": 0.0033709495328366756,
+   "masked_delta_max_lastL": 2.3484230041503906e-05,
+   "delta_max_lastL": 4.100799560546875e-05,
+   "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562",
+   "layers": [
+    3,
+    11
+   ]
+  }
+ ],
+ "acc_meta": {
+  "step": 562,
+  "N": 24,
+  "M": 1536,
+  "accum": 32,
+  "hook_relerr": 1.3098545537104656e-07,
+  "clip_draws": 0,
+  "rows_per_draw": 128,
+  "tokens_per_module": 12582912,
+  "delta": 0.0001,
+  "stored_metric_relerr": 0.0,
+  "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 32 --max_steps 1125 --eval_every 125 --lr 2e-1 --lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1 --warmup_steps 0 --optimizer kl-lowrank-polar-lora --seed 0 --lora_r 256 --lora_alpha 256 --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4 --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12 --precond_method gram_ns --higham_iters 8 --log_basic_diagnostics --optim_diagnostics_every 100 --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro --precond one-sided --cw_rside_switch_frac none --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --resume_from /mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1 --checkpoint_keep_last 2 --checkpoint_every 125 --checkpoint_keep_fracs 0.1,0.25,0.5,0.75,1.0 --persist_probe_modules layers.3.self_attn.q_proj,layers.3.self_attn.o_proj,layers.11.self_attn.q_proj,layers.11.self_attn.o_proj",
+  "data_start": 300000,
+  "names": {
+   "21": [
+    3,
+    "q_proj"
+   ],
+   "22": [
+    3,
+    "k_proj"
+   ],
+   "23": [
+    3,
+    "v_proj"
+   ],
+   "24": [
+    3,
+    "o_proj"
+   ],
+   "25": [
+    3,
+    "gate_proj"
+   ],
+   "26": [
+    3,
+    "up_proj"
+   ],
+   "27": [
+    3,
+    "down_proj"
+   ],
+   "77": [
+    11,
+    "q_proj"
+   ],
+   "78": [
+    11,
+    "k_proj"
+   ],
+   "79": [
+    11,
+    "v_proj"
+   ],
+   "80": [
+    11,
+    "o_proj"
+   ],
+   "81": [
+    11,
+    "gate_proj"
+   ],
+   "82": [
+    11,
+    "up_proj"
+   ],
+   "83": [
+    11,
+    "down_proj"
+   ]
+  },
+  "lora_r": 256,
+  "used_form": "applied"
+ },
+ "rows": [
+  {
+   "layer": 3,
+   "fold": [
+    0,
+    0,
+    1
+   ],
+   "d": 8192,
+   "kl": {
+    "nys": 2121.2695575217404,
+    "sk_dw": 759.8612599803455,
+    "sk_dw_reuse": 896.6651638797084,
+    "c_u": 799.6396896188598,
+    "dw": 602.2949257666041,
+    "sup": 671.2526203049565,
+    "mix2": 707.7402827455589,
+    "c_m1_reuse": 1024.184491496715,
+    "dw_m1_reuse": 911.9289088391961,
+    "dw_mu_reuse": 905.54214208552,
+    "dw_mu": 765.7779381158034,
+    "sup_m1_reuse": 963.5586509035456,
+    "sup_mu_reuse": 956.5625632313313,
+    "d2": 426.45465793191397,
+    "c_tabD": 798.9833018992358,
+    "d1": 421.72975112343556,
+    "Tfit": 531.9705443882522,
+    "u_c_u": 725.533928961966,
+    "u_dw": 563.4566462590919,
+    "u_sup": 619.3824275109109,
+    "u_mix2": 649.8251611985979,
+    "u_c_m1_reuse": 849.2506304502749,
+    "u_dw_m1_reuse": 761.5145501278894,
+    "u_dw_mu_reuse": 753.5898973320363,
+    "u_sup_m1_reuse": 804.3199890240176,
+    "u_sup_mu_reuse": 796.6164397663997,
+    "u_sk_dw": 636.569676737483,
+    "u_sk_dw_reuse": 746.0735080557461
+   },
+   "how": {
+    "c_u": "D",
+    "dw": "D",
+    "sup": "D",
+    "mix2": "D",
+    "c_m1_reuse": "D",
+    "dw_m1_reuse": "D",
+    "dw_mu_reuse": "D",
+    "dw_mu": "D",
+    "sup_m1_reuse": "D",
+    "sup_mu_reuse": "D",
+    "d2": "R",
+    "c_tabD": "D",
+    "d1": "R"
+   },
+   "diag": {
+    "masked_frac": 0.2845907211303711,
+    "w_masked_frac": 0.1276369634026656,
+    "sd_masked_frac": 0.12027435853719726,
+    "rel_Phiw_Phi": 0.1961532095679692,
+    "rel_Phis_Phi": 0.1851396780610589,
+    "rel_Phiw_Phis": 0.09452493923503888
+   },
+   "checks": {
+    "n": 4194304,
+    "data_start": 300000,
+    "Wd_rel_vs_ws": 0.0,
+    "PP_rel_vs_ws": 0.0
+   },
+   "sinkhorn": {
+    "sk_dw": {
+     "trace": {
+      "3": 753.2755111300212,
+      "10": 753.0396486860554,
+      "30": 753.0391391410521,
+      "100": 753.0391391410521,
+      "500": 753.0391391410521
+     },
+     "at_box": 0.0
+    },
+    "sk_dw_reuse": {
+     "trace": {
+      "3": 893.5667093630473,
+      "10": 893.1417646945993,
+      "30": 893.1329662867793,
+      "100": 893.1329662867793,
+      "500": 893.1329662867793
+     },
+     "at_box": 0.0
+    }
+   }
+  },
+  {
+   "layer": 11,
+   "fold": [
+    0,
+    0,
+    1
+   ],
+   "d": 8192,
+   "kl": {
+    "nys": 1750.8686792170593,
+    "sk_dw": 1169.1845093123084,
+    "sk_dw_reuse": 1290.7558288805558,
+    "c_u": 1226.5354385995415,
+    "dw": 940.756290267349,
+    "sup": 1068.134141649698,
+    "mix2": 1070.812971804451,
+    "c_m1_reuse": 1522.9021691342205,
+    "dw_m1_reuse": 1314.7903222962814,
+    "dw_mu_reuse": 1311.052663688286,
+    "dw_mu": 1189.1803941212784,
+    "sup_m1_reuse": 1428.669720809965,
+    "sup_mu_reuse": 1425.6709300697585,
+    "d2": 437.88613134974,
+    "c_tabD": 1226.601352646605,
+    "d1": 442.7923990581148,
+    "Tfit": 585.9414922545075,
+    "u_c_u": 1024.115659221061,
+    "u_dw": 800.2565231219342,
+    "u_sup": 889.598019885605,
+    "u_mix2": 891.9337093762988,
+    "u_c_m1_reuse": 1110.4754005049363,
+    "u_dw_m1_reuse": 966.655094072441,
+    "u_dw_mu_reuse": 962.5318553375255,
+    "u_sup_m1_reuse": 1050.496086559382,
+    "u_sup_mu_reuse": 1045.8562900862053,
+    "u_sk_dw": 864.7022557491036,
+    "u_sk_dw_reuse": 947.1889729201503
+   },
+   "how": {
+    "c_u": "D",
+    "dw": "D",
+    "sup": "D",
+    "mix2": "D",
+    "c_m1_reuse": "D",
+    "dw_m1_reuse": "D",
+    "dw_mu_reuse": "D",
+    "dw_mu": "D",
+    "sup_m1_reuse": "D",
+    "sup_mu_reuse": "D",
+    "d2": "R",
+    "c_tabD": "D",
+    "d1": "R"
+   },
+   "diag": {
+    "masked_frac": 0.2845907211303711,
+    "w_masked_frac": 0.015809615029413145,
+    "sd_masked_frac": 0.029059035908609587,
+    "rel_Phiw_Phi": 0.3188144641880145,
+    "rel_Phis_Phi": 0.23585885962262784,
+    "rel_Phiw_Phis": 0.2186201009264814
+   },
+   "checks": {
+    "n": 4194304,
+    "data_start": 300000,
+    "Wd_rel_vs_ws": 0.0,
+    "PP_rel_vs_ws": 0.0
+   },
+   "sinkhorn": {
+    "sk_dw": {
+     "trace": {
+      "3": 1171.0727425688528,
+      "10": 1170.8006623278488,
+      "30": 1170.8002075211698,
+      "100": 1170.8002075211698,
+      "500": 1170.8002075211698
+     },
+     "at_box": 0.0
+    },
+    "sk_dw_reuse": {
+     "trace": {
+      "3": 1298.06044601557,
+      "10": 1295.9133234250985,
+      "30": 1295.91270572571,
+      "100": 1295.91270572571,
+      "500": 1295.91270572571
+     },
+     "at_box": 0.0
+    }
+   }
+  }
+ ]
+}

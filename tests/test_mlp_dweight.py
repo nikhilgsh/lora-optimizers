@@ -69,3 +69,19 @@ def test_sinkhorn_recovers_planted_diagonal():
     c = (M / T).mean()
     torch.testing.assert_close(M / c, T, rtol=1e-3, atol=1e-6)
     assert at_box == 0
+
+
+def test_accumulate_uu_optional():
+    g = torch.Generator().manual_seed(2)
+    d, p, n = 7, 3, 20
+    W = torch.randn(p, d, generator=g, dtype=torch.float64)
+    A = md.new_acc("cpu", d=d, p=p)
+    for k in A:
+        if torch.is_tensor(A[k]):
+            A[k] = A[k].double()
+    A["UU"] = torch.zeros(d, d, dtype=torch.float64)
+    phi = torch.rand(n, d, generator=g, dtype=torch.float64)
+    de = torch.randn(n, p, generator=g, dtype=torch.float64)
+    du = phi * (de @ W)
+    md.accumulate(A, phi, de, W, torch.ones(n, dtype=torch.bool), du)
+    torch.testing.assert_close(A["UU"], du.T @ du)

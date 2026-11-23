@@ -53,9 +53,12 @@ def new_acc(dev, d=8192, p=2048):
     return A
 
 
-def accumulate(A, phi, delta, Wd, sup):
-    """phi: (T, d), delta: (T, p), Wd: (p, d) effective W_down, sup: (T,) bool. Returns a = δ W_d (T, d)."""
+def accumulate(A, phi, delta, Wd, sup, du=None):
+    """phi: (T, d), delta: (T, p), Wd: (p, d) effective W_down, sup: (T,) bool, du: (T, d) ∂L/∂u (only when A holds
+    "UU" = Σ δu δuᵀ, the token-exact d2). Returns a = δ W_d (T, d)."""
     a = _mm(delta, Wd)
+    if "UU" in A:
+        A["UU"].add_(_mm(du.T, du))
     w = a.square().sum(1)
     ps, ds = phi[sup], delta[sup]
     A["PP"].add_(_mm(phi.T, phi)); A["PPs"].add_(_mm(ps.T, ps)); A["PPw"].add_(_mm((phi * w[:, None]).T, phi))
@@ -134,7 +137,7 @@ def cmd_gather(a):
 
     t0 = time.time()
     dev = torch.device("cuda")
-    layers = list(range(a.n_layers))
+    layers = [int(x) for x in a.layers.split(",")] if a.layers else list(range(a.n_layers))
     fz = load_frozen(a.ckpt, layers, dev)
     ra, bare, model, opt = fz["ra"], fz["bare"], fz["model"], fz["opt"]
     del fz["ck"]
@@ -147,7 +150,10 @@ def cmd_gather(a):
         A2, B2 = pair_of[id(dn.lora_A["default"].weight)]
         Wd[L] = dn.base_layer.weight.detach().float() + float(dn.scaling["default"]) * (B2.detach().float()
                                                                                          @ A2.detach().float())
-        acc[L] = new_acc(dev)
+        p_, d_ = Wd[L].shape                       # Llama-3.2-1B 2048 x 8192, Qwen2.5-1.5B 1536 x 8960
+        acc[L] = new_acc(dev, d=d_, p=p_)
+        if a.uu:
+            acc[L]["UU"] = torch.zeros(d_, d_, device=dev)
         st[L] = {}
 
     def pre(m, args, kwargs):
@@ -171,9 +177,9 @@ def cmd_gather(a):
         def fu(m, inp, out, L=L):
             def bu(gr, L=L):
                 d_, phi, sup = st[L]["delta"], st[L]["phi"], cur["sup"]
-                av = accumulate(acc[L], phi, d_, Wd[L], sup)
+                du = gr.detach().reshape(-1, gr.shape[-1]).float()
+                av = accumulate(acc[L], phi, d_, Wd[L], sup, du)
                 if "chk" not in cur and L == layers[0]:
-                    du = gr.detach().reshape(-1, gr.shape[-1]).float()
                     cur["chk"] = ((du - phi * av).norm() / du.norm()).item()
                 if L == layers[-1]:
                     mx = d_[~sup].abs().max().item() if (~sup).any() else 0.0
@@ -200,7 +206,7 @@ def cmd_gather(a):
     meta = dict(data_start=start, n_draws=a.n_draws, rows=a.n_draws * ra.batch_size * ra.grad_accum_steps,
                 du_identity_rel=cur.get("chk"), masked_delta_max_lastL=cur.get("masked_delta_max"),
                 delta_max_lastL=cur.get("delta_max"), ckpt=a.ckpt, layers=layers)
-    pay = dict(meta=meta, acc={f"{L}|{k}": (v.cpu() if torch.is_tensor(v) else v)
+    pay = dict(meta=meta, W={f"{L}|W_down": Wd[L].cpu() for L in layers}, acc={f"{L}|{k}": (v.cpu() if torch.is_tensor(v) else v)
                                for L in layers for k, v in acc[L].items()})
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     torch.save(pay, a.out + ".tmp")
@@ -208,8 +214,164 @@ def cmd_gather(a):
     print(json.dumps({"event": "done", "out": a.out, "meta": meta, "sec": time.time() - t0}), flush=True)
 
 
-def cmd_score(a):
+def score_models(P, nys, Tf, Ts, delta):
+    """Score the unscored models P (consumed) against the held-out truth: Sinkhorn sk_dw / sk_dw_reuse fitted on Tf,
+    every other model takes the better on Tf of D (truth-diagonal calibrated) and R (damped raw); KL(Ts‖cM) at best c;
+    u_<m> = m + rank-256 KL-mass correction fitted on Tf. Returns (kl, how, sinkhorn info)."""
     from head_tail import kl_best_scale
+
+    ldf, lds = logdet(Tf), logdet(Ts)
+
+    def best(X):
+        X = 0.5 * (X + X.T)
+        cand = {"D": corr_cal(X, Tf.diagonal()), "R": damp(X, delta)}
+        kk = {}
+        for h, M in cand.items():
+            try:
+                kk[h] = kl_best_scale(Tf, M, ldf)
+            except torch.linalg.LinAlgError:
+                kk[h] = float("inf")
+        h = min(kk, key=kk.get)
+        return cand[h], h
+
+    M = {"nys": nys}
+    how, sk = {}, {}
+    for nm, src in (("sk_dw", "dw_mu"), ("sk_dw_reuse", "dw_mu_reuse")):
+        M[nm], tr, ab = sinkhorn_fit(Tf, P[src])
+        sk[nm] = dict(trace=tr, at_box=ab)
+    for nm in list(P):
+        M[nm], how[nm] = best(P.pop(nm))
+    torch.cuda.empty_cache()
+    kl = {nm: kl_best_scale(Ts, Mx, lds) for nm, Mx in M.items()}
+    kl["Tfit"] = kl_best_scale(Ts, Tf, lds)
+    for nm in U_OF:
+        try:
+            _, lam, V, Lc = whiten_curve(Tf, M[nm], (256,))
+            Mu = base_plus_rank(lam, V, Lc, 256)
+            del lam, V, Lc
+            kl[f"u_{nm}"] = kl_best_scale(Ts, Mu, lds)
+            del Mu
+        except (AssertionError, torch.linalg.LinAlgError):
+            kl[f"u_{nm}"] = float("inf")
+        torch.cuda.empty_cache()
+    return kl, how, sk
+
+
+def cmd_score_ho(a):
+    """Two-fold held-out on the dside_kl_fit protocol of mlp_wide_structure score --part ho (TABLE D of
+    results/qwen_robustness/summary.txt): statistics from the dweight gather lying inside dside block f, truth T̃_fit =
+    block f, scored against T̃_score = the other block; same models and scoring as cmd_score. Optional --ws_gather adds
+    TABLE D's 'c' = (W_dᵀ E[wu δδᵀ] W_d) ⊙ E[φφᵀ] from the mlp_wide_structure gather of the same rows (reproduction
+    check) and its token-exact 'd1' = E[wu δu δuᵀ]."""
+    from metric_vs_truth import used_dense
+    from mlp_wide_structure import load_acc, truth_block
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    t0 = time.time()
+    pays, meta = load_acc(a.acc)
+    pays.sort(key=lambda p: p["meta"]["data_start"])
+    parts = sorted((torch.load(f, weights_only=False, mmap=True) for f in a.parts.split(",")),
+                   key=lambda b: b["meta"]["data_start"])
+    wsg = sorted((torch.load(f, weights_only=False, mmap=True) for f in a.ws_gather.split(",")),
+                 key=lambda b: b["meta"]["data_start"]) if a.ws_gather else []
+    span = lambda p: (p["meta"]["data_start"], p["meta"]["data_start"] + p["meta"]["N"] * p["meta"]["rows_per_draw"])
+    folds = []
+    for gi, g in enumerate(parts):
+        for pi, p in enumerate(pays):
+            lo, hi = span(p)
+            if lo <= g["meta"]["data_start"] and g["meta"]["data_start"] + g["meta"]["rows"] <= hi:
+                folds.append((gi, pi, 1 - pi))
+    assert sorted(f[1] for f in folds) == [0, 1], folds
+    folds = sorted(folds, key=lambda f: f[1])
+    if a.fold >= 0:
+        folds = [folds[a.fold]]
+    if wsg:
+        assert [g["meta"]["data_start"] for g in wsg] == [b["meta"]["data_start"] for b in parts]
+    pair = {(L, mod): int(i) for i, (L, mod) in meta["names"].items()}
+    delta = meta["delta"]
+    rows = []
+    for L in [int(x) for x in a.layers.split(",")]:
+        iu, idn = pair[(L, "up_proj")], pair[(L, "down_proj")]
+        nys = used_dense(*(None if x is None else x.to(dev).double() for x in pays[0]["used"][f"{iu}|B"]))
+        Sr = used_dense(*(None if x is None else x.to(dev).double() for x in pays[0]["used"][f"{idn}|B"]))
+        for gi, pf, ps in folds:
+            b = parts[gi]
+            Wd = b["W"][f"{L}|W_down"].to(dev).double()
+            stt = {k: b["acc"][f"{L}|{k}"].to(dev).double() for k in BIG + SMALL + VEC + ("UU",)}
+            stt.update({k: b["acc"][f"{L}|{k}"] for k in ("n", "ns", "sw", "sws")})
+            P, dg = build_models(stt, Wd, Sr)
+            P["d2"] = stt["UU"] / stt["n"]
+            chk = dict(n=stt["n"], data_start=b["meta"]["data_start"])
+            if wsg:
+                g = wsg[gi]
+                N = g["meta"]["ntok"][L]
+                gg = lambda k: g["acc"][f"{L}|{k}"].to(dev).double() / N
+                Wg = g["W"][f"{L}|W_down"].to(dev).double()
+                chk["Wd_rel_vs_ws"] = ((Wg - Wd).norm() / Wd.norm()).item()
+                chk["PP_rel_vs_ws"] = ((gg("PP") - stt["PP"] / stt["n"]).norm() / gg("PP").norm()).item()
+                P["c_tabD"] = (Wg.T @ gg("Sdw") @ Wg) * gg("PP")
+                P["d1"] = gg("UUw")
+            del stt
+            Tf = damp(truth_block(pays[pf], iu, "B", dev), delta)
+            Ts = damp(truth_block(pays[ps], iu, "B", dev), delta)
+            kl, how, sk = score_models(P, nys, Tf, Ts, delta)
+            rows.append(dict(layer=L, fold=[gi, pf, ps], d=nys.shape[0], kl=kl, how=how, diag=dg, checks=chk,
+                             sinkhorn=sk))
+            print(json.dumps({"L": L, "fold": [gi, pf, ps], "kl": {k: round(v, 1) for k, v in kl.items()}, "how": how,
+                              "diag": {k: round(v, 4) for k, v in dg.items()}, "checks": chk,
+                              "sec": round(time.time() - t0, 1)}), flush=True)
+            del Tf, Ts
+            torch.cuda.empty_cache()
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(args=vars(a), parts=[b["meta"] for b in parts], acc_meta={k: v for k, v in meta.items()
+                                                                            if k not in ("gnorms",)}, rows=rows),
+              open(a.out, "w"), indent=1, default=str)
+    print(json.dumps({"event": "done", "sec": time.time() - t0}), flush=True)
+
+
+def cmd_merge_ho(a):
+    """Merge per-fold score_ho jsons: per (layer) the mean KL over folds (as TABLE D), plus the per-fold rows."""
+    rows = [r for f in a.ins.split(",") for r in json.load(open(f))["rows"]]
+    out = {}
+    for L in sorted({r["layer"] for r in rows}):
+        rs = sorted((r for r in rows if r["layer"] == L), key=lambda r: r["fold"][1])
+        assert len(rs) == 2, (L, [r["fold"] for r in rs])
+        kl = {k: sum(r["kl"][k] for r in rs) / 2 for k in rs[0]["kl"]}
+        dg = {k: sum(r["diag"][k] for r in rs) / 2 for k in rs[0]["diag"]}
+        out[L] = dict(layer=L, kl=kl, ratio={k: v / kl["nys"] for k, v in kl.items()}, diag=dg, folds=rs)
+    json.dump(dict(inputs=a.ins.split(","), layers=out), open(a.out, "w"), indent=1)
+    print(json.dumps({L: {k: round(v, 3) for k, v in o["ratio"].items()} for L, o in out.items()}))
+
+
+TF_COLS = ("c_tabD", "c_u", "dw", "sup", "dw_mu", "sk_dw", "dw_mu_reuse", "sk_dw_reuse", "u_c_u", "u_dw", "u_dw_mu_reuse",
+           "u_sk_dw", "u_sk_dw_reuse", "d1", "d2", "Tfit")
+
+
+def cmd_table_f(a):
+    """TABLE F (results/qwen_robustness/summary.txt): KL/nys per candidate, Llama vs Qwen, from merge_ho jsons."""
+    out = [f"TABLE F. up_B mlp_dweight candidates (definitions: results/mlp_dweight/summary.txt) on the two-fold dside "
+           f"protocol of TABLE D, step 562: KL(T̃_score‖M)/KL(T̃_score‖nys), mean KL over the two folds (each fold: "
+           f"statistics from a 16-draw dweight gather inside dside block f, D/R choice and Sinkhorn / rank-256 fits on "
+           f"T̃_f, scored on the other block). c_tabD = TABLE D's c = (W_dᵀE[wu δδᵀ]W_d) ⊙ Φ recomputed (check); "
+           f"d1 = E[wu δuδuᵀ] (TABLE D 'd'), d2 = E[δuδuᵀ]; rel(Φδ,Φ) = ‖Φ_δ/trΦ_δ − Φ/trΦ‖_F/‖Φ/trΦ‖_F. "
+           f"Rule: uniform-acceptable iff every layer ≤ 1.05. Sources: {a.llama} | {a.qwen}",
+           "        model |" + "".join(f"{h:>8s}" for h in ("L3", "L11", "Q3", "Q23"))]
+    J = [json.load(open(f))["layers"] for f in (a.llama, a.qwen)]
+    cols = [(j, L) for j in J for L in sorted(j, key=int)]
+    for m in TF_COLS:
+        out.append(f"{m.replace('_reuse', '_r'):>13s} |" + "".join(f"{j[L]['ratio'][m]:8.3f}" for j, L in cols))
+    out.append(f"{'KL nys (nats)':>13s} |" + "".join(f"{j[L]['kl']['nys']:8.0f}" for j, L in cols))
+    out.append(f"{'rel(Φδ,Φ)':>13s} |" + "".join(f"{j[L]['diag']['rel_Phiw_Phi']:8.3f}" for j, L in cols))
+    out.append(f"{'rel(Φs,Φ)':>13s} |" + "".join(f"{j[L]['diag']['rel_Phis_Phi']:8.3f}" for j, L in cols))
+    out.append(f"{'masked frac':>13s} |" + "".join(f"{j[L]['diag']['masked_frac']:8.3f}" for j, L in cols))
+    out.append(f"{'w on masked':>13s} |" + "".join(f"{j[L]['diag']['w_masked_frac']:8.3f}" for j, L in cols))
+    txt = "\n".join(out)
+    print(txt)
+    if a.append:
+        open(a.append, "a").write("\n" + txt + "\n")
+
+
+def cmd_score(a):
     from metric_vs_truth import used_dense
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -225,18 +387,6 @@ def cmd_score(a):
     assert sorted(b["meta"]["data_start"] for b in LB) == fs, "ladder rows != fit rows"
     w0 = next(b for b in fit + sco if b["extra"])["extra"]
     delta = fit[0]["meta"]["delta"]
-
-    def best(Tf, ldf, X):
-        X = 0.5 * (X + X.T)
-        cand = {"D": corr_cal(X, Tf.diagonal()), "R": damp(X, delta)}
-        kk = {}
-        for h, M in cand.items():
-            try:
-                kk[h] = kl_best_scale(Tf, M, ldf)
-            except torch.linalg.LinAlgError:
-                kk[h] = float("inf")
-        h = min(kk, key=kk.get)
-        return cand[h], h
 
     rows = []
     for L in [int(x) for x in a.layers.split(",")]:
@@ -257,33 +407,13 @@ def cmd_score(a):
         del stt
         Tf = damp(_depth_T(fit, L, dev)[0], delta)
         Ts = damp(_depth_T(sco, L, dev)[0], delta)
-        ldf, lds = logdet(Tf), logdet(Ts)
-        M = {"nys": used_dense(*(x.to(dev).double() for x in w0[f"{L}|used_up_proj_B"]))}
-        how = {}
-        sk = {}
-        for nm, src in (("sk_dw", "dw_mu"), ("sk_dw_reuse", "dw_mu_reuse")):
-            M[nm], tr, ab = sinkhorn_fit(Tf, P[src])
-            sk[nm] = dict(trace=tr, at_box=ab)
-        for nm in list(P):
-            M[nm], how[nm] = best(Tf, ldf, P.pop(nm))
-        torch.cuda.empty_cache()
-        kl = {nm: kl_best_scale(Ts, Mx, lds) for nm, Mx in M.items()}
-        kl["Tfit"] = kl_best_scale(Ts, Tf, lds)
-        for nm in U_OF:
-            try:
-                _, lam, V, Lc = whiten_curve(Tf, M[nm], (256,))
-                Mu = base_plus_rank(lam, V, Lc, 256)
-                del lam, V, Lc
-                kl[f"u_{nm}"] = kl_best_scale(Ts, Mu, lds)
-                del Mu
-            except (AssertionError, torch.linalg.LinAlgError):
-                kl[f"u_{nm}"] = float("inf")
-            torch.cuda.empty_cache()
+        nys = used_dense(*(x.to(dev).double() for x in w0[f"{L}|used_up_proj_B"]))
+        kl, how, sk = score_models(P, nys, Tf, Ts, delta)
         rows.append(dict(layer=L, kl=kl, how=how, diag=dg, checks=chk, sinkhorn=sk))
         print(json.dumps({"L": L, "kl": {k: round(v, 1) for k, v in kl.items()}, "how": how,
                           "diag": {k: round(v, 4) for k, v in dg.items()}, "checks": chk, "sinkhorn": sk,
                           "sec": round(time.time() - t0, 1)}), flush=True)
-        del M, Tf, Ts
+        del Tf, Ts
         torch.cuda.empty_cache()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     json.dump(dict(args=vars(a), parts=[b["meta"] for b in parts], rows=rows), open(a.out, "w"), indent=1)
@@ -359,6 +489,8 @@ def main():
     p = sub.add_parser("gather")
     p.add_argument("--ckpt", required=True)
     p.add_argument("--n_layers", type=int, default=16)
+    p.add_argument("--layers", default="", help="comma list; default = all n_layers")
+    p.add_argument("--uu", action="store_true", help="also accumulate Σ δu δuᵀ (d2) per layer")
     p.add_argument("--n_draws", type=int, default=6)
     p.add_argument("--data_offset", type=int, default=320_000)
     p.add_argument("--out", required=True)
@@ -367,8 +499,23 @@ def main():
     p.add_argument("--layers", required=True)
     p.add_argument("--out", required=True)
     sub.add_parser("tables")
+    p = sub.add_parser("score_ho")
+    p.add_argument("--acc", required=True, help="the two dside_kl_fit blocks (truth T of each fold)")
+    p.add_argument("--parts", required=True, help="dweight gathers (--uu), one inside each dside block")
+    p.add_argument("--ws_gather", default="", help="mlp_wide_structure gathers of the same rows (TABLE D 'c' check)")
+    p.add_argument("--layers", required=True)
+    p.add_argument("--fold", type=int, default=-1)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("table_f")
+    p.add_argument("--llama", required=True)
+    p.add_argument("--qwen", required=True)
+    p.add_argument("--append", default="")
+    p = sub.add_parser("merge_ho")
+    p.add_argument("--ins", required=True)
+    p.add_argument("--out", required=True)
     a = ap.parse_args()
-    {"gather": cmd_gather, "score": cmd_score, "tables": cmd_tables}[a.cmd](a)
+    {"gather": cmd_gather, "score": cmd_score, "tables": cmd_tables, "score_ho": cmd_score_ho,
+     "merge_ho": cmd_merge_ho, "table_f": cmd_table_f}[a.cmd](a)
 
 
 if __name__ == "__main__":
