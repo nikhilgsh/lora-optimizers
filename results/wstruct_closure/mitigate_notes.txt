@@ -1,0 +1,15 @@
+NOTES (wstruct_mitigate, step 1125, up_B L0-L15, one fold: fit d0-d2 / held out d3-d5; inner split d0-d1 / d2)
+1. Sanity: "u12 base" reproduces the closure's u_wB to 0.1 nats at every layer (sum -23934.0).
+2. Ridge alone (1) does not fix L15: +305 (fixed δc), +86 (δc selected). L14 flips to -28.5. Matched nys gains
+   only 0-4 nats per layer from its own ridge.
+3. Blend toward Nystrom (2) fixes both: honest ρ is 0 at L3-L10 and rises to 0.5 at L14 and 0.5-0.7 at L15;
+   L14 -342, L15 -190 (fixed δc) / -318 (δc selected). No layer is worse than matched nys under any blend row.
+4. 24 gate draws (3) move J by <=13 nats per layer (L15: 340.6 -> 336.4); the late-layer loss is not gate noise.
+5. Correction damping (4): the inner split picks δc = 1e-5 at L15 (1e-3 at L0-L2, 1e-4 elsewhere); the fixed 1e-4
+   damping is responsible for ~185 of L15's +341 (u12d base +155). It does not help L14.
+6. Best uniform rule (honest selection): 24-draw gates + selected δc + (ρ, s) by inner-split J:
+   sum -25379 vs matched nys (-25353 vs nys with its own ridge), worst layer L0 at -300, L14 -341, L15 -318.
+   Geometric blend (12 draws, fixed δc, honest ρ): sum -25494, worst L15 -177.
+7. Gate rows 321536-323071 (24-draw set) overlap the inner selection block d2 (first moments only).
+8. Deployable form of M(ρ,s): diag + rank <= 2048 (Diag(μ)W_dᵀ S_out W_d Diag(μ), S_out = D + rank 256 so
+   W_dᵀ S_out W_d has rank <= 2048) + 256 (struct correction) + 256 (nys) -> inverse root via a <= 2560 Gram.

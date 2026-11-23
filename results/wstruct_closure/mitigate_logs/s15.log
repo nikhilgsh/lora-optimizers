@@ -1,0 +1,10 @@
+{"stage": "L15 inner g12", "var": "u12_d0.0001", "sec": 121.2, "dJ00": {"a": 18.3, "b": 407.8}}
+{"stage": "L15 inner g12 dsel", "var": "u12_d1e-05", "sec": 88.3, "dJ00": {"a": -218.8, "b": 259.3}}
+{"stage": "L15 inner g24", "var": "u24_d0.0001", "sec": 113.8, "dJ00": {"a": 14.2, "b": 402.1}}
+{"stage": "L15 inner g24 dsel", "var": "u24_d1e-05", "sec": 88.3, "dJ00": {"a": -222.5, "b": 253.6}}
+{"stage": "L15 final", "var": "u12_d1e-05", "sec": 88.3, "dJ00": {"f": -131.6, "h": 155.3}}
+{"stage": "L15 final", "var": "u12_d0.0001", "sec": 169.3, "dJ00": {"f": 108.7, "h": 340.6}}
+{"stage": "L15 final", "var": "u24_d1e-05", "sec": 250.8, "dJ00": {"f": -135.5, "h": 151.4}}
+{"stage": "L15 final", "var": "u24_d0.0001", "sec": 325.5, "dJ00": {"f": 104.6, "h": 336.4}}
+{"layer": 15, "done": true, "sec": 784.4}
+EXIT rc=0

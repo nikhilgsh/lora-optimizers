@@ -259,7 +259,7 @@ def cmd_table(a):
                 io = min(range(nR), key=lambda i: h[i][0])
                 put(f"{pre} 2 blend/ho-oracle", L, h[io][0] - nys0, f"ρ={RHOS[io]:g}")
                 # 2g. geometric blend
-                if "geo" in fin[nm]:
+                if "geo" in fin[nm] and not dlab:
                     gf, gh, gb = fin[nm]["geo"]["f"], fin[nm]["geo"]["h"], inn[nm]["geo"]["b"]
                     for sel, G in (("naive", gf), ("honest", gb)):
                         i = min(range(len(GEO_RHOS)), key=lambda i: G[i])
