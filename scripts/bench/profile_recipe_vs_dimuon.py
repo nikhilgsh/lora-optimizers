@@ -28,14 +28,14 @@ FINAL_FLAGS = ["--optim_diagnostics_every", "1000", "--merged_step_every", "1000
 TOP = ["zero_grad", "data", "forward", "backward", "loss_sync", "global_norms", "optimizer.step", "post_step"]
 
 
-def run(out_dir: Path, only, window, halt, force_refresh, eager):
+def run(out_dir: Path, only, window, halt, force_refresh, eager, extra=()):
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, log, _, _ in CELLS:
         if name not in only:
             continue
         argv, _ = production_argv(log)
         argv += FINAL_FLAGS if not eager else FINAL_FLAGS[:4]
-        argv += ["--halt_after_step", str(halt), "--optim_step_timing"]
+        argv += [*extra, "--halt_after_step", str(halt), "--optim_step_timing"]
         tag = name + ("_eager" if eager else "")
         env = dict(os.environ, LORA_PROFILE_WINDOW=window, LORA_PROFILE_DIR=str(out_dir / tag),
                    TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_{name}")
@@ -151,13 +151,14 @@ def main():
     ap.add_argument("--halt", type=int, default=15)
     ap.add_argument("--force_refresh", type=int, default=15)
     ap.add_argument("--eager", action="store_true")
+    ap.add_argument("--extra", default="", help="argv appended after the final flags (shell-quoted), e.g. a batch size")
     a = ap.parse_args()
     out = ROOT / a.out_dir
     if a.cmd == "refresh_ckpt":
         refresh_ckpt(out)
         return
     if a.cmd == "run":
-        run(out, a.only.split(","), a.window, a.halt, a.force_refresh, a.eager)
+        run(out, a.only.split(","), a.window, a.halt, a.force_refresh, a.eager, shlex.split(a.extra))
         return
     w0, w1 = (int(x) for x in a.window.split(":"))
     for tag in a.only.split(","):
