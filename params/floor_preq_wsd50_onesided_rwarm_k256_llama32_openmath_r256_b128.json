@@ -102,6 +102,6 @@
   "prequential"
  ],
  "lowrank_floor_pq_every": [
-  "10"
+  "1"
  ]
 }
