@@ -1,0 +1,19 @@
+NOTES (one checkpoint, one held-out fold; ratios are KL / KL(nys) from TABLES B and U)
+1. Checks: c_u and d2 reproduce TABLE L of results/mlp_wide_structure/summary.txt at every layer (L15: 1914.4, 155.3); Φ
+   from this gather matches the ladder gather to 1.5e-7; δu = φ ⊙ a to 3.3e-3; δ on masked tokens is exactly 0 at L15
+   (mask aligned). 28.6% of tokens are masked at every layer; their share of Σ‖a‖² falls from 17% (L0) to 0 (L15).
+2. Verdict, rule "no layer > 1.05 x nys": only u_sk_dw passes (worst 0.98 at L15, 16-layer sum 0.49). u_dw has the best
+   sum (0.43) but fails at L15 (1.18). The deployable reuse forms fail at L15 by a small margin: u_dw_mu_r 1.11, u_sk_dw_r
+   1.07 (sum 0.54 both), against u_c_m1_r 1.14 (sum 0.61).
+3. Weighting the gate statistic by δ energy helps at every layer and beats supervised-only Φ_s at every layer (base: dw
+   0.50 vs sup 0.56 summed; L15 1.58 vs 1.69). The loss-mask split explains part of the L15 failure (c_u 2.50 -> sup
+   1.69) but is not the whole story; within supervised tokens the δ energy still co-varies with the gate pattern.
+   mix2 (per-group S_δ) equals sup at L15 (masked δ = 0) and is no better than sup elsewhere.
+4. No base model (without the rank-256 correction) reaches nys at L12-L15; the late-layer gain needs the correction.
+5. Rank-1 forms: the mean form μμᵀ + diag and the top-eigenpair form are equal to within 1% (μ_δ is the top direction
+   of Φ_δ). Compressing Φ_δ to rank 1 costs 0.08-0.19 x nys at L3-L11 (dw -> dw_mu, same K); the stored-metric K costs
+   another 0.03-0.07 (dw_mu -> dw_mu_r).
+6. Sinkhorn (sk_*): converges in 10-30 iterations (100 at L2, L13); no d at the box. The KL-optimal diagonal on the
+   rank-1 Φ_δ shape gains most at L13-L15 (L15 base 1.62 -> 1.46; with correction 1.11 -> 0.98) and little at L1-L11.
+   Caveat: its 8192 diagonal entries are fitted by KL to T̃_fit (scored held-out on T̃_score), so it uses the fit-half
+   truth beyond its diagonal; a deployable version needs the diagonal from a statistic the recipe holds.

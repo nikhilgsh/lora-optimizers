@@ -1,0 +1,29 @@
+up_B (LoRA B of up_proj, output side d = 8192), step 1125 of mfro_lowrank_wsd50_onesided_k256 task_1 (B128, lr 0.20).
+Question: does a gate statistic restricted to the tokens that carry gradient fix the SwiGLU product model K ⊙ Φ, uniformly
+over the 16 layers? Script: scripts/diag/mlp_dweight.py (gather / score / tables); test: tests/test_mlp_dweight.py.
+
+DEFINITIONS (per token t, layer L)
+  δ = ∂L/∂(down_proj output) (2048); a = W_dᵀδ (8192; W_d = W_down incl. its LoRA delta); φ = SiLU(gate_proj(x));
+  δu = ∂L/∂u = a ⊙ φ; w = ‖a‖²; m = 1 if the token has a target (labels[t+1] ≠ -100, "supervised"), else "masked".
+  K = W_dᵀ S_δ W_d, S_δ = E[δδᵀ] (all tokens).  K_r = W_dᵀ S_r W_d, S_r = the stored down_B Nystrom metric (reuse form).
+  Φ = E[φφᵀ];  Φ_δ = E[w φφᵀ]/E[w] (δ-energy weighted);  Φ_s = E[φφᵀ | m = 1] (supervised only).
+  Rank-1 forms: R_eig(X) = λ₁v₁v₁ᵀ + diag(X − λ₁v₁v₁ᵀ)₊;  R_mu(X, μ) = μμᵀ + diag(X − μμᵀ)₊,
+                μ_δ = E[w φ]/E[w], μ_s = E[φ | m = 1].
+MODELS
+  d2 = E[δu δuᵀ] (token-exact, no factorization; from the ladder gathers of the same rows)
+  c_u = K ⊙ Φ                        dw = K ⊙ Φ_δ  (candidate 1)          sup = K ⊙ Φ_s  (candidate 2)
+  mix2 = π_s K_s ⊙ Φ_s + π_m K_m ⊙ Φ_m  (per-group S_δ and Φ, groups = m; candidate 5)
+  dw_mu = K ⊙ R_mu(Φ_δ, μ_δ)
+  c_m1_r = K_r ⊙ R_eig(Φ) (= c_m1_reuse of TABLE U, fold 0 here);  dw_m1_r = K_r ⊙ R_eig(Φ_δ);  dw_mu_r = K_r ⊙ R_mu(Φ_δ, μ_δ);
+  sup_m1_r, sup_mu_r likewise with Φ_s, μ_s  (candidate 3, deployable: K from the stored metric, 2·8192 numbers).
+  sk_dw / sk_dw_r = KL-optimal diagonal rescaling D X D of X = dw_mu / dw_mu_r (Sinkhorn balancing q ⊙ (Gq) = c,
+       G = X⁻¹ ⊙ T̃_fit, q = 1/d; nlalib.spd.gaussian_kl_diag_rescale at nla d18194e, d/d_matched boxed to [1/30, 30]).
+       D X D = Diag(dμ) K Diag(dμ) + Diag(d² r ⊙ diag K): the KL-optimal rank-1 Φ with its diagonal share tied.
+  u_<m> = m + rank-256 KL-mass correction fit on T̃_fit in m-whitened coordinates (candidate 4).
+  nys = the checkpoint's applied Nystrom metric (k = 256). Tfit = the fit-half truth used as a metric (noise floor).
+SCORING (as score_ladder, TABLE L of results/mlp_wide_structure/summary.txt): statistics from rows 320000-323071
+  (24 B128 draws = depth blocks d0-d2, gathered here in 4 parts of 6 draws); each non-Sinkhorn model takes the better on
+  T̃_fit of D (truth-diagonal calibrated correlations) and R (damped raw); KL = min_c KL(T̃_score‖cM), nats, T̃_score
+  from depth blocks d3-d5 (rows 323072-326143), T̃ = T/λ_max + 1e-4 I. One checkpoint, one fold.
+VERDICT RULE (stated before the numbers): a rule is uniform-acceptable if no layer is more than 5% worse than nys
+  (ratio ≤ 1.05 at every layer); "fixes L15" = L15 ratio ≤ 1.05.

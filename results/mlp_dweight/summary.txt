@@ -1,0 +1,167 @@
+up_B (LoRA B of up_proj, output side d = 8192), step 1125 of mfro_lowrank_wsd50_onesided_k256 task_1 (B128, lr 0.20).
+Question: does a gate statistic restricted to the tokens that carry gradient fix the SwiGLU product model K ⊙ Φ, uniformly
+over the 16 layers? Script: scripts/diag/mlp_dweight.py (gather / score / tables); test: tests/test_mlp_dweight.py.
+
+DEFINITIONS (per token t, layer L)
+  δ = ∂L/∂(down_proj output) (2048); a = W_dᵀδ (8192; W_d = W_down incl. its LoRA delta); φ = SiLU(gate_proj(x));
+  δu = ∂L/∂u = a ⊙ φ; w = ‖a‖²; m = 1 if the token has a target (labels[t+1] ≠ -100, "supervised"), else "masked".
+  K = W_dᵀ S_δ W_d, S_δ = E[δδᵀ] (all tokens).  K_r = W_dᵀ S_r W_d, S_r = the stored down_B Nystrom metric (reuse form).
+  Φ = E[φφᵀ];  Φ_δ = E[w φφᵀ]/E[w] (δ-energy weighted);  Φ_s = E[φφᵀ | m = 1] (supervised only).
+  Rank-1 forms: R_eig(X) = λ₁v₁v₁ᵀ + diag(X − λ₁v₁v₁ᵀ)₊;  R_mu(X, μ) = μμᵀ + diag(X − μμᵀ)₊,
+                μ_δ = E[w φ]/E[w], μ_s = E[φ | m = 1].
+MODELS
+  d2 = E[δu δuᵀ] (token-exact, no factorization; from the ladder gathers of the same rows)
+  c_u = K ⊙ Φ                        dw = K ⊙ Φ_δ  (candidate 1)          sup = K ⊙ Φ_s  (candidate 2)
+  mix2 = π_s K_s ⊙ Φ_s + π_m K_m ⊙ Φ_m  (per-group S_δ and Φ, groups = m; candidate 5)
+  dw_mu = K ⊙ R_mu(Φ_δ, μ_δ)
+  c_m1_r = K_r ⊙ R_eig(Φ) (= c_m1_reuse of TABLE U, fold 0 here);  dw_m1_r = K_r ⊙ R_eig(Φ_δ);  dw_mu_r = K_r ⊙ R_mu(Φ_δ, μ_δ);
+  sup_m1_r, sup_mu_r likewise with Φ_s, μ_s  (candidate 3, deployable: K from the stored metric, 2·8192 numbers).
+  sk_dw / sk_dw_r = KL-optimal diagonal rescaling D X D of X = dw_mu / dw_mu_r (Sinkhorn balancing q ⊙ (Gq) = c,
+       G = X⁻¹ ⊙ T̃_fit, q = 1/d; nlalib.spd.gaussian_kl_diag_rescale at nla d18194e, d/d_matched boxed to [1/30, 30]).
+       D X D = Diag(dμ) K Diag(dμ) + Diag(d² r ⊙ diag K): the KL-optimal rank-1 Φ with its diagonal share tied.
+  u_<m> = m + rank-256 KL-mass correction fit on T̃_fit in m-whitened coordinates (candidate 4).
+  nys = the checkpoint's applied Nystrom metric (k = 256). Tfit = the fit-half truth used as a metric (noise floor).
+SCORING (as score_ladder, TABLE L of results/mlp_wide_structure/summary.txt): statistics from rows 320000-323071
+  (24 B128 draws = depth blocks d0-d2, gathered here in 4 parts of 6 draws); each non-Sinkhorn model takes the better on
+  T̃_fit of D (truth-diagonal calibrated correlations) and R (damped raw); KL = min_c KL(T̃_score‖cM), nats, T̃_score
+  from depth blocks d3-d5 (rows 323072-326143), T̃ = T/λ_max + 1e-4 I. One checkpoint, one fold.
+VERDICT RULE (stated before the numbers): a rule is uniform-acceptable if no layer is more than 5% worse than nys
+  (ratio ≤ 1.05 at every layer); "fixes L15" = L15 ratio ≤ 1.05.
+
+TABLE A. KL(T̃_score‖M), nats, held-out fold 0 (column 'nys' = the checkpoint Nystrom metric; _r = _reuse).
+  L |     nys |         d2        c_u         dw        sup       mix2      dw_mu      sk_dw     c_m1_r    dw_m1_r    dw_mu_r   sup_m1_r   sup_mu_r    sk_dw_r
+  0 |   897.8 |      606.2      927.0      679.1      752.8      838.2      771.5      770.5      941.5      820.1      821.5      859.6      854.7      818.9
+  1 |   999.6 |      465.2      837.2      575.0      640.7      722.4      657.4      655.1      830.2      764.9      761.8      808.8      801.7      756.0
+  2 |  1469.0 |      414.3      842.0      556.9      627.4      712.3      676.8      673.1      864.1      761.9      757.1      811.4      802.0      753.4
+  3 |  1941.3 |      385.6      756.2      549.6      621.7      663.2      703.7      699.5      928.9      808.4      802.3      863.7      857.1      796.6
+  4 |  2017.3 |      306.3      645.1      475.8      536.7      581.6      690.3      693.8      935.0      799.4      798.1      849.9      848.5      796.6
+  5 |  1924.0 |      356.5      709.2      530.7      601.4      618.3      824.6      814.8     1029.9      914.0      910.5      964.4      960.7      903.4
+  6 |  1947.5 |      400.9      775.6      588.5      657.7      673.6      952.0      938.8     1148.7     1030.0     1028.5     1085.1     1083.4     1019.8
+  7 |  1662.3 |      362.0      780.5      594.4      676.0      682.8     1004.9      990.8     1193.1     1087.4     1084.7     1163.5     1157.1     1074.9
+  8 |  1967.0 |      397.2      973.8      709.5      833.0      840.7     1144.6     1127.2     1480.6     1260.0     1258.1     1383.0     1371.3     1244.4
+  9 |  1936.2 |      307.3      993.3      693.8      819.8      835.0     1007.1      980.3     1399.7     1145.0     1138.1     1297.7     1285.1     1105.2
+ 10 |  1972.2 |      375.1     1177.0      841.0     1008.2     1014.1     1179.3     1162.5     1572.7     1304.0     1301.9     1472.2     1460.5     1284.5
+ 11 |  1567.0 |      370.4     1152.3      841.5      976.5      979.7     1078.2     1060.2     1414.0     1176.6     1172.9     1301.6     1300.6     1155.6
+ 12 |  1016.9 |      385.1     1114.7      847.7      942.9      945.7     1080.6     1065.9     1277.9     1130.1     1128.1     1215.5     1208.3     1117.6
+ 13 |   937.0 |      383.1     1282.8      937.8     1040.0     1042.3     1148.5     1121.5     1344.1     1190.8     1187.8     1272.2     1260.8     1169.2
+ 14 |  1087.7 |      383.2     1768.3     1316.2     1448.5     1448.6     1537.0     1465.8     1745.4     1596.1     1590.3     1727.8     1713.9     1544.2
+ 15 |   765.7 |      155.3     1914.4     1207.1     1297.0     1297.0     1242.8     1115.6     1417.8     1275.1     1268.0     1349.4     1339.4     1198.6
+sum |   24109 |       6054      16649      11945      13480      13896      15699      15335      19524      17064      17010      18426      18305      16739
+
+TABLE B. Ratio KL / KL(nys), base models. sum = 16-layer sum ratio; wst = worst layer; >5% = number of layers more than 5% worse than nys.
+  L |     nys |         d2        c_u         dw        sup       mix2      dw_mu      sk_dw     c_m1_r    dw_m1_r    dw_mu_r   sup_m1_r   sup_mu_r    sk_dw_r
+  0 |   897.8 |       0.68       1.03       0.76       0.84       0.93       0.86       0.86       1.05       0.91       0.91       0.96       0.95       0.91
+  1 |   999.6 |       0.47       0.84       0.58       0.64       0.72       0.66       0.66       0.83       0.77       0.76       0.81       0.80       0.76
+  2 |  1469.0 |       0.28       0.57       0.38       0.43       0.48       0.46       0.46       0.59       0.52       0.52       0.55       0.55       0.51
+  3 |  1941.3 |       0.20       0.39       0.28       0.32       0.34       0.36       0.36       0.48       0.42       0.41       0.44       0.44       0.41
+  4 |  2017.3 |       0.15       0.32       0.24       0.27       0.29       0.34       0.34       0.46       0.40       0.40       0.42       0.42       0.39
+  5 |  1924.0 |       0.19       0.37       0.28       0.31       0.32       0.43       0.42       0.54       0.48       0.47       0.50       0.50       0.47
+  6 |  1947.5 |       0.21       0.40       0.30       0.34       0.35       0.49       0.48       0.59       0.53       0.53       0.56       0.56       0.52
+  7 |  1662.3 |       0.22       0.47       0.36       0.41       0.41       0.60       0.60       0.72       0.65       0.65       0.70       0.70       0.65
+  8 |  1967.0 |       0.20       0.50       0.36       0.42       0.43       0.58       0.57       0.75       0.64       0.64       0.70       0.70       0.63
+  9 |  1936.2 |       0.16       0.51       0.36       0.42       0.43       0.52       0.51       0.72       0.59       0.59       0.67       0.66       0.57
+ 10 |  1972.2 |       0.19       0.60       0.43       0.51       0.51       0.60       0.59       0.80       0.66       0.66       0.75       0.74       0.65
+ 11 |  1567.0 |       0.24       0.74       0.54       0.62       0.63       0.69       0.68       0.90       0.75       0.75       0.83       0.83       0.74
+ 12 |  1016.9 |       0.38       1.10       0.83       0.93       0.93       1.06       1.05       1.26       1.11       1.11       1.20       1.19       1.10
+ 13 |   937.0 |       0.41       1.37       1.00       1.11       1.11       1.23       1.20       1.43       1.27       1.27       1.36       1.35       1.25
+ 14 |  1087.7 |       0.35       1.63       1.21       1.33       1.33       1.41       1.35       1.60       1.47       1.46       1.59       1.58       1.42
+ 15 |   765.7 |       0.20       2.50       1.58       1.69       1.69       1.62       1.46       1.85       1.67       1.66       1.76       1.75       1.57
+sum |   24109 |       0.25       0.69       0.50       0.56       0.58       0.65       0.64       0.81       0.71       0.71       0.76       0.76       0.69
+wst |         |       0.68       2.50       1.58       1.69       1.69       1.62       1.46       1.85       1.67       1.66       1.76       1.75       1.57
+>5% |         |          0          4          2          3          3          4          3          4          4          4          4          4          4
+
+TABLE U. Ratio KL / KL(nys), base + rank-256 correction (u_).
+  L |     nys |      u_c_u       u_dw      u_sup     u_mix2   u_c_m1_r  u_dw_m1_r  u_dw_mu_r u_sup_m1_r u_sup_mu_r    u_sk_dw  u_sk_dw_r
+  0 |   897.8 |       1.01       0.78       0.85       0.93       0.96       0.87       0.87       0.90       0.89       0.83       0.86
+  1 |   999.6 |       0.79       0.56       0.62       0.69       0.72       0.67       0.67       0.71       0.70       0.60       0.67
+  2 |  1469.0 |       0.53       0.37       0.41       0.46       0.52       0.46       0.46       0.49       0.48       0.41       0.46
+  3 |  1941.3 |       0.36       0.27       0.30       0.32       0.41       0.36       0.36       0.38       0.38       0.31       0.35
+  4 |  2017.3 |       0.28       0.22       0.24       0.25       0.38       0.32       0.32       0.34       0.34       0.28       0.32
+  5 |  1924.0 |       0.33       0.25       0.28       0.30       0.43       0.38       0.38       0.40       0.40       0.33       0.38
+  6 |  1947.5 |       0.35       0.27       0.30       0.31       0.46       0.42       0.41       0.44       0.43       0.37       0.41
+  7 |  1662.3 |       0.40       0.31       0.35       0.35       0.53       0.49       0.49       0.52       0.52       0.44       0.48
+  8 |  1967.0 |       0.42       0.32       0.36       0.37       0.54       0.47       0.47       0.51       0.51       0.42       0.47
+  9 |  1936.2 |       0.44       0.30       0.34       0.34       0.54       0.46       0.45       0.51       0.50       0.38       0.43
+ 10 |  1972.2 |       0.50       0.37       0.43       0.43       0.57       0.48       0.48       0.54       0.53       0.43       0.47
+ 11 |  1567.0 |       0.62       0.46       0.52       0.53       0.66       0.56       0.56       0.61       0.61       0.50       0.55
+ 12 |  1016.9 |       0.93       0.71       0.78       0.78       0.91       0.83       0.82       0.88       0.87       0.79       0.82
+ 13 |   937.0 |       1.13       0.82       0.90       0.90       1.00       0.91       0.91       0.96       0.95       0.87       0.90
+ 14 |  1087.7 |       1.31       0.96       1.04       1.04       1.06       1.04       1.03       1.08       1.07       0.97       1.01
+ 15 |   765.7 |       2.08       1.18       1.24       1.24       1.14       1.11       1.11       1.12       1.12       0.98       1.07
+sum |   24109 |       0.60       0.43       0.48       0.49       0.61       0.55       0.54       0.58       0.58       0.49       0.54
+wst |         |       2.08       1.18       1.24       1.24       1.14       1.11       1.11       1.12       1.12       0.98       1.07
+>5% |         |          3          1          1          1          2          1          1          2          2          0          1
+
+TABLE S. Sinkhorn (KL-optimal diagonal D X D, X = K ⊙ R_mu(Φ_δ, μ_δ) with K (sk_dw) or K_r (sk_dw_reuse)): in-sample KL(T̃_fit‖D X D) after n iterations of gaussian_kl_diag_rescale (box 30); n90 = first n within 1% of the n = 500 value's gain over n = 3; box = fraction of d at the bound.
+  L | model       |       n=3     n=10     n=30    n=100    n=500 |  n90  box
+  0 | sk_dw       |     747.4    747.1    747.1    747.1    747.1 |   30 0.000
+  0 | sk_dw_reuse |     798.3    797.4    797.3    797.3    797.3 |   30 0.000
+  1 | sk_dw       |     614.7    614.6    614.6    614.6    614.6 |   10 0.000
+  1 | sk_dw_reuse |     722.6    722.1    722.1    722.1    722.1 |   30 0.000
+  2 | sk_dw       |     646.9    646.5    646.4    646.4    646.4 |  100 0.000
+  2 | sk_dw_reuse |     735.2    735.1    734.9    734.8    734.8 |  100 0.000
+  3 | sk_dw       |     691.6    691.2    691.2    691.2    691.2 |   30 0.000
+  3 | sk_dw_reuse |     794.0    793.8    793.8    793.8    793.8 |   10 0.000
+  4 | sk_dw       |     680.1    679.2    679.2    679.2    679.2 |   30 0.000
+  4 | sk_dw_reuse |     785.3    784.5    784.2    784.2    784.2 |   30 0.000
+  5 | sk_dw       |     806.9    806.6    806.6    806.6    806.6 |   10 0.000
+  5 | sk_dw_reuse |     897.6    897.1    897.1    897.1    897.1 |   30 0.000
+  6 | sk_dw       |     936.9    935.1    935.0    935.0    935.0 |   30 0.000
+  6 | sk_dw_reuse |    1020.3   1018.3   1018.0   1018.0   1018.0 |   30 0.000
+  7 | sk_dw       |     998.1    996.9    996.9    996.9    996.9 |   30 0.000
+  7 | sk_dw_reuse |    1083.8   1083.1   1083.1   1083.1   1083.1 |   10 0.000
+  8 | sk_dw       |    1126.3   1124.6   1124.5   1124.5   1124.5 |   30 0.000
+  8 | sk_dw_reuse |    1245.1   1243.8   1243.6   1243.6   1243.6 |   30 0.000
+  9 | sk_dw       |     986.0    980.3    980.3    980.3    980.3 |   10 0.000
+  9 | sk_dw_reuse |    1110.0   1107.6   1107.5   1107.5   1107.5 |   10 0.000
+ 10 | sk_dw       |    1161.3   1158.7   1158.7   1158.7   1158.7 |   10 0.000
+ 10 | sk_dw_reuse |    1284.3   1283.2   1283.2   1283.2   1283.2 |   10 0.000
+ 11 | sk_dw       |    1056.5   1056.1   1056.0   1056.0   1056.0 |   10 0.000
+ 11 | sk_dw_reuse |    1155.4   1153.7   1153.7   1153.7   1153.7 |   10 0.000
+ 12 | sk_dw       |    1062.9   1062.5   1062.5   1062.5   1062.5 |   10 0.000
+ 12 | sk_dw_reuse |    1115.4   1115.4   1115.4   1115.4   1115.4 |   10 0.000
+ 13 | sk_dw       |    1114.2   1113.0   1112.3   1112.2   1112.2 |  100 0.000
+ 13 | sk_dw_reuse |    1168.4   1162.8   1160.5   1160.4   1160.4 |  100 0.000
+ 14 | sk_dw       |    1458.4   1455.8   1455.3   1455.2   1455.2 |   30 0.000
+ 14 | sk_dw_reuse |    1536.1   1535.0   1534.7   1534.7   1534.7 |   30 0.000
+ 15 | sk_dw       |    1099.7   1098.6   1098.6   1098.6   1098.6 |   30 0.000
+ 15 | sk_dw_reuse |    1182.9   1182.1   1182.1   1182.1   1182.1 |   30 0.000
+
+TABLE C. Per-layer token statistics and checks. masked = fraction of tokens without a target; w_m = share of Σ‖a‖² on masked tokens; sd_m = share of tr S_δ on masked tokens; rel(X,Y) = ‖X/trX − Y/trY‖_F / ‖Y/trY‖_F; PPchk = ‖Φ(here) − Φ(ladder gather)‖/‖Φ(ladder)‖ on the same rows; how = D/R choice (dw, sup, mix2).
+  L | masked    w_m   sd_m | rel(Φδ,Φ) rel(Φs,Φ) rel(Φδ,Φs) |   PPchk | how dw/sup/mix2
+  0 | 0.286 0.1669 0.1631 |    0.6147    0.6169     0.2362 | 1.5e-07 | D/D/D
+  1 | 0.286 0.1657 0.1527 |    0.4318    0.4452     0.1598 | 1.5e-07 | D/D/D
+  2 | 0.286 0.1393 0.1322 |    0.3391    0.3393     0.1232 | 1.5e-07 | D/D/D
+  3 | 0.286 0.1313 0.1233 |    0.2028    0.1892     0.1002 | 1.5e-07 | D/D/D
+  4 | 0.286 0.1276 0.1123 |    0.1832    0.1691     0.1017 | 1.5e-07 | R/R/R
+  5 | 0.286 0.0948 0.0868 |    0.2268    0.2030     0.1277 | 1.5e-07 | R/R/D
+  6 | 0.286 0.0743 0.0684 |    0.2664    0.2194     0.1559 | 1.5e-07 | R/D/D
+  7 | 0.286 0.0608 0.0607 |    0.2454    0.1836     0.1811 | 1.5e-07 | R/R/R
+  8 | 0.286 0.0377 0.0463 |    0.2664    0.1969     0.1893 | 1.5e-07 | D/D/D
+  9 | 0.286 0.0490 0.0520 |    0.2778    0.2050     0.1858 | 1.5e-07 | R/R/R
+ 10 | 0.286 0.0210 0.0338 |    0.3009    0.2071     0.2197 | 1.5e-07 | D/D/D
+ 11 | 0.286 0.0152 0.0274 |    0.3561    0.2561     0.2468 | 1.5e-07 | D/D/D
+ 12 | 0.286 0.0160 0.0490 |    0.5552    0.4075     0.3978 | 1.5e-07 | D/D/D
+ 13 | 0.286 0.0117 0.0446 |    0.7021    0.5154     0.4920 | 1.5e-07 | D/D/D
+ 14 | 0.286 0.0044 0.0115 |    0.8089    0.6163     0.5506 | 1.5e-07 | D/D/D
+ 15 | 0.286 0.0000 -0.0000 |    0.4594    0.3404     0.2837 | 1.5e-07 | D/D/D
+
+NOTES (one checkpoint, one held-out fold; ratios are KL / KL(nys) from TABLES B and U)
+1. Checks: c_u and d2 reproduce TABLE L of results/mlp_wide_structure/summary.txt at every layer (L15: 1914.4, 155.3); Φ
+   from this gather matches the ladder gather to 1.5e-7; δu = φ ⊙ a to 3.3e-3; δ on masked tokens is exactly 0 at L15
+   (mask aligned). 28.6% of tokens are masked at every layer; their share of Σ‖a‖² falls from 17% (L0) to 0 (L15).
+2. Verdict, rule "no layer > 1.05 x nys": only u_sk_dw passes (worst 0.98 at L15, 16-layer sum 0.49). u_dw has the best
+   sum (0.43) but fails at L15 (1.18). The deployable reuse forms fail at L15 by a small margin: u_dw_mu_r 1.11, u_sk_dw_r
+   1.07 (sum 0.54 both), against u_c_m1_r 1.14 (sum 0.61).
+3. Weighting the gate statistic by δ energy helps at every layer and beats supervised-only Φ_s at every layer (base: dw
+   0.50 vs sup 0.56 summed; L15 1.58 vs 1.69). The loss-mask split explains part of the L15 failure (c_u 2.50 -> sup
+   1.69) but is not the whole story; within supervised tokens the δ energy still co-varies with the gate pattern.
+   mix2 (per-group S_δ) equals sup at L15 (masked δ = 0) and is no better than sup elsewhere.
+4. No base model (without the rank-256 correction) reaches nys at L12-L15; the late-layer gain needs the correction.
+5. Rank-1 forms: the mean form μμᵀ + diag and the top-eigenpair form are equal to within 1% (μ_δ is the top direction
+   of Φ_δ). Compressing Φ_δ to rank 1 costs 0.08-0.19 x nys at L3-L11 (dw -> dw_mu, same K); the stored-metric K costs
+   another 0.03-0.07 (dw_mu -> dw_mu_r).
+6. Sinkhorn (sk_*): converges in 10-30 iterations (100 at L2, L13); no d at the box. The KL-optimal diagonal on the
+   rank-1 Φ_δ shape gains most at L13-L15 (L15 base 1.62 -> 1.46; with correction 1.11 -> 0.98) and little at L1-L11.
+   Caveat: its 8192 diagonal entries are fitted by KL to T̃_fit (scored held-out on T̃_score), so it uses the fit-half
+   truth beyond its diagonal; a deployable version needs the diagonal from a statistic the recipe holds.
