@@ -146,6 +146,10 @@ _EXTRA_ALGORITHM: frozenset[str] = frozenset({
     "lr_scheduler_type", "warmup_steps", "hold_frac", "decay_power",
     "effective_inner_polar", "effective_picard_iters",
     "effective_polar_pre_norm",
+    # Schedule-Free outer loop (lora_playground/schedule_free.py): every knob changes the update.
+    "schedule_free", "sf_beta", "sf_beta_schedule", "sf_beta_rho", "sf_step", "sf_m", "sf_include_I",
+    "sf_polyak_beta", "sf_ema_numerator", "sf_warmup_steps", "sf_c_warmup", "sf_weight_power",
+    "sf_weight_lr_power", "sf_weight_source", "sf_alpha_max", "sf_weight_decay", "sf_base_momentum",
 })
 
 # ALGORITHM, recorded ONLY inside a run's optimizer blocks — no constructor of
@@ -235,7 +239,7 @@ _WORKLOAD_FIELDS: frozenset[str] = frozenset({
 #     are flattened onto the cfg and classified individually.
 _EXTRA_PROVENANCE: frozenset[str] = frozenset({
     "abort_on_nan_eval", "abort_on_eval_loss_above", "target_eval_loss",
-    "allow_multi_epoch",
+    "allow_multi_epoch", "sf_eval_y", "sf_log_every",
     "train_loss_every", "log_diagnostics", "debug_higham_residual",
     "snapshot_dir", "snapshot_steps",
     "optim_heldout_probe", "optim_heldout_probe_batches",

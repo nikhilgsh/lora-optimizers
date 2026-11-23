@@ -1,5 +1,6 @@
 import argparse
 import json
+import contextlib
 import math
 import os
 import shlex
@@ -1819,6 +1820,8 @@ def make_parser():
         help="Directory for diagnostic snapshots. Required when "
              "--snapshot_steps is non-empty.",
     )
+    from lora_playground import schedule_free as _sf
+    _sf.add_args(parser)
     return parser
 
 
@@ -2618,6 +2621,8 @@ def main():
     if args.freeze_factorwise_slots and args.resume_from is None:
         raise ValueError("--freeze_factorwise_slots requires --resume_from.")
     validate_schedule_args(args)         # fail before the model load, not at build_scheduler
+    from lora_playground import schedule_free
+    schedule_free.validate_args(args)
     resume_replay_original_dataloader = _resume_replays_original_dataloader(args)
     resume_restore_rng_state = _resume_restores_rng_state(args)
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -2776,6 +2781,14 @@ def main():
             from lora_playground.third_party.dimuon import Dimuon as _DimuonRef
             mode = None if args.step_compile_mode == "default" else args.step_compile_mode
             enable_step_compile(optimizer, mode=mode, whole_step=type(optimizer) is _DimuonRef)
+    # Schedule-Free outer loop (--schedule_free on): wraps the built (and step-compiled) optimizer; off returns it
+    # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
+    optimizer = schedule_free.from_args(args, optimizer)
+    sf = optimizer if isinstance(optimizer, schedule_free.ScheduleFreeWrapper) else None
+    if sf is not None:
+        log_event({"event": "schedule_free_start", "base_optimizer": type(sf.base).__name__,
+                   "n_params": sum(z.numel() for z in sf.z), "momentum_changed": sf.momentum_changed,
+                   **{k: getattr(args, k) for k in schedule_free.FLAGS}})
     # Resume from checkpoint if requested. Idempotent: missing path / empty
     # dir returns None, so the same launch command works on first submission
     # and on resubmission after wall-timeout. Resume MUST happen after
@@ -3513,6 +3526,9 @@ def main():
             })
             loss_probe_pre = loss_probe_factors = post = None
         scheduler.step()
+        if sf is not None:
+            for _ev in sf.drain_events():
+                log_event({"event": "sf_step", **_ev})
         if weight_ema is not None:
             weight_ema.update()
         if bema is not None:
@@ -3559,7 +3575,14 @@ def main():
             cuda_sync()
             train_elapsed = time.perf_counter() - start - eval_elapsed
             eval_start = time.perf_counter()
-            eval_loss = evaluate(model, eval_loader, device)
+            if sf is None:
+                eval_loss = evaluate(model, eval_loader, device)
+            else:
+                # eval_loss is the shipped point x; the query point y is logged beside it (sf_eval).
+                with sf.at_x():
+                    eval_loss = evaluate(model, eval_loader, device)
+                sf_eval_y = (evaluate_rng_neutral(model, eval_loader, device)
+                             if args.sf_eval_y == "on" else None)
             cuda_sync()
             eval_sec = time.perf_counter() - eval_start
             eval_elapsed += eval_sec
@@ -3571,6 +3594,9 @@ def main():
                 lr=scheduler.get_last_lr()[0], device=device, mfu_n_params=mfu_n_params,
                 mfu_peak_tflops=mfu_peak_tflops, mfu_flops_per_token_per_param=mfu_flops_per_token_per_param)
             log_event(eval_payload)
+            if sf is not None:
+                log_event({"event": "sf_eval", "step": step, "eval_loss_x": eval_loss, "eval_loss_y": sf_eval_y,
+                           **{k: v for k, v in sf.last.items() if k != "step"}})
             if weight_ema is not None and weight_ema.n > 0:
                 for _b, _l in weight_ema.evaluate(lambda: evaluate_rng_neutral(model, eval_loader, device)).items():
                     log_event({"event": "ema_eval", "averager": "ema", "step": step, "beta": _b,
@@ -3673,9 +3699,10 @@ def main():
         if step in adapter_steps and is_main():
             from safetensors.torch import save_file
             _t = {}
-            for A, B, name in collect_lora_pairs_named(model):
-                _t[f"{name}.A"] = A.detach().float().cpu().contiguous()
-                _t[f"{name}.B"] = B.detach().float().cpu().contiguous()
+            with (sf.at_x() if sf is not None else contextlib.nullcontext()):   # SF ships x
+                for A, B, name in collect_lora_pairs_named(model):
+                    _t[f"{name}.A"] = A.detach().float().cpu().contiguous()
+                    _t[f"{name}.B"] = B.detach().float().cpu().contiguous()
             os.makedirs(args.save_adapter_dir, exist_ok=True)
             _path = os.path.join(args.save_adapter_dir, f"adapter_step{step}.safetensors")
             save_file(_t, _path, metadata={"step": str(step), "lora_r": str(args.lora_r)})
@@ -3781,9 +3808,10 @@ def main():
     if args.save_final_adapter and is_main():
         from safetensors.torch import save_file
         tensors = {}
-        for A, B, name in collect_lora_pairs_named(model):
-            tensors[f"{name}.A"] = A.detach().float().cpu().contiguous()
-            tensors[f"{name}.B"] = B.detach().float().cpu().contiguous()
+        with (sf.at_x() if sf is not None else contextlib.nullcontext()):       # SF ships x
+            for A, B, name in collect_lora_pairs_named(model):
+                tensors[f"{name}.A"] = A.detach().float().cpu().contiguous()
+                tensors[f"{name}.B"] = B.detach().float().cpu().contiguous()
         os.makedirs(os.path.dirname(os.path.abspath(args.save_final_adapter)), exist_ok=True)
         save_file(tensors, args.save_final_adapter, metadata={"step": str(step), "lora_r": str(args.lora_r)})
         log_event({"event": "final_adapter_saved", "path": args.save_final_adapter, "step": step,

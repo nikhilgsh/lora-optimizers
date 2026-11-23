@@ -24,6 +24,7 @@ restoring checkpointed RNG state and replaying the original dataloader stream.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 from pathlib import Path
@@ -301,8 +302,11 @@ def save_checkpoint(
     with _mu.atomic_checkpoint_dir(
         ckpt_dir, marker_payload={"step": int(step)},
     ) as tmp_dir:
-        # 1. PEFT adapter weights only — base model frozen, not saved.
-        _save_adapter(bare_model, _adapter_dir(tmp_dir))
+        # 1. PEFT adapter weights only — base model frozen, not saved. A Schedule-Free run saves x (the shipped
+        #    point); its z / x and scalars go in `sf_state` and the load recomputes the training point y.
+        sf_at_x = getattr(optimizer, "at_x", None) if hasattr(optimizer, "sf_state_dict") else None
+        with (sf_at_x() if sf_at_x is not None else contextlib.nullcontext()):
+            _save_adapter(bare_model, _adapter_dir(tmp_dir))
 
         # 2. Optimizer state — stock state_dict + custom pair/group state.
         #    Values are the live objects; save_state streams the tensors.
@@ -319,6 +323,8 @@ def save_checkpoint(
                     enumerate(optimizer.group_state), _GROUP_STATE_PERSIST
                 )
             ]
+        if hasattr(optimizer, "sf_state_dict"):
+            state_payload["sf_state"] = optimizer.sf_state_dict()
         if scheduler is not None:
             state_payload["scheduler"] = scheduler.state_dict()
         state_payload["rng_state"] = capture_rng_state()
@@ -490,6 +496,16 @@ def apply_checkpoint(
                     ref = dst.get("m_A")
                     device = ref.device if isinstance(ref, torch.Tensor) else "cpu"
                     dst[k] = _restore_value(v, device=device)
+
+    # Schedule-Free outer state: must be present iff the live optimizer is a ScheduleFreeWrapper. Loaded after
+    # the adapter (which holds x) and sets the params to y.
+    has_sf = hasattr(optimizer, "load_sf_state_dict")
+    if ("sf_state" in payload) != has_sf:
+        raise ValueError(
+            f"checkpoint {ckpt_dir} {'has' if 'sf_state' in payload else 'lacks'} Schedule-Free state but the "
+            f"run has --schedule_free {'on' if has_sf else 'off'}; resuming would change the optimizer")
+    if has_sf:
+        optimizer.load_sf_state_dict(payload["sf_state"])
 
     if scheduler is not None and "scheduler" in payload:
         scheduler.load_state_dict(payload["scheduler"])

@@ -14,6 +14,8 @@
 #       rule on DiMuon's directions: ||(alpha/r)(B dA + dB A)||_F = lr per pair), 0 = --no-cw_merged_fro, always explicit)
 #   14: hold_frac  15: decay_power (OPTIONAL — default "none"; required, and only accepted, with
 #      lr_scheduler=hold_power: lr = peak for t < hold_frac*max_steps, then peak*(1-u)^decay_power)
+#  16: sf (OPTIONAL — default off; Schedule-Free spec, "off" or key=val,... e.g. step=polyak,m=1,beta=0.9;
+#      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
 lr=${1:-3e-2}
 optimizer=${2:-dimuon-lora}
@@ -106,6 +108,11 @@ if [ -n "${CHECKPOINT_DIR:-}" ]; then
     [ -n "${CHECKPOINT_EVERY:-}" ] && ckpt_args+=(--checkpoint_every "$CHECKPOINT_EVERY")
 fi
 
+sf=${16:-off}
+# Schedule-Free outer loop (lora_playground/schedule_free.py): "off" or a comma key=val spec without the sf_
+# prefix (e.g. step=polyak,m=1,beta=0.9,warmup_steps=50). Every --schedule_free/--sf_* flag is rendered explicitly.
+sf_args=($(python -m lora_playground.schedule_free argv "$sf")) || { echo "sweep_dimuon_generic: bad sf spec '$sf'" >&2; exit 2; }
+
 python train_lora.py \
     --model_name "$model" \
     --data_dir "$data_dir" \
@@ -132,4 +139,5 @@ python train_lora.py \
     "${mfro_args[@]}" \
     "${geom_args[@]}" \
     "${mstep_args[@]}" \
-    "${ckpt_args[@]}"
+    "${ckpt_args[@]}" \
+    "${sf_args[@]}"

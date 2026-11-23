@@ -58,6 +58,8 @@
 #  44: head_block_base (OPTIONAL — default off; off | on: head-block-diagonal base under the Nystrom rank-k part on the
 #      q/k/v_proj B and o_proj A sides, needs precond one-sided; eager optimizer step only (set STEP_COMPILE_MODE=off);
 #      always passed explicitly as --head_block_base)
+#  45: sf (OPTIONAL — default off; Schedule-Free spec, "off" or key=val,... e.g. step=polyak,m=1,beta=0.9;
+#      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -234,6 +236,11 @@ if [ "$branch_from" != "none" ]; then
     fi
 fi
 
+sf=${45:-off}
+# Schedule-Free outer loop (lora_playground/schedule_free.py): "off" or a comma key=val spec without the sf_
+# prefix (e.g. step=polyak,m=1,beta=0.9,warmup_steps=50). Every --schedule_free/--sf_* flag is rendered explicitly.
+sf_args=($(python -m lora_playground.schedule_free argv "$sf")) || { echo "sweep_protagonist_lowrank_9k_preempt: bad sf spec '$sf'" >&2; exit 2; }
+
 python train_lora.py \
     --model_name "$model" \
     --data_dir "$data_dir" \
@@ -287,4 +294,5 @@ python train_lora.py \
     "${extra_args[@]}" \
     "${mstep_args[@]}" \
     "${ckpt_args[@]}" \
-    "${keep_args[@]}"
+    "${keep_args[@]}" \
+    "${sf_args[@]}"

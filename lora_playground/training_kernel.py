@@ -335,6 +335,7 @@ def run_one_train_step(
     )
     step_loss = 0.0
     step_tokens = 0
+    grad_loss_sum = 0.0          # sum of microbatch mean losses: grad_loss_sum / G is the loss the gradient is of
     skipped_zero_token_microbatches = 0
     for _ in range(grad_accum_steps):
         try:
@@ -374,7 +375,9 @@ def run_one_train_step(
                 in zip(current_factor_grads, previous_factor_grads)
             ])
             previous_factor_grads = current_factor_grads
-        step_loss += float(outputs.loss.detach()) * tokens
+        mb_loss = float(outputs.loss.detach())
+        step_loss += mb_loss * tokens
+        grad_loss_sum += mb_loss
         step_tokens += tokens
 
     if step_tokens == 0:
@@ -411,6 +414,9 @@ def run_one_train_step(
         torch.nn.utils.clip_grad_norm_(train_model.parameters(), max_grad_norm)
     if pre_step_callback is not None:
         pre_step_callback()
+    if hasattr(optimizer, "set_step_loss"):
+        # Polyak-step wrappers (schedule_free.ScheduleFreeWrapper) need F_t, the loss whose gradient is in p.grad.
+        optimizer.set_step_loss(grad_loss_sum / grad_accum_steps)
     try:
         # step_fn: opt-in timing wrapper (lora_playground/optim_step_timing.py); None = production.
         if step_fn is None:
