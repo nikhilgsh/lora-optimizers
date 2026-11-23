@@ -158,6 +158,9 @@ class OptimizerConfig:
     head_split_msign: str = "off"
     # kl-lowrank-polar-lora: "on" = head-block-diagonal base (q/k/v B, o A sides) under the Nystrom rank-k part.
     head_block_base: str = "off"
+    # kl-lowrank-polar-lora: damping floor reference of the d-side metric. "diag_max" = δ·max diag (D = q/q_max + δ);
+    # "lambda_max" = M0 + δ·λ_max(M0)·I with M0 the full diag + rank-k metric.
+    lowrank_floor_ref: str = "diag_max"
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0

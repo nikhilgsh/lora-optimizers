@@ -140,6 +140,8 @@ def used_state(opt, idx):
                 # clamps K at 1e-8 (seen on Qwen2.5-1.5B's 256-wide k/v output sides), which made M singular
                 U, K = U[j].float().cpu(), st["K"][j].float().cpu()
                 nref = int(st["nref"][j])
+                if getattr(opt, "_lf_on", False):   # lowrank_floor_ref="lambda_max": the floored D, U', K'
+                    D[side], U, K = opt.applied_dside_factors(i, side)
             out[(i, side)] = (D[side].cpu(), U, K, nref, S[i][f"m_{side}"].float().cpu())
     opt._lr_cache = {}
     return out

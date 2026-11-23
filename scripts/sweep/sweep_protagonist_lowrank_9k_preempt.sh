@@ -60,6 +60,9 @@
 #      always passed explicitly as --head_block_base)
 #  45: sf (OPTIONAL — default off; Schedule-Free spec, "off" or key=val,... e.g. step=polyak,m=1,beta=0.9;
 #      needs lr_scheduler constant; rendered by `python -m lora_playground.schedule_free argv`, always explicit)
+#  46: lowrank_floor_ref (OPTIONAL — default diag_max; diag_max | lambda_max: the d-side metric's damping floor is
+#      delta x max diag, or delta x lambda_max of the full diag + rank-k metric; always passed explicitly as
+#      --lowrank_floor_ref)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -158,6 +161,11 @@ head_block_base=${44:-off}
 case "$head_block_base" in
     off|on) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: head_block_base (44) must be off or on, got '$head_block_base'" >&2; exit 2 ;;
+esac
+lowrank_floor_ref=${46:-diag_max}
+case "$lowrank_floor_ref" in
+    diag_max|lambda_max) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_floor_ref (46) must be diag_max or lambda_max, got '$lowrank_floor_ref'" >&2; exit 2 ;;
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
@@ -283,6 +291,7 @@ python train_lora.py \
     --fused_lora "$fused_lora" \
     --head_split_msign "$head_split_msign" \
     --head_block_base "$head_block_base" \
+    --lowrank_floor_ref "$lowrank_floor_ref" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \

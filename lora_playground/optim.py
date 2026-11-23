@@ -2499,6 +2499,11 @@ class CurvatureWhitenLoRA(Optimizer):
             out = (x / xmax.clamp_min(1e-30) + d).rsqrt()
         return torch.where(xmax < 1e-30, torch.ones_like(out), out)
 
+    def _rdinv_side(self, idxs, side, x, partner_trace=None):
+        """The step's D^-1/2 on one shape group's d side ("A": Q, "B": P): `_rdinv` here;
+        LowRankCurvatureWhitenLoRA overrides it for lowrank_floor_ref="lambda_max"."""
+        return self._rdinv(x, partner_trace=partner_trace)
+
     def _cw_diag_record(self, *, A_post, B_post, A_pre, B_pre, dA, dB,
                         lr, rho, sigma_A, sigma_B, sigma_WA, sigma_WB):
         """Diagnostics for one curvature-whiten step.
@@ -3713,8 +3718,8 @@ class CurvatureWhitenLoRA(Optimizer):
             if self.cw_no_diag_curv:  # −Shampoo: Q=P=I → C_A=AAᵀ, C_B=BᵀB
                 Q_isqrt = torch.ones_like(Q); P_isqrt = torch.ones_like(P)
             else:
-                Q_isqrt = self._rdinv(Q, partner_trace=P.sum(dim=-1, keepdim=True))
-                P_isqrt = self._rdinv(P, partner_trace=Q.sum(dim=-1, keepdim=True))
+                Q_isqrt = self._rdinv_side(idxs, "A", Q, partner_trace=P.sum(dim=-1, keepdim=True))
+                P_isqrt = self._rdinv_side(idxs, "B", P, partner_trace=Q.sum(dim=-1, keepdim=True))
             Q_dmp = Q_isqrt.square().reciprocal()
             P_dmp = P_isqrt.square().reciprocal()
             if self._hb_on:     # head-block base: H̃^-1/2 of this group's head sides (head_block_base)
@@ -4934,13 +4939,29 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     The inherited `precond_refresh_every` has no effect here unless
     precond_method="eigh" (see CurvatureWhitenLoRA); the rank-k part's cadence is
     `lowrank_refresh_every`.
+
+    Damping floor (`lowrank_floor_ref`). "diag_max" (default): D = q/q_max + δ, a floor
+    δ·max(diag) under the rank-k part, which no longer bounds the spectrum once the rank-k
+    part lifts λ_max(M) above max diag. "lambda_max": with D0 = q/q_max (undamped) and
+    M0 = D0^1/2 R̂ D0^1/2 (R̂ the realized rank-k factor, X^-2 for X = I + U(K^-1/2 - I)Uᵀ,
+    exactly R̂ when Uᵀ U = I), the step applies
+        M' = M0 + c I,   c = δ·λ_max(M0),
+    in the same closed form: M' = Dc^1/2 (I + V Λ Vᵀ) Dc^1/2 with Dc = D0 + c, E = D0/Dc,
+    V = E^1/2 Qu, R̂ = I + Qu Λ Quᵀ (Quᵀ Qu = I) -- exact, because Dc^1/2 (I - E) Dc^1/2 = c I.
+    V is re-orthonormalized into U' = E^1/2 U T (T k x k) with spectrum K', so the step keeps
+    the I + U'(K' - I)U'ᵀ form. λ_max(M0) (power iteration, warm-started), T and K' are
+    refitted at each refresh of the pair, with E and c held between refreshes (as U, K are):
+    the step at t applies (D0_t + c)^1/2 (I + U'(K' - I)U'ᵀ)(D0_t + c)^1/2, equal to M0 + c I
+    at D0_t = D0 of the last refresh. With no rank-k part (K = 1) λ_max(M0) = max D0 = 1 and
+    the step is the "diag_max" one.
     """
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
                  lowrank_refresh_every=200, lowrank_live_spectrum=False,
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
-                 dump_stream_dir=None, dump_query_pairs=None, head_block_base="off", **kwargs):
+                 dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
+                 lowrank_floor_ref="diag_max", **kwargs):
         super().__init__(model, *args, **kwargs)
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
@@ -5067,7 +5088,149 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
         self._hb_init(model, kwargs.get("adapter_name"), head_block_base)
+        self._lf_init(lowrank_floor_ref)
         self._warm_linalg()
+
+    # ── damping floor relative to λ_max of the full metric (lowrank_floor_ref) ──
+    # State per side, stacked per shape group like U, K (pair_state views lrF*_<side>, serialized):
+    # Fl λ_max(M0) at the last refit (1 before any), FK K' (k), FT T (k x k), Fv the power
+    # iteration's warm vector (d), Fn the refresh count `nref` the refit belongs to (a checkpoint
+    # without this state, or one written with the floor off, refits at the first step).
+    LF_POWER_ITERS = 30
+
+    def _lf_init(self, lowrank_floor_ref):
+        if lowrank_floor_ref not in {"diag_max", "lambda_max"}:
+            raise ValueError(f"lowrank_floor_ref must be 'diag_max' or 'lambda_max', got {lowrank_floor_ref!r}")
+        self.lowrank_floor_ref = str(lowrank_floor_ref)
+        self._lf_on = self.lowrank_floor_ref == "lambda_max" and self.lowrank_rank > 0
+        self._lf_tag = None
+        if self.lowrank_floor_ref == "diag_max":
+            return
+        if (self.lowrank_innovation != "off" or self._hb_on or self.rdinv_variant != "A"
+                or self.cw_no_diag_curv):
+            raise ValueError("lowrank_floor_ref='lambda_max' requires lowrank_innovation='off', "
+                             "head_block_base='off', rdinv_variant='A' and the diagonal curvature on")
+        if not self._lf_on:      # lowrank_rank = 0: no rank-k part, λ_max(M0) = max D0 = 1
+            return
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                n, d, k = len(idxs), s["Dw"].shape[1], s["K"].shape[1]
+                dev = s["K"].device
+                s["Fl"] = torch.ones((n,), dtype=torch.float32, device=dev)
+                s["FK"] = torch.ones((n, k), dtype=torch.float32, device=dev)
+                s["FT"] = torch.eye(k, dtype=torch.float32, device=dev).repeat(n, 1, 1)
+                s["Fv"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                s["Fn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                for j, i in enumerate(idxs):
+                    for name in ("Fl", "FK", "FT", "Fv", "Fn"):
+                        self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
+
+    def _lf_delta(self):
+        return self.delta if self.rdinv_delta is None else self.rdinv_delta
+
+    def _lf_esqrt(self, Dw, Fl):
+        """E^1/2 = (D0/(D0 + c))^1/2 with D0 = Dw/max Dw (the diagonal of the last refresh), c = δ·Fl."""
+        D0 = Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)
+        return (D0 / (D0 + self._lf_delta() * Fl.unsqueeze(-1))).sqrt()
+
+    def _rdinv_side(self, idxs, side, x, partner_trace=None):
+        """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0)."""
+        if not self._lf_on:
+            return self._rdinv(x, partner_trace=partner_trace)
+        c = self._lf_delta() * self._store(idxs, side)["Fl"].unsqueeze(-1)
+        xmax = x.amax(dim=-1, keepdim=True)
+        out = (x / xmax.clamp_min(1e-30) + c).rsqrt()
+        return torch.where(xmax < 1e-30, torch.ones_like(out), out)
+
+    @torch.no_grad()
+    def _lf_refit(self, s, js, D0=None):
+        """Refit Fl, FK, FT (and Fv, Fn) for store members js from the stored U, K, Dw (float64).
+        ``D0`` (len(js) x d), offline only: the undamped diagonal to refit at instead of Dw/max Dw."""
+        from .spectral import lambda_max_power_iter_psd_op_batched as _lmax_op
+        jt = torch.tensor(js, device=s["K"].device)
+        U = self._U(s).index_select(0, jt).double()                               # n x d x k
+        K = s["K"].index_select(0, jt).double().clamp_min(1e-30)
+        Dw = s["Dw"].index_select(0, jt)
+        if D0 is None:
+            D0 = (Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)).double()
+        else:
+            D0 = D0.to(U.device).double()
+        eye = torch.eye(U.shape[-1], dtype=U.dtype, device=U.device)
+        # realized R̂ = X^-2, X = I + U Φ Uᵀ, Φ = K^-1/2 - 1; U = Qu Ru (Gram Cholesky), X = I + Qu S Quᵀ
+        G = U.transpose(-2, -1) @ U
+        Ru = torch.linalg.cholesky(0.5 * (G + G.transpose(-2, -1))).transpose(-2, -1)  # G = Ruᵀ Ru
+        S = (Ru * (K.rsqrt() - 1.0).unsqueeze(-2)) @ Ru.transpose(-2, -1)
+        sg, Ws = torch.linalg.eigh(0.5 * (S + S.transpose(-2, -1)))
+        Lr = (Ws * ((1.0 + sg).clamp_min(1e-12).pow(-2) - 1.0).unsqueeze(-2)) @ Ws.transpose(-2, -1)
+        Qu = torch.linalg.solve_triangular(Ru, U, upper=True, left=False)         # U Ru^-1
+        QL = Qu @ Lr
+        sq = D0.sqrt().unsqueeze(-1)
+
+        def apply(V):                                                             # M0 V
+            W = sq * V
+            return sq * (W + QL @ (Qu.transpose(-2, -1) @ W))
+        diag = D0 * (1.0 + (QL * Qu).sum(-1))
+        lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
+                           v_init=s["Fv"].index_select(0, jt).double(), return_vec=True)
+        c = self._lf_delta() * lmax
+        Vq = (D0 / (D0 + c.unsqueeze(-1))).sqrt().unsqueeze(-1) * Qu               # E^1/2 Qu
+        Gv = Vq.transpose(-2, -1) @ Vq
+        sv, Wg = torch.linalg.eigh(0.5 * (Gv + Gv.transpose(-2, -1)))
+        keep = sv > 1e-12 * sv.amax(-1, keepdim=True)
+        sv_h = torch.where(keep, sv.clamp_min(0).sqrt(), torch.zeros_like(sv))
+        sv_ih = torch.where(keep, sv.clamp_min(1e-300).rsqrt(), torch.zeros_like(sv))
+        WgS = Wg * sv_h.unsqueeze(-2)
+        T = WgS.transpose(-2, -1) @ Lr @ WgS                                       # V Λ Vᵀ = Qv T Qvᵀ
+        st_, Wt = torch.linalg.eigh(0.5 * (T + T.transpose(-2, -1)))
+        FT = torch.linalg.solve_triangular(Ru, (Wg * sv_ih.unsqueeze(-2)) @ Wt, upper=True)
+        FK = (1.0 + st_).clamp_min(1e-30)
+        s["Fl"].index_copy_(0, jt, lmax.float())
+        s["FK"].index_copy_(0, jt, FK.float())
+        s["FT"].index_copy_(0, jt, FT.float())
+        s["Fv"].index_copy_(0, jt, v.float())
+        s["Fn"].index_copy_(0, jt, s["nref"].index_select(0, jt))
+        for key in [key for key in self._lr_cache if key[0] == "grp"]:      # U', K' changed
+            del self._lr_cache[key]
+
+    @torch.no_grad()
+    def _lf_sync(self):
+        """Refit pairs whose floor state is behind their refresh count (a checkpoint without it).
+        Host reads only when a store's Fn / nref changed since the last check."""
+        if not self._lf_on:
+            return
+        tag = tuple((s["Fn"]._version, s["nref"]._version) for s in self._lr_store.values())
+        if tag == self._lf_tag:
+            return
+        for s in self._lr_store.values():
+            nref, fn = s["nref"].tolist(), s["Fn"].tolist()
+            js = [j for j, (a, b) in enumerate(zip(nref, fn)) if a > 0 and a != b]
+            if js:
+                self._lf_refit(s, js)
+        self._lf_tag = tuple((s["Fn"]._version, s["nref"]._version) for s in self._lr_store.values())
+
+    @torch.no_grad()
+    def applied_dside_factors(self, i, side):
+        """(D, U, K) on CPU, fp32: the step applies D^1/2 (I + U(K - I)Uᵀ) D^1/2 on pair i's `side`
+        (U: d x k, None without a rank-k part). The scoring hook for offline checks
+        (scripts/diag/metric_vs_truth.used_state)."""
+        S = self.pair_state[i]
+        Q, P = S["Q"].float(), S["P"].float()
+        x, other = (Q, P) if side == "A" else (P, Q)
+        for idxs, _ in self._lr_groups.items():
+            if i in idxs:
+                j = list(idxs).index(i)
+                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
+                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))[0]
+                g = self._lowrank_group(list(idxs))
+                self._lr_cache = {}
+                if g is None:
+                    break
+                U = g[side][0][j]
+                K = (self._store(list(idxs), side)["FK" if self._lf_on else "K"][j])
+                return D.square().reciprocal().cpu(), U.float().cpu(), K.float().cpu()
+        D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True))
+        return D.square().reciprocal().cpu(), None, None
 
     @torch.no_grad()
     def _warm_linalg(self):
@@ -5287,6 +5450,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
+            if i in idxs and self._lf_on:     # lowrank_floor_ref="lambda_max": the floored diagonal
+                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
+                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))[0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
                 if g is not None:
@@ -5461,8 +5627,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         out = {}
         for side in ("A", "B"):
             s = self._store(idxs, side)
-            lam = s["K"]
-            out[side] = (self._U(s), lam - 1.0, lam.rsqrt() - 1.0)
+            if self._lf_on:     # lowrank_floor_ref="lambda_max": U' = E^1/2 U T, K' (see the class docstring)
+                U = (self._lf_esqrt(s["Dw"], s["Fl"]).unsqueeze(-1) * self._U(s)) @ s["FT"]
+                lam = s["FK"]
+            else:
+                U, lam = self._U(s), s["K"]
+            out[side] = (U, lam - 1.0, lam.rsqrt() - 1.0)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
         return out
@@ -5767,10 +5937,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Gj = s["G"][j]
             On = torch.cat([U[t], Gj], 1)
             s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
+        if self._lf_on:
+            self._lf_refit(s, js)
 
     def step(self, closure=None):
         self._lr_cache = {}
         self._migrate_to_compact()
+        self._lf_sync()
         if self._hb_on and not self._hb_all_seeded:
             self._hb_seed()
         self._stream = {} if self.dump_stream_dir else None
@@ -15465,6 +15638,7 @@ def build_optimizer(
     cw_merged_keep_split: bool = False,
     head_split_msign: str = "off",
     head_block_base: str = "off",
+    lowrank_floor_ref: str = "diag_max",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,
