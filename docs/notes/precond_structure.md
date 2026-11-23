@@ -150,7 +150,9 @@ Three alternative predictors failed. A one-step expected-decrease measure revers
 | item | status |
 |---|---|
 | head-block long-side base for q/k/v output and o input (`--head_block_base on`) | LLM sweep running, lr 0.14/0.20/0.28; predicted gain about 0.0004 from the calibration in Section 2 |
-| offline check of the realized head-block metric | running |
-| SwiGLU depth sweep over all 16 layers, step-level check, down-input kernel, gate output side | running |
+| offline check of the realized head-block metric | passed: realized fit 2.8–3.0× (q) and 5.8–6.4× (k) better than realized Nyström (`results/head_block_base/summary.txt`) |
+| MLP up-output metric | best uniform candidate: Sinkhorn-fitted rank-one gate on gradient-weighted statistics under the rank-256 correction, within 5% of Nyström at every layer (`results/mlp_dweight/summary.txt`); not built, waiting on the head-block result |
 | per-head polar step on q/k (`--head_split_msign qk`) | built and staged, not submitted |
 | robustness of Sections 2–3 on Qwen2.5-1.5B | checkpoint run and offline battery in progress |
+| rank tied to side width, $k = r\,(d_{\text{side}}/d_{\text{model}})^{\alpha}$ | parked; overhead relative to Adam stays fixed as models grow, $\alpha = 1/2$ preferred |
+| schedule that keeps more of the preconditioner gain (Schedule-Free averaging, Polyak-set step; `docs/papers/schedulefree_polyak_central_flow_note.md`) | parked; mid-run leads shrink under decay because the noise-floor part anneals away, and averaging instead of decay could keep the bias part accumulating |
