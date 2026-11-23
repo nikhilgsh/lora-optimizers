@@ -70,6 +70,9 @@
 #      steps instead of positional 14; then 14 must be empty or its default 200 (the task generator writes the
 #      default literally), any other value exits 2. Always passed explicitly: --lowrank_refresh_every_frac none plus
 #      --lowrank_refresh_every N, or --lowrank_refresh_every_frac F alone)
+#  50: lowrank_dside_power (OPTIONAL — default 1; 1 | 0.5: net d-side power of the direction, 1 = msign(M S) Sᵀ with
+#      S Sᵀ = Q̂^-1 (today), 0.5 = DiMuon's split S½ = D^-1/4 (I + U(K^-1/4 - I)Uᵀ); always passed explicitly as
+#      --lowrank_dside_power)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -187,6 +190,12 @@ else
     fi
     refresh_args=(--lowrank_refresh_every_frac "$lowrank_refresh_every_frac")
 fi
+lowrank_dside_power=${50:-1}
+case "$lowrank_dside_power" in
+    1|1.0) lowrank_dside_power=1.0 ;;
+    0.5) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_dside_power (50) must be 1 or 0.5, got '$lowrank_dside_power'" >&2; exit 2 ;;
+esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 extra_args=()
@@ -313,6 +322,7 @@ python train_lora.py \
     --head_block_base "$head_block_base" \
     --lowrank_floor_ref "$lowrank_floor_ref" \
     --lowrank_floor_pq_every "$lowrank_floor_pq_every" \
+    --lowrank_dside_power "$lowrank_dside_power" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \

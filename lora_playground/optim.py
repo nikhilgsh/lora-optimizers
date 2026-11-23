@@ -2504,6 +2504,13 @@ class CurvatureWhitenLoRA(Optimizer):
         LowRankCurvatureWhitenLoRA overrides it for lowrank_floor_ref="lambda_max"."""
         return self._rdinv(x, partner_trace=partner_trace)
 
+    # LowRankCurvatureWhitenLoRA lowrank_dside_power=0.5 (see `_dside_diag` there); off for every other class.
+    _dside_half = False
+
+    def _dside_diag(self, Q_isqrt, P_isqrt):
+        """The d-side diagonals the direction's whiten / unwhiten apply: D^-1/2 here (the same tensors)."""
+        return Q_isqrt, P_isqrt
+
     def _cw_diag_record(self, *, A_post, B_post, A_pre, B_pre, dA, dB,
                         lr, rho, sigma_A, sigma_B, sigma_WA, sigma_WB):
         """Diagnostics for one curvature-whiten step.
@@ -3722,6 +3729,7 @@ class CurvatureWhitenLoRA(Optimizer):
                 P_isqrt = self._rdinv_side(idxs, "B", P, partner_trace=Q.sum(dim=-1, keepdim=True))
             Q_dmp = Q_isqrt.square().reciprocal()
             P_dmp = P_isqrt.square().reciprocal()
+            _Qw, _Pw = self._dside_diag(Q_isqrt, P_isqrt)     # direction's d-side diagonals (lowrank_dside_power)
             if self._hb_on:     # head-block base: H̃^-1/2 of this group's head sides (head_block_base)
                 self._hb_prepare(idxs, Q, P)
             ss_A, ss_B = self._small_side_sides(
@@ -4090,8 +4098,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         inA = mhatA + (1.0 / lr) * cross_A
                         inB = mhatB + (1.0 / lr) * cross_B
                     if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
-                    zA = _whA(inA) * Q_isqrt.unsqueeze(1)
-                    zB = _whB(inB) * P_isqrt.unsqueeze(-1)
+                    zA = _whA(inA) * _Qw.unsqueeze(1)
+                    zB = _whB(inB) * _Pw.unsqueeze(-1)
                     if self.diag_metric and self._lowrank_group(idxs) is not None:
                         _lr = self._lowrank_group(idxs)
                         if self._hb_on:     # head-block base on q/k/v B and o A sides (head_block_base)
@@ -4140,8 +4148,8 @@ class CurvatureWhitenLoRA(Optimizer):
                             WA = self._hb_apply(idxs, "A", VA, VA * Q_isqrt.unsqueeze(1))
                             WB = self._hb_apply(idxs, "B", VB, VB * P_isqrt.unsqueeze(-1))
                         else:
-                            WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * Q_isqrt.unsqueeze(1)
-                            WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * P_isqrt.unsqueeze(-1)
+                            WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * _Qw.unsqueeze(1)
+                            WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * _Pw.unsqueeze(-1)
                     elif ss_A or ss_B:
                         WA = _unA(zA) * Q_isqrt.unsqueeze(1)
                         WB = _unB(zB) * P_isqrt.unsqueeze(-1)
@@ -4961,7 +4969,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_stagger=1, lowrank_innovation="off", lowrank_state="compact",
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
-                 lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, **kwargs):
+                 lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1,
+                 lowrank_dside_power=1.0, **kwargs):
         super().__init__(model, *args, **kwargs)
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
@@ -5098,6 +5107,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_floor_pq_every applies to lowrank_floor_ref='prequential' only")
         self._pq_skipped = False      # this step was not sampled (set by _pq_observe, read by _pq_select_cv)
         self._lf_init(lowrank_floor_ref)
+        self._dside_init(lowrank_dside_power)
         self._warm_linalg()
 
     # ── damping floor relative to λ_max of the full metric (lowrank_floor_ref) ──
@@ -5968,10 +5978,54 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 lam = s["FK"]
             else:
                 U, lam = self._U(s), s["K"]
-            out[side] = (U, lam - 1.0, lam.rsqrt() - 1.0)
+            out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
         return out
+
+    # ── net d-side power of the direction (lowrank_dside_power) ─────────────────
+    # Today (p = 1), A side in row form: S = D^-1/2 X, X = I + U(K^-1/2 - I)Uᵀ = R̂^-1/2 (Uᵀ U = I),
+    #     z = M S,  W = msign(z) Sᵀ,  S Sᵀ = D^-1/2 R̂^-1 D^-1/2 = Q̂^-1,
+    # so the step is (M Q̂^-1 Mᵀ)^-1/2 M Q̂^-1: net d-side power 1. With p = 1/2 (DiMuon's split, half the power on each
+    # side of msign): S½ = D^-1/4 X½, X½ = I + U(K^-1/4 - I)Uᵀ = R̂^-1/4,
+    #     S½ S½ᵀ = D^-1/4 R̂^-1/2 D^-1/4 = N^-1,   N = D^1/4 R̂^1/2 D^1/4,
+    # and the step is (M N^-1 Mᵀ)^-1/2 M N^-1. N is the metric Q̂ = D^1/2 R̂ D^1/2 with each factor at power 1/2, in the
+    # same factored form: N = Q̂^1/2 exactly when D commutes with UUᵀ (e.g. D constant on span U), det N = det Q̂^1/2
+    # always, and in general N ≠ Q̂^1/2. msign(M S½ O)(S½ O)ᵀ = msign(M S½) S½ᵀ (O orthogonal) makes the step a function of N alone. D keeps
+    # the deployed floor under the power: D^-1/4 = (q/q_max + δ)^-1/4. B mirrors on the left. The merged magnitude rule
+    # is applied to the resulting W_A, W_B unchanged. Nothing else reads the power: the estimator (q̂, p̂, sketch), the
+    # r side and the realized metric Q̂ (realized_dside_metric / applied_dside_factors) are power-1 objects.
+    def _dside_init(self, lowrank_dside_power):
+        p = float(lowrank_dside_power)
+        if p not in (1.0, 0.5):
+            raise ValueError(f"lowrank_dside_power must be 1 or 0.5, got {lowrank_dside_power!r}")
+        self.lowrank_dside_power = p
+        if p == 1.0:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (self.lowrank_floor_ref != "diag_max", "lowrank_floor_ref='diag_max'"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (self._hb_on, "head_block_base='off'"),
+            (getattr(self, "_rsw_on", False), "cw_rside_whiten='msign'"),
+            (self.cw_picard_iters != 1, "cw_picard_iters=1"),
+            (self.flat_outer or not self.use_polar, "the full msign direction (use_polar, not flat_outer)"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_dside_power=0.5 requires " + ", ".join(bad))
+        self._dside_half = True
+
+    def _dside_diag(self, Q_isqrt, P_isqrt):
+        """D^-p/2 on each d side for the direction: D^-1/2 (p = 1, the same tensors) or D^-1/4 (p = 1/2)."""
+        if not self._dside_half:
+            return Q_isqrt, P_isqrt
+        return Q_isqrt.sqrt(), P_isqrt.sqrt()
+
+    def _dside_kpow(self, lam):
+        """K^-p/2 for the rank-k factor X = I + U(K^-p/2 - I)Uᵀ that `_lowrank_isqrt` applies (p = lowrank_dside_power)."""
+        if not self._dside_half:
+            return lam.rsqrt()
+        return lam.rsqrt().sqrt()
 
     @staticmethod
     def _lowrank_gram(lr, side, F, dmp):
@@ -15983,6 +16037,7 @@ def build_optimizer(
     head_block_base: str = "off",
     lowrank_floor_ref: str = "diag_max",
     lowrank_floor_pq_every: int = 1,
+    lowrank_dside_power: float = 1.0,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

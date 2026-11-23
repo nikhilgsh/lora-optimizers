@@ -1501,6 +1501,12 @@ def make_parser():
                         help="kl-lowrank-polar-lora, --lowrank_floor_ref prequential only: add the step's gradient "
                              "to the selector's window (moments, or the first window's CV folds) only on steps "
                              "t with t %% N == 0 (default 1 = every step).")
+    parser.add_argument("--lowrank_dside_power", type=float, choices=[1.0, 0.5], default=1.0,
+                        help="kl-lowrank-polar-lora: net d-side power of the direction. 1 (default): "
+                             "msign(M S) S^T with S S^T = D^-1/2 R^-1 D^-1/2 (the full metric inverse). 0.5: DiMuon's "
+                             "split, S = D^-1/4 (I + U(K^-1/4 - I)U^T), S S^T = D^-1/4 R^-1/2 D^-1/4 (each metric "
+                             "factor at power 1/2; D keeps its delta floor under the power). Needs "
+                             "--lowrank_floor_ref diag_max, --head_block_base off, --lowrank_innovation off.")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
@@ -2164,6 +2170,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
     for flag, off in (("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None)):
         if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
             raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     # Pass the bare PEFT model (not DDP/compile-wrapped) so the optimizer's
     # lora_A/lora_B traversal works regardless of wrapping. The pair_state
     # tensors hold direct references to the underlying nn.Parameter objects,
@@ -2253,6 +2261,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         head_block_base=args.head_block_base,
         lowrank_floor_ref=args.lowrank_floor_ref,
         lowrank_floor_pq_every=args.lowrank_floor_pq_every,
+        lowrank_dside_power=getattr(args, "lowrank_dside_power", 1.0),
         cw_rebalance_every=args.cw_rebalance_every,
         cw_rside_switch_step=rside_switch_step(args),
         cw_rside_estimator=args.cw_rside_estimator,
@@ -2483,6 +2492,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "head_block_base": getattr(optimizer, "head_block_base", args.head_block_base),
             "lowrank_floor_ref": getattr(optimizer, "lowrank_floor_ref", args.lowrank_floor_ref),
             "lowrank_floor_pq_every": getattr(optimizer, "lowrank_floor_pq_every", args.lowrank_floor_pq_every),
+            "lowrank_dside_power": getattr(optimizer, "lowrank_dside_power", getattr(args, "lowrank_dside_power", 1.0)),
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),
             "cw_rside_switch_frac": args.cw_rside_switch_frac,
             "cw_rside_switch_step": getattr(optimizer, "cw_rside_switch_step", rside_switch_step(args)),

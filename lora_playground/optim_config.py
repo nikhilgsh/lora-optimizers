@@ -164,6 +164,9 @@ class OptimizerConfig:
     lowrank_floor_ref: str = "diag_max"
     # "prequential" only: observe the window sample on every N-th step (1 = every step).
     lowrank_floor_pq_every: int = 1
+    # kl-lowrank-polar-lora: net d-side power of the direction. 1 = msign(M S) Sᵀ with S Sᵀ = Q̂^-1 (default);
+    # 0.5 = DiMuon's split, S½ = D^-1/4 (I + U(K^-1/4 - I)Uᵀ), S½ S½ᵀ = D^-1/4 R̂^-1/2 D^-1/4.
+    lowrank_dside_power: float = 1.0
     # Re-factor every pair into the balanced gauge (B'ᵀB' = A'A'ᵀ, same BA) every K
     # steps; 0 = off. CurvatureWhitenLoRA protagonist path only.
     cw_rebalance_every: int = 0
