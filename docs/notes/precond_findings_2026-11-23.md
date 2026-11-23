@@ -47,7 +47,11 @@ Recipe − DiMuon at step 250: −0.001 under AMUSE vs −0.016 under WSD. The m
 
 ## 4. Structure in the MLP metrics (parked)
 
-**up_proj output side (up_B).** Weight-structured form `u_wB` = $K \odot (\mu\mu^\top + \operatorname{diag} r)$ with $K = W_{\rm down}^\top S W_{\rm down}$, $S$ the stored down_B Nyström metric, $\mu$ the δ-energy-weighted mean gate, plus the rank-256 correction (`results/wstruct_closure/summary.txt`, commit 647fdc46). $\Delta J$ vs matched Nyström: wins at layers 0–13, ties at 14, loses at 15 (+341; +82 with the $\lambda_{\max}$ floor on both arms); 16-layer sum −23934 ($\approx$ −3e-4 loss) against −8629 for the equal-memory rank-512 oracle. Fails the "beats Nyström and equal-memory rank at every layer" bar. On Qwen2.5-1.5B (step 562, layers 3/23) the δ-weighted Sinkhorn form is 0.37/0.64× Nyström, while the plain $K\odot\Phi$ model fails (1.20×) because gate pattern and error are 3–5× more dependent there.
+**up_proj output side (up_B).** Weight-structured form `u_wB` = $K \odot (\mu\mu^\top + \operatorname{diag} r)$ with $K = W_{\rm down}^\top S W_{\rm down}$, $S$ the stored down_B Nyström metric, $\mu$ the δ-energy-weighted mean gate, plus the rank-256 correction (`results/wstruct_closure/summary.txt`, commit 647fdc46). $\Delta J$ vs matched Nyström: wins at layers 0–13, ties at 14, loses at 15 (+341; +82 with the $\lambda_{\max}$ floor on both arms); 16-layer sum −23934 ($\approx$ −3e-4 loss) against −8629 for the equal-memory rank-512 oracle. **Late-layer mitigation** (`results/wstruct_closure/mitigate_summary.txt`, commits f8c5ff1a, 147d16fa): a blend toward Nyström,
+$$
+M_\rho = (1-\rho)\,M_{\rm struct} + \rho\,M_{\rm Nys},
+$$
+with $\rho$ per pair-side chosen by likelihood on an inner split, is better than matched Nyström at all 16 layers: sum −25192 (−25379 adding a selected correction damping and 24 gate draws; −23934 unblended). The chosen $\rho$ is 0 at layers 3–10, 0.3–0.5 at 12–14 and 0.7 at 15; $\rho=1$ recovers Nyström, so the rule cannot lose beyond selection noise. A ridge alone leaves layer 15 at +305; more gate draws move $J$ by ≤ 13 nats; the correction's fixed $10^{-4}$ damping accounted for about half of the layer-15 loss. Value: −12690 KL nats over 16 layers ≈ 790 per layer ≈ −3.2e-4 final loss (one checkpoint, one held-out fold; the inverse-root route, diag + rank ≤ 2560 via a Gram, is derived, not numerically checked; deployment would choose $\rho$ online by the prequential rule of §3). On Qwen2.5-1.5B (step 562, layers 3/23) the δ-weighted Sinkhorn form is 0.37/0.64× Nyström, while the plain $K\odot\Phi$ model fails (1.20×) because gate pattern and error are 3–5× more dependent there.
 
 **down_proj input side (down_A).** Headroom is large but not low-rank (the token-exact moment is 0.10–0.17× Nyström; half the residual KL needs ≈ 540 directions). Under the cheap-inverse-root constraint, no channel-block, gate-mixture or per-group form beats giving Nyström the same extra rank (`results/downA_structure/`). One variant does at equal memory: the least-squares linear part of $h$ in the MLP input $x$, $KC^{-1}K^\top$ cut to 256 directions plus the correction, beats the rank-512 oracle on layers 3/11/15 under both scores (`results/downA_jacobian/`, commit 137bdec3); it is down_proj-specific and its accumulator needs sketching. The external reviewer's Gaussian Jacobian model rests on a false premise ($\|K - JC\|/\|K\| = 0.63$–$0.71$).
 
@@ -73,6 +77,6 @@ Recipe − DiMuon at step 250: −0.001 under AMUSE vs −0.016 under WSD. The m
 | online prequential floor | open, being implemented |
 | robustness of the likelihood floor across Qwen, B16/9k, other $k$, moving parameters | open, offline |
 | whether the layer-15 post-msign step geometry costs loss | open, needs a training run |
-| up_B weight-structured form; down_A least-squares form | parked |
+| up_B weight-structured form (blend fixes late layers, ≈ −3.2e-4); down_A least-squares form | parked |
 | width-tied rank $k \propto d_{\rm side}^{1/2}$ | parked, strongest remaining lever on size |
 | self-tuning EMA decay of the curvature statistics | parked until the floor rule is validated |
