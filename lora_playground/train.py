@@ -2809,6 +2809,9 @@ def main():
             optimizer=optimizer,
             scheduler=scheduler,
         )
+        if resume_state is not None and sf is not None:
+            log_event({"event": "sf_resume", "step": resume_state["step"], **sf.state_summary(),
+                       "beta_y": sf.beta_y, "guard_hits": sf.guard_hits})
         if resume_state is not None:
             resume_event = _resume_lineage_event(
                 _attempt,

@@ -314,3 +314,32 @@ def test_merged_probe_is_zero_while_x_tracks_z_and_positive_after():
         probe.update()
     g = probe.gaps()
     assert 0 < g["merged_gap_x"] < 1
+
+
+@pytest.mark.parametrize("opt_type", ["dimuon-lora", "kl-lowrank-polar-lora"])
+def test_polyak_alpha_and_trajectory_do_not_depend_on_lr(opt_type):
+    """Under Polyak, --lr only sets where the base's direction is evaluated; for a base whose step is linear in lr
+    the outer step alpha_t and the trajectory are the same at any lr."""
+    runs = []
+    for lr in (1e-2, 3e-2):
+        torch.manual_seed(0)
+        m = _ToyModel()
+        base = _make(opt_type, m)
+        for g in base.param_groups:
+            g["lr"] = lr
+        o = sfm.from_args(_ns(schedule_free="on", lr=lr, sf_warmup_steps=2, sf_c_warmup=2), base)
+        alphas = []
+        for _ in range(6):
+            _step(m, o)
+            alphas.append(o.last["alpha"])
+        runs.append((alphas, [p.detach().clone() for p in m.parameters()]))
+    a0, a1 = torch.tensor(runs[0][0]), torch.tensor(runs[1][0])
+    # Step 1 from one state: alpha is the same to float precision.
+    torch.testing.assert_close(a1[:2], a0[:2], rtol=1e-4, atol=0)
+    # Later steps differ only by the recovery rounding d = (p_before - p_after)/lr, relative error
+    # ~ eps32 |p| / (lr |O|) ~ 1e-5..1e-4 at these lrs; this toy's alpha ~ 1 steps through DiMuon's fp16 polar
+    # map amplify it to < 1e-2 by step 6. The Nystrom base stays at float precision throughout.
+    tol = 1e-4 if opt_type == "kl-lowrank-polar-lora" else 2e-2
+    torch.testing.assert_close(a1, a0, rtol=tol, atol=0)
+    for a, b in zip(runs[0][1], runs[1][1]):
+        assert ((b - a).norm() / a.norm()).item() < 5 * tol

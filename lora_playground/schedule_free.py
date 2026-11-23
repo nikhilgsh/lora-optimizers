@@ -385,6 +385,7 @@ class ScheduleFreeWrapper:
                      "gd_nonpos": self.gd_nonpos}
         if self.log_every > 0 and (t % self.log_every == 0 or t == 1):
             ev = dict(self.last)
+            ev.update(self.state_summary())
             ev["grad_nuclear"] = sum(torch.linalg.matrix_norm(g, ord="nuc").item() if g.dim() == 2
                                      else g.abs().sum().item() for g in grads if g is not None)
             self.history.append(ev)
@@ -404,6 +405,15 @@ class ScheduleFreeWrapper:
             with torch.no_grad():
                 for buf, p in zip(self._tmp, self.params):
                     p.copy_(buf)
+
+    @torch.no_grad()
+    def state_summary(self) -> dict:
+        """Scalars plus ||z||, ||x||, ||z - x||: a resume check compares these across the save / load."""
+        zn = math.sqrt(sum(z.square().sum().item() for z in self.z))
+        xn = math.sqrt(sum(x.square().sum().item() for x in self.x))
+        zx = math.sqrt(sum((z - x).square().sum().item() for z, x in zip(self.z, self.x)))
+        return {"k": self.k, "weight_sum": self.weight_sum, "gmax": self.gmax, "e_ema": self.e_ema,
+                "n_ema": self.n_ema, "z_norm": zn, "x_norm": xn, "zx_norm": zx}
 
     def drain_events(self) -> list:
         h, self.history = self.history, []
