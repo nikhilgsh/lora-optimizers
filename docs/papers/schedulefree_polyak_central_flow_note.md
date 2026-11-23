@@ -164,3 +164,33 @@ When each run uses its own noisy EMA step, the jiggle comes out 7–80% above th
 - **β schedule.** Balancing heat (∝ 1−β) against shipped noise (∝ 1/((1−β)t)) suggests a horizon-free 1−β\_t ∝ t^(−1/2). This is back-of-envelope.
 - **Optimal temperature is unknown.** The theory gives a direct dial (ρ), not its best setting.
 - **No network validation yet.** All checks are on toys.
+
+## Addendum: same-minibatch bias of the per-run Polyak step
+
+*Added after the verbatim note; measured with `scripts/theory/sf_polyak_cold_diag.py` (results in `results/toy_sf/cold_diag.json`), linear regression with d = 10, λ from 0.5 to 2, σ = 1, β = β_p = 0.9, f\* = 0, 30k steps, 64 replicas.*
+
+**Result.** With per-run EMA steps as implemented in `lora_playground/schedule_free.py`, SF+ (I\_t on, m = 1) runs **cold** at small batch, the opposite sign to the Checks paragraph above:
+
+| variant | gap\_y/L\*, B = 1 | B = 8 | B = 64 |
+| --- | --- | --- | --- |
+| prediction (★) | 0.0476 | 0.0476 | 0.0476 |
+| SF+ per-run (I on, m = 1) | 0.020 | 0.042 | 0.047 |
+| I-free per-run, m = 2/(2−β) | 0.051 | 0.048 | 0.047 |
+| SF+, I\_t from the exact gradient | 0.045 | 0.045 | |
+| SF+, one ensemble-mean step shared by all runs | 0.049 | 0.048 | |
+
+**Mechanism (fits the data; not yet derived separately).** The step size and the step use the same minibatch. Through the numerator EMA, α\_t contains (1−β\_p) m β ⟨g\_t, z − x⟩/ê, and multiplying by the step −α\_t g\_t leaves a mean drift
+
+$$
+\mathbb E[\Delta z] \ni -\frac{(1-\beta_p)\, m\, \beta}{\hat e}\, \mathbb E[g g^\top]\,(z - x),
+$$
+
+which pulls z toward x with weight from the noise covariance C/B and damps the jiggle. The frozen-step flow behind (★) omits this term, which is why the ensemble-mean step reproduces (★) and per-run steps do not. Cutting the same-batch link (exact-gradient I\_t, or a shared step) restores the prediction. The I-free variant has no ⟨g\_t, z − x⟩ term and matches (★) at every batch size.
+
+**Ruled out.** The max(0, ·) clip (after the EMA only 1.2% of steps clip at B = 1, and a positive floor changes nothing); a transient (10× more steps gives the same gap); the EMA itself (removing it makes SF+ colder or divergent).
+
+**Open discrepancy.** The Checks paragraph reports per-run steps 7–80% *above* the prediction, larger with I\_t. Neither the wrapper nor any variant above reproduces that sign; an I\_t from a fresh minibatch gives +30% at B = 1. The per-run implementation behind that paragraph must differ in some detail not identified here.
+
+**Consequences.**
+- The bias scales with the noise share of g, so it fades at large batch (−2% at B = 64); the LLM runs at B128 with gradient accumulation should sit close to (★).
+- ScheduleFree+ (arXiv 2605.19095, §5) already requires the weight at step t to be independent of the sampling noise at t. A Polyak scalar built only from statistics up to t − 1 (`--sf_polyak_lag on`) satisfies that and should remove the bias; its toy check is pending.
