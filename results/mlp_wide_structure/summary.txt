@@ -213,13 +213,6 @@ sum |    24109     8326     5999     6054    19089    16625    16649    12446   
   3 | nys   1161.8 d1    151.7 d2    192.6 d3   1290.8 c   1431.0 c_u   1516.6
  11 | nys   1021.7 d1    101.2 d2    265.1 d3   1137.7 c   1374.7 c_u   1538.9
 
-TABLE F (KL-optimal diagonal, up_B, held-out, 2 folds). dfit_<m> = D P D with D the KL-optimal diagonal for the fit-half truth (nlalib.spd.gaussian_kl_diag_rescale: symmetric balancing of P^-1 ⊙ T); u_ = + rank-256 correction. <m> alone = the truth-diagonal calibration (D variant) or raw, as before. Ratios to nys.
-  L |      nys |           c      dfit_c    u_dfit_c  c_m1_reuse dfit_c_m1_reuse u_dfit_c_m1_reuse c_kernel_xnys dfit_c_kernel_xnys u_dfit_c_kernel_xnys
- 14 |   1095.0 |        1.61        7.16        1.28        1.59        2.90        1.06        1.26        4.65        0.95
- 15 |    769.0 |        2.47       14.97        1.97        1.84       12.20        1.11        1.66        2.91        1.16
-sum |     1864 |        1.97       10.38        1.57        1.70        6.74        1.08        1.42        3.93        1.04
-  worst layer: c 2.47, dfit_c 14.97, u_dfit_c 1.97, c_m1_reuse 1.84, dfit_c_m1_reuse 12.20, u_dfit_c_m1_reuse 1.11, c_kernel_xnys 1.66, dfit_c_kernel_xnys 4.65, u_dfit_c_kernel_xnys 1.16
-
 TABLE GL (gate_B assumption ladder, held-out: per-token statistics from even draws of the gate rows, truth half = odd draws). Rungs as TABLE L with a = W_dᵀδ, ψ = u ⊙ SiLU'(g), w = ‖A_gate x‖². DEP = dependence: token = corr_t(‖x1‖², ‖x2‖²); chan = 10/50/90% over channels of corr_t(x1_i², x2_i²); up (a, φ), gate (a, ψ), down (u, φ).
   L |      nys     Tfit       d1       d2       d3        c      c_u
   3 |    300.7    101.0    117.6    123.5    571.7    437.3    437.3
