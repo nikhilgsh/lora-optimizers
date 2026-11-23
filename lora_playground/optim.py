@@ -6646,10 +6646,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
             Uw = sc.unsqueeze(-1) * U_all.index_select(0, jt).float()
             U, Kc, Kh = self._ns_core(Qg, Kfull, Uw)
-            if os.environ.get("LORA_NS_DUMP") and not bool(torch.isfinite(Kh).all() & torch.isfinite(U).all()):
+            dump_all = os.environ.get("LORA_NS_DUMP_ALL")       # debug: a directory; every refresh batch's inputs
+            if dump_all or (os.environ.get("LORA_NS_DUMP")
+                            and not bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())):
+                path = (os.path.join(dump_all, f"ns_{step}_{side}_{idxs[js[0]]}.pt") if dump_all
+                        else os.environ["LORA_NS_DUMP"])     # debug: inputs of a non-finite "ns" core
                 torch.save({"Qg": Qg.cpu(), "Kfull": Kfull.cpu(), "Uw": Uw.cpu(), "Y": Y.cpu(), "Om": Om.cpu(),
-                            "nu": nu.cpu(), "F": F.cpu(), "idxs": [idxs[j] for j in js], "side": side, "step": step},
-                           os.environ["LORA_NS_DUMP"])      # debug: inputs of a non-finite "ns" core
+                            "nu": nu.cpu(), "F": F.cpu(), "idxs": [idxs[j] for j in js], "side": side, "step": step,
+                            "finite": bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())}, path)
             self._refresh_write_ns(idxs, js, jt, side, s, step, U, Kc, Kh, raw.clamp_min(floor), d, k, ell)
             return
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
