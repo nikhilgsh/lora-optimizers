@@ -1,0 +1,6 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562", "step": 562, "pairs": 112, "optimizer": "kl-lowrank-polar-lora", "sec": 29.7}
+{"event": "directions_done", "cos_A_min": 0.9279797673225403, "cos_B_min": 0.8448390364646912, "sec": 34.9}
+{"event": "null_done", "n": 224, "sec": 84.1}
+{"event": "check", "min_cos": 0.9999998807907104, "median_cos": 1.0, "sec": 84.5}
+{"event": "done", "out": "results/rside_mixed_geometry/s562.json", "sec": 84.6}

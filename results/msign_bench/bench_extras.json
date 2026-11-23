@@ -1,0 +1,75 @@
+{
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "torch": "2.7.0+cu128",
+ "args": {
+  "out": "results/msign_bench/bench_extras.json",
+  "ckpt": null,
+  "warmup": 20,
+  "iters": 100,
+  "extras": true
+ },
+ "git": "9e411325b520872e462004ee6dc75300c4a4b0c6",
+ "timing": {
+  "recipe_ns5/eager": {
+   "median_ms": 20.733888626098633,
+   "p10_ms": 20.68006706237793,
+   "p90_ms": 21.896831512451172,
+   "iters": 100,
+   "first_call_s": 0.35
+  },
+  "recipe_ns5/compile_dynamic=False": {
+   "median_ms": 19.170303344726562,
+   "p10_ms": 19.040462493896484,
+   "p90_ms": 19.404069900512695,
+   "iters": 100,
+   "first_call_s": 13.88
+  },
+  "dimuon_fp32/eager": {
+   "median_ms": 40.89958572387695,
+   "p10_ms": 40.67634201049805,
+   "p90_ms": 41.15639877319336,
+   "iters": 100,
+   "first_call_s": 0.04
+  },
+  "dimuon_fp32/compile_dynamic=False": {
+   "median_ms": 40.919776916503906,
+   "p10_ms": 40.65107727050781,
+   "p90_ms": 41.25816345214844,
+   "iters": 100,
+   "first_call_s": 4.56
+  }
+ },
+ "recipe_group_sizes": [
+  32,
+  32,
+  32,
+  16
+ ],
+ "dimuon_group_shapes": [
+  [
+   96,
+   256,
+   2048
+  ],
+  [
+   48,
+   2048,
+   256
+  ],
+  [
+   32,
+   512,
+   256
+  ],
+  [
+   32,
+   8192,
+   256
+  ],
+  [
+   16,
+   256,
+   8192
+  ]
+ ]
+}

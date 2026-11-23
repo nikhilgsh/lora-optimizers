@@ -1,0 +1,24 @@
+{"cfg": "recipe/eager", "median_ms": 25.088415145874023, "p10_ms": 24.958471298217773, "p90_ms": 25.163923263549805, "iters": 100, "first_call_s": 4.27}
+{"cfg": "dimuon/eager", "median_ms": 12.560256004333496, "p10_ms": 12.464905738830566, "p90_ms": 12.59022045135498, "iters": 100, "first_call_s": 10.96}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/compile_fx.py:236: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe/compile_dynamic=True", "median_ms": 22.180192947387695, "p10_ms": 21.939821243286133, "p90_ms": 22.299163818359375, "iters": 100, "first_call_s": 11.73}
+{"cfg": "dimuon/compile_dynamic=True", "median_ms": 11.217280387878418, "p10_ms": 11.112038612365723, "p90_ms": 11.262989044189453, "iters": 100, "first_call_s": 4.83}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe/compile_dynamic=False", "median_ms": 21.906272888183594, "p10_ms": 21.830602645874023, "p90_ms": 21.980470657348633, "iters": 100, "first_call_s": 6.07}
+{"cfg": "dimuon/compile_dynamic=False", "median_ms": 10.804672241210938, "p10_ms": 10.538623809814453, "p90_ms": 10.831865310668945, "iters": 100, "first_call_s": 6.64}
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "agree_raw", "min": 0.9866207838058472, "median": 0.9961151480674744, "n_below_0999": 224}
+{"event": "agree_whitened", "min": 0.9959143996238708, "median": 0.9962395429611206, "n_below_0999": 224}
+{"event": "done", "out": "results/msign_bench/bench.json"}

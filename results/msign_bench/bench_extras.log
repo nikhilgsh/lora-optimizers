@@ -1,0 +1,15 @@
+{"cfg": "recipe_ns5/eager", "median_ms": 20.733888626098633, "p10_ms": 20.68006706237793, "p90_ms": 21.896831512451172, "iters": 100, "first_call_s": 0.35}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/compile_fx.py:236: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_ns5/compile_dynamic=False", "median_ms": 19.170303344726562, "p10_ms": 19.040462493896484, "p90_ms": 19.404069900512695, "iters": 100, "first_call_s": 13.88}
+{"cfg": "dimuon_fp32/eager", "median_ms": 40.89958572387695, "p10_ms": 40.67634201049805, "p90_ms": 41.15639877319336, "iters": 100, "first_call_s": 0.04}
+{"cfg": "dimuon_fp32/compile_dynamic=False", "median_ms": 40.919776916503906, "p10_ms": 40.65107727050781, "p90_ms": 41.25816345214844, "iters": 100, "first_call_s": 4.56}
+{"event": "done", "out": "results/msign_bench/bench_extras.json"}
