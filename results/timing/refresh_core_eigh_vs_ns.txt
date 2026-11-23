@@ -1,0 +1,38 @@
+Nystrom refresh core: --lowrank_refresh_core eigh (default) vs ns (eigendecomposition-free)
+State: recipe checkpoint mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step1125
+(Llama-3.2-1B r256, k = 256, l = 320, one-sided, merged-fro, compact state; 112 pairs x 2 sides, 4 shape groups).
+Hardware: 1x NVIDIA RTX PRO 6000 Blackwell Server Edition (gpu partition, not preemptible), arms back to back.
+
+1. Forced refresh wall (all 224 pair-sides), seconds
+                                             eigh      ns
+  direct (scripts/diag/lowrank_refresh_core_check.py; median of 3 calls from the reloaded state, 1 warm call first)
+                                             0.975     0.220
+  production entry (scripts/bench/refresh_core_timing.py; train_lora.py resume, compiled model + step,
+  LORA_PROFILE_FORCE_REFRESH=1126; unprofiled call after each profiled one)
+                                             0.733 / 0.756   0.189 / 0.189
+  profiled call 2: GPU kernel time           684 ms    158 ms
+                   cudaStreamSynchronize     2067      97
+                   cudaLaunchKernel          95867     12967
+  ns first call of a process: 16.0 s profiled -- the one-time torch.compile of gram_ns_inv_sqrt at the new
+  l x l / k x k shapes (enable_kernel_compile, --compile); the next call 0.189 s.
+
+2. optimizer.step (synchronized, steps 1130..1145 without refresh, compiled step reduce-overhead, B128)
+  median optim_sec: eigh 35.88 ms, ns 36.38 ms (+0.50 ms: the r x k x k core matmuls of the matrix core)
+  step_sec median: eigh 11.454 s, ns 11.465 s
+
+3. Amortized per step at --lowrank_refresh_every 200
+  eigh: 35.88 + 745/200 = 39.6 ms;  ns: 36.38 + 189/200 = 37.3 ms  (-2.3 ms/step; plus ~16 s once per process)
+
+4. Equivalence on the same state (one forced refresh, then one optimizer step with zero gradients, lr 1e-3)
+  results/refresh_core/check1125_blackwell.json, 224 pair-sides:
+    op_cos   cos(z X_eigh, z X_ns), z = m D^-1/2, X = the applied R^-1/2: min 0.99975, median 0.99998
+    step_cos cos(dX_eigh, dX_ns) of the optimizer's own step:           min 0.99945, median 0.99994
+    step_rel |dX_ns - dX_eigh| / |dX_eigh|:                            max 0.033,   median 0.009
+    near-null share (layers 3/11/15, cuts 1e-5/1e-4/1e-3 of the eigh metric's lambda_max): max |change| 5.7e-4
+  NS_SUBSPACE_ITERS sensitivity (A6000, same state): 4 -> step_cos min 0.9975; 24 (default) -> 0.99928;
+  64 -> 0.99939. The residual is the selection boundary (eigenvalues near the 256th/257th KL mass), not
+  convergence.
+
+Commands
+  python scripts/diag/lowrank_refresh_core_check.py --ckpt <ckpt_step1125> --out results/refresh_core/check1125_blackwell.json
+  python scripts/bench/refresh_core_timing.py --out_dir <dir> --steps 20 [--repo <checkout with data/, logs/> --code <checkout>]
