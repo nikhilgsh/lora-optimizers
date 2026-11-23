@@ -1,0 +1,110 @@
+{"cfg": "recipe_fp32_it8/compile_dynamic=False", "median_ms": 23.34272003173828, "p10_ms": 22.07841682434082, "p90_ms": 23.519250869750977, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/compile_fx.py:236: UserWarning: TensorFloat32 tensor cores for float32 matrix multiplication available but not enabled. Consider setting `torch.set_float32_matmul_precision('high')` for better performance.
+  warnings.warn(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp32_it8/compile_dynamic=True", "median_ms": 22.20137596130371, "p10_ms": 21.94774055480957, "p90_ms": 22.303203582763672, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp32_it5/compile_dynamic=False", "median_ms": 19.06211280822754, "p10_ms": 18.964221954345703, "p90_ms": 19.126718521118164, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp32_it5/compile_dynamic=True", "median_ms": 19.18707275390625, "p10_ms": 19.072668075561523, "p90_ms": 19.302783966064453, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp32_it6/compile_dynamic=False", "median_ms": 20.042879104614258, "p10_ms": 19.915863037109375, "p90_ms": 20.17011833190918, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp32_it6/compile_dynamic=True", "median_ms": 20.166336059570312, "p10_ms": 19.916105270385742, "p90_ms": 20.311416625976562, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it5/compile_dynamic=False", "median_ms": 6.636256217956543, "p10_ms": 6.606675148010254, "p90_ms": 6.767660617828369, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it5/compile_dynamic=True", "median_ms": 7.21676778793335, "p10_ms": 7.0775041580200195, "p90_ms": 7.315426826477051, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_bf16_it5/compile_dynamic=False", "median_ms": 9.837471961975098, "p10_ms": 9.442607879638672, "p90_ms": 9.862098693847656, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_bf16_it5/compile_dynamic=True", "median_ms": 10.321503639221191, "p10_ms": 9.88958740234375, "p90_ms": 10.34598445892334, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it6/compile_dynamic=False", "median_ms": 7.147488117218018, "p10_ms": 7.025599956512451, "p90_ms": 7.227410793304443, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it6/compile_dynamic=True", "median_ms": 7.746016025543213, "p10_ms": 7.552076816558838, "p90_ms": 7.800755500793457, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it8/compile_dynamic=False", "median_ms": 8.08892822265625, "p10_ms": 7.8448286056518555, "p90_ms": 8.120377540588379, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "recipe_fp16_it8/compile_dynamic=True", "median_ms": 8.773632049560547, "p10_ms": 8.504246711730957, "p90_ms": 8.822688102722168, "iters": 100, "dynamic": true}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "dimuon_gram_fp16_it5/compile_dynamic=False", "median_ms": 6.700160026550293, "p10_ms": 6.672969818115234, "p90_ms": 6.819712162017822, "iters": 100, "dynamic": false}
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_inductor/lowering.py:1725: FutureWarning: `torch._prims_common.check` is deprecated and will be removed in the future. Please use `torch._check*` functions instead.
+  check(
+{"cfg": "dimuon_gram_fp16_it5/compile_dynamic=True", "median_ms": 7.044256210327148, "p10_ms": 7.034774303436279, "p90_ms": 7.138806343078613, "iters": 100, "dynamic": true}
+{"cfg": "dimuon_fp16_it5/compile_dynamic=False", "median_ms": 10.824992179870605, "p10_ms": 10.511913299560547, "p90_ms": 10.853269577026367, "iters": 100, "dynamic": false}
+{"cfg": "dimuon_fp16_it5/compile_dynamic=True", "median_ms": 11.031423568725586, "p10_ms": 10.77951717376709, "p90_ms": 11.056483268737793, "iters": 100, "dynamic": true}

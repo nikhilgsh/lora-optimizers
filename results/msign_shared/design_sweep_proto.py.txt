@@ -1,0 +1,81 @@
+"""Prototype knobs for a mixed-precision Gram-space PolarExpress (scratch)."""
+import contextlib
+import torch
+import lora_playground.optim as O
+from lora_playground.third_party import dimuon as DM
+
+
+@contextlib.contextmanager
+def tf32(on):
+    prev = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = on
+    try:
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = prev
+
+
+def rect(a, b, gemm):
+    """rectangular product a @ b."""
+    if gemm == "bf16out":
+        return (a.bfloat16() @ b.bfloat16()).float()
+    if gemm == "bf16x":       # bf16-rounded inputs, exact products under tf32 (10-bit mantissa >= 7), fp32 acc/out
+        with tf32(True):
+            return a.bfloat16().float() @ b.bfloat16().float()
+    if gemm == "fp16out":
+        return (a.half() @ b.half()).float()
+    if gemm == "bf16h":       # caller decides: gram products use bf16x, apply products bf16out
+        raise ValueError("bf16h is resolved by the caller")
+    if gemm == "tf32":
+        with tf32(True):
+            return a @ b
+    if gemm == "fp32":
+        with tf32(False):
+            return a @ b
+    raise ValueError(gemm)
+
+
+def sq(a, b, it):
+    if it == "bf16":
+        return (a.bfloat16() @ b.bfloat16()).float()
+    if it == "fp16":
+        return (a.half() @ b.half()).float()
+    with tf32(it == "tf32"):
+        return a @ b
+
+
+def gram_pe(X, nsteps=5, gemm="bf16x", it="fp32", restart_at=2, restart_mode="rect", coeffs="recipe",
+            safety=1.05, sym=True):
+    """X: (n, p, q) already Frobenius-normalized."""
+    X = X.float()
+    tall = X.shape[-2] > X.shape[-1]
+    X0 = (X.mT if tall else X) / safety
+    cs = O._polar_express_horizon_coeffs(nsteps) if coeffs == "recipe" else list(DM.PE_COEFFICIENTS)[:nsteps] if coeffs == "dimuon" else None
+    r = X0.shape[-2]
+    eye = torch.eye(r, device=X.device).expand(X0.shape[0], r, r)
+    gg, ga = ("bf16x", "bf16out") if gemm == "bf16h" else (gemm, gemm)
+    if coeffs.startswith("compose:"):
+        cs = O._polar_express_compose_coeffs(l_init=float(coeffs.split(":")[1]), num_iters=nsteps)
+    R0 = rect(X0, X0.mT, gg)
+    if sym:
+        R0 = 0.5 * (R0 + R0.mT)
+    R, Q = R0, eye.clone()
+    for t, (a, b, c) in enumerate(cs, start=1):
+        if restart_at is not None and t == restart_at + 1:
+            if restart_mode == "rect":
+                X0 = rect(Q, X0, ga)
+                R = rect(X0, X0.mT, gg)
+                Q = eye.clone()
+            else:     # gram: R = Q R0 Qᵀ, Q kept
+                R = sq(sq(Q, R0, it), Q.mT, it)
+            if sym:
+                R = 0.5 * (R + R.mT)
+        R2 = sq(R, R, it)
+        M = b * R + c * R2
+        M.diagonal(dim1=-2, dim2=-1).add_(a)
+        Q = sq(M, Q, it)
+        R = sq(sq(M, R, it), M, it)
+        if sym:
+            R = 0.5 * (R + R.mT)
+    out = rect(Q, X0, ga)
+    return out.mT if tall else out

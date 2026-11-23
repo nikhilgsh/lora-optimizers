@@ -1,0 +1,15 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "grad", "rows": 128, "sec": 29.7, "step": 562}
+{"event": "stepped", "variant": "ref", "precision": "fp32", "ns_steps": 8}
+{"event": "stepped", "variant": "ref_repeat", "precision": "fp32", "ns_steps": 8}
+{"event": "stepped", "variant": "fp32_it5", "precision": "fp32", "ns_steps": 5}
+{"event": "stepped", "variant": "fp16_it5", "precision": "fp16", "ns_steps": 5}
+{"event": "stepped", "variant": "bf16_it5", "precision": "bf16", "ns_steps": 5}
+{"event": "stepped", "variant": "fp16_it6", "precision": "fp16", "ns_steps": 6}
+{"event": "stepped", "variant": "fp16_it8", "precision": "fp16", "ns_steps": 8}
+{"variant": "ref_repeat", "cos_A": {"min": 1.0, "median": 1.0, "max": 1.0}, "cos_B": {"min": 1.0, "median": 1.0, "max": 1.0}, "cos_merged": {"min": 1.0, "median": 1.0, "max": 1.0}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
+{"variant": "fp32_it5", "cos_A": {"min": 0.995665, "median": 0.995989, "max": 0.996428}, "cos_B": {"min": 0.995621, "median": 0.99589, "max": 0.996412}, "cos_merged": {"min": 0.996022, "median": 0.99643, "max": 0.996649}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
+{"variant": "fp16_it5", "cos_A": {"min": 0.995664, "median": 0.995992, "max": 0.996431}, "cos_B": {"min": 0.995622, "median": 0.995889, "max": 0.996403}, "cos_merged": {"min": 0.996022, "median": 0.996428, "max": 0.996652}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
+{"variant": "bf16_it5", "cos_A": {"min": 0.995248, "median": 0.995945, "max": 0.996394}, "cos_B": {"min": 0.995048, "median": 0.995865, "max": 0.996308}, "cos_merged": {"min": 0.995935, "median": 0.996405, "max": 0.99661}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
+{"variant": "fp16_it6", "cos_A": {"min": 0.999992, "median": 0.999998, "max": 0.999998}, "cos_B": {"min": 0.999989, "median": 0.999998, "max": 0.999998}, "cos_merged": {"min": 0.999995, "median": 0.999998, "max": 0.999998}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
+{"variant": "fp16_it8", "cos_A": {"min": 0.999992, "median": 0.999999, "max": 0.999999}, "cos_B": {"min": 0.999989, "median": 0.999999, "max": 0.999999}, "cos_merged": {"min": 0.999995, "median": 0.999999, "max": 0.999999}, "norm_ratio_merged": {"min": 1.0, "median": 1.0, "max": 1.0}}
