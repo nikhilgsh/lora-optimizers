@@ -5097,6 +5097,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # iteration's warm vector (d), Fn the refresh count `nref` the refit belongs to (a checkpoint
     # without this state, or one written with the floor off, refits at the first step).
     LF_POWER_ITERS = 30
+    # dtype of the refit's d x k^2 Gram / matvec inputs (None = float32, the default). bf16 inputs were measured
+    # no faster (the refit's cost is its batched k x k eighs) and looser: λ_max off by ~1e-2, the floor held only to
+    # ~1e-2 at δ = 1e-4 and to 0.6 c at δ = 1e-6; kept as a switch for re-measuring that only.
+    LF_GRAM_DTYPE = None
 
     def _lf_init(self, lowrank_floor_ref):
         if lowrank_floor_ref not in {"diag_max", "lambda_max"}:
@@ -5129,6 +5133,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lf_delta(self):
         return self.delta if self.rdinv_delta is None else self.rdinv_delta
 
+    def after_checkpoint_load(self):
+        """Called by checkpoint.apply_checkpoint. A checkpoint written with lowrank_floor_ref="lambda_max"
+        carries lrF*_<side> state; resuming it with "diag_max" would silently change the step's metric
+        mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
+        if self._lf_on:
+            return
+        found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
+        if not found:
+            return
+        if os.environ.get("LOWRANK_FLOOR_ALLOW_DROP") == "1":
+            for st in self.pair_state.values():
+                for k in found:
+                    st.pop(k, None)
+            return
+        raise ValueError(
+            f"checkpoint carries lowrank_floor_ref='lambda_max' state ({', '.join(found[:5])}...) but this run has "
+            f"lowrank_floor_ref={self.lowrank_floor_ref!r}: resume with --lowrank_floor_ref lambda_max, or set "
+            "LOWRANK_FLOOR_ALLOW_DROP=1 to discard it and switch the floor to diag_max.")
+
     def _lf_esqrt(self, Dw, Fl):
         """E^1/2 = (D0/(D0 + c))^1/2 with D0 = Dw/max Dw (the diagonal of the last refresh), c = δ·Fl."""
         D0 = Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)
@@ -5145,50 +5168,65 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     @torch.no_grad()
     def _lf_refit(self, s, js, D0=None):
-        """Refit Fl, FK, FT (and Fv, Fn) for store members js from the stored U, K, Dw (float64).
+        """Refit Fl, FK, FT (and Fv, Fn) for store members js from the stored U, K, Dw.
         ``D0`` (len(js) x d), offline only: the undamped diagonal to refit at instead of Dw/max Dw."""
         from .spectral import lambda_max_power_iter_psd_op_batched as _lmax_op
         jt = torch.tensor(js, device=s["K"].device)
-        U = self._U(s).index_select(0, jt).double()                               # n x d x k
-        K = s["K"].index_select(0, jt).double().clamp_min(1e-30)
-        Dw = s["Dw"].index_select(0, jt)
-        if D0 is None:
-            D0 = (Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)).double()
-        else:
-            D0 = D0.to(U.device).double()
-        eye = torch.eye(U.shape[-1], dtype=U.dtype, device=U.device)
-        # realized R̂ = X^-2, X = I + U Φ Uᵀ, Φ = K^-1/2 - 1; U = Qu Ru (Gram Cholesky), X = I + Qu S Quᵀ
-        G = U.transpose(-2, -1) @ U
-        Ru = torch.linalg.cholesky(0.5 * (G + G.transpose(-2, -1))).transpose(-2, -1)  # G = Ruᵀ Ru
-        S = (Ru * (K.rsqrt() - 1.0).unsqueeze(-2)) @ Ru.transpose(-2, -1)
-        sg, Ws = torch.linalg.eigh(0.5 * (S + S.transpose(-2, -1)))
-        Lr = (Ws * ((1.0 + sg).clamp_min(1e-12).pow(-2) - 1.0).unsqueeze(-2)) @ Ws.transpose(-2, -1)
-        Qu = torch.linalg.solve_triangular(Ru, U, upper=True, left=False)         # U Ru^-1
-        QL = Qu @ Lr
-        sq = D0.sqrt().unsqueeze(-1)
+        # float32 throughout, as the refresh; TF32 is switched off for the refit's matmuls (the K' near the floor
+        # come out of 1 + s with s ≈ -1, which TF32-rounded Grams would swamp).
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            U = self._U(s).index_select(0, jt).float()                            # n x d x k
+            K = s["K"].index_select(0, jt).float().clamp_min(1e-30)
+            Dw = s["Dw"].index_select(0, jt)
+            if D0 is None:
+                D0 = Dw / Dw.amax(-1, keepdim=True).clamp_min(1e-30)
+            D0 = D0.to(U.device).float()
+            # realized R̂ = X^-2, X = I + U Φ Uᵀ, Φ = K^-1/2 - 1; U = Qu Ru (Gram Cholesky), X = I + Qu S Quᵀ,
+            # R̂ = I + Qu Lr Quᵀ = I + U A Uᵀ with A = Ru^-1 Lr Ru^-ᵀ
+            lp = self.LF_GRAM_DTYPE
 
-        def apply(V):                                                             # M0 V
-            W = sq * V
-            return sq * (W + QL @ (Qu.transpose(-2, -1) @ W))
-        diag = D0 * (1.0 + (QL * Qu).sum(-1))
-        lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
-                           v_init=s["Fv"].index_select(0, jt).double(), return_vec=True)
-        c = self._lf_delta() * lmax
-        Vq = (D0 / (D0 + c.unsqueeze(-1))).sqrt().unsqueeze(-1) * Qu               # E^1/2 Qu
-        Gv = Vq.transpose(-2, -1) @ Vq
-        sv, Wg = torch.linalg.eigh(0.5 * (Gv + Gv.transpose(-2, -1)))
-        keep = sv > 1e-12 * sv.amax(-1, keepdim=True)
-        sv_h = torch.where(keep, sv.clamp_min(0).sqrt(), torch.zeros_like(sv))
-        sv_ih = torch.where(keep, sv.clamp_min(1e-300).rsqrt(), torch.zeros_like(sv))
-        WgS = Wg * sv_h.unsqueeze(-2)
-        T = WgS.transpose(-2, -1) @ Lr @ WgS                                       # V Λ Vᵀ = Qv T Qvᵀ
-        st_, Wt = torch.linalg.eigh(0.5 * (T + T.transpose(-2, -1)))
-        FT = torch.linalg.solve_triangular(Ru, (Wg * sv_ih.unsqueeze(-2)) @ Wt, upper=True)
-        FK = (1.0 + st_).clamp_min(1e-30)
-        s["Fl"].index_copy_(0, jt, lmax.float())
-        s["FK"].index_copy_(0, jt, FK.float())
-        s["FT"].index_copy_(0, jt, FT.float())
-        s["Fv"].index_copy_(0, jt, v.float())
+            def mm(a, b):        # the d x k^2 products; LF_GRAM_DTYPE (e.g. bf16) inputs, fp32 result
+                return a @ b if lp is None else (a.to(lp) @ b.to(lp)).float()
+            G = mm(U.transpose(-2, -1), U)
+            Ru = torch.linalg.cholesky(0.5 * (G + G.transpose(-2, -1))).transpose(-2, -1)  # G = Ruᵀ Ru
+            S = (Ru * (K.rsqrt() - 1.0).unsqueeze(-2)) @ Ru.transpose(-2, -1)
+            sg, Ws = torch.linalg.eigh(0.5 * (S + S.transpose(-2, -1)))
+            Lr = (Ws * ((1.0 + sg).clamp_min(1e-12).pow(-2) - 1.0).unsqueeze(-2)) @ Ws.transpose(-2, -1)
+            Rinv = torch.linalg.solve_triangular(Ru, torch.eye(Ru.shape[-1], dtype=Ru.dtype, device=Ru.device)
+                                                 .expand_as(Ru), upper=True)
+            A = Rinv @ Lr @ Rinv.transpose(-2, -1)
+            A = 0.5 * (A + A.transpose(-2, -1))
+            sq = D0.sqrt().unsqueeze(-1)
+
+            def apply(V):                                                         # M0 V
+                W = sq * V
+                return sq * (W + mm(U, A @ mm(U.transpose(-2, -1), W)))
+            diag = D0 * (1.0 + (mm(U, A) * U).sum(-1))
+            lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
+                               v_init=s["Fv"].index_select(0, jt).float(), return_vec=True)
+            c = self._lf_delta() * lmax
+            e = D0 / (D0 + c.unsqueeze(-1))
+            Ge = mm(U.transpose(-2, -1), e.unsqueeze(-1) * U)                    # Uᵀ E U
+            Gv = Rinv.transpose(-2, -1) @ Ge @ Rinv                                # (E^1/2 Qu)ᵀ (E^1/2 Qu)
+            sv, Wg = torch.linalg.eigh(0.5 * (Gv + Gv.transpose(-2, -1)))
+            keep = sv > 1e-6 * sv.amax(-1, keepdim=True)
+            sv_h = torch.where(keep, sv.clamp_min(0).sqrt(), torch.zeros_like(sv))
+            sv_ih = torch.where(keep, sv.clamp_min(1e-30).rsqrt(), torch.zeros_like(sv))
+            WgS = Wg * sv_h.unsqueeze(-2)
+            T = WgS.transpose(-2, -1) @ Lr @ WgS                                   # V Λ Vᵀ = Qv T Qvᵀ
+            st_, Wt = torch.linalg.eigh(0.5 * (T + T.transpose(-2, -1)))
+            FT = Rinv @ ((Wg * sv_ih.unsqueeze(-2)) @ Wt)
+            FK = (1.0 + st_).clamp_min(1e-30)
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+        s["Fl"].index_copy_(0, jt, lmax)
+        s["FK"].index_copy_(0, jt, FK)
+        s["FT"].index_copy_(0, jt, FT)
+        s["Fv"].index_copy_(0, jt, v)
         s["Fn"].index_copy_(0, jt, s["nref"].index_select(0, jt))
         for key in [key for key in self._lr_cache if key[0] == "grp"]:      # U', K' changed
             del self._lr_cache[key]

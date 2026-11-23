@@ -475,6 +475,11 @@ def apply_checkpoint(
                     dst[k] = v.to(device)
                 else:
                     dst[k] = v
+        # optimizer-specific check of what was restored (e.g. LowRankCurvatureWhitenLoRA refuses floor
+        # state its configuration would silently ignore)
+        hook = getattr(optimizer, "after_checkpoint_load", None)
+        if hook is not None:
+            hook()
 
     if "group_state" in payload and getattr(optimizer, "group_state", None):
         for gid, entry in enumerate(payload["group_state"]):

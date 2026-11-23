@@ -275,3 +275,36 @@ def test_wrapper_rejects_bad_value(tmp_path):
     pos = ["0.2"] + [""] * 44 + ["bogus"]
     r = subprocess.run(["bash", str(WRAPPER), *pos], env=env, cwd=REPO, capture_output=True, text=True)
     assert r.returncode == 2 and "lowrank_floor_ref (46)" in r.stderr
+
+
+def test_floor_state_into_diag_max_run_refuses(tmp_path, monkeypatch):
+    """A lambda_max checkpoint resumed with diag_max raises at load (the step's metric would change silently);
+    LOWRANK_FLOOR_ALLOW_DROP=1 discards the state and the run continues on diag_max."""
+    from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
+    Wrap, Toy, _, step_once = _ckpt_helpers()
+
+    def make(model, floor):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                               cw_picard_iters=1, lowrank_rank=2, lowrank_oversample=1, lowrank_refresh_every=2,
+                               lowrank_floor_ref=floor)
+    torch.manual_seed(0)
+    src = Wrap(Toy())
+    for p in src.parameters():
+        nn.init.normal_(p, std=0.3)
+    opt = make(src.inner, "lambda_max")
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    for _ in range(3):
+        step_once(src.inner, opt, x, y)
+    ckpt = ckpt_dir_for_step(tmp_path, step=3)
+    save_checkpoint(ckpt, bare_model=src, optimizer=opt, scheduler=None, step=3, total_tokens=1, resume_segment=0,
+                    cfg_snapshot={"command": "test"})
+    dst = Wrap(Toy())
+    monkeypatch.delenv("LOWRANK_FLOOR_ALLOW_DROP", raising=False)
+    with pytest.raises(ValueError, match="lowrank_floor_ref='lambda_max' state"):
+        load_checkpoint(ckpt, bare_model=dst, optimizer=make(dst.inner, "diag_max"), scheduler=None)
+    monkeypatch.setenv("LOWRANK_FLOOR_ALLOW_DROP", "1")
+    o2 = make(dst.inner, "diag_max")
+    load_checkpoint(ckpt, bare_model=dst, optimizer=o2, scheduler=None)
+    assert not any(k.startswith("lrF") for st in o2.pair_state.values() for k in st)
+    step_once(dst.inner, o2, x, y)
+    assert all(torch.isfinite(p).all() for p in dst.inner.parameters())
