@@ -267,6 +267,43 @@ Script `scripts/theory/precond_schedule_decoupling.py`; outputs in `results/prec
 - **Polyak does not pick the fastest temperature.** It holds the valley gap at the fraction $(1-\beta)/(3-\beta)$ of the loss whatever the sharpening rate $\kappa$, and its feedback gives the weaker metric a larger step.
 - **The intuition holds when $b \approx 1$.** Rivers far from converged and a coupled learning rate held down by the valley's freeze-out cost give a gap that scales with the distance ratio, as in the linear-spectrum rows.
 
+## 8. Measured b
+
+**Setting.** These are the constant-$S$ Llama-3.2-1B PoLoRA runs at batch 16 from `sstar_rank_invariance.md` §9: 20000 steps at $r \in \{16, 64, 256\}$ and $S \in \{0.0255, 0.036, 0.051\}$, one seed each. $\bar L$ is the EMA-0.99 eval loss at $T - 99$, which removes the averaging lag. $\varepsilon_T := -d\bar L/d\ln T$ is taken over octaves, with each endpoint averaged over three 500-step evals, and $b$ is the slope of $\ln\varepsilon_T$ against $\ln T$.
+
+**Two predictions.**
+- (P1) If $\bar L$ depends on $S, T$ only through $\Phi \propto ST$ and §7's power law $\bar L - L_0 \propto S^{-\kappa}$ holds, then $b = -\kappa \approx -2$.
+- (P2) The decayed horizon pairs give a roughly constant $\varepsilon \approx 0.038$, which implies $b \approx 0$.
+
+| $T$ interval | $\varepsilon_T$, r16 | $\varepsilon_T$, r256 | $b$, r16 | $b$, r256 |
+|---|---|---|---|---|
+| 1k–2k | 0.028 | 0.035 | | |
+| 2k–4k | 0.029 | 0.035 | +0.02 | +0.03 |
+| 4k–8k | 0.025 | 0.033 | −0.21 | −0.08 |
+| 8k–16k | 0.022 | 0.030 | −0.19 | −0.16 |
+| fit, 1k–20k | | | −0.15 [−0.21, −0.13] | −0.09 [−0.14, −0.08] |
+
+- The table shows $S = 0.036$. A $b$ entry in an interval row is the octave-to-octave change $\ln(\varepsilon_{k}/\varepsilon_{k-1})/\ln 2$. Brackets give the leave-one-interval-out range.
+- Over all 7 runs, $b = -0.12$, ranging from −0.17 to −0.08. $b$ is about −0.15 at r16 and −0.09 at r256, and is the same at every $S$ to within 0.03.
+- The raw iterate loss gives $b = -0.11$, because the floor changes little with $T$ at fixed $S$.
+- An offset power law $\bar L = L_\infty + A T^{-a}$ gives $a$ = 0.14–0.17 at r16 and 0.08–0.09 at r256.
+- The local $b$ steepens with $T$: at r16 it goes from −0.07 at 1.5k to −0.3 at 18k.
+
+**Collapse check.** $\varepsilon_S := -\partial\bar L/\partial\ln S$ at fixed $T$ is a regression over the three values of $S$. The EMA's residual floor, $(1 - 0.74)\,\nu F$, is added back.
+
+| $T$ | 1k | 2k | 4k | 8k | 16k |
+|---|---|---|---|---|---|
+| $\varepsilon_S/\varepsilon_T$, r16 | 0.42 | 0.34 | 0.27 | 0.18 | 0.08 |
+| $\varepsilon_S/\varepsilon_T$, r256 | 0.48 | 0.37 | 0.26 | 0.18 | 0.10 |
+
+- At $T = 2000$, $\varepsilon_S$ is 0.0097 at r16 and 0.0130 at r256. §7 gives 0.0084 and 0.0107, so the two estimates of $\varepsilon_S$ agree, but $\varepsilon_T$ is about 3 times larger.
+- The distance does not scale as $ST$: its elasticity in $S$ is 0.3–0.5 and falls toward 0 with $T$. This is consistent with A3, under which a hotter run moves down the river more slowly. At fixed schedule shape $\Phi \propto T$ (Lemma 2), so $b$ is read on the $T$ axis.
+- $\kappa \approx 2$ in §7 is an $S$-axis exponent of a non-collapsing surface, so P1 does not apply.
+
+**P2 recomputed.** For the decayed recipe at batch 16 (r256, lr bracketed at both horizons), the best final loss over lr falls from 0.4247 at 1125 steps to 0.3443 at 9000 steps under WSD50, and from 0.4244 to 0.3441 under lin0. Both give $\varepsilon = 0.0387$ over 1125→9000. This is a single interval, so it fixes $\varepsilon$ but not $b$. It is also schedule-confounded: the decayed and constant-$S$ runs differ in schedule. It agrees with the constant-$S$ r256 value $\varepsilon_T \approx 0.034$ over 1k–8k.
+
+**Verdict.** The data support neither P1 nor an exact P2. $b$ is small and negative, about −0.1 to −0.15. With $b \in [-0.17, -0.08]$, (4) gives a Schedule-Free/WSD50 gap ratio of $6.7^{b} = 0.79$, with a range of 0.73–0.85; P1 would give 0.02. Two caveats apply: $b$ is measured at constant $S$ on PoLoRA at batch 16, not on the batch-128 recipe pair, and the local $b$ steepens late in training.
+
 ## Provenance
 
 | item | source |
@@ -275,3 +312,4 @@ Script `scripts/theory/precond_schedule_decoupling.py`; outputs in `results/prec
 | LLM hold-phase and final losses | `logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128`, `logs/mfro_kldiag_wsd50_onesided_llama32_openmath_r256_b128` (lr 0.14 / 0.20 / 0.28) |
 | LLM horizon slopes | `logs/mfro_lowrank_wsd50_onesided_hzn_k256_llama32_openmath_r256_b128` (lr 0.20, $T$ = 800 / 900 / 1000) and the $T = 1125$ run above |
 | cross-entropy toy drains | `results/lora_teacher_ce/radius_J_summary.txt` |
+| measured $b$, collapse check (§8) | `results/b_measurement/summary.txt` (`python scripts/analysis/measure_b.py`), from `results/assumption_tests/long_run/train_r*_S*.log` and the `mfro_lowrank_{wsd50,lin0}_onesided[_ms1125][_lo]_k256_llama32_openmath_r256_b16` logs |
