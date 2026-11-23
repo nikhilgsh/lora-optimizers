@@ -1,6 +1,6 @@
 """Rewrite the stored Nystrom state ("used": (D, U, K)) of dside_kl_fit accumulator payloads into the applied form
 (metric_vs_truth.applied_form: orthonormal U', K' with I + U'(K'-1)U'ᵀ = X^-2, X the step's whitening operator), with K
-read exactly from the checkpoint (lrK_*). In place; records meta["used_form"] = "applied".
+read exactly from the checkpoint (lrK_*). In place; records meta["used_form"] = "applied64" (float64 U', K').
 
 Usage: python scripts/diag/used_applied_form.py --ckpt <ckpt_stepN> <acc.pt> [<acc.pt> ...]
 """
@@ -24,8 +24,18 @@ def main():
     ps = read_checkpoint(a.ckpt)["payload"]["pair_state"]
     for f in a.files:
         p = torch.load(f, weights_only=False, mmap=a.dry_run)
-        if p["meta"].get("used_form") == "applied":
+        if p["meta"].get("used_form") == "applied64":
             print(f, "already applied form")
+            continue
+        if p["meta"].get("used_form") == "applied":     # earlier float32 output: re-orthonormalize U' in float64
+            for key, v in list(p["used"].items()):
+                if v[2] is not None:
+                    Qd, Rd = torch.linalg.qr(v[1].double())
+                    p["used"][key] = (v[0], Qd * torch.sign(Rd.diagonal()), v[2].double()) + tuple(v[3:])
+            p["meta"]["used_form"] = "applied64"
+            torch.save(p, f + ".tmp")
+            os.replace(f + ".tmp", f)
+            print(f, "re-orthonormalized float32 applied form in float64")
             continue
         worst = 0.0
         for key, v in list(p["used"].items()):
@@ -44,7 +54,7 @@ def main():
         if a.dry_run:
             print(f, f"dry run; max rel change of U(K-1)Uᵀ on sides with K_min > 1e-3: {worst:.2e}")
             continue
-        p["meta"]["used_form"] = "applied"
+        p["meta"]["used_form"] = "applied64"
         torch.save(p, f + ".tmp")
         os.replace(f + ".tmp", f)
         print(f, f"done; max rel change of U(K-1)Uᵀ on sides with K_min > 1e-3: {worst:.2e}")

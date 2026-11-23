@@ -113,7 +113,7 @@ def applied_form(U, K):
     s, V = torch.linalg.eigh(Rr @ torch.diag(K.rsqrt() - 1.0) @ Rr.T)
     lam = 1.0 + s
     assert lam.min() > 0, lam.min().item()
-    return (Q @ V).to(torch.float32), lam.pow(-2).to(torch.float32)
+    return Q @ V, lam.pow(-2)        # float64: in float32, UᵀU - I ~ 1e-7 swamps K' at the 1e-8 clamp
 
 
 def used_state(opt, idx):
