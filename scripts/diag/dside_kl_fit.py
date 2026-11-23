@@ -78,10 +78,11 @@ def score_side(T, used, delta, T0=None, T1=None, k=256):
     eye = torch.eye(T.shape[0], dtype=T.dtype, device=T.device)
     M = {"nys": used_dense(D, U, K) if U is not None else torch.diag(D), "nys_D": torch.diag(D),
          "diagT": torch.diag(Tt.diagonal()), f"orc{k}": lowrank(Tt, k), "I": eye}
+    M["nys_damped"] = damp(M["nys"], delta)      # the metric damped exactly as the truth (λ_max-relative δ)
     kl = {n: kl_best_scale(Tt, S, ldT) for n, S in M.items()}
     out = {f"kl_{n}": v for n, v in kl.items()}
     out["kl_self"] = kl_best_scale(Tt, Tt, ldT)
-    for n in ("nys", "nys_D", f"orc{k}", "I"):
+    for n in ("nys", "nys_D", f"orc{k}", "I", "nys_damped"):
         out[f"closed_{n}"] = 1.0 - kl[n] / kl["diagT"]
     lc = lambda a, b: torch.corrcoef(torch.stack([a.log(), b.log()]))[0, 1].item()
     out["corr_logdiag_D_T"] = lc(D, T.diagonal().clamp_min(1e-300))
