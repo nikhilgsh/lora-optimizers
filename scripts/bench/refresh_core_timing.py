@@ -31,7 +31,9 @@ def main():
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--cores", default="eigh,ns")
-    ap.add_argument("--repo", default=str(ROOT), help="checkout to run train_lora.py in (data/, logs/ resolve there)")
+    ap.add_argument("--repo", default=str(ROOT), help="checkout to run in (data/, logs/ resolve there)")
+    ap.add_argument("--code", default=str(ROOT), help="checkout whose train_lora.py (and, as its sys.path[0], "
+                                                      "lora_playground) runs; differs from --repo for a worktree")
     a = ap.parse_args()
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -48,7 +50,7 @@ def main():
                    LORA_CHECKPOINT_IDENTITY="mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1",
                    LORA_PROFILE_DIR=str(out / f"refresh_{core}"), LORA_PROFILE_FORCE_REFRESH="1126",
                    TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_refresh_core_{core}")
-        cmd = [sys.executable, "-u", "train_lora.py", *argv]
+        cmd = [sys.executable, "-u", str(Path(a.code) / "train_lora.py"), *argv]
         print(f"[{core}] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
         with open(out / f"{core}.out", "w") as fo, open(out / f"{core}.err", "w") as fe:
             rc = subprocess.call(cmd, cwd=a.repo, stdout=fo, stderr=fe, env=env)

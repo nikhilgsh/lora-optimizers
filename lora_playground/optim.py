@@ -4993,6 +4993,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError(f"lowrank_refresh_core must be eigh/ns, got {lowrank_refresh_core!r}")
         self.lowrank_refresh_core = str(lowrank_refresh_core)
         self._core_mat = self.lowrank_refresh_core == "ns"
+        if self._core_mat and self.lowrank_refresh_basis != "cholqr":
+            raise ValueError("lowrank_refresh_core='ns' needs lowrank_refresh_basis='cholqr' (the eigh basis is an eigh)")
         if self._core_mat and (lowrank_live_spectrum or lowrank_innovation != "off"
                                or lowrank_floor_ref != "diag_max"
                                or float(lowrank_dside_power) != 1.0):
@@ -6509,6 +6511,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if Lf is not None and not bool((finfo != 0).any()):
             Uf = torch.linalg.solve_triangular(Lf, F.transpose(-2, -1), upper=False).transpose(-2, -1)
             Mf, lamf = Lf.transpose(-2, -1) @ Lf - nu * eye, None
+        elif self._core_mat:
+            # lowrank_refresh_core="ns": no eigh on this fallback either. Shifted Cholesky-QR twice (the shift only
+            # conditions the first pass; the second makes Uf orthonormal), then Mf = Ufᵀ F Fᵀ Uf - nu I directly.
+            s0 = 1e-6 * FtF.diagonal(dim1=-2, dim2=-1).mean(-1).clamp_min(1e-30).view(-1, 1, 1)
+            L1, _ = torch.linalg.cholesky_ex(FtF + s0 * eye)
+            U1 = torch.linalg.solve_triangular(L1, F.transpose(-2, -1), upper=False).transpose(-2, -1)
+            G2 = U1.transpose(-2, -1) @ U1
+            L2, _ = torch.linalg.cholesky_ex(0.5 * (G2 + G2.transpose(-2, -1)))
+            Uf = torch.linalg.solve_triangular(L2, U1.transpose(-2, -1), upper=False).transpose(-2, -1)
+            T = Uf.transpose(-2, -1) @ F
+            Mf, lamf = T @ T.transpose(-2, -1) - nu * eye, None
         else:
             ev, Vf = torch.linalg.eigh(FtF)
             Sf = ev.clamp_min(0).sqrt()

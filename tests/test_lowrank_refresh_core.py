@@ -117,6 +117,45 @@ def test_ns_run_is_finite_and_refreshes():
         torch.testing.assert_close(s["Kh"] @ s["Kc"] @ s["Kh"], eye.expand_as(s["Kc"]), rtol=0, atol=2e-3)
 
 
+@pytest.mark.parametrize("state", ["fp32", "compact"])
+def test_ns_run_calls_no_eigendecomposition(state, monkeypatch):
+    def banned(*a, **k):
+        raise AssertionError("eigendecomposition / SVD called on the lowrank_refresh_core='ns' path")
+    for name in ("eigh", "eigvalsh", "svd", "svdvals", "eig"):
+        monkeypatch.setattr(torch.linalg, name, banned)
+    m, o = _opt("ns", state=state, steps=12, refresh_every=4)
+    o._lowrank_refresh(force=True)
+    assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+def test_ns_basis_fallback_matches_cholqr(monkeypatch):
+    # the FᵀF Cholesky fallback (shifted CholQR2, no eigh) gives the same refresh as the Cholesky-QR basis
+    _, oa = _opt("ns", steps=12)
+    _, ob = _opt("ns", steps=12)
+    real = torch.linalg.cholesky_ex
+    calls = {"n": 0}
+
+    def failing_ftf(M, *a, **k):     # per (group, side): call 1 = the Nystrom core, call 2 = FᵀF
+        L, info = real(M, *a, **k)
+        calls["n"] += 1
+        return (L, torch.ones_like(info)) if calls["n"] == 2 else (L, info)
+    oa._lowrank_refresh(force=True)
+    for idxs, gkey in ob._lr_groups.items():
+        for side, dkey in (("A", "Q"), ("B", "P")):
+            calls["n"] = 0
+            monkeypatch.setattr(torch.linalg, "cholesky_ex", failing_ftf)
+            ob._refresh_members(idxs, list(range(len(idxs))), side, dkey, ob._lr_store[(gkey, side)], 13)
+            monkeypatch.setattr(torch.linalg, "cholesky_ex", real)
+    differ = 0
+    for i in range(3):
+        for side in "AB":
+            Ra, Rb = oa.realized_dside_metric(i, side), ob.realized_dside_metric(i, side)
+            off = (Ra - torch.diag(torch.diag(Ra))).norm()
+            assert ((Ra - Rb).norm() / off).item() < 1e-3, (i, side)
+            differ += int(not torch.equal(Ra, Rb))
+    assert differ > 0          # the fallback branch ran (it is not bitwise the Cholesky-QR one)
+
+
 def _ckpt_pair(tmp_path, src_core, dst_core, steps=7):
     from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
     from tests.test_checkpoint import _PeftLikeWrapper, _ToyModel, _step_once
@@ -179,7 +218,8 @@ def test_ns_checkpoint_refuses_eigh_run(tmp_path):
 
 
 @pytest.mark.parametrize("kw", [dict(lowrank_live_spectrum=True), dict(lowrank_floor_ref="lambda_max"),
-                                dict(lowrank_dside_power=0.5), dict(lowrank_refresh_core="svd")])
+                                dict(lowrank_dside_power=0.5), dict(lowrank_refresh_core="svd"),
+                                dict(lowrank_refresh_basis="eigh")])
 def test_refusals(kw):
     kw = {"lowrank_refresh_core": "ns", **kw}
     with pytest.raises(ValueError):
