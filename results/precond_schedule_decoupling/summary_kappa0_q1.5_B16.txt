@@ -1,0 +1,44 @@
+# river-valley NQM with sharpening: N_V=96 valley h0 in [0.01,1], N_R=16, C = 2 L* H, L*=1.0, R0=0.32, beta=0.9, warmup 0.02
+
+######## spectrum=flat (h_r in [1e-06,0.01], R_r0 ~ h^0.0), q=1.5, B=16.0, T=3000, kappa=0.0   (19.8s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.19931   1.9953   0.21242   1.9953  -0.013110  -0.013111  1.000    2993.9 True
+wsd50        0.20344   1.9953   0.21650   1.9953  -0.013066  -0.013067  1.000    4490.3 True
+sf_tuned     0.09733  17.7828   0.11006  17.7828  -0.012728  -0.012737  0.999   26161.9 True
+sf_polyak    0.21470   0.4659   0.22750   0.4711  -0.012805  -0.013154  0.973     669.7 True
+  C4 sf_tuned /linear: gap ratio  0.971   eps ratio  0.971   (Phi ratio)^b = (8.738)^0 =  1.000
+  C4 sf_polyak/linear: gap ratio  0.977   eps ratio  1.003   (Phi ratio)^b = (0.224)^0 =  1.000
+  C4 sf_tuned /wsd50 : gap ratio  0.974   eps ratio  0.975   (Phi ratio)^b = (5.826)^0 =  1.000
+  C4 sf_polyak/wsd50 : gap ratio  0.980   eps ratio  1.007   (Phi ratio)^b = (0.149)^0 =  1.000
+  WSD hold-end lead (strong - weak) -0.012702 (of which mean-path part -0.013160); final WSD gap -0.013066
+  C2 Polyak: gamma 0.4659; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.4436 vs N0 = 1.1899; jiggle gap A/2 over N0 0.05777 vs (1-b)/(3-b) = 0.04762; psi_y 1.000
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010664, 0.010664), at gamma*: (0.010680, 0.010680)
+
+######## spectrum=linear (h_r in [3e-06,3e-05], R_r0 ~ h^0.0), q=1.5, B=16.0, T=3000, kappa=0.0   (19.4s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.32350   0.0134   0.32355   0.0133  -0.000051  -0.000051  1.005      20.1 True
+wsd50        0.32397   0.0086   0.32402   0.0085  -0.000049  -0.000049  1.004      19.2 True
+sf_tuned     0.18923  17.7828   0.22491  17.7828  -0.035679  -0.035777  0.997   26161.9 True
+sf_polyak    0.32494   0.5164   0.32679   0.5175  -0.001845  -0.001837  1.004     723.1 True
+  C4 sf_tuned /linear: gap ratio 694.019   eps ratio 699.125   (Phi ratio)^b = (1304.074)^1 = 1304.074
+  C4 sf_polyak/linear: gap ratio 35.885   eps ratio 35.903   (Phi ratio)^b = (36.042)^1 = 36.042
+  C4 sf_tuned /wsd50 : gap ratio 726.590   eps ratio 731.137   (Phi ratio)^b = (1363.820)^1 = 1363.820
+  C4 sf_polyak/wsd50 : gap ratio 37.569   eps ratio 37.547   (Phi ratio)^b = (37.693)^1 = 37.693
+  WSD hold-end lead (strong - weak) -0.000008 (of which mean-path part -0.000080); final WSD gap -0.000049
+  C2 Polyak: gamma 0.5164; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.5645 vs N0 = 1.3130; jiggle gap A/2 over N0 0.05674 vs (1-b)/(3-b) = 0.04762; psi_y 1.000
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010664, 0.010664), at gamma*: (0.010680, 0.010680)
+
+######## spectrum=power (h_r in [1e-06,0.01], R_r0 ~ h^0.5), q=1.5, B=16.0, T=3000, kappa=0.0   (20.5s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.07004   1.5279   0.07774   1.8713  -0.007704  -0.007701  1.000    2537.1 True
+wsd50        0.07545   0.8814   0.08373   1.0794  -0.008283  -0.008279  1.000    2195.2 True
+sf_tuned     0.01929  17.7828   0.02150  17.7828  -0.002215  -0.002218  0.999   26161.9 True
+sf_polyak    0.07577   0.4101   0.09024   0.4142  -0.014476  -0.015141  0.956     596.0 True
+  C4 sf_tuned /linear: gap ratio  0.287   eps ratio  0.288   (Phi ratio)^b = (10.312)^-0.5 =  0.311
+  C4 sf_polyak/linear: gap ratio  1.879   eps ratio  1.966   (Phi ratio)^b = (0.235)^-0.5 =  2.063
+  C4 sf_tuned /wsd50 : gap ratio  0.267   eps ratio  0.268   (Phi ratio)^b = (11.918)^-0.5 =  0.290
+  C4 sf_polyak/wsd50 : gap ratio  1.748   eps ratio  1.829   (Phi ratio)^b = (0.272)^-0.5 =  1.919
+  WSD hold-end lead (strong - weak) -0.492985 (of which mean-path part -0.005105); final WSD gap -0.008283
+  C2 Polyak: gamma 0.4101; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.2989 vs N0 = 1.0467; jiggle gap A/2 over N0 0.05909 vs (1-b)/(3-b) = 0.04762; psi_y 1.000
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010664, 0.010664), at gamma*: (0.010680, 0.010680)
+# total 67.9s

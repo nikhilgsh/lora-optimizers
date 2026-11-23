@@ -1,0 +1,59 @@
+# river-valley NQM with sharpening: N_V=96 valley h0 in [0.01,1], N_R=16, C = 2 L* H, L*=1.0, R0=0.32, beta=0.9, warmup 0.02
+
+######## spectrum=flat (h_r in [1e-06,0.01], R_r0 ~ h^0.0), q=1.5, B=16.0, T=3000, kappa=0.5   (19.3s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.25299   0.3058   0.26596   0.3065  -0.012976  -0.012982  1.000     273.6 True
+wsd50        0.25297   0.2204   0.26591   0.2212  -0.012948  -0.012951  1.000     304.9 True
+sf_tuned     0.19058   1.9953   0.20358   2.0116  -0.013002  -0.013016  0.999    1434.5 True
+sf_polyak    0.22255   0.4065   0.23498   0.4178  -0.012435  -0.013190  0.943     525.8 True
+  C4 sf_tuned /linear: gap ratio  1.002   eps ratio  1.003   (Phi ratio)^b = (5.244)^0 =  1.000
+  C4 sf_polyak/linear: gap ratio  0.958   eps ratio  1.016   (Phi ratio)^b = (1.922)^0 =  1.000
+  C4 sf_tuned /wsd50 : gap ratio  1.004   eps ratio  1.005   (Phi ratio)^b = (4.705)^0 =  1.000
+  C4 sf_polyak/wsd50 : gap ratio  0.960   eps ratio  1.018   (Phi ratio)^b = (1.725)^0 =  1.000
+  WSD hold-end lead (strong - weak) -0.008023 (of which mean-path part -0.012975); final WSD gap -0.012948
+  C2 Polyak: gamma 0.4065; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.4559 vs N0 = 1.1999; jiggle gap A/2 over N0 0.05778 vs (1-b)/(3-b) = 0.04762; psi_y 0.907
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010591, 0.010589), at gamma*: (0.010620, 0.010619)
+
+## MC vs mean-field moments (flat, strong arm, R = 2000)
+   wsd50 lr 0.2204: moments 0.252966   MC 0.253005 ± 0.000073
+   sf gamma 1.9953: moments 0.190581   MC 0.190556 ± 0.000048
+   C5 normalized step gamma 0.05: eta_eff = gamma/sqrt(E||Pg||^2) = 0.01424 (E[gamma/||Pg||] = 0.01435); final loss MC 0.317186 ± 0.000068 vs preconditioned SGD at eta_eff 0.317332
+
+######## spectrum=linear (h_r in [3e-06,3e-05], R_r0 ~ h^0.0), q=1.5, B=16.0, T=3000, kappa=0.5   (19.2s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.32351   0.0134   0.32356   0.0133  -0.000049  -0.000049  1.005      19.1 True
+wsd50        0.32397   0.0085   0.32402   0.0085  -0.000047  -0.000047  1.004      18.3 True
+sf_tuned     0.31965   2.0698   0.32326   2.0680  -0.003608  -0.003586  1.006    1435.2 True
+sf_polyak    0.32584   0.5141   0.32739   0.5160  -0.001548  -0.001544  1.003     605.3 True
+  C4 sf_tuned /linear: gap ratio 73.722   eps ratio 73.614   (Phi ratio)^b = (74.996)^1 = 74.996
+  C4 sf_polyak/linear: gap ratio 31.633   eps ratio 31.689   (Phi ratio)^b = (31.631)^1 = 31.631
+  C4 sf_tuned /wsd50 : gap ratio 77.099   eps ratio 76.900   (Phi ratio)^b = (78.319)^1 = 78.319
+  C4 sf_polyak/wsd50 : gap ratio 33.082   eps ratio 33.103   (Phi ratio)^b = (33.033)^1 = 33.033
+  WSD hold-end lead (strong - weak) -0.000006 (of which mean-path part -0.000077); final WSD gap -0.000047
+  C2 Polyak: gamma 0.5141; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.5662 vs N0 = 1.3144; jiggle gap A/2 over N0 0.05674 vs (1-b)/(3-b) = 0.04762; psi_y 0.884
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010594, 0.010596), at gamma*: (0.010626, 0.010629)
+
+## MC vs mean-field moments (linear, strong arm, R = 2000)
+   wsd50 lr 0.0085: moments 0.323973   MC 0.323953 ± 0.000013
+   sf gamma 2.0698: moments 0.319652   MC 0.319655 ± 0.000036
+   C5 normalized step gamma 0.05: eta_eff = gamma/sqrt(E||Pg||^2) = 0.01441 (E[gamma/||Pg||] = 0.01453); final loss MC 0.336950 ± 0.000067 vs preconditioned SGD at eta_eff 0.336875
+
+######## spectrum=power (h_r in [1e-06,0.01], R_r0 ~ h^0.5), q=1.5, B=16.0, T=3000, kappa=0.5   (19.2s)
+scheme        L_s-L*     lr_s    L_w-L*     lr_w      Delta   ln q eps  ratio       Phi interior
+linear       0.12159   0.3199   0.14459   0.3278  -0.022998  -0.023000  1.000     275.6 True
+wsd50        0.11989   0.2323   0.14162   0.2397  -0.021733  -0.021723  1.000     308.6 True
+sf_tuned     0.05280   1.8980   0.06250   1.9291  -0.009695  -0.009738  0.996    1429.6 True
+sf_polyak    0.08812   0.3044   0.10380   0.3139  -0.015682  -0.017488  0.897     426.2 True
+  C4 sf_tuned /linear: gap ratio  0.422   eps ratio  0.423   (Phi ratio)^b = (5.188)^-0.5 =  0.439
+  C4 sf_polyak/linear: gap ratio  0.682   eps ratio  0.760   (Phi ratio)^b = (1.547)^-0.5 =  0.804
+  C4 sf_tuned /wsd50 : gap ratio  0.446   eps ratio  0.448   (Phi ratio)^b = (4.633)^-0.5 =  0.465
+  C4 sf_polyak/wsd50 : gap ratio  0.722   eps ratio  0.805   (Phi ratio)^b = (1.381)^-0.5 =  0.851
+  WSD hold-end lead (strong - weak) -0.026495 (of which mean-path part -0.027269); final WSD gap -0.021733
+  C2 Polyak: gamma 0.3044; (star) gamma|gradL|_P^2 + (3-b)/(2(1-b)) A = 1.3141 vs N0 = 1.0589; jiggle gap A/2 over N0 0.05909 vs (1-b)/(3-b) = 0.04762; psi_y 0.929
+  C1 SF shipped valley variance energy: prediction N_V L* k^2/((2k-1)BT) = 0.010526; measured (strong, weak) at gamma*/2: (0.010604, 0.010600), at gamma*: (0.010633, 0.010629)
+
+## MC vs mean-field moments (power, strong arm, R = 2000)
+   wsd50 lr 0.2323: moments 0.119889   MC 0.119953 ± 0.000084
+   sf gamma 1.8980: moments 0.052801   MC 0.052774 ± 0.000046
+   C5 normalized step gamma 0.05: eta_eff = gamma/sqrt(E||Pg||^2) = 0.01389 (E[gamma/||Pg||] = 0.01400); final loss MC 0.275139 ± 0.000072 vs preconditioned SGD at eta_eff 0.276124
+# total 286.0s
