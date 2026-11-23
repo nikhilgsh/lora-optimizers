@@ -5,7 +5,8 @@
 # every 500, keeps checkpoints); derived from sweep_protagonist_rotdiag_9k_preempt.sh with
 # the basis_* positionals replaced by the lowrank_* ones. Constant LR.
 #
-# Positional args (must match params JSON key order):
+# Positional args (generate_task_file.py binds params-JSON keys to these BY NAME; key order is irrelevant,
+# and a key absent from the JSON gets the default below; docs/plans/wrapper_named_args.md):
 #   1: lr  2: optimizer  3: seed  4: precond_delta  5: beta1  6: model  7: data_dir  8: lora_r
 #   9: precond_method (OPTIONAL — empty=gram_ns (protagonist default); "eigh"/"higham" override)
 #  10: cw_metric_init (OPTIONAL — default "1e-12")
