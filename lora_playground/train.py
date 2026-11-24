@@ -2224,6 +2224,12 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
             raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_refresh_core", "eigh") != "eigh" and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_refresh_core is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if (getattr(args, "lowrank_refresh_core", "eigh") == "ns" and getattr(args, "lowrank_state", "fp32") == "compact"
+            and os.environ.get("LORA_ALLOW_NS_COMPACT") != "1"):
+        # bf16 sketch storage leaves the Rayleigh-Ritz core ~1.4% asymmetric and the ns core indefinite ("non-finite
+        # core", crashed at B1); fp32 state keeps it <= 3e-4 and passed 1000 B1 steps / 5 refreshes
+        raise ValueError("--lowrank_refresh_core ns needs --lowrank_state fp32 (compact state's bf16 sketch makes the ns "
+                         "core indefinite); LORA_ALLOW_NS_COMPACT=1 overrides")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":

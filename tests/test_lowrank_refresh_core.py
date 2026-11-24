@@ -264,7 +264,7 @@ def real_python(monkeypatch):
 
 def test_wrapper_renders_core_explicitly(tmp_path, real_python):
     from lora_playground.train import make_parser
-    for val, want in (("", "eigh"), ("ns", "ns"), ("eigh", "eigh")):
+    for val, want in (("", "ns"), ("ns", "ns"), ("eigh", "eigh")):          # default ns (with fp32 state)
         r, argv = _render(tmp_path, _pos(p51=val))
         assert r.returncode == 0, r.stderr
         assert argv[argv.index("--lowrank_refresh_core") + 1] == want
@@ -272,3 +272,12 @@ def test_wrapper_renders_core_explicitly(tmp_path, real_python):
         assert ns.lowrank_refresh_core == want
     r, _ = _render(tmp_path, _pos(p51="svd"))
     assert r.returncode == 2 and "lowrank_refresh_core (51)" in r.stderr, r.stderr
+
+
+def test_ns_with_compact_state_refused():
+    from lora_playground.train import build_optimizer_from_args, make_parser
+    from tests.test_dimuon_lora import _TinyLoRAModel
+    a = make_parser().parse_args(["--optimizer", "kl-lowrank-polar-lora", "--lowrank_refresh_core", "ns",
+                                  "--lowrank_state", "compact"])
+    with pytest.raises(ValueError, match="needs --lowrank_state fp32"):
+        build_optimizer_from_args(a, _TinyLoRAModel(), "kl-lowrank-polar-lora", None, None)

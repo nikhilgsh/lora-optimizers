@@ -76,7 +76,7 @@
 #  50: lowrank_dside_power (OPTIONAL — default 1; 1 | 0.5: net d-side power of the direction, 1 = msign(M S) Sᵀ with
 #      S Sᵀ = Q̂^-1 (today), 0.5 = DiMuon's split S½ = D^-1/4 (I + U(K^-1/4 - I)Uᵀ); always passed explicitly as
 #      --lowrank_dside_power)
-#  51: lowrank_refresh_core (OPTIONAL — default eigh; eigh | ns: how a Nystrom refresh forms the rank-k part, eigh = top-k
+#  51: lowrank_refresh_core (OPTIONAL — default ns; eigh | ns: how a Nystrom refresh forms the rank-k part, eigh = top-k
 #      eigenpairs of the l x l Ritz matrix, ns = eigendecomposition-free subspace iteration + k x k matrix core with a
 #      Gram-NS inverse sqrt; always passed explicitly as --lowrank_refresh_core)
 #  52: msign_precision (OPTIONAL — default fp32; fp32 | fp16 | bf16: GEMM operand precision of the paired Gram-space
@@ -108,7 +108,7 @@ live_args=(--no-lowrank_live_spectrum)
 [ "$lowrank_live_spectrum" = "1" ] && live_args=(--lowrank_live_spectrum)
 lowrank_stagger=${16:-1}                # refresh phases per period
 lowrank_innovation=${17:-off}           # off | current | previous (newest EMA sample in the step's metric)
-lowrank_state=${18:-compact}            # compact (int8 U, bf16 sketch, regenerated probe) | fp32
+lowrank_state=${18:-fp32}               # fp32 (default: the ns refresh core needs it) | compact (int8 U, bf16 sketch)
 lr_scheduler=${19:-constant}            # HF scheduler name (project default constant)
 max_steps=${20:-${MAX_STEPS:-9000}}     # training horizon (= cosine decay length)
 keep_checkpoints=${21:-1}               # 1 = --keep_checkpoints (legacy default), 0 = rolling, deleted on clean finish
@@ -211,7 +211,7 @@ case "$lowrank_dside_power" in
     0.5) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_dside_power (50) must be 1 or 0.5, got '$lowrank_dside_power'" >&2; exit 2 ;;
 esac
-lowrank_refresh_core=${51:-eigh}
+lowrank_refresh_core=${51:-ns}
 case "$lowrank_refresh_core" in
     eigh|ns) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_refresh_core (51) must be eigh or ns, got '$lowrank_refresh_core'" >&2; exit 2 ;;

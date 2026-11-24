@@ -203,12 +203,12 @@ def test_recipe_wrapper_renders_explicitly(tmp_path, monkeypatch):
     r, argv = _render(tmp_path, W, pos)
     assert r.returncode == 0, r.stderr
     assert _val(argv, "--msign_precision") == "fp32" and _val(argv, "--muon_ns_steps") == "8"
-    assert _val(argv, "--lowrank_refresh_core") == "eigh"            # 51 untouched
+    assert _val(argv, "--lowrank_refresh_core") == "ns"              # 51 untouched: the default
     pos[51], pos[52] = "fp16", "6"
     r, argv = _render(tmp_path, W, pos)
     assert r.returncode == 0, r.stderr
     ns, _ = make_parser().parse_known_args(argv[1:])
-    assert ns.msign_precision == "fp16" and ns.muon_ns_steps == 6 and ns.lowrank_refresh_core == "eigh"
+    assert ns.msign_precision == "fp16" and ns.muon_ns_steps == 6 and ns.lowrank_refresh_core == "ns"
     pos[51] = "fp8"
     r, _ = _render(tmp_path, W, pos)
     assert r.returncode == 2 and "msign_precision (52)" in r.stderr
