@@ -9,14 +9,24 @@ Earlier fixes (host syncs, low-precision options): `overhead_fixes_HANDOFF.md`.
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
 `--step_compile --step_compile_mode reduce-overhead`). Only runs with a finite train loss count.
 
-| arm | B1 | B16 | source |
-|---|---|---|---|
-| DiMuon | 21.1 | — | `results/timing/profile_b1/dimuon_b16` |
-| recipe, default flags | 32.6 | 32.7 | `results/timing/profile_levers/{b1,b16}_base` |
-| any `--cw_fold_apply` arm | invalid | invalid | trained to NaN by step 3 (see below) |
+| arm | B1 | B16 |
+|---|---|---|
+| DiMuon as tuned (vendored fp16 msign, 5 steps) | 21.1 | — |
+| recipe, default flags | 32.8 | 32.7 |
+| + `--cw_fold_apply` | 31.7 | 32.3 |
+| + `--cw_mfro_gram_resync 100` | 31.1 | running |
+| + `--cw_stacked_state` | **26.4** | running |
+| + `--msign_precision fp16` | 26.8 (no gain: dropped) | running |
 
-Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_scripts/opt_timing/prof_v2.sh`
-(writes `results/timing/profile_v2/driver.log`, one `ARM ... opt_ms= train_loss= n_non_finite_grads=` line each).
+Sources: `results/timing/profile_v2/driver.log` (one `ARM ... opt_ms= train_loss= n_non_finite_grads=` line per
+run; every arm above has a finite loss and 0 non-finite grads), DiMuon from `results/timing/profile_b1/dimuon_b16`.
+Timings in `results/timing/profile_levers` for fold arms are invalid (those runs trained to NaN).
+
+**Matched comparison.** The recipe and DiMuon now call one msign routine (`msign_gram_shared`; DiMuon via
+`--dimuon_msign gram`), and DiMuon has the same gather-free layout (`--dimuon_stacked_state`). The recipe −
+DiMuon gap is quoted only between arms with the same msign settings and the same layout:
+`~/.tmp_scripts/opt_timing/prof_dimuon.sh` (DiMuon as tuned, with the recipe's msign settings, and that plus
+stacked state; B1 and B16).
 
 ## Levers (all behind flags, default off)
 
