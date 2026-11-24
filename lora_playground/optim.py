@@ -4215,7 +4215,7 @@ class CurvatureWhitenLoRA(Optimizer):
                         yA = self._lowrank_isq2(_lrg, "A", aA)
                         yB = self._lowrank_isq2(_lrg, "B", aB)
                         oA, oB = _polar_express_gram_fold([yA, yB.transpose(-2, -1)], [aA, aB.transpose(-2, -1)],
-                                                          self.ns_steps, self.eps)
+                                                          self.ns_steps, self.eps, precision=self.msign_precision)
                         WA = _whA(oA) * _Qw.unsqueeze(1)
                         WB = _whB(oB.transpose(-2, -1)) * _Pw.unsqueeze(-1)
                         if timer: timer.stop()
@@ -5387,7 +5387,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (self.cw_picard_iters != 1, "cw_picard_iters=1"),
             (not self.use_polar or self.flat_outer, "the full msign direction (use_polar, not flat_outer)"),
             (self.msign != "full" or self.polar_method != "polar_express", "msign='full', polar_method='polar_express'"),
-            (self.msign_precision != "fp32", "msign_precision='fp32'"),
+            (self.msign_precision not in ("fp32", "fp16"), "msign_precision 'fp32' or 'fp16'"),
             (self.head_split_msign != "off", "head_split_msign='off'"),
             (self.soap_v, "soap_v off"),
             (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0 (the fold never forms z)"),
@@ -9169,7 +9169,7 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8):
     return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision)
 
 
-def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at=2):
+def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at=2, precision="fp32"):
     """`msign_gram_shared` (fp32) of matrices Z_i given only through two r x d factors of their Gram:
     Z_i Z_iᵀ = Y_i X_iᵀ (symmetric in exact arithmetic) and msign(Z_i) = q_i(Z_i Z_iᵀ) Y_i' where the caller
     arranges Z_i = Y_i T, msign(Z_i) T = q_i(Z_i Z_iᵀ) Y_i / ‖Z_i‖ for the d-side map T it folds away
@@ -9180,7 +9180,21 @@ def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at
     the iterate X0 never formed: the Gram of the restarted iterate Q X0 is Q R_b Qᵀ (R_b the Gram at the
     previous restart), and the output is Q_last ... Q_first Y. ‖Z‖_F² = tr(Z Zᵀ). The r x r iterations run in
     fp32 with TF32 off, as in `_polar_express_gram_multi`; the Gram Y Xᵀ is formed there too (that path forms
-    its Gram X0 X0ᵀ under the same guard)."""
+    its Gram X0 X0ᵀ under the same guard).
+
+    precision="fp16": the r x r iterations (and the restart's Q R_b Qᵀ) take fp16 operands with fp32 accumulation, as
+    `_polar_express_gram_multi_half`; R is normalized (entries <= 1), so fp16's range is not binding, and its 10-bit
+    mantissa is TF32's (the precision the compiled step runs every product at: Inductor's extern mm reads the global
+    allow_tf32 at replay, so the guard below does not reach it). The Gram Y Xᵀ and the output product stay fp32/TF32
+    (their operands are not normalized)."""
+    if precision not in ("fp32", "fp16"):
+        raise ValueError(f"precision must be 'fp32' or 'fp16', got {precision!r}")
+    if precision == "fp16":
+        def mm(a, b):
+            return (a.half() @ b.half()).float()
+    else:
+        def mm(a, b):
+            return a @ b
     sizes = [y.shape[0] for y in Ys]
     r = Ys[0].shape[-2]
     coeffs = _polar_express_horizon_coeffs(nsteps)
@@ -9198,15 +9212,18 @@ def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at
         R, Q, Qacc = Rb, eye_b.clone(), None
         for t, (a, b, c) in enumerate(coeffs, start=1):
             if restart_at is not None and t == restart_at + 1:
-                Qacc = Q if Qacc is None else Q @ Qacc
-                Rb = Q @ Rb @ Q.transpose(-2, -1)
+                Qacc = Q if Qacc is None else mm(Q, Qacc)
+                Rb = mm(mm(Q, Rb), Q.transpose(-2, -1))
+                Rb = 0.5 * (Rb + Rb.transpose(-2, -1))
                 R, Q = Rb, eye_b.clone()
-            R2 = R @ R
+            R2 = mm(R, R)
             M = (b * R) + (c * R2)
             M.diagonal(dim1=-2, dim2=-1).add_(a)
-            Q = M @ Q
-            R = (M @ R) @ M
-        Qt = Q if Qacc is None else Q @ Qacc
+            Q = mm(M, Q)
+            R = mm(mm(M, R), M)
+            if precision == "fp16":
+                R = 0.5 * (R + R.transpose(-2, -1))
+        Qt = Q if Qacc is None else mm(Q, Qacc)
     finally:
         if guard:
             torch.backends.cuda.matmul.allow_tf32 = prev

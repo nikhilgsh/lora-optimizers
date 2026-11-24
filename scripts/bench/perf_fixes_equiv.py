@@ -198,6 +198,8 @@ def main():
             # TF32 variants (which of them is closer to the exact step)
             torch.backends.cuda.matmul.allow_tf32 = "notf32" not in toks
             toks.discard("notf32")
+            opt.msign_precision = "fp16" if "msign16" in toks else "fp32"      # msign iterations in fp16
+            toks.discard("msign16")
             fold, mstate = "fold" in toks, "mfrostate" in toks
             if fold and not any("UtU" in st for st in opt._lr_store.values()):
                 opt._fold_init(True)                    # validates the config and forms UᵀU

@@ -99,7 +99,17 @@ def test_fold_fp16_apply_close():
 
 def test_fold_refused_off_config():
     with pytest.raises(ValueError, match="msign_precision"):
-        _opt(cw_fold_apply=True, msign_precision="fp16")
+        _opt(cw_fold_apply=True, msign_precision="bf16")
+
+
+def test_fold_fp16_msign_close_to_unfolded_fp16():
+    """fold + fp16 r x r iterations vs the unfolded step's fp16 msign (msign_gram_shared): same operand precision
+    in the iterations, so close; both near the fp32 step."""
+    m0, _ = _run({"msign_precision": "fp16"})
+    m1, _ = _run({"msign_precision": "fp16", "cw_fold_apply": True})
+    m2, _ = _run({})
+    for a, b, c in zip(m1.parameters(), m0.parameters(), m2.parameters()):
+        assert _rel(a, b) < 5e-3 and _rel(a, c) < 5e-3, (_rel(a, b), _rel(a, c))
 
 
 @pytest.mark.parametrize("parts", ["", "mfro_fp16"])
