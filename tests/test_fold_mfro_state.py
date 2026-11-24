@@ -155,3 +155,17 @@ def test_new_flags_reach_class_and_resume_bitwise(tmp_path):
         _step_once(dst_model.inner, dst, x, y)
     for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
         assert torch.equal(a, b), k
+
+
+@pytest.mark.parametrize("kw", [{"cw_fold_apply": True}, {"cw_fold_apply": True, "cw_mfro_gram_resync": 3}])
+def test_new_flags_compile_fullgraph(kw):
+    """A graph break (dynamo cannot trace __dict__.setdefault) ran the whole compiled step eagerly: 27.9 -> 38.4 ms
+    per B1 step on Blackwell. fullgraph=True turns any break into an error."""
+    m, o = _opt(**kw)
+    o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(4):
+        g = torch.Generator().manual_seed(t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    assert all(torch.isfinite(p).all() for p in m.parameters())

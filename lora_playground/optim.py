@@ -2909,7 +2909,7 @@ class CurvatureWhitenLoRA(Optimizer):
             for v in store.values():
                 if isinstance(v, torch.Tensor):
                     torch._dynamo.mark_static_address(v)
-        for g in self._mfro_grams.values():
+        for g in getattr(self, "_mfro_grams", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
         for v in (self.merged_fro_floor_hits, self.merged_fro_steps, getattr(self, "_lr_buf", None)):
@@ -2918,11 +2918,9 @@ class CurvatureWhitenLoRA(Optimizer):
 
     # cw_mfro_gram_resync (LowRankCurvatureWhitenLoRA): running BᵀB, AAᵀ per shape group for merged_fro_step's
     # `state`, re-formed exactly from the factors every `cw_mfro_gram_resync` steps (and whenever missing).
+    # The dict is a plain instance attribute (set in LowRankCurvatureWhitenLoRA.__init__): dynamo cannot trace a
+    # __dict__.setdefault, and the resulting graph break ran the whole compiled step eagerly.
     cw_mfro_gram_resync = 0
-
-    @property
-    def _mfro_grams(self):
-        return self.__dict__.setdefault("_mfro_grams_d", {})
 
     @torch.no_grad()
     def _mfro_gram_sync(self):
@@ -5269,6 +5267,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dside_init(lowrank_dside_power)
         self._fold_init(cw_fold_apply)
         self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
+        self._mfro_grams = {}
         if self.cw_mfro_gram_resync:
             bad = [why for cond, why in (
                 (self.cw_mfro_gram_resync < 0, "cw_mfro_gram_resync >= 0"),
