@@ -9,7 +9,10 @@ where it is reconstructed and scored against the true EMA there (closure 1 - KL/
 the KL-selected diag + rank-k fit, and the whitened spectrum's max/min as `tails`).
 
 Arms: stride s in --strides (update only on every s-th step, with weight 1 - β^s, decay β^s)
-x storage in {fp32, bf16 round-to-nearest, bf16 stochastic rounding} of Ny between steps.
+x storage in {fp32, bf16 round-to-nearest, bf16 stochastic rounding} of Ny between steps, plus the
+"sum" protocol (fp32): every whitened sample is added to a running sum S over the s steps, and on the
+s-th step the sketch takes S, scaled so its noise second moment is unbiased: Y += (1 - β^s) Sᵀ(S Ω) / s
+(E[SᵀS] = s E[XᵀX] for independent zero-mean samples; the mean term is weighted s times too).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
     python scripts/diag/sketch_stride.py --stream_dir <dir> --out results/kron_headroom/sketch_stride_step8000.json
@@ -57,7 +60,8 @@ def main():
     gen = torch.Generator(device=dev).manual_seed(a.seed)
     ks = [int(x) for x in a.ks.split(",")]
     strides = [int(x) for x in a.strides.split(",")]
-    stores = ("fp32", "bf16_rn", "bf16_sr")
+    stores = ("fp32", "bf16_rn", "bf16_sr", "sum")
+    acc = {}
     files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))
     first = torch.load(files[0], map_location="cpu")
     beta = first["curvature_beta"]
@@ -96,6 +100,8 @@ def main():
             elif t + 1 > a.reseed:
                 Xw = X * s0[k].unsqueeze(0)
                 since = t + 1 - a.reseed
+                for sd in strides:      # "sum" protocol: running sum of the samples since the last sketch
+                    acc[(k, sd)] = Xw.clone() if (since - 1) % sd == 0 else acc[(k, sd)] + Xw
                 for kk in ks:
                     for sd in strides:
                         if since % sd:
@@ -103,6 +109,10 @@ def main():
                         b = beta ** sd
                         for sto in stores:
                             Om, Y = st[(k, kk, sd, sto)]
+                            if sto == "sum":
+                                S = acc[(k, sd)]
+                                Y.mul_(b).add_(S.T @ (S @ Om), alpha=(1 - b) / sd)
+                                continue
                             Y.mul_(b).add_(Xw.T @ (Xw @ Om), alpha=1 - b)
                             if sto == "bf16_rn":
                                 Y.copy_(bf16_rn(Y))
