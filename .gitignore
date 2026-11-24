@@ -105,3 +105,6 @@ scripts/results/
 # clone does not need. The companion .md notes stay tracked.
 docs/papers/*.pdf
 .optworker/
+.optworker2/
+.optworker_ffcvpl/
+.optworker_bwtorch28/

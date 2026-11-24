@@ -155,11 +155,26 @@ def main(argv=None):
     ap.add_argument("--out", default=None, help="append JSON lines here")
     ap.add_argument("--refresh", type=int, default=0, help="also time this many forced Nystrom refreshes")
     ap.add_argument("--refresh_profile", action="store_true", help="print a torch.profiler table of one refresh")
+    ap.add_argument("--inductor", action="append", default=[],
+                    help="key=value set on torch._inductor.config for this request (e.g. coordinate_descent_tuning=1); "
+                         "for warm-worker requests, where env vars read at import time cannot change")
+    ap.add_argument("--env", action="append", default=[], help="K=V set in os.environ for this request")
     ap.add_argument("--profile_steps", type=int, default=0,
                     help="profile this many steps after timing; report GPU kernel ms per step by kernel class")
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     a = ap.parse_args(argv)
+    import os
+    import torch._inductor.config as icfg
+    saved_env, saved_cfg = {}, {}
+    for kv in a.env:
+        k, v = kv.split("=", 1)
+        saved_env[k] = os.environ.get(k)
+        os.environ[k] = v
+    for kv in a.inductor:
+        k, v = kv.split("=", 1)
+        saved_cfg[k] = getattr(icfg, k)
+        setattr(icfg, k, type(saved_cfg[k])(int(v)) if isinstance(saved_cfg[k], bool) else type(saved_cfg[k])(v))
     recs = []
     print(f"# {torch.cuda.get_device_name()}", flush=True)
     for spec in a.arm:
@@ -172,6 +187,13 @@ def main(argv=None):
         if a.out:
             with open(a.out, "a") as f:
                 f.write(json.dumps(rec) + "\n")
+    for k, v in saved_env.items():        # a warm worker serves the next request with its original settings
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    for k, v in saved_cfg.items():
+        setattr(icfg, k, v)
     return recs
 
 
