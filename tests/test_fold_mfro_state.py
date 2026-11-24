@@ -708,3 +708,47 @@ def test_mfro_with_fp16k_matches_unfused_fp16k():
         out.append(m)
     for a, b in zip(out[1].parameters(), out[0].parameters()):
         assert torch.isfinite(a).all() and _rel(a, b) < 1e-4, _rel(a, b)
+# ── cw_lowp_gemms fold_zfree: msign's Gram from a (a aᵀ + P C2 Pᵀ), z never formed ─────────────────────────────
+
+def test_gram_corr_equals_z_form():
+    """msign of the never-formed z with z zᵀ = a aᵀ + V Wᵀ equals msign of z itself, through the restart, A (r x d)
+    and B (d x r) orientation: z = a X, y = a X², X = I + U C Uᵀ, V = P C2, W = P (P = a U, C2 = 2C + C UᵀU C)."""
+    g = torch.Generator().manual_seed(5)
+    d, k = 40, 6
+    for shape in ((3, 5, d), (3, d, 5)):
+        a = torch.randn(*shape, generator=g)
+        U = torch.randn(3, d, k, generator=g) / d ** 0.5
+        C = torch.randn(3, k, k, generator=g) * 0.3
+        C = 0.5 * (C + C.transpose(-2, -1))
+        C2 = 2 * C + C @ U.transpose(-2, -1) @ U @ C
+        X = torch.eye(d) + U @ C @ U.transpose(-2, -1)
+        left = shape[-1] != d
+        z, y = (X @ a, X @ X @ a) if left else (a @ X, a @ X @ X)
+        P = (U.transpose(-2, -1) @ a).transpose(-2, -1) if left else a @ U
+        want = msign_gram_shared((z,), 8, Ys=(y,))[0]
+        out = msign_gram_shared((a,), 8, Ys=(y,), gram_corr=((P @ C2, P),))[0]
+        assert _rel(out, want) < 1e-4, _rel(out, want)
+
+
+def test_fold_zfree_close_to_fold_fp16():
+    m0, o0 = _run({"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16"})
+    m1, o1 = _run({"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,fold_zfree"})
+    assert not o1._fold_zfree_kernel                        # CPU: torch products
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-3, _rel(a, b)
+    with pytest.raises(ValueError, match="fold_zfree"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_zfree")
+    with pytest.raises(ValueError, match="fold_zfree"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_zfree", msign_precision="fp16")
+
+
+def test_fold_zfree_compile_fullgraph():
+    m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3,
+                cw_lowp_gemms="fold_fp16,fold_zfree,sketch_fp16c,mfro_fp16c")
+    o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(4):
+        g = torch.Generator().manual_seed(t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    assert all(torch.isfinite(p).all() for p in m.parameters())

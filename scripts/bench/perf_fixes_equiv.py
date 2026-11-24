@@ -254,6 +254,10 @@ def main():
             opt._fold_on = fold
             opt.cw_mfro_gram_resync, opt._mfro_grams = (100 if mstate else 0), {}
             opt._lowp_parts = frozenset(toks - {"fold", "mfrostate"})
+            # the kernel switches are decided at construction from cw_lowp_gemms; mirror that per variant
+            from lora_playground.kernels import triton_dot_ok
+            opt._fold_fused = "fold_fused" in toks and triton_dot_ok()
+            opt._fold_zfree_kernel = "fold_zfree" in toks and triton_dot_ok()
         t = time.time()
         d1 = one_step()
         rec = {"d1": d1, "ny": ny_state(), "sec": time.time() - t}

@@ -4288,7 +4288,14 @@ class CurvatureWhitenLoRA(Optimizer):
                         aA = _whA(inA) * _Qw.unsqueeze(1)
                         aB = _whB(inB) * _Pw.unsqueeze(-1)
                         _fm = "mfro" in self._fuse_parts
-                        if "fold_fp16" in self._lowp_parts:     # exact power-of-two scales, removed below
+                        gcorr = None
+                        if "fold_zfree" in self._lowp_parts:    # z never formed: Gram a aᵀ + P C2 Pᵀ (see __init__)
+                            sA = self._fold_ascale(idxs, "A", aA)
+                            sB = self._fold_ascale(idxs, "B", aB)
+                            zA, yA, cA = self._lowrank_y_h(_lrg, "A", aA * sA, self._fold_fused)
+                            zB, yB, cB = self._lowrank_y_h(_lrg, "B", aB * sB, self._fold_fused)
+                            gcorr = (cA, cB)
+                        elif "fold_fp16" in self._lowp_parts:     # exact power-of-two scales, removed below
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
                             # cw_step_fuse "mfro": y leaves the kernel that forms it already scaled by D / s
@@ -4303,7 +4310,15 @@ class CurvatureWhitenLoRA(Optimizer):
                             zB, yB = self._lowrank_zy(_lrg, "B", aB)
                             if _fm:
                                 yA = yA * _Qw.unsqueeze(1); yB = yB * _Pw.unsqueeze(-1)
-                        if _fm:
+                        if gcorr is not None:      # fold_zfree: fp32 msign on a with the k-sized Gram correction
+                            oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
+                                                       Ys=(yA, yB), gram_corr=gcorr,
+                                                       gram_kernel=self._fold_zfree_kernel)
+                            if sA is not None:
+                                oA = oA / sA; oB = oB / sB
+                            WA = _whA(oA) * _Qw.unsqueeze(1)
+                            WB = _whB(oB) * _Pw.unsqueeze(-1)
+                        elif _fm:
                             # cw_step_fuse "mfro" (one-sided: _whA/_whB are the identity): the unwhiten's column
                             # (A) / row (B) scaling and the fold_fp16 scale ride on msign's output operand,
                             # W = msign(z) (y D / s) -- y was scaled where it was formed, no pass over o
@@ -5234,15 +5249,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "fold_fused" (needs fold_fp16): the fold's expansion and its z, y epilogue as one Triton kernel per side
         # (lora_playground.kernels.fold_expand); used only where Triton's tl.dot compiles on the GPU (decided once,
         # here), else the same arithmetic unfused.
+        # "fold_zfree" (needs fold_fp16): the fold never forms z = a R̂^-1/2. msign's Gram z zᵀ = a R̂^-1 aᵀ is formed
+        # as a aᵀ + P C2 Pᵀ (P = a U), its restart Gram as (Q a)(Q a)ᵀ + (Q P) C2 (Q P)ᵀ, both by Triton tensor-core
+        # kernels at tf32x3 (lora_playground.kernels.gram; plain TF32 is too inaccurate once the two terms cancel),
+        # and the expansion forms y alone. Refused on a GPU where Triton's tl.dot does not compile.
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
                        "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched",
-                       "sketch_fused"}
+                       "sketch_fused", "fold_zfree"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
                              "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused, "
-                             "sketch_batched, sketch_fused")
+                             "sketch_batched, sketch_fused, fold_zfree")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched", "sketch_fused"}) > 1:
@@ -5264,6 +5283,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if "fold_fused" in parts and torch.cuda.is_available():
             from lora_playground.kernels import triton_dot_ok
             self._fold_fused = triton_dot_ok(torch.cuda.current_device())
+        if "fold_zfree" in parts and "fold_fp16" not in parts:
+            raise ValueError("cw_lowp_gemms 'fold_zfree' requires 'fold_fp16'")
+        self._fold_zfree_kernel = False     # CPU: the same Grams as torch products (fp32, the tests' path)
+        if "fold_zfree" in parts and torch.cuda.is_available():
+            from lora_playground.kernels import triton_dot_ok
+            self._fold_zfree_kernel = triton_dot_ok(torch.cuda.current_device())
+            if not self._fold_zfree_kernel:
+                raise ValueError("cw_lowp_gemms 'fold_zfree' needs a Triton whose tl.dot compiles on this GPU (its "
+                                 "Grams cancel; a TF32 torch fallback is ~10x less accurate)")
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
         # original thin SVD of F through eigh(FᵀF), kept as the reference.
@@ -5573,6 +5601,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 (self.msign_precision not in ("fp32", "fp16k"),
                  "msign_precision fp32 or fp16k (W is msign's scaled output operand, returned in fp32 by both)"),
                 (self._fold_fused, "cw_lowp_gemms without fold_fused (its kernel writes y)"),
+                ("fold_zfree" in self._lowp_parts, "cw_lowp_gemms without fold_zfree (its y has no mfro scale yet)"),
                 (bool(self._lowp_parts & {"mfro", "mfro_fp16", "mfro_fp16c"}),
                  "cw_lowp_gemms without mfro / mfro_fp16 / mfro_fp16c (the Grams come from W, TF32 as the "
                  "caller's flags)"),
@@ -5613,6 +5642,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (not self.use_polar or self.flat_outer, "the full msign direction (use_polar, not flat_outer)"),
             (self.msign != "full" or self.polar_method != "polar_express", "msign='full', polar_method='polar_express'"),
             (self.msign_precision not in ("fp32", "fp16", "fp16k"), "msign_precision 'fp32', 'fp16' or 'fp16k'"),
+            ("fold_zfree" in self._lowp_parts and self.msign_precision != "fp32",
+             "msign_precision 'fp32' with cw_lowp_gemms fold_zfree"),
             (self.head_split_msign != "off", "head_split_msign='off'"),
             (self.soap_v, "soap_v off"),
             (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0"),
@@ -5787,6 +5818,45 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         E = (U16 @ (M / sm).half()).float() * sm                            # d x 2r
         y = a + E[..., r:]
         return a + E[..., :r], (y if yscale is None else y * yscale)
+
+    @staticmethod
+    def _lowrank_y_h(lr, side, a, fused=False):
+        """fold_zfree: `_lowrank_zy_h` without z. Returns (a, y, (V, W)): a itself (msign's Gram operand), y = a R̂^-1
+        (A side; R̂^-1 a for B) as in `_lowrank_zy_h`, and the Gram correction in a's small-side orientation (r x k),
+        V = P C2, W = P (A side, P = a U; B side P = (Uᵀ a)ᵀ), so that z zᵀ = a aᵀ + V Wᵀ (A) / zᵀ z = aᵀ a + V Wᵀ
+        (B) with z = a R̂^-1/2: R̂^-1/2 R̂^-1/2 = R̂^-1 = I + U C2 Uᵀ. P C2 is formed with TF32 off: msign's Gram adds
+        it to a aᵀ, which it cancels by up to ~20x on the recipe's operands."""
+        U16 = lr[side + "_h16"]
+        C2 = lr[side + "_sq"]
+        p2 = lambda x, dim: torch.exp2(torch.ceil(torch.log2(x.abs().amax(dim=dim, keepdim=True).clamp_min(1e-30))))
+        prev = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = False
+        try:
+            if side == "A":
+                P = (a.half() @ U16).float()                                # r x k
+                My = P @ C2                                                 # C2 symmetric: P C2 = (C2 Pᵀ)ᵀ
+            else:
+                P = (U16.transpose(-2, -1) @ a.half()).float()              # k x r
+                My = C2 @ P
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = prev
+        if side == "A":
+            sm = p2(My, -1)
+            M16 = (My / sm).half()
+            if fused:
+                from lora_playground.kernels.fold_expand import fold_expand
+                _, y = fold_expand(a.contiguous(), None, None, M16, sm, U16, check=False)
+            else:
+                y = a + (M16 @ U16.transpose(-2, -1)).float() * sm
+            return a, y, (My, P)
+        sm = p2(My, -2)
+        M16 = (My / sm).half()
+        if fused:
+            from lora_playground.kernels.fold_expand import fold_expand_left
+            _, y = fold_expand_left(a.contiguous(), None, None, M16, sm, U16, check=False)
+        else:
+            y = a + (U16 @ M16).float() * sm
+        return a, y, (My.transpose(-2, -1), P.transpose(-2, -1))
 
     @staticmethod
     def _lowrank_isq2(lr, side, a):
@@ -9477,7 +9547,7 @@ MSIGN_PRECISIONS = ("fp32", "fp16", "bf16", "fp16k")
 
 
 def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2,
-                              precision="fp32", Ys=None, gram_norm_eps=None):
+                              precision="fp32", Ys=None, gram_norm_eps=None, gram_corr=None, gram_kernel=False):
     """`_polar_express_gram_batched(X, nsteps, pre_norm="none")` for every X in `Xs`
     (each (n_i, p_i, q_i), already normalized), with the r x r Gram-space iterations of
     all of them run as ONE batch: every X must share its small side r = min(p_i, q_i).
@@ -9494,9 +9564,16 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
 
     gram_norm_eps (fp32 path only): the Xs (and Ys) are NOT normalized; each is taken as X / (‖X‖_F + eps), with
     ‖X‖_F² = tr(X Xᵀ) read off the first Gram, and the per-matrix scale c = 1 / ((‖X‖_F + eps) safety) applied to
-    r x r quantities only (R = c² X Xᵀ, then c Q in every d-sized product) — no d-sized scaled copy of X or Y."""
+    r x r quantities only (R = c² X Xᵀ, then c Q in every d-sized product) — no d-sized scaled copy of X or Y.
+
+    gram_corr (needs Ys and gram_norm_eps; cw_lowp_gemms fold_zfree): one (V, W) per X, each (n_i, r, k) in the small-
+    side orientation with V Wᵀ symmetric; the iterated matrix is then the Z with Z Zᵀ = X Xᵀ + V Wᵀ, never formed:
+    the Gram is X Xᵀ + V Wᵀ and the restart's (Q X)(Q X)ᵀ + (Q V)(Q W)ᵀ. gram_kernel: form those Grams and the
+    restart's Q X, Q V, Q W with the tf32x3 Triton kernels (lora_playground.kernels.gram) instead of torch products."""
     if gram_norm_eps is not None and precision != "fp32":
         raise ValueError("gram_norm_eps is the fp32 path's option")
+    if gram_corr is not None and (Ys is None or gram_norm_eps is None):
+        raise ValueError("gram_corr needs Ys and gram_norm_eps")
     if precision != "fp32":
         return _polar_express_gram_multi_half(Xs, nsteps=nsteps, safety_factor=safety_factor,
                                               restart_at=restart_at, precision=precision, Ys=Ys)
@@ -9518,6 +9595,17 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         raise ValueError("_polar_express_gram_multi needs a common small side")
     sizes = [x.shape[0] for x in X0s]
     coeffs = _polar_express_horizon_coeffs(nsteps)
+    VW = None if gram_corr is None else [(v.to(dtype), w.to(dtype)) for v, w in gram_corr]
+    if gram_kernel:
+        from lora_playground.kernels.gram import bmm as _k_bmm, gram_corr as _k_gram
+
+    def grams(xs):
+        if VW is None:
+            return torch.cat([x @ x.transpose(-2, -1) for x in xs])
+        if gram_kernel:
+            return torch.cat([_k_gram(x, v, w) for x, (v, w) in zip(xs, VW)])
+        return torch.cat([x @ x.transpose(-2, -1) + v @ w.transpose(-2, -1) for x, (v, w) in zip(xs, VW)])
+
     # LORA_MSIGN_TF32=1 (diagnostic): skip the TF32-off guard. torch 2.7's compiled step ignores it at replay (its
     # msign runs TF32 in production); torch >= 2.9 honours it, so the same code runs IEEE fp32 msign there.
     use_tf32_guard = (dtype == torch.float32) and X0s[0].is_cuda and os.environ.get("LORA_MSIGN_TF32") != "1"
@@ -9527,7 +9615,7 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         torch.backends.cuda.matmul.allow_tf32 = False
     try:
         eye_b = torch.eye(r, dtype=dtype, device=X0s[0].device).expand(sum(sizes), r, r)
-        R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+        R = grams(X0s)
         cx = cy = None              # gram_norm_eps: per-matrix scale of X0s (until the restart) and of Y0s
         if gram_norm_eps is not None:
             tr = R.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0)
@@ -9537,9 +9625,15 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         for t, (a, b, c) in enumerate(coeffs, start=1):
             if restart_at is not None and t == restart_at + 1:
                 Qs = Q if cx is None else Q * cx
-                X0s = [q @ x for q, x in zip(Qs.split(sizes), X0s)]
+                if gram_kernel:
+                    X0s = [_k_bmm(q, x) for q, x in zip(Qs.split(sizes), X0s)]
+                else:
+                    X0s = [q @ x for q, x in zip(Qs.split(sizes), X0s)]
+                if VW is not None:
+                    VW = [((_k_bmm(q, v), _k_bmm(q, w)) if gram_kernel else (q @ v, q @ w))
+                          for q, (v, w) in zip(Qs.split(sizes), VW)]
                 cx = None                                   # the restart's X0 carries the scale
-                R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+                R = grams(X0s)
                 if Y0s is not None:
                     Qacc = Q if Qacc is None else Q @ Qacc
                 Q = eye_b.clone()
@@ -9640,7 +9734,8 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
     return outs
 
 
-def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=None):
+def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=None, gram_corr=None,
+                      gram_kernel=False):
     """The shared msign of the Nystrom recipe (`CurvatureWhitenLoRA._polar_pair`) and of DiMuon under
     `dimuon_msign="gram"`: each Z in `Zs` ((n_i, p_i, q_i), common small side) Frobenius-normalized per matrix,
     Z / (‖Z‖_F + eps), then one `_polar_express_gram_multi` call (module global, so the
@@ -9650,14 +9745,20 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=No
     calls it without Ys: one routine, one iteration, for both.
     precision="fp16k": the same iteration with fp16 storage between products and fused Triton kernels
     (`kernels.gram_polar.polar_express_gram_fp16k`); `kernel` is the tl.dot capability decided outside traced code
-    (None: decided here, for eager callers)."""
+    (None: decided here, for eager callers).
+    gram_corr, gram_kernel (fp32 only): see `_polar_express_gram_multi` (cw_lowp_gemms fold_zfree passes Zs = a)."""
     if precision == "fp16k":
+        if gram_corr is not None:
+            raise ValueError("gram_corr is the fp32 path's option")
         from lora_playground.kernels.gram_polar import polar_express_gram_fp16k
         return polar_express_gram_fp16k(list(Zs), _polar_express_horizon_coeffs(nsteps), restart_at=2, eps=eps,
                                         safety_factor=1.05, Ys=None if Ys is None else list(Ys), kernel=kernel)
     if precision == "fp32":     # the norm from the first Gram's trace, the scale on r x r factors (no d-sized copy)
         return _polar_express_gram_multi(list(Zs), nsteps=nsteps, dtype=torch.float32, precision=precision,
-                                         Ys=None if Ys is None else list(Ys), gram_norm_eps=eps)
+                                         Ys=None if Ys is None else list(Ys), gram_norm_eps=eps,
+                                         gram_corr=gram_corr, gram_kernel=gram_kernel)
+    if gram_corr is not None:
+        raise ValueError("gram_corr is the fp32 path's option")
     nrm = [Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps for Z in Zs]
     Xs = [Z / n for Z, n in zip(Zs, nrm)]
     Y = None if Ys is None else [Yi / n for Yi, n in zip(Ys, nrm)]

@@ -29,7 +29,7 @@ if triton is not None:
     @triton.jit
     def _fold_expand_kernel(A, MZ, SZ, MY, SY, U, Z, Y, R, D, K,
                             s_ab, s_ar, s_ad, s_mb, s_mr, s_mk, s_sb, s_ub, s_ud, s_uk,
-                            BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+                            BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, WITH_Z: tl.constexpr):
         b = tl.program_id(2)
         pm = tl.program_id(1)
         pn = tl.program_id(0)
@@ -44,38 +44,45 @@ if triton is not None:
         nmask = rn[None, :] < D
         for k in range(0, K, BK):
             ut = tl.load(u_ptr, mask=nmask, other=0.0)
-            accz += tl.dot(tl.load(mz_ptr), ut)
+            if WITH_Z:
+                accz += tl.dot(tl.load(mz_ptr), ut)
             accy += tl.dot(tl.load(my_ptr), ut)
             mz_ptr += BK * s_mk
             my_ptr += BK * s_mk
             u_ptr += BK * s_uk
-        sz = tl.load(SZ + b * s_sb + rm)
         sy = tl.load(SY + b * s_sb + rm)
         off = b * s_ab + rm[:, None] * s_ar + rn[None, :] * s_ad
         m2 = (rm[:, None] < R) & nmask
         av = tl.load(A + off, mask=m2, other=0.0)
-        tl.store(Z + off, av + accz * sz[:, None], mask=m2)
+        if WITH_Z:
+            sz = tl.load(SZ + b * s_sb + rm)
+            tl.store(Z + off, av + accz * sz[:, None], mask=m2)
         tl.store(Y + off, av + accy * sy[:, None], mask=m2)
 
 
 def fold_expand(a, Mz16, sz, My16, sy, U16, BM=64, BN=128, BK=64, num_warps=8, num_stages=3, check=True):
     """z, y (n, r, d) fp32. sz, sy: (n, r, 1) fp32 row scales. Falls back to the reference where the kernel does not
     apply (no Triton, CPU, a Triton whose tl.dot does not compile here, r or k not multiples of the tile). check=False
-    skips the tl.dot probe (the caller decided it once, outside any traced code)."""
+    skips the tl.dot probe (the caller decided it once, outside any traced code). Mz16 = sz = None (cw_lowp_gemms
+    fold_zfree): y alone, returned as (None, y)."""
     n, r, d = a.shape
     k = U16.shape[-1]
+    with_z = Mz16 is not None
     if (triton is None or not a.is_cuda or (check and not triton_dot_ok(a.device.index or 0)) or r % BM or k % BK
             or a.dtype != torch.float32
-            or not a.is_contiguous() or Mz16.stride() != My16.stride()):
+            or not a.is_contiguous() or (with_z and Mz16.stride() != My16.stride())):
+        if not with_z:
+            return None, a + (My16 @ U16.transpose(-2, -1)).float() * sy
         return fold_expand_ref(a, Mz16, sz, My16, sy, U16)
-    Z = torch.empty_like(a)
+    Z = torch.empty_like(a) if with_z else None
     Y = torch.empty_like(a)
-    szc, syc = sz.reshape(n, r).contiguous(), sy.reshape(n, r).contiguous()
+    syc = sy.reshape(n, r).contiguous()
+    szc = sz.reshape(n, r).contiguous() if with_z else syc
     grid = (triton.cdiv(d, BN), r // BM, n)
-    _fold_expand_kernel[grid](a, Mz16, szc, My16, syc, U16, Z, Y, r, d, k,
-                              a.stride(0), a.stride(1), a.stride(2), Mz16.stride(0), Mz16.stride(1), Mz16.stride(2),
-                              szc.stride(0), U16.stride(0), U16.stride(1), U16.stride(2),
-                              BM=BM, BN=BN, BK=BK, num_warps=num_warps, num_stages=num_stages)
+    _fold_expand_kernel[grid](a, Mz16 if with_z else My16, szc, My16, syc, U16, Z if with_z else Y, Y, r, d, k,
+                              a.stride(0), a.stride(1), a.stride(2), My16.stride(0), My16.stride(1), My16.stride(2),
+                              syc.stride(0), U16.stride(0), U16.stride(1), U16.stride(2),
+                              BM=BM, BN=BN, BK=BK, WITH_Z=with_z, num_warps=num_warps, num_stages=num_stages)
     return Z, Y
 
 
@@ -90,7 +97,7 @@ if triton is not None:
     @triton.jit
     def _fold_expand_left_kernel(A, U, MZ, SZ, MY, SY, Z, Y, D, R, K,
                                  s_ab, s_ad, s_ar, s_ub, s_ud, s_uk, s_mb, s_mk, s_mr, s_sb,
-                                 BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+                                 BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, WITH_Z: tl.constexpr):
         b = tl.program_id(2)
         pn = tl.program_id(1)
         pm = tl.program_id(0)
@@ -105,34 +112,41 @@ if triton is not None:
         mmask = rm[:, None] < D
         for k in range(0, K, BK):
             ut = tl.load(u_ptr, mask=mmask, other=0.0)
-            accz += tl.dot(ut, tl.load(mz_ptr))
+            if WITH_Z:
+                accz += tl.dot(ut, tl.load(mz_ptr))
             accy += tl.dot(ut, tl.load(my_ptr))
             u_ptr += BK * s_uk
             mz_ptr += BK * s_mk
             my_ptr += BK * s_mk
-        sz = tl.load(SZ + b * s_sb + rn)
         sy = tl.load(SY + b * s_sb + rn)
         off = b * s_ab + rm[:, None] * s_ad + rn[None, :] * s_ar
         m2 = mmask & (rn[None, :] < R)
         av = tl.load(A + off, mask=m2, other=0.0)
-        tl.store(Z + off, av + accz * sz[None, :], mask=m2)
+        if WITH_Z:
+            sz = tl.load(SZ + b * s_sb + rn)
+            tl.store(Z + off, av + accz * sz[None, :], mask=m2)
         tl.store(Y + off, av + accy * sy[None, :], mask=m2)
 
 
 def fold_expand_left(a, Mz16, sz, My16, sy, U16, BM=128, BN=64, BK=64, num_warps=8, num_stages=3, check=True):
-    """z, y (n, d, r) fp32 for the B side; reference fallback where the kernel does not apply."""
+    """z, y (n, d, r) fp32 for the B side; reference fallback where the kernel does not apply. Mz16 = sz = None: y
+    alone, returned as (None, y)."""
     n, d, r = a.shape
     k = U16.shape[-1]
+    with_z = Mz16 is not None
     if (triton is None or not a.is_cuda or (check and not triton_dot_ok(a.device.index or 0)) or r % BN or k % BK
             or a.dtype != torch.float32
-            or not a.is_contiguous() or Mz16.stride() != My16.stride()):
+            or not a.is_contiguous() or (with_z and Mz16.stride() != My16.stride())):
+        if not with_z:
+            return None, a + (U16 @ My16).float() * sy
         return fold_expand_left_ref(a, Mz16, sz, My16, sy, U16)
-    Z = torch.empty_like(a)
+    Z = torch.empty_like(a) if with_z else None
     Y = torch.empty_like(a)
-    szc, syc = sz.reshape(n, r).contiguous(), sy.reshape(n, r).contiguous()
+    syc = sy.reshape(n, r).contiguous()
+    szc = sz.reshape(n, r).contiguous() if with_z else syc
     grid = (triton.cdiv(d, BM), r // BN, n)
-    _fold_expand_left_kernel[grid](a, U16, Mz16, szc, My16, syc, Z, Y, d, r, k,
+    _fold_expand_left_kernel[grid](a, U16, Mz16 if with_z else My16, szc, My16, syc, Z if with_z else Y, Y, d, r, k,
                                    a.stride(0), a.stride(1), a.stride(2), U16.stride(0), U16.stride(1), U16.stride(2),
-                                   Mz16.stride(0), Mz16.stride(1), Mz16.stride(2), szc.stride(0),
-                                   BM=BM, BN=BN, BK=BK, num_warps=num_warps, num_stages=num_stages)
+                                   My16.stride(0), My16.stride(1), My16.stride(2), syc.stride(0),
+                                   BM=BM, BN=BN, BK=BK, WITH_Z=with_z, num_warps=num_warps, num_stages=num_stages)
     return Z, Y
