@@ -99,10 +99,19 @@ as fp16k. polon `fold_x1` (row max of a from pass 1's diagonal tiles; no amax pa
 merged 731a745a: full stack (+ mgram_split, --optim_cuda_graph) 19.45 -> 18.57 ms (same request,
 `results/timing/acast/x1b_time.jsonl`); fp16 a and stored max|a| within 1 fp32 ulp of the previous path.
 
-Scorecard (harness, CUDA graph): polon 18.6 + 1.1 refresh; DiMuon ~7 (v2 + graph, not yet timed together).
+Scorecard (harness, CUDA graph): polon 18.6 + 1.1 refresh; DiMuon v2 + graph 6.37 (first joint timing).
+
+Codex-audit cuts (b50c26d8, each opt-in; `results/timing/h2cuts/`): `cw_step_fuse fcore` (fold core 2C + C UᵀU C cached
+between refreshes; bitwise on CPU incl. resume, not bitwise on GPU compiled), `cw_lowp_gemms restart_h2` /
+`--dimuon_fused_h2 restart_h2,norm_h2` (fp16 head+tail in place of TF32x3 where one operand is exactly fp16; kernel
+error vs fp64 2.6e-7 vs 2.1e-7). Same request: polon 18.83 -> 18.09, DiMuon 6.37 -> 5.89; --compare 30 under the
+1-ulp floor; --graph_exact bitwise.
+P1 (sketch's g·U from pass 1's a·U via the momentum recurrence): rejected. The fold whitens by the damped per-step
+(Q_t / max Q_t + δ)^-1/2, the sketch by the undamped Dw frozen at refresh; their per-element ratio can't pass through
+U (mismatch 6.9e-3 median, 0.31 max on ckpt_step1125, before rounding).
 
 In progress: A1/A2 (fp16 mgram, pass-2 output product); B + P2/P3 (sketch stride, core-only sketch, oversample);
-C1 + S1/S2 (s reuse, diagonal rule, probe-sketched rule); Codex audit for remaining gains.
+C1 build (s reuse every m steps); fp16 mgram W + pass 2 fp16x2 GPU check of the rebased combination.
 
 ## Measured state (2026-11-23, earlier rounds)
 
