@@ -776,3 +776,78 @@ def test_fold_zfree_compile_fullgraph():
 def test_mfro_refuses_fold_zfree():
     with pytest.raises(ValueError, match="fold_zfree"):
         _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_zfree", cw_step_fuse="mfro")
+
+
+
+# ── cw_lowp_gemms fold_2pass: neither z nor y formed (pass 1: a aᵀ and P; r x r msign -> Q; pass 2: Q a + Q V Uᵀ) ──
+
+def test_msign_grams_in_return_q_equals_output_operand():
+    """msign on a precomputed Gram returning Q_total gives Q y = the gram_corr call's output (restart in r x r space
+    and none), A and B orientation."""
+    g = torch.Generator().manual_seed(7)
+    d, k = 40, 6
+    for shape in ((3, 5, d), (3, d, 5)):
+        left = shape[-1] != d
+        a = torch.randn(*shape, generator=g)
+        U = torch.randn(3, d, k, generator=g) / d ** 0.5
+        C2 = -0.3 * torch.eye(k)
+        X = a.transpose(-2, -1) if left else a
+        P = X @ U
+        V = P @ C2
+        yX = X + V @ U.transpose(-2, -1)
+        y = yX.transpose(-2, -1) if left else yX
+        G = X @ X.transpose(-2, -1) + V @ P.transpose(-2, -1)
+        for mode in ("r", "none"):
+            want = msign_gram_shared((a,), 8, Ys=(y,), gram_corr=((V, P),), restart_mode=mode)[0]
+            Q = msign_gram_shared((a,), 8, grams_in=[G], return_q=True, restart_mode=mode)[0]
+            out = Q @ yX
+            out = out.transpose(-2, -1) if left else out
+            assert _rel(out, want) < 1e-5, _rel(out, want)
+    with pytest.raises(ValueError, match="grams_in"):
+        msign_gram_shared((a,), 8, grams_in=[G], return_q=True)            # restart_mode 'd'
+
+
+_ZF = "fold_fp16,fold_zfree,fold_rrestart"
+
+
+@pytest.mark.parametrize("state", ["compact", "fp32"])
+def test_fold_2pass_matches_fold_zfree(state):
+    """CPU (torch products, pass 2 as fold_zfree's arithmetic): 7 steps with refreshes equal the fold_zfree +
+    fold_rrestart path to fp32 rounding."""
+    m0, o0 = _run({"cw_fold_apply": True, "cw_lowp_gemms": _ZF, "lowrank_state": state})
+    m1, o1 = _run({"cw_fold_apply": True, "cw_lowp_gemms": _ZF + ",fold_2pass", "lowrank_state": state})
+    assert not o1._fold_zfree_kernel
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-5, _rel(a, b)
+
+
+def test_fold_2pass_with_mfro_and_refusals():
+    """cw_step_fuse mfro accepts fold_zfree with fold_2pass (pass 2 writes W with D / s) and tracks the unfused rule
+    to fp32 rounding; fold_2pass is refused without fold_fp16 + fold_zfree + fold_rrestart."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": _ZF + ",fold_2pass", "cw_mfro_gram_resync": 3}
+    out = []
+    for fuse in ("", "mfro"):
+        m, o = _opt(**base, cw_step_fuse=fuse)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        out.append(m)
+    for a, b in zip(out[1].parameters(), out[0].parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-4, _rel(a, b)
+    for parts in ("fold_fp16,fold_zfree,fold_2pass", "fold_fp16,fold_2pass"):
+        with pytest.raises(ValueError, match="fold_2pass|fold_zfree"):
+            _opt(cw_fold_apply=True, cw_lowp_gemms=parts)
+
+
+def test_fold_2pass_compile_fullgraph():
+    m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3, cw_lowp_gemms=_ZF + ",fold_2pass,sketch_fp16c",
+                cw_step_fuse="mfro")
+    o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(4):
+        g = torch.Generator().manual_seed(t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    assert all(torch.isfinite(p).all() for p in m.parameters())

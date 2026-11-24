@@ -1,0 +1,180 @@
+"""Two-pass fold (LowRankCurvatureWhitenLoRA, cw_lowp_gemms "fold_2pass"): msign of z = a R̂^-1/2 with output
+Q_total y, y = a R̂^-1 = a (I + U C2 Uᵀ), where neither z nor y is ever written to memory. In the small-side
+orientation (X = a for the A side (n, r, d); X = aᵀ, a strided view of the B side's (n, d, r) a):
+
+  pass 1   G0 = X Xᵀ (r x r) and P = X U (r x k), one kernel, both reducing over d on the same X tiles
+           (tf32x3, ~fp32: msign's Gram G = G0 + P C2 Pᵀ cancels by up to ~20x on the recipe's operands)
+  (r x r)  msign's iteration on G, restart in r x r space, returning Q_total (scale folded in)
+  pass 2   O = Q_total X + (Q_total P C2) Uᵀ, one kernel: the d-sized term in TF32 (as torch's Q y under the
+           production TF32 setting), the k-sized term in fp16 with power-of-two row scales (as the fold's fp16
+           expansion), an optional per-column scale (the unwhiten diagonal D, mfro's D / s) in the epilogue,
+           stored in X's orientation (the B side's output is written as (n, d, r) directly).
+
+Each function has an eager reference (`*_ref`) used as the fallback off-GPU; `pass2_ref` reproduces the fold_zfree
+path's arithmetic (y = a + fp16 expansion of P C2, then Q y), so the CPU step is that path's to fp32 rounding.
+"""
+import torch
+
+try:
+    import triton
+    import triton.language as tl
+except ImportError:
+    triton = None
+
+
+def _p2(x, dim):
+    """Power-of-two scale of max|x| along dim (exact to divide out)."""
+    return torch.exp2(torch.ceil(torch.log2(x.abs().amax(dim=dim, keepdim=True).clamp_min(1e-30))))
+
+
+def pass1_ref(X, U):
+    """G0 = X Xᵀ, P = X U in fp32 torch products."""
+    U = U.float()
+    return X @ X.transpose(-2, -1), X @ U
+
+
+if triton is not None:
+    @triton.jit
+    def _pass1_kernel(X, U, G, P, D, R, K, T, KT,
+                      s_xb, s_xr, s_xd, s_ub, s_ud, s_uk, s_gb, s_gr, s_gc, s_pb, s_pr, s_pk,
+                      BM: tl.constexpr, BK: tl.constexpr, PREC: tl.constexpr):
+        b = tl.program_id(1)
+        idx = tl.program_id(0)
+        rk = tl.arange(0, BK)
+        acc = tl.zeros((BM, BM), dtype=tl.float32)
+        if idx < T * T:                          # Gram tile (pm, pn), upper triangle; the mirror stored too
+            pm = idx // T
+            pn = idx % T
+            if pn >= pm:
+                rm = pm * BM + tl.arange(0, BM)
+                rn = pn * BM + tl.arange(0, BM)
+                xm = X + b * s_xb + rm[:, None] * s_xr + rk[None, :] * s_xd
+                xn = X + b * s_xb + rn[None, :] * s_xr + rk[:, None] * s_xd
+                for k0 in range(0, D, BK):
+                    km = (k0 + rk) < D
+                    acc = tl.dot(tl.load(xm, mask=km[None, :], other=0.0), tl.load(xn, mask=km[:, None], other=0.0),
+                                 acc, input_precision=PREC)
+                    xm += BK * s_xd
+                    xn += BK * s_xd
+                gb = G + b * s_gb
+                tl.store(gb + rm[:, None] * s_gr + rn[None, :] * s_gc, acc)
+                if pn != pm:
+                    tl.store(gb + rn[None, :] * s_gr + rm[:, None] * s_gc, acc)
+        else:                                    # projection tile (pm, pk) of P = X U
+            j = idx - T * T
+            pm = j // KT
+            pk = j % KT
+            rm = pm * BM + tl.arange(0, BM)
+            rn = pk * BM + tl.arange(0, BM)
+            xm = X + b * s_xb + rm[:, None] * s_xr + rk[None, :] * s_xd
+            un = U + b * s_ub + rk[:, None] * s_ud + rn[None, :] * s_uk
+            for k0 in range(0, D, BK):
+                km = (k0 + rk) < D
+                acc = tl.dot(tl.load(xm, mask=km[None, :], other=0.0), tl.load(un, mask=km[:, None], other=0.0),
+                             acc, input_precision=PREC)
+                xm += BK * s_xd
+                un += BK * s_ud
+            tl.store(P + b * s_pb + rm[:, None] * s_pr + rn[None, :] * s_pk, acc)
+
+
+def pass1_ok(X, U, BM=64):
+    from lora_playground.kernels import triton_dot_ok
+    return (triton is not None and X.is_cuda and X.dtype == torch.float32 and U.dtype == torch.float32
+            and X.dim() == 3 and X.shape[1] % BM == 0 and U.shape[-1] % BM == 0
+            and triton_dot_ok(X.device.index or 0))
+
+
+def pass1(X, U, kernel=False, precision="tf32x3", BM=64, BK=32, num_warps=4, num_stages=3):
+    """(G0, P): G0 = X Xᵀ (n, r, r), P = X U (n, r, k), fp32. X (n, r, d) fp32, any strides; U (n, d, k) fp32.
+    kernel: the caller decided (outside traced code) that the Triton kernel applies (`pass1_ok`); else torch."""
+    if not kernel:
+        return pass1_ref(X, U)
+    n, r, d = X.shape
+    k = U.shape[-1]
+    G = torch.empty(n, r, r, device=X.device, dtype=torch.float32)
+    P = torch.empty(n, r, k, device=X.device, dtype=torch.float32)
+    T, KT = r // BM, k // BM
+    _pass1_kernel[(T * T + T * KT, n)](X, U, G, P, d, r, k, T, KT, *X.stride(), *U.stride(), *G.stride(),
+                                       *P.stride(), BM=BM, BK=BK, PREC=precision,
+                                       num_warps=num_warps, num_stages=num_stages)
+    return G, P
+
+
+def pass2_ref(Q, X, V, U16, colscale=None):
+    """The fold_zfree arithmetic: y = X + fp16(V / s) U16ᵀ s (row scales s), then O = Q y (fp32), times colscale."""
+    sm = _p2(V, -1)
+    y = X + ((V / sm).half() @ U16.transpose(-2, -1)).float() * sm
+    O = Q @ y
+    return O if colscale is None else O * colscale
+
+
+if triton is not None:
+    @triton.jit
+    def _pass2_kernel(Q, X, M, S, U, CS, O, R, D, K,
+                      s_qb, s_qr, s_qc, s_xb, s_xr, s_xd, s_mb, s_mr, s_mk, s_sb, s_ub, s_ud, s_uk, s_cb,
+                      s_ob, s_or, s_od,
+                      BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, BK2: tl.constexpr, HAS_CS: tl.constexpr,
+                      PREC: tl.constexpr):
+        b = tl.program_id(2)
+        pm = tl.program_id(1)
+        pn = tl.program_id(0)
+        rm = pm * BM + tl.arange(0, BM)
+        rn = pn * BN + tl.arange(0, BN)
+        nmask = rn[None, :] < D
+        rk = tl.arange(0, BK)
+        acc = tl.zeros((BM, BN), dtype=tl.float32)
+        qp = Q + b * s_qb + rm[:, None] * s_qr + rk[None, :] * s_qc
+        xp = X + b * s_xb + rk[:, None] * s_xr + rn[None, :] * s_xd
+        for k0 in range(0, R, BK):
+            acc = tl.dot(tl.load(qp), tl.load(xp, mask=nmask, other=0.0), acc, input_precision=PREC)
+            qp += BK * s_qc
+            xp += BK * s_xr
+        rk2 = tl.arange(0, BK2)
+        acc2 = tl.zeros((BM, BN), dtype=tl.float32)
+        mp = M + b * s_mb + rm[:, None] * s_mr + rk2[None, :] * s_mk
+        up = U + b * s_ub + rn[None, :] * s_ud + rk2[:, None] * s_uk          # Uᵀ tile (BK2, BN)
+        for k0 in range(0, K, BK2):
+            acc2 += tl.dot(tl.load(mp), tl.load(up, mask=nmask, other=0.0))
+            mp += BK2 * s_mk
+            up += BK2 * s_uk
+        sv = tl.load(S + b * s_sb + rm)
+        acc += acc2 * sv[:, None]
+        if HAS_CS:
+            cs = tl.load(CS + b * s_cb + rn, mask=rn < D, other=0.0)
+            acc = acc * cs[None, :]
+        tl.store(O + b * s_ob + rm[:, None] * s_or + rn[None, :] * s_od, acc, mask=nmask)
+
+
+def pass2_ok(X, U16, BM=64, BK2=64):
+    from lora_playground.kernels import triton_dot_ok
+    return (triton is not None and X.is_cuda and X.dtype == torch.float32 and U16.dtype == torch.float16
+            and X.shape[1] % BM == 0 and U16.shape[-1] % BK2 == 0 and triton_dot_ok(X.device.index or 0))
+
+
+def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32", BM=64, BN=128, BK=32, BK2=64,
+          num_warps=8, num_stages=3):
+    """O = Q X + (Q V) Uᵀ (fp32), times colscale (n, d) per column if given. Q (n, r, r), X (n, r, d) (any strides),
+    V = P C2 (n, r, k) fp32, U16 (n, d, k) fp16. left: X is the transpose of a (n, d, r) tensor and the result is
+    returned as (n, d, r) (the B side), written there directly by the kernel. Off the kernel: `pass2_ref` (the
+    fold_zfree arithmetic)."""
+    n, r, d = X.shape
+    if not kernel:
+        O = pass2_ref(Q, X, V, U16, None if colscale is None else colscale.unsqueeze(1))
+        return O.transpose(-2, -1) if left else O
+    QV = Q @ V                                      # r x r x k, fp32 (rounded to fp16 below anyway)
+    sm = _p2(QV, -1)
+    M16 = (QV / sm).half()
+    smc = sm.reshape(n, r)
+    if left:
+        out = torch.empty(n, d, r, device=X.device, dtype=torch.float32)
+        Ov = out.transpose(-2, -1)
+    else:
+        out = Ov = torch.empty(n, r, d, device=X.device, dtype=torch.float32)
+    k = U16.shape[-1]
+    cs = colscale if colscale is not None else smc
+    _pass2_kernel[(triton.cdiv(d, BN), r // BM, n)](
+        Q, X, M16, smc, U16, cs, Ov, r, d, k, *Q.stride(), *X.stride(), *M16.stride(), smc.stride(0),
+        *U16.stride(), cs.stride(0), *Ov.stride(),
+        BM=BM, BN=BN, BK=BK, BK2=BK2, HAS_CS=colscale is not None, PREC=precision,
+        num_warps=num_warps, num_stages=num_stages)
+    return out
