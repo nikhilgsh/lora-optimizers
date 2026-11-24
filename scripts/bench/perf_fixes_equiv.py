@@ -7,6 +7,8 @@ every pair is captured at `_foreach_add_cast` (before the cast into the paramete
 sketch Ny after the step. Variants:
   ref           this tree's default
   apply|sketch|mfro|all   cw_lowp_gemms parts (set on the built optimizer; skipped on a tree without the option)
+  fold, mfrostate         cw_fold_apply, cw_mfro_gram_resync (state re-formed exactly at the step); '+'-joined
+                          with lowp parts, e.g. fold+mfrostate+apply_fp16+sketch_fp16+mfro_fp16
 Also records, per (group, side), the relative error of the bf16 sketch increment Zwᵀ[Zw U | Zw G] against fp32, and,
 with --post_refresh, a second step after a forced refresh (so the sketch variant's Ny reaches the update).
 
@@ -150,7 +152,13 @@ def main():
         apply_checkpoint(ck, bare_model=bare, optimizer=opt)
         opt._lr_cache = {}
         if has_opt:
-            opt._lowp_parts = frozenset() if v.startswith("ref") else frozenset(v.split("+"))
+            toks = set() if v.startswith("ref") else set(v.split("+"))
+            fold, mstate = "fold" in toks, "mfrostate" in toks
+            if fold and not any("UtU" in st for st in opt._lr_store.values()):
+                opt._fold_init(True)                    # validates the config and forms UᵀU
+            opt._fold_on = fold
+            opt.cw_mfro_gram_resync, opt._mfro_grams = (100 if mstate else 0), {}
+            opt._lowp_parts = frozenset(toks - {"fold", "mfrostate"})
         t = time.time()
         d1 = one_step()
         rec = {"d1": d1, "ny": ny_state(), "sec": time.time() - t}
