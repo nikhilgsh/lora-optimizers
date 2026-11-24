@@ -159,12 +159,20 @@ def main(argv=None):
                     help="key=value set on torch._inductor.config for this request (e.g. coordinate_descent_tuning=1); "
                          "for warm-worker requests, where env vars read at import time cannot change")
     ap.add_argument("--env", action="append", default=[], help="K=V set in os.environ for this request")
+    ap.add_argument("--reload_all", action="store_true",
+                    help="warm worker: reload every loaded lora_playground module in dependency order "
+                         "(ml_utils.reload_order) before the request, so edited code (and its importers) is used")
     ap.add_argument("--profile_steps", type=int, default=0,
                     help="profile this many steps after timing; report GPU kernel ms per step by kernel class")
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     a = ap.parse_args(argv)
     import os
+    if a.reload_all:
+        from ml_utils.reload_order import reload_all
+        reload_all("lora_playground")
+        global T
+        import lora_playground.train as T
     import torch._inductor.config as icfg
     saved_env, saved_cfg = {}, {}
     for kv in a.env:

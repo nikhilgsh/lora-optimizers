@@ -120,8 +120,9 @@ def _launch_update(Ny, g, dw, K, U, G, cb, BM1=64, BN1=64, BK1=64, BM2=128, BN2=
         BM=BM2, BN=BN2, BK=BK2, HAS_DW=True, num_warps=8, num_stages=3)
 
 
-if triton is not None and hasattr(torch.library, "triton_op"):
-    from typing import Optional
+if (triton is not None and hasattr(torch.library, "triton_op")
+        and not (hasattr(torch.ops, "lora") and hasattr(torch.ops.lora, "sketch_update"))):   # a module reload
+    from typing import Optional                                                               # keeps the op
 
     @torch.library.triton_op("lora::sketch_update", mutates_args={"Ny"})
     def _sketch_update_op(Ny: torch.Tensor, g: torch.Tensor, dw: torch.Tensor, K: Optional[torch.Tensor],
