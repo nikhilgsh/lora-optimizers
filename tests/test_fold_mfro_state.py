@@ -282,3 +282,39 @@ def test_stacked_state_compile_fullgraph():
         o.step()
     o._stk_check()
     assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+def test_trainer_norms_and_clip_on_stacked_buffers():
+    """training_kernel: with stacked buffers the global norms are one pass per buffer (within 2 ulp of the per-tensor
+    path) and the clip matches torch.nn.utils.clip_grad_norm_ (recipe --cw_stacked_state and DiMuon
+    --dimuon_stacked_state)."""
+    from lora_playground.step_compile import enable_step_compile
+    from lora_playground.third_party.dimuon import Dimuon
+    from lora_playground.training_kernel import _clip_grad_norm_buffers, _compute_global_norms, _stacked_buffers
+    m, o = _opt(cw_fold_apply=True, cw_stacked_state=True)
+    torch.manual_seed(4)
+    ps = [nn.Parameter(torch.randn(4, 16) * 0.1), nn.Parameter(torch.randn(16, 4) * 0.1),
+          nn.Parameter(torch.randn(4, 16) * 0.1), nn.Parameter(torch.randn(16, 4) * 0.1)]
+    dm = Dimuon(ps, lr=1e-3)
+    enable_step_compile(dm, backend="aot_eager", whole_step=True, stacked=True)
+    holder = nn.Module()
+    holder.ps = nn.ParameterList(ps)
+    for model, opt in ((m, o), (holder, dm)):
+        opt.zero_grad(set_to_none=True)
+        g = torch.Generator().manual_seed(9)
+        for p in model.parameters():
+            p.grad.add_(torch.randn(p.shape, generator=g))
+        st = _stacked_buffers(model, opt)
+        assert st is not None
+        a, b = _compute_global_norms(model), _compute_global_norms(model, st)
+        assert a["n_params_with_grad"] == b["n_params_with_grad"] and a["n_non_finite_grads"] == b["n_non_finite_grads"]
+        for k in ("param_l2", "grad_l2"):
+            assert abs(a[k] - b[k]) <= 2 * torch.finfo(torch.float32).eps * abs(a[k]), (k, a[k], b[k])
+        ref = [p.grad.clone() for p in model.parameters()]
+        refp = [nn.Parameter(p.detach().clone()) for p in model.parameters()]
+        for rp, r in zip(refp, ref):
+            rp.grad = r
+        torch.nn.utils.clip_grad_norm_(refp, 0.5)
+        _clip_grad_norm_buffers(st[1], 0.5)
+        for p, rp in zip(model.parameters(), refp):
+            torch.testing.assert_close(p.grad, rp.grad, rtol=1e-6, atol=0)

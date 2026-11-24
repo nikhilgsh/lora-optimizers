@@ -409,8 +409,9 @@ def run_one_train_step(
     # L2, count of non-finite grad entries) regardless of optimizer family.
     # Caller decides whether to emit the returned dict; computation is cheap
     # (one foreach_norm pass over trainable params).
+    stacked = _stacked_buffers(train_model, optimizer)
     with prof_range("global_norms"):
-        norm_stats = _compute_global_norms(train_model)
+        norm_stats = _compute_global_norms(train_model, stacked)
     if skipped_zero_token_microbatches:
         norm_stats = dict(norm_stats)
         norm_stats["skipped_zero_token_microbatches"] = skipped_zero_token_microbatches
@@ -431,7 +432,10 @@ def run_one_train_step(
         }
 
     if max_grad_norm and max_grad_norm > 0:
-        torch.nn.utils.clip_grad_norm_(train_model.parameters(), max_grad_norm)
+        if stacked is not None:
+            _clip_grad_norm_buffers(stacked[1], max_grad_norm)
+        else:
+            torch.nn.utils.clip_grad_norm_(train_model.parameters(), max_grad_norm)
     if pre_step_callback is not None:
         pre_step_callback()
     if hasattr(optimizer, "set_step_loss"):
@@ -453,7 +457,35 @@ def run_one_train_step(
     return step_loss, step_tokens, train_iter, norm_stats
 
 
-def _compute_global_norms(model: nn.Module) -> dict:
+def _stacked_buffers(model: nn.Module, optimizer):
+    """(param buffers, grad buffers) when the optimizer stores every trainable parameter and its grad as views into
+    stacked buffers (`stacked_param_grad_buffers`: kl-lowrank-polar-lora --cw_stacked_state, dimuon-lora
+    --dimuon_stacked_state) and those buffers cover exactly the trainable parameters, else None. The global norms
+    and the clip then run as one pass per buffer instead of one foreach launch per tensor."""
+    hook = getattr(optimizer, "stacked_param_grad_buffers", None)
+    if hook is None:
+        return None
+    got = hook()
+    if got is None:
+        return None
+    pbufs, gbufs = got
+    params = [p for p in model.parameters() if p.requires_grad]
+    if sum(p.numel() for p in params) != sum(b.numel() for b in pbufs):
+        return None
+    return pbufs, gbufs
+
+
+def _clip_grad_norm_buffers(gbufs, max_norm: float):
+    """torch.nn.utils.clip_grad_norm_ (L2, error_if_nonfinite=False) on grad buffers: the same total norm (a norm of
+    the per-buffer norms) and the same clamped coefficient max_norm / (total + 1e-6), applied in place."""
+    total = torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in gbufs]))
+    coef = torch.clamp(max_norm / (total + 1e-6), max=1.0)
+    for g in gbufs:
+        g.mul_(coef)
+    return total
+
+
+def _compute_global_norms(model: nn.Module, stacked=None) -> dict:
     """Global L2 norm of trainable params and their gradients, plus a
     count of non-finite grad entries. Returns a dict (may be empty if
     no trainable params have grads, e.g. the very first step before
@@ -469,12 +501,15 @@ def _compute_global_norms(model: nn.Module) -> dict:
     if not params:
         return {}
     grads = [p.grad for p in params if p.grad is not None]
+    n_with_grad = len(grads)
+    if stacked is not None and n_with_grad == len(params):     # one norm per buffer (`_stacked_buffers`)
+        params, grads = list(stacked[0]), list(stacked[1])
 
     def f32(ts):
         return [t.detach() if t.dtype == torch.float32 else t.detach().float() for t in ts]
 
     param_l2 = torch.linalg.vector_norm(torch.stack(torch._foreach_norm(f32(params))))
-    out = {"n_params_with_grad": len(grads)}
+    out = {"n_params_with_grad": n_with_grad}
     if not grads:
         out["param_l2"] = float(param_l2)
         return out

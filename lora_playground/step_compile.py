@@ -271,6 +271,17 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         if any(p.dtype != torch.float32 for g in optim.param_groups for p in g["params"]):
             raise ValueError("stacked Dimuon state needs fp32 parameters")
         optim.zero_grad = lambda set_to_none=True: stacks.zero_grad()     # keep the grads attached as views
+
+        def _bufs():
+            for out in stacks.groups:
+                for key, ps, b in out:
+                    for j, p in enumerate(ps):
+                        if p.data_ptr() != b["P"][j].data_ptr() or p.grad is None \
+                                or p.grad.data_ptr() != b["G"][j].data_ptr():
+                            return None
+            return ([b["P"] for out in stacks.groups for _, _, b in out],
+                    [b["G"] for out in stacks.groups for _, _, b in out])
+        optim.stacked_param_grad_buffers = _bufs
     fns = {}
     cudagraphs = mode in ("reduce-overhead", "max-autotune")
     marked = {}             # id -> tensor marked static (held so an id is never reused by a new tensor)

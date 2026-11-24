@@ -5358,6 +5358,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if t is None or t.data_ptr() != buf[j].data_ptr():
                         raise RuntimeError(f"cw_stacked_state: pair {i} detached from its stacked buffer")
 
+    def stacked_param_grad_buffers(self):
+        """(factor buffers, grad buffers) for the trainer's global norms and clip (`training_kernel._stacked_buffers`),
+        or None when the state is not stacked or a view was detached."""
+        if not getattr(self, "cw_stacked_state", False):
+            return None
+        try:
+            self._stk_check()
+        except RuntimeError:
+            return None
+        return ([b for g in self._stk.values() for b in (g["A"], g["B"])],
+                [b for g in self._stk.values() for b in (g["gA"], g["gB"])])
+
     def zero_grad(self, set_to_none=True):
         """cw_stacked_state: zero the stacked grad buffers in place and keep the pair grads attached as views
         (set_to_none would make autograd allocate fresh grads outside the buffers)."""
