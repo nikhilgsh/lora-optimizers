@@ -1,0 +1,6 @@
+NVIDIA RTX PRO 6000 Blackwell Server Edition 2.13.0+cu129
+square 8192          | tf32  170.2 TF/s   6.458 ms | fp16  251.4 TF/s   4.373 ms | bf16  321.6 TF/s   3.419 ms | int8  644.5 T/s   1.706 ms | fp8  634.6 T/s   1.733 ms
+gram d=2048 b=64     | tf32   80.5 TF/s   0.213 ms | fp16  169.4 TF/s   0.101 ms | bf16   74.0 TF/s   0.232 ms | int8   39.4 T/s   0.436 ms | fp8   25.7 T/s   0.667 ms
+gram d=8192 b=48     | tf32   80.3 TF/s   0.642 ms | fp16  139.5 TF/s   0.370 ms | bf16   72.1 TF/s   0.715 ms | int8   54.4 T/s   0.947 ms | fp8   83.2 T/s   0.620 ms
+out d=2048 b=64      | tf32   86.5 TF/s   0.199 ms | fp16  142.8 TF/s   0.120 ms | bf16   71.7 TF/s   0.240 ms | int8   40.9 T/s   0.420 ms | fp8   25.6 T/s   0.671 ms
+out d=8192 b=48      | tf32   92.5 TF/s   0.557 ms | fp16   84.8 TF/s   0.608 ms | bf16   68.3 TF/s   0.755 ms | int8  102.0 T/s   0.506 ms | fp8  104.6 T/s   0.493 ms
