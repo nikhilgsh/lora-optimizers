@@ -1,0 +1,58 @@
+# Recipe optimizer overhead (kl-lowrank-polar-lora vs DiMuon)
+
+Target: the recipe's per-step optimizer cost at small batch (B1, B16), against DiMuon on the same card
+(RTX PRO 6000 Blackwell). Overhead is judged at B16 or smaller, never as a share of a B128 step.
+Earlier fixes (host syncs, low-precision options): `overhead_fixes_HANDOFF.md`.
+
+## Measured state (2026-11-23)
+
+GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
+`--step_compile --step_compile_mode reduce-overhead`). Only runs with a finite train loss count.
+
+| arm | B1 | B16 | source |
+|---|---|---|---|
+| DiMuon | 21.1 | — | `results/timing/profile_b1/dimuon_b16` |
+| recipe, default flags | 32.6 | 32.7 | `results/timing/profile_levers/{b1,b16}_base` |
+| any `--cw_fold_apply` arm | invalid | invalid | trained to NaN by step 3 (see below) |
+
+Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_scripts/opt_timing/prof_v2.sh`
+(writes `results/timing/profile_v2/driver.log`, one `ARM ... opt_ms= train_loss= n_non_finite_grads=` line each).
+
+## Levers (all behind flags, default off)
+
+| lever | flag | correctness | expected saving | status |
+|---|---|---|---|---|
+| fold: one R̂^-1 apply instead of R̂^-1/2 before and after msign (msign is Gram-form, q(z zᵀ) z) | `--cw_fold_apply` | exact algebra: TF32-off per-pair cosine 1.0000000 vs the reference on ckpt-562 (`results/timing/perf_equiv/fold_vs_exact.log`) | 2 of 8 d-sized GEMMs per side | NaN under TF32 fixed twice; second fix (d-space restart) under test |
+| running BᵀB, AAᵀ in `merged_fro_step` | `--cw_mfro_gram_resync N` | step 1 bitwise, ≤ 2e-6 after a refresh (`results/timing/perf_equiv/levers.log`) | 2 of 6 r x r Grams (bench 1.0 ms) | done; untimed on a finite run |
+| stacked state: factors, grads, momentum as views into one buffer per shape group | `--cw_stacked_state` | bitwise on CPU with real autograd, accumulation, resume, fullgraph compile | the 5.4 ms of Inductor gather/scatter kernels (source map: `triton_for_fused_*`, 32-input combo kernels) | done; untimed on a finite run |
+| fp16 msign iterations inside the fold | `--msign_precision fp16` with the fold | CPU close to the unfolded fp16 msign | ~half of the 4.3 ms r x r iteration GEMMs | done; untimed |
+| fp16 d-side GEMMs | `--cw_lowp_gemms *_fp16` | passes ckpt-562 | none: the per-pair max-scale and cast passes cost more than the GEMMs save (B1 27.4 → 30.9 ms, on a NaN fold run) | replace by scales folded into the producing kernel (below) |
+| bf16 GEMMs | — | — | cuBLAS and cuBLASLt pick a 32 x 32 WMMA kernel for bf16 on this card: slower than TF32 | dropped (`~/.tmp_scripts/opt_timing/blaslt.log`) |
+| one read of U for the momentum and gradient projections | — | — | ≤ 0.15 ms; a cat makes it slower (`results/timing/dside_traffic_bench.txt`) | dropped |
+| sketch every 2nd step | — | offline closure 0.688 → 0.684 | ~1.4 ms + elementwise | parked until the exact levers are measured |
+
+## Findings that constrain the design
+
+- **TF32 everywhere in the compiled step.** Inductor's extern mm reads the global `allow_tf32` at replay, so the
+  `allow_tf32 = False` guards inside `_polar_express_gram_multi` and the fold do not reach the compiled step: every
+  GEMM there is TF32 (0 full-fp32 kernels in the base trace). The eager step does run them in fp32. Production
+  msign is therefore TF32, and eager equivalence runs measure a slightly different msign.
+- **Fold NaN.** Eager fold: finite. Eager fold with its TF32 guard removed: NaN at step 2. Compiled with and
+  without CUDA graphs: NaN at step 3. So the cause is TF32 inside the fold's polar. Gram as y aᵀ (two different
+  matrices): not PSD under TF32 (synthetic test `test_fold_gram_is_psd_under_tf32_like_rounding`); fixed, still
+  NaN. Restart Gram formed in r space as Q R_b Qᵀ: the remaining suspect; now formed in d space as (Q z)(Q z)ᵀ.
+- **fp16 range** (ckpt-562, `results/timing/perf_equiv/operand_ranges.log`): Zw, A, B fit fp16 unscaled; dA, dB
+  fit after a constant x256; the fold input a (gradient scale, max 1e-3–6e-3) is 95–99% subnormal and needs a
+  per-pair scale. msign is invariant to a's scale, so the scale can be last step's amax, multiplied into the
+  kernel that already forms a.
+- **Trainer `global_norms`**: 1.04 ms/step on a finite run (both arms); a NaN run takes the per-tensor
+  non-finite count path (5.1 ms).
+
+## Open
+
+1. Verify the d-space-restart fold is finite: compiled real-model B1 run, 30 steps
+   (`~/.tmp_scripts/opt_timing/fold_real.sh`), then with `--lowrank_refresh_every 10` (ill-conditioned K early).
+2. Re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
+3. fp16 with in-kernel scales (a: stale per-pair amax; dA, dB: constant).
+4. `ns` refresh core: Kfull indefinite at the first refresh (min eigenvalue −0.5 to −4.1 vs max 30–264, 5 members,
+   `/mnt/ceph/users/nghosh/nsdbg/all_b1`); `pd()` shifts it by ~+4 I. Needs a step-200 dump with Y, F, G.

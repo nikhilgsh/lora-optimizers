@@ -9201,9 +9201,8 @@ def _polar_express_gram_fold(Ys, Zs, nsteps, eps, safety_factor=1.05, restart_at
     arithmetic) carried TF32-sized negative eigenvalues that the PolarExpress polynomial amplified to NaN in
     the compiled step.
 
-    Same arithmetic as `_polar_express_gram_multi` (coefficients, safety factor, restart at `restart_at`), with
-    the iterate X0 never formed: the Gram of the restarted iterate Q X0 is Q R_b Qᵀ (R_b the Gram at the
-    previous restart), and the output is Q_last ... Q_first Y. ‖Z‖_F² = tr(Z Zᵀ). The r x r iterations run in
+    Same arithmetic as `_polar_express_gram_multi` (coefficients, safety factor, the restart re-forming the Gram
+    from Q Z in d space), and the output is Q_last Q_first Y. ‖Z‖_F² = tr(Z Zᵀ). The r x r iterations run in
     fp32 with TF32 off, as in `_polar_express_gram_multi`; the Gram Y Xᵀ is formed there too (that path forms
     its Gram X0 X0ᵀ under the same guard).
 
@@ -9232,15 +9231,18 @@ def _polar_express_gram_fold(Ys, Zs, nsteps, eps, safety_factor=1.05, restart_at
         Gs = [0.5 * (g + g.transpose(-2, -1)) for g in Gs]
         cs = [1.0 / ((g.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt() + eps) * safety_factor)
               for g in Gs]
-        Rb = torch.cat([g * c.view(-1, 1, 1).square() for g, c in zip(Gs, cs)])
-        eye_b = torch.eye(r, dtype=torch.float32, device=Rb.device).expand(sum(sizes), r, r)
-        R, Q, Qacc = Rb, eye_b.clone(), None
+        R = torch.cat([g * c.view(-1, 1, 1).square() for g, c in zip(Gs, cs)])
+        eye_b = torch.eye(r, dtype=torch.float32, device=R.device).expand(sum(sizes), r, r)
+        Q, Qacc = eye_b.clone(), None
         for t, (a, b, c) in enumerate(coeffs, start=1):
             if restart_at is not None and t == restart_at + 1:
+                # restart in d space, as `_polar_express_gram_multi`: Z <- Q Z and R = c² Z Zᵀ, the Gram of one
+                # matrix with itself. Forming it in r space as Q R_b Qᵀ under TF32 gave negative eigenvalues that
+                # the early (large-coefficient) PolarExpress steps blew up to inf (eager with TF32: NaN at step 2).
                 Qacc = Q if Qacc is None else mm(Q, Qacc)
-                Rb = mm(mm(Q, Rb), Q.transpose(-2, -1))
-                Rb = 0.5 * (Rb + Rb.transpose(-2, -1))
-                R, Q = Rb, eye_b.clone()
+                Zs = [q @ z for q, z in zip(Q.split(sizes), Zs)]
+                R = torch.cat([(z @ z.transpose(-2, -1)) * cc.view(-1, 1, 1).square() for z, cc in zip(Zs, cs)])
+                Q = eye_b.clone()
             R2 = mm(R, R)
             M = (b * R) + (c * R2)
             M.diagonal(dim1=-2, dim2=-1).add_(a)
