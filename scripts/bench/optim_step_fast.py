@@ -25,6 +25,7 @@ from lora_playground import train as T
 from scripts.bench.optim_step_time import Model
 from scripts.bench.recipe_vs_dimuon_timing import CELLS, production_argv
 
+FULLGRAPH = False
 FINAL = ["--optim_diagnostics_every", "1000", "--merged_step_every", "1000", "--step_compile",
          "--step_compile_mode", "reduce-overhead"]
 
@@ -45,8 +46,8 @@ def build(cell, extra):
     opt, _ = T.build_optimizer_from_args(args, m, eff, None, None)
     from lora_playground.step_compile import enable_step_compile, is_dimuon_ref
     mode = None if args.step_compile_mode == "default" else args.step_compile_mode
-    enable_step_compile(opt, mode=mode, whole_step=is_dimuon_ref(opt),
-                        stacked=bool(getattr(args, "dimuon_stacked_state", False)))
+    enable_step_compile(opt, mode=mode, whole_step=is_dimuon_ref(opt), fullgraph=FULLGRAPH,   # FULLGRAPH: a graph
+                        stacked=bool(getattr(args, "dimuon_stacked_state", False)))         # break raises
     return m, opt, eff
 
 
@@ -167,6 +168,7 @@ def main(argv=None):
                     help="key=value set on torch._inductor.config for this request (e.g. coordinate_descent_tuning=1); "
                          "for warm-worker requests, where env vars read at import time cannot change")
     ap.add_argument("--env", action="append", default=[], help="K=V set in os.environ for this request")
+    ap.add_argument("--fullgraph", action="store_true", help="compile the recipe step with fullgraph=True")
     ap.add_argument("--reload_all", action="store_true",
                     help="warm worker: reload every loaded lora_playground module in dependency order "
                          "(ml_utils.reload_order) before the request, so edited code (and its importers) is used")
@@ -175,6 +177,8 @@ def main(argv=None):
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     a = ap.parse_args(argv)
+    global FULLGRAPH
+    FULLGRAPH = a.fullgraph
     import os
     if a.reload_all:
         from ml_utils.reload_order import reload_all
