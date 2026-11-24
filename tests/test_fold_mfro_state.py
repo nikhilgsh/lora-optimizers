@@ -404,16 +404,16 @@ def test_fold_fp16_close_and_scale_buffer():
 
 
 def test_fold_fp16_scale_is_exact_power_of_two():
-    """The per-pair scale is removed exactly: scaling a by 2^k leaves the fold's output unchanged up to fp16
-    rounding of the same mantissas (here compared at two scales 2^20 apart)."""
+    """Eager: the scale is 2^-ceil(log2 max|a|) of the CURRENT a (a power of two, so removing it is exact), and
+    max|a| is stored for the traced step."""
     m, o = _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16")
-    idxs = [0]
     a = torch.randn(1, 4, 24)
-    s1 = o._fold_ascale(idxs, "A", a)          # seeds from a
-    o._fold_amax[(tuple(idxs), "A")].fill_(a.abs().max().item() * 2.0 ** 20)
-    s2 = o._fold_ascale(idxs, "A", a)
+    s1 = o._fold_ascale([0], "A", a)
+    s2 = o._fold_ascale([0], "A", a * 2.0 ** 20)
     assert (s1 / s2).item() == 2.0 ** 20
     assert torch.equal(torch.log2(s1), torch.round(torch.log2(s1)))
+    assert (a * s1).abs().max() <= 1.0 < 2 * (a * s1).abs().max()
+    assert o._fold_amax[((0,), "A")].item() == (a * 2.0 ** 20).abs().max().item()
 
 
 def test_fold_fp16_compile_fullgraph():
@@ -451,3 +451,29 @@ def test_mfro_fp16c_close_to_fp32():
         assert torch.isfinite(a).all() and _rel(a, b) < 3e-3, _rel(a, b)
     with pytest.raises(ValueError, match="alternatives"):
         _opt(cw_lowp_gemms="mfro_fp16,mfro_fp16c")
+
+
+def test_fold_fp16_from_lora_init_zero_B():
+    """LoRA starts at B = 0: every A gradient, so every A-side fold input, is zero at step 1. A stale scale seeded
+    from that (the floor) overflowed step 2's fp16 cast (NaN on the real model). The step stays eager until every
+    stored max|a| clears the floor, then compiles; parameters stay finite and close to the fp32 fold."""
+    def run(parts):
+        m, o = _opt(cw_fold_apply=True, cw_lowp_gemms=parts)
+        for mod in (m.l1, m.l2):
+            nn.init.zeros_(mod.lora_B["default"].weight)
+        if parts:
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(5):
+            g = torch.Generator().manual_seed(t)
+            for name, p in m.named_parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            for mod in (m.l1, m.l2):                        # B = 0 at step 1  =>  dL/dA = 0 at step 1
+                if t == 0:
+                    mod.lora_A["default"].weight.grad.zero_()
+            o.step()
+        return m, o
+    m0, _ = run("")
+    m1, o1 = run("fold_fp16")
+    assert o1._fold_amax_ok
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-2, _rel(a, b)

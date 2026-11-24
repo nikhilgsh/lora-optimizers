@@ -2973,6 +2973,9 @@ class CurvatureWhitenLoRA(Optimizer):
         """Drop eager caches held for the compiled step (LowRankCurvatureWhitenLoRA)."""
         return None
 
+    def _fold_needs_eager(self):
+        return False
+
     def _compile_prefill(self):
         """Eager work done before each compiled step. Base class: the merged-rule floor
         counters, allocated here rather than lazily inside the trace, so the graph
@@ -2997,7 +3000,7 @@ class CurvatureWhitenLoRA(Optimizer):
         else:
             lr_t = torch.tensor(float(lr), dtype=torch.float32, device=dev)
         self._compile_prefill()
-        if not self._compile_warm:
+        if not self._compile_warm or self._fold_needs_eager():
             # First step eager (same branch-free math): it creates the lazily-keyed state
             # (warm-start vectors) as ordinary tensors, which the graph then updates in place.
             self._cw_apply_grouped(lr_t, cb, b1, eps)
@@ -5497,18 +5500,35 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         step (msign is invariant to a's scale; the caller removes it exactly at the unwhiten). A stale m lets the
         cast fuse into the kernel that forms a; with |a 2^-ceil(log2 m)| <= max|a_now| / m, the projection a U is
         bounded by sqrt(d) max|a_now| / m (U's columns are unit), so fp16 holds unless max|a| grows ~700x in one
-        step at d = 8192. The first call per group (the eager first step) seeds m from the current a."""
+        step at d = 8192. An eager step (the first step, diagnostic steps) uses the CURRENT max|a| (exact) and
+        stores it. A stored m at the floor means a was all zero (every A side at step 1: LoRA starts at B = 0), and
+        a stale scale from it overflows the next step's cast; `_fold_needs_eager` keeps the step eager until every
+        stored m is above the floor."""
         key = (tuple(idxs), side)
         cur = a.abs().amax(dim=(-2, -1)).clamp_min(self.FOLD_FP16_FLOOR)
         buf = self._fold_amax.get(key)
+        if not torch.compiler.is_compiling():
+            if buf is None:
+                buf = self._fold_amax[key] = cur.clone()
+            else:
+                buf.copy_(cur)
+            return torch.exp2(-torch.ceil(torch.log2(cur))).view(-1, 1, 1)
         if buf is None:
-            if torch.compiler.is_compiling():
-                raise RuntimeError("fold_fp16: scale buffer missing inside the traced step (the eager first step "
-                                   "creates it)")
-            buf = self._fold_amax[key] = cur.clone()
+            raise RuntimeError("fold_fp16: scale buffer missing inside the traced step (an eager step creates it)")
         sc = torch.exp2(-torch.ceil(torch.log2(buf))).view(-1, 1, 1)
         buf.copy_(cur)
         return sc
+
+    def _fold_needs_eager(self):
+        """fold_fp16: True while a stored max|a| sits at the floor (see `_fold_ascale`); one host read per step
+        until it first clears, never after."""
+        if getattr(self, "_fold_amax_ok", False) or "fold_fp16" not in getattr(self, "_lowp_parts", ()):
+            return False
+        if not self._fold_amax:
+            return True
+        ok = bool(torch.stack([v.min() for v in self._fold_amax.values()]).min().item() > self.FOLD_FP16_FLOOR)
+        self._fold_amax_ok = ok
+        return not ok
 
     @staticmethod
     def _lowrank_zy_h(lr, side, a):

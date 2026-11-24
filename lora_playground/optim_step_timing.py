@@ -85,7 +85,9 @@ class OptimStepTimer:
         self.last: dict = {}
         inner = getattr(optimizer, "_lowrank_refresh", None)
         self.has_refresh = callable(inner)
-        if self.has_refresh:
+        # LORA_OVERLAP_BENCH=1 (training_kernel): the step runs concurrently with backward; these syncs would
+        # serialize it, so refresh_sec is not measured there.
+        if self.has_refresh and os.environ.get("LORA_OVERLAP_BENCH") != "1":
             def timed_refresh(*a, **kw):
                 _sync()
                 t0 = time.perf_counter()

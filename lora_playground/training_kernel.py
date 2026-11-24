@@ -25,6 +25,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
+import os
+
 import torch
 import torch.nn as nn
 from peft import LoraConfig, get_peft_model
@@ -340,7 +342,12 @@ def run_one_train_step(
     grad_loss_sum = 0.0          # sum of microbatch mean losses: grad_loss_sum / G is the loss the gradient is of
     skipped_zero_token_microbatches = 0
     mb_losses, mb_tokens = [], []     # device losses, read back with ONE sync after the loop
-    for _ in range(grad_accum_steps):
+    # LORA_OVERLAP_BENCH=1: TIMING-ONLY ceiling of overlapping the optimizer with backward. The step is launched on a
+    # side stream just before the last microbatch's backward (it reads gradients still being written, so the run's
+    # numbers are meaningless) and the regular step is skipped. Never set in a real run.
+    overlap = os.environ.get("LORA_OVERLAP_BENCH") == "1"
+    side = None
+    for _mb in range(grad_accum_steps):
         with prof_range("data"):
             try:
                 batch = next(train_iter)
@@ -365,8 +372,15 @@ def run_one_train_step(
             continue
         with prof_range("forward"):
             outputs = train_model(**batch)
+        if overlap and _mb == grad_accum_steps - 1:
+            side = torch.cuda.Stream()
+            side.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(side), prof_range("overlap_opt_launch"):
+                optimizer.step()
         with prof_range("backward"):
             (outputs.loss / grad_accum_steps).backward()
+        if side is not None:
+            torch.cuda.current_stream().wait_stream(side)
         if capture_factor_microbatch_grads:
             current_factor_grads = [
                 (A.grad.detach().float().clone(), B.grad.detach().float().clone())
@@ -453,7 +467,17 @@ def run_one_train_step(
         optimizer.set_step_loss(grad_loss_sum / grad_accum_steps)
     try:
         # step_fn: opt-in timing wrapper (lora_playground/optim_step_timing.py); None = production.
-        if step_fn is None:
+        if overlap:          # already ran, overlapped with backward; keep the timer's ranges and syncs
+            inst = optimizer.__dict__.get("step", None)
+            optimizer.step = lambda *a, **k: None
+            try:
+                (step_fn or optimizer.step)()
+            finally:
+                if inst is None:
+                    del optimizer.step
+                else:
+                    optimizer.step = inst
+        elif step_fn is None:
             optimizer.step()
         else:
             step_fn()
