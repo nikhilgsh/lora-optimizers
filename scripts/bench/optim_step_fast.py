@@ -45,11 +45,11 @@ def build(cell, extra):
         torch.nn.init.normal_(mod.lora_A["default"].weight, std=0.02)
         torch.nn.init.normal_(mod.lora_B["default"].weight, std=0.02)
     opt, _ = T.build_optimizer_from_args(args, m, eff, None, None)
-    from lora_playground.step_compile import enable_step_compile, is_dimuon_ref
+    from lora_playground.step_compile import enable_step_compile, fused_arg, is_dimuon_ref
     mode = None if args.step_compile_mode == "default" else args.step_compile_mode
     enable_step_compile(opt, mode=mode, whole_step=is_dimuon_ref(opt), fullgraph=FULLGRAPH,   # FULLGRAPH: a graph
                         stacked=bool(getattr(args, "dimuon_stacked_state", False)),         # break raises
-                        fused=bool(getattr(args, "dimuon_fused_step", False)),
+                        fused=fused_arg(args),
                         cuda_graph=bool(getattr(args, "optim_cuda_graph", False)))
     return m, opt, eff
 

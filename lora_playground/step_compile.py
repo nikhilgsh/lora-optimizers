@@ -32,7 +32,8 @@ def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", d
     whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`.
     stacked (Dimuon whole_step only): parameters, grads and momenta as views into one buffer per shape group, so
     the step gathers and scatters nothing (`_DimuonStacks`).
-    fused (stacked Dimuon at msign_precision fp16k only): the fused passes of `_dimuon_whole_fused`.
+    fused (stacked Dimuon at msign_precision fp16k only): the fused passes of `_dimuon_whole_fused`; "v2": the
+    two-pass `_dimuon_whole_fused_v2`.
     cuda_graph: the steady-state compiled step is captured once into a torch.cuda.CUDAGraph and replayed (no
     dynamo guard evaluation, no CUDA-graph-tree bookkeeping, no per-kernel launches); the compile mode is then the
     Inductor default (the manual graph replaces reduce-overhead's graph trees, which cannot nest in a capture).
@@ -345,6 +346,54 @@ def _dimuon_whole_fused(groups, *, beta1, damping, nsteps, kernel):
         dimuon_apply(P, Q, X1, s_r, s_d, coef, tall, kernel)
 
 
+def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel):
+    """`_dimuon_whole_fused` in two passes over the (r x d) objects, inner never stored (kernels/dimuon_fused.py,
+    v2): pass 1 reads G, M for X = fp16(κ inner)'s Gram and weighted Gram, the msign runs in r x r space from that
+    Gram (r-space restart), pass 2 re-reads G, M, writes M and the energies and adds the update into P. The
+    conditioners come from the carried energies, so both passes form the same X."""
+    from .kernels.dimuon_fused import dimuon_gram2, dimuon_out2, update_norm, v2_apply_factor, v2_scale
+    from .kernels import gram_polar as gp
+    from .optim import _polar_express_horizon_coeffs
+    G0s, W0s, meta = [], [], []
+    for P, G, M, ER, EC, neg_target, gscale in groups:
+        left = _cond_from_energy(ER, damping)
+        right = _cond_from_energy(EC, damping)
+        tall = P.shape[-2] > P.shape[-1]
+        s_r, s_d = (right, left) if tall else (left, right)
+        sc = v2_scale(ER, left, right)
+        G0, W0 = dimuon_gram2(M, G, gscale, s_r, s_d, sc, beta1, kernel)
+        G0s.append(G0)
+        W0s.append(W0)
+        meta.append((P, G, M, ER, EC, neg_target, gscale, s_r, s_d, sc))
+    sizes = [g.shape[0] for g in G0s]
+    scs = torch.cat([m[-1] for m in meta])
+    if kernel:
+        from .kernels.gram import bmm
+        rr, scast, restart = gp._rr, gp._scast, (lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+    else:
+        rr, scast = gp._rr_ref, gp._scast_ref
+        restart = lambda Qh, G: ((Qh.double() @ G.double()) @ Qh.double().transpose(-2, -1)).float()  # noqa: E731
+    # msign_gram_shared's fp16k constants (eps 1e-8 in inner's units: κ eps in X's)
+    Qt, cx = gp._fp16k_q(torch.cat(G0s), _polar_express_horizon_coeffs(nsteps), 2, 1e-8 * scs, 1.05, rr=rr,
+                         scast=scast, restart=restart)
+    A, p2 = v2_apply_factor(Qt * cx.view(-1, 1, 1))
+    for (P, G, M, ER, EC, neg_target, gscale, s_r, s_d, sc), W0, a, e2 in zip(meta, W0s, A.split(sizes),
+                                                                               p2.split(sizes)):
+        dn = update_norm(a, W0, s_r) * e2
+        coef = torch.where(dn > 0, neg_target.reshape(-1) / dn.clamp_min(torch.finfo(torch.float32).tiny) * e2,
+                           torch.zeros_like(dn))
+        er, ec = dimuon_out2(M, G, gscale, s_r, s_d, sc, a, coef, P, beta1, kernel)
+        ER.copy_(er)
+        EC.copy_(ec)
+
+
+def fused_arg(args):
+    """`enable_step_compile`'s fused argument from train.py's flags: "v2", True or False."""
+    if not getattr(args, "dimuon_fused_step", False):
+        return False
+    return "v2" if getattr(args, "dimuon_fused_v2", False) else True
+
+
 def dimuon_fused_ok(optim):
     """Whether the fused stacked step (`_dimuon_whole_fused`) supports `optim`: DimuonGramMsign at msign_precision
     fp16k, fp32 state, bf16 momentum, a restart within the steps."""
@@ -368,6 +417,9 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
     # the Triton kernels: decided here, outside the trace (polar_key carries the tl.dot capability)
     fused_kernel = fused and getattr(optim, "polar_key", "").endswith(":1") and all(
         min(p.shape) % 64 == 0 for g in optim.param_groups for p in g["params"])
+    if fused == "v2":       # the output kernel holds all r rows of a d-chunk: r a power of two up to 256
+        fused_kernel = fused_kernel and all(min(p.shape) in (64, 128, 256)
+                                            for g in optim.param_groups for p in g["params"])
     if stacked:
         if any(p.dtype != torch.float32 for g in optim.param_groups for p in g["params"]):
             raise ValueError("stacked Dimuon state needs fp32 parameters")
@@ -401,8 +453,9 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         if f is None:
             def body(groups):
                 if fused:
-                    return _dimuon_whole_fused(groups, beta1=beta1, damping=optim.damping, nsteps=optim.ns_steps,
-                                               kernel=fused_kernel)
+                    fused_fn = _dimuon_whole_fused_v2 if fused == "v2" else _dimuon_whole_fused
+                    return fused_fn(groups, beta1=beta1, damping=optim.damping, nsteps=optim.ns_steps,
+                                    kernel=fused_kernel)
                 (_dimuon_whole_stacked if stacked else _dimuon_whole)(
                     groups, beta1=beta1, damping=optim.damping,
                     precision=getattr(optim, "polar_key", optim.precision),

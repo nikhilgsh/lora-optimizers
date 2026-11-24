@@ -140,19 +140,24 @@ def test_stacked_state_bitwise_and_views(msign):
         assert torch.equal(a, b)
 
 
+@pytest.mark.parametrize("fused", [True, "v2"])
 @pytest.mark.parametrize("backend", ["aot_eager", "inductor"])
-def test_fused_step_matches_stacked(backend):
+def test_fused_step_matches_stacked(backend, fused):
     """fused=True (kernels/dimuon_fused.py torch paths on CPU: carried conditioner energies, one msign call over every
     shape group, ‖d‖ from r x r quantities, the update applied by the output op) against the stacked whole step at
     msign_precision fp16k: the same trajectory to the eager 1-ulp sensitivity, over STEPS steps, with a state reload
-    (replaced momenta, energies re-formed) halfway."""
+    (replaced momenta, energies re-formed) halfway.
+    fused="v2" rounds at different points (X = fp16(κ inner) once, r-space restart, fp16 output factor), so it is
+    not the stacked fp16k arithmetic: it must instead be as close to the stacked step at fp32 msign as the stacked
+    fp16k step is (within 25%)."""
     from lora_playground.dimuon_gram import DimuonGramMsign
     torch._dynamo.reset()
-    mk = lambda ps: DimuonGramMsign(ps, lr=3e-3, ns_steps=8, msign_precision="fp16k")   # noqa: E731
-    pS, pF, pE = _params(0), _params(0), _params(0)
-    oS, oF, oE = mk(pS), mk(pF), mk(pE)
+    mk = lambda ps, prec="fp16k": DimuonGramMsign(ps, lr=3e-3, ns_steps=8, msign_precision=prec)   # noqa: E731
+    pS, pF, pE, pR = _params(0), _params(0), _params(0), _params(0)
+    oS, oF, oE, oR = mk(pS), mk(pF), mk(pE), mk(pR, "fp32")
     enable_step_compile(oS, backend=backend, fullgraph=True, whole_step=True, stacked=True)
-    enable_step_compile(oF, backend=backend, fullgraph=True, whole_step=True, stacked=True, fused=True)
+    enable_step_compile(oR, backend=backend, fullgraph=True, whole_step=True, stacked=True)
+    enable_step_compile(oF, backend=backend, fullgraph=True, whole_step=True, stacked=True, fused=fused)
     assert oF._step_compile_fused
 
     def run(o, ps, t, scale=1.0):
@@ -170,13 +175,20 @@ def test_fused_step_matches_stacked(backend):
         run(oS, pS, t)
         run(oF, pF, t)
         run(oE, pE, t, 1 + 2.0 ** -23)
+        if fused == "v2":
+            run(oR, pR, t)
         if t == STEPS // 2:
             oF.load_state_dict(oF.state_dict())
     p0 = _params(0)
     rel = _rel(pS, pF, p0)
     floor = _rel(pS, pE, p0)
-    print(f"[{backend}] fused vs stacked: {rel:.3e} (1-ulp floor {floor:.3e})")
-    assert rel <= max(2 * floor, 1e-4), (rel, floor)
+    print(f"[{backend} {fused}] fused vs stacked: {rel:.3e} (1-ulp floor {floor:.3e})")
+    if fused == "v2":
+        to32, s_to32 = _rel(pR, pF, p0), _rel(pR, pS, p0)
+        print(f"  vs fp32 msign: v2 {to32:.3e}, stacked fp16k {s_to32:.3e}")
+        assert to32 <= 1.25 * s_to32, (to32, s_to32)
+    else:
+        assert rel <= max(2 * floor, 1e-4), (rel, floor)
     for a, b in zip(pS, pF):
         assert oF.state[b]["momentum"].dtype == torch.bfloat16
 

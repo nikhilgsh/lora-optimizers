@@ -840,6 +840,10 @@ def make_parser():
                              "step into one torch.cuda.CUDAGraph and replay it (no dynamo guards, no CUDA-graph-tree "
                              "bookkeeping, no per-kernel launches); compiled in Inductor's default mode. Refresh, "
                              "eager and first steps run ungraphed and the graph is re-captured after them. Default off")
+    parser.add_argument("--dimuon_fused_v2", action=argparse.BooleanOptionalAction, default=False,
+                        help="with --dimuon_fused_step: the two-pass fused step (inner = L m R never stored; pass 1 "
+                             "reads G, M for its Gram, pass 2 re-reads them, writes M and adds the update into the "
+                             "parameters), lora_playground.step_compile._dimuon_whole_fused_v2")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2601,6 +2605,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_step_fuse": getattr(optimizer, "cw_step_fuse", getattr(args, "cw_step_fuse", "")),
             "dimuon_stacked_state": bool(getattr(args, "dimuon_stacked_state", False)),
             "dimuon_fused_step": bool(getattr(args, "dimuon_fused_step", False)),
+            "dimuon_fused_v2": bool(getattr(args, "dimuon_fused_v2", False)),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
@@ -2951,16 +2956,18 @@ def main():
         raise ValueError("--dimuon_fused_step needs --dimuon_stacked_state")
     if getattr(args, "optim_cuda_graph", False) and args.step_compile_mode is None:
         raise ValueError("--optim_cuda_graph needs --step_compile and --step_compile_mode")
+    if getattr(args, "dimuon_fused_v2", False) and not getattr(args, "dimuon_fused_step", False):
+        raise ValueError("--dimuon_fused_v2 needs --dimuon_fused_step")
     if args.step_compile:
         from lora_playground.step_compile import enable_step_compile
         if args.step_compile_mode is None:
             enable_step_compile(optimizer)
         else:
             mode = None if args.step_compile_mode == "default" else args.step_compile_mode
-            from lora_playground.step_compile import is_dimuon_ref
+            from lora_playground.step_compile import fused_arg, is_dimuon_ref
             enable_step_compile(optimizer, mode=mode, whole_step=is_dimuon_ref(optimizer),
                                 stacked=bool(getattr(args, "dimuon_stacked_state", False)),
-                                fused=bool(getattr(args, "dimuon_fused_step", False)),
+                                fused=fused_arg(args),
                                 cuda_graph=bool(getattr(args, "optim_cuda_graph", False)))
     # Schedule-Free outer loop (--schedule_free on): wraps the built (and step-compiled) optimizer; off returns it
     # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
