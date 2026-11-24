@@ -1,6 +1,6 @@
 """lora_playground.kernels.fold_2pass (cw_lowp_gemms fold_2pass): pass 1 (a aᵀ and P = a U in one kernel, tf32x3)
 equals fp64 to ~fp32 accuracy, A orientation and the B side's strided aᵀ view; pass 2 (Q a + (Q V) Uᵀ with a column
-scale, TF32 + fp16) equals the fold_zfree arithmetic (`pass2_ref`, fp32 Q y with y's fp16 expansion) to the fp16
+scale, tf32x3 + fp16) equals the fold_zfree arithmetic (`pass2_ref`, fp32 Q y with y's fp16 expansion) to the fp16
 expansion's rounding, and writes the B side as (n, d, r) (CUDA, only where Triton's tl.dot compiles)."""
 import pytest
 import torch
@@ -47,7 +47,7 @@ def test_pass2_matches_zfree_arithmetic(d, left):
     if left:
         assert out.shape == (n, d, r) and out.is_contiguous()
         ref = ref.transpose(-2, -1)
-    assert _rel(out, ref) < 3e-3, _rel(out, ref)          # TF32 Q a and the fp16 k-sized term
+    assert _rel(out, ref) < 3e-3, _rel(out, ref)          # tf32x3 Q a and the fp16 k-sized term
     noscale = pass2(Q, X, V, U.half(), kernel=True, left=left)
     cs_b = cs.unsqueeze(-1) if left else cs.unsqueeze(1)
     torch.testing.assert_close(noscale * cs_b, out, rtol=1e-6, atol=1e-6)

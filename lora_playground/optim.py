@@ -5893,6 +5893,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         after pass 2 instead, as the fold_zfree path does."""
         from lora_playground.kernels import fold_2pass as F2
         kern = self._fold_zfree_kernel
+        # LORA_F2_DIAG (diagnostic, eager steps only): comma list of "qa_tf32" (pass 2's Q a in TF32, not tf32x3), "gram64"
+        # (G0 + V Pᵀ summed in fp64), "ref2" (pass 2 as fold_zfree's arithmetic, torch)
+        diag = set() if torch.compiler.is_compiling() else set(os.environ.get("LORA_F2_DIAG", "").split(","))
         Xs, Gs, Vs = [], [], []
         for side, X in (("A", aA), ("B", aB.transpose(-2, -1))):
             U = lr[side][0].float()
@@ -5902,7 +5905,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if kern:
                 from lora_playground.kernels.gram import bmm
                 V = bmm(P, C2)                                          # C2 symmetric: P C2
-                G = G0 + bmm(V, P.transpose(-2, -1))
+                if "gram64" in diag:
+                    G = (G0.double() + V.double() @ P.double().transpose(-2, -1)).float()
+                else:
+                    G = G0 + bmm(V, P.transpose(-2, -1))
             else:
                 V = P @ C2
                 G = G0 + V @ P.transpose(-2, -1)
@@ -5915,11 +5921,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side, X, Q, V, D, wh, left in (("A", Xs[0], QA, Vs[0], Qw, whA, False),
                                            ("B", Xs[1], QB, Vs[1], Pw, whB, True)):
             U16 = lr[side + "_h16"]
-            k2 = kern and X.shape[-2] % 64 == 0 and U16.shape[-1] % 64 == 0
+            k2 = kern and X.shape[-2] % 64 == 0 and U16.shape[-1] % 64 == 0 and "ref2" not in diag
+            prec = "tf32" if "qa_tf32" in diag else "tf32x3"
             if self.rr_identity:
-                out.append(F2.pass2(Q, X, V, U16, colscale=D.float().contiguous(), kernel=k2, left=left))
+                out.append(F2.pass2(Q, X, V, U16, colscale=D.float().contiguous(), kernel=k2, left=left,
+                                    precision=prec))
             else:
-                o = wh(F2.pass2(Q, X, V, U16, kernel=k2, left=left))
+                o = wh(F2.pass2(Q, X, V, U16, kernel=k2, left=left, precision=prec))
                 out.append(o * (D.unsqueeze(1) if not left else D.unsqueeze(-1)))
         return out[0], out[1]
 

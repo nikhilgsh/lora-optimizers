@@ -248,6 +248,10 @@ def main():
             toks.discard("notf32")
             opt.msign_precision = "fp16" if "msign16" in toks else "fp32"      # msign iterations in fp16
             toks.discard("msign16")
+            # "diag_<x>": LORA_F2_DIAG knobs of the fold_2pass path for this variant (e.g. diag_qa_tf32x3)
+            dg = {x for x in toks if x.startswith("diag_")}
+            os.environ["LORA_F2_DIAG"] = ",".join(x[5:] for x in sorted(dg))
+            toks -= dg
             fold, mstate = "fold" in toks, "mfrostate" in toks
             if fold and not any("UtU" in st for st in opt._lr_store.values()):
                 opt._fold_init(True)                    # validates the config and forms UᵀU

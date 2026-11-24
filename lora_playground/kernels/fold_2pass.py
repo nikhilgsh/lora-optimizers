@@ -5,9 +5,10 @@ orientation (X = a for the A side (n, r, d); X = aᵀ, a strided view of the B s
   pass 1   G0 = X Xᵀ (r x r) and P = X U (r x k), one kernel, both reducing over d on the same X tiles
            (tf32x3, ~fp32: msign's Gram G = G0 + P C2 Pᵀ cancels by up to ~20x on the recipe's operands)
   (r x r)  msign's iteration on G, restart in r x r space, returning Q_total (scale folded in)
-  pass 2   O = Q_total X + (Q_total P C2) Uᵀ, one kernel: the d-sized term in TF32 (as torch's Q y under the
-           production TF32 setting), the k-sized term in fp16 with power-of-two row scales (as the fold's fp16
-           expansion), an optional per-column scale (the unwhiten diagonal D, mfro's D / s) in the epilogue,
+  pass 2   O = Q_total X + (Q_total P C2) Uᵀ, one kernel: the d-sized term in tf32x3 (the two terms cancel, as
+           y = a R̂^-1 removes most of a's U component, so plain TF32 on Q X, relative to |Q X| > |O|, raised the
+           step's median error vs the exact step 1.6x over torch's TF32 Q y on ckpt-562), the k-sized term in fp16
+           with power-of-two row scales (as the fold's fp16 expansion), an optional per-column scale (the unwhiten diagonal D, mfro's D / s) in the epilogue,
            stored in X's orientation (the B side's output is written as (n, d, r) directly).
 
 Each function has an eager reference (`*_ref`) used as the fallback off-GPU; `pass2_ref` reproduces the fold_zfree
@@ -151,7 +152,7 @@ def pass2_ok(X, U16, BM=64, BK2=64):
             and X.shape[1] % BM == 0 and U16.shape[-1] % BK2 == 0 and triton_dot_ok(X.device.index or 0))
 
 
-def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32", BM=64, BN=128, BK=32, BK2=64,
+def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32x3", BM=64, BN=128, BK=32, BK2=64,
           num_warps=8, num_stages=3):
     """O = Q X + (Q V) Uᵀ (fp32), times colscale (n, d) per column if given. Q (n, r, r), X (n, r, d) (any strides),
     V = P C2 (n, r, k) fp32, U16 (n, d, k) fp16. left: X is the transpose of a (n, d, r) tensor and the result is
