@@ -116,16 +116,18 @@ if triton is not None:
         xp = X + b * s_xb + rk[:, None] * s_xk + rn[None, :] * s_xn
         nmask = rn[None, :] < N
         for k0 in range(0, K, BK):
-            acc = tl.dot(tl.load(ap), tl.load(xp, mask=nmask, other=0.0), acc, input_precision=PREC)
+            km = (k0 + rk) < K
+            acc = tl.dot(tl.load(ap, mask=km[None, :], other=0.0), tl.load(xp, mask=km[:, None] & nmask, other=0.0),
+                         acc, input_precision=PREC)
             ap += BK * s_ak
             xp += BK * s_xk
         tl.store(O + b * s_ob + rm[:, None] * s_om + rn[None, :] * s_on, acc, mask=(rm[:, None] < M) & nmask)
 
 
 def bmm(A, X, precision="tf32x3", BM=64, BN=128, BK=32, num_warps=4, num_stages=3):
-    """O = A X (n, m, d) fp32, A (n, m, r) and X (n, r, d) fp32 with any strides; m and r multiples of BM / BK (the
-    caller checks `gram_corr_ok`). The z-free fold's msign restart forms Q a with it (tf32x3: TF32 there is amplified
-    by the Gram's cancellation)."""
+    """O = A X (n, m, d) fp32, A (n, m, r) and X (n, r, d) fp32 with any strides; m a multiple of BM (the caller
+    checks `gram_corr_ok`). The z-free fold forms its projection P = a U, P C2 and msign's restart Q a with it
+    (tf32x3: TF32 or fp16 there is amplified by the Gram's cancellation)."""
     n, m, r = A.shape
     d = X.shape[-1]
     O = torch.empty(n, m, d, device=X.device, dtype=torch.float32)

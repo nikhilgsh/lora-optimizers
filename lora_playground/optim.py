@@ -4292,8 +4292,10 @@ class CurvatureWhitenLoRA(Optimizer):
                         if "fold_zfree" in self._lowp_parts:    # z never formed: Gram a aᵀ + P C2 Pᵀ (see __init__)
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
-                            zA, yA, cA = self._lowrank_y_h(_lrg, "A", aA * sA, self._fold_fused)
-                            zB, yB, cB = self._lowrank_y_h(_lrg, "B", aB * sB, self._fold_fused)
+                            zA, yA, cA = self._lowrank_y_h(_lrg, "A", aA * sA, self._fold_fused,
+                                                          self._fold_zfree_kernel)
+                            zB, yB, cB = self._lowrank_y_h(_lrg, "B", aB * sB, self._fold_fused,
+                                                          self._fold_zfree_kernel)
                             gcorr = (cA, cB)
                         elif "fold_fp16" in self._lowp_parts:     # exact power-of-two scales, removed below
                             sA = self._fold_ascale(idxs, "A", aA)
@@ -5820,35 +5822,35 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return a + E[..., :r], (y if yscale is None else y * yscale)
 
     @staticmethod
-    def _lowrank_y_h(lr, side, a, fused=False):
+    def _lowrank_y_h(lr, side, a, fused=False, kernel=False):
         """fold_zfree: `_lowrank_zy_h` without z. Returns (a, y, (V, W)): a itself (msign's Gram operand), y = a R̂^-1
-        (A side; R̂^-1 a for B) as in `_lowrank_zy_h`, and the Gram correction in a's small-side orientation (r x k),
-        V = P C2, W = P (A side, P = a U; B side P = (Uᵀ a)ᵀ), so that z zᵀ = a aᵀ + V Wᵀ (A) / zᵀ z = aᵀ a + V Wᵀ
-        (B) with z = a R̂^-1/2: R̂^-1/2 R̂^-1/2 = R̂^-1 = I + U C2 Uᵀ. P C2 is formed with TF32 off: msign's Gram adds
-        it to a aᵀ, which it cancels by up to ~20x on the recipe's operands."""
-        U16 = lr[side + "_h16"]
+        (A side; R̂^-1 a for B) by the fp16 expansion of `_lowrank_zy_h`, and the Gram correction in a's small-side
+        orientation (r x k), W = a U (A) / aᵀ U (B) and V = W C2, so that z zᵀ = a aᵀ + V Wᵀ (A) / zᵀ z = aᵀ a + V Wᵀ
+        (B) with z = a R̂^-1/2: R̂^-1/2 R̂^-1/2 = R̂^-1 = I + U C2 Uᵀ. W and V are formed from the fp32 U at ~fp32
+        accuracy (kernel: tf32x3 Triton products; else torch fp32): msign's Gram adds V Wᵀ to a aᵀ, which it cancels by
+        up to ~20x on the recipe's operands, and a W from the fp16 U doubled the step's max error vs the fp64 reference
+        on the step-562 checkpoint (scripts/bench/perf_fixes_equiv.py)."""
+        U, U16 = lr[side][0], lr[side + "_h16"]
         C2 = lr[side + "_sq"]
         p2 = lambda x, dim: torch.exp2(torch.ceil(torch.log2(x.abs().amax(dim=dim, keepdim=True).clamp_min(1e-30))))
-        prev = torch.backends.cuda.matmul.allow_tf32
-        torch.backends.cuda.matmul.allow_tf32 = False
-        try:
-            if side == "A":
-                P = (a.half() @ U16).float()                                # r x k
-                My = P @ C2                                                 # C2 symmetric: P C2 = (C2 Pᵀ)ᵀ
-            else:
-                P = (U16.transpose(-2, -1) @ a.half()).float()              # k x r
-                My = C2 @ P
-        finally:
-            torch.backends.cuda.matmul.allow_tf32 = prev
+        aS = a if side == "A" else a.transpose(-2, -1)                      # r x d
+        if kernel:
+            from lora_playground.kernels.gram import bmm
+            W = bmm(aS, U.float())                                          # r x k
+            V = bmm(W, C2.float())                                          # C2 symmetric: W C2
+        else:
+            W = aS @ U.float()
+            V = W @ C2.float()
         if side == "A":
-            sm = p2(My, -1)
-            M16 = (My / sm).half()
+            sm = p2(V, -1)
+            M16 = (V / sm).half()
             if fused:
                 from lora_playground.kernels.fold_expand import fold_expand
                 _, y = fold_expand(a.contiguous(), None, None, M16, sm, U16, check=False)
             else:
                 y = a + (M16 @ U16.transpose(-2, -1)).float() * sm
-            return a, y, (My, P)
+            return a, y, (V, W)
+        My = V.transpose(-2, -1)                                            # k x r: C2 Uᵀ a
         sm = p2(My, -2)
         M16 = (My / sm).half()
         if fused:
@@ -5856,7 +5858,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             _, y = fold_expand_left(a.contiguous(), None, None, M16, sm, U16, check=False)
         else:
             y = a + (U16 @ M16).float() * sm
-        return a, y, (My.transpose(-2, -1), P.transpose(-2, -1))
+        return a, y, (V, W)
 
     @staticmethod
     def _lowrank_isq2(lr, side, a):
