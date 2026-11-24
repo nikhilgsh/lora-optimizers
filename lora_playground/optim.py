@@ -6842,8 +6842,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Zl = (Zw * sc).half()
                 Ul = (lr.get(side + "_h16", lr.get(side + "_lp")) if (lr is not None and not self._lf_on) else None)
                 Ul = U.half() if (Ul is None or Ul.dtype != torch.float16) else Ul
-                inc = (Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.half()], -1)).float()
-                Ny.mul_(cb).add_(inc / sc.square(), alpha=1.0 - cb)
+                # inc stays fp16 (|inc| <= ~1.4e3 under the 2^-2 target): the GEMM writes half the bytes and the
+                # EMA kernel upcasts on read; its rounding is averaged by the EMA (weight 1 - cb per step)
+                inc = Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.half()], -1)
+                Ny.mul_(cb).add_(inc.float() / sc.square(), alpha=1.0 - cb)
             elif "sketch" in self._lowp_parts or "sketch_fp16" in self._lowp_parts:
                 # cw_lowp_gemms="sketch" (bf16) / "sketch_fp16" (fp16, Zw scaled per pair by 1 / max|Zw|, so
                 # every product is bounded by r sqrt(d) < 65504; the increment is quadratic in Zw, so the scale
