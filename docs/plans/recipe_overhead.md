@@ -96,9 +96,13 @@ Lever order (agreed 2026-11-24): (1) fp16 operands for mgram (A1) and pass 2's o
 DiMuon v2 (`--dimuon_fused_v2`, fb856211): two passes over the r x d objects, inner never stored: 8.72 -> 7.63 ms (same
 request; kernel time 7.36 -> 6.33); 30-step lockstep max rel 7.0e-4 vs v1 (1-ulp floor 5.5e-4), as close to fp32 msign
 as fp16k. polon `fold_x1` (row max of a from pass 1's diagonal tiles; no amax pass, a stored once): 22.9 -> 22.0 ms;
-rebasing onto mgram_split.
+merged 731a745a: full stack (+ mgram_split, --optim_cuda_graph) 19.45 -> 18.57 ms (same request,
+`results/timing/acast/x1b_time.jsonl`); fp16 a and stored max|a| within 1 fp32 ulp of the previous path.
 
-In progress: A1/A2, B, C1, fold_x1 rebase.
+Scorecard (harness, CUDA graph): polon 18.6 + 1.1 refresh; DiMuon ~7 (v2 + graph, not yet timed together).
+
+In progress: A1/A2 (fp16 mgram, pass-2 output product); B + P2/P3 (sketch stride, core-only sketch, oversample);
+C1 + S1/S2 (s reuse, diagonal rule, probe-sketched rule); Codex audit for remaining gains.
 
 ## Measured state (2026-11-23, earlier rounds)
 

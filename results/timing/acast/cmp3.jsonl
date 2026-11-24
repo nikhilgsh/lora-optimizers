@@ -1,0 +1,1 @@
+{"compare": ["pol_full", "pol_x1"], "step2": {"rel_B_vs_A": 0.0008356510661542416, "floor_A_1ulp": 0.001276824506931007, "fold_amax_equal": false, "fold_amax_maxrel": 1.0605858591361539e-07}, "step6": {"rel_B_vs_A": 0.0007412764825858176, "floor_A_1ulp": 0.000828028772957623, "fold_amax_equal": false, "fold_amax_maxrel": 1.0418808926715428e-07}}
