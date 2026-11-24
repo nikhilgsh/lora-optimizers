@@ -181,6 +181,12 @@ def compare_arms(arms, steps):
         if t in (1, steps - 1):     # step 0 is the eager first step in every arm
             out[f"step{t + 1}"] = {"rel_B_vs_A": rel([p.detach() for p in ps[0]], [p.detach() for p in ps[1]]),
                                    "floor_A_1ulp": rel([p.detach() for p in ps[0]], [p.detach() for p in ps[2]])}
+            fa, fb = (getattr(runs[k][1], "_fold_amax", None) for k in (0, 1))
+            if fa and fb and fa.keys() == fb.keys():     # fold_fp16's stored max|a| (the next step's scales)
+                for tag, ks in (("fold", [k for k in fa if not k[1].startswith("sk")]),
+                                ("sketch", [k for k in fa if k[1].startswith("sk")])):
+                    if ks:
+                        out[f"step{t + 1}"][f"{tag}_amax_equal"] = all(torch.equal(fa[k], fb[k]) for k in ks)
     rec = {"compare": [na, nb], **out}
     del runs
     torch.cuda.empty_cache()

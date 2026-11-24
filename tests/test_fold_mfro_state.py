@@ -853,6 +853,39 @@ def test_fold_2pass_compile_fullgraph():
     assert all(torch.isfinite(p).all() for p in m.parameters())
 
 
+def test_fold_x1_compile_matches_fold_2pass(monkeypatch):
+    """cw_lowp_gemms fold_x1 (traced step: no amax pass, max|a| from pass 1's rows): 6 compiled steps give the same
+    parameters and the same stored max|a| (the next step's scales) as fold_2pass to fp32 rounding (the compiled a can
+    differ by an ulp where Inductor groups its kernels differently); refused without fold_2pass."""
+    from lora_playground.kernels import fold_2pass as F2
+    calls = []
+    real = F2.pass1
+
+    def spy(*a, **k):
+        if k.get("rowmax") and not calls:     # once (a growing list would re-guard every step)
+            calls.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(F2, "pass1", spy)
+    out = []
+    for parts in (_ZF + ",fold_2pass", _ZF + ",fold_2pass,fold_x1"):
+        m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3, cw_lowp_gemms=parts, cw_step_fuse="mfro")
+        o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(6):
+            g = torch.Generator().manual_seed(t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        out.append((m, o))
+    (m0, o0), (m1, o1) = out
+    assert any(calls) and o0._fold_amax and o1._fold_amax.keys() == o0._fold_amax.keys()
+    for k in o0._fold_amax:
+        torch.testing.assert_close(o1._fold_amax[k], o0._fold_amax[k], rtol=1e-6, atol=0)
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-6, _rel(a, b)
+    with pytest.raises(ValueError, match="fold_x1"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_x1")
+
+
 # ── cw_step_fuse "mgram": the merged rule's per-side Grams in one kernel ────────────────────────────────────────
 
 def test_mgram_matches_mfro():

@@ -4383,7 +4383,15 @@ class CurvatureWhitenLoRA(Optimizer):
                         aB = _whB(inB) * _Pw.unsqueeze(-1)
                         _fm = "mfro" in self._fuse_parts
                         gcorr = None
-                        if "fold_2pass" in self._lowp_parts:    # neither z nor y formed (see __init__)
+                        if "fold_2pass" in self._lowp_parts and "fold_x1" in self._lowp_parts \
+                                and torch.compiler.is_compiling():
+                            # fold_x1: the stale scales without an amax pass; pass 1 returns max|a s| per row and the
+                            # stored max|a| = max|a s| / s (s a power of two: exact), as `_fold_ascale` stores it
+                            sA = self._fold_ascale(idxs, "A", None)
+                            sB = self._fold_ascale(idxs, "B", None)
+                            WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB,
+                                                        amax_keys=((tuple(idxs), "A"), (tuple(idxs), "B")))
+                        elif "fold_2pass" in self._lowp_parts:    # neither z nor y formed (see __init__)
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
                             WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB)
@@ -5370,11 +5378,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
                        "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched",
-                       "sketch_fused", "fold_zfree", "fold_rrestart", "fold_norestart", "fold_2pass"}
+                       "sketch_fused", "fold_zfree", "fold_rrestart", "fold_norestart", "fold_2pass", "fold_x1"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
                              "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused, "
-                             "sketch_batched, sketch_fused, fold_zfree, fold_rrestart, fold_norestart, fold_2pass")
+                             "sketch_batched, sketch_fused, fold_zfree, fold_rrestart, fold_norestart, fold_2pass, "
+                             "fold_x1")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched", "sketch_fused"}) > 1:
@@ -5411,6 +5420,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # products, with pass 2 as fold_zfree's arithmetic (y's fp16 expansion, then Q y).
         if "fold_2pass" in parts and not {"fold_fp16", "fold_zfree", "fold_rrestart"} <= parts:
             raise ValueError("cw_lowp_gemms 'fold_2pass' requires 'fold_fp16', 'fold_zfree' and 'fold_rrestart'")
+        # "fold_x1" (needs fold_2pass): in the traced step the next step's max|a| comes out of pass 1's diagonal Gram
+        # tiles (`kernels.fold_2pass.pass1` rowmax) instead of an amax over a. With a read by that amax as well as by
+        # the scaled cast, Inductor realized a and stored the scaled a once per kernel reading it (pass 1, pass 2);
+        # without it the momentum update, the scale and one store of the scaled a are one pointwise kernel. Same
+        # values, same stale scales as fold_2pass; eager steps are unchanged.
+        if "fold_x1" in parts and "fold_2pass" not in parts:
+            raise ValueError("cw_lowp_gemms 'fold_x1' requires 'fold_2pass'")
         self._fold_zfree_kernel = False     # CPU: the same Grams as torch products (fp32, the tests' path)
         if "fold_zfree" in parts and torch.cuda.is_available():
             from lora_playground.kernels import triton_dot_ok
@@ -5963,6 +5979,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         a stale scale from it overflows the next step's cast; `_fold_needs_eager` keeps the step eager until every
         stored m is above the floor."""
         key = (tuple(idxs), side)
+        if a is None:     # traced, the caller stores max|a| itself (cw_lowp_gemms fold_x1)
+            buf = self._fold_amax.get(key)
+            if buf is None:
+                raise RuntimeError("fold_fp16: scale buffer missing inside the traced step (an eager step creates it)")
+            return torch.exp2(target_log2 - torch.ceil(torch.log2(buf))).view(-1, 1, 1)
         cur = a.abs().amax(dim=(-2, -1)).clamp_min(self.FOLD_FP16_FLOOR)
         buf = self._fold_amax.get(key)
         if not torch.compiler.is_compiling():
@@ -6070,14 +6091,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             y = a + (U16 @ M16).float() * sm
         return a, y, (V, W)
 
-    def _fold_2pass_W(self, lr, aA, aB, sA, sB, Qw, Pw, whA, whB):
+    def _fold_2pass_W(self, lr, aA, aB, sA, sB, Qw, Pw, whA, whB, amax_keys=None):
         """cw_lowp_gemms fold_2pass: W_A, W_B of the fold with neither z nor y formed. aA (n, r, d_in), aB (n, d_out, r)
         carry the fold_fp16 scales sA, sB (n, 1, 1). Per side in the small-side orientation X (aA; aBᵀ, a view):
         (G0, P) = (X Xᵀ, X U) in one pass (`kernels.fold_2pass.pass1`, tf32x3), V = P C2, G = G0 + V Pᵀ
         (symmetrized), msign's iteration on G returning Q_total (restart in r x r space), then
         W = (Q / s) X + ((Q / s) V) Uᵀ, times the unwhiten diagonal (`pass2`; the A side's columns by Q_w, the B
         side's rows by P_w, written as (n, d_out, r)). A non-identity r-side whitener (rr_identity off) is applied
-        after pass 2 instead, as the fold_zfree path does."""
+        after pass 2 instead, as the fold_zfree path does.
+        amax_keys (cw_lowp_gemms fold_x1, traced): the `_fold_amax` keys of the A and B sides; pass 1 also returns
+        each row's max|a s| (`kernels.fold_2pass.pass1`, rowmax) and the stored max|a| becomes max|a s| / s."""
         from lora_playground.kernels import fold_2pass as F2
         kern = self._fold_zfree_kernel
         # LORA_F2_DIAG (diagnostic, eager steps only): comma list of "qa_tf32" (pass 2's Q a in TF32, not tf32x3), "gram64"
@@ -6087,7 +6110,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for side, X in (("A", aA), ("B", aB.transpose(-2, -1))):
             U = lr[side][0].float()
             k1 = kern and X.shape[-2] % 64 == 0 and U.shape[-1] % 64 == 0
-            G0, P = F2.pass1(X, U, kernel=k1)
+            if amax_keys is not None:
+                left = side == "B"
+                Xb = aB if left else aA
+                G0, P, rmax = F2.pass1(Xb, U, kernel=k1, left=left, rowmax=True)
+                X = Xb.transpose(-2, -1) if left else Xb
+                s = sB if left else sA
+                self._fold_amax[amax_keys[1 if left else 0]].copy_(
+                    (rmax.amax(-1) / s.view(-1)).clamp_min(self.FOLD_FP16_FLOOR))
+            else:
+                G0, P = F2.pass1(X, U, kernel=k1)
             C2 = lr[side + "_sq"].float()
             if kern:
                 from lora_playground.kernels.gram import bmm

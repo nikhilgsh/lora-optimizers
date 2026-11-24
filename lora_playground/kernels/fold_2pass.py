@@ -36,9 +36,10 @@ def pass1_ref(X, U):
 
 if triton is not None:
     @triton.jit
-    def _pass1_kernel(X, U, G, P, D, R, K, T, KT,
+    def _pass1_kernel(X, U, G, P, AM, D, R, K, T, KT,
                       s_xb, s_xr, s_xd, s_ub, s_ud, s_uk, s_gb, s_gr, s_gc, s_pb, s_pr, s_pk, DS, s_gs, s_ps,
-                      BM: tl.constexpr, BK: tl.constexpr, PREC: tl.constexpr):
+                      s_ab, s_as,
+                      BM: tl.constexpr, BK: tl.constexpr, PREC: tl.constexpr, HAS_AM: tl.constexpr):
         b = tl.program_id(1)
         idx = tl.program_id(0)
         sp = tl.program_id(2)                    # split-d slice [sp DS, min((sp + 1) DS, D)), its own partial
@@ -47,6 +48,7 @@ if triton is not None:
         U += d0 * s_ud
         G += sp * s_gs
         P += sp * s_ps
+        AM += sp * s_as
         D = tl.minimum(D - d0, DS)
         rk = tl.arange(0, BK)
         acc = tl.zeros((BM, BM), dtype=tl.float32)
@@ -58,12 +60,23 @@ if triton is not None:
                 rn = pn * BM + tl.arange(0, BM)
                 xm = X + b * s_xb + rm[:, None] * s_xr + rk[None, :] * s_xd
                 xn = X + b * s_xb + rn[None, :] * s_xr + rk[:, None] * s_xd
-                for k0 in range(0, D, BK):
-                    km = (k0 + rk) < D
-                    acc = tl.dot(tl.load(xm, mask=km[None, :], other=0.0), tl.load(xn, mask=km[:, None], other=0.0),
-                                 acc, input_precision=PREC)
-                    xm += BK * s_xd
-                    xn += BK * s_xd
+                if HAS_AM and pn == pm:          # the diagonal tiles read every row of the slice: row max |X|
+                    amx = tl.zeros((BM, BK), dtype=tl.float32)
+                    for k0 in range(0, D, BK):
+                        km = (k0 + rk) < D
+                        xa = tl.load(xm, mask=km[None, :], other=0.0)
+                        amx = tl.maximum(amx, tl.abs(xa))
+                        acc = tl.dot(xa, tl.load(xn, mask=km[:, None], other=0.0), acc, input_precision=PREC)
+                        xm += BK * s_xd
+                        xn += BK * s_xd
+                    tl.store(AM + b * s_ab + rm, tl.max(amx, axis=1))
+                else:
+                    for k0 in range(0, D, BK):
+                        km = (k0 + rk) < D
+                        acc = tl.dot(tl.load(xm, mask=km[None, :], other=0.0),
+                                     tl.load(xn, mask=km[:, None], other=0.0), acc, input_precision=PREC)
+                        xm += BK * s_xd
+                        xn += BK * s_xd
                 gb = G + b * s_gb
                 tl.store(gb + rm[:, None] * s_gr + rn[None, :] * s_gc, acc)
                 if pn != pm:
@@ -92,30 +105,45 @@ def pass1_ok(X, U, BM=64):
             and triton_dot_ok(X.device.index or 0))
 
 
-def pass1(X, U, kernel=False, precision="tf32x3", BM=64, BK=32, num_warps=4, num_stages=3, split=1):
+def pass1(X, U, kernel=False, precision="tf32x3", BM=64, BK=32, num_warps=4, num_stages=3, split=1, left=False,
+          rowmax=False):
     """(G0, P): G0 = X Xᵀ (n, r, r), P = X U (n, r, k), fp32. X (n, r, d) fp32, any strides; U (n, d, k) fp32.
     kernel: the caller decided (outside traced code) that the Triton kernel applies (`pass1_ok`); else torch.
     split > 1 (split-d): the d range is cut into `split` slices (multiples of BK), each program reduces one slice
     into its own partial (split, n, r, r) / (split, n, r, k), summed afterwards in slice order (deterministic; the
     same products, a different summation order). More programs per launch: with BM = 128 the unsplit grid is
-    (T² + T·KT) x n = 8 x 32 = 256 programs on 188 SMs (1.36 waves)."""
+    (T² + T·KT) x n = 8 x 32 = 256 programs on 188 SMs (1.36 waves).
+    left: X is given as the (n, d, r) tensor whose transpose is the operand (the B side's a).
+    rowmax (cw_lowp_gemms "fold_x1"): also return M (n, r), M[i] = max_j |X[i, j]| (the diagonal Gram tiles read
+    every row of their slice in full; per-slice maxima reduced with max, exact in any order), so the fold scale's
+    amax needs no pass over a of its own. Returns (G0, P, M) then."""
+    Xo = X.transpose(-2, -1) if left else X
     if not kernel:
-        return pass1_ref(X, U)
-    n, r, d = X.shape
+        G, P = pass1_ref(Xo, U)
+        return (G, P, Xo.abs().amax(-1)) if rowmax else (G, P)
+    n, r, d = Xo.shape
     k = U.shape[-1]
     ds = -(-d // split)
     ds = -(-ds // BK) * BK
     split = -(-d // ds)
     G = torch.empty(split, n, r, r, device=X.device, dtype=torch.float32)
     P = torch.empty(split, n, r, k, device=X.device, dtype=torch.float32)
+    AM = (torch.empty(split, n, r, device=X.device, dtype=torch.float32) if rowmax
+          else torch.empty(1, 1, 1, device=X.device))
     T, KT = r // BM, k // BM
-    _pass1_kernel[(T * T + T * KT, n, split)](X, U, G, P, d, r, k, T, KT, *X.stride(), *U.stride(),
+    sx = (X.stride(0), X.stride(2), X.stride(1)) if left else X.stride()
+    _pass1_kernel[(T * T + T * KT, n, split)](X, U, G, P, AM, d, r, k, T, KT, *sx, *U.stride(),
                                               *G.stride()[1:], *P.stride()[1:], ds, G.stride(0), P.stride(0),
-                                              BM=BM, BK=BK, PREC=precision,
+                                              AM.stride(1), AM.stride(0),
+                                              BM=BM, BK=BK, PREC=precision, HAS_AM=rowmax,
                                               num_warps=num_warps, num_stages=num_stages)
     if split == 1:
-        return G[0], P[0]
-    return _sum_slices(G), _sum_slices(P)
+        out = (G[0], P[0])
+    else:
+        out = (_sum_slices(G), _sum_slices(P))
+    if rowmax:
+        return out + ((AM[0] if split == 1 else AM.amax(0)),)
+    return out
 
 
 if triton is not None:

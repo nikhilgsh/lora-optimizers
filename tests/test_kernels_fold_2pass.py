@@ -69,3 +69,25 @@ def test_pass1_split_matches_unsplit(split, left):
     assert _rel(G2, G1) < 2e-3 and _rel(P2, P1) < 2e-3
     assert _rel(G2, X.double() @ X.double().transpose(-2, -1)) < 2e-3
     assert _rel(P2, X.double() @ U.double()) < 2e-3
+
+
+@gpu
+@pytest.mark.parametrize("d,left,split", [(1000, False, 1), (2048, True, 1), (8192, True, 1), (3000, False, 3),
+                                          (3000, True, 2)])
+def test_pass1_rowmax_same_products(d, left, split):
+    """cw_lowp_gemms fold_x1: pass 1 with rowmax gives the same G0, P bit for bit, M[i] = max_j |X[i, j]| exactly
+    (split-d too: per-slice maxima reduced with max), and leaves X unchanged; left takes the (n, d, r) tensor
+    itself."""
+    g = torch.Generator(device="cuda").manual_seed(2)
+    n, r, k = 3, 256, 256
+    a = torch.randn((n, d, r) if left else (n, r, d), device="cuda", generator=g)
+    X = a.transpose(-2, -1) if left else a
+    U = torch.linalg.qr(torch.randn(n, d, k, device="cuda", generator=g))[0]
+    a0 = a.clone()
+    G, P = pass1(X, U, kernel=True, split=split)
+    G1, P1, M = pass1(a, U, kernel=True, left=left, rowmax=True, split=split)
+    assert torch.equal(G, G1) and torch.equal(P, P1)
+    assert torch.equal(M, X.abs().amax(-1))
+    assert torch.equal(a, a0)
+    Gr, Pr, Mr = pass1(a.cpu(), U.cpu(), left=left, rowmax=True)          # the torch reference path
+    assert torch.equal(Mr, M.cpu())
