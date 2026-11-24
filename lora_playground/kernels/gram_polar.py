@@ -235,7 +235,10 @@ if triton is not None:
 
 RR_CFG = dict(BM=64, BN=64, BK=64, num_warps=4, num_stages=3)
 GRAM_CFG = dict(BM=128, BK=32, num_warps=8, num_stages=3)
-GRAMW_CFG = dict(BM=128, BK=32, num_warps=8, num_stages=3)
+# weighted Gram (two accumulators) and, on the dweights path, the first (TF32) Gram: 64-row tiles, measured on the
+# fused DiMuon step (Llama-3.2-1B r256, RTX PRO 6000): Gram kernels 2.10 -> 1.54 ms (weighted) and a further
+# -0.2 ms (TF32) against BM=128 / 8 warps. The default path keeps GRAM_CFG.
+GRAMW_CFG = dict(BM=64, BK=32, num_warps=4, num_stages=3)
 LEFT_CFG = dict(BM=128, BN=128, BK=32, num_warps=8, num_stages=3)
 
 
@@ -316,7 +319,7 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     sizes = [v.shape[0] for v in views]
     offs = [sum(sizes[:i]) for i in range(len(sizes))]
     N, r, dev = sum(sizes), views[0].shape[-2], views[0].device
-    R0 = torch.cat([_gram(v, torch.float32, tf32=True) for v in views])
+    R0 = torch.cat([_gram(v, torch.float32, tf32=True, cfg=None if dweights is None else GRAMW_CFG) for v in views])
     cx = _scale(R0, eps, safety_factor)
     R = (R0 * cx.view(-1, 1, 1).square()).to(H)
     Q, Qr, X1 = None, None, None
