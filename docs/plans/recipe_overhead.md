@@ -111,7 +111,13 @@ P1 (sketch's g·U from pass 1's a·U via the momentum recurrence): rejected. The
 U (mismatch 6.9e-3 median, 0.31 max on ckpt_step1125, before rounding).
 
 In progress: A1/A2 (fp16 mgram, pass-2 output product); B + P2/P3 (sketch stride, core-only sketch, oversample);
-C1 build (s reuse every m steps); fp16 mgram W + pass 2 fp16x2 GPU check of the rebased combination.
+C1 build (s reuse every m steps); sketch A/B prep (base / --lowrank_oversample 16 / sketch stride 2).
+
+fp16 merged-rule Grams + pass 2 (2b661d9a, opt-in `cw_step_fuse mgram16,mgram16w,pass2_fp16x2`): on fold_x1 base,
+same request 18.39 -> 17.83 ms (Gram pair 1.59 -> 1.29, pass 2 2.31 -> 1.58); lockstep step 10 5.5e-4 (1-ulp floor
+6.8e-4); graphed bitwise; `results/timing/mgram16_pass2_fp16.txt`. mgram16 alone gives nothing (fp32 operand reads).
+Sketch protocols on a polon stream (`results/kron_headroom/sketch_stride_polon_b128_step562.json`): `sum` = stride;
+core-only rejected (−0.031 closure, 11/84 indefinite); p = 16 free (worst side up).
 
 ## Measured state (2026-11-23, earlier rounds)
 
