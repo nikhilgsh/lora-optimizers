@@ -58,6 +58,27 @@ DiMuon gap is quoted only between arms with the same msign settings and the same
 `~/.tmp_scripts/opt_timing/prof_dimuon.sh` (DiMuon as tuned, with the recipe's msign settings, and that plus
 stacked state; B1 and B16).
 
+Profile v6 (`~/.tmp_scripts/opt_timing/prof_v6.sh` → `results/timing/profile_v6`, Blackwell, B1, every sequential run
+finite; optimizer-region GPU ms per step from the trace):
+
+| arm | B1 |
+|---|---|
+| recipe, v4 flags + msign norm from the Gram trace (a3d198bd) | 25.6 (v4: 25.8) |
+| + `fold_fp16` (fixed, 74f77c6a) | **24.0** |
+| + `mfro_fp16c` | 24.6 (slower than without: dropped) |
+| DiMuon matched + msign norm from the Gram trace | 12.6 (v4: 13.0) |
+
+The msign change saves less than estimated on the recipe: under the fold, the 1/‖Z‖ division was already fused into the
+kernel that forms z = a + E, so no separate pass disappeared (DiMuon had a real copy: −0.4 ms).
+Equivalence on ckpt-562 vs the TF32-off reference (`results/timing/perf_equiv/fold16.log`): worst-pair relative error
+6.3e-3 at step 1 and 1.5e-2 after a refresh with `fold_fp16`, vs 5.6e-3 / 1.5e-2 without and 2.1e-3 / 1.4e-2 for the
+TF32 reference step.
+
+Optimizer overlapped with backward (timing-only ceiling, `LORA_OVERLAP_BENCH=1`: the whole step on a side stream during
+the last backward), recipe B1: step span 138.8 → 166.3 ms (slower); the optimizer's kernels take 53 ms on the side
+stream vs ~24 ms alone. Backward already occupies the GPU at B1, so overlapping the update with backward is not pursued
+(the DiMuon overlap arm failed: its in-place update trips autograd's version check during backward; not fixed).
+
 ## Levers (all behind flags, default off)
 
 | lever | flag | correctness | expected saving | status |
