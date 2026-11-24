@@ -5118,10 +5118,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
-        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "mfro", "mfro_fp16"}
+        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, mfro, mfro_fp16")
+                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16")
+        if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c"}) > 1:
+            raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c' are alternatives; pass one")
         for x in ("apply", "sketch", "mfro"):
             if {x, x + "_fp16"} <= parts:
                 raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
@@ -5299,6 +5301,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if bad:
                 raise ValueError("cw_mfro_gram_resync requires " + ", ".join(bad))
         self._warm_linalg()
+
+    SKETCH_FP16_PRESCALE = 2.0 ** -4
 
     # ── cw_stacked_state: no per-step gather / scatter ─────────────────────────────────────────────────────
     # Per shape group, the factors A, B, their grads and the momentum m_A, m_B live in one stacked fp32 buffer
@@ -6705,6 +6709,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if legacy:        # checkpoint from before G was stored: the legacy probes, one batched product
                 Om = torch.stack([self._probe(self.pair_state[i], side, U[j], G[j]) for j, i in enumerate(idxs)])
                 Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ (Zw @ Om), alpha=1.0 - cb)
+            elif "sketch_fp16c" in self._lowp_parts:
+                # fp16 operands with a CONSTANT prescale (no per-pair max pass, so the cast fuses into the kernel
+                # that forms Zw): Zw is O(1) after the diagonal whitening (max |Zw| ~3 on the step-562 checkpoint,
+                # 4e-4 of its entries below fp16's min normal), U is orthonormal-scale. Zw 2^-4 keeps the bilinear
+                # increment (scaled 2^-8) far below fp16's max; the scale comes back exactly in fp32.
+                c = self.SKETCH_FP16_PRESCALE
+                Zl = (Zw * c).half()
+                Ul = lr.get(side + "_lp") if (lr is not None and not self._lf_on) else None
+                Ul = U.half() if (Ul is None or Ul.dtype != torch.float16) else Ul
+                inc = (Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.half()], -1)).float()
+                Ny.mul_(cb).add_(inc, alpha=(1.0 - cb) / (c * c))
             elif "sketch" in self._lowp_parts or "sketch_fp16" in self._lowp_parts:
                 # cw_lowp_gemms="sketch" (bf16) / "sketch_fp16" (fp16, Zw scaled per pair by 1 / max|Zw|, so
                 # every product is bounded by r sqrt(d) < 65504; the increment is quadratic in Zw, so the scale
