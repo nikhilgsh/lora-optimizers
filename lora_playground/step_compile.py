@@ -94,9 +94,11 @@ def _dimuon_group(ps, gs, moms, neg_target, *, beta1, damping, precision, state_
         m.copy_(stored[i])
     inner = left[..., :, None] * m_new * right[..., None, :]
     polar = _dimuon_polar(inner, precision)       # exactly 0 where inner is 0 (both msign routines)
-    d = left[..., :, None] * polar * right[..., None, :]
-    dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
-    delta = neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny)   # d = 0 there: the reference's zero step
+    # d = L polar R and ‖d‖_F reduced straight from polar (‖d‖² = Σ polar² L² R²), so d is never written to memory
+    # and read back: the update below recomputes it inside its own kernel. d = 0 gives the reference's zero step.
+    lc, rc = left[..., :, None], right[..., None, :]
+    dn = (polar.square() * lc.square() * rc.square()).sum(dim=(-2, -1), keepdim=True).sqrt()
+    delta = (neg_target / dn.clamp_min(torch.finfo(polar.dtype).tiny)) * (lc * polar * rc)
     for i, p in enumerate(ps):
         p.add_(delta[i].to(p.dtype))
 
@@ -192,9 +194,11 @@ def _dimuon_group_stacked(P, G, M, neg_target, gscale, *, beta1, damping, precis
         M.copy_(m_new.to(momentum_dtype))
     inner = left[..., :, None] * m_new * right[..., None, :]
     polar = _dimuon_polar(inner, precision)       # exactly 0 where inner is 0 (both msign routines)
-    d = left[..., :, None] * polar * right[..., None, :]
-    dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
-    delta = neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny)   # d = 0 there: the reference's zero step
+    # d = L polar R and ‖d‖_F reduced straight from polar (‖d‖² = Σ polar² L² R²), so d is never written to memory
+    # and read back: the update below recomputes it inside its own kernel. d = 0 gives the reference's zero step.
+    lc, rc = left[..., :, None], right[..., None, :]
+    dn = (polar.square() * lc.square() * rc.square()).sum(dim=(-2, -1), keepdim=True).sqrt()
+    delta = (neg_target / dn.clamp_min(torch.finfo(polar.dtype).tiny)) * (lc * polar * rc)
     P.add_(delta.to(P.dtype))
 
 

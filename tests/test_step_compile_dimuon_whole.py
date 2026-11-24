@@ -79,10 +79,9 @@ def test_whole_step_matches_eager(backend):
         oF.step()
     floor = _rel([pE[i] for i in live], [pF[i] for i in live], [p0[i] for i in live])
     print(f"[{backend}] max rel diff of the {STEPS}-step cumulative update: {rel:.3e} (eager 1-ulp floor {floor:.3e})")
-    if backend == "aot_eager":
-        assert rel == 0.0        # the traced graph runs the eager kernels in the eager order
-    else:
-        assert rel <= max(2 * floor, 1e-4), (rel, floor)
+    # The compiled step reduces ‖d‖ from the polar factor (‖d‖² = Σ polar² L² R²) instead of from a stored d, so
+    # even the aot_eager trace differs from the vendored eager step in summation order: fp32 rounding, not bitwise.
+    assert rel <= max(2 * floor, 1e-4), (rel, floor)
     for a, b in zip(pE, pC):
         assert oC.state[b]["momentum"].dtype == oE.state[a]["momentum"].dtype == torch.bfloat16
 
