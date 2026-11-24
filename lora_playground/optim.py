@@ -6832,6 +6832,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     @torch.no_grad()
     def _lowrank_refresh(self, step=None, force=False):
         """Re-estimate U, K on the due pairs, batched per (shape group, side)."""
+        if os.environ.get("LORA_REFRESH_NOTF32") == "1":     # debug: the refresh's products in full fp32
+            prev = torch.backends.cuda.matmul.allow_tf32
+            torch.backends.cuda.matmul.allow_tf32 = False
+            try:
+                return self._lowrank_refresh_impl(step, force)
+            finally:
+                torch.backends.cuda.matmul.allow_tf32 = prev
+        return self._lowrank_refresh_impl(step, force)
+
+    def _lowrank_refresh_impl(self, step=None, force=False):
         step = int(self.pair_state[0]["step"]) if step is None else int(step)
         if self.lowrank_rank == 0:
             return
