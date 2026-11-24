@@ -90,11 +90,29 @@ def test_fold_matches_unfolded(kw):
         assert _rel(a, b) < 1e-4, _rel(a, b)
 
 
-def test_fold_fp16_apply_close():
-    m0, _ = _run({})
-    m1, _ = _run({"cw_fold_apply": True, "cw_lowp_gemms": "apply_fp16"})
-    for a, b in zip(m1.parameters(), m0.parameters()):
-        assert torch.isfinite(a).all() and _rel(a, b) < 3e-2
+def test_fold_refuses_lowp_apply():
+    with pytest.raises(ValueError, match="apply"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="apply_fp16")
+
+
+def test_fold_gram_is_psd_under_tf32_like_rounding():
+    """The fold's Gram is z zᵀ (one matrix with itself): PSD to accumulation rounding even when its operands carry
+    TF32-sized (2^-11 relative) rounding. A Gram y aᵀ of two different rounded matrices is not, and its negative
+    eigenvalues blew PolarExpress up in the compiled step."""
+    torch.manual_seed(0)
+    d, r, k = 512, 16, 8
+    U = torch.linalg.qr(torch.randn(d, k, dtype=torch.float64))[0]
+    K = torch.logspace(-8, 0, k, dtype=torch.float64)                  # an ill-conditioned refresh
+    a = torch.randn(r, d, dtype=torch.float64) * 1e-3
+    def tf32(x):
+        return x * (1 + (torch.rand_like(x) - 0.5) * 2 ** -10)
+    Rinvh = torch.eye(d, dtype=torch.float64) + U @ torch.diag(K.rsqrt() - 1) @ U.T
+    z = tf32(a @ Rinvh)
+    y = tf32(z @ Rinvh)
+    ev_zz = torch.linalg.eigvalsh(z @ z.T)
+    ev_ya = torch.linalg.eigvalsh(0.5 * (y @ a.T + a @ y.T))
+    assert ev_zz.min() > -1e-12 * ev_zz.max()
+    assert ev_ya.min() < -1e-6 * ev_ya.max()          # the failure mode the z zᵀ Gram removes
 
 
 def test_fold_refused_off_config():

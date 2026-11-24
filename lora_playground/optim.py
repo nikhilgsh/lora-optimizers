@@ -4202,19 +4202,20 @@ class CurvatureWhitenLoRA(Optimizer):
                         inA = mhatA + (1.0 / lr) * cross_A
                         inB = mhatB + (1.0 / lr) * cross_B
                     # cw_fold_apply (LowRankCurvatureWhitenLoRA): msign is Gram-form, msign(z) = q(z zᵀ) z, so the
-                    # unwhiten folds into the whiten: with a = S m̂ D and z = a R̂^-1/2 (A side),
-                    #   W = S msign(z) R̂^-1/2 D = S q(z zᵀ) (a R̂^-1) D,   z zᵀ = (a R̂^-1) aᵀ,
-                    # one R̂^-1 = I + U (2C + C UᵀU C) Uᵀ apply (C = K^-1/2 - I) instead of two R̂^-1/2 applies,
-                    # and msign's restart Gram is formed in r x r space (`_polar_express_gram_fold`). B mirrors.
+                    # unwhiten folds into the whiten: with a = S m̂ D, z = a R̂^-1/2, y = a R̂^-1 (A side),
+                    #   W = S msign(z) R̂^-1/2 D = S q(z zᵀ) y D,
+                    # z and y from one projection P = a U and one batched expansion [P C; P C2] Uᵀ (C = K^-1/2 - I,
+                    # C2 = 2C + C UᵀU C), the Gram from z itself, and msign's restart Gram in r x r space
+                    # (`_polar_express_gram_fold`): 5 d-sized GEMMs per side instead of 8. B mirrors.
                     _fold = (_pic == 0 and getattr(self, "_fold_on", False) and _lrg is not None
                              and self._balance_capture is None and self._polar_pair_ok(inA, inB, grp))
                     if _fold:
                         if timer: timer.start("op_fold")
                         aA = _whA(inA) * _Qw.unsqueeze(1)
                         aB = _whB(inB) * _Pw.unsqueeze(-1)
-                        yA = self._lowrank_isq2(_lrg, "A", aA)
-                        yB = self._lowrank_isq2(_lrg, "B", aB)
-                        oA, oB = _polar_express_gram_fold([yA, yB.transpose(-2, -1)], [aA, aB.transpose(-2, -1)],
+                        zA, yA = self._lowrank_zy(_lrg, "A", aA)
+                        zB, yB = self._lowrank_zy(_lrg, "B", aB)
+                        oA, oB = _polar_express_gram_fold([yA, yB.transpose(-2, -1)], [zA, zB.transpose(-2, -1)],
                                                           self.ns_steps, self.eps, precision=self.msign_precision)
                         WA = _whA(oA) * _Qw.unsqueeze(1)
                         WB = _whB(oB.transpose(-2, -1)) * _Pw.unsqueeze(-1)
@@ -5390,7 +5391,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (self.msign_precision not in ("fp32", "fp16"), "msign_precision 'fp32' or 'fp16'"),
             (self.head_split_msign != "off", "head_split_msign='off'"),
             (self.soap_v, "soap_v off"),
-            (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0 (the fold never forms z)"),
+            (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0"),
+            (bool(self._lowp_parts & {"apply", "apply_fp16"}),
+             "cw_lowp_gemms without apply / apply_fp16 (the fold's apply is fp32/TF32)"),
         ) if cond]
         if bad:
             raise ValueError("cw_fold_apply requires " + ", ".join(bad))
@@ -5412,6 +5415,26 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _fold_refresh_utu(self, s):
         if "UtU" in s:
             s["UtU"].copy_(self._utu(self._U(s)))
+
+    @staticmethod
+    def _lowrank_zy(lr, side, a):
+        """(z, y) = (a R̂^-1/2, a R̂^-1) on the right for A (a: r x d) / (R̂^-1/2 a, R̂^-1 a) on the left for B
+        (a: d x r), from one projection P = a U and one batched expansion: R̂^-1/2 = I + U C Uᵀ and
+        R̂^-1 = I + U C2 Uᵀ (C2 = 2C + C UᵀU C, exact for the applied U even when UᵀU != I)."""
+        U, _, kmh = lr[side]
+        C2 = lr[side + "_sq"]
+        k = U.shape[-1]
+        if side == "A":
+            P = a @ U                                                       # r x k
+            PC = (P @ kmh) if kmh.dim() == 3 else P * kmh.unsqueeze(1)
+            E = torch.cat([PC, P @ C2], -2) @ U.transpose(-2, -1)           # 2r x d
+            r = a.shape[-2]
+            return a + E[..., :r, :], a + E[..., r:, :]
+        P = U.transpose(-2, -1) @ a                                         # k x r
+        CP = (kmh @ P) if kmh.dim() == 3 else kmh.unsqueeze(-1) * P
+        E = U @ torch.cat([CP, C2 @ P], -1)                                 # d x 2r
+        r = a.shape[-1]
+        return a + E[..., :r], a + E[..., r:]
 
     @staticmethod
     def _lowrank_isq2(lr, side, a):
@@ -9169,12 +9192,14 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8):
     return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision)
 
 
-def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at=2, precision="fp32"):
-    """`msign_gram_shared` (fp32) of matrices Z_i given only through two r x d factors of their Gram:
-    Z_i Z_iᵀ = Y_i X_iᵀ (symmetric in exact arithmetic) and msign(Z_i) = q_i(Z_i Z_iᵀ) Y_i' where the caller
-    arranges Z_i = Y_i T, msign(Z_i) T = q_i(Z_i Z_iᵀ) Y_i / ‖Z_i‖ for the d-side map T it folds away
-    (LowRankCurvatureWhitenLoRA, cw_fold_apply: Y = M D R̂^-1 D, X = M D, T = R̂^-1/2 ...). Returns
-    q_i(.) Y_i / (‖Z_i‖_F + eps) / safety, i.e. the msign output already multiplied on the right by T.
+def _polar_express_gram_fold(Ys, Zs, nsteps, eps, safety_factor=1.05, restart_at=2, precision="fp32"):
+    """`msign_gram_shared` of matrices Z_i (r x d), returned already multiplied on the right by a d-side map T
+    the caller folds away: given Z_i and Y_i = Z_i T, returns q_i(Z_i Z_iᵀ) Y_i / (‖Z_i‖_F + eps) / safety
+    = msign(Z_i) T (LowRankCurvatureWhitenLoRA, cw_fold_apply: Z = a R̂^-1/2, Y = a R̂^-1, T = R̂^-1/2).
+    The Gram is formed from Z itself, Z Zᵀ, so it is positive semidefinite to accumulation rounding even with
+    TF32 operands; a Gram formed as Y aᵀ (a product of two different matrices, equal to Z Zᵀ only in exact
+    arithmetic) carried TF32-sized negative eigenvalues that the PolarExpress polynomial amplified to NaN in
+    the compiled step.
 
     Same arithmetic as `_polar_express_gram_multi` (coefficients, safety factor, restart at `restart_at`), with
     the iterate X0 never formed: the Gram of the restarted iterate Q X0 is Q R_b Qᵀ (R_b the Gram at the
@@ -9203,7 +9228,7 @@ def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at
     if guard:
         torch.backends.cuda.matmul.allow_tf32 = False
     try:
-        Gs = [y @ x.transpose(-2, -1) for y, x in zip(Ys, Xs)]
+        Gs = [z @ z.transpose(-2, -1) for z in Zs]
         Gs = [0.5 * (g + g.transpose(-2, -1)) for g in Gs]
         cs = [1.0 / ((g.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt() + eps) * safety_factor)
               for g in Gs]
