@@ -101,6 +101,35 @@ if triton is not None:
         tl.store(NY + off, ny.to(NY.dtype.element_ty), mask=dm[:, None])
 
 
+def _launch_update(Ny, g, dw, K, U, G, cb, BM1=64, BN1=64, BK1=64, BM2=128, BN2=64, BK2=32, wrap=lambda k: k):
+    n, r, d = g.shape
+    k = U.shape[-1]
+    ell = Ny.shape[-1]
+    dwc = dw.contiguous()
+    Y0 = torch.empty(n, r, ell, device=g.device, dtype=torch.float32)
+    wrap(_sketch_project_kernel)[(ell // BN1, r // BM1, n)](
+        g, dwc, U, G, Y0, r, d, k, ell, g.stride(0), g.stride(1), g.stride(2), dwc.stride(0),
+        U.stride(0), U.stride(1), U.stride(2), G.stride(0), G.stride(1), G.stride(2),
+        Y0.stride(0), Y0.stride(1), Y0.stride(2), Y0, 0, 0, 0, 0,
+        BM=BM1, BN=BN1, BK=BK1, STAGE=False, num_warps=4, num_stages=3)
+    X = Y0 if K is None else K.transpose(-2, -1) @ Y0
+    W = ((X if K is None else K @ X) / r).contiguous()
+    wrap(_sketch_accumulate_kernel)[(ell // BN2, triton.cdiv(d, BM2), n)](
+        g, dwc, W, Ny, r, d, ell, cb, 1.0 - cb, g.stride(0), g.stride(1), g.stride(2), dwc.stride(0),
+        W.stride(0), W.stride(1), W.stride(2), Ny.stride(0), Ny.stride(1), Ny.stride(2),
+        BM=BM2, BN=BN2, BK=BK2, HAS_DW=True, num_warps=8, num_stages=3)
+
+
+if triton is not None and hasattr(torch.library, "triton_op"):
+    from typing import Optional
+
+    @torch.library.triton_op("lora::sketch_update", mutates_args={"Ny"})
+    def _sketch_update_op(Ny: torch.Tensor, g: torch.Tensor, dw: torch.Tensor, K: Optional[torch.Tensor],
+                          U: torch.Tensor, G: torch.Tensor, cb: float) -> None:
+        """The fused update as one custom op (opaque to dynamo, traced by Inductor through wrap_triton)."""
+        _launch_update(Ny, g, dw, K, U, G, cb, wrap=torch.library.wrap_triton)
+
+
 def sketch_update(Ny, g, dw, K, U, G, cb, check=True, BM1=64, BN1=64, BK1=64, BM2=128, BN2=64, BK2=32):
     """In-place Ny update (see module docstring). Ny (n, d, l) bf16/fp32; g (n, r, d) fp32 (any strides); dw (n, d);
     K (n, r, r) or None; U (n, d, k); G (n, d, l-k). Reference fallback where the kernel does not apply."""
@@ -110,20 +139,10 @@ def sketch_update(Ny, g, dw, K, U, G, cb, check=True, BM1=64, BN1=64, BK1=64, BM
     if (triton is None or not g.is_cuda or (check and not triton_dot_ok(g.device.index or 0)) or r % BM1 or k % BN1
             or (ell - k) % BN1 or r % BK2 or ell % BN2 or g.dtype != torch.float32):
         return sketch_update_ref(Ny, g, dw, K, U, G, cb)
-    dwc = dw.contiguous()
-    Y0 = torch.empty(n, r, ell, device=g.device, dtype=torch.float32)
-    _sketch_project_kernel[(ell // BN1, r // BM1, n)](
-        g, dwc, U, G, Y0, r, d, k, ell, g.stride(0), g.stride(1), g.stride(2), dwc.stride(0),
-        U.stride(0), U.stride(1), U.stride(2), G.stride(0), G.stride(1), G.stride(2),
-        Y0.stride(0), Y0.stride(1), Y0.stride(2), Y0, 0, 0, 0, 0,
-        BM=BM1, BN=BN1, BK=BK1, STAGE=False, num_warps=4, num_stages=3)
-    X = Y0 if K is None else K.transpose(-2, -1) @ Y0
-    W = (X if K is None else K @ X) / r
-    W = W.contiguous()
-    _sketch_accumulate_kernel[(ell // BN2, triton.cdiv(d, BM2), n)](
-        g, dwc, W, Ny, r, d, ell, float(cb), 1.0 - float(cb), g.stride(0), g.stride(1), g.stride(2), dwc.stride(0),
-        W.stride(0), W.stride(1), W.stride(2), Ny.stride(0), Ny.stride(1), Ny.stride(2),
-        BM=BM2, BN=BN2, BK=BK2, HAS_DW=True, num_warps=8, num_stages=3)
+    if hasattr(torch.ops, "lora") and hasattr(torch.ops.lora, "sketch_update"):
+        torch.ops.lora.sketch_update(Ny, g, dw, K, U, G, float(cb))
+    else:
+        _launch_update(Ny, g, dw, K, U, G, float(cb))
     return Ny
 
 
