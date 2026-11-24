@@ -1,7 +1,7 @@
 """cw_fold_apply, cw_mfro_gram_resync and cw_lowp_gemms="mfro_fp16" (LowRankCurvatureWhitenLoRA, CPU).
 
 Checked:
-  * _polar_express_gram_fold equals _polar_express_gram_multi on the explicit z when the fold is the identity;
+  * msign_gram_shared with an output operand Y = Z T equals msign(Z) T (fp32 and fp16), and without Y is unchanged;
   * merged_fro_step(state=...): given the exact Grams it is bitwise the stateless rule, and it advances the state to
     the post-step factors' Grams; fp16 Grams move only s;
   * cw_fold_apply: 7 steps (with refreshes) match the unfolded step to fp32 rounding, for compact and fp32 state,
@@ -14,8 +14,8 @@ import pytest
 import torch
 from torch import nn
 
-from lora_playground.optim import (LowRankCurvatureWhitenLoRA as LR, _polar_express_gram_fold,
-                                   _polar_express_gram_multi, build_optimizer, merged_fro_step)
+from lora_playground.optim import (LowRankCurvatureWhitenLoRA as LR, build_optimizer, merged_fro_step,
+                                   msign_gram_shared)
 from tests.test_lowrank_floor_prequential import PROD, Tiny
 
 
@@ -45,12 +45,20 @@ def _rel(a, b):
     return ((a - b).norm() / b.norm()).item()
 
 
-def test_gram_fold_polar_matches_explicit():
+@pytest.mark.parametrize("precision", ["fp32", "fp16"])
+def test_msign_shared_output_operand(precision):
+    """One routine for DiMuon and the recipe: the Y output operand returns msign(Z) T for Y = Z T, and the call
+    without it is unchanged (A orientation r x d and B orientation d x r)."""
     g = torch.Generator().manual_seed(0)
-    z = torch.randn(5, 4, 30, generator=g)
-    ref = _polar_express_gram_multi([z / (z.flatten(1).norm(dim=1).view(-1, 1, 1) + 1e-8)], nsteps=8)[0]
-    out = _polar_express_gram_fold([z], [z], nsteps=8, eps=1e-8)[0]
-    torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+    for shape in ((5, 4, 30), (5, 30, 4)):
+        z = torch.randn(*shape, generator=g)
+        T = torch.randn(30, 30, generator=g) / 30 ** 0.5
+        y = z @ T if shape[-1] == 30 else T @ z
+        ref = msign_gram_shared((z,), 8, precision)[0]
+        out = msign_gram_shared((z,), 8, precision, Ys=(y,))[0]
+        want = ref @ T if shape[-1] == 30 else T @ ref
+        tol = 2e-3 if precision == "fp16" else 1e-4      # fp16: the restarted iterate vs Q_total rounded to fp16
+        torch.testing.assert_close(out, want, rtol=tol, atol=tol)
 
 
 def _AB(n=3, r=4, din=20, dout=16):

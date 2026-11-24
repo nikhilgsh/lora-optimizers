@@ -3379,12 +3379,7 @@ class CurvatureWhitenLoRA(Optimizer):
         Frobenius-normalized on its own, and the r x r Gram iterations of the two run as one
         batch (`_polar_express_gram_multi`). msign_precision != "fp32": half-precision GEMM operands
         (`msign_gram_shared`, the routine DiMuon runs under dimuon_msign="gram")."""
-        if self.msign_precision != "fp32":
-            outA, outB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps)
-            return outA, outB
-        eps = self.eps
-        Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in (zA, zB)]
-        outA, outB = _polar_express_gram_multi(Xs, nsteps=self.ns_steps, dtype=torch.float32)
+        outA, outB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps)
         return outA, outB
 
     def _head_split_B(self, zB_pre, zB_out, idxs):
@@ -4206,7 +4201,7 @@ class CurvatureWhitenLoRA(Optimizer):
                     #   W = S msign(z) R̂^-1/2 D = S q(z zᵀ) y D,
                     # z and y from one projection P = a U and one batched expansion [P C; P C2] Uᵀ (C = K^-1/2 - I,
                     # C2 = 2C + C UᵀU C), the Gram from z itself, and msign's restart Gram in r x r space
-                    # (`_polar_express_gram_fold`): 5 d-sized GEMMs per side instead of 8. B mirrors.
+                    # (`msign_gram_shared` with the output operand Y, the routine DiMuon calls). B mirrors.
                     _fold = (_pic == 0 and getattr(self, "_fold_on", False) and _lrg is not None
                              and self._balance_capture is None and self._polar_pair_ok(inA, inB, grp))
                     if _fold:
@@ -4215,10 +4210,10 @@ class CurvatureWhitenLoRA(Optimizer):
                         aB = _whB(inB) * _Pw.unsqueeze(-1)
                         zA, yA = self._lowrank_zy(_lrg, "A", aA)
                         zB, yB = self._lowrank_zy(_lrg, "B", aB)
-                        oA, oB = _polar_express_gram_fold([yA, yB.transpose(-2, -1)], [zA, zB.transpose(-2, -1)],
-                                                          self.ns_steps, self.eps, precision=self.msign_precision)
+                        oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
+                                                   Ys=(yA, yB))
                         WA = _whA(oA) * _Qw.unsqueeze(1)
-                        WB = _whB(oB.transpose(-2, -1)) * _Pw.unsqueeze(-1)
+                        WB = _whB(oB) * _Pw.unsqueeze(-1)
                         if timer: timer.stop()
                     else:
                         if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
@@ -9075,7 +9070,7 @@ MSIGN_PRECISIONS = ("fp32", "fp16", "bf16")
 
 
 def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2,
-                              precision="fp32"):
+                              precision="fp32", Ys=None):
     """`_polar_express_gram_batched(X, nsteps, pre_norm="none")` for every X in `Xs`
     (each (n_i, p_i, q_i), already normalized), with the r x r Gram-space iterations of
     all of them run as ONE batch: every X must share its small side r = min(p_i, q_i).
@@ -9084,10 +9079,14 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
     r x r products is longer. Returns the list of polar factors in the inputs' orientations.
 
     precision="fp32" (default): every product in `dtype` (fp32 with TF32 off). "fp16" / "bf16":
-    `_polar_express_gram_multi_half` (half-precision GEMM operands, fp32 accumulation)."""
+    `_polar_express_gram_multi_half` (half-precision GEMM operands, fp32 accumulation).
+
+    Ys (optional, each shaped and scaled like its X): return Q_total Y instead of Q_total X0, i.e. msign(X) T for
+    Y = X T (cw_fold_apply folds the unwhiten T into the output). The iteration, its restart and Q_total are
+    those of the plain call; Q_total = Q_last Q_restart is formed in r x r space."""
     if precision != "fp32":
         return _polar_express_gram_multi_half(Xs, nsteps=nsteps, safety_factor=safety_factor,
-                                              restart_at=restart_at, precision=precision)
+                                              restart_at=restart_at, precision=precision, Ys=Ys)
     X0s, talls = [], []
     for X in Xs:
         X = X.float()
@@ -9095,6 +9094,9 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         X0s.append((X.transpose(-2, -1) if tall else X) / safety_factor)
         talls.append(tall)
     X0s = [x.to(dtype) for x in X0s]
+    Y0s = (None if Ys is None else
+           [((Y.float().transpose(-2, -1) if tall else Y.float()) / safety_factor).to(dtype) for Y, tall in zip(Ys, talls)])
+    Qacc = None
     r = X0s[0].shape[-2]
     if any(x.shape[-2] != r for x in X0s):
         raise ValueError("_polar_express_gram_multi needs a common small side")
@@ -9113,6 +9115,8 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
             if restart_at is not None and t == restart_at + 1:
                 X0s = [q @ x for q, x in zip(Q.split(sizes), X0s)]
                 R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+                if Y0s is not None:
+                    Qacc = Q if Qacc is None else Q @ Qacc
                 Q = eye_b.clone()
             R2 = R @ R
             M = (b * R) + (c * R2)
@@ -9121,17 +9125,19 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
             MR = M @ R
             R = MR @ M
             Q = new_Q
+        if Y0s is not None and Qacc is not None:
+            Q = Q @ Qacc
     finally:
         if use_tf32_guard:
             torch.backends.cuda.matmul.allow_tf32 = prev_tf32_matmul
     outs = []
-    for q, x, tall in zip(Q.split(sizes), X0s, talls):
+    for q, x, tall in zip(Q.split(sizes), X0s if Y0s is None else Y0s, talls):
         o = (q @ x).float()
         outs.append(o.transpose(-2, -1) if tall else o)
     return outs
 
 
-def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=2, precision="fp16"):
+def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=2, precision="fp16", Ys=None):
     """`_polar_express_gram_multi` with every matrix product's OPERANDS in half precision
     (fp16 or bf16) and its accumulation in fp32 (cuBLAS half GEMMs accumulate in fp32; the
     product is rounded to half once, then upcast). The elementwise polynomial
@@ -9169,6 +9175,9 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
         raise ValueError("_polar_express_gram_multi needs a common small side")
     sizes = [x.shape[0] for x in X0s]
     coeffs = _polar_express_horizon_coeffs(nsteps)
+    Y0s = (None if Ys is None else
+           [((Y.float().transpose(-2, -1) if tall else Y.float()) / safety_factor) for Y, tall in zip(Ys, talls)])
+    Qacc = None
 
     def gram(xs):
         R = torch.cat([(x @ x.transpose(-2, -1)).float() for x in xs])
@@ -9181,6 +9190,8 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
         if restart_at is not None and t == restart_at + 1:
             X0s = [(q.to(h) @ x) for q, x in zip(Q.split(sizes), X0s)]
             R = gram(X0s)
+            if Y0s is not None:
+                Qacc = Q if Qacc is None else f(Q, Qacc)
             Q = eye_b.clone()
         M = (b * R) + (c * f(R, R))
         M.diagonal(dim1=-2, dim2=-1).add_(a)
@@ -9188,84 +9199,30 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
         R = f(f(M, R), M)
         R = 0.5 * (R + R.transpose(-2, -1))
     outs = []
+    if Y0s is not None:     # Q_total Y: Y is not normalized to entries <= 1, so this product stays fp32
+        Q = Q if Qacc is None else f(Q, Qacc)
+        for q, y, tall in zip(Q.split(sizes), Y0s, talls):
+            o = q @ y
+            outs.append(o.transpose(-2, -1) if tall else o)
+        return outs
     for q, x, tall in zip(Q.split(sizes), X0s, talls):
         o = (q.to(h) @ x).float()
         outs.append(o.transpose(-2, -1) if tall else o)
     return outs
 
 
-def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8):
+def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None):
     """The shared msign of the Nystrom recipe (`CurvatureWhitenLoRA._polar_pair`) and of DiMuon under
     `dimuon_msign="gram"`: each Z in `Zs` ((n_i, p_i, q_i), common small side) Frobenius-normalized per matrix,
     Z / (‖Z‖_F + eps), then one `_polar_express_gram_multi` call (module global, so the
-    `enable_kernel_compile` rebinding applies). Returns fp32 polar factors in the inputs' orientations."""
-    Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in Zs]
-    return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision)
-
-
-def _polar_express_gram_fold(Ys, Zs, nsteps, eps, safety_factor=1.05, restart_at=2, precision="fp32"):
-    """`msign_gram_shared` of matrices Z_i (r x d), returned already multiplied on the right by a d-side map T
-    the caller folds away: given Z_i and Y_i = Z_i T, returns q_i(Z_i Z_iᵀ) Y_i / (‖Z_i‖_F + eps) / safety
-    = msign(Z_i) T (LowRankCurvatureWhitenLoRA, cw_fold_apply: Z = a R̂^-1/2, Y = a R̂^-1, T = R̂^-1/2).
-    The Gram is formed from Z itself, Z Zᵀ, so it is positive semidefinite to accumulation rounding even with
-    TF32 operands; a Gram formed as Y aᵀ (a product of two different matrices, equal to Z Zᵀ only in exact
-    arithmetic) carried TF32-sized negative eigenvalues that the PolarExpress polynomial amplified to NaN in
-    the compiled step.
-
-    Same arithmetic as `_polar_express_gram_multi` (coefficients, safety factor, the restart re-forming the Gram
-    from Q Z in d space), and the output is Q_last Q_first Y. ‖Z‖_F² = tr(Z Zᵀ). The r x r iterations run in
-    fp32 with TF32 off, as in `_polar_express_gram_multi`; the Gram Y Xᵀ is formed there too (that path forms
-    its Gram X0 X0ᵀ under the same guard).
-
-    precision="fp16": the r x r iterations (and the restart's Q R_b Qᵀ) take fp16 operands with fp32 accumulation, as
-    `_polar_express_gram_multi_half`; R is normalized (entries <= 1), so fp16's range is not binding, and its 10-bit
-    mantissa is TF32's (the precision the compiled step runs every product at: Inductor's extern mm reads the global
-    allow_tf32 at replay, so the guard below does not reach it). The Gram Y Xᵀ and the output product stay fp32/TF32
-    (their operands are not normalized)."""
-    if precision not in ("fp32", "fp16"):
-        raise ValueError(f"precision must be 'fp32' or 'fp16', got {precision!r}")
-    if precision == "fp16":
-        def mm(a, b):
-            return (a.half() @ b.half()).float()
-    else:
-        def mm(a, b):
-            return a @ b
-    sizes = [y.shape[0] for y in Ys]
-    r = Ys[0].shape[-2]
-    coeffs = _polar_express_horizon_coeffs(nsteps)
-    guard = Ys[0].is_cuda
-    prev = torch.backends.cuda.matmul.allow_tf32
-    if guard:
-        torch.backends.cuda.matmul.allow_tf32 = False
-    try:
-        Gs = [z @ z.transpose(-2, -1) for z in Zs]
-        Gs = [0.5 * (g + g.transpose(-2, -1)) for g in Gs]
-        cs = [1.0 / ((g.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt() + eps) * safety_factor)
-              for g in Gs]
-        R = torch.cat([g * c.view(-1, 1, 1).square() for g, c in zip(Gs, cs)])
-        eye_b = torch.eye(r, dtype=torch.float32, device=R.device).expand(sum(sizes), r, r)
-        Q, Qacc = eye_b.clone(), None
-        for t, (a, b, c) in enumerate(coeffs, start=1):
-            if restart_at is not None and t == restart_at + 1:
-                # restart in d space, as `_polar_express_gram_multi`: Z <- Q Z and R = c² Z Zᵀ, the Gram of one
-                # matrix with itself. Forming it in r space as Q R_b Qᵀ under TF32 gave negative eigenvalues that
-                # the early (large-coefficient) PolarExpress steps blew up to inf (eager with TF32: NaN at step 2).
-                Qacc = Q if Qacc is None else mm(Q, Qacc)
-                Zs = [q @ z for q, z in zip(Q.split(sizes), Zs)]
-                R = torch.cat([(z @ z.transpose(-2, -1)) * cc.view(-1, 1, 1).square() for z, cc in zip(Zs, cs)])
-                Q = eye_b.clone()
-            R2 = mm(R, R)
-            M = (b * R) + (c * R2)
-            M.diagonal(dim1=-2, dim2=-1).add_(a)
-            Q = mm(M, Q)
-            R = mm(mm(M, R), M)
-            if precision == "fp16":
-                R = 0.5 * (R + R.transpose(-2, -1))
-        Qt = Q if Qacc is None else mm(Q, Qacc)
-    finally:
-        if guard:
-            torch.backends.cuda.matmul.allow_tf32 = prev
-    return [(q * c.view(-1, 1, 1)) @ y for q, c, y in zip(Qt.split(sizes), cs, Ys)]
+    `enable_kernel_compile` rebinding applies). Returns fp32 polar factors in the inputs' orientations.
+    Ys (optional, one per Z, same shape): return msign(Z) T for Y = Z T (scaled by the same 1 / (‖Z‖_F + eps)).
+    The recipe's cw_fold_apply calls this with Y = a R̂^-1 for Z = a R̂^-1/2; DiMuon under dimuon_msign="gram"
+    calls it without Ys: one routine, one iteration, for both."""
+    nrm = [Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps for Z in Zs]
+    Xs = [Z / n for Z, n in zip(Zs, nrm)]
+    Y = None if Ys is None else [Yi / n for Yi, n in zip(Ys, nrm)]
+    return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision, Ys=Y)
 
 
 def _polar_express_gram(X, nsteps=5, eps=1e-7):

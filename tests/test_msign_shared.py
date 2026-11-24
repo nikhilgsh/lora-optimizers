@@ -91,7 +91,8 @@ def test_recipe_default_bitwise_and_fp16_close():
             _run(m, o, 5)
     finally:
         O.msign_gram_shared = real
-    assert calls and set(calls) == {"fp16"}                  # only the fp16 run reaches the half routine
+    # every precision runs the one shared routine DiMuon (dimuon_msign="gram") calls
+    assert calls and set(calls) == {"fp32", "fp16"}
     for a, b, c in zip(m0.parameters(), m1.parameters(), m2.parameters()):
         assert torch.equal(a, b)
         assert torch.isfinite(c).all() and torch.allclose(a, c, atol=5e-3)
