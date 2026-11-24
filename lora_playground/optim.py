@@ -7143,7 +7143,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["gstep"][j] = step
                 Gj = self._gen_columns(i, side, step, d, ell - k, U.device)
             else:
-                s["G"][j].copy_(self._probe_columns(i, side, step, d, ell - k).to(U.device))
+                s["G"][j].copy_(self._gen_columns(i, side, step, d, ell - k, U.device))   # on device: CPU randn
+                #                                                     + copy cost ~260 ms per refresh
                 Gj = s["G"][j]
             On = torch.cat([U[t], Gj], 1)
             s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
@@ -7265,7 +7266,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 st.pop(f"lrG_{side}", None)
                 cols.append(self._gen_columns(i, side, step, d, ell - k, U.device))
             else:
-                cols.append(self._probe_columns(i, side, step, d, ell - k).to(U.device))
+                cols.append(self._gen_columns(i, side, step, d, ell - k, U.device))   # on device (not CPU randn)
         Gn = torch.stack(cols)
         if self._compact:
             s["gstep"].index_fill_(0, jt, step)
@@ -9247,16 +9248,17 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         return _polar_express_gram_multi_half(Xs, nsteps=nsteps, safety_factor=safety_factor,
                                               restart_at=restart_at, precision=precision, Ys=Ys)
     X0s, talls = [], []
-    pre = 1.0 if gram_norm_eps is not None else 1.0 / safety_factor
+    sf = None if gram_norm_eps is not None else safety_factor   # gram_norm_eps: safety goes into the r x r scale
     for X in Xs:
         X = X.float()
         tall = X.shape[-2] > X.shape[-1]
-        X0s.append((X.transpose(-2, -1) if tall else X) * pre if pre != 1.0 else
-                   (X.transpose(-2, -1) if tall else X))
+        Xo = X.transpose(-2, -1) if tall else X
+        X0s.append(Xo / sf if sf is not None else Xo)
         talls.append(tall)
     X0s = [x.to(dtype) for x in X0s]
     Y0s = (None if Ys is None else
-           [((Y.float().transpose(-2, -1) if tall else Y.float()) * pre).to(dtype) for Y, tall in zip(Ys, talls)])
+           [((Y.float().transpose(-2, -1) if tall else Y.float()) / (sf if sf is not None else 1.0)).to(dtype)
+            for Y, tall in zip(Ys, talls)])
     Qacc = None
     r = X0s[0].shape[-2]
     if any(x.shape[-2] != r for x in X0s):
