@@ -77,9 +77,10 @@ def _dimuon_group(ps, gs, moms, neg_target, *, beta1, damping, precision, state_
     stored momentum, no grad clipping (scale = 1) and every grad present: the same
     operations, calling the vendored `_conditioner` / `_polar_express`. Writes the
     rounded momentum into `moms` and the step into `ps` in place. The reference's
-    `if not live.any(): continue` host sync is dropped: its `torch.where` already
-    zeroes the step of every matrix whose conditioned momentum is zero, so
-    skipping the group and adding a zero step leave the same parameters."""
+    `if not live.any(): continue` host sync and its `live` mask (a full read of the
+    conditioned momentum) are dropped: a zero conditioned momentum has a zero polar
+    factor in both msign routines, so d = 0 and d / max(‖d‖, tiny) is already the
+    reference's zero step, and adding it leaves the same parameters."""
     g3 = torch.stack([g.to(state_dtype) for g in gs])
     old3 = torch.stack([m.to(state_dtype) for m in moms])
     left = _dm._conditioner(old3, -1, damping)
@@ -92,12 +93,10 @@ def _dimuon_group(ps, gs, moms, neg_target, *, beta1, damping, precision, state_
     for i, m in enumerate(moms):
         m.copy_(stored[i])
     inner = left[..., :, None] * m_new * right[..., None, :]
-    live = torch.linalg.vector_norm(inner, dim=(-2, -1)) > 0
-    polar = _dimuon_polar(inner, precision)
+    polar = _dimuon_polar(inner, precision)       # exactly 0 where inner is 0 (both msign routines)
     d = left[..., :, None] * polar * right[..., None, :]
     dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
-    delta = torch.where(live[:, None, None], neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny),
-                        torch.zeros_like(d))
+    delta = neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny)   # d = 0 there: the reference's zero step
     for i, p in enumerate(ps):
         p.add_(delta[i].to(p.dtype))
 
@@ -192,12 +191,10 @@ def _dimuon_group_stacked(P, G, M, neg_target, gscale, *, beta1, damping, precis
     else:
         M.copy_(m_new.to(momentum_dtype))
     inner = left[..., :, None] * m_new * right[..., None, :]
-    live = torch.linalg.vector_norm(inner, dim=(-2, -1)) > 0
-    polar = _dimuon_polar(inner, precision)
+    polar = _dimuon_polar(inner, precision)       # exactly 0 where inner is 0 (both msign routines)
     d = left[..., :, None] * polar * right[..., None, :]
     dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
-    delta = torch.where(live[:, None, None], neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny),
-                        torch.zeros_like(d))
+    delta = neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny)   # d = 0 there: the reference's zero step
     P.add_(delta.to(P.dtype))
 
 
