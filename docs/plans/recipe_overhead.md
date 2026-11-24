@@ -32,10 +32,10 @@ stacked state; B1 and B16).
 
 | lever | flag | correctness | expected saving | status |
 |---|---|---|---|---|
-| fold: one R̂^-1 apply instead of R̂^-1/2 before and after msign (msign is Gram-form, q(z zᵀ) z) | `--cw_fold_apply` | exact algebra: TF32-off per-pair cosine 1.0000000 vs the reference on ckpt-562 (`results/timing/perf_equiv/fold_vs_exact.log`) | 2 of 8 d-sized GEMMs per side | NaN under TF32 fixed twice; second fix (d-space restart) under test |
-| running BᵀB, AAᵀ in `merged_fro_step` | `--cw_mfro_gram_resync N` | step 1 bitwise, ≤ 2e-6 after a refresh (`results/timing/perf_equiv/levers.log`) | 2 of 6 r x r Grams (bench 1.0 ms) | done; untimed on a finite run |
-| stacked state: factors, grads, momentum as views into one buffer per shape group | `--cw_stacked_state` | bitwise on CPU with real autograd, accumulation, resume, fullgraph compile | the 5.4 ms of Inductor gather/scatter kernels (source map: `triton_for_fused_*`, 32-input combo kernels) | done; untimed on a finite run |
-| fp16 msign iterations inside the fold | `--msign_precision fp16` with the fold | CPU close to the unfolded fp16 msign | ~half of the 4.3 ms r x r iteration GEMMs | done; untimed |
+| fold: one R̂^-1 apply instead of R̂^-1/2 before and after msign (msign is Gram-form, q(z zᵀ) z) | `--cw_fold_apply` | exact algebra: TF32-off per-pair cosine 1.0000000 vs the reference on ckpt-562 (`results/timing/perf_equiv/fold_vs_exact.log`) | measured −1.1 ms B1 (d-space restart puts 2 GEMMs back) | done; calls `msign_gram_shared(..., Ys=)` |
+| running BᵀB, AAᵀ in `merged_fro_step` | `--cw_mfro_gram_resync N` | step 1 bitwise, ≤ 2e-6 after a refresh (`results/timing/perf_equiv/levers.log`) | measured −0.6 ms B1 | done |
+| stacked state: factors, grads, momentum as views into one buffer per shape group | `--cw_stacked_state` (recipe), `--dimuon_stacked_state` (DiMuon whole step) | bitwise vs unstacked on CPU (real autograd, accumulation, resume / state reload, fullgraph) | measured −4.7 ms B1 (recipe) | done |
+| fp16 msign iterations | `--msign_precision fp16` | CPU close to fp32 | measured +0.4 ms B1 (casts cost what the r x r GEMMs save at r = 256) | dropped |
 | fp16 d-side GEMMs | `--cw_lowp_gemms *_fp16` | passes ckpt-562 | none: the per-pair max-scale and cast passes cost more than the GEMMs save (B1 27.4 → 30.9 ms, on a NaN fold run) | replace by scales folded into the producing kernel (below) |
 | bf16 GEMMs | — | — | cuBLAS and cuBLASLt pick a 32 x 32 WMMA kernel for bf16 on this card: slower than TF32 | dropped (`~/.tmp_scripts/opt_timing/blaslt.log`) |
 | one read of U for the momentum and gradient projections | — | — | ≤ 0.15 ms; a cat makes it slower (`results/timing/dside_traffic_bench.txt`) | dropped |
