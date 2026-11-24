@@ -771,3 +771,8 @@ def test_fold_zfree_compile_fullgraph():
             p.grad = torch.randn(p.shape, generator=g)
         o.step()
     assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+def test_mfro_refuses_fold_zfree():
+    with pytest.raises(ValueError, match="fold_zfree"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_zfree", cw_step_fuse="mfro")
