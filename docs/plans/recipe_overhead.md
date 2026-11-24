@@ -22,6 +22,20 @@ Sources: `results/timing/profile_v2/driver.log` (one `ARM ... opt_ms= train_loss
 run; every arm above has a finite loss and 0 non-finite grads), DiMuon from `results/timing/profile_b1/dimuon_b16`.
 Timings in `results/timing/profile_levers` for fold arms are invalid (those runs trained to NaN).
 
+Matched arms (same msign routine and settings: `msign_gram_shared`, 8 steps, fp32/TF32; same gather-free layout),
+`results/timing/profile_v2/*_dm_*`. DiMuon's compiled step has no `optimizer.step` profiler range, so its number
+is the `unattributed(pre_opt)` region, which also holds the trainer's grad clip (≈1.4 ms; the recipe's clip sits in
+a separate region): DiMuon optimizer-only ≈ 13.0 ms at B1.
+
+| DiMuon arm | B1 | B16 |
+|---|---|---|
+| as tuned (vendored fp16 msign, 5 steps) | 21.1 | 21.3 |
+| `--dimuon_msign gram --muon_ns_steps 8 --msign_precision fp32` | 19.4 | 19.5 |
+| + `--dimuon_stacked_state` | **14.4** | **14.5** |
+
+Matched recipe − DiMuon (optimizer only): 26.4 − ~13.0 ≈ 13.4 ms at B1. The trainer's global norms and clip now run
+on the stacked buffers when an optimizer has them (412c7876), for both.
+
 **Matched comparison.** The recipe and DiMuon now call one msign routine (`msign_gram_shared`; DiMuon via
 `--dimuon_msign gram`), and DiMuon has the same gather-free layout (`--dimuon_stacked_state`). The recipe −
 DiMuon gap is quoted only between arms with the same msign settings and the same layout:
