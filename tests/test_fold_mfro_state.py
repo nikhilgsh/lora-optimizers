@@ -691,3 +691,20 @@ def test_u16_fp32_state_bitwise():
     assert all(torch.equal(st["Uh"], st["U"].half()) for st in o1._lr_store.values())
     for a, b in zip(m1.parameters(), m0.parameters()):
         assert torch.equal(a, b)
+
+
+def test_mfro_with_fp16k_matches_unfused_fp16k():
+    """mfro with msign_precision fp16k (CPU: the kernel module's eager reference): the fused unwhiten + merged rule
+    tracks the unfused fp16k step to fp32 rounding."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16", "cw_mfro_gram_resync": 3, "msign_precision": "fp16k"}
+    out = []
+    for fuse in ("", "mfro"):
+        m, o = _opt(**base, cw_step_fuse=fuse)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        out.append(m)
+    for a, b in zip(out[1].parameters(), out[0].parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-4, _rel(a, b)

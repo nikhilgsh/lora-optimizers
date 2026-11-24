@@ -5570,7 +5570,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 (not self.rr_identity, "precond one-sided (W = o * diagonal, no r x r whitener)"),
                 (self.cw_solved_rho, "cw_solved_rho off"),
                 (self._step_schedule is not None, "no cw_step_schedule"),
-                (self.msign_precision != "fp32", "msign_precision fp32 (W is msign's scaled output operand)"),
+                (self.msign_precision not in ("fp32", "fp16k"),
+                 "msign_precision fp32 or fp16k (W is msign's scaled output operand, returned in fp32 by both)"),
                 (self._fold_fused, "cw_lowp_gemms without fold_fused (its kernel writes y)"),
                 (bool(self._lowp_parts & {"mfro", "mfro_fp16", "mfro_fp16c"}),
                  "cw_lowp_gemms without mfro / mfro_fp16 / mfro_fp16c (the Grams come from W, TF32 as the "
