@@ -1,2 +1,0 @@
-r16: S*=2.723e-05 eta*=1e-05 BA*=0.00531 Lmin=0.0184 EDGE
-killed: r16 at grid edge (eta* = lowest rate; nothing learned, Lmin~L0). r256 not run.

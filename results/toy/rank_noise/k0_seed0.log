@@ -1,3 +1,0 @@
-k=0 batch 16: e(S_F) -0.262 e(S_x) -0.416 e(S_2) -0.651 e(S_mix) -0.260 e(srank) +0.779 f@opt [0.89 0.92 0.92 0.82 0.75] edges 0
-k=0 batch 1024: e(S_F) +0.159 e(S_x) -0.132 e(S_2) -0.233 e(S_mix) +0.071 e(srank) +0.784 f@opt [0.69 0.76 0.79 0.85 0.88] edges 0
-k=0 batch inf: e(S_F) +0.197 e(S_x) +0.009 e(S_2) -0.085 e(S_mix) +0.009 e(srank) +0.563 f@opt [0.00 0.00 0.00 0.00 0.00] edges 0

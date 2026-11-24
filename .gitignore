@@ -108,3 +108,36 @@ docs/papers/*.pdf
 .optworker2/
 .optworker_ffcvpl/
 .optworker_bwtorch28/
+
+# Scheduler / worker state (daemon-managed, per-machine)
+alloc_pending/
+alloc_granted/
+slurm_pending/
+slurm_submitted/
+slurm_cancel_pending/
+slurm_cancel_submitted/
+slurm_cancelled/
+slurm_stale/
+multiqueue/
+.optworker*/
+.mu_monitor/
+.pending_stage/
+.tmp_launch/
+
+# Local scratch outputs and renders
+previews/
+bench_*_out/
+ab_numerics_out/
+tanya_results/
+arxiv_submission/
+*.tar.gz
+/PoLoRA.pdf
+
+# Third-party paper text dumps (arxiv-fetch); re-fetch with arxiv-fetch <id> <name>
+/papers/
+docs/papers/*.txt
+docs/papers/papers/
+
+# Bulky toy-run outputs live on ceph (symlinked back)
+results/lora_teacher_ce
+results/toy

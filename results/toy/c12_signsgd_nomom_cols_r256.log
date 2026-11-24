@@ -1,9 +1,0 @@
-rank 256 done
-cenorm opt=signsgd d=1024 K=1024 alpha=0.5 dnorm=4.0 vscale=16.0
-T=100: r256: edge lr=5.48e-05
-T=300: r256: edge lr=5.48e-05
-T=1000: r256: S*=0.02238 eta*=4.04e-05 Lmin=0.3035
-T=2000: r256: S*=0.01798 eta*=3.23e-05 Lmin=0.279
-T=2500: r256: S*=0.01919 eta*=3.44e-05 Lmin=0.2642
-T=2800: r256: S*=0.01916 eta*=3.44e-05 Lmin=0.2568
-T=3000: r256: S*=0.0184 eta*=3.3e-05 Lmin=0.257

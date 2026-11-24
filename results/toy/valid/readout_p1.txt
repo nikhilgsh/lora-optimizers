@@ -1,6 +1,0 @@
-r16 eta=0.00305 (toy eta*=0.00305): t*-1/2 measured=0.087  D/2b=0.087  nu tau_C/(2 omega s_m T)=0.874 | nu=1.29 tau_C=11.9 steps omega_eff=0.08 lambda_C/lambda_T = T/tau_C = 168
-r256 eta=0.00305 (toy eta*=0.00298): t*-1/2 measured=0.087  D/2b=0.087  nu tau_C/(2 omega s_m T)=0.217 | nu=1.03 tau_C=28.1 steps omega_eff=0.63 lambda_C/lambda_T = T/tau_C = 71
-r16 eta=0.00446 (toy eta*=0.00398): t*-1/2 measured=0.089  D/2b=0.089  nu tau_C/(2 omega s_m T)=1.615 | nu=1.55 tau_C=36.0 steps omega_eff=0.16 lambda_C/lambda_T = T/tau_C = 56
-r256 eta=0.000663 (toy eta*=0.000626): t*-1/2 measured=0.909  D/2b=0.909  nu tau_C/(2 omega s_m T)=1.831 | nu=0.89 tau_C=235.0 steps omega_eff=0.54 lambda_C/lambda_T = T/tau_C = 9
-r16 eta=0.000663 (toy eta*=0.00055): t*-1/2 measured=4.548  D/2b=4.548  nu tau_C/(2 omega s_m T)=10.229 | nu=0.82 tau_C=980.1 steps omega_eff=0.37 lambda_C/lambda_T = T/tau_C = 2
-r256 eta=0.000211 (toy eta*=0.000252): t*-1/2 measured=12.001  D/2b=12.001  nu tau_C/(2 omega s_m T)=38.862 | nu=1.58 tau_C=5292.7 steps omega_eff=1.02 lambda_C/lambda_T = T/tau_C = 0

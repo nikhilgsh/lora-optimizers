@@ -1,8 +1,0 @@
-rank 4 done
-rank 16 done
-rank 64 done
-ce opt=polora_w d=2048 K=2048 alpha=0.5 dnorm=64.0 w0scale=16.0 batch=64
-T=100: r4: S*=0.03999 eta*=0.041 Lmin=0.1959  r16: S*=0.06651 eta*=0.0419 Lmin=0.1952  r64: S*=0.1468 eta*=0.0706 Lmin=0.1939
-T=300: r4: S*=0.03671 eta*=0.0446 Lmin=0.1929  r16: S*=0.03832 eta*=0.0265 Lmin=0.1936  r64: S*=0.08971 eta*=0.0488 Lmin=0.1917
-T=1000: r4: S*=0.04108 eta*=0.0605 Lmin=0.1866  r16: S*=0.03308 eta*=0.0308 Lmin=0.1883  r64: S*=0.06243 eta*=0.0423 Lmin=0.1845
-T=3000: r4: S*=0.04514 eta*=0.0751 Lmin=0.175  r16: S*=0.05785 eta*=0.0766 Lmin=0.1779  r64: S*=0.04231 eta*=0.0348 Lmin=0.1724

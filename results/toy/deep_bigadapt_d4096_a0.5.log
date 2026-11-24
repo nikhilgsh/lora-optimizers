@@ -1,8 +1,0 @@
-rank 4 done
-rank 16 done
-rank 64 done
-deep opt=adam d=4096 alpha=0.5 xalpha=1.0 dnorm=19.0 noise=0.1
-T=100: r4: S*=0.166 eta*=0.00215 Lmin=252.6  r16: S*=0.2232 eta*=0.00156 Lmin=204  r64: S*=0.2675 eta*=0.001 Lmin=177.3
-T=300: r4: S*=0.09681 eta*=0.0013 Lmin=240.8  r16: S*=0.1373 eta*=0.000986 Lmin=179  r64: S*=0.1936 eta*=0.000758 Lmin=137
-T=1000: r4: S*=0.08203 eta*=0.00105 Lmin=230.1  r16: S*=0.1159 eta*=0.00082 Lmin=158.2  r64: S*=0.1706 eta*=0.000658 Lmin=102.2
-T=3000: r4: S*=0.03928 eta*=0.000504 Lmin=226.5  r16: S*=0.06269 eta*=0.000444 Lmin=150.4  r64: S*=0.09127 eta*=0.000366 Lmin=88.24

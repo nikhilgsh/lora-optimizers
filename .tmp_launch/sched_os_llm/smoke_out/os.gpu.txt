@@ -1,2 +1,0 @@
-index, name, memory.used [MiB]
-0, NVIDIA H100 PCIe, 0 MiB

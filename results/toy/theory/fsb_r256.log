@@ -1,3 +1,0 @@
-lrs=0.0001 loss=0.2686 S=0.0008619 b=2.863e-06 kappa=7.709 kin_A=1.006 kout_P=2.892 kout_B=5.509 share_dBA=0.9999 normA=15.97 normB=0.1689
-lrs=0.0004 loss=0.2921 S=0.003369 b=4.18e-05 kappa=7.366 kin_A=0.9564 kout_P=2.899 kout_B=1.959 share_dBA=0.9991 normA=15.79 normB=0.555
-lrs=0.0016 loss=0.5656 S=0.01277 b=0.0002888 kappa=3.535 kin_A=0.6109 kout_P=2.804 kout_B=0.9274 share_dBA=0.9898 normA=14.59 normB=1.675
