@@ -990,3 +990,42 @@ def test_fold_2pass_fp16k_close_to_fp32():
         assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
     with pytest.raises(ValueError, match="fold_zfree"):
         _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF, msign_precision="fp16k")
+
+
+def test_mfro_s_dump_reproduces_s_and_lags(tmp_path, monkeypatch):
+    """LORA_DUMP_MFRO_S: the dumped terms reproduce the rule's s; the lagged t1, t2 equal the fresh ones at the
+    lag's own recompute step t0 and point at the last multiple of m; the update is bitwise the undumped one."""
+    import json
+    path = tmp_path / "mfro.jsonl"
+    m0, _ = _run({})
+    monkeypatch.setenv("LORA_DUMP_MFRO_S", str(path))
+    m1, _ = _run({})
+    for p0, p1 in zip(m0.parameters(), m1.parameters()):
+        assert torch.equal(p0, p1)
+    recs = [json.loads(x) for x in path.read_text().splitlines()]
+    assert len({r["step"] for r in recs}) == 7 and all(len(r["s"]) == len(r["pairs"]) for r in recs)
+    assert sorted(i for r in recs if r["step"] == recs[0]["step"] for i in r["pairs"]) == list(range(len(_opt()[1].pairs)))
+    for r in recs:
+        assert torch.allclose(torch.tensor(r["s"]), torch.tensor(r["s_check"]), rtol=1e-4)
+        for k, lg in r["lag"].items():
+            mm = int(k)
+            assert lg["t0"] == r["step"] - (r["step"] % mm) or lg["t0"] == recs[0]["step"]
+            if lg["t0"] == r["step"]:
+                assert lg["t1"] == r["t1"] and lg["t2"] == r["t2"]
+        # ||M||² = t1 + t2 + 2 t3 and the Hutchinson variance identity's ingredients are finite and consistent:
+        # tr((MᵀM)²) >= ||M||⁴ / rank bound >= 0, and <= ||M||⁴ (Frobenius of a PSD matrix <= its trace²)
+        sq = torch.tensor(r["t1"]) + torch.tensor(r["t2"]) + 2 * torch.tensor(r["t3"])
+        assert (torch.tensor(r["trMM2"]) <= sq.square() * (1 + 1e-4)).all()
+        assert set(r["hutch"]) == {"4", "8", "16"}
+
+
+def test_hutchinson_variance_identity_from_grams():
+    """||MᵀM||_F² = tr((G_L G_R)²) for M = B dA + dB A, G_L = [B dB]ᵀ[B dB], G_R = [dA; A][dA; A]ᵀ."""
+    g = torch.Generator().manual_seed(0)
+    A, dA = torch.randn(4, 30, generator=g, dtype=torch.float64), torch.randn(4, 30, generator=g, dtype=torch.float64)
+    B, dB = torch.randn(20, 4, generator=g, dtype=torch.float64), torch.randn(20, 4, generator=g, dtype=torch.float64)
+    M = B @ dA + dB @ A
+    L, R = torch.cat([B, dB], 1), torch.cat([dA, A], 0)
+    X = (L.T @ L) @ (R @ R.T)
+    assert torch.allclose((M.T @ M).square().sum(), (X * X.T).sum())
+    assert torch.allclose(M.square().sum(), X.trace())

@@ -222,6 +222,17 @@ ms, harness): the remaining elementwise / reduction passes need hand-fused kerne
 | one read of U for the momentum and gradient projections | — | — | ≤ 0.15 ms; a cat makes it slower (`results/timing/dside_traffic_bench.txt`) | dropped |
 | sketch every 2nd step | — | offline closure 0.688 → 0.684 | ~1.4 ms + elementwise | parked until the exact levers are measured |
 
+Merged-rule s, cheaper forms (2026-11-24; offline on the fresh trajectory, wsd50 b128 ckpt_step844, steps 845-1015, all
+112 pairs, eager base flags; `LORA_DUMP_MFRO_S=<jsonl>` on the production argv, `~/.tmp_scripts/slag/analyze.py`).
+r = s_used / s_fresh; the realized merged-update size error equals |r - 1| (same unit directions); floor never hit, 0 flips.
+| form | median abs log r | p99 | max |
+|---|---|---|---|
+| reuse s (lr fresh), m = 2 / 4 / 8 | 0.03% / 0.03% / 0.04% | 0.29% / 0.32% / 0.35% | 0.9% / 1.2% / 1.3% |
+| lagged BᵀB, AAᵀ only, m = 8 | 0.01% | 0.07% | 0.09% (saves nothing: running Grams already r x r) |
+| diagonal rule (Grams' diagonals; error from t3: t1, t2 diag within 1% p99) | 4.2% | 9.0% | 9.2% |
+| Hutchinson, one draw, p = 4 / 8 / 16 probes | 1.5% / 1.1% / 0.8% | 6.9% / 5.0% / 3.5% | 28% / 16% / 9% |
+Verdict: reuse of s for m ≤ 8 is ~10x inside 2% median / 10% p99 (skips the four W-side r x d x r Grams; needs ‖W_A‖, ‖W_B‖); diagonal rule fails the median.
+
 ## Findings that constrain the design
 
 - **TF32 everywhere in the compiled step.** Inductor's extern mm reads the global `allow_tf32` at replay, so the

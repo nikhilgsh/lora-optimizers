@@ -2363,6 +2363,11 @@ class CurvatureWhitenLoRA(Optimizer):
         self.cw_merged_lora_scale = float(cw_merged_lora_scale)
         self.merged_fro_floor_hits = None   # per pair: steps where the cancellation floor bound (tensor, no sync)
         self.merged_fro_steps = None
+        # LORA_DUMP_MFRO_S=<path> (eager steps only; off by default): `_mfro_s_dump` appends per step, per pair,
+        # the merged rule's s, hit, ||W_A||, ||W_B|| and the Gram inner products it is formed from, fresh and with
+        # BᵀB, AAᵀ lagged to the last multiple of m (MFRO_DUMP_LAGS), for offline reuse analysis.
+        self._mfro_dump_path = os.environ.get("LORA_DUMP_MFRO_S") or None
+        self._mfro_dump_cache = {}
         if self.cw_merged_fro and (self.cw_unpinned or self.cw_no_radius or self.cw_fro_magnitude
                                    or self.cw_solved_rho or cw_step_schedule is not None):
             raise ValueError("cw_merged_fro is incompatible with cw_unpinned/cw_no_radius/cw_fro_magnitude/"
@@ -3075,6 +3080,64 @@ class CurvatureWhitenLoRA(Optimizer):
     # The dict is a plain instance attribute (set in LowRankCurvatureWhitenLoRA.__init__): dynamo cannot trace a
     # __dict__.setdefault, and the resulting graph break ran the whole compiled step eagerly.
     cw_mfro_gram_resync = 0
+
+    MFRO_DUMP_LAGS = (2, 4, 8)
+    MFRO_DUMP_PROBES = (4, 8, 16)
+
+    @torch.no_grad()
+    def _mfro_s_dump(self, idxs, A, B, WA, WB, s, hit, lr):
+        """LORA_DUMP_MFRO_S diagnostic (eager only): one JSON line per shape group per step with, per pair, the
+        rule's s and floor flag, ||W_A||, ||W_B||, the merged-norm terms t1 = ||B dA||², t2 = ||dB A||²,
+        t3 = <B dA, dB A> (all re-formed here in fp32 from the factors and W), s_check (s recomputed from them),
+        and for each m in MFRO_DUMP_LAGS the t1, t2 with BᵀB, AAᵀ taken from step t0 = the last step with
+        t % m == 0 (t3 and the W Grams stay fresh); the diagonal-rule terms (S1) and the Hutchinson terms (S2) below."""
+        A, B, WA, WB = A.float(), B.float(), WA.float(), WB.float()
+        t = int(self.pair_state[idxs[0]]['step'])
+        lp, sc = float(self.lora_plus_multiplier), self.cw_merged_lora_scale
+        lr_v = lr.item() if isinstance(lr, torch.Tensor) else float(lr)
+        nA = WA.flatten(-2).norm(dim=-1).clamp_min(torch.finfo(torch.float32).tiny)
+        nB = WB.flatten(-2).norm(dim=-1).clamp_min(torch.finfo(torch.float32).tiny)
+        dA, dB = WA / nA.view(-1, 1, 1), lp * WB / nB.view(-1, 1, 1)
+        BtB, AAt = B.transpose(-2, -1) @ B, A @ A.transpose(-2, -1)
+        dAdAt, dBtdB = dA @ dA.transpose(-2, -1), dB.transpose(-2, -1) @ dB
+        t3 = ((B.transpose(-2, -1) @ dB) * (dA @ A.transpose(-2, -1))).sum((-2, -1))
+        t1, t2 = (BtB * dAdAt).sum((-2, -1)), (dBtdB * AAt).sum((-2, -1))
+        nrm = sc * (t1 + t2 + 2 * t3).clamp_min(0).sqrt()
+        floor = MERGED_FRO_FLOOR_FRAC * sc * (t1.clamp_min(0).sqrt() + t2.clamp_min(0).sqrt())
+        rec = {"step": t, "pairs": list(idxs), "lr": lr_v, "scale": sc, "floor_frac": MERGED_FRO_FLOOR_FRAC,
+               "s": s.float().tolist(), "hit": hit.tolist(), "nA": nA.tolist(), "nB": nB.tolist(),
+               "t1": t1.tolist(), "t2": t2.tolist(), "t3": t3.tolist(),
+               "s_check": (lr_v / torch.maximum(nrm, floor)).tolist(), "lag": {}}
+        # S1 (diagonal rule): each contraction by the product of the Grams' diagonals; off-diagonal mass fractions
+        dg = lambda X: X.diagonal(dim1=-2, dim2=-1)
+        BtdB, dAAt = B.transpose(-2, -1) @ dB, dA @ A.transpose(-2, -1)
+        off = lambda X: ((X - torch.diag_embed(dg(X))).flatten(-2).norm(dim=-1) / X.flatten(-2).norm(dim=-1)
+                         .clamp_min(torch.finfo(torch.float32).tiny))
+        rec.update(t1d=(dg(BtB) * dg(dAdAt)).sum(-1).tolist(), t2d=(dg(dBtdB) * dg(AAt)).sum(-1).tolist(),
+                   t3d=(dg(BtdB) * dg(dAAt)).sum(-1).tolist(), off_dAdAt=off(dAdAt).tolist(), off_BtB=off(BtB).tolist())
+        # S2 (Hutchinson): M = B dA + dB A = L R, L = [B, dB], R = [dA; A]; ||M||² = tr(G_L G_R) and
+        # ||MᵀM||_F² = tr((G_L G_R)²) with G_L = LᵀL, G_R = R Rᵀ (2r x 2r, from the six Grams); likewise for
+        # B dA (tr((BᵀB dA dAᵀ)²)) and dB A (tr((dBᵀdB AAᵀ)²)). Plus one simulated draw of p Gaussian probes in
+        # d_in space (p = MFRO_DUMP_PROBES, nested prefixes) estimating t1, t2, t3 with shared probes.
+        GL = torch.cat([torch.cat([BtB, BtdB], -1), torch.cat([BtdB.transpose(-2, -1), dBtdB], -1)], -2)
+        GR = torch.cat([torch.cat([dAdAt, dAAt], -1), torch.cat([dAAt.transpose(-2, -1), AAt], -1)], -2)
+        tr2 = lambda X: (X * X.transpose(-2, -1)).sum((-2, -1))
+        rec.update(trMM2=tr2(GL @ GR).tolist(), trMM2_1=tr2(BtB @ dAdAt).tolist(), trMM2_2=tr2(dBtdB @ AAt).tolist())
+        g = torch.Generator(device=A.device).manual_seed(12345 + t)
+        om = torch.randn(A.shape[-1], max(self.MFRO_DUMP_PROBES), generator=g, device=A.device)
+        Bu, dBv = B @ (dA @ om), dB @ (A @ om)                       # (n, d_out, p)
+        e1, e2, e3 = Bu.square().sum(-2), dBv.square().sum(-2), (Bu * dBv).sum(-2)   # (n, p)
+        rec["hutch"] = {str(q): {"t1": e1[:, :q].mean(-1).tolist(), "t2": e2[:, :q].mean(-1).tolist(),
+                                 "t3": e3[:, :q].mean(-1).tolist()} for q in self.MFRO_DUMP_PROBES}
+        for m in self.MFRO_DUMP_LAGS:
+            key = (tuple(idxs), m)
+            c = self._mfro_dump_cache.get(key)
+            if c is None or t % m == 0:
+                c = self._mfro_dump_cache[key] = {"t0": t, "BtB": BtB.clone(), "AAt": AAt.clone()}
+            rec["lag"][str(m)] = {"t0": c["t0"], "t1": (c["BtB"] * dAdAt).sum((-2, -1)).tolist(),
+                                  "t2": (dBtdB * c["AAt"]).sum((-2, -1)).tolist()}
+        with open(self._mfro_dump_path, "a") as f:
+            f.write(json.dumps(rec) + "\n")
 
     @torch.no_grad()
     def _mfro_gram_sync(self):
@@ -4599,6 +4662,9 @@ class CurvatureWhitenLoRA(Optimizer):
                         ix = ix_cache[(tuple(idxs), hit.device)] = torch.as_tensor(idxs, device=hit.device)
                 self.merged_fro_floor_hits.index_add_(0, ix, hit.float())
                 self.merged_fro_steps.index_add_(0, ix, torch.ones_like(hit, dtype=torch.float32))
+                if (self._mfro_dump_path is not None and not torch.compiler.is_compiling()
+                        and not self.cw_merged_keep_split):
+                    self._mfro_s_dump(idxs, Aw, Bw, WA, WB, s_m, hit, lr)
                 rho = s_m  # diagnostics record the per-pair scale
             if shadow_due:
                 shadow_stats, shadow_directions = self._cw_shadow_factorwise_records(
