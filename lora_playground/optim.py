@@ -2939,6 +2939,9 @@ class CurvatureWhitenLoRA(Optimizer):
                 torch._dynamo.mark_static_address(v)
         for v in getattr(self, "_fold_amax", {}).values():
             torch._dynamo.mark_static_address(v)
+        for b in getattr(self, "_sk_bufs", {}).values():
+            for v in b.values():
+                torch._dynamo.mark_static_address(v)
         for v in (self.merged_fro_floor_hits, self.merged_fro_steps, getattr(self, "_lr_buf", None)):
             if isinstance(v, torch.Tensor):
                 torch._dynamo.mark_static_address(v)
@@ -5155,20 +5158,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # "fold_fp16" (needs cw_fold_apply): the fold's two d-sized products in fp16 (`_lowrank_zy_h`).
         # "mfro_fp16c": merged_fro_step's dA dAᵀ, dBᵀ dB in fp16 with a constant prescale (gram_dtype="fp16c").
+        # "sketch_batched": the sketch EMA staged per step (g dw in bf16 + a small r x l factor) and folded into Ny
+        # every SKETCH_BATCH_M steps by one GEMM (lora_playground.kernels.sketch; exact: the EMA is linear); Ny is
+        # flushed before any reader (a due refresh, a checkpoint save).
         # "fold_fused" (needs fold_fp16): the fold's expansion and its z, y epilogue as one Triton kernel per side
         # (lora_playground.kernels.fold_expand); used only where Triton's tl.dot compiles on the GPU (decided once,
         # here), else the same arithmetic unfused.
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
-                       "mfro_fp16c", "fold_fp16", "fold_fused"}
+                       "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused")
+                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused, "
+                             "sketch_batched")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
-        if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c"}) > 1:
-            raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c' are alternatives; pass one")
+        if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched"}) > 1:
+            raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c', 'sketch_batched' are "
+                             "alternatives; pass one")
         for x in ("apply", "sketch", "mfro"):
             if {x, x + "_fp16"} <= parts:
                 raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
@@ -5176,6 +5184,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.cw_lowp_gemms = ",".join(sorted(parts))
         if "fold_fused" in parts and "fold_fp16" not in parts:
             raise ValueError("cw_lowp_gemms 'fold_fused' requires 'fold_fp16'")
+        self._sk_batched = "sketch_batched" in parts
+        self._sk_pending = 0         # steps staged since the last flush
+        self._sk_slot = 0            # this step's staging slot (host-side; a constant inside the traced step)
+        self._sk_bufs = {}           # (gkey, side) -> {"GD": (n, m r, d) bf16, "Wst": (n, m r, l) fp32}
         self._fold_fused = False
         if "fold_fused" in parts and torch.cuda.is_available():
             from lora_playground.kernels import triton_dot_ok
@@ -5356,6 +5368,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
+    SKETCH_BATCH_M = 4                      # sketch_batched: steps staged per flush
 
     # ── cw_stacked_state: no per-step gather / scatter ─────────────────────────────────────────────────────
     # Per shape group, the factors A, B, their grads and the momentum m_A, m_B live in one stacked fp32 buffer
@@ -5502,6 +5515,47 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         E = U @ torch.cat([CP, C2 @ P], -1)                                 # d x 2r
         r = a.shape[-1]
         return a + E[..., :r], a + E[..., r:]
+
+    def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb):
+        """sketch_batched: stage this step's sketch increment of one shape group (both sides) into slot _sk_slot.
+        Z = Kᵀ g / sqrt(r) is never formed (lora_playground.kernels.sketch)."""
+        from lora_playground.kernels.sketch import sketch_stage
+        m = self.SKETCH_BATCH_M
+        traced = torch.compiler.is_compiling()
+        for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
+                           ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
+            s = self._store(idxs, side)
+            key = (self._lr_groups[tuple(idxs)], side)
+            bufs = self._sk_bufs.get(key)
+            n, r, d = g.shape
+            ell = s["Ny"].shape[-1]
+            if bufs is None:
+                if traced:
+                    raise RuntimeError("sketch_batched: staging buffers missing inside the traced step")
+                bufs = self._sk_bufs[key] = {
+                    "GD": torch.zeros(n, m * r, d, device=g.device, dtype=torch.bfloat16),
+                    "Wst": torch.zeros(n, m * r, ell, device=g.device, dtype=torch.float32)}
+            U = lr[side][0]
+            sketch_stage(bufs["GD"], bufs["Wst"], self._sk_slot, g.float(), s["Dw"].rsqrt(), K, U,
+                         self._G(s, idxs, side), cb, check=not traced and not self._fold_fused)
+
+    @torch.no_grad()
+    def _sketch_flush_pending(self):
+        """Fold the staged steps into Ny (all groups and sides); a no-op with nothing staged."""
+        j = getattr(self, "_sk_pending", 0)
+        if not j:
+            return
+        from lora_playground.kernels.sketch import sketch_flush
+        cb = self.curvature_beta
+        for (gkey, side), bufs in self._sk_bufs.items():
+            s = self._lr_store[(gkey, side)]
+            r = bufs["GD"].shape[1] // self.SKETCH_BATCH_M
+            sketch_flush(s["Ny"], bufs["GD"], bufs["Wst"], j, r, cb)
+        self._sk_pending = 0
+
+    def before_checkpoint_save(self):
+        """Called by checkpoint.save_checkpoint: Ny must be exact in the saved state."""
+        self._sketch_flush_pending()
 
     FOLD_FP16_FLOOR = 1e-20     # floor on the stored max|a| (an all-zero pair keeps a finite scale)
 
@@ -6813,6 +6867,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_rank == 0:
             return
         r = gA.shape[1]
+        if getattr(self, "_sk_batched", False) and not self._hb_on and not self._lf_on and lr is not None:
+            Ks = None if self.rr_est_identity else (
+                torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1))),
+                torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1))))
+            self._sketch_stage_group(idxs, gA, gB, Ks, lr, cb)       # Z is never formed
+            return
         if self.rr_est_identity:
             # precond="one-sided": C_B⁻¹ = C_A⁻¹ = I exactly, so Z = g / √r. Skipping the
             # Cholesky and the identity matmul keeps it exact (a TF32 matmul by I would
@@ -7011,6 +7071,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         step = int(self.pair_state[0]["step"]) if step is None else int(step)
         if self.lowrank_rank == 0:
             return
+        if getattr(self, "_sk_pending", 0) and (force or any(self._due(i, step) for i in range(len(self.pairs)))):
+            self._sketch_flush_pending()        # the refresh reads Ny: fold the staged steps in first
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
                 s = self._lr_store[(gkey, side)]
@@ -7306,7 +7368,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # lowrank_floor_ref="prequential": this step's sample into the window, read before the step body zeroes the
         # gradients; the window's metric state (U, K, Dw, U', K', c) is not touched by the body (no-op otherwise)
         self._pq_observe()
+        if getattr(self, "_sk_batched", False):
+            self._sk_slot = self._sk_pending
         loss = super().step(closure)
+        if getattr(self, "_sk_batched", False):
+            self._sk_pending += 1
+            if self._sk_pending == self.SKETCH_BATCH_M:
+                self._sketch_flush_pending()
         self._pq_select_cv()    # first-window sides: c for the NEXT step from the CV on the data so far
         if self._stream is not None:
             step = int(self.pair_state[0]["step"])

@@ -309,7 +309,11 @@ def save_checkpoint(
             _save_adapter(bare_model, _adapter_dir(tmp_dir))
 
         # 2. Optimizer state — stock state_dict + custom pair/group state.
-        #    Values are the live objects; save_state streams the tensors.
+        #    Values are the live objects; save_state streams the tensors. An optimizer with deferred state
+        #    (e.g. a staged sketch) completes it first.
+        pre = getattr(optimizer, "before_checkpoint_save", None)
+        if pre is not None:
+            pre()
         state_payload: dict = {"pytorch_state": optimizer.state_dict()}
         if getattr(optimizer, "pair_state", None):
             # Save EVERY key in each pair entry (schema is optimizer-specific).

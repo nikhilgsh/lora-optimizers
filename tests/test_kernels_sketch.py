@@ -53,3 +53,46 @@ def test_gpu_kernels_match_reference():
     sketch_flush(a, GD, Wst, 2, r, 0.99)
     sketch_flush_ref(b, GDr, Wr, 2, r, 0.99)
     assert ((a - b).norm() / b.norm()).item() < 1e-3
+
+
+# ── optimizer integration: cw_lowp_gemms "sketch_batched" ─────────────────────────────────────────────────────
+
+from tests.test_fold_mfro_state import _opt                                    # noqa: E402
+
+
+def _steps(o, m, t0, t1):
+    for t in range(t0, t1):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+
+
+@pytest.mark.parametrize("nsteps", [4, 2])
+def test_batched_sketch_ny_matches_unbatched(nsteps):
+    """No refresh in the window (refresh every 50): after nsteps (a full flush at 4, an explicit flush at 2), Ny
+    equals the unbatched sketch's up to the bf16 rounding of the staged pieces."""
+    kw = dict(cw_fold_apply=True, lowrank_refresh_every=50, lowrank_state="fp32")
+    m0, o0 = _opt(**kw)
+    m1, o1 = _opt(**kw, cw_lowp_gemms="sketch_batched")
+    _steps(o0, m0, 0, nsteps)
+    _steps(o1, m1, 0, nsteps)
+    o1.before_checkpoint_save()                     # flushes what is staged (none after a full batch)
+    assert o1._sk_pending == 0
+    for s0, s1 in zip(o0._lr_store.values(), o1._lr_store.values()):
+        assert s0["Ny"].abs().max() > 0
+        assert ((s1["Ny"] - s0["Ny"]).norm() / s0["Ny"].norm()).item() < 1e-2
+
+
+def test_batched_sketch_through_refreshes_close():
+    """Refresh every 3 steps (a flush before each due refresh, partial batches): parameters stay close to the
+    unbatched sketch's over 9 steps."""
+    kw = dict(cw_fold_apply=True, lowrank_refresh_every=3, lowrank_state="fp32")
+    m0, o0 = _opt(**kw)
+    m1, o1 = _opt(**kw, cw_lowp_gemms="sketch_batched")
+    _steps(o0, m0, 0, 9)
+    _steps(o1, m1, 0, 9)
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and ((a - b).norm() / b.norm()).item() < 2e-2
+    with pytest.raises(ValueError, match="alternatives"):
+        _opt(cw_lowp_gemms="sketch_fp16c,sketch_batched")
