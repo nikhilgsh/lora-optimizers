@@ -33,6 +33,9 @@ Levers since 2026-11-23 (harness ms unless noted; all default off):
 | fp16 r x r msign, M in the R² epilogue | `msign_precision fp16k` | DiMuon 13.7 -> 11.5 (2.13); polon 25.14 -> 23.74, with fold_2pass 24.40 -> 23.31 (same request) after removing Inductor's duplicate writes of operands passed to several user-kernel slots (one-element placeholders, `_scast`, r x r restart on the Ys path); error vs fp64 2.9e-3 = TF32 path | merged |
 | merged-rule Grams W Wᵀ, W Fᵀ in one kernel | `cw_step_fuse mgram` | Gram kernels 2.12 -> 1.78 ms; step -0.29 mean of 6 paired requests (noise ±0.4) | merged |
 | diagonal statistics inside the sketch kernels (raw g) | — | 25.8 vs 25.0 (sketch loses L2 locality) | dropped |
+| mgram split over d (fills the 188 SMs; deterministic slice-order sum) | `cw_step_fuse mgram_split` | pass1 4.99 -> 4.65; step 21.8 -> 21.5 (same request, 2 runs/arm); updates 3.7e-4 rel vs 6.8e-4 1-ulp floor | merged |
+| W never formed (merged-rule Grams from pass-1 algebra) | — | needs D-weighted products X D² Xᵀ, X D² U, Uᵀ D² U (per step), X D Fᵀ, Uᵀ D Fᵀ: +3.5 ms of GEMMs to remove ≤2.9; W Wᵀ max err 7.4e-3 vs 3.7e-3 | rejected (predicted +0.6 ms) |
+| merged-rule Grams in pass 2's epilogue | — | r x r partials can't stay on chip at r=256: ≥3x W in partial traffic vs the 1x re-read (which costs only 0.12 ms) | rejected |
 | fused fold expansion | `cw_lowp_gemms fold_fused` | 3.27 -> 1.71 ms microbench | merged; superseded by fold_2pass |
 | z-free Gram, r x r restart | `fold_zfree,fold_rrestart` | restart Gram err 1e-5, no indefinite; slower alone | merged |
 | two-pass fold (z, y never written) | `fold_2pass` | -0.6..1.5 vs base; ckpt-562 max err 4.1e-3 (prod 6.3e-3); B1 420-step loss = base | merged |
@@ -73,7 +76,13 @@ a (r x d) whitened momentum, U (d x k) Nyström basis, R̂⁻¹ = I + U C₂ U�
 - pass 1: read G, M, U, A; write M (bf16); `a` formed in registers; outputs a aᵀ, P = aU, a Aᵀ, AU, sketch projection.
 - r x r: msign Q; merged rule from W Wᵀ = Q(a aᵀ + P(2C₂ + C₂ UᵀU C₂)Pᵀ)Qᵀ, W Aᵀ = Q(a Aᵀ + P C₂ (AU)ᵀ) -> s.
 - pass 2: read M, U, A, G, Ny; write A ← A − s′ Q(a + P C₂ Uᵀ) and Ny ← β Ny + gᵀY. W and `a` are never stored.
-Unverified: the exact form of W in the fold code (a diagonal between a and Q adds r x k outputs, same structure).
+Correction (measured, `scripts/bench/wgram_micro.py`): at r = 256 the r x d x r Grams are COMPUTE-bound in TF32
+(~80 TFLOP/s achieved), not bandwidth-bound: re-reading W costs 0.12 ms of mgram's 1.9. W = (Q/s_a)(X + V Uᵀ) diag(D)
+with D the unwhiten diagonal, so the W-free merged rule adds GEMMs and loses. The floor is per kernel max(bytes /
+1.5 TB/s, flops / GEMM rate); polon runs ~15 r²d-flop GEMMs per d-column per side (fold pass 1, P C₂ Uᵀ, Q y, mgram,
+sketch project + accumulate) ≈ 6.9e11 flop/step ≈ 8.7 ms at 80 TFLOP/s. Removing passes that carry no GEMM (`a`
+materialization and amax, separate momentum and update kernels) still pays; removing a re-read that feeds a GEMM
+does not.
 DiMuon analogue: never store inner = L m R (formed in registers in the Gram and output kernels).
 
 In progress: CUDA-graph capture of both steps; polon output side (W never formed, update in pass 2); polon input side
