@@ -48,7 +48,19 @@ Toolchain: Triton GEMMs need torch >= 2.9 / Triton >= 3.5 (Triton 3.3's tl.dot f
 (`scripts/bench/optq.sh <env> <id> -- <args>`, `scripts/bench/workers/`), requests use `--fullgraph` so a graph break
 fails loudly (a closure graph break made the step partly eager after the fold_zfree merge; fixed 5dc89ded).
 
-In progress: full-model profile of the full stack; next-lever breakdown.
+Full-model profile v9 (torch 2.13 + coordinate-descent tuning, optimizer GPU ms/step; `results/timing/profile_v9/`,
+`python scripts/bench/profile_recipe_vs_dimuon.py analyze --out_dir results/timing/profile_v9/<arm> --only <cell>`;
+DiMuon's compiled step is attributed to `unattributed(pre_opt)`, not `optimizer.step`). Predates fp16k-in-polon,
+sketch_g/wide/sq, mgram and `--dimuon_fused_step`.
+
+| arm | B1 | B16 | B16 train loss |
+|---|---|---|---|
+| polon, production flags | 23.77 | 23.93 | 0.66866 |
+| polon, fold_2pass + sketch_fused | 22.41 | 22.89 | 0.66867 |
+| DiMuon, fp32 msign | 11.79 | 11.86 | 0.68558 |
+| DiMuon, fp16k | 9.61 | 9.73 | 0.68553 |
+
+In progress: harness timing + kernel profile of the full stack (`full_stack_2`); next-lever breakdown.
 
 ## Measured state (2026-11-23, earlier rounds)
 
