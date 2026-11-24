@@ -5444,12 +5444,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
                        "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched",
-                       "sketch_fused", "fold_zfree", "fold_rrestart", "fold_norestart", "fold_2pass", "fold_x1"}
+                       "sketch_fused", "fold_zfree", "fold_rrestart", "fold_norestart", "fold_2pass", "fold_x1",
+                       "restart_h2"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
                              "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused, "
                              "sketch_batched, sketch_fused, fold_zfree, fold_rrestart, fold_norestart, fold_2pass, "
-                             "fold_x1")
+                             "fold_x1, restart_h2")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched", "sketch_fused"}) > 1:
@@ -5493,6 +5494,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # values, same stale scales as fold_2pass; eager steps are unchanged.
         if "fold_x1" in parts and "fold_2pass" not in parts:
             raise ValueError("cw_lowp_gemms 'fold_x1' requires 'fold_2pass'")
+        # "restart_h2" (needs fold_2pass, msign_precision fp16k): the fp16k msign's r-space restart Q_r G0 Q_rᵀ by two
+        # `kernels.gram.bmm_h2` products (Q_r is exactly fp16: two fp16 tensor-core products on a power-of-two-scaled
+        # fp16 head / tail split of the fp32 operand) instead of `bmm` at tf32x3 (three TF32 products). ~fp32 both.
         self._fold_zfree_kernel = False     # CPU: the same Grams as torch products (fp32, the tests' path)
         if "fold_zfree" in parts and torch.cuda.is_available():
             from lora_playground.kernels import triton_dot_ok
@@ -5802,7 +5806,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # "mgram_split": with "mgram", that kernel's d range is cut into s slices, each reduced into its own partial and
     #          the partials summed in slice order (`kernels.fold_2pass.pass1` split), s per side shape picked to fill
     #          the SMs (`_mgram_split`). TF32 products as "mgram"; summation order only.
-    FUSE_PARTS = ("u16", "mfro", "mgram", "mgram_split", "sketch_g", "sketch_wide", "sketch_sq")
+    # "fcore": with cw_fold_apply, the fold's R̂^-1 core C2 (2C + C UᵀU C with lowrank_refresh_core "ns", its diag(c)
+    #          form otherwise) is kept per store ("Fsq") and re-formed only after something wrote U, K, Kc or Kh (a
+    #          refresh or migration via `_set_U`, a checkpoint load): `_fcore_sync` at the start of step(), eager, in the
+    #          step's matmul precision, the same expression as the per-step one: bitwise the eager step (and the CPU
+    #          compiled one); a GPU compiled step formed C2 in its own Inductor kernels, so there the two differ at
+    #          rounding, below the 1-ulp gradient-perturbation floor (scripts/bench/optim_step_fast.py --compare).
+    #          Not checkpointed (rebuilt from the loaded state). Off with lowrank_live_spectrum (K moves every step).
+    FUSE_PARTS = ("u16", "mfro", "mgram", "mgram_split", "sketch_g", "sketch_wide", "sketch_sq", "fcore")
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5852,6 +5863,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 ) if cond]
                 if bad:
                     raise ValueError(f"cw_step_fuse '{part}' requires " + ", ".join(bad))
+        self._fcore_on = "fcore" in parts
+        self._fcore_dirty = True
+        if self._fcore_on:
+            bad = [why for cond, why in (
+                (not self._fold_on, "cw_fold_apply"),
+                (self.lowrank_live_spectrum, "lowrank_live_spectrum off (K moves every step)"),
+            ) if cond]
+            if bad:
+                raise ValueError("cw_step_fuse 'fcore' requires " + ", ".join(bad))
+            for st in self._lr_store.values():
+                st["Fsq"] = torch.zeros_like(st["UtU"])
         if "mgram" in parts and "mfro" not in parts:
             raise ValueError("cw_step_fuse 'mgram' requires 'mfro' (it forms mfro's Grams)")
         if "mgram_split" in parts and "mgram" not in parts:
@@ -5880,7 +5902,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if not self._fold_on:
             if "fold_fp16" in self._lowp_parts:
                 raise ValueError("cw_lowp_gemms 'fold_fp16' requires cw_fold_apply")
+            if "restart_h2" in self._lowp_parts:
+                raise ValueError("cw_lowp_gemms 'restart_h2' requires cw_fold_apply with fold_2pass")
             return
+        if "restart_h2" in self._lowp_parts and not ("fold_2pass" in self._lowp_parts
+                                                      and self.msign_precision == "fp16k"):
+            raise ValueError("cw_lowp_gemms 'restart_h2' requires fold_2pass and msign_precision 'fp16k' (it changes "
+                             "the fp16k msign's r-space restart products)")
         bad = [why for cond, why in (
             (self.lowrank_rank <= 0, "lowrank_rank > 0"),
             (not self.diag_metric, "the diagonal metric"),
@@ -5921,6 +5949,32 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _fold_refresh_utu(self, s):
         if "UtU" in s:
             s["UtU"].copy_(self._utu(self._U(s)))
+        self._fcore_dirty = True      # U moved (`_set_U`) or the state was loaded: "fcore" re-forms C2 next step
+
+    _fcore_on = False
+    _fcore_dirty = True
+
+    def _fold_core(self, s):
+        """The fold's R̂^-1 core C2 (n, k, k) of a store: 2C + C UᵀU C, C = Kh - I ("ns" core), else
+        diag(2c) + diag(c) UᵀU diag(c), c = K^-p/2 - 1. One expression for the per-step form and the "fcore" copy."""
+        if self._core_mat:
+            eye = torch.eye(s["Kc"].shape[-1], dtype=s["Kc"].dtype, device=s["Kc"].device)
+            C = s["Kh"] - eye
+            return 2.0 * C + C @ s["UtU"] @ C
+        c = self._dside_kpow(s["K"]) - 1.0
+        return torch.diag_embed(2.0 * c) + c.unsqueeze(-1) * s["UtU"] * c.unsqueeze(-2)
+
+    def _fcore_sync(self):
+        """cw_step_fuse "fcore": re-form every store's C2 after a write to U / K / Kc / Kh (eager, in place, so a
+        captured CUDA graph keeps reading the same buffer). The refresh and a load mark it through
+        `_fold_refresh_utu` (every U write goes through `_set_U`; the K / Kc / Kh writes of a refresh follow its
+        `_set_U`, and this runs at the next step's start, after all of them)."""
+        if not (self._fcore_on and self._fcore_dirty):
+            return
+        with torch.no_grad():
+            for s in self._lr_store.values():
+                s["Fsq"].copy_(self._fold_core(s))
+        self._fcore_dirty = False
 
     @staticmethod
     def _lowrank_zy(lr, side, a):
@@ -6201,7 +6255,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         p16k = self.msign_precision == "fp16k"
         QA, QB = msign_gram_shared((aA, aB), self.ns_steps, "fp16k" if p16k else "fp32", self.eps, grams_in=Gs,
                                    return_q=True, gram_kernel=kern and not p16k, restart_mode="r",
-                                   kernel=(self._msign_kernel and kern) if p16k else None)
+                                   kernel=(self._msign_kernel and kern) if p16k else None,
+                                   restart_h2="restart_h2" in self._lowp_parts)
         QA = QA / sA
         QB = QB / sB
         out = []
@@ -6349,6 +6404,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Kd = s["K"].clamp_min(1e-8)
                 s["Kc"].copy_(torch.where(conv.view(-1, 1, 1), torch.diag_embed(Kd), s["Kc"]))
                 s["Kh"].copy_(torch.where(conv.view(-1, 1, 1), torch.diag_embed(Kd.rsqrt()), s["Kh"]))
+        self._fcore_dirty = True
         self._lr_cache = {}
 
     def _lf_esqrt(self, Dw, c):
@@ -7340,16 +7396,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 eye = torch.eye(s["Kc"].shape[-1], dtype=s["Kc"].dtype, device=s["Kc"].device)
                 out[side] = (self._U(s), s["Kc"] - eye, s["Kh"] - eye)
                 if self._fold_on:     # R̂^-1 core 2C + C UᵀU C, C = Kh - I (symmetric)
-                    C = out[side][2]
-                    out[side + "_sq"] = 2.0 * C + C @ s["UtU"] @ C
+                    out[side + "_sq"] = s["Fsq"] if self._fcore_on else self._fold_core(s)
                 self._lowp_U(out, side, out[side][0], s)
                 continue
             else:
                 U, lam = self._U(s), s["K"]
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
             if self._fold_on:         # R̂^-1 core 2 diag(c) + diag(c) UᵀU diag(c), c = K^-p/2 - 1
-                c = out[side][2]
-                out[side + "_sq"] = torch.diag_embed(2.0 * c) + c.unsqueeze(-1) * s["UtU"] * c.unsqueeze(-2)
+                out[side + "_sq"] = s["Fsq"] if self._fcore_on else self._fold_core(s)
             self._lowp_U(out, side, U, s)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
@@ -7961,6 +8015,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def step(self, closure=None):
         self._lr_cache = {}
         self._migrate_to_compact()
+        self._fcore_sync()      # cw_step_fuse "fcore": C2 after a refresh / migration / load (no-op otherwise)
         self._pq_fill()
         self._lf_sync()
         if self._hb_on and not self._hb_all_seeded:
@@ -10194,7 +10249,7 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
 
 
 def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=None, gram_corr=None,
-                      gram_kernel=False, restart_mode="d", grams_in=None, return_q=False):
+                      gram_kernel=False, restart_mode="d", grams_in=None, return_q=False, restart_h2=False):
     """The shared msign of the Nystrom recipe (`CurvatureWhitenLoRA._polar_pair`) and of DiMuon under
     `dimuon_msign="gram"`: each Z in `Zs` ((n_i, p_i, q_i), common small side) Frobenius-normalized per matrix,
     Z / (‖Z‖_F + eps), then one `_polar_express_gram_multi` call (module global, so the
@@ -10207,7 +10262,10 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=No
     (None: decided here, for eager callers).
     gram_corr, gram_kernel (fp32 only): see `_polar_express_gram_multi` (cw_lowp_gemms fold_zfree passes Zs = a).
     grams_in, return_q (fp32 and fp16k): see `_polar_express_gram_multi` (cw_lowp_gemms fold_2pass); fp16k:
-    `kernels.gram_polar.polar_express_gram_fp16k` (restart_mode 'r' only)."""
+    `kernels.gram_polar.polar_express_gram_fp16k` (restart_mode 'r' only); restart_h2 (fp16k only): its
+    r-space restart products as fp16 head/tail products (`kernels.gram.bmm_h2`)."""
+    if restart_h2 and precision != "fp16k":
+        raise ValueError("restart_h2 is the fp16k path's option")
     if precision == "fp16k":
         if gram_corr is not None:
             raise ValueError("gram_corr is the fp32 path's option")
@@ -10216,7 +10274,8 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=No
             raise ValueError("fp16k with grams_in restarts in r x r space (restart_mode 'r')")
         return polar_express_gram_fp16k(list(Zs), _polar_express_horizon_coeffs(nsteps), restart_at=2, eps=eps,
                                         safety_factor=1.05, Ys=None if Ys is None else list(Ys), kernel=kernel,
-                                        grams_in=None if grams_in is None else list(grams_in), return_q=return_q)
+                                        grams_in=None if grams_in is None else list(grams_in), return_q=return_q,
+                                        restart_h2=restart_h2)
     if precision == "fp32":     # the norm from the first Gram's trace, the scale on r x r factors (no d-sized copy)
         return _polar_express_gram_multi(list(Zs), nsteps=nsteps, dtype=torch.float32, precision=precision,
                                          Ys=None if Ys is None else list(Ys), gram_norm_eps=eps,

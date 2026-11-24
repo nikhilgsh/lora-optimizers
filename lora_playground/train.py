@@ -844,6 +844,11 @@ def make_parser():
                         help="with --dimuon_fused_step: the two-pass fused step (inner = L m R never stored; pass 1 "
                              "reads G, M for its Gram, pass 2 re-reads them, writes M and adds the update into the "
                              "parameters), lora_playground.step_compile._dimuon_whole_fused_v2")
+    parser.add_argument("--dimuon_fused_h2", default="",
+                        help="with --dimuon_fused_v2, comma list: 'restart_h2' (msign's r-space restart products) "
+                             "and/or 'norm_h2' (the update norm's Q W) as two fp16 tensor-core products on an fp16 "
+                             "head / tail split of the fp32 operand (lora_playground.kernels.gram.bmm_h2) instead of "
+                             "tf32x3 / two TF32 GEMMs; ~fp32 either way. Default none")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2606,6 +2611,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "dimuon_stacked_state": bool(getattr(args, "dimuon_stacked_state", False)),
             "dimuon_fused_step": bool(getattr(args, "dimuon_fused_step", False)),
             "dimuon_fused_v2": bool(getattr(args, "dimuon_fused_v2", False)),
+            "dimuon_fused_h2": getattr(args, "dimuon_fused_h2", ""),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),

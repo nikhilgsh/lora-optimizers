@@ -138,3 +138,97 @@ def bmm(A, X, precision="tf32x3", BM=64, BN=128, BK=32, num_warps=4, num_stages=
                                                   BM=BM, BN=BN, BK=BK, PREC=precision,
                                                   num_warps=num_warps, num_stages=num_stages)
     return O
+
+
+# ── fp16 head + tail products (one operand exactly fp16) ───────────────────────────────────────────────────────────
+# O = A X with one operand already fp16-valued (msign's fp16 Q): tf32x3 upcasts it and runs three TF32 products. Here
+# only the fp32 operand is split, per K-tile and per output row (split "A") or column (split "X"), into
+#     T s = h + l,   h = fp16(T s),   l = fp16(T s - h),   s = 2^(14 - ceil(log2 max|T|))  (an exact power of two)
+# so h + l carries ~22 bits of T, and the tile's contribution (F h + F l) / s is two fp16 tensor-core products into
+# one fp32 accumulator (F the fp16 operand; fp16 x fp16 products are exact in fp32). max |T s| <= 2^15 < 65504 even
+# when log2 is off by one ulp across an integer.
+
+if triton is not None:
+    @triton.jit
+    def _bmm_h2_kernel(A, X, O, M, N, K, s_ab, s_am, s_ak, s_xb, s_xk, s_xn, s_ob, s_om, s_on,
+                       SPLIT_A: tl.constexpr, BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+        b = tl.program_id(2)
+        pm = tl.program_id(1)
+        pn = tl.program_id(0)
+        rm = pm * BM + tl.arange(0, BM)
+        rn = pn * BN + tl.arange(0, BN)
+        rk = tl.arange(0, BK)
+        acc = tl.zeros((BM, BN), dtype=tl.float32)
+        ap = A + b * s_ab + rm[:, None] * s_am + rk[None, :] * s_ak
+        xp = X + b * s_xb + rk[:, None] * s_xk + rn[None, :] * s_xn
+        nmask = rn[None, :] < N
+        for k0 in range(0, K, BK):
+            km = (k0 + rk) < K
+            a = tl.load(ap, mask=km[None, :], other=0.0)
+            x = tl.load(xp, mask=km[:, None] & nmask, other=0.0)
+            if SPLIT_A:          # a fp32 (BM, BK): one scale per row
+                t = a.to(tl.float32)
+                mx = tl.maximum(tl.max(tl.abs(t), axis=1), 1e-30)
+                s = tl.exp2(14.0 - tl.ceil(tl.log2(mx)))
+                ts = t * s[:, None]
+                h = ts.to(tl.float16)
+                lo = (ts - h.to(tl.float32)).to(tl.float16)
+                f = x.to(tl.float16)
+                part = tl.dot(h, f, out_dtype=tl.float32)
+                part = tl.dot(lo, f, part, out_dtype=tl.float32)
+                acc += part * (1.0 / s)[:, None]
+            else:                # x fp32 (BK, BN): one scale per column
+                t = x.to(tl.float32)
+                mx = tl.maximum(tl.max(tl.abs(t), axis=0), 1e-30)
+                s = tl.exp2(14.0 - tl.ceil(tl.log2(mx)))
+                ts = t * s[None, :]
+                h = ts.to(tl.float16)
+                lo = (ts - h.to(tl.float32)).to(tl.float16)
+                f = a.to(tl.float16)
+                part = tl.dot(f, h, out_dtype=tl.float32)
+                part = tl.dot(f, lo, part, out_dtype=tl.float32)
+                acc += part * (1.0 / s)[None, :]
+            ap += BK * s_ak
+            xp += BK * s_xk
+        tl.store(O + b * s_ob + rm[:, None] * s_om + rn[None, :] * s_on, acc, mask=(rm[:, None] < M) & nmask)
+
+
+def bmm_h2(A, X, BM=None, BN=None, BK=32, num_warps=4, num_stages=3):
+    """O = A X (n, m, d) fp32 where exactly one of A (n, m, r), X (n, r, d) is fp16 (any strides) and the other fp32:
+    two fp16 tensor-core products per K-tile on a head/tail split of the fp32 operand (see above); ~fp32 accuracy, as
+    `bmm` at tf32x3. m a multiple of BM. Default tiles: the split operand's scaled side at 64, the other at 128
+    (224 x 256 x 256 on the RTX PRO 6000: 0.11 / 0.10 ms vs 0.19 for `bmm` at tf32x3, scripts/bench/h2_micro.py)."""
+    if (A.dtype == torch.float16) == (X.dtype == torch.float16):
+        raise ValueError("bmm_h2: exactly one operand must be fp16")
+    split_a = A.dtype != torch.float16
+    BM = BM or (64 if split_a or A.shape[1] % 128 else 128)
+    BN = BN or (128 if split_a else 64)
+    n, m, r = A.shape
+    d = X.shape[-1]
+    O = torch.empty(n, m, d, device=X.device, dtype=torch.float32)
+    _bmm_h2_kernel[(triton.cdiv(d, BN), m // BM, n)](A, X, O, m, d, r, *A.stride(), *X.stride(), *O.stride(),
+                                                     SPLIT_A=split_a, BM=BM, BN=BN, BK=BK,
+                                                     num_warps=num_warps, num_stages=num_stages)
+    return O
+
+
+def bmm_h2_ref(A, X):
+    """`bmm_h2`'s arithmetic in torch (CPU-runnable): the per-K-tile, per-row / per-column head/tail split of the fp32
+    operand, fp32-accumulated products of fp16-valued operands. BK = 32 as the kernel's default."""
+    split_a = A.dtype != torch.float16
+    T = (A if split_a else X).float()
+    F = (X if split_a else A).float()
+    K, BK = T.shape[-1] if split_a else T.shape[-2], 32
+    out = None
+    for k0 in range(0, K, BK):
+        t = T[..., k0:k0 + BK] if split_a else T[..., k0:k0 + BK, :]
+        f = F[..., k0:k0 + BK, :] if split_a else F[..., k0:k0 + BK]
+        mx = t.abs().amax(-1 if split_a else -2, keepdim=True).clamp_min(1e-30)
+        s = torch.exp2(14.0 - torch.ceil(torch.log2(mx)))
+        ts = t * s
+        h = ts.half().float()
+        lo = (ts - h).half().float()
+        part = (h @ f + lo @ f) if split_a else (f @ h + f @ lo)
+        part = part / s
+        out = part if out is None else out + part
+    return out

@@ -140,7 +140,7 @@ def test_stacked_state_bitwise_and_views(msign):
         assert torch.equal(a, b)
 
 
-@pytest.mark.parametrize("fused", [True, "v2"])
+@pytest.mark.parametrize("fused", [True, "v2", "v2+norm_h2+restart_h2"])
 @pytest.mark.parametrize("backend", ["aot_eager", "inductor"])
 def test_fused_step_matches_stacked(backend, fused):
     """fused=True (kernels/dimuon_fused.py torch paths on CPU: carried conditioner energies, one msign call over every
@@ -175,7 +175,7 @@ def test_fused_step_matches_stacked(backend, fused):
         run(oS, pS, t)
         run(oF, pF, t)
         run(oE, pE, t, 1 + 2.0 ** -23)
-        if fused == "v2":
+        if str(fused).startswith("v2"):
             run(oR, pR, t)
         if t == STEPS // 2:
             oF.load_state_dict(oF.state_dict())
@@ -183,7 +183,7 @@ def test_fused_step_matches_stacked(backend, fused):
     rel = _rel(pS, pF, p0)
     floor = _rel(pS, pE, p0)
     print(f"[{backend} {fused}] fused vs stacked: {rel:.3e} (1-ulp floor {floor:.3e})")
-    if fused == "v2":
+    if str(fused).startswith("v2"):     # +norm_h2: update_norm's Q W by bmm_h2's torch reference on CPU
         to32, s_to32 = _rel(pR, pF, p0), _rel(pR, pS, p0)
         print(f"  vs fp32 msign: v2 {to32:.3e}, stacked fp16k {s_to32:.3e}")
         assert to32 <= 1.25 * s_to32, (to32, s_to32)
@@ -209,3 +209,18 @@ def test_cuda_graph_needs_stacked_state():
     fresh tensors each step, so it is refused rather than replaying stale ones."""
     with pytest.raises(ValueError):
         enable_step_compile(Dimuon(_params(0), lr=3e-3), whole_step=True, cuda_graph=True)
+
+
+def test_fused_arg_h2_parts():
+    """--dimuon_fused_h2 reaches enable_step_compile as "v2+<parts>" (v2 only, known parts only)."""
+    from types import SimpleNamespace as NS
+    from lora_playground.step_compile import _fused_split, fused_arg
+    a = NS(dimuon_fused_step=True, dimuon_fused_v2=True, dimuon_fused_h2="norm_h2, restart_h2")
+    assert fused_arg(a) == "v2+restart_h2+norm_h2"
+    assert _fused_split(fused_arg(a)) == ("v2", frozenset({"restart_h2", "norm_h2"}))
+    assert fused_arg(NS(dimuon_fused_step=True, dimuon_fused_v2=True, dimuon_fused_h2="")) == "v2"
+    assert _fused_split(True) == (True, frozenset())
+    with pytest.raises(ValueError, match="dimuon_fused_v2"):
+        fused_arg(NS(dimuon_fused_step=True, dimuon_fused_v2=False, dimuon_fused_h2="norm_h2"))
+    with pytest.raises(ValueError, match="unknown"):
+        fused_arg(NS(dimuon_fused_step=True, dimuon_fused_v2=True, dimuon_fused_h2="nope"))

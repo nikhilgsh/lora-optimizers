@@ -54,3 +54,28 @@ def test_out2_kernel_matches_torch(shape):
     for a, b in ((erk, ert), (eck, ect)):
         assert a.shape == b.shape
         assert ((a - b).abs().max() / b.abs().max()).item() < 1e-4      # a 1-ulp bf16 M differs (FMA)
+
+
+@cuda
+@pytest.mark.parametrize("r", [64, 256])
+def test_update_norm_h2_close_to_fp64(r):
+    """update_norm h2 (Q W by kernels.gram.bmm_h2, Q fp16 with max in [2^14, 2^15) as v2_apply_factor makes it):
+    the norm within fp32 rounding of fp64, as the TF32 head / residual default."""
+    g = torch.Generator(device="cuda").manual_seed(5)
+    n, d = 3, 700
+    X1 = torch.randn(n, r, d, device="cuda", generator=g) * torch.logspace(-2, 1, r, device="cuda").view(1, -1, 1)
+    w = torch.rand(n, d, device="cuda", generator=g) + 0.1
+    W = (X1 * w.unsqueeze(1)) @ X1.transpose(-2, -1)
+    A, _ = df.v2_apply_factor(torch.randn(n, r, r, device="cuda", generator=g))
+    s_r = torch.rand(n, r, device="cuda", generator=g) + 0.5
+    want = ((A.double() @ W.double() * A.double()).sum(-1) * s_r.double().square()).sum(-1).sqrt()
+    prev = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = True
+    try:
+        e0 = ((df.update_norm(A, W, s_r) - want).abs() / want).max().item()
+        eh = ((df.update_norm(A, W, s_r, h2=True) - want).abs() / want).max().item()
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = prev
+    assert eh < 1e-5 and eh < 2 * e0 + 1e-6, (eh, e0)
+    with pytest.raises(ValueError, match="fp16"):
+        df.update_norm(A.float(), W, s_r, h2=True)

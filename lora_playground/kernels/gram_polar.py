@@ -396,6 +396,15 @@ def _left(Qm, X, out_dtype, s=None, tf32=False, cfg=None):
     return O
 
 
+def restart_product(h2=False):
+    """The kernel path's r-space restart Q_r G0 Q_rᵀ (Q_r (N, r, r) fp16, G0 fp32): `kernels.gram.bmm` at tf32x3, or
+    (h2) `kernels.gram.bmm_h2`, two fp16 products on a head/tail split of the fp32 operand."""
+    from lora_playground.kernels.gram import bmm, bmm_h2
+    if h2:
+        return lambda Qh, G: bmm_h2(bmm_h2(Qh, G.float()), Qh.transpose(-2, -1))
+    return lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1))
+
+
 def kernel_applies(Zs, Ys=None):
     """Shape / device conditions of the kernel path (the tl.dot capability is decided separately)."""
     if triton is None or not Zs:
@@ -406,7 +415,7 @@ def kernel_applies(Zs, Ys=None):
 
 
 def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1.05, Ys=None, kernel=None,
-                             dweights=None, grams_in=None, return_q=False):
+                             dweights=None, grams_in=None, return_q=False, restart_h2=False):
     """msign of each Z in `Zs` ((n_i, p_i, q_i), common small side r, not normalized), or msign(Z) T for Y = Z T when
     `Ys` is given; fp32 outputs in the inputs' orientations. `coeffs`: the (a, b, c) per step. kernel=None decides
     the tl.dot capability here (eager callers); a traced caller passes the decision it made outside the trace
@@ -418,7 +427,10 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     applies Q X1 itself (kernels/dimuon_fused.py).
     grams_in, return_q (together, no Ys; cw_lowp_gemms fold_2pass): one precomputed unscaled first Gram per Z
     (n_i, r, r), the Zs read only for their batch sizes; returns per Z the fp32 Q_total with the 1 / ((‖Z‖_F + eps)
-    safety) scale folded in. Ys and grams_in restart in r x r space (`_fp16k_q`)."""
+    safety) scale folded in. Ys and grams_in restart in r x r space (`_fp16k_q`).
+    restart_h2 (Ys / grams_in, kernel path): the r-space restart's two products Q_r G0 and (Q_r G0) Q_rᵀ by
+    `kernels.gram.bmm_h2` (Q_r is fp16: two fp16 products on a head/tail split of the fp32 operand) instead of `bmm`
+    at tf32x3 (three TF32 products), ~fp32 either way."""
     if grams_in is not None or return_q:
         if grams_in is None or not return_q or Ys is not None:
             raise ValueError("grams_in / return_q go together, without Ys")
@@ -428,10 +440,9 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
         if not (kernel and triton is not None and grams_in[0].is_cuda and r % 64 == 0):
             return polar_express_gram_fp16k_ref(Zs, coeffs, restart_at, eps, safety_factor, grams_in=grams_in,
                                                 return_q=True)
-        from lora_playground.kernels.gram import bmm
         G0 = torch.cat([g.float() for g in grams_in])
         Qt, cx = _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr=_rr, scast=_scast,
-                          restart=lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+                          restart=restart_product(restart_h2))
         return list((Qt * cx.view(-1, 1, 1)).split([Z.shape[0] for Z in Zs]))
     Zs = [Z.float() for Z in Zs]
     Ys = None if Ys is None else [Y.float() for Y in Ys]
@@ -446,10 +457,10 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     offs = [sum(sizes[:i]) for i in range(len(sizes))]
     N, r, dev = sum(sizes), views[0].shape[-2], views[0].device
     if Ys is not None:      # X read once (the tf32x3 first Gram), restart in r x r space, out = c (Q Q_r) Y at TF32
-        from lora_playground.kernels.gram import bmm, gram_corr
+        from lora_playground.kernels.gram import gram_corr
         G0 = torch.cat([gram_corr(v, precision="tf32x3") for v in views])
         Qt, cx = _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr=_rr, scast=_scast,
-                          restart=lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+                          restart=restart_product(restart_h2))
         outs = [_left(Qt[o:o + n], _orient(y)[0], torch.float32, s=cx[o:o + n], tf32=True)
                 for y, o, n in zip(Ys, offs, sizes)]
         return [o.transpose(-2, -1) if tall else o for o, tall in zip(outs, talls)]

@@ -346,11 +346,14 @@ def _dimuon_whole_fused(groups, *, beta1, damping, nsteps, kernel):
         dimuon_apply(P, Q, X1, s_r, s_d, coef, tall, kernel)
 
 
-def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel):
+def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel, h2=frozenset()):
     """`_dimuon_whole_fused` in two passes over the (r x d) objects, inner never stored (kernels/dimuon_fused.py,
     v2): pass 1 reads G, M for X = fp16(κ inner)'s Gram and weighted Gram, the msign runs in r x r space from that
     Gram (r-space restart), pass 2 re-reads G, M, writes M and the energies and adds the update into P. The
-    conditioners come from the carried energies, so both passes form the same X."""
+    conditioners come from the carried energies, so both passes form the same X.
+    h2 (`fused_arg` parts, default none): "restart_h2", the r-space restart's two products by `kernels.gram.bmm_h2`
+    (fp16 head / tail split of the fp32 operand, two fp16 products) instead of `bmm` at tf32x3; "norm_h2", the update
+    norm's Q W the same way (`dimuon_fused.update_norm` h2) instead of two TF32 GEMMs. ~fp32 either way."""
     from .kernels.dimuon_fused import dimuon_gram2, dimuon_out2, update_norm, v2_apply_factor, v2_scale
     from .kernels import gram_polar as gp
     from .optim import _polar_express_horizon_coeffs
@@ -368,8 +371,7 @@ def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel):
     sizes = [g.shape[0] for g in G0s]
     scs = torch.cat([m[-1] for m in meta])
     if kernel:
-        from .kernels.gram import bmm
-        rr, scast, restart = gp._rr, gp._scast, (lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+        rr, scast, restart = gp._rr, gp._scast, gp.restart_product("restart_h2" in h2)
     else:
         rr, scast = gp._rr_ref, gp._scast_ref
         restart = lambda Qh, G: ((Qh.double() @ G.double()) @ Qh.double().transpose(-2, -1)).float()  # noqa: E731
@@ -379,7 +381,7 @@ def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel):
     A, p2 = v2_apply_factor(Qt * cx.view(-1, 1, 1))
     for (P, G, M, ER, EC, neg_target, gscale, s_r, s_d, sc), W0, a, e2 in zip(meta, W0s, A.split(sizes),
                                                                                p2.split(sizes)):
-        dn = update_norm(a, W0, s_r) * e2
+        dn = update_norm(a, W0, s_r, h2="norm_h2" in h2) * e2
         coef = torch.where(dn > 0, neg_target.reshape(-1) / dn.clamp_min(torch.finfo(torch.float32).tiny) * e2,
                            torch.zeros_like(dn))
         er, ec = dimuon_out2(M, G, gscale, s_r, s_d, sc, a, coef, P, beta1, kernel)
@@ -387,11 +389,35 @@ def _dimuon_whole_fused_v2(groups, *, beta1, damping, nsteps, kernel):
         EC.copy_(ec)
 
 
+FUSED_H2_PARTS = ("restart_h2", "norm_h2")
+
+
 def fused_arg(args):
-    """`enable_step_compile`'s fused argument from train.py's flags: "v2", True or False."""
+    """`enable_step_compile`'s fused argument from train.py's flags: "v2", True or False; with --dimuon_fused_h2
+    parts, "v2+<part>+..." (v2 only)."""
     if not getattr(args, "dimuon_fused_step", False):
         return False
-    return "v2" if getattr(args, "dimuon_fused_v2", False) else True
+    if not getattr(args, "dimuon_fused_v2", False):
+        if getattr(args, "dimuon_fused_h2", ""):
+            raise ValueError("--dimuon_fused_h2 needs --dimuon_fused_v2")
+        return True
+    parts = _fused_h2_parts(getattr(args, "dimuon_fused_h2", ""))
+    return "+".join(["v2", *[p for p in FUSED_H2_PARTS if p in parts]])
+
+
+def _fused_h2_parts(spec):
+    parts = frozenset(p.strip() for p in str(spec or "").replace("+", ",").split(",") if p.strip())
+    bad = parts - set(FUSED_H2_PARTS)
+    if bad:
+        raise ValueError(f"dimuon_fused_h2: unknown part(s) {sorted(bad)}; choose from {FUSED_H2_PARTS}")
+    return parts
+
+
+def _fused_split(fused):
+    """fused (True / False / "v2" / "v2+<h2 parts>") -> (True / False / "v2", h2 parts)."""
+    if isinstance(fused, str) and fused.startswith("v2"):
+        return "v2", _fused_h2_parts(fused[2:])
+    return fused, frozenset()
 
 
 def dimuon_fused_ok(optim):
@@ -410,6 +436,7 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         mode = None if mode in ("reduce-overhead", "max-autotune") else mode    # the manual graph replaces the trees
     # on: replay (False runs the same compiled callable ungraphed: the harness's exactness check)
     cg = {"graph": None, "warm": False, "key": None, "pool": None, "on": True}
+    fused, h2 = _fused_split(fused)
     if fused and not dimuon_fused_ok(optim):
         raise ValueError("the fused Dimuon step needs dimuon_msign gram at msign_precision fp16k (ns_steps >= 3), "
                          "fp32 state and bf16 momentum")
@@ -453,9 +480,11 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         if f is None:
             def body(groups):
                 if fused:
-                    fused_fn = _dimuon_whole_fused_v2 if fused == "v2" else _dimuon_whole_fused
-                    return fused_fn(groups, beta1=beta1, damping=optim.damping, nsteps=optim.ns_steps,
-                                    kernel=fused_kernel)
+                    if fused == "v2":
+                        return _dimuon_whole_fused_v2(groups, beta1=beta1, damping=optim.damping,
+                                                      nsteps=optim.ns_steps, kernel=fused_kernel, h2=h2)
+                    return _dimuon_whole_fused(groups, beta1=beta1, damping=optim.damping, nsteps=optim.ns_steps,
+                                               kernel=fused_kernel)
                 (_dimuon_whole_stacked if stacked else _dimuon_whole)(
                     groups, beta1=beta1, damping=optim.damping,
                     precision=getattr(optim, "polar_key", optim.precision),

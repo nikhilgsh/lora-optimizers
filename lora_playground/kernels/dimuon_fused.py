@@ -462,11 +462,18 @@ def v2_apply_factor(Qs):
     return (Qs / p2.view(-1, 1, 1)).to(torch.float16), p2
 
 
-def update_norm(Q, W, s_r):
+def update_norm(Q, W, s_r, h2=False):
     """‖diag(s_r) Q X1 diag(s_d)‖_F for W = X1 diag(s_d²) X1ᵀ: sqrt(Σ_i s_r_i² (Q W Qᵀ)_ii), (n,). W is split into a
     bf16 head (exact at TF32) and a residual so a TF32 matmul (the trainer's matmul precision) keeps ~fp32 accuracy; Q is fp16,
-    exact at TF32."""
+    exact at TF32. h2 (Q fp16): Q W as `kernels.gram.bmm_h2` instead, two fp16 products on a power-of-two-scaled fp16
+    head / tail split of W in one kernel (its torch reference `bmm_h2_ref` off CUDA)."""
     Qf = Q.float()
-    Wh = W.to(torch.bfloat16).float()
-    QW = Qf @ Wh + Qf @ (W - Wh)
+    if h2:
+        from lora_playground.kernels.gram import bmm_h2, bmm_h2_ref
+        if Q.dtype != torch.float16:
+            raise ValueError("update_norm h2 needs an fp16 Q")
+        QW = (bmm_h2 if Q.is_cuda else bmm_h2_ref)(Q, W.float())
+    else:
+        Wh = W.to(torch.bfloat16).float()
+        QW = Qf @ Wh + Qf @ (W - Wh)
     return ((QW * Qf).sum(-1) * s_r.square()).sum(-1).clamp_min(0).sqrt()

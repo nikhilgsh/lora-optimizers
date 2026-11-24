@@ -1029,3 +1029,130 @@ def test_hutchinson_variance_identity_from_grams():
     X = (L.T @ L) @ (R @ R.T)
     assert torch.allclose((M.T @ M).square().sum(), (X * X.T).sum())
     assert torch.allclose(M.square().sum(), X.trace())
+
+
+# ── cw_step_fuse "fcore": the fold's R̂^-1 core kept between refreshes ──────────────────────────────────────────────
+
+_FC_CASES = [{"lowrank_refresh_core": "ns", "lowrank_state": "compact"},
+             {"lowrank_refresh_core": "ns", "lowrank_state": "fp32"},
+             {"lowrank_refresh_core": "eigh", "lowrank_state": "compact"},
+             {"lowrank_refresh_core": "eigh", "lowrank_state": "fp32", "lowrank_dside_power": 0.5}]
+
+
+def _fcore_matches_per_step(o):
+    for s in o._lr_store.values():
+        assert torch.equal(s["Fsq"], o._fold_core(s))
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+@pytest.mark.parametrize("case", range(len(_FC_CASES)))
+def test_fcore_bitwise_over_refreshes(case, compiled):
+    """The stored C2 is the per-step expression's value after every step, including the steps right after a refresh
+    (every 3 steps, 8 steps), so the trajectory is bitwise unchanged, eager and compiled."""
+    kw = {"cw_fold_apply": True, "cw_lowp_gemms": _ZF + ",fold_2pass", **_FC_CASES[case]}
+
+    def run(fuse):
+        m, o = _opt(**kw, cw_step_fuse=fuse)
+        if compiled:
+            torch._dynamo.reset()
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(8):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+            if fuse:
+                o._fcore_sync()          # what the next step's start does: the core of the post-refresh state
+                _fcore_matches_per_step(o)
+        return m, o
+    m0, _ = run("")
+    m1, o1 = run("fcore")
+    assert o1._fcore_on and o1.cw_step_fuse == "fcore"
+    assert all(int(s["nref"].max()) >= 2 for s in o1._lr_store.values())       # refreshes happened
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.equal(a, b)
+
+
+def test_fcore_marks_dirty_on_every_state_write():
+    """Each writer of U / K / Kc / Kh leaves the stored C2 to be re-formed: a forced refresh (`_set_U`, then the
+    core writes) and the ns core's eigh-checkpoint conversion (`_core_after_load`)."""
+    m, o = _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_2pass", lowrank_refresh_core="ns",
+                cw_step_fuse="fcore", lowrank_refresh_every=1000)
+    for t in range(2):
+        g = torch.Generator().manual_seed(t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    assert not o._fcore_dirty
+    o._lowrank_refresh(force=True)
+    assert o._fcore_dirty
+    o._fcore_sync()
+    _fcore_matches_per_step(o)
+    assert not o._fcore_dirty
+    o._core_after_load()
+    assert o._fcore_dirty
+
+
+def test_fcore_refused_off_config():
+    with pytest.raises(ValueError, match="fcore"):
+        _opt(cw_step_fuse="fcore")                                                  # no fold
+    with pytest.raises(ValueError, match="fcore"):
+        _opt(cw_fold_apply=True, cw_step_fuse="fcore", lowrank_live_spectrum=True, lowrank_refresh_core="eigh")
+
+
+def test_fcore_checkpoint_round_trip(tmp_path):
+    """C2 is not checkpointed: a resume re-forms it from the loaded U, Kh and continues bitwise, and equals an
+    uninterrupted run without fcore."""
+    from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
+    from tests.test_checkpoint import _equal_state, _PeftLikeWrapper, _step_once, _ToyModel
+
+    def make(model, fuse="fcore"):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                               cw_picard_iters=1, precond="one-sided", cw_merged_fro=True, lowrank_rank=2,
+                               lowrank_oversample=1, lowrank_refresh_every=4, lowrank_state="compact",
+                               lowrank_refresh_core="ns", polar_method="polar_express", muon_ns_steps=8,
+                               cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_2pass", cw_step_fuse=fuse)
+
+    def init(model):
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.3)
+        return model
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    torch.manual_seed(0)
+    src_model = _PeftLikeWrapper(init(_ToyModel()))
+    src = make(src_model.inner)
+    torch.manual_seed(0)
+    ref_model = _PeftLikeWrapper(init(_ToyModel()))
+    ref = make(ref_model.inner, fuse="")
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+        _step_once(ref_model.inner, ref, x, y)
+    assert any(int(s["nref"].max()) > 0 for s in src._lr_store.values())
+    ckpt = ckpt_dir_for_step(tmp_path / "fcore", step=6)
+    save_checkpoint(ckpt, bare_model=src_model, optimizer=src, scheduler=None, step=6,
+                    total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+    keys = {k for st in src.state_dict()["state"].values() for k in st}
+    assert not any("Fsq" in k for k in keys), keys               # the core is not serialized
+    torch.manual_seed(99)
+    dst_model = _PeftLikeWrapper(init(_ToyModel()))
+    dst = make(dst_model.inner)
+    load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst, scheduler=None)
+    _equal_state(src, dst)
+    assert dst._fcore_dirty
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+        _step_once(dst_model.inner, dst, x, y)
+        _step_once(ref_model.inner, ref, x, y)
+    dst._fcore_sync()                # a refresh may have ended the last step: the next step's start re-forms C2
+    _fcore_matches_per_step(dst)
+    for a, b, c in zip(src_model.inner.parameters(), dst_model.inner.parameters(), ref_model.inner.parameters()):
+        assert torch.equal(a, b) and torch.equal(a, c)
+
+
+def test_restart_h2_refused_off_config():
+    with pytest.raises(ValueError, match="restart_h2"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_2pass,restart_h2")       # fp32 msign
+    with pytest.raises(ValueError, match="restart_h2"):
+        _opt(cw_lowp_gemms="restart_h2")                                             # no fold
+    m, o = _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_2pass,restart_h2", msign_precision="fp16k")
+    assert "restart_h2" in o.cw_lowp_gemms

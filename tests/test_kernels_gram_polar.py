@@ -127,3 +127,30 @@ def test_kernel_zero_and_ragged_d():
     o = polar_express_gram_fp16k([Z, X], coeffs, kernel=True)
     assert torch.equal(o[0], torch.zeros_like(o[0]))
     assert _relerr(o[1], _fp64([X], 8)[0]).max() < 5e-3
+
+
+@pytest.mark.skipif(not GPU, reason="needs CUDA and a Triton whose tl.dot compiles here")
+@pytest.mark.parametrize("with_y", [False, True])
+def test_restart_h2_close_to_fp64_as_tf32x3(with_y):
+    """restart_h2 (the r-space restart's products by kernels.gram.bmm_h2) on the grams_in and the Ys paths: within
+    the fp16k bar of fp64 and as close as the tf32x3 restart (both are ~fp32; the rest of the iteration is fp16)."""
+    Zs = _cases(r=64, device="cuda")
+    coeffs = O._polar_express_horizon_coeffs(8)
+    if with_y:
+        g = torch.Generator(device="cuda").manual_seed(3)
+        Ys = [Z @ (torch.randn(Z.shape[-1], Z.shape[-1], device="cuda", generator=g) / Z.shape[-1] ** 0.5)
+              for Z in Zs]
+        outs = [polar_express_gram_fp16k(Zs, coeffs, Ys=Ys, kernel=True, restart_h2=h) for h in (False, True)]
+        f = _fp64(Zs, 8, Ys=Ys)
+    else:
+        from lora_playground.kernels.gram_polar import _orient
+        Gs = [(_orient(Z)[0].double() @ _orient(Z)[0].double().transpose(-2, -1)).float() for Z in Zs]
+        outs = [[q @ _orient(Z)[0] for q, Z in zip(polar_express_gram_fp16k(Zs, coeffs, kernel=True, grams_in=Gs,
+                                                                            return_q=True, restart_h2=h), Zs)]
+                for h in (False, True)]
+        f = [O._polar_express_gram_multi([Z.double()], nsteps=8, dtype=torch.float64, gram_norm_eps=1e-8,
+                                         grams_in=[G.double()], return_q=True, restart_mode="r")[0]
+             @ _orient(Z)[0].double() for Z, G in zip(Zs, Gs)]
+    for a3, ah, c in zip(*outs, f):
+        e3, eh = _relerr(a3, c).max().item(), _relerr(ah, c).max().item()
+        assert eh < 5e-3 and eh < 1.25 * e3 + 1e-4, (eh, e3)
