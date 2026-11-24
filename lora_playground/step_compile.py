@@ -26,18 +26,21 @@ from .third_party import dimuon as _dm
 
 
 def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False,
-                        stacked=False):
+                        stacked=False, fused=False):
     """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
     optimizer without a compiled path (so a caller cannot silently run eager).
     whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`.
     stacked (Dimuon whole_step only): parameters, grads and momenta as views into one buffer per shape group, so
-    the step gathers and scatters nothing (`_DimuonStacks`)."""
+    the step gathers and scatters nothing (`_DimuonStacks`).
+    fused (stacked Dimuon at msign_precision fp16k only): the fused passes of `_dimuon_whole_fused`."""
+    if fused and not stacked:
+        raise ValueError("fused Dimuon step needs stacked=True")
     if is_dimuon_ref(optim):
         if stacked and not whole_step:
             raise ValueError("stacked Dimuon state needs whole_step=True")
         if stacked:
             return _install_dimuon_whole(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
-                                         stacked=True)
+                                         stacked=True, fused=fused)
         return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
                                whole_step=whole_step)
     if whole_step or stacked:
@@ -211,8 +214,9 @@ class _DimuonStacks:
     Optimizer.load_state_dict (which replaces the momentum tensors) -- by copying its values into the buffer, so a
     replacement costs one copy and never a silent read of a stale buffer."""
 
-    def __init__(self, optim):
+    def __init__(self, optim, energies=False):
         self.optim = optim
+        self.energies = energies    # fused step: also hold the stored momentum's row / column energies ("ER", "EC")
         self.groups = []            # per param group: list of (key, ps, {"P","G","M"})
         with torch.no_grad():
             for group in optim.param_groups:
@@ -226,7 +230,7 @@ class _DimuonStacks:
                     for j, p in enumerate(ps):
                         p.data = P[j]
                         p.grad = G[j]
-                    out.append((key, ps, {"P": P, "G": G, "M": None}))
+                    out.append((key, ps, {"P": P, "G": G, "M": None, "ER": None, "EC": None, "E_ok": False}))
                 self.groups.append(out)
 
     @torch.no_grad()
@@ -238,6 +242,7 @@ class _DimuonStacks:
                     b["M"] = torch.stack([st[p]["momentum"] for p in ps]).contiguous()
                     for j, p in enumerate(ps):
                         st[p]["momentum"] = b["M"][j]
+                    b["E_ok"] = False
                 for j, p in enumerate(ps):
                     if p.data_ptr() != b["P"][j].data_ptr():         # a .data swap: copy the value back in
                         b["P"][j].copy_(p.detach()); p.data = b["P"][j]
@@ -250,6 +255,20 @@ class _DimuonStacks:
                     m = st[p]["momentum"]
                     if m.data_ptr() != b["M"][j].data_ptr():
                         b["M"][j].copy_(m); st[p]["momentum"] = b["M"][j]
+                        b["E_ok"] = False
+                if self.energies and not b["E_ok"]:     # energies of the stored momentum, as the step reads it
+                    s = b["M"].float().square()
+                    if b["ER"] is None:
+                        b["ER"], b["EC"] = s.sum(-1), s.sum(-2)
+                    else:
+                        b["ER"].copy_(s.sum(-1)); b["EC"].copy_(s.sum(-2))
+                    b["E_ok"] = True
+
+    def invalidate_energies(self):
+        """The momentum may have changed outside the fused step (an eager step writes it in place)."""
+        for out in self.groups:
+            for _, _, b in out:
+                b["E_ok"] = False
 
     @torch.no_grad()
     def zero_grad(self):
@@ -266,9 +285,60 @@ def _dimuon_whole_stacked(groups, *, beta1, damping, precision, state_dtype, mom
                               state_dtype=state_dtype, momentum_dtype=momentum_dtype)
 
 
-def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, stacked=False):
+def _cond_from_energy(energy, damping):
+    """`third_party.dimuon._conditioner` given the energies it reduces (the same operations after the sum)."""
+    peak = energy.amax(dim=-1, keepdim=True)
+    cond = (energy / peak.clamp_min(torch.finfo(energy.dtype).tiny) + damping) ** -0.25
+    return torch.where(peak > 0, cond, torch.ones_like(cond))
+
+
+def _dimuon_whole_fused(groups, *, beta1, damping, nsteps, kernel):
+    """`_dimuon_whole_stacked` under msign_precision fp16k with the passes fused (kernels/dimuon_fused.py). groups:
+    (P, G, M, ER, EC, neg_target, gscale) per shape group, ER / EC the row / column energies of the stored momentum M
+    (carried from the previous step's momentum kernel; `_DimuonStacks.sync` forms them when M is (re)attached).
+    One msign call over every shape group (all share the small side r). Same operations as `_dimuon_group_stacked`
+    with the fp16k msign up to fp32 summation order; ‖d‖ comes from r x r quantities (`dimuon_fused.update_norm`)."""
+    from .kernels.dimuon_fused import dimuon_apply, dimuon_momentum, update_norm
+    from .kernels.gram_polar import polar_express_gram_fp16k
+    from .optim import _polar_express_horizon_coeffs
+    Zs, dws, meta = [], [], []
+    for P, G, M, ER, EC, neg_target, gscale in groups:
+        left = _cond_from_energy(ER, damping)
+        right = _cond_from_energy(EC, damping)
+        inner, er, ec = dimuon_momentum(M, G, gscale, left, right, beta1, kernel)
+        ER.copy_(er)
+        EC.copy_(ec)
+        tall = P.shape[-2] > P.shape[-1]
+        s_r, s_d = (right, left) if tall else (left, right)
+        Zs.append(inner)
+        dws.append(s_d.square())
+        meta.append((P, s_r, s_d, neg_target, tall))
+    # msign_gram_shared's fp16k call (eps 1e-8), stopped before its output product
+    Qs, X1s, Ws = polar_express_gram_fp16k(Zs, _polar_express_horizon_coeffs(nsteps), restart_at=2, eps=1e-8,
+                                           safety_factor=1.05, kernel=kernel, dweights=dws)
+    for (P, s_r, s_d, neg_target, tall), Q, X1, W in zip(meta, Qs, X1s, Ws):
+        dn = update_norm(Q, W, s_r)
+        coef = neg_target.reshape(-1) / dn.clamp_min(torch.finfo(torch.float32).tiny)
+        dimuon_apply(P, Q, X1, s_r, s_d, coef, tall, kernel)
+
+
+def dimuon_fused_ok(optim):
+    """Whether the fused stacked step (`_dimuon_whole_fused`) supports `optim`: DimuonGramMsign at msign_precision
+    fp16k, fp32 state, bf16 momentum, a restart within the steps."""
+    return (getattr(optim, "msign_precision", None) == "fp16k" and optim.state_dtype == torch.float32
+            and optim.momentum_dtype == torch.bfloat16 and getattr(optim, "ns_steps", 0) >= 3)
+
+
+def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, stacked=False,
+                          fused=False):
     eager_step = type(optim).step
-    stacks = _DimuonStacks(optim) if stacked else None
+    if fused and not dimuon_fused_ok(optim):
+        raise ValueError("the fused Dimuon step needs dimuon_msign gram at msign_precision fp16k (ns_steps >= 3), "
+                         "fp32 state and bf16 momentum")
+    stacks = _DimuonStacks(optim, energies=fused) if stacked else None
+    # the Triton kernels: decided here, outside the trace (polar_key carries the tl.dot capability)
+    fused_kernel = fused and getattr(optim, "polar_key", "").endswith(":1") and all(
+        min(p.shape) % 64 == 0 for g in optim.param_groups for p in g["params"])
     if stacked:
         if any(p.dtype != torch.float32 for g in optim.param_groups for p in g["params"]):
             raise ValueError("stacked Dimuon state needs fp32 parameters")
@@ -301,6 +371,9 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         f = fns.get(beta1)
         if f is None:
             def body(groups):
+                if fused:
+                    return _dimuon_whole_fused(groups, beta1=beta1, damping=optim.damping, nsteps=optim.ns_steps,
+                                               kernel=fused_kernel)
                 (_dimuon_whole_stacked if stacked else _dimuon_whole)(
                     groups, beta1=beta1, damping=optim.damping,
                     precision=getattr(optim, "polar_key", optim.precision),
@@ -319,6 +392,7 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                 for out in stacks.groups:
                     for _, _, b in out:
                         b["G"].mul_(optim.grad_scale_buf)
+                stacks.invalidate_energies()
             return eager_step(optim, closure)
         if stacked:
             stacks.sync()
@@ -342,11 +416,14 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                 if stacked:
                     b = next(b for k, _, b in stacks.groups[gi] if k == key)
                     if cudagraphs:
-                        for t in (b["P"], b["G"], b["M"], optim.grad_scale_buf):
+                        for t in (b["P"], b["G"], b["M"], optim.grad_scale_buf) + ((b["ER"], b["EC"]) if fused else ()):
                             mark(t)
                         if not hasattr(lr, "as_tensor"):
                             mark(nt)
-                    args.append((b["P"], b["G"], b["M"], nt, optim.grad_scale_buf))
+                    if fused:
+                        args.append((b["P"], b["G"], b["M"], b["ER"], b["EC"], nt, optim.grad_scale_buf))
+                    else:
+                        args.append((b["P"], b["G"], b["M"], nt, optim.grad_scale_buf))
                     continue
                 if cudagraphs:
                     for t in (*ps, *moms):
@@ -368,4 +445,5 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
     optim.step = step
     optim._step_compiled = True
     optim._step_compile_whole = True
+    optim._step_compile_fused = bool(fused)
     return optim

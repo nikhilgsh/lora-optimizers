@@ -47,7 +47,8 @@ def build(cell, extra):
     from lora_playground.step_compile import enable_step_compile, is_dimuon_ref
     mode = None if args.step_compile_mode == "default" else args.step_compile_mode
     enable_step_compile(opt, mode=mode, whole_step=is_dimuon_ref(opt), fullgraph=FULLGRAPH,   # FULLGRAPH: a graph
-                        stacked=bool(getattr(args, "dimuon_stacked_state", False)))         # break raises
+                        stacked=bool(getattr(args, "dimuon_stacked_state", False)),         # break raises
+                        fused=bool(getattr(args, "dimuon_fused_step", False)))
     return m, opt, eff
 
 
@@ -149,6 +150,40 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
     return rec
 
 
+def compare_arms(arms, steps):
+    """Exactness check of arm B against arm A (both "name=cell:extra"): the same initial parameters and the same
+    gradients for `steps` steps; max over matrices of ‖Δ_A - Δ_B‖_F / ‖Δ_A‖_F (Δ = parameter minus its start), after
+    one step and after all of them, beside the floor: arm A against itself with every gradient scaled by (1 + 2^-23)."""
+    torch._dynamo.reset()
+    specs = [(a.split("=", 1)[0], *a.split("=", 1)[1].split(":", 1)) for a in arms]
+    (na, ca, ea), (nb, cb, eb) = specs
+    runs = [build(ca, ea), build(cb, eb), build(ca, ea)]
+    ps = [list(m.parameters()) for m, _, _ in runs]
+    p0 = [p.detach().clone() for p in ps[0]]
+
+    def rel(x, y):
+        return max(((a - b).norm() / (a - q).norm().clamp_min(1e-30)).item() for a, b, q in zip(x, y, p0))
+    out = {}
+    for t in range(steps):
+        g = torch.Generator(device="cuda").manual_seed(100 + t)
+        grads = [torch.randn(p.shape, device="cuda", generator=g) * 1e-3 for p in ps[0]]
+        for k, (m, opt, _) in enumerate(runs):
+            for p, gr in zip(ps[k], grads):
+                gr = gr * (1 + 2.0 ** -23) if k == 2 else gr
+                if p.grad is None:
+                    p.grad = gr.clone()
+                else:
+                    p.grad.copy_(gr)
+            opt.step()
+        if t in (1, steps - 1):     # step 0 is the eager first step in every arm
+            out[f"step{t + 1}"] = {"rel_B_vs_A": rel([p.detach() for p in ps[0]], [p.detach() for p in ps[1]]),
+                                   "floor_A_1ulp": rel([p.detach() for p in ps[0]], [p.detach() for p in ps[2]])}
+    rec = {"compare": [na, nb], **out}
+    del runs
+    torch.cuda.empty_cache()
+    return rec
+
+
 def handle(argv):
     """ml_utils.worker target (mu-worker serve --target scripts.bench.optim_step_fast:handle): one request = one
     CLI invocation of this script, in a warm process (torch, CUDA, Inductor caches already up). Pass
@@ -176,6 +211,8 @@ def main(argv=None):
                     help="profile this many steps after timing; report GPU kernel ms per step by kernel class")
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
+    ap.add_argument("--compare", type=int, default=0,
+                    help="exactness instead of timing: two --arm (A, B), this many lockstep steps (compare_arms)")
     a = ap.parse_args(argv)
     global FULLGRAPH
     FULLGRAPH = a.fullgraph
@@ -197,7 +234,14 @@ def main(argv=None):
         setattr(icfg, k, type(saved_cfg[k])(int(v)) if isinstance(saved_cfg[k], bool) else type(saved_cfg[k])(v))
     recs = []
     print(f"# {torch.cuda.get_device_name()}", flush=True)
-    for spec in a.arm:
+    if a.compare:
+        rec = compare_arms(a.arm, a.compare)
+        print(json.dumps(rec), flush=True)
+        recs.append(rec)
+        if a.out:
+            with open(a.out, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+    for spec in ([] if a.compare else a.arm):
         name, rest = spec.split("=", 1)
         cell, extra = rest.split(":", 1)
         rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model,

@@ -829,6 +829,11 @@ def make_parser():
                         help="dimuon-lora with --step_compile_mode set: parameters, grads and momenta as views into one "
                              "buffer per shape group, so the compiled step gathers and scatters nothing "
                              "(lora_playground.step_compile._DimuonStacks)")
+    parser.add_argument("--dimuon_fused_step", action=argparse.BooleanOptionalAction, default=False,
+                        help="dimuon-lora with --dimuon_stacked_state, --dimuon_msign gram and --msign_precision fp16k: "
+                             "fused step passes (one momentum read for the update and next step's conditioner "
+                             "energies; the update norm from r x r quantities; the output product adds into the "
+                             "parameters), lora_playground.step_compile._dimuon_whole_fused")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2586,6 +2591,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_momentum_dtype": getattr(optimizer, "cw_momentum_dtype", getattr(args, "cw_momentum_dtype", "fp32")),
             "cw_step_fuse": getattr(optimizer, "cw_step_fuse", getattr(args, "cw_step_fuse", "")),
             "dimuon_stacked_state": bool(getattr(args, "dimuon_stacked_state", False)),
+            "dimuon_fused_step": bool(getattr(args, "dimuon_fused_step", False)),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
@@ -2932,6 +2938,8 @@ def main():
     if getattr(args, "dimuon_stacked_state", False) and (effective_optimizer != "dimuon-lora"
                                                           or args.step_compile_mode is None):
         raise ValueError("--dimuon_stacked_state is a dimuon-lora option and needs --step_compile_mode")
+    if getattr(args, "dimuon_fused_step", False) and not getattr(args, "dimuon_stacked_state", False):
+        raise ValueError("--dimuon_fused_step needs --dimuon_stacked_state")
     if args.step_compile:
         from lora_playground.step_compile import enable_step_compile
         if args.step_compile_mode is None:
@@ -2940,7 +2948,8 @@ def main():
             mode = None if args.step_compile_mode == "default" else args.step_compile_mode
             from lora_playground.step_compile import is_dimuon_ref
             enable_step_compile(optimizer, mode=mode, whole_step=is_dimuon_ref(optimizer),
-                                stacked=bool(getattr(args, "dimuon_stacked_state", False)))
+                                stacked=bool(getattr(args, "dimuon_stacked_state", False)),
+                                fused=bool(getattr(args, "dimuon_fused_step", False)))
     # Schedule-Free outer loop (--schedule_free on): wraps the built (and step-compiled) optimizer; off returns it
     # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
     optimizer = schedule_free.from_args(args, optimizer)

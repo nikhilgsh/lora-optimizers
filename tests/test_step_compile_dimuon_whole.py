@@ -138,3 +138,55 @@ def test_stacked_state_bitwise_and_views(msign):
             oS.load_state_dict(sd)
     for a, b in zip(pU, pS):
         assert torch.equal(a, b)
+
+
+@pytest.mark.parametrize("backend", ["aot_eager", "inductor"])
+def test_fused_step_matches_stacked(backend):
+    """fused=True (kernels/dimuon_fused.py torch paths on CPU: carried conditioner energies, one msign call over every
+    shape group, ‖d‖ from r x r quantities, the update applied by the output op) against the stacked whole step at
+    msign_precision fp16k: the same trajectory to the eager 1-ulp sensitivity, over STEPS steps, with a state reload
+    (replaced momenta, energies re-formed) halfway."""
+    from lora_playground.dimuon_gram import DimuonGramMsign
+    torch._dynamo.reset()
+    mk = lambda ps: DimuonGramMsign(ps, lr=3e-3, ns_steps=8, msign_precision="fp16k")   # noqa: E731
+    pS, pF, pE = _params(0), _params(0), _params(0)
+    oS, oF, oE = mk(pS), mk(pF), mk(pE)
+    enable_step_compile(oS, backend=backend, fullgraph=True, whole_step=True, stacked=True)
+    enable_step_compile(oF, backend=backend, fullgraph=True, whole_step=True, stacked=True, fused=True)
+    assert oF._step_compile_fused
+
+    def run(o, ps, t, scale=1.0):
+        g = torch.Generator().manual_seed(1000 + t)
+        grads = [torch.randn(p.shape, generator=g) * 1e-2 * scale for p in ps]
+        o.zero_grad(set_to_none=True)
+        for p, gr in zip(ps, grads):
+            if p.grad is None:
+                p.grad = gr.clone()
+            else:
+                p.grad.add_(gr)
+        o.param_groups[0]["lr"] = 3e-3 * (1 - t / (2 * STEPS))
+        o.step()
+    for t in range(STEPS):
+        run(oS, pS, t)
+        run(oF, pF, t)
+        run(oE, pE, t, 1 + 2.0 ** -23)
+        if t == STEPS // 2:
+            oF.load_state_dict(oF.state_dict())
+    p0 = _params(0)
+    rel = _rel(pS, pF, p0)
+    floor = _rel(pS, pE, p0)
+    print(f"[{backend}] fused vs stacked: {rel:.3e} (1-ulp floor {floor:.3e})")
+    assert rel <= max(2 * floor, 1e-4), (rel, floor)
+    for a, b in zip(pS, pF):
+        assert oF.state[b]["momentum"].dtype == torch.bfloat16
+
+
+def test_fused_rejects_unsupported():
+    from lora_playground.dimuon_gram import DimuonGramMsign
+    ps = _params(0)
+    with pytest.raises(ValueError):
+        enable_step_compile(DimuonGramMsign(ps, lr=3e-3, ns_steps=8, msign_precision="fp32"), whole_step=True,
+                            stacked=True, fused=True)
+    with pytest.raises(ValueError):
+        enable_step_compile(DimuonGramMsign(_params(0), lr=3e-3, ns_steps=8, msign_precision="fp16k"),
+                            whole_step=True, fused=True)
