@@ -33,8 +33,14 @@ a separate region): DiMuon optimizer-only ≈ 13.0 ms at B1.
 | `--dimuon_msign gram --muon_ns_steps 8 --msign_precision fp32` | 19.4 | 19.5 |
 | + `--dimuon_stacked_state` | **14.4** | **14.5** |
 
-Matched recipe − DiMuon (optimizer only): 26.4 − ~13.0 ≈ 13.4 ms at B1. The trainer's global norms and clip now run
-on the stacked buffers when an optimizer has them (412c7876), for both.
+Matched recipe − DiMuon (optimizer only): 26.4 − ~13.0 ≈ 13.4 ms at B1.
+
+Since then (both optimizers, trainer side): global norms on the stacked buffers (412c7876; 1.04 ms, already at the
+bandwidth floor of reading every param and grad once), the clip reuses that grad norm (13c4b3bb), and the clip's
+multiply is fused into the optimizer's grad read via `grad_scale_buf` (bc9b5605). Recipe only:
+`--cw_lowp_gemms sketch_fp16c` (fp16 sketch GEMMs, constant 2^-4 prescale): optimizer 27.0 → 26.0 ms at B1 and
+27.2 → 26.0 at B16, per-pair equivalence on ckpt-562 unchanged (`results/timing/perf_equiv/fp16c.log`).
+Final matched profile: `~/.tmp_scripts/opt_timing/prof_v4.sh` → `results/timing/profile_v4`.
 
 **Matched comparison.** The recipe and DiMuon now call one msign routine (`msign_gram_shared`; DiMuon via
 `--dimuon_msign gram`), and DiMuon has the same gather-free layout (`--dimuon_stacked_state`). The recipe −
