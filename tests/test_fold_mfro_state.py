@@ -742,6 +742,25 @@ def test_fold_zfree_close_to_fold_fp16():
         _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_zfree", msign_precision="fp16")
 
 
+@pytest.mark.parametrize("mode", ["r", "none"])
+def test_gram_corr_restart_modes_close_to_d_space(mode):
+    """restart_mode 'r' (c² Q G Qᵀ) and 'none' agree with the d-space restart in fp32 on a benign input; both
+    optimizer parts are refused without fold_zfree and together."""
+    g = torch.Generator().manual_seed(6)
+    a = torch.randn(3, 5, 40, generator=g)
+    U = torch.randn(3, 40, 6, generator=g) / 40 ** 0.5
+    C2 = -0.3 * torch.eye(6)
+    P = a @ U
+    y = a + (P @ C2) @ U.transpose(-2, -1)
+    d = msign_gram_shared((a,), 8, Ys=(y,), gram_corr=((P @ C2, P),))[0]
+    o = msign_gram_shared((a,), 8, Ys=(y,), gram_corr=((P @ C2, P),), restart_mode=mode)[0]
+    assert _rel(o, d) < 1e-4, _rel(o, d)
+    with pytest.raises(ValueError, match="fold_zfree"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_rrestart")
+    with pytest.raises(ValueError, match="alternatives"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,fold_zfree,fold_rrestart,fold_norestart")
+
+
 def test_fold_zfree_compile_fullgraph():
     m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3,
                 cw_lowp_gemms="fold_fp16,fold_zfree,sketch_fp16c,mfro_fp16c")
