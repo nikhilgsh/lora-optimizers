@@ -40,7 +40,17 @@ bandwidth floor of reading every param and grad once), the clip reuses that grad
 multiply is fused into the optimizer's grad read via `grad_scale_buf` (bc9b5605). Recipe only:
 `--cw_lowp_gemms sketch_fp16c` (fp16 sketch GEMMs, constant 2^-4 prescale): optimizer 27.0 → 26.0 ms at B1 and
 27.2 → 26.0 at B16, per-pair equivalence on ckpt-562 unchanged (`results/timing/perf_equiv/fp16c.log`).
-Final matched profile: `~/.tmp_scripts/opt_timing/prof_v4.sh` → `results/timing/profile_v4`.
+Final matched profile (`~/.tmp_scripts/opt_timing/prof_v4.sh` → `results/timing/profile_v4`, every run finite):
+
+| GPU ms per step | recipe B1 | recipe B16 | DiMuon B1 | DiMuon B16 |
+|---|---|---|---|---|
+| optimizer (DiMuon: incl. the now-fused clip) | 25.8 | 25.9 | 13.0 | 13.2 |
+| trainer clip region | 0.0 | — | (inside the row above) | — |
+
+Recipe flags: `--cw_fold_apply --cw_mfro_gram_resync 100 --cw_stacked_state --cw_lowp_gemms sketch_fp16c`.
+DiMuon flags: `--dimuon_msign gram --muon_ns_steps 8 --msign_precision fp32 --dimuon_stacked_state`.
+Start → now, B1 optimizer + clip: recipe ≈34.2 → 25.8, DiMuon 21.1 → 13.0. Matched gap 12.8 ms (the d-side metric).
+All flags default off; launchers unchanged.
 
 **Matched comparison.** The recipe and DiMuon now call one msign routine (`msign_gram_shared`; DiMuon via
 `--dimuon_msign gram`), and DiMuon has the same gather-free layout (`--dimuon_stacked_state`). The recipe −
@@ -84,8 +94,10 @@ stacked state; B1 and B16).
 
 1. Done: finite and on the base loss trace for 30 steps at the production refresh cadence, and for 40 steps with
    `--lowrank_refresh_every 10` (all levers vs base within 0.006 per step; `~/.tmp_scripts/opt_timing/fold_real/`).
-2. Running: re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
-3. fp16 with in-kernel scales (a: stale per-pair amax; dA, dB: constant).
+2. Done: re-profiles v2–v4 with the loss check.
+3. Remaining recipe levers: fp16 fold apply with a stale per-pair amax scale (est. ~1 ms); `mfro_fp16` with a
+   constant scale (est. ~0.5 ms); sketch every 2nd step (lossy, needs approval).
+5. Production adoption: add the flags above to the launchers (not done).
 4. `ns` refresh core: Kfull indefinite at the first refresh (min eigenvalue −0.5 to −4.1 vs max 30–264, 5 members,
    `/mnt/ceph/users/nghosh/nsdbg/all_b1`); `pd()` shifts it by ~+4 I; the crash ("non-finite core") reproduces on
    the A6000 at B1 (nondeterministically). Not TF32: with the refresh in full fp32 (`LORA_REFRESH_NOTF32=1`) Kfull is
