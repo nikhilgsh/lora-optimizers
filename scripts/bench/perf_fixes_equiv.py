@@ -81,6 +81,10 @@ def main():
                          "GEMM operands (fold apply input a and its k-projection, sketch input Zw, merged_fro "
                          "operands A, B, dA, dB) during every variant's step; printed as event operand_stats")
     ap.add_argument("--compare", default=None, help="another tree's <out>.pt: compare the two refs")
+    ap.add_argument("--gram_probe", action="store_true",
+                    help="at every fold call (variant with 'fold'), the msign Gram z zᵀ = a R^-1 aᵀ formed four ways vs "
+                         "fp64: from z in TF32 (production), from a as a aᵀ + P C2 Pᵀ in IEEE fp32 and in TF32, and the "
+                         "cancellation ratio ‖a aᵀ‖_F / ‖z zᵀ‖_F; printed as event gram_probe per group side")
     a = ap.parse_args()
     from lora_playground.train import build_model, build_optimizer_from_args, resolve_effective_optimizer
     dev = torch.device("cuda")
@@ -185,6 +189,50 @@ def main():
             rec_stat("mfro_dB", WB / WB.flatten(1).norm(dim=1).view(-1, 1, 1))
             return orig_mfro(A, B, WA, WB, lr, *args, **kw)
         LRc._lowrank_isq2, LRc._lowrank_observe, optim_mod.merged_fro_step = staticmethod(isq2), obs, mfro
+
+    if a.gram_probe:
+        LRp = optim_mod.LowRankCurvatureWhitenLoRA
+        orig_zy = LRp._lowrank_zy
+
+        def gram_forms(a_, U, kmh, C2, side):
+            """(G_true fp64, dict of candidate Grams). A: a (n, r, d), right-applied; B: a (n, d, r), left-applied."""
+            x = a_ if side == "A" else a_.transpose(-2, -1)                  # (n, r, d) either way
+            xd, Ud, C2d = x.double(), U.double(), C2.double()
+            Kd = kmh.double()
+            Pd = xd @ Ud                                                      # (n, r, k)
+            PCd = (Pd @ Kd) if Kd.dim() == 3 else Pd * Kd.unsqueeze(1)
+            zd = xd + PCd @ Ud.transpose(-2, -1)
+            Gt = zd @ zd.transpose(-2, -1)
+            out = {}
+            prev = torch.backends.cuda.matmul.allow_tf32
+            for name, tf in (("z_tf32", True), ("a_ieee", False), ("a_tf32", True)):
+                torch.backends.cuda.matmul.allow_tf32 = tf
+                if name == "z_tf32":
+                    P = x @ U
+                    PC = (P @ kmh) if kmh.dim() == 3 else P * kmh.unsqueeze(1)
+                    z = x + PC @ U.transpose(-2, -1)
+                    out[name] = (z @ z.transpose(-2, -1)).double()
+                else:
+                    P = x @ U
+                    out[name] = (x @ x.transpose(-2, -1) + (P @ C2) @ P.transpose(-2, -1)).double()
+            torch.backends.cuda.matmul.allow_tf32 = prev
+            ratio = ((xd @ xd.transpose(-2, -1)).flatten(1).norm(dim=1) / Gt.flatten(1).norm(dim=1))
+            return Gt, out, ratio
+
+        def zy_probe(lr, side, a_):
+            U, _, kmh = lr[side]
+            Gt, out, ratio = gram_forms(a_.float(), U.float(), kmh.float(), lr[side + "_sq"].float(), side)
+            ev_t = torch.linalg.eigvalsh(Gt)
+            rec = {"side": side, "n": int(a_.shape[0]), "cancel_ratio_max": ratio.max().item(),
+                   "cancel_ratio_med": ratio.median().item(), "true_min_eig_rel": (ev_t[:, 0] / ev_t[:, -1]).min().item()}
+            for k_, G in out.items():
+                err = ((G - Gt).flatten(1).norm(dim=1) / Gt.flatten(1).norm(dim=1))
+                ev = torch.linalg.eigvalsh(0.5 * (G + G.transpose(-2, -1)))
+                rec[f"{k_}_relerr_max"] = err.max().item()
+                rec[f"{k_}_min_eig_rel"] = (ev[:, 0] / ev[:, -1]).min().item()
+            log(event="gram_probe", **rec)
+            return orig_zy(lr, side, a_)
+        LRp._lowrank_zy = staticmethod(zy_probe)
 
     res, rows_out = {}, {}
     for v in a.variants.split(","):
