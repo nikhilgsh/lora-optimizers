@@ -30,7 +30,9 @@ Levers since 2026-11-23 (harness ms unless noted; all default off):
 | W from msign's output, Grams from W | `cw_step_fuse mfro` | -0.6..0.9 (2.7), -2.4 (2.13) | merged |
 | fused sketch (Z never formed) | `cw_lowp_gemms sketch_fused` | sketch 3.87 -> 3.07 (bf16 Ny), 6.34 -> 3.54 (fp32 Ny) microbench; -0.6 in step | merged (needs Triton >= 3.5) |
 | batched sketch | `sketch_batched` | slower than fused (3.98 / 4.04 ms) | kept off |
-| fp16 r x r msign, M in the R² epilogue | `msign_precision fp16k` | DiMuon 13.7 -> 11.5 (2.13); polon no gain yet | merged; polon under investigation |
+| fp16 r x r msign, M in the R² epilogue | `msign_precision fp16k` | DiMuon 13.7 -> 11.5 (2.13); polon 25.14 -> 23.74, with fold_2pass 24.40 -> 23.31 (same request) after removing Inductor's duplicate writes of operands passed to several user-kernel slots (one-element placeholders, `_scast`, r x r restart on the Ys path); error vs fp64 2.9e-3 = TF32 path | merged |
+| merged-rule Grams W Wᵀ, W Fᵀ in one kernel | `cw_step_fuse mgram` | Gram kernels 2.12 -> 1.78 ms; step -0.29 mean of 6 paired requests (noise ±0.4) | merged |
+| diagonal statistics inside the sketch kernels (raw g) | — | 25.8 vs 25.0 (sketch loses L2 locality) | dropped |
 | fused fold expansion | `cw_lowp_gemms fold_fused` | 3.27 -> 1.71 ms microbench | merged; superseded by fold_2pass |
 | z-free Gram, r x r restart | `fold_zfree,fold_rrestart` | restart Gram err 1e-5, no indefinite; slower alone | merged |
 | two-pass fold (z, y never written) | `fold_2pass` | -0.6..1.5 vs base; ckpt-562 max err 4.1e-3 (prod 6.3e-3); B1 420-step loss = base | merged |
@@ -46,8 +48,7 @@ Toolchain: Triton GEMMs need torch >= 2.9 / Triton >= 3.5 (Triton 3.3's tl.dot f
 (`scripts/bench/optq.sh <env> <id> -- <args>`, `scripts/bench/workers/`), requests use `--fullgraph` so a graph break
 fails loudly (a closure graph break made the step partly eager after the fold_zfree merge; fixed 5dc89ded).
 
-In progress: fp16k inside polon; sketch read fused with the momentum pass; merged-rule / update / diagonal-statistics
-fusion; full-model profile v9 (torch 2.13).
+In progress: full-model profile of the full stack; next-lever breakdown.
 
 ## Measured state (2026-11-23, earlier rounds)
 
