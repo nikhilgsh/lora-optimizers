@@ -147,6 +147,25 @@ k = 1024 = 4r (k capped at d/2: 1024 on the 2048 and 8192 sides, 256 on the 512 
    0.656 (worst side negative). At k = 64 stride 4 costs 0.004. The 512-wide v_B at k = 256 is
    the known weak side in every arm (0.256 at stride 1). So bf16 Ny is free (no stochastic
    rounding needed); stride 2 is near-free; stride 4 would need a training check at k = 256.
+   2026-11-24, polon stream (production b128 one-sided k256, resumed at step 562, steps 563-862, layer 7;
+   cold-start exact EMA, reseed 100, one 200-step cycle; `results/kron_headroom/sketch_stride_polon_b128_step562.json`;
+   per pair `scripts/diag/sketch_stride.py --stream_dir /mnt/ceph/users/nghosh/lora_query_dump/stream_polon_llama32_openmath_r256_b128_step562_L7
+   --n_steps 300 --reseed 100 --pairs <i> --strides 1,2,4,8,16 --alt_strides 1,2,4 --stores fp32,sum,core,fp32_p32,fp32_p16
+   --ps 32,16 --no_tails --ks 64,256`, then `--merge`). Median closure / worst side, k = 256 (oracle 0.731):
+
+   | arm | s = 1 | 2 | 4 | 8 | 16 |
+   |---|---|---|---|---|---|
+   | stride (fp32) | 0.623 / 0.232 | 0.612 / 0.210 | 0.599 / 0.133 | 0.581 / 0.004 | 0.548 / −0.252 |
+   | sum | 0.623 / 0.232 | 0.615 / 0.156 | 0.600 / 0.027 | 0.580 / −0.142 | 0.540 / −0.250 |
+   | core (k x k core + Gaussian block) | 0.592 / 0.148 | 0.585 / 0.133 | 0.579 / 0.073 | | |
+   | p = 32 | 0.622 / 0.288 | 0.611 / 0.271 | 0.599 / 0.241 | | |
+   | p = 16 | 0.622 / 0.288 | 0.611 / 0.271 | 0.599 / 0.241 | | |
+
+   Worst side is v_B (d = 512) for stride / sum / core, gate_B for p = 32 / 16 (v_B rises 0.232 -> 0.343 -> 0.398
+   as p drops 64 -> 32 -> 16; other sides move < 0.002). k = 64 (oracle 0.466): stride and sum both 0.467 / 0.465
+   / 0.463 / 0.458 at s = 1 / 2 / 4 / 8, 0.409 vs 0.415 at s = 16; core 0.453 at s = 1, 2, 4; p = 32 / 16 equal fp32.
+   So "sum" does not make larger strides cheaper (equal median, worse worst side at s = 2-8); core costs 0.03
+   at k = 256 (its ΩᵀY is not PSD: the pseudo-inverse fallback ran on 11 of its 84 (side, k, s) fits); p = 16 is free.
 8. Hybrid (dense P, Q on sides <= 2048, rank-k on the 8192 sides): the trained dense-narrow arm
    (`kron_rotdiag_llama32_openmath_r256_9k_narrow_lr3e-2`, lr 3e-2 only) is 2.15x, i.e. 47% of
    the diagonal (1.70x) to dense (2.66x) speedup gap, vs 2.07x for rank-256 everywhere

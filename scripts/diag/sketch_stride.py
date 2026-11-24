@@ -13,7 +13,16 @@ x storage in {fp32, bf16 round-to-nearest, bf16 stochastic rounding} of Ny betwe
 "sum" protocol (fp32): every whitened sample is added to a running sum S over the s steps, and on the
 s-th step the sketch takes S, scaled so its noise second moment is unbiased: Y += (1 - β^s) Sᵀ(S Ω) / s
 (E[SᵀS] = s E[XᵀX] for independent zero-mean samples; the mean term is weighted s times too).
+Two cheaper sketches (fp32, same strides): "core" keeps only the k x k core C = EMA[(Xw U)ᵀ(Xw U)] of the
+top-k block Ω = [U | G] and the Gaussian block Y_G = EMA[Xwᵀ Xw G] (d x p), and reconstructs the refresh's
+input as Y = [U C | Y_G] (dropping (I - UUᵀ) E[XwᵀXw] U, the part that rotates U); "fp32_p<n>" is the full
+sketch with n oversample columns instead of --p (n in --ps).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
+
+Streams recorded from kl-lowrank-polar-lora (`LowRankCurvatureWhitenLoRA._lowrank_observe`) carry no dense
+`Cd_{A,B}_before`: the exact EMA Q and its diagonal then start at zero, and --reseed must leave a long
+burn-in (e.g. --reseed 150 on a 350-step stream: the zero start leaves β^150 = 0.22 of the EMA weight missing at the
+reseed and β^350 = 0.03 at the scored step; the truth and every arm share that truncated weighting).
 
     python scripts/diag/sketch_stride.py --stream_dir <dir> --out results/kron_headroom/sketch_stride_step8000.json
 """
@@ -43,30 +52,68 @@ def bf16_sr(Y, gen):
     return ((b + noise) & -65536).view(torch.float32).to(Y.dtype)
 
 
+def nystrom_pinv(Y, Om):
+    """Y (ΩᵀY)₊ Yᵀ with the symmetrized core's non-positive eigenvalues dropped: the fallback when the
+    Cholesky Nyström fails (the "core" arm's ΩᵀY carries GᵀUC where the truth has GᵀQU, so it need not be PSD)."""
+    B = Om.T @ Y
+    w, V = torch.linalg.eigh(0.5 * (B + B.T))
+    keep = w > 1e-10 * w.abs().max()
+    F = (Y @ V[:, keep]) * w[keep].rsqrt()
+    return F @ F.T
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stream_dir", required=True)
+    ap.add_argument("--stream_dir", default=None)
+    ap.add_argument("--n_steps", type=int, default=0, help="use only the first n step files (0 = all)")
+    ap.add_argument("--pairs", default="", help="comma subset of pair indices to score (one process per pair)")
+    ap.add_argument("--merge", default="", help="comma list of per-pair --out files: write their rows + summary to --out")
     ap.add_argument("--ks", default="64,256")
     ap.add_argument("--p", type=int, default=64)
+    ap.add_argument("--ps", default="32,16", help="extra oversample counts for the fp32_p<n> arms ('' = none)")
     ap.add_argument("--reseed", type=int, default=100)
     ap.add_argument("--strides", default="1,2,4,8")
+    ap.add_argument("--stores", default="", help="comma subset of the arms to run (default all)")
+    ap.add_argument("--alt_strides", default="", help="strides for the core / fp32_p<n> arms (default --strides)")
+    ap.add_argument("--no_tails", action="store_true", help="skip the whitened-spectrum tails (one eigvalsh per fit)")
     ap.add_argument("--delta", type=float, default=1e-4)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.merge:
+        rows = [r for f in a.merge.split(",") for r in json.load(open(f))["rows"]]
+        summarize(rows, a)
+        return
     dev = torch.device(a.device)
     torch.manual_seed(a.seed)
     gen = torch.Generator(device=dev).manual_seed(a.seed)
     ks = [int(x) for x in a.ks.split(",")]
     strides = [int(x) for x in a.strides.split(",")]
-    stores = ("fp32", "bf16_rn", "bf16_sr", "sum")
+    ps = [int(x) for x in a.ps.split(",") if x]
+    stores = ("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
+    if a.stores:
+        assert set(a.stores.split(",")) <= set(stores), a.stores
+        stores = tuple(x for x in stores if x in a.stores.split(","))
+    alt = [int(x) for x in a.alt_strides.split(",")] if a.alt_strides else strides
+    run = lambda sd, sto: sd in alt if (sto == "core" or sto.startswith("fp32_p")) else True
     acc = {}
     files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))
+    files = files[:a.n_steps] if a.n_steps else files
     first = torch.load(files[0], map_location="cpu")
     beta = first["curvature_beta"]
-    keys = [(i, s) for i in sorted(first["pairs"]) for s in ("A", "B")]
-    Q = {k: first["pairs"][k[0]][f"Cd_{k[1]}_before"].to(dev).double() for k in keys}
+    sel = {int(x) for x in a.pairs.split(",")} if a.pairs else set(first["pairs"])
+    keys = [(i, s) for i in sorted(first["pairs"]) if i in sel for s in ("A", "B")]
+    def init(k):        # dense truth at the stream start, or a cold start at zero (see docstring)
+        C = first["pairs"][k[0]].get(f"Cd_{k[1]}_before")
+        if C is not None:
+            return C.to(dev).double()
+        g = first["pairs"][k[0]]["gA" if k[1] == "A" else "gB"]
+        d = g.shape[1] if k[1] == "A" else g.shape[0]
+        return torch.zeros(d, d, dtype=torch.float64, device=dev)
+    Q = {k: init(k) for k in keys}
+    cold = all(f"Cd_{k[1]}_before" not in first["pairs"][k[0]] for k in keys)
+    print(f"{len(files)} steps, beta {beta}, truth init: {'zero (cold start)' if cold else 'Cd_before'}", flush=True)
     diag = {k: Q[k].diagonal().clone() for k in keys}
     st, s0 = {}, {}
 
@@ -78,7 +125,7 @@ def main():
         return torch.linalg.cholesky(0.5 * (Ci + Ci.T)).T @ g / Ci.shape[0] ** 0.5
 
     for t, f in enumerate(files):
-        recs = torch.load(f, map_location="cpu")["pairs"]
+        recs = torch.load(f, map_location="cpu", mmap=True)["pairs"]
         for k in keys:
             X = sample(recs[k[0]], k[1])
             Q[k].mul_(beta).add_(X.T @ X, alpha=1 - beta)
@@ -91,23 +138,38 @@ def main():
                 V = torch.linalg.eigh(0.5 * (Qw + Qw.T))[1]
                 d = Qw.shape[0]
                 for kk in ks:
-                    ell = min(kk + a.p, d)
-                    Om = torch.cat([V[:, -kk:], torch.randn(d, ell - kk, dtype=Qw.dtype, device=dev)], 1)
-                    Om = Om / Om.norm(dim=0, keepdim=True)
+                    if kk >= d:
+                        continue
+                    oms = {}
+                    for pp in [a.p] + ps:
+                        ell = min(kk + pp, d)
+                        Om = torch.cat([V[:, -kk:], torch.randn(d, ell - kk, dtype=Qw.dtype, device=dev)], 1)
+                        oms[pp] = Om / Om.norm(dim=0, keepdim=True)
                     for sd in strides:
-                        for sto in stores:
-                            st[(k, kk, sd, sto)] = [Om, Qw @ Om]
+                        for sto in filter(lambda x: run(sd, x), stores):
+                            Om = oms[int(sto[6:])] if sto.startswith("fp32_p") else oms[a.p]
+                            QO = Qw @ Om
+                            st[(k, kk, sd, sto)] = ([Om, Om[:, :kk].T @ QO[:, :kk], QO[:, kk:]] if sto == "core"
+                                                    else [Om, QO])
             elif t + 1 > a.reseed:
                 Xw = X * s0[k].unsqueeze(0)
                 since = t + 1 - a.reseed
                 for sd in strides:      # "sum" protocol: running sum of the samples since the last sketch
                     acc[(k, sd)] = Xw.clone() if (since - 1) % sd == 0 else acc[(k, sd)] + Xw
                 for kk in ks:
+                    if kk >= Xw.shape[1]:
+                        continue
                     for sd in strides:
                         if since % sd:
                             continue
                         b = beta ** sd
-                        for sto in stores:
+                        for sto in filter(lambda x: run(sd, x), stores):
+                            if sto == "core":
+                                Om, C, YG = st[(k, kk, sd, sto)]
+                                P = Xw @ Om
+                                C.mul_(b).add_(P[:, :kk].T @ P[:, :kk], alpha=1 - b)
+                                YG.mul_(b).add_(Xw.T @ P[:, kk:], alpha=1 - b)
+                                continue
                             Om, Y = st[(k, kk, sd, sto)]
                             if sto == "sum":
                                 S = acc[(k, sd)]
@@ -130,23 +192,40 @@ def main():
                 continue
             fits = {f"oracle{kk}": lowrank(T, kk)}
             for sd in strides:
-                for sto in stores:
-                    Om, Y = st[(k, kk, sd, sto)]
-                    Ql = nystrom(Y, Om).float()
+                for sto in filter(lambda x: run(sd, x), stores):
+                    if sto == "core":
+                        Om, C, YG = st[(k, kk, sd, sto)]
+                        Y = torch.cat([Om[:, :kk] @ C, YG], 1)
+                    else:
+                        Om, Y = st[(k, kk, sd, sto)]
+                    try:
+                        Ql = nystrom(Y, Om).float()
+                    except torch.linalg.LinAlgError:
+                        Ql = nystrom_pinv(Y, Om).float()
+                        row.setdefault("pinv_fallback", []).append(f"s{sd}_{sto}_{kk}")
                     Ql = sq.unsqueeze(1) * Ql * sq.unsqueeze(0)
                     Qs = Ql + torch.diag((diag[k].float() - Ql.diagonal()).clamp_min(0))
                     fits[f"s{sd}_{sto}_{kk}"] = lowrank(damp(Qs, a.delta), kk)
             for n, S in fits.items():
                 row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
-                row[f"{n}_hi"], row[f"{n}_lo"] = tails(T, 0.5 * (S + S.T))
+                if not a.no_tails:
+                    row[f"{n}_hi"], row[f"{n}_lo"] = tails(T, 0.5 * (S + S.T))
         rows.append(row)
         print(json.dumps({kk: (round(v, 4) if isinstance(v, float) else v) for kk, v in row.items()}), flush=True)
-    names = [n[:-7] for n in rows[0] if n.endswith("_closed")]
+    summarize(rows, a)
+
+
+def summarize(rows, a):
+    names = list(dict.fromkeys(n[:-7] for r in rows for n in r if n.endswith("_closed")))
     summary = {n: {"closed_median": float(torch.tensor([r[f"{n}_closed"] for r in rows if f"{n}_closed" in r]).median()),
-                   "hi_median": float(torch.tensor([r[f"{n}_hi"] for r in rows if f"{n}_hi" in r]).median())}
+                   "closed_min": float(torch.tensor([r[f"{n}_closed"] for r in rows if f"{n}_closed" in r]).min()),
+                   "worst_side": min((r for r in rows if f"{n}_closed" in r), key=lambda r: r[f"{n}_closed"])["module"]
+                   + "_" + min((r for r in rows if f"{n}_closed" in r), key=lambda r: r[f"{n}_closed"])["side"],
+                   "hi_median": (float("nan") if a.no_tails else
+                                 float(torch.tensor([r[f"{n}_hi"] for r in rows if f"{n}_hi" in r]).median()))}
                for n in names}
     print(json.dumps({"summary": summary}, indent=1))
-    json.dump(dict(args=vars(a), rows=rows, summary=summary), open(a.out, "w"), indent=1)
+    json.dump(dict(args=vars(a), n_sides=len(rows), rows=rows, summary=summary), open(a.out, "w"), indent=1)
 
 
 if __name__ == "__main__":
