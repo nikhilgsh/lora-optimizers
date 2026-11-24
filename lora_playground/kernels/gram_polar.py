@@ -5,7 +5,11 @@ r), c = 1 / ((‖X‖_F + eps) safety) from the first Gram's trace, R = c² X X�
 
     M = a I + b R + c_t R²,   Q <- M Q,   R <- (M R) M,
     restart (t = restart_at + 1, Q_r = Q): X1 = Q_r (c X), R = X1 X1ᵀ, Q = I     (in d-space, as the fp32 path)
-    out = Q X1                (Ys given: out = c (Q Q_r) Y)
+    out = Q X1
+
+With an output operand Y (Ys given, the recipe's cw_fold_apply) or a precomputed first Gram (grams_in, fold_2pass) the
+restart is in r x r space instead, R = sym(c² Q_r G0 Q_rᵀ) with G0 = X Xᵀ formed at tf32x3 (~fp32), and
+out = c (Q Q_r) Y: X is read once, by the first Gram, and nothing d-sized is written but the output.
 
 What changes is where the bytes go. The r x r products are memory-bound at fp32, so R, M, Q and M R are stored in
 fp16 (every product accumulates in fp32), M is formed in the R² product's epilogue (R² never reaches memory), and M Q
@@ -13,9 +17,15 @@ and M R are one kernel sharing the M tiles. Products whose result is not used ar
 and the R update at the last step and at the step before the restart. The d-sized products: the first Gram reads the
 fp32 X at TF32 operands (fp32 result, so its trace is the norm; upper tiles only); the restart product rounds c X to
 fp16 as it loads it and writes X1 in fp16; the output product of a Y (not normalized, may exceed fp16's range) uses
-TF32 operands. Forming the restart Gram in r-space instead, as Q_r (c² R0) Q_rᵀ (no X1 written), was measured 0.5 ms
-faster per step but up to 10x less accurate than the TF32 path at Gram condition 1e6: R0 is a TF32 product, and Q_r
-amplifies its error.
+TF32 operands. The r-space restart needs the ~fp32 first Gram: from a TF32 R0 it was up to 10x less accurate than the
+TF32 path at Gram condition 1e6 (Q_r amplifies R0's error); the restart products are tf32x3 too.
+
+Under torch.compile an input that Inductor has not yet realized (a fused pointwise result, e.g. the recipe's z) is
+written to memory once PER USER-KERNEL ARGUMENT it is passed to (Triton 3.7 / torch 2.13: two kernels reading z, or one
+kernel taking it in two slots, store z twice). So unused pointer slots get a one-element placeholder, never another
+operand; the fp16 R is produced by a kernel (`_scast`), not a torch cast, so every r x r kernel reads one buffer; and
+the Ys path reads X in one kernel only (the reason for its r-space restart: the d-space restart read z in a second
+kernel, and the step wrote the recipe's z three times, cancelling the r x r savings).
 
 fp16 has TF32's 10-bit mantissa, so operand rounding matches the production TF32 path; the difference is that the
 fp16 path also rounds the stored intermediates. Accuracy against an fp64 run of the same iteration:
@@ -43,19 +53,93 @@ def _orient(Z):
     return (Z.transpose(-2, -1) if tall else Z), tall
 
 
+def _dummy(like, dtype=None):
+    """Placeholder for a kernel's unused pointer argument (see the module docstring)."""
+    return torch.empty(1, device=like.device, dtype=dtype or like.dtype)
+
+
 def _scale(R0, eps, safety_factor):
     tr = R0.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0)
     return 1.0 / ((tr.sqrt() + eps) * safety_factor)           # (N,)
 
 
+def _rr_ref(A, B, out_dtype, B2=None, E=None, coef=None):
+    """`_rr`'s arithmetic in torch (fp32-accumulated products of fp16-valued operands)."""
+    C = A.float() @ B.float()
+    if E is not None:
+        a, b, c = coef
+        C = c * C + b * E.float() + a * torch.eye(C.shape[-1], device=C.device)
+    C = C.to(out_dtype)
+    return (C, (A.float() @ B2.float()).to(out_dtype)) if B2 is not None else C
+
+
+def _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr, scast, restart):
+    """The fp16k iteration from an unscaled ~fp32 first Gram G0 (N, r, r), restart in r x r space: R = c² G0 (fp16),
+    at the restart R = sym(c² Q_r G0 Q_rᵀ) from the fp16-valued Q_r (its rounding is a perturbation of Q, not an error
+    of the restart: the Gram is exact for the Q_r that Q_total carries). Returns (Q_total, c): Q_total = Q_last Q_r
+    (N, r, r) fp32 WITHOUT the scale c = 1 / ((‖X‖_F + eps) safety), (N,). `rr` / `scast` / `restart` (Q_r G0 Q_rᵀ
+    in fp32): the kernels or their torch references."""
+    N, r, dev = G0.shape[0], G0.shape[-1], G0.device
+    cx = _scale(G0, eps, safety_factor)
+    R = scast(G0, cx, sym=True)
+    Q, Qr = None, None
+    nsteps = len(coeffs)
+    eye = lambda: torch.eye(r, dtype=H, device=dev).expand(N, r, r).contiguous()
+    for t, (a, b, c) in enumerate(coeffs, start=1):
+        if restart_at is not None and t == restart_at + 1:
+            Qr = Q if Q is not None else eye()
+            R = scast(restart(Qr, G0), cx, sym=True)
+            Q = None
+        M = rr(R, R, H, E=R, coef=(a, b, c))
+        need_R = t != nsteps and t != restart_at
+        if Q is None:
+            Q = M
+            MR = rr(M, R, H) if need_R else None
+        elif need_R:
+            Q, MR = rr(M, Q, H, B2=R)
+        else:
+            Q = rr(M, Q, H)
+        if need_R:
+            R = rr(MR, M, H)
+    if Q is None:
+        Q = eye()
+    return (rr(Q, Qr, torch.float32) if Qr is not None else Q.float()), cx
+
+
 # ── eager reference ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def polar_express_gram_fp16k_ref(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1.05, Ys=None, dweights=None):
+def _scast_ref(G, cx, sym=False):
+    """`_scast`'s arithmetic: fp16 of c² G (sym: of c² (G + Gᵀ) / 2)."""
+    G = G.float()
+    if sym:
+        G = 0.5 * (G + G.transpose(-2, -1))
+    return (G * cx.view(-1, 1, 1).square()).to(H)
+
+
+def polar_express_gram_fp16k_ref(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1.05, Ys=None, dweights=None,
+                                 grams_in=None, return_q=False):
     """The kernel path's arithmetic with torch ops: f(a, b) = a.float() @ b.float() on fp16-valued operands is the
     fp32-accumulated product (fp16 -> fp32 and fp16 -> TF32 are exact); h = round to fp16. Returns fp32 outputs in
-    the inputs' orientations. dweights: see `polar_express_gram_fp16k` (returns the parts instead)."""
+    the inputs' orientations. dweights: see `polar_express_gram_fp16k` (returns the parts instead); grams_in /
+    return_q: see `polar_express_gram_fp16k`."""
     def f(a, b):
         return a.float() @ b.float()
+
+    if grams_in is not None or Ys is not None:
+        views, talls = zip(*[_orient(Z.float()) for Z in Zs])
+        sizes = [v.shape[0] for v in views]
+        G0 = (torch.cat([g.float() for g in grams_in]) if grams_in is not None
+              else torch.cat([(v.double() @ v.double().transpose(-2, -1)).float() for v in views]))
+        # the kernels' tf32x3 products are ~fp32; fp64 here so a CUDA fallback does not run them at TF32
+        Qt, cx = _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr=_rr_ref, scast=_scast_ref,
+                          restart=lambda Qh, G: ((Qh.double() @ G.double()) @ Qh.double().transpose(-2, -1)).float())
+        if grams_in is not None:
+            return list((Qt * cx.view(-1, 1, 1)).split(sizes))
+        outs = []
+        for q, y, s, tall in zip(Qt.split(sizes), Ys, cx.split(sizes), talls):
+            o = s.view(-1, 1, 1) * (q @ _orient(y.float())[0])
+            outs.append(o.transpose(-2, -1) if tall else o)
+        return outs
 
     views, talls = zip(*[_orient(Z.float()) for Z in Zs])
     sizes = [v.shape[0] for v in views]
@@ -83,10 +167,9 @@ def polar_express_gram_fp16k_ref(Zs, coeffs, restart_at=2, eps=1e-8, safety_fact
     if dweights is not None:
         return list(Q.split(sizes)), X1, Wd
     outs = []
-    if Ys is not None or X1 is None:          # out = c (Q Q_r) Y (Y = X0 when no Ys and no restart ran)
-        Qt = f(Q, Qr) if Qr is not None else Q.float()
-        srcs = [_orient(y.float())[0] for y in Ys] if Ys is not None else views
-        for q, y, s, tall in zip(Qt.split(sizes), srcs, cx.split(sizes), talls):
+    if X1 is None:                            # no restart ran: out = c Q X0
+        Qt = Q.float()
+        for q, y, s, tall in zip(Qt.split(sizes), views, cx.split(sizes), talls):
             o = s * (q @ y)
             outs.append(o.transpose(-2, -1) if tall else o)
         return outs
@@ -233,6 +316,30 @@ if triton is not None:
         tl.store(O + b * s_ob + rm[:, None] * s_or + rn[None, :] * s_od, acc.to(O.dtype.element_ty), mask=nmask)
 
 
+if triton is not None:
+    @triton.jit
+    def _scast_kernel(G, S, O, r, SYM: tl.constexpr, BM: tl.constexpr):
+        """O[b] = fp16(S[b]² G[b]) (SYM: of S[b]² (G[b] + G[b]ᵀ) / 2); G (N, r, r) fp32 contiguous."""
+        pid = tl.program_id(0)
+        b = tl.program_id(1).to(tl.int64)
+        nt = r // BM
+        rm = (pid // nt) * BM + tl.arange(0, BM)
+        rn = (pid % nt) * BM + tl.arange(0, BM)
+        base = b * r * r
+        g = tl.load(G + base + rm[:, None] * r + rn[None, :])
+        if SYM:
+            g = 0.5 * (g + tl.load(G + base + rn[None, :] * r + rm[:, None]))
+        s = tl.load(S + b)
+        tl.store(O + base + rm[:, None] * r + rn[None, :], (g * (s * s)).to(O.dtype.element_ty))
+
+
+def _scast(G, cx, sym=False, BM=64):
+    N, r, _ = G.shape
+    O = torch.empty((N, r, r), dtype=H, device=G.device)
+    _scast_kernel[((r // BM) ** 2, N)](G, cx, O, r, SYM=sym, BM=BM, num_warps=4)
+    return O
+
+
 RR_CFG = dict(BM=64, BN=64, BK=64, num_warps=4, num_stages=3)
 GRAM_CFG = dict(BM=128, BK=32, num_warps=8, num_stages=3)
 # weighted Gram (two accumulators) and, on the dweights path, the first (TF32) Gram: 64-row tiles, measured on the
@@ -252,7 +359,8 @@ def _rr(A, B, out_dtype, B2=None, E=None, coef=(0.0, 0.0, 0.0), cfg=None):
     C = torch.empty((N, r, r), dtype=out_dtype, device=A.device)
     C2 = torch.empty((N, r, r), dtype=out_dtype, device=A.device) if B2 is not None else None
     grid = ((r // cfg["BM"]) * (r // cfg["BN"]), N)
-    _rr_kernel[grid](A, B, B if B2 is None else B2, A if E is None else E, C, A if C2 is None else C2,
+    dmy = _dummy(A)
+    _rr_kernel[grid](A, B, dmy if B2 is None else B2, dmy if E is None else E, C, dmy if C2 is None else C2,
                      float(coef[0]), float(coef[1]), float(coef[2]), r,
                      HAS2=B2 is not None, POLY=E is not None, **cfg)
     return (C, C2) if B2 is not None else C
@@ -267,7 +375,8 @@ def _gram(X, out_dtype, s=None, tf32=False, cfg=None, w=None):
     CW = torch.empty((n, r, r), dtype=torch.float32, device=X.device) if w is not None else None
     BM = cfg["BM"] if r % cfg["BM"] == 0 else 64
     grid = ((r // BM) ** 2, n)
-    _gram_kernel[grid](X, X if s is None else s, C, X if w is None else w, C if CW is None else CW,
+    dmy = _dummy(X, torch.float32)
+    _gram_kernel[grid](X, dmy if s is None else s, C, dmy if w is None else w, dmy if CW is None else CW,
                        r, d, X.stride(0), X.stride(1), X.stride(2), C.stride(0), 0 if w is None else w.stride(0),
                        TF32=tf32, SCALE=s is not None, WGT=w is not None, BM=BM, BK=cfg["BK"],
                        num_warps=cfg["num_warps"], num_stages=cfg["num_stages"])
@@ -281,7 +390,7 @@ def _left(Qm, X, out_dtype, s=None, tf32=False, cfg=None):
     O = torch.empty((n, r, d), dtype=out_dtype, device=X.device)
     BM = cfg["BM"] if r % cfg["BM"] == 0 else 64
     grid = (r // BM, triton.cdiv(d, cfg["BN"]), n)
-    _left_kernel[grid](Qm, X, Qm if s is None else s, O, r, d, X.stride(0), X.stride(1), X.stride(2),
+    _left_kernel[grid](Qm, X, _dummy(X, torch.float32) if s is None else s, O, r, d, X.stride(0), X.stride(1), X.stride(2),
                        O.stride(0), O.stride(1), O.stride(2), TF32=tf32, SCALE=s is not None, BM=BM, BN=cfg["BN"],
                        BK=cfg["BK"], num_warps=cfg["num_warps"], num_stages=cfg["num_stages"])
     return O
@@ -297,7 +406,7 @@ def kernel_applies(Zs, Ys=None):
 
 
 def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1.05, Ys=None, kernel=None,
-                             dweights=None):
+                             dweights=None, grams_in=None, return_q=False):
     """msign of each Z in `Zs` ((n_i, p_i, q_i), common small side r, not normalized), or msign(Z) T for Y = Z T when
     `Ys` is given; fp32 outputs in the inputs' orientations. `coeffs`: the (a, b, c) per step. kernel=None decides
     the tl.dot capability here (eager callers); a traced caller passes the decision it made outside the trace
@@ -306,7 +415,24 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     parts instead, (Qs, X1s, Ws) per Z: the final Q (n_i, r, r) fp16 and the restart's X1 (n_i, r, d) fp16 (output
     = Q X1 in the small-side-first orientation), and W = X1 diag(w) X1ᵀ (fp32), formed in the kernel that forms
     X1's Gram. A caller then has ‖diag(u) (Q X1) diag(√w)‖²_F = Σ_i u_i² (Q W Qᵀ)_ii from r x r quantities and
-    applies Q X1 itself (kernels/dimuon_fused.py)."""
+    applies Q X1 itself (kernels/dimuon_fused.py).
+    grams_in, return_q (together, no Ys; cw_lowp_gemms fold_2pass): one precomputed unscaled first Gram per Z
+    (n_i, r, r), the Zs read only for their batch sizes; returns per Z the fp32 Q_total with the 1 / ((‖Z‖_F + eps)
+    safety) scale folded in. Ys and grams_in restart in r x r space (`_fp16k_q`)."""
+    if grams_in is not None or return_q:
+        if grams_in is None or not return_q or Ys is not None:
+            raise ValueError("grams_in / return_q go together, without Ys")
+        if kernel is None:
+            kernel = grams_in[0].is_cuda and triton_dot_ok(grams_in[0].device.index or 0)
+        r = grams_in[0].shape[-1]
+        if not (kernel and triton is not None and grams_in[0].is_cuda and r % 64 == 0):
+            return polar_express_gram_fp16k_ref(Zs, coeffs, restart_at, eps, safety_factor, grams_in=grams_in,
+                                                return_q=True)
+        from lora_playground.kernels.gram import bmm
+        G0 = torch.cat([g.float() for g in grams_in])
+        Qt, cx = _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr=_rr, scast=_scast,
+                          restart=lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+        return list((Qt * cx.view(-1, 1, 1)).split([Z.shape[0] for Z in Zs]))
     Zs = [Z.float() for Z in Zs]
     Ys = None if Ys is None else [Y.float() for Y in Ys]
     if dweights is not None and (Ys is not None or restart_at is None or len(coeffs) < restart_at + 1):
@@ -319,20 +445,30 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     sizes = [v.shape[0] for v in views]
     offs = [sum(sizes[:i]) for i in range(len(sizes))]
     N, r, dev = sum(sizes), views[0].shape[-2], views[0].device
+    if Ys is not None:      # X read once (the tf32x3 first Gram), restart in r x r space, out = c (Q Q_r) Y at TF32
+        from lora_playground.kernels.gram import bmm, gram_corr
+        G0 = torch.cat([gram_corr(v, precision="tf32x3") for v in views])
+        Qt, cx = _fp16k_q(G0, coeffs, restart_at, eps, safety_factor, rr=_rr, scast=_scast,
+                          restart=lambda Qh, G: bmm(bmm(Qh, G), Qh.transpose(-2, -1)))
+        outs = [_left(Qt[o:o + n], _orient(y)[0], torch.float32, s=cx[o:o + n], tf32=True)
+                for y, o, n in zip(Ys, offs, sizes)]
+        return [o.transpose(-2, -1) if tall else o for o, tall in zip(outs, talls)]
     R0 = torch.cat([_gram(v, torch.float32, tf32=True, cfg=None if dweights is None else GRAMW_CFG) for v in views])
     cx = _scale(R0, eps, safety_factor)
-    R = (R0 * cx.view(-1, 1, 1).square()).to(H)
+    R = _scast(R0, cx)
     Q, Qr, X1 = None, None, None
     nsteps = len(coeffs)
     for t, (a, b, c) in enumerate(coeffs, start=1):
         if restart_at is not None and t == restart_at + 1:
             Qh = Q if Q is not None else torch.eye(r, dtype=H, device=dev).expand(N, r, r).contiguous()
             X1 = [_left(Qh[o:o + n], v, H, s=cx[o:o + n]) for v, o, n in zip(views, offs, sizes)]
+            # fp32 Grams rounded by `_scast` (scale 1): the same fp16 values as a direct fp16 store, but one realized
+            # buffer for the r x r kernels instead of a pending cat
             if dweights is None:
-                R = torch.cat([_gram(x1, H) for x1 in X1])
+                R = _scast(torch.cat([_gram(x1, torch.float32) for x1 in X1]), torch.ones(N, device=dev))
             else:
-                RW = [_gram(x1, H, w=w.float().contiguous()) for x1, w in zip(X1, dweights)]
-                R = torch.cat([c for c, _ in RW])
+                RW = [_gram(x1, torch.float32, w=w.float().contiguous()) for x1, w in zip(X1, dweights)]
+                R = _scast(torch.cat([c for c, _ in RW]), torch.ones(N, device=dev))
                 Wd = [cw for _, cw in RW]
             Qr, Q = Qh, None
         M = _rr(R, R, H, E=R, coef=(a, b, c))
@@ -350,10 +486,8 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
         Q = torch.eye(r, dtype=H, device=dev).expand(N, r, r).contiguous()
     if dweights is not None:
         return [Q[o:o + n] for o, n in zip(offs, sizes)], X1, Wd
-    if Ys is not None or X1 is None:          # out = c (Q Q_r) Y at TF32 (Y = X0 when no Ys and no restart ran)
-        Qt = _rr(Q, Qr, torch.float32) if Qr is not None else Q
-        srcs = [_orient(y)[0] for y in Ys] if Ys is not None else views
-        outs = [_left(Qt[o:o + n], y, torch.float32, s=cx[o:o + n], tf32=True) for y, o, n in zip(srcs, offs, sizes)]
+    if X1 is None:                            # no restart ran: out = c Q X0 at TF32
+        outs = [_left(Q[o:o + n], v, torch.float32, s=cx[o:o + n], tf32=True) for v, o, n in zip(views, offs, sizes)]
     else:
         outs = [_left(Q[o:o + n], x1, torch.float32) for x1, o, n in zip(X1, offs, sizes)]
     return [o.transpose(-2, -1) if tall else o for o, tall in zip(outs, talls)]

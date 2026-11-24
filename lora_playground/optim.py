@@ -5713,8 +5713,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (not self.use_polar or self.flat_outer, "the full msign direction (use_polar, not flat_outer)"),
             (self.msign != "full" or self.polar_method != "polar_express", "msign='full', polar_method='polar_express'"),
             (self.msign_precision not in ("fp32", "fp16", "fp16k"), "msign_precision 'fp32', 'fp16' or 'fp16k'"),
-            ("fold_zfree" in self._lowp_parts and self.msign_precision != "fp32",
-             "msign_precision 'fp32' with cw_lowp_gemms fold_zfree"),
+            ("fold_zfree" in self._lowp_parts and self.msign_precision != "fp32"
+             and not ("fold_2pass" in self._lowp_parts and self.msign_precision == "fp16k"),
+             "msign_precision 'fp32' with cw_lowp_gemms fold_zfree ('fp16k' too with fold_2pass)"),
             (self.head_split_msign != "off", "head_split_msign='off'"),
             (self.soap_v, "soap_v off"),
             (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0"),
@@ -5979,8 +5980,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 V = P @ C2
                 G = G0 + V @ P.transpose(-2, -1)
             Xs.append(X); Gs.append(0.5 * (G + G.transpose(-2, -1))); Vs.append(V)
-        QA, QB = msign_gram_shared((aA, aB), self.ns_steps, "fp32", self.eps, grams_in=Gs, return_q=True,
-                                   gram_kernel=kern, restart_mode="r")
+        p16k = self.msign_precision == "fp16k"
+        QA, QB = msign_gram_shared((aA, aB), self.ns_steps, "fp16k" if p16k else "fp32", self.eps, grams_in=Gs,
+                                   return_q=True, gram_kernel=kern and not p16k, restart_mode="r",
+                                   kernel=(self._msign_kernel and kern) if p16k else None)
         QA = QA / sA
         QB = QB / sB
         out = []
@@ -9982,13 +9985,17 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=No
     (`kernels.gram_polar.polar_express_gram_fp16k`); `kernel` is the tl.dot capability decided outside traced code
     (None: decided here, for eager callers).
     gram_corr, gram_kernel (fp32 only): see `_polar_express_gram_multi` (cw_lowp_gemms fold_zfree passes Zs = a).
-    grams_in, return_q (fp32 only): see `_polar_express_gram_multi` (cw_lowp_gemms fold_2pass)."""
+    grams_in, return_q (fp32 and fp16k): see `_polar_express_gram_multi` (cw_lowp_gemms fold_2pass); fp16k:
+    `kernels.gram_polar.polar_express_gram_fp16k` (restart_mode 'r' only)."""
     if precision == "fp16k":
         if gram_corr is not None:
             raise ValueError("gram_corr is the fp32 path's option")
         from lora_playground.kernels.gram_polar import polar_express_gram_fp16k
+        if grams_in is not None and restart_mode != "r":
+            raise ValueError("fp16k with grams_in restarts in r x r space (restart_mode 'r')")
         return polar_express_gram_fp16k(list(Zs), _polar_express_horizon_coeffs(nsteps), restart_at=2, eps=eps,
-                                        safety_factor=1.05, Ys=None if Ys is None else list(Ys), kernel=kernel)
+                                        safety_factor=1.05, Ys=None if Ys is None else list(Ys), kernel=kernel,
+                                        grams_in=None if grams_in is None else list(grams_in), return_q=return_q)
     if precision == "fp32":     # the norm from the first Gram's trace, the scale on r x r factors (no d-sized copy)
         return _polar_express_gram_multi(list(Zs), nsteps=nsteps, dtype=torch.float32, precision=precision,
                                          Ys=None if Ys is None else list(Ys), gram_norm_eps=eps,

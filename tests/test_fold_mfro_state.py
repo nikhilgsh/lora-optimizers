@@ -900,3 +900,44 @@ def test_gpu_mgram_wgram_kernel(with_state):
     if with_state:
         for k in ("BtB", "AAt"):
             assert _rel(s1[k], s0[k]) < 2e-3
+def test_fp16k_grams_in_return_q_close_to_fp64():
+    """msign_precision fp16k on a precomputed Gram (fold_2pass): Q_total y against the fp64 run of the same iteration
+    (grams_in, restart in r x r space), within the fp16k bar of tests/test_kernels_gram_polar.py (5e-3 with Ys).
+    Gram condition ~1e6, A and B orientation."""
+    from tests.test_msign_shared import _mats
+    g = torch.Generator().manual_seed(11)
+    d, k = 96, 6
+    for left in (False, True):
+        X = _mats(n=4, r=16, d=d, kappa=1e3) * 1e-3                              # (4, 16, d), cond(X Xᵀ) ~1e6
+        U = torch.linalg.qr(torch.randn(4, d, k, generator=g))[0]
+        C2 = -0.3 * torch.eye(k)
+        P = X @ U
+        V = P @ C2
+        yX = X + V @ U.transpose(-2, -1)
+        G = X @ X.transpose(-2, -1) + V @ P.transpose(-2, -1)
+        a = X.transpose(-2, -1) if left else X
+        from lora_playground.optim import _polar_express_gram_multi
+        want = _polar_express_gram_multi([a.double()], nsteps=8, dtype=torch.float64, gram_norm_eps=1e-8,
+                                         grams_in=[G.double()], return_q=True, restart_mode="r")[0]
+        want = want @ yX.double()
+        q32 = msign_gram_shared((a,), 8, grams_in=[G], return_q=True, restart_mode="r")[0]
+        q16 = msign_gram_shared((a,), 8, "fp16k", grams_in=[G], return_q=True, restart_mode="r")[0]
+        assert q16.dtype == torch.float32 and q16.shape == q32.shape
+        e16 = max(_rel((q16 @ yX).double()[i], want[i]) for i in range(4))
+        assert e16 < 5e-3, e16
+    with pytest.raises(ValueError, match="grams_in"):
+        msign_gram_shared((a,), 8, "fp16k", grams_in=[G], return_q=True)          # restart_mode 'd'
+
+
+def test_fold_2pass_fp16k_close_to_fp32():
+    """fold_2pass with msign_precision fp16k (accepted with fold_zfree only through fold_2pass) tracks the fp32 msign
+    over 7 steps with refreshes; fold_zfree alone still refuses fp16k."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": _ZF + ",fold_2pass", "cw_mfro_gram_resync": 3,
+            "cw_step_fuse": "mfro"}
+    m0, _ = _run(base)
+    m1, o1 = _run({**base, "msign_precision": "fp16k"})
+    assert o1.msign_precision == "fp16k"
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
+    with pytest.raises(ValueError, match="fold_zfree"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF, msign_precision="fp16k")
