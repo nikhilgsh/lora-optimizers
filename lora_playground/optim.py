@@ -2919,6 +2919,8 @@ class CurvatureWhitenLoRA(Optimizer):
         for g in getattr(self, "_mfro_grams", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
+        for v in getattr(self, "_fold_amax", {}).values():
+            torch._dynamo.mark_static_address(v)
         for v in (self.merged_fro_floor_hits, self.merged_fro_steps, getattr(self, "_lr_buf", None)):
             if isinstance(v, torch.Tensor):
                 torch._dynamo.mark_static_address(v)
@@ -4212,10 +4214,19 @@ class CurvatureWhitenLoRA(Optimizer):
                         if timer: timer.start("op_fold")
                         aA = _whA(inA) * _Qw.unsqueeze(1)
                         aB = _whB(inB) * _Pw.unsqueeze(-1)
-                        zA, yA = self._lowrank_zy(_lrg, "A", aA)
-                        zB, yB = self._lowrank_zy(_lrg, "B", aB)
+                        if "fold_fp16" in self._lowp_parts:     # exact power-of-two scales, removed below
+                            sA = self._fold_ascale(idxs, "A", aA)
+                            sB = self._fold_ascale(idxs, "B", aB)
+                            zA, yA = self._lowrank_zy_h(_lrg, "A", aA * sA)
+                            zB, yB = self._lowrank_zy_h(_lrg, "B", aB * sB)
+                        else:
+                            sA = sB = None
+                            zA, yA = self._lowrank_zy(_lrg, "A", aA)
+                            zB, yB = self._lowrank_zy(_lrg, "B", aB)
                         oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
                                                    Ys=(yA, yB))
+                        if sA is not None:
+                            oA = oA / sA; oB = oB / sB
                         WA = _whA(oA) * _Qw.unsqueeze(1)
                         WB = _whB(oB) * _Pw.unsqueeze(-1)
                         if timer: timer.stop()
@@ -5120,12 +5131,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # max-scaled): the low-rank R^-1/2 applies before and after msign (_lowrank_isqrt); "sketch" (bf16) or
         # "sketch_fp16" (fp16, per-pair max-scaled): the sketch increment Zwᵀ[Zw U | Zw G] (_lowrank_observe);
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
+        # "fold_fp16" (needs cw_fold_apply): the fold's two d-sized products in fp16 (`_lowrank_zy_h`).
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
-        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16"}
+        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
+                       "fold_fp16"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16")
+                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, fold_fp16")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c' are alternatives; pass one")
         for x in ("apply", "sketch", "mfro"):
@@ -5295,6 +5308,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._stacked_init(cw_stacked_state)
         self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
         self._mfro_grams = {}
+        self._fold_amax = {}        # fold_fp16: per (group, side) last step's max|a| per pair (see _fold_ascale)
         if self.cw_mfro_gram_resync:
             bad = [why for cond, why in (
                 (self.cw_mfro_gram_resync < 0, "cw_mfro_gram_resync >= 0"),
@@ -5393,6 +5407,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._fold_on = bool(cw_fold_apply)
         self.cw_fold_apply = self._fold_on
         if not self._fold_on:
+            if "fold_fp16" in self._lowp_parts:
+                raise ValueError("cw_lowp_gemms 'fold_fp16' requires cw_fold_apply")
             return
         bad = [why for cond, why in (
             (self.lowrank_rank <= 0, "lowrank_rank > 0"),
@@ -5449,6 +5465,52 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         P = U.transpose(-2, -1) @ a                                         # k x r
         CP = (kmh @ P) if kmh.dim() == 3 else kmh.unsqueeze(-1) * P
         E = U @ torch.cat([CP, C2 @ P], -1)                                 # d x 2r
+        r = a.shape[-1]
+        return a + E[..., :r], a + E[..., r:]
+
+    FOLD_FP16_FLOOR = 1e-20     # floor on the stored max|a| (an all-zero pair keeps a finite scale)
+
+    def _fold_ascale(self, idxs, side, a):
+        """fold_fp16: per-pair power-of-two scale 2^-ceil(log2 m) for the fold input a, m = max|a| of the PREVIOUS
+        step (msign is invariant to a's scale; the caller removes it exactly at the unwhiten). A stale m lets the
+        cast fuse into the kernel that forms a; with |a 2^-ceil(log2 m)| <= max|a_now| / m, the projection a U is
+        bounded by sqrt(d) max|a_now| / m (U's columns are unit), so fp16 holds unless max|a| grows ~700x in one
+        step at d = 8192. The first call per group (the eager first step) seeds m from the current a."""
+        key = (tuple(idxs), side)
+        cur = a.abs().amax(dim=(-2, -1)).clamp_min(self.FOLD_FP16_FLOOR)
+        buf = self._fold_amax.get(key)
+        if buf is None:
+            if torch.compiler.is_compiling():
+                raise RuntimeError("fold_fp16: scale buffer missing inside the traced step (the eager first step "
+                                   "creates it)")
+            buf = self._fold_amax[key] = cur.clone()
+        sc = torch.exp2(-torch.ceil(torch.log2(buf))).view(-1, 1, 1)
+        buf.copy_(cur)
+        return sc
+
+    @staticmethod
+    def _lowrank_zy_h(lr, side, a):
+        """`_lowrank_zy` with the two d-sized products in fp16 (fp32 accumulation): a (already scaled so |a| is
+        O(1), `_fold_ascale`) and U cast to fp16; the k x k core products P C, P C2 in fp32; their rows (A) /
+        columns (B) scaled by powers of two to max 1 before the expansion's fp16 cast and multiplied back in fp32
+        (the expansion output is then bounded by sqrt(k)). The residual a stays fp32."""
+        U16 = lr[side + "_h16"]
+        kmh = lr[side][2]
+        C2 = lr[side + "_sq"]
+        p2 = lambda x, dim: torch.exp2(torch.ceil(torch.log2(x.abs().amax(dim=dim, keepdim=True).clamp_min(1e-30))))
+        if side == "A":
+            P = (a.half() @ U16).float()                                    # r x k
+            PC = (P @ kmh) if kmh.dim() == 3 else P * kmh.unsqueeze(1)
+            M = torch.cat([PC, P @ C2], -2)                                 # 2r x k
+            sm = p2(M, -1)
+            E = ((M / sm).half() @ U16.transpose(-2, -1)).float() * sm      # 2r x d
+            r = a.shape[-2]
+            return a + E[..., :r, :], a + E[..., r:, :]
+        P = (U16.transpose(-2, -1) @ a.half()).float()                      # k x r
+        CP = (kmh @ P) if kmh.dim() == 3 else kmh.unsqueeze(-1) * P
+        M = torch.cat([CP, C2 @ P], -1)                                     # k x 2r
+        sm = p2(M, -2)
+        E = (U16 @ (M / sm).half()).float() * sm                            # d x 2r
         r = a.shape[-1]
         return a + E[..., :r], a + E[..., r:]
 
@@ -6582,6 +6644,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return out
 
     def _lowp_U(self, out, side, U):
+        if "fold_fp16" in self._lowp_parts:      # fp16 U for the fold (`_lowrank_zy_h`) and sketch_fp16c
+            out[side + "_h16"] = U.half()
         if "apply_fp16" in self._lowp_parts:     # low-precision copy of U for `_lowrank_isqrt` / `_lowrank_isq2`
             out[side + "_lp"] = U.to(torch.float16)
         elif "apply" in self._lowp_parts:
@@ -6721,7 +6785,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 # increment (scaled 2^-8) far below fp16's max; the scale comes back exactly in fp32.
                 c = self.SKETCH_FP16_PRESCALE
                 Zl = (Zw * c).half()
-                Ul = lr.get(side + "_lp") if (lr is not None and not self._lf_on) else None
+                Ul = (lr.get(side + "_h16", lr.get(side + "_lp")) if (lr is not None and not self._lf_on) else None)
                 Ul = U.half() if (Ul is None or Ul.dtype != torch.float16) else Ul
                 inc = (Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.half()], -1)).float()
                 Ny.mul_(cb).add_(inc, alpha=(1.0 - cb) / (c * c))
@@ -9102,7 +9166,7 @@ MSIGN_PRECISIONS = ("fp32", "fp16", "bf16")
 
 
 def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2,
-                              precision="fp32", Ys=None):
+                              precision="fp32", Ys=None, gram_norm_eps=None):
     """`_polar_express_gram_batched(X, nsteps, pre_norm="none")` for every X in `Xs`
     (each (n_i, p_i, q_i), already normalized), with the r x r Gram-space iterations of
     all of them run as ONE batch: every X must share its small side r = min(p_i, q_i).
@@ -9115,19 +9179,27 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
 
     Ys (optional, each shaped and scaled like its X): return Q_total Y instead of Q_total X0, i.e. msign(X) T for
     Y = X T (cw_fold_apply folds the unwhiten T into the output). The iteration, its restart and Q_total are
-    those of the plain call; Q_total = Q_last Q_restart is formed in r x r space."""
+    those of the plain call; Q_total = Q_last Q_restart is formed in r x r space.
+
+    gram_norm_eps (fp32 path only): the Xs (and Ys) are NOT normalized; each is taken as X / (‖X‖_F + eps), with
+    ‖X‖_F² = tr(X Xᵀ) read off the first Gram, and the per-matrix scale c = 1 / ((‖X‖_F + eps) safety) applied to
+    r x r quantities only (R = c² X Xᵀ, then c Q in every d-sized product) — no d-sized scaled copy of X or Y."""
+    if gram_norm_eps is not None and precision != "fp32":
+        raise ValueError("gram_norm_eps is the fp32 path's option")
     if precision != "fp32":
         return _polar_express_gram_multi_half(Xs, nsteps=nsteps, safety_factor=safety_factor,
                                               restart_at=restart_at, precision=precision, Ys=Ys)
     X0s, talls = [], []
+    pre = 1.0 if gram_norm_eps is not None else 1.0 / safety_factor
     for X in Xs:
         X = X.float()
         tall = X.shape[-2] > X.shape[-1]
-        X0s.append((X.transpose(-2, -1) if tall else X) / safety_factor)
+        X0s.append((X.transpose(-2, -1) if tall else X) * pre if pre != 1.0 else
+                   (X.transpose(-2, -1) if tall else X))
         talls.append(tall)
     X0s = [x.to(dtype) for x in X0s]
     Y0s = (None if Ys is None else
-           [((Y.float().transpose(-2, -1) if tall else Y.float()) / safety_factor).to(dtype) for Y, tall in zip(Ys, talls)])
+           [((Y.float().transpose(-2, -1) if tall else Y.float()) * pre).to(dtype) for Y, tall in zip(Ys, talls)])
     Qacc = None
     r = X0s[0].shape[-2]
     if any(x.shape[-2] != r for x in X0s):
@@ -9142,10 +9214,17 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
     try:
         eye_b = torch.eye(r, dtype=dtype, device=X0s[0].device).expand(sum(sizes), r, r)
         R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
+        cx = cy = None              # gram_norm_eps: per-matrix scale of X0s (until the restart) and of Y0s
+        if gram_norm_eps is not None:
+            tr = R.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0)
+            cx = cy = (1.0 / ((tr.sqrt() + gram_norm_eps) * safety_factor)).view(-1, 1, 1)
+            R = R * cx.square()
         Q = eye_b.clone()
         for t, (a, b, c) in enumerate(coeffs, start=1):
             if restart_at is not None and t == restart_at + 1:
-                X0s = [q @ x for q, x in zip(Q.split(sizes), X0s)]
+                Qs = Q if cx is None else Q * cx
+                X0s = [q @ x for q, x in zip(Qs.split(sizes), X0s)]
+                cx = None                                   # the restart's X0 carries the scale
                 R = torch.cat([x @ x.transpose(-2, -1) for x in X0s])
                 if Y0s is not None:
                     Qacc = Q if Qacc is None else Q @ Qacc
@@ -9159,6 +9238,10 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
             Q = new_Q
         if Y0s is not None and Qacc is not None:
             Q = Q @ Qacc
+        if Y0s is not None and cy is not None:
+            Q = Q * cy
+        elif Y0s is None and cx is not None:            # no restart ran: X0s still unscaled
+            Q = Q * cx
     finally:
         if use_tf32_guard:
             torch.backends.cuda.matmul.allow_tf32 = prev_tf32_matmul
@@ -9251,6 +9334,9 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None):
     Ys (optional, one per Z, same shape): return msign(Z) T for Y = Z T (scaled by the same 1 / (‖Z‖_F + eps)).
     The recipe's cw_fold_apply calls this with Y = a R̂^-1 for Z = a R̂^-1/2; DiMuon under dimuon_msign="gram"
     calls it without Ys: one routine, one iteration, for both."""
+    if precision == "fp32":     # the norm from the first Gram's trace, the scale on r x r factors (no d-sized copy)
+        return _polar_express_gram_multi(list(Zs), nsteps=nsteps, dtype=torch.float32, precision=precision,
+                                         Ys=None if Ys is None else list(Ys), gram_norm_eps=eps)
     nrm = [Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps for Z in Zs]
     Xs = [Z / n for Z, n in zip(Zs, nrm)]
     Y = None if Ys is None else [Yi / n for Yi, n in zip(Ys, nrm)]

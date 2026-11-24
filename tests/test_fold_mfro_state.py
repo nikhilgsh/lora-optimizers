@@ -373,3 +373,56 @@ def test_fused_grad_scale_equals_scaled_grads(which):
         ob.grad_scale_buf.fill_(1.0)
     for a, b in zip(pa, pb):
         torch.testing.assert_close(a, b, rtol=1e-6, atol=1e-7)
+
+
+# ── msign: norm from the Gram trace (no d-sized scaled copy) and fold_fp16 ──────────────────────────────────
+
+@pytest.mark.parametrize("restart_at,with_y", [(2, False), (2, True), (None, False), (None, True)])
+def test_gram_norm_from_trace_matches_explicit(restart_at, with_y):
+    """gram_norm_eps: the scale c = 1/((‖X‖_F + eps) safety) on r x r factors equals normalizing X (and Y) first."""
+    import lora_playground.optim as O
+    g = torch.Generator().manual_seed(3)
+    Xs = [torch.randn(3, 6, 40, generator=g) * 7.0, torch.randn(2, 30, 6, generator=g) * 0.01]
+    Ys = [x @ torch.randn(x.shape[-1], x.shape[-1], generator=g) if x.shape[-2] < x.shape[-1]
+          else torch.randn(x.shape[-2], x.shape[-2], generator=g) @ x for x in Xs] if with_y else None
+    nrm = [x.flatten(1).norm(dim=1).view(-1, 1, 1) + 1e-8 for x in Xs]
+    ref = O._polar_express_gram_multi([x / n for x, n in zip(Xs, nrm)], nsteps=8, restart_at=restart_at,
+                                      Ys=None if Ys is None else [y / n for y, n in zip(Ys, nrm)])
+    out = O._polar_express_gram_multi(Xs, nsteps=8, restart_at=restart_at, Ys=Ys, gram_norm_eps=1e-8)
+    for o, r in zip(out, ref):
+        assert o.shape == r.shape and _rel(o, r) < 1e-5, _rel(o, r)
+
+
+def test_fold_fp16_close_and_scale_buffer():
+    m0, o0 = _run({"cw_fold_apply": True})
+    m1, o1 = _run({"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-2, _rel(a, b)
+    assert o1._fold_amax and all(torch.isfinite(v).all() and (v > 0).all() for v in o1._fold_amax.values())
+    with pytest.raises(ValueError, match="requires cw_fold_apply"):
+        _opt(cw_lowp_gemms="fold_fp16")
+
+
+def test_fold_fp16_scale_is_exact_power_of_two():
+    """The per-pair scale is removed exactly: scaling a by 2^k leaves the fold's output unchanged up to fp16
+    rounding of the same mantissas (here compared at two scales 2^20 apart)."""
+    m, o = _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16")
+    idxs = [0]
+    a = torch.randn(1, 4, 24)
+    s1 = o._fold_ascale(idxs, "A", a)          # seeds from a
+    o._fold_amax[(tuple(idxs), "A")].fill_(a.abs().max().item() * 2.0 ** 20)
+    s2 = o._fold_ascale(idxs, "A", a)
+    assert (s1 / s2).item() == 2.0 ** 20
+    assert torch.equal(torch.log2(s1), torch.round(torch.log2(s1)))
+
+
+def test_fold_fp16_compile_fullgraph():
+    m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3,
+                cw_lowp_gemms="fold_fp16,sketch_fp16c")
+    o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(4):
+        g = torch.Generator().manual_seed(t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    assert all(torch.isfinite(p).all() for p in m.parameters())

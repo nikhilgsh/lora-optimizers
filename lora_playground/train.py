@@ -1539,7 +1539,10 @@ def make_parser():
                              "accumulation (default '' = none, every product fp32/TF32): 'apply' (the low-rank "
                              "R^-1/2 applies before and after msign), 'sketch' (the sketch increment "
                              "Zw^T [Zw U | Zw G]), 'mfro' (the r x r Grams of the merged-Frobenius magnitude rule); "
-                             "'apply_fp16' / 'sketch_fp16' / 'mfro_fp16': the same parts with max-scaled fp16 inputs.")
+                             "'apply_fp16' / 'sketch_fp16' / 'mfro_fp16': the same parts with max-scaled fp16 inputs; "
+                             "'sketch_fp16c': the sketch in fp16 with a constant prescale; 'fold_fp16' (needs "
+                             "--cw_fold_apply): the fold's two d-sized products in fp16, last step's per-pair "
+                             "max|a| as a power-of-two scale.")
     parser.add_argument("--cw_fold_apply", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: one R^-1 apply instead of the R^-1/2 applies before and after "
                              "msign (Gram-form msign, exact algebra; needs msign_precision fp32).")
