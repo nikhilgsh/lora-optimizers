@@ -4288,10 +4288,8 @@ class CurvatureWhitenLoRA(Optimizer):
                             # cw_step_fuse "mfro": y leaves the kernel that forms it already scaled by D / s
                             # (W = msign(z) y D / s comes out of msign's output product)
                             zA, yA = self._lowrank_zy_h(_lrg, "A", aA * sA, self._fold_fused,
-                                                        one="zy" in self._fuse_parts,
                                                         yscale=(_Qw.unsqueeze(1) / sA) if _fm else None)
                             zB, yB = self._lowrank_zy_h(_lrg, "B", aB * sB, self._fold_fused,
-                                                        one="zy" in self._fuse_parts,
                                                         yscale=(_Pw.unsqueeze(-1) / sB) if _fm else None)
                         else:
                             sA = sB = None
@@ -5539,9 +5537,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #         its operand y), and the merged rule takes its Grams and ||W||_F from W itself
     #         (`merged_fro_step_wgram`): no o-sized rescale pass, no norm reduction, no materialized unit direction
     #         or fp16 Gram operand. Same algebra; the self Grams are fp32/TF32 instead of mfro_fp16c's fp16.
-    # "zy": the fold_fp16 fold's z = a + E_z and y = a + E_y from one kernel that reads a once (`_lowrank_zy_h`
-    #       one=True); bitwise the same values.
-    FUSE_PARTS = ("u16", "mfro", "zy")
+    FUSE_PARTS = ("u16", "mfro")
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5577,14 +5573,6 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             ) if cond]
             if bad:
                 raise ValueError("cw_step_fuse 'mfro' requires " + ", ".join(bad))
-        if "zy" in parts:
-            bad = [why for cond, why in (
-                (not self._fold_on, "cw_fold_apply"),
-                ("fold_fp16" not in self._lowp_parts, "cw_lowp_gemms fold_fp16"),
-                (self._fold_fused, "cw_lowp_gemms without fold_fused (its kernel already forms z, y in one pass)"),
-            ) if cond]
-            if bad:
-                raise ValueError("cw_step_fuse 'zy' requires " + ", ".join(bad))
 
     def _u16_of(self, st, js=None):
         """fp16 U of a compact store (all members, or the rows `js`, a device index tensor): exactly the
@@ -5751,14 +5739,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return not ok
 
     @staticmethod
-    def _lowrank_zy_h(lr, side, a, fused=False, one=False, yscale=None):
+    def _lowrank_zy_h(lr, side, a, fused=False, yscale=None):
         """`_lowrank_zy` with the two d-sized products in fp16 (fp32 accumulation): a (already scaled so |a| is
         O(1), `_fold_ascale`) and U cast to fp16; the k x k core products P C, P C2 in fp32; their rows (A) /
         columns (B) scaled by powers of two to max 1 before the expansion's fp16 cast and multiplied back in fp32
         (the expansion output is then bounded by sqrt(k)). The residual a stays fp32.
-        one (cw_step_fuse "zy"): z and y as the two halves of ONE (n, 2, ., .) tensor, a + [E_z; E_y], formed by one
-        kernel that reads a once (two kernels each re-read a); the same elementwise arithmetic, so bitwise the
-        same values. yscale (broadcastable to y): y is returned multiplied by it, in the kernel that forms y."""
+        yscale (broadcastable to y): y is returned multiplied by it, in the kernel that forms y (cw_step_fuse
+        "mfro"). Forming z and y as the two halves of one (n, 2, ., .) tensor so a is read once was measured
+        SLOWER on Blackwell under torch 2.7 and 2.13 (Inductor then splits it worse), so z and y stay separate."""
         U16 = lr[side + "_h16"]
         kmh = lr[side][2]
         C2 = lr[side + "_sq"]
@@ -5775,11 +5763,6 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 z, y = fold_expand(a.contiguous(), M16[:, :r], sm[:, :r], M16[:, r:], sm[:, r:], U16, check=False)
                 return z, (y if yscale is None else y * yscale)
             E = ((M / sm).half() @ U16.transpose(-2, -1)).float() * sm      # 2r x d
-            if one:
-                ZY = a.unsqueeze(-3) + E.unflatten(-2, (2, r))                 # n x 2 x r x d
-                if yscale is not None:
-                    ZY = ZY * torch.stack([torch.ones_like(yscale), yscale], -3)
-                return ZY[..., 0, :, :], ZY[..., 1, :, :]
             y = a + E[..., r:, :]
             return a + E[..., :r, :], (y if yscale is None else y * yscale)
         P = (U16.transpose(-2, -1) @ a.half()).float()                      # k x r
@@ -5794,11 +5777,6 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                     check=False)
             return z, (y if yscale is None else y * yscale)
         E = (U16 @ (M / sm).half()).float() * sm                            # d x 2r
-        if one:
-            ZY = a.unsqueeze(-3) + E.unflatten(-1, (2, r)).movedim(-2, -3)     # n x 2 x d x r
-            if yscale is not None:
-                ZY = ZY * torch.stack([torch.ones_like(yscale), yscale], -3)
-            return ZY[..., 0, :, :], ZY[..., 1, :, :]
         y = a + E[..., r:]
         return a + E[..., :r], (y if yscale is None else y * yscale)
 
