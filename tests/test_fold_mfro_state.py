@@ -907,6 +907,58 @@ def test_mgram_matches_mfro():
         assert torch.equal(a, b)
 
 
+def test_mgram16_cpu_tracks_mgram():
+    """CPU (the fp16-rounded torch pair, `pair16_ref`): "mgram16" tracks "mgram" to fp16 operand rounding over 7 steps
+    with refreshes and the running Grams, its W-scale buffers are created and finite, and mgram16 alone is refused.
+    A compiled (fullgraph, static) run uses the stale ||W||_F scale and stays finite and close to the eager run."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,sketch_fp16c", "cw_mfro_gram_resync": 3}
+    m0, _ = _run({**base, "cw_step_fuse": "mfro,mgram"})
+    m1, o1 = _run({**base, "cw_step_fuse": "mfro,mgram,mgram16"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
+    keys = [k for k in o1._fold_amax if k[1] in ("mgA", "mgB")]
+    assert len(keys) >= 2 and all(torch.isfinite(o1._fold_amax[k]).all() for k in keys)
+    with pytest.raises(ValueError, match="mgram16"):
+        _opt(**base, cw_step_fuse="mfro,mgram16")
+    m2, o2 = _opt(**{**base, "cw_step_fuse": "mfro,mgram,mgram16"})
+    o2.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(7):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m2.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o2.step()
+    for a, b in zip(m2.parameters(), m1.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
+
+
+def test_mgram16w_cpu_tracks_mgram():
+    """CPU: "mgram16w" (fold_2pass's pass 2 writes W in fp16 with a per-pair power-of-two scale) tracks the fp32-W
+    path to fp16 rounding, eager and compiled (fullgraph, static: the stale ||W||_F scale); refused without
+    mgram16 or fold_2pass."""
+    base = {"cw_fold_apply": True, "cw_mfro_gram_resync": 3, "cw_lowp_gemms": _ZF + ",fold_2pass,sketch_fp16c"}
+    m0, _ = _run({**base, "cw_step_fuse": "mfro,mgram"})
+    m1, _ = _run({**base, "cw_step_fuse": "mfro,mgram,mgram16,mgram16w"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
+    m2, o2 = _opt(**{**base, "cw_step_fuse": "mfro,mgram,mgram16,mgram16w"})
+    o2.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(7):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m2.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o2.step()
+    for a, b in zip(m2.parameters(), m1.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 5e-3, _rel(a, b)
+    with pytest.raises(ValueError, match="mgram16w"):
+        _opt(**base, cw_step_fuse="mfro,mgram,mgram16w")
+    with pytest.raises(ValueError, match="mgram16w"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,sketch_fp16c", cw_step_fuse="mfro,mgram,mgram16,mgram16w")
+    for part in ("pass2_fp16x3", "pass2_fp16x2"):
+        with pytest.raises(ValueError, match=part):
+            _opt(cw_fold_apply=True, cw_lowp_gemms="fold_fp16,sketch_fp16c", cw_step_fuse=part)
+        _opt(**base, cw_step_fuse=part)
+
+
 def test_mgram_split_choice():
     """_mgram_split: the slice count that best fills the last wave (188 SMs, 128 tiles, r = k = 256: 7 active
     tiles per pair and slice), slices >= 1024 columns, ties to fewer slices; no SM count -> 1."""
@@ -918,11 +970,12 @@ def test_mgram_split_choice():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="GPU kernel")
-@pytest.mark.parametrize("with_state", [False, True])
-def test_gpu_mgram_wgram_kernel(with_state):
-    """The one-kernel Gram pair (fold_2pass.pass1, TF32) in merged_fro_step_wgram: updates, s and the advanced
-    running Grams agree with the torch products (fp32 reference) to TF32 accuracy; B's (n, d, r) W read in place."""
-    from lora_playground.kernels import fold_2pass as F2, triton_dot_ok
+@pytest.mark.parametrize("with_state,fp16", [(False, False), (True, False), (False, True), (True, True)])
+def test_gpu_mgram_wgram_kernel(with_state, fp16):
+    """The one-kernel Gram pair (fold_2pass.pass1, TF32; or mgram16's fp16-operand pair16 with per-pair power-of-two
+    scales, given per side as a tuple) in merged_fro_step_wgram: updates, s and the advanced running Grams agree with
+    the torch products (fp32 reference) to TF32 accuracy; B's (n, d, r) W read in place."""
+    from lora_playground.kernels import fold_2pass as F2, mgram16 as M16, triton_dot_ok
     from lora_playground.optim import merged_fro_step_wgram
     if not triton_dot_ok():
         pytest.skip("tl.dot does not compile here")
@@ -938,10 +991,11 @@ def test_gpu_mgram_wgram_kernel(with_state):
     try:
         s0, s1 = mk(), mk()
         dA0, dB0, sc0, _ = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, 4.0, state=s0)
-        dA1, dB1, sc1, _ = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, 4.0, state=s1,
-                                                 gram_pair=lambda X, U: F2.pass1(X, U, kernel=True,
-                                                                                 precision="tf32", BM=128,
-                                                                                 num_warps=8))
+        sc = lambda x: torch.exp2(8 - torch.ceil(torch.log2(x.square().sum((-2, -1)).sqrt())))
+        p16 = lambda X, U: M16.pair16(X, U, sc(X), sc(U), kernel=True, split=2)
+        gp = (p16, p16) if fp16 else (lambda X, U: F2.pass1(X, U, kernel=True, precision="tf32", BM=128,
+                                                            num_warps=8))
+        dA1, dB1, sc1, _ = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, 4.0, state=s1, gram_pair=gp)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = tf32
     assert _rel(sc1, sc0) < 2e-3

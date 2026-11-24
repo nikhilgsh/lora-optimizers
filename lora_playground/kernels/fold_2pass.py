@@ -176,7 +176,7 @@ def pass2_ref(Q, X, V, U16, colscale=None):
 
 if triton is not None:
     @triton.jit
-    def _pass2_kernel(Q, X, M, S, U, CS, O, R, D, K,
+    def _pass2_kernel(Q, X, M, S, U, CS, QS, O, R, D, K,
                       s_qb, s_qr, s_qc, s_xb, s_xr, s_xd, s_mb, s_mr, s_mk, s_sb, s_ub, s_ud, s_uk, s_cb,
                       s_ob, s_or, s_od,
                       BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, BK2: tl.constexpr, HAS_CS: tl.constexpr,
@@ -191,10 +191,29 @@ if triton is not None:
         acc = tl.zeros((BM, BN), dtype=tl.float32)
         qp = Q + b * s_qb + rm[:, None] * s_qr + rk[None, :] * s_qc
         xp = X + b * s_xb + rk[:, None] * s_xr + rn[None, :] * s_xd
-        for k0 in range(0, R, BK):
-            acc = tl.dot(tl.load(qp), tl.load(xp, mask=nmask, other=0.0), acc, input_precision=PREC)
-            qp += BK * s_qc
-            xp += BK * s_xr
+        if PREC == "fp16x3" or PREC == "fp16x2":
+            # fp16 operands, split in registers: Q (times its per-pair power-of-two scale) = Q_hi + Q_lo, and for
+            # fp16x3 X = X_hi + X_lo too; Q_hi X_hi + Q_lo X_hi (+ Q_hi X_lo), fp32 accumulation (the tf32x3 scheme
+            # on fp16 mma; X needs no scale: the fold_fp16 scale keeps |a| O(1))
+            qsc = tl.load(QS + b)
+            for k0 in range(0, R, BK):
+                q = tl.load(qp) * qsc
+                x = tl.load(xp, mask=nmask, other=0.0)
+                qh = q.to(tl.float16)
+                ql = (q - qh.to(tl.float32)).to(tl.float16)
+                xh = x.to(tl.float16)
+                acc = tl.dot(qh, xh, acc)
+                acc = tl.dot(ql, xh, acc)
+                if PREC == "fp16x3":
+                    acc = tl.dot(qh, (x - xh.to(tl.float32)).to(tl.float16), acc)
+                qp += BK * s_qc
+                xp += BK * s_xr
+            acc = acc * (1.0 / qsc)
+        else:
+            for k0 in range(0, R, BK):
+                acc = tl.dot(tl.load(qp), tl.load(xp, mask=nmask, other=0.0), acc, input_precision=PREC)
+                qp += BK * s_qc
+                xp += BK * s_xr
         rk2 = tl.arange(0, BK2)
         acc2 = tl.zeros((BM, BN), dtype=tl.float32)
         mp = M + b * s_mb + rm[:, None] * s_mr + rk2[None, :] * s_mk
@@ -218,28 +237,32 @@ def pass2_ok(X, U16, BM=64, BK2=64):
 
 
 def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32x3", BM=64, BN=64, BK=32, BK2=64,
-          num_warps=4, num_stages=3):
+          num_warps=4, num_stages=3, out_dtype=torch.float32):
     """O = Q X + (Q V) Uᵀ (fp32), times colscale (n, d) per column if given. Q (n, r, r), X (n, r, d) (any strides),
     V = P C2 (n, r, k) fp32, U16 (n, d, k) fp16. left: X is the transpose of a (n, d, r) tensor and the result is
     returned as (n, d, r) (the B side), written there directly by the kernel. Off the kernel: `pass2_ref` (the
-    fold_zfree arithmetic)."""
+    fold_zfree arithmetic). precision "fp16x3" / "fp16x2" (cw_step_fuse pass2_fp16x3 / pass2_fp16x2): Q a on fp16
+    mma with Q split hi + lo (and a too for fp16x3) after a per-pair power-of-two scale of Q. out_dtype float16 (cw_step_fuse mgram16w): the fp32 result rounded to fp16 at the store
+    (the caller scales Q so the result is inside fp16's range)."""
     n, r, d = X.shape
     if not kernel:
-        O = pass2_ref(Q, X, V, U16, None if colscale is None else colscale.unsqueeze(1))
+        O = pass2_ref(Q, X, V, U16, None if colscale is None else colscale.unsqueeze(1)).to(out_dtype)
         return O.transpose(-2, -1) if left else O
     QV = Q @ V                                      # r x r x k, fp32 (rounded to fp16 below anyway)
     sm = _p2(QV, -1)
     M16 = (QV / sm).half()
     smc = sm.reshape(n, r)
     if left:
-        out = torch.empty(n, d, r, device=X.device, dtype=torch.float32)
+        out = torch.empty(n, d, r, device=X.device, dtype=out_dtype)
         Ov = out.transpose(-2, -1)
     else:
-        out = Ov = torch.empty(n, r, d, device=X.device, dtype=torch.float32)
+        out = Ov = torch.empty(n, r, d, device=X.device, dtype=out_dtype)
     k = U16.shape[-1]
     cs = colscale if colscale is not None else smc
+    qs = (_p2(Q.reshape(n, -1), -1).reshape(n).reciprocal() if precision in ("fp16x3", "fp16x2")
+          else smc)      # Q's fp16 scale: max|Q qs| in (1/2, 1]
     _pass2_kernel[(triton.cdiv(d, BN), r // BM, n)](
-        Q, X, M16, smc, U16, cs, Ov, r, d, k, *Q.stride(), *X.stride(), *M16.stride(), smc.stride(0),
+        Q, X, M16, smc, U16, cs, qs, Ov, r, d, k, *Q.stride(), *X.stride(), *M16.stride(), smc.stride(0),
         *U16.stride(), cs.stride(0), *Ov.stride(),
         BM=BM, BN=BN, BK=BK, BK2=BK2, HAS_CS=colscale is not None, PREC=precision,
         num_warps=num_warps, num_stages=num_stages)

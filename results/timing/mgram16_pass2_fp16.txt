@@ -1,0 +1,44 @@
+fp16 tensor-core operands for polon's merged-rule Grams (cw_step_fuse mgram16 / mgram16w) and fold_2pass pass 2's Q a
+(cw_step_fuse pass2_fp16x3 / pass2_fp16x2). RTX PRO 6000 Blackwell, bw-torch28 (torch 2.13, Triton 3.7), one warm worker.
+
+Step timing: scripts/bench/optim_step_fast.py, one request, --reload_all --fullgraph --inductor coordinate_descent_tuning=1
+--env LORA_MSIGN_TF32=1 --steps 30 --warmup 8 --profile_steps 3. Base arm "pol" = recipe_b16 with
+--cw_fold_apply --cw_mfro_gram_resync 100 --cw_stacked_state --lowrank_state fp32 --lowrank_refresh_core ns
+--cw_lowp_gemms fold_fp16,sketch_fused,fold_zfree,fold_rrestart,fold_2pass
+--cw_step_fuse u16,mfro,mgram,mgram_split,sketch_g,sketch_wide,sketch_sq --msign_precision fp16k --optim_cuda_graph;
+each other arm appends the named parts to --cw_step_fuse.
+  mgram ms = the Gram-pair kernel per step (TF32 pass1 launches in pol = 4.69 total minus fold pass 1's 3.26).
+
+  arm         extra parts                               median ms   mgram ms   pass2 ms
+  pol         -                                         19.93       1.44       2.25
+  m16         mgram16                                   19.99       1.48       2.25
+  m16w        mgram16,mgram16w                          19.57       1.30       2.22
+  p2x3        pass2_fp16x3                              19.72       1.44       1.88
+  m16w_p2x3   mgram16,mgram16w,pass2_fp16x3             19.39       1.30       1.86
+  m16w_p2x2   mgram16,mgram16w,pass2_fp16x2             19.06       1.30       1.58
+
+Exactness: optim_step_fast --compare 10 (each arm vs pol in lockstep, same grads); max over matrices of
+||Δ_arm - Δ_pol||_F / ||Δ_pol||_F, beside the floor (pol vs itself with grads scaled by 1 + 2^-23).
+  arm         step 2     step 10    floor step 10
+  m16         8.8e-4     5.5e-4     6.8e-4
+  m16w        8.9e-4     5.6e-4     6.8e-4
+  p2x3        3.0e-4     1.1e-4     6.8e-4
+  p2x2        1.3e-4     1.0e-4     6.8e-4
+  m16w_p2x3   9.4e-4     5.2e-4     6.8e-4
+  m16w_p2x2   8.9e-4     5.6e-4     6.8e-4
+  (step-2 floor 1.28e-3)
+
+ckpt-562 step error (scripts/bench/perf_fixes_equiv.py, task_0 ckpt_step562, saved grads perf_equiv_grads562.pt,
+ref variant fold+mfrostate+notf32 = the exact fold step, eager; pass 2 precision via LORA_F2_DIAG knobs at every d):
+  pass 2 Q a     median rel err   max rel err
+  tf32x3 (base)  1.683e-3         3.835e-3
+  fp16x3         1.683e-3         3.836e-3
+  fp16x2         1.744e-3         4.242e-3
+  tf32           1.907e-3         5.001e-3
+
+Kernel microbench (scripts/bench/mgram16_micro.py, L2 flushed, summed over the 8 recipe_b16 side shapes, r = k = 256):
+  mgram pair: TF32 1.675 ms; fp16 operands cast in registers from fp32 W 1.62-1.66 (best tile configs); W stored fp16
+  1.40; W and factor both fp16 1.00. The pair is load-bound on its fp32 operands, not mma-bound, so only halving the
+  bytes read pays. Error vs fp64: TF32 7.2e-4 (G), fp16 4e-5..1.4e-4 (G), 2.9e-4 (H).
+  pass 2 (--pass2): tf32x3 2.773, fp16x3 2.536, fp16x2 2.214, tf32 1.806; fp16x3 slower at d = 512 (0.113 -> 0.128)
+  and n = 16, d = 2048 (0.140 -> 0.145), faster at d = 8192 (0.98 -> 0.84); hence PASS2_FP16_MIN_D = 2048.

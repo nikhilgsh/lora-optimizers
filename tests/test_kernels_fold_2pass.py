@@ -91,3 +91,37 @@ def test_pass1_rowmax_same_products(d, left, split):
     assert torch.equal(a, a0)
     Gr, Pr, Mr = pass1(a.cpu(), U.cpu(), left=left, rowmax=True)          # the torch reference path
     assert torch.equal(Mr, M.cpu())
+
+
+@gpu
+@pytest.mark.parametrize("d,left", [(1000, False), (2048, True)])
+def test_pass2_fp16_split_and_fp16_out(d, left):
+    """cw_step_fuse pass2_fp16x3 / pass2_fp16x2: Q a on fp16 mma (Q scaled per pair, split hi + lo; a split too for
+    x3) against fp64 on cancelling operands (|Q a| ~10x |O|): x3 within 2x of tf32x3's error, x2 within the fp16
+    rounding of a; any scale of Q (1e-6, 1e6) gives the same result up to that scale (the per-pair power-of-two
+    scale). mgram16w's fp16 output equals the fp32 output rounded."""
+    torch.backends.cuda.matmul.allow_tf32 = False
+    g = torch.Generator(device="cuda").manual_seed(3)
+    n, r, k = 3, 256, 256
+    U = torch.linalg.qr(torch.randn(n, d, k, device="cuda", generator=g))[0]
+    a = torch.randn((n, d, r) if left else (n, r, d), device="cuda", generator=g)
+    a = a + 30 * ((U @ torch.randn(n, k, r, device="cuda", generator=g)) if left else
+                  (torch.randn(n, r, k, device="cuda", generator=g) @ U.transpose(-2, -1))) / d ** 0.5
+    a = a / a.abs().amax((-2, -1), keepdim=True)
+    X = a.transpose(-2, -1) if left else a
+    V = (X @ U) @ (-0.9 * torch.eye(k, device="cuda"))
+    Q = torch.randn(n, r, r, device="cuda", generator=g) / r ** 0.5
+    cs = torch.rand(n, d, device="cuda", generator=g) + 0.5
+    ref = pass2_ref(Q.double(), X.double(), V, U.half(), cs.double().unsqueeze(1))
+    ref = ref.transpose(-2, -1) if left else ref
+    e = {p: _rel(pass2(Q, X, V, U.half(), colscale=cs, kernel=True, left=left, precision=p), ref)
+         for p in ("tf32x3", "fp16x3", "fp16x2")}
+    assert e["fp16x3"] < max(2 * e["tf32x3"], 1e-5), e
+    assert e["fp16x2"] < 2e-3, e
+    for s in (1e-6, 1e6):
+        o = pass2(Q * s, X, V, U.half(), colscale=cs, kernel=True, left=left, precision="fp16x3")
+        assert torch.isfinite(o).all() and _rel(o / s, ref) < max(2 * e["tf32x3"], 1e-5)
+    o32 = pass2(Q, X, V, U.half(), colscale=cs, kernel=True, left=left)
+    o16 = pass2(Q, X, V, U.half(), colscale=cs, kernel=True, left=left, out_dtype=torch.float16)
+    assert o16.dtype == torch.float16 and o16.shape == o32.shape
+    assert torch.equal(o16, o32.half())

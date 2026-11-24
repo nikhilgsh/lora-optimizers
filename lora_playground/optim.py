@@ -1639,7 +1639,7 @@ def _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, 
 
 
 def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC,
-                          state=None, gram_pair=None):
+                          state=None, gram_pair=None, w_scale=None):
     """merged_fro_step (factor_norm="fro") with the unit directions never formed: the Grams come from W itself,
         G_A = W_A W_Aᵀ,  ||W_A||_F² = tr G_A,  dA dAᵀ = G_A / ||W_A||²,  dA Aᵀ = (W_A Aᵀ) / ||W_A||
     (B mirrors, with the LoRA+ multiplier), and the update is returned as -(s / ||W_A||) W_A. Same algebra as
@@ -1648,11 +1648,17 @@ def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac
     W / max(||W||, tiny) = 0 does).
     gram_pair (cw_step_fuse "mgram"): a function (X, U) -> (X Xᵀ, X U) evaluated in ONE kernel over X's d tiles
     (`kernels.fold_2pass.pass1`, TF32): per side the self Gram and the cross product with the factor come from one
-    read of W (X = W_A, U = Aᵀ; X = W_Bᵀ, U = B), the self Gram's lower tiles mirrored instead of computed."""
-    WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
+    read of W (X = W_A, U = Aᵀ; X = W_Bᵀ, U = B), the self Gram's lower tiles mirrored instead of computed. A tuple
+    (pair_A, pair_B) gives each side its own function (cw_step_fuse "mgram16": per-side operand scales).
+    w_scale (cw_step_fuse "mgram16w"): (s_A, s_B), (n,) powers of two; WA, WB are then fp16 holding W s (read as is
+    by gram_pair, which returns the unscaled Grams), and the update divides the scale back out."""
+    if w_scale is None:
+        WA, WB = WA.float(), WB.float()
+    A, B = A.float(), B.float()
     if gram_pair is not None:
-        GA, HA = gram_pair(WA, A.transpose(-2, -1))                     # W_A W_Aᵀ, W_A Aᵀ
-        GB, HB = gram_pair(WB.transpose(-2, -1), B)                     # W_Bᵀ W_B, W_Bᵀ B
+        gpA, gpB = gram_pair if isinstance(gram_pair, tuple) else (gram_pair, gram_pair)
+        GA, HA = gpA(WA, A.transpose(-2, -1))                           # W_A W_Aᵀ, W_A Aᵀ
+        GB, HB = gpB(WB.transpose(-2, -1), B)                           # W_Bᵀ W_B, W_Bᵀ B
     else:
         GA = WA @ WA.transpose(-2, -1)
         GB = WB.transpose(-2, -1) @ WB
@@ -1676,6 +1682,8 @@ def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac
         dAAt = (WA @ A.transpose(-2, -1)) * va
     s, hit = _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, state)
     sv = s.view(-1, 1, 1)
+    if w_scale is not None:
+        va, vb = va / w_scale[0].view(-1, 1, 1), vb / w_scale[1].view(-1, 1, 1)
     return -(sv * va) * WA, -(sv * vb) * WB, s, hit
 
 
@@ -4440,6 +4448,7 @@ class CurvatureWhitenLoRA(Optimizer):
                     # (`msign_gram_shared` with the output operand Y, the routine DiMuon calls). B mirrors.
                     _fold = (_pic == 0 and getattr(self, "_fold_on", False) and _lrg is not None
                              and self._balance_capture is None and self._polar_pair_ok(inA, inB, grp))
+                    _w16s = None        # cw_step_fuse mgram16w: W's fp16 scales (s_A, s_B) when W is fp16
                     if _fold:
                         if timer: timer.start("op_fold")
                         aA = _whA(inA) * _Qw.unsqueeze(1)
@@ -4452,12 +4461,26 @@ class CurvatureWhitenLoRA(Optimizer):
                             # stored max|a| = max|a s| / s (s a power of two: exact), as `_fold_ascale` stores it
                             sA = self._fold_ascale(idxs, "A", None)
                             sB = self._fold_ascale(idxs, "B", None)
+                            _w16s = ((self._mgram16_xscale(idxs, "A"), self._mgram16_xscale(idxs, "B"))
+                                     if "mgram16w" in self._fuse_parts else None)   # W fp16 from pass 2 (traced)
                             WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB,
-                                                        amax_keys=((tuple(idxs), "A"), (tuple(idxs), "B")))
+                                                        amax_keys=((tuple(idxs), "A"), (tuple(idxs), "B")),
+                                                        w16=_w16s)
                         elif "fold_2pass" in self._lowp_parts:    # neither z nor y formed (see __init__)
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
-                            WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB)
+                            if "mgram16w" in self._fuse_parts and torch.compiler.is_compiling():
+                                # W written fp16 by pass 2, scaled by last step's ||W||_F (`_mgram16_pair`)
+                                _w16s = (self._mgram16_xscale(idxs, "A"), self._mgram16_xscale(idxs, "B"))
+                                WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB,
+                                                            w16=_w16s)
+                            else:
+                                WA, WB = self._fold_2pass_W(_lrg, aA * sA, aB * sB, sA, sB, _Qw, _Pw, _whA, _whB)
+                                if "mgram16w" in self._fuse_parts:    # eager: the current ||W||_F scale, cast here
+                                    _w16s = (self._mgram16_xscale(idxs, "A", WA),
+                                             self._mgram16_xscale(idxs, "B", WB.transpose(-2, -1)))
+                                    WA = (WA * _w16s[0].view(-1, 1, 1)).half()
+                                    WB = (WB * _w16s[1].view(-1, 1, 1)).half()
                         elif "fold_zfree" in self._lowp_parts:    # z never formed: Gram a aᵀ + P C2 Pᵀ (see __init__)
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
@@ -4637,7 +4660,9 @@ class CurvatureWhitenLoRA(Optimizer):
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
                         MERGED_FRO_FLOOR_FRAC,
                         state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None),
-                        gram_pair=self._mgram_fn(Aw))
+                        gram_pair=self._mgram_fn(Aw, idxs, (self._mfro_grams[tuple(idxs)]
+                                                            if self.cw_mfro_gram_resync else None), _w16s),
+                        w_scale=_w16s)
                 else:
                     dA, dB, s_m, hit = merged_fro_step(
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
@@ -5813,7 +5838,22 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #          compiled one); a GPU compiled step formed C2 in its own Inductor kernels, so there the two differ at
     #          rounding, below the 1-ulp gradient-perturbation floor (scripts/bench/optim_step_fast.py --compare).
     #          Not checkpointed (rebuilt from the loaded state). Off with lowrank_live_spectrum (K moves every step).
-    FUSE_PARTS = ("u16", "mfro", "mgram", "mgram_split", "sketch_g", "sketch_wide", "sketch_sq", "fcore")
+    # "mgram16": with "mgram", that kernel's operands in fp16 instead of TF32 (`kernels.mgram16.pair16`: fp32 tiles
+    #          scaled per pair by a power of two and cast in registers, fp32 accumulation, scales removed exactly).
+    #          fp16 mma runs ~2x TF32 on these shapes on RTX PRO 6000; both carry a 10-bit mantissa. W's scale is
+    #          from LAST step's ||W||_F (the trace of the Gram this kernel returned; `_mgram16_pair`), the factor's
+    #          from the running AAᵀ / BᵀB trace (cw_mfro_gram_resync) or the factor itself.
+    # "mgram16w": with "mgram16" and cw_lowp_gemms fold_2pass, pass 2 writes W in fp16 (already times that scale,
+    #          folded into its Q, rounded at the store), so the Gram kernel reads 2 bytes per W entry instead of 4 and
+    #          the update reads W in fp16 (-(s / (||W||_F scale)) W16). W carries fp16's rounding into the update.
+    # "pass2_fp16x3" / "pass2_fp16x2": with cw_lowp_gemms fold_2pass, pass 2's d-sized product Q a on fp16 mma instead
+    #          of tf32x3, on the side shapes with d >= PASS2_FP16_MIN_D (RTX PRO 6000, recipe_b16 pass 2 kernel,
+    #          scripts/bench/mgram16_micro.py --pass2: fp16x3 0.27 -> 0.25 ms at d = 2048, 0.98 -> 0.84 at d = 8192,
+    #          slower at d = 512). Q (per-pair power-of-two scale) split hi + lo, a split too (x3) or rounded once
+    #          (x2) (`kernels.fold_2pass.pass2`).
+    FUSE_PARTS = ("u16", "mfro", "mgram", "mgram_split", "mgram16", "mgram16w", "pass2_fp16x3", "pass2_fp16x2",
+                  "sketch_g", "sketch_wide", "sketch_sq", "fcore")
+    PASS2_FP16_MIN_D = 2048
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5878,6 +5918,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("cw_step_fuse 'mgram' requires 'mfro' (it forms mfro's Grams)")
         if "mgram_split" in parts and "mgram" not in parts:
             raise ValueError("cw_step_fuse 'mgram_split' requires 'mgram' (it splits that kernel's d range)")
+        if "mgram16" in parts and "mgram" not in parts:
+            raise ValueError("cw_step_fuse 'mgram16' requires 'mgram' (it changes that kernel's operand precision)")
+        for part in ("pass2_fp16x3", "pass2_fp16x2"):
+            if part in parts and "fold_2pass" not in self._lowp_parts:
+                raise ValueError(f"cw_step_fuse '{part}' requires cw_lowp_gemms fold_2pass (its pass 2)")
+        if "mgram16w" in parts and ("mgram16" not in parts or "fold_2pass" not in self._lowp_parts):
+            raise ValueError("cw_step_fuse 'mgram16w' requires 'mgram16' and cw_lowp_gemms fold_2pass (pass 2 "
+                             "writes W)")
         self._sm_count = (torch.cuda.get_device_properties(torch.cuda.current_device()).multi_processor_count
                           if "mgram_split" in parts and torch.cuda.is_available() else 0)
 
@@ -5996,9 +6044,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         r = a.shape[-1]
         return a + E[..., :r], a + E[..., r:]
 
-    def _mgram_fn(self, A):
+    MGRAM16_TARGET_LOG2 = 8     # mgram16: operands scaled to ||X s||_F <= 2^8 (|entries| <= 2^8, RMS ~2^8 / sqrt(r d))
+
+    def _mgram_fn(self, A, idxs=None, state=None, w_scale=None):
         """cw_step_fuse "mgram": the (X Xᵀ, X U) one-kernel pair for merged_fro_step_wgram, or None (torch
-        products). On the GPU kernel path when r is a multiple of the 64 tile; else the torch reference pair."""
+        products). On the GPU kernel path when r is a multiple of the 64 tile; else the torch reference pair.
+        "mgram16" (given the group's idxs): a (pair_A, pair_B) tuple of fp16-operand pairs (`_mgram16_pair`)."""
         if "mgram" not in self._fuse_parts:
             return None
         from lora_playground.kernels import fold_2pass as F2
@@ -6006,11 +6057,76 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         k = bool(self._fold_zfree_kernel) and r % 64 == 0
         # 128 x 128 tiles, 8 warps where r allows (recipe_b16, r = 256: step median 24.12 vs 24.51 ms with 64 x 64)
         bm, nw = (128, 8) if r % 128 == 0 else (64, 4)
+        if "mgram16" in self._fuse_parts and idxs is not None:
+            sms = self._sm_count
+            sp = ((lambda X, U: self._mgram_split(X.shape[0], r, U.shape[-1], X.shape[-1], bm, sms))
+                  if "mgram_split" in self._fuse_parts and k else (lambda X, U: 1))
+            return tuple(self._mgram16_pair(idxs, side, state, k, bm, nw, sp, None if w_scale is None else xs)
+                         for side, xs in zip(("A", "B"), w_scale or (None, None)))
         if "mgram_split" in self._fuse_parts and k:
             sms = self._sm_count
             return lambda X, U: F2.pass1(X, U, kernel=k, precision="tf32", BM=bm, num_warps=nw,
                                          split=self._mgram_split(X.shape[0], r, U.shape[-1], X.shape[-1], bm, sms))
         return lambda X, U: F2.pass1(X, U, kernel=k, precision="tf32", BM=bm, num_warps=nw)
+
+    def _mgram16_xscale(self, idxs, side, X=None):
+        """mgram16w: W's fp16 scale for pass 2's output. Traced step: from last step's stored ||W||_F (updated by
+        `_mgram16_pair`); eager (X = W in the small-side orientation): the current ||W||_F, stored."""
+        key, t, fl = (tuple(idxs), "mg" + side), self.MGRAM16_TARGET_LOG2, self.FOLD_FP16_FLOOR
+        if X is not None:
+            cur = X.float().square().sum((-2, -1)).sqrt().clamp_min(fl)
+            buf = self._fold_amax.get(key)
+            if buf is None:
+                buf = self._fold_amax[key] = cur.clone()
+            else:
+                buf.copy_(cur)
+            m = cur
+        else:
+            m = self._fold_amax.get(key)
+            if m is None:
+                raise RuntimeError("mgram16w: scale buffer missing inside the traced step (an eager step creates it)")
+        return torch.exp2(t - torch.ceil(torch.log2(m.clamp_min(fl))))
+
+    def _mgram16_pair(self, idxs, side, state, kernel, bm, nw, split_of, xs=None):
+        """cw_step_fuse "mgram16": the (X Xᵀ, X U) pair of one side (X = W_A, U = Aᵀ; X = W_Bᵀ, U = B) with fp16
+        operands (`kernels.mgram16.pair16`). Per-pair power-of-two scales 2^(t - ceil(log2 m)), t =
+        MGRAM16_TARGET_LOG2. For X, m = ||W||_F of the PREVIOUS step, from the trace of the Gram returned (no extra
+        read of W in the traced step), stored with the fold_fp16 magnitudes so `_fold_needs_eager` keeps the step
+        eager while a stored m sits at the floor (a zero W); |X s| <= 2^t ||W_now||_F / ||W_prev||_F, so fp16 holds
+        unless ||W||_F grows ~256x in one step. An eager step uses the current ||W||_F. For U, m = ||F||_F of the
+        current factor, from the running Gram's trace when `state` is given (else one read of the factor). The
+        scales come back exactly (fp32 epilogue). xs (mgram16w): X is already fp16 W xs (pass 2 wrote it); the
+        kernel reads it as is and the traced step stores ||W||_F from the returned Gram as above."""
+        from lora_playground.kernels.mgram16 import pair16
+        key, t, fl = (tuple(idxs), "mg" + side), self.MGRAM16_TARGET_LOG2, self.FOLD_FP16_FLOOR
+
+        def sc(m):
+            return torch.exp2(t - torch.ceil(torch.log2(m.clamp_min(fl))))
+
+        def pair(X, U):
+            if state is not None:
+                mu = state["AAt" if side == "A" else "BtB"].diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt()
+            else:
+                mu = U.square().sum((-2, -1)).sqrt()
+            buf = self._fold_amax.get(key)
+            if xs is not None:
+                G, H = pair16(X, U, xs, sc(mu), kernel=kernel, BM=bm, num_warps=nw, split=split_of(X, U))
+                if torch.compiler.is_compiling():
+                    buf.copy_(G.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt().clamp_min(fl))
+                return G, H
+            if not torch.compiler.is_compiling():
+                cur = X.square().sum((-2, -1)).sqrt().clamp_min(fl)
+                if buf is None:
+                    self._fold_amax[key] = cur.clone()
+                else:
+                    buf.copy_(cur)
+                return pair16(X, U, sc(cur), sc(mu), kernel=kernel, BM=bm, num_warps=nw, split=split_of(X, U))
+            if buf is None:
+                raise RuntimeError("mgram16: scale buffer missing inside the traced step (an eager step creates it)")
+            G, H = pair16(X, U, sc(buf), sc(mu), kernel=kernel, BM=bm, num_warps=nw, split=split_of(X, U))
+            buf.copy_(G.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt().clamp_min(fl))
+            return G, H
+        return pair
 
     @staticmethod
     def _mgram_split(n, r, k, d, bm, sms, min_slice=1024, max_split=4):
@@ -6122,7 +6238,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """fold_fp16: True while a stored max|a| sits at the floor (see `_fold_ascale`); one host read per step
         until it first clears, never after."""
         if getattr(self, "_fold_amax_ok", False) or not ({"fold_fp16", "sketch_fp16c"}
-                                                         & set(getattr(self, "_lowp_parts", ()))):
+                                                         & set(getattr(self, "_lowp_parts", ()))
+                                                         or "mgram16" in getattr(self, "_fuse_parts", ())):
             return False
         if not self._fold_amax:
             return True
@@ -6211,7 +6328,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             y = a + (U16 @ M16).float() * sm
         return a, y, (V, W)
 
-    def _fold_2pass_W(self, lr, aA, aB, sA, sB, Qw, Pw, whA, whB, amax_keys=None):
+    def _fold_2pass_W(self, lr, aA, aB, sA, sB, Qw, Pw, whA, whB, amax_keys=None, w16=None):
         """cw_lowp_gemms fold_2pass: W_A, W_B of the fold with neither z nor y formed. aA (n, r, d_in), aB (n, d_out, r)
         carry the fold_fp16 scales sA, sB (n, 1, 1). Per side in the small-side orientation X (aA; aBᵀ, a view):
         (G0, P) = (X Xᵀ, X U) in one pass (`kernels.fold_2pass.pass1`, tf32x3), V = P C2, G = G0 + V Pᵀ
@@ -6220,10 +6337,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         side's rows by P_w, written as (n, d_out, r)). A non-identity r-side whitener (rr_identity off) is applied
         after pass 2 instead, as the fold_zfree path does.
         amax_keys (cw_lowp_gemms fold_x1, traced): the `_fold_amax` keys of the A and B sides; pass 1 also returns
-        each row's max|a s| (`kernels.fold_2pass.pass1`, rowmax) and the stored max|a| becomes max|a s| / s."""
+        each row's max|a s| (`kernels.fold_2pass.pass1`, rowmax) and the stored max|a| becomes max|a s| / s. w16 (cw_step_fuse mgram16w, rr_identity): per side (n,)
+        powers of two; pass 2 then writes W w16 in fp16 (the scale folded into Q, exact)."""
         from lora_playground.kernels import fold_2pass as F2
         kern = self._fold_zfree_kernel
-        # LORA_F2_DIAG (diagnostic, eager steps only): comma list of "qa_tf32" (pass 2's Q a in TF32, not tf32x3), "gram64"
+        # LORA_F2_DIAG (diagnostic, eager steps only): comma list of "qa_tf32" (pass 2's Q a in TF32, not tf32x3;
+        # "qa_fp16x3" / "qa_fp16x2": fp16 split forms at every d), "gram64"
         # (G0 + V Pᵀ summed in fp64), "ref2" (pass 2 as fold_zfree's arithmetic, torch)
         diag = set() if torch.compiler.is_compiling() else set(os.environ.get("LORA_F2_DIAG", "").split(","))
         Xs, Gs, Vs = [], [], []
@@ -6264,8 +6383,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                            ("B", Xs[1], QB, Vs[1], Pw, whB, True)):
             U16 = lr[side + "_h16"]
             k2 = kern and X.shape[-2] % 64 == 0 and U16.shape[-1] % 64 == 0 and "ref2" not in diag
-            prec = "tf32" if "qa_tf32" in diag else "tf32x3"
-            if self.rr_identity:
+            # cw_step_fuse pass2_fp16x3 / pass2_fp16x2: Q a on fp16 mma (split hi + lo) where d >= PASS2_FP16_MIN_D
+            p2h = ("fp16x3" if "pass2_fp16x3" in self._fuse_parts else
+                   "fp16x2" if "pass2_fp16x2" in self._fuse_parts else None)
+            prec = ("tf32" if "qa_tf32" in diag else "fp16x3" if "qa_fp16x3" in diag else
+                    "fp16x2" if "qa_fp16x2" in diag else
+                    p2h if (p2h and X.shape[-1] >= self.PASS2_FP16_MIN_D) else "tf32x3")
+            if self.rr_identity and w16 is not None:
+                ws = w16[0 if side == "A" else 1].view(-1, 1, 1)
+                out.append(F2.pass2(Q * ws, X, V, U16, colscale=D.float().contiguous(), kernel=k2, left=left,
+                                    precision=prec, out_dtype=torch.float16))
+            elif self.rr_identity:
                 out.append(F2.pass2(Q, X, V, U16, colscale=D.float().contiguous(), kernel=k2, left=left,
                                     precision=prec))
             else:

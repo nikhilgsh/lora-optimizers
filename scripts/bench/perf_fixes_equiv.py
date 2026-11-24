@@ -65,7 +65,7 @@ def compare(ref, var):
             "median_rel_err": sorted(err)[len(err) // 2], "bitwise": all(e == 0.0 for e in err)}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--out", required=True)
@@ -85,7 +85,7 @@ def main():
                     help="at every fold call (variant with 'fold'), the msign Gram z zᵀ = a R^-1 aᵀ formed four ways vs "
                          "fp64: from z in TF32 (production), from a as a aᵀ + P C2 Pᵀ in IEEE fp32 and in TF32, and the "
                          "cancellation ratio ‖a aᵀ‖_F / ‖z zᵀ‖_F; printed as event gram_probe per group side")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     from lora_playground.train import build_model, build_optimizer_from_args, resolve_effective_optimizer
     dev = torch.device("cuda")
     torch.backends.cuda.matmul.allow_tf32 = True          # production (train.py) setting
