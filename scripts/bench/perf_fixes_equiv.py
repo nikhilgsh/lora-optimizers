@@ -7,6 +7,7 @@ every pair is captured at `_foreach_add_cast` (before the cast into the paramete
 sketch Ny after the step. Variants:
   ref           this tree's default
   apply|sketch|mfro|all   cw_lowp_gemms parts (set on the built optimizer; skipped on a tree without the option)
+  notf32                  TF32 off for that variant (e.g. ref+notf32, fold+notf32: the exact-arithmetic arbiter)
   fold, mfrostate         cw_fold_apply, cw_mfro_gram_resync (state re-formed exactly at the step); '+'-joined
                           with lowp parts, e.g. fold+mfrostate+apply_fp16+sketch_fp16+mfro_fp16
 Also records, per (group, side), the relative error of the bf16 sketch increment Zwᵀ[Zw U | Zw G] against fp32, and,
@@ -72,6 +73,7 @@ def main():
     ap.add_argument("--data_offset", type=int, default=300_000)
     ap.add_argument("--variants", default="ref,apply,sketch,mfro,all")
     ap.add_argument("--post_refresh", action="store_true")
+    ap.add_argument("--ref_variant", default="ref", help="the variant every other one is compared against")
     ap.add_argument("--grads_file", default=None, help="load the gradient from here if it exists, else save it "
                     "(so two trees step on the SAME gradient: a re-run backward is not bitwise)")
     ap.add_argument("--compare", default=None, help="another tree's <out>.pt: compare the two refs")
@@ -152,7 +154,11 @@ def main():
         apply_checkpoint(ck, bare_model=bare, optimizer=opt)
         opt._lr_cache = {}
         if has_opt:
-            toks = set() if v.startswith("ref") else set(v.split("+"))
+            toks = set() if v == "ref" else set(v.split("+")) - {"ref"}
+            # "notf32": every fp32 product of this variant in full fp32 (TF32 off): the arbiter between two
+            # TF32 variants (which of them is closer to the exact step)
+            torch.backends.cuda.matmul.allow_tf32 = "notf32" not in toks
+            toks.discard("notf32")
             fold, mstate = "fold" in toks, "mfrostate" in toks
             if fold and not any("UtU" in st for st in opt._lr_store.values()):
                 opt._fold_init(True)                    # validates the config and forms UᵀU
@@ -169,9 +175,9 @@ def main():
         log(event="variant", v=v, sec=round(rec["sec"], 2))
     optim_mod._foreach_add_cast = orig_add
 
-    ref = res["ref"]
+    ref = res[a.ref_variant]
     for v, rec in res.items():
-        if v == "ref":
+        if v == a.ref_variant:
             continue
         row = {"step1": compare(ref["d1"], rec["d1"])}
         if a.post_refresh:
