@@ -114,7 +114,7 @@ def test_kernel_matches_ref(nsteps, with_y):
     r = polar_express_gram_fp16k_ref(Zs, coeffs, Ys=Ys)
     f = _fp64(Zs, nsteps, Ys=Ys)
     for a, b, c, Z in zip(k, r, f, Zs):
-        assert a.shape == Z.shape and a.dtype == torch.float32 and a.is_contiguous()
+        assert a.shape == Z.shape and a.dtype == torch.float32
         assert _relerr(a, b).max() < 1e-2           # both ~3e-3 from fp64: rounding-noise level
         assert _relerr(a, c).max() < 5e-3
 

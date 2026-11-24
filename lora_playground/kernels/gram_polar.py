@@ -207,38 +207,46 @@ GRAM_CFG = dict(BM=128, BK=32, num_warps=8, num_stages=3)
 LEFT_CFG = dict(BM=128, BN=128, BK=32, num_warps=8, num_stages=3)
 
 
+# Every kernel writes only to a fresh contiguous tensor allocated here and returned (never into a view, never into an
+# aliased argument): under torch.compile a user kernel's mutated argument is functionalized (cloned), and a clone of
+# a view need not keep the strides read at trace time. Unused pointer arguments get a read-only input.
+
 def _rr(A, B, out_dtype, B2=None, E=None, coef=(0.0, 0.0, 0.0), cfg=None):
     cfg = cfg or RR_CFG
     N, r, _ = A.shape
     C = torch.empty((N, r, r), dtype=out_dtype, device=A.device)
-    C2 = torch.empty_like(C) if B2 is not None else C
+    C2 = torch.empty((N, r, r), dtype=out_dtype, device=A.device) if B2 is not None else None
     grid = ((r // cfg["BM"]) * (r // cfg["BN"]), N)
-    _rr_kernel[grid](A, B, B if B2 is None else B2, A if E is None else E, C, C2,
+    _rr_kernel[grid](A, B, B if B2 is None else B2, A if E is None else E, C, A if C2 is None else C2,
                      float(coef[0]), float(coef[1]), float(coef[2]), r,
                      HAS2=B2 is not None, POLY=E is not None, **cfg)
     return (C, C2) if B2 is not None else C
 
 
-def _gram_into(C, X, s=None, tf32=False, cfg=None):
-    """C (n, r, r) contiguous <- X Xᵀ (X (n, r, d) view; s (n,) fp32 scale applied to X before rounding to fp16)."""
+def _gram(X, out_dtype, s=None, tf32=False, cfg=None):
+    """X Xᵀ (n, r, r) for X (n, r, d) at any strides; s (n,) fp32 scale applied to X before rounding to fp16."""
     cfg = cfg or GRAM_CFG
     n, r, d = X.shape
+    C = torch.empty((n, r, r), dtype=out_dtype, device=X.device)
     BM = cfg["BM"] if r % cfg["BM"] == 0 else 64
     grid = ((r // BM) ** 2, n)
-    _gram_kernel[grid](X, C if s is None else s, C, r, d, X.stride(0), X.stride(1), X.stride(2), C.stride(0),
+    _gram_kernel[grid](X, X if s is None else s, C, r, d, X.stride(0), X.stride(1), X.stride(2), C.stride(0),
                        TF32=tf32, SCALE=s is not None, BM=BM, BK=cfg["BK"], num_warps=cfg["num_warps"],
                        num_stages=cfg["num_stages"])
+    return C
 
 
-def _left(Qm, X, O, s=None, tf32=False, cfg=None):
-    """O (n, r, d) view <- Q (s X)."""
+def _left(Qm, X, out_dtype, s=None, tf32=False, cfg=None):
+    """Q (s X) as a fresh contiguous (n, r, d) tensor; Q (n, r, r) contiguous, X (n, r, d) at any strides."""
     cfg = cfg or LEFT_CFG
     n, r, d = X.shape
+    O = torch.empty((n, r, d), dtype=out_dtype, device=X.device)
     BM = cfg["BM"] if r % cfg["BM"] == 0 else 64
     grid = (r // BM, triton.cdiv(d, cfg["BN"]), n)
     _left_kernel[grid](Qm, X, Qm if s is None else s, O, r, d, X.stride(0), X.stride(1), X.stride(2),
                        O.stride(0), O.stride(1), O.stride(2), TF32=tf32, SCALE=s is not None, BM=BM, BN=cfg["BN"],
                        BK=cfg["BK"], num_warps=cfg["num_warps"], num_stages=cfg["num_stages"])
+    return O
 
 
 def kernel_applies(Zs, Ys=None):
@@ -265,9 +273,7 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     sizes = [v.shape[0] for v in views]
     offs = [sum(sizes[:i]) for i in range(len(sizes))]
     N, r, dev = sum(sizes), views[0].shape[-2], views[0].device
-    R0 = torch.empty((N, r, r), dtype=torch.float32, device=dev)
-    for v, o, n in zip(views, offs, sizes):
-        _gram_into(R0[o:o + n], v, tf32=True)
+    R0 = torch.cat([_gram(v, torch.float32, tf32=True) for v in views])
     cx = _scale(R0, eps, safety_factor)
     R = (R0 * cx.view(-1, 1, 1).square()).to(H)
     Q, Qr, X1 = None, None, None
@@ -275,13 +281,8 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
     for t, (a, b, c) in enumerate(coeffs, start=1):
         if restart_at is not None and t == restart_at + 1:
             Qh = Q if Q is not None else torch.eye(r, dtype=H, device=dev).expand(N, r, r).contiguous()
-            X1 = []
-            R = torch.empty((N, r, r), dtype=H, device=dev)
-            for v, o, n in zip(views, offs, sizes):
-                x1 = torch.empty(v.shape, dtype=H, device=dev)
-                _left(Qh[o:o + n], v, x1, s=cx[o:o + n])
-                _gram_into(R[o:o + n], x1)
-                X1.append(x1)
+            X1 = [_left(Qh[o:o + n], v, H, s=cx[o:o + n]) for v, o, n in zip(views, offs, sizes)]
+            R = torch.cat([_gram(x1, H) for x1 in X1])
             Qr, Q = Qh, None
         M = _rr(R, R, H, E=R, coef=(a, b, c))
         need_R = t != nsteps and t != restart_at
@@ -296,17 +297,10 @@ def polar_express_gram_fp16k(Zs, coeffs, restart_at=2, eps=1e-8, safety_factor=1
             R = _rr(MR, M, H)
     if Q is None:
         Q = torch.eye(r, dtype=H, device=dev).expand(N, r, r).contiguous()
-    outs = []
     if Ys is not None or X1 is None:          # out = c (Q Q_r) Y at TF32 (Y = X0 when no Ys and no restart ran)
         Qt = _rr(Q, Qr, torch.float32) if Qr is not None else Q
-        for i, (Z, o, n) in enumerate(zip(Zs, offs, sizes)):
-            out = torch.empty(Z.shape, dtype=torch.float32, device=dev)
-            src = _orient(Ys[i])[0] if Ys is not None else views[i]
-            _left(Qt[o:o + n], src, _orient(out)[0], s=cx[o:o + n], tf32=True)
-            outs.append(out)
-        return outs
-    for i, (Z, o, n) in enumerate(zip(Zs, offs, sizes)):
-        out = torch.empty(Z.shape, dtype=torch.float32, device=dev)
-        _left(Q[o:o + n], X1[i], _orient(out)[0])
-        outs.append(out)
-    return outs
+        srcs = [_orient(y)[0] for y in Ys] if Ys is not None else views
+        outs = [_left(Qt[o:o + n], y, torch.float32, s=cx[o:o + n], tf32=True) for y, o, n in zip(srcs, offs, sizes)]
+    else:
+        outs = [_left(Q[o:o + n], x1, torch.float32) for x1, o, n in zip(X1, offs, sizes)]
+    return [o.transpose(-2, -1) if tall else o for o, tall in zip(outs, talls)]
