@@ -104,3 +104,4 @@ scripts/results/
 # Reference PDFs are a local reading store, not a build input: 233 MB that a
 # clone does not need. The companion .md notes stay tracked.
 docs/papers/*.pdf
+.optworker/
