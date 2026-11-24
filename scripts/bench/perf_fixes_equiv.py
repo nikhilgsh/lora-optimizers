@@ -76,6 +76,10 @@ def main():
     ap.add_argument("--ref_variant", default="ref", help="the variant every other one is compared against")
     ap.add_argument("--grads_file", default=None, help="load the gradient from here if it exists, else save it "
                     "(so two trees step on the SAME gradient: a re-run backward is not bitwise)")
+    ap.add_argument("--operand_stats", action="store_true",
+                    help="record max|x| and the fraction of 0 < |x| < 6.1e-5 (fp16 subnormal) of the fp16-candidate "
+                         "GEMM operands (fold apply input a and its k-projection, sketch input Zw, merged_fro "
+                         "operands A, B, dA, dB) during every variant's step; printed as event operand_stats")
     ap.add_argument("--compare", default=None, help="another tree's <out>.pt: compare the two refs")
     a = ap.parse_args()
     from lora_playground.train import build_model, build_optimizer_from_args, resolve_effective_optimizer
@@ -147,6 +151,41 @@ def main():
     def ny_state():
         return {f"{k}": s["Ny"].float().cpu().clone() for k, s in getattr(opt, "_lr_store", {}).items()}
 
+    stats = {}
+
+    def rec(name, x):
+        x = x.detach().float()
+        ax = x.abs()
+        nz = (ax > 0).sum().clamp_min(1)
+        st = stats.setdefault(name, {"amax": 0.0, "sub_frac": 0.0})
+        st["amax"] = max(st["amax"], ax.amax().item())
+        st["sub_frac"] = max(st["sub_frac"], (((ax > 0) & (ax < 6.1e-5)).sum() / nz).item())
+
+    if a.operand_stats:
+        LRc = optim_mod.LowRankCurvatureWhitenLoRA
+        orig_isq2, orig_obs, orig_mfro = LRc._lowrank_isq2, LRc._lowrank_observe, optim_mod.merged_fro_step
+
+        def isq2(lr, side, x):
+            rec(f"fold_a_{side}", x)
+            U = lr[side][0]
+            rec(f"fold_aU_{side}", (x @ U) if side == "A" else (U.transpose(-2, -1) @ x))
+            rec(f"fold_aUC2_{side}", ((x @ U) @ lr[side + "_sq"]) if side == "A"
+                else (lr[side + "_sq"] @ (U.transpose(-2, -1) @ x)))
+            return orig_isq2(lr, side, x)
+
+        def obs(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
+            r = gA.shape[1]
+            for side, Z in (("A", gA / r ** 0.5), ("B", gB.transpose(-2, -1) / r ** 0.5)):
+                rec(f"sketch_Zw_{side}", Z * self._store(idxs, side)["Dw"].rsqrt().unsqueeze(1))
+            return orig_obs(self, idxs, gA, PAinv, gB, QBinv, cb, lr)
+
+        def mfro(A, B, WA, WB, lr, *args, **kw):
+            rec("mfro_A", A); rec("mfro_B", B)
+            rec("mfro_dA", WA / WA.flatten(1).norm(dim=1).view(-1, 1, 1))
+            rec("mfro_dB", WB / WB.flatten(1).norm(dim=1).view(-1, 1, 1))
+            return orig_mfro(A, B, WA, WB, lr, *args, **kw)
+        LRc._lowrank_isq2, LRc._lowrank_observe, optim_mod.merged_fro_step = staticmethod(isq2), obs, mfro
+
     res, rows_out = {}, {}
     for v in a.variants.split(","):
         if not v.startswith("ref") and not has_opt:
@@ -174,6 +213,9 @@ def main():
         res[v] = rec
         log(event="variant", v=v, sec=round(rec["sec"], 2))
     optim_mod._foreach_add_cast = orig_add
+    if a.operand_stats:
+        for k, v in sorted(stats.items()):
+            log(event="operand_stats", name=k, **v)
 
     ref = res[a.ref_variant]
     for v, rec in res.items():
