@@ -477,3 +477,19 @@ def test_fold_fp16_from_lora_init_zero_B():
     assert o1._fold_amax_ok
     for a, b in zip(m1.parameters(), m0.parameters()):
         assert torch.isfinite(a).all() and _rel(a, b) < 1e-2, _rel(a, b)
+
+
+@pytest.mark.parametrize("gscale", [1.0, 1e-4])
+def test_sketch_fp16c_scale_free(gscale):
+    """sketch_fp16c's per-pair scale: Ny before the first refresh matches the fp32 sketch at any gradient scale (a
+    constant prescale lost the increment to fp16 subnormals at small scale: max|Zw| ~1e-3 early in B1 training)."""
+    def ny(parts):
+        m, o = _opt(cw_fold_apply=True, cw_lowp_gemms=parts, lowrank_refresh_every=50, lowrank_state="fp32")
+        for t in range(3):
+            g = torch.Generator().manual_seed(t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g) * gscale
+            o.step()
+        return [s["Ny"].clone() for s in o._lr_store.values()]
+    for a, b in zip(ny("sketch_fp16c"), ny("")):
+        assert b.abs().max() > 0 and _rel(a, b) < 2e-3, _rel(a, b)

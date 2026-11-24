@@ -5345,7 +5345,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise ValueError("cw_mfro_gram_resync requires " + ", ".join(bad))
         self._warm_linalg()
 
-    SKETCH_FP16_PRESCALE = 2.0 ** -4
+    SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
+    SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
 
     # ── cw_stacked_state: no per-step gather / scatter ─────────────────────────────────────────────────────
     # Per shape group, the factors A, B, their grads and the momentum m_A, m_B live in one stacked fp32 buffer
@@ -5495,7 +5496,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     FOLD_FP16_FLOOR = 1e-20     # floor on the stored max|a| (an all-zero pair keeps a finite scale)
 
-    def _fold_ascale(self, idxs, side, a):
+    def _fold_ascale(self, idxs, side, a, target_log2=0):
         """fold_fp16: per-pair power-of-two scale 2^-ceil(log2 m) for the fold input a, m = max|a| of the PREVIOUS
         step (msign is invariant to a's scale; the caller removes it exactly at the unwhiten). A stale m lets the
         cast fuse into the kernel that forms a; with |a 2^-ceil(log2 m)| <= max|a_now| / m, the projection a U is
@@ -5512,17 +5513,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 buf = self._fold_amax[key] = cur.clone()
             else:
                 buf.copy_(cur)
-            return torch.exp2(-torch.ceil(torch.log2(cur))).view(-1, 1, 1)
+            return torch.exp2(target_log2 - torch.ceil(torch.log2(cur))).view(-1, 1, 1)
         if buf is None:
             raise RuntimeError("fold_fp16: scale buffer missing inside the traced step (an eager step creates it)")
-        sc = torch.exp2(-torch.ceil(torch.log2(buf))).view(-1, 1, 1)
+        sc = torch.exp2(target_log2 - torch.ceil(torch.log2(buf))).view(-1, 1, 1)
         buf.copy_(cur)
         return sc
 
     def _fold_needs_eager(self):
         """fold_fp16: True while a stored max|a| sits at the floor (see `_fold_ascale`); one host read per step
         until it first clears, never after."""
-        if getattr(self, "_fold_amax_ok", False) or "fold_fp16" not in getattr(self, "_lowp_parts", ()):
+        if getattr(self, "_fold_amax_ok", False) or not ({"fold_fp16", "sketch_fp16c"}
+                                                         & set(getattr(self, "_lowp_parts", ()))):
             return False
         if not self._fold_amax:
             return True
@@ -6831,16 +6833,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Om = torch.stack([self._probe(self.pair_state[i], side, U[j], G[j]) for j, i in enumerate(idxs)])
                 Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ (Zw @ Om), alpha=1.0 - cb)
             elif "sketch_fp16c" in self._lowp_parts:
-                # fp16 operands with a CONSTANT prescale (no per-pair max pass, so the cast fuses into the kernel
-                # that forms Zw): Zw is O(1) after the diagonal whitening (max |Zw| ~3 on the step-562 checkpoint,
-                # 4e-4 of its entries below fp16's min normal), U is orthonormal-scale. Zw 2^-4 keeps the bilinear
-                # increment (scaled 2^-8) far below fp16's max; the scale comes back exactly in fp32.
-                c = self.SKETCH_FP16_PRESCALE
-                Zl = (Zw * c).half()
+                # fp16 operands with a per-pair power-of-two scale from LAST step's max|Zw| (`_fold_ascale`, as
+                # fold_fp16: no max pass in the traced step, so the cast fuses into the kernel that forms Zw). A
+                # constant scale does not work: max|Zw| is ~5e-4..5e-3 over the first 200 B1 steps (median ~1e-6)
+                # but ~1-3 at the B128 step-562 checkpoint (LORA_ZW_STATS). Target max|Zw s| <= 2^-2 bounds the
+                # bilinear increment Zlᵀ (Zl Ω) well inside fp16; the scale comes back exactly (1 / s²) in fp32.
+                sc = self._fold_ascale(idxs, "sk" + side, Zw, self.SKETCH_FP16_TARGET_LOG2)
+                Zl = (Zw * sc).half()
                 Ul = (lr.get(side + "_h16", lr.get(side + "_lp")) if (lr is not None and not self._lf_on) else None)
                 Ul = U.half() if (Ul is None or Ul.dtype != torch.float16) else Ul
                 inc = (Zl.transpose(-2, -1) @ torch.cat([Zl @ Ul, Zl @ G.half()], -1)).float()
-                Ny.mul_(cb).add_(inc, alpha=(1.0 - cb) / (c * c))
+                Ny.mul_(cb).add_(inc / sc.square(), alpha=1.0 - cb)
             elif "sketch" in self._lowp_parts or "sketch_fp16" in self._lowp_parts:
                 # cw_lowp_gemms="sketch" (bf16) / "sketch_fp16" (fp16, Zw scaled per pair by 1 / max|Zw|, so
                 # every product is bounded by r sqrt(d) < 65504; the increment is quadratic in Zw, so the scale
