@@ -34,6 +34,7 @@ Levers since 2026-11-23 (harness ms unless noted; all default off):
 | merged-rule Grams W Wᵀ, W Fᵀ in one kernel | `cw_step_fuse mgram` | Gram kernels 2.12 -> 1.78 ms; step -0.29 mean of 6 paired requests (noise ±0.4) | merged |
 | diagonal statistics inside the sketch kernels (raw g) | — | 25.8 vs 25.0 (sketch loses L2 locality) | dropped |
 | mgram split over d (fills the 188 SMs; deterministic slice-order sum) | `cw_step_fuse mgram_split` | pass1 4.99 -> 4.65; step 21.8 -> 21.5 (same request, 2 runs/arm); updates 3.7e-4 rel vs 6.8e-4 1-ulp floor | merged |
+| CUDA-graph replay of the steady-state step (steps were already one graph under reduce-overhead; idle was host work before the launch: guards, 672 per-view `select`s, lr `fill_`) | `--optim_cuda_graph` (+ cached view pointers, lr refill only on change, also in base) | polon 21.08 -> 20.00, DiMuon fused 7.94 -> 7.31 (same request); idle 1.35 -> 0.34, 0.57 -> 0.1; bitwise equal to ungraphed over 25 steps incl. refreshes and resyncs (`--graph_exact`) | merged |
 | W never formed (merged-rule Grams from pass-1 algebra) | — | needs D-weighted products X D² Xᵀ, X D² U, Uᵀ D² U (per step), X D Fᵀ, Uᵀ D Fᵀ: +3.5 ms of GEMMs to remove ≤2.9; W Wᵀ max err 7.4e-3 vs 3.7e-3 | rejected (predicted +0.6 ms) |
 | merged-rule Grams in pass 2's epilogue | — | r x r partials can't stay on chip at r=256: ≥3x W in partial traffic vs the 1x re-read (which costs only 0.12 ms) | rejected |
 | fused fold expansion | `cw_lowp_gemms fold_fused` | 3.27 -> 1.71 ms microbench | merged; superseded by fold_2pass |
@@ -85,8 +86,7 @@ materialization and amax, separate momentum and update kernels) still pays; remo
 does not.
 DiMuon analogue: never store inner = L m R (formed in registers in the Gram and output kernels).
 
-In progress: CUDA-graph capture of both steps; polon output side (W never formed, update in pass 2); polon input side
-(momentum in pass 1, `a` never stored); DiMuon inner never stored.
+In progress: polon input side (momentum in pass 1, `a` never stored); DiMuon inner never stored.
 
 ## Measured state (2026-11-23, earlier rounds)
 
