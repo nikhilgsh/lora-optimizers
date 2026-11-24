@@ -9619,6 +9619,7 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
     sizes = [x.shape[0] for x in X0s]
     coeffs = _polar_express_horizon_coeffs(nsteps)
     VW = None if gram_corr is None else [(v.to(dtype), w.to(dtype)) for v, w in gram_corr]
+    _k_bmm = _k_gram = None     # bound before the closures below: dynamo cannot trace a read of an unset cell
     if gram_kernel:
         from lora_playground.kernels.gram import bmm as _k_bmm, gram_corr as _k_gram
 
