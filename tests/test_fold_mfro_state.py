@@ -1,0 +1,157 @@
+"""cw_fold_apply, cw_mfro_gram_resync and cw_lowp_gemms="mfro_fp16" (LowRankCurvatureWhitenLoRA, CPU).
+
+Checked:
+  * _polar_express_gram_fold equals _polar_express_gram_multi on the explicit z when the fold is the identity;
+  * merged_fro_step(state=...): given the exact Grams it is bitwise the stateless rule, and it advances the state to
+    the post-step factors' Grams; fp16 Grams move only s;
+  * cw_fold_apply: 7 steps (with refreshes) match the unfolded step to fp32 rounding, for compact and fp32 state,
+    the eigh and ns refresh cores and d-side power 1/2; with apply_fp16 it stays close; it is refused off its
+    supported configuration;
+  * cw_mfro_gram_resync: matches the stateless rule to fp32 rounding, and a checkpoint resumed with both new flags
+    continues bitwise.
+"""
+import pytest
+import torch
+from torch import nn
+
+from lora_playground.optim import (LowRankCurvatureWhitenLoRA as LR, _polar_express_gram_fold,
+                                   _polar_express_gram_multi, build_optimizer, merged_fro_step)
+from tests.test_lowrank_floor_prequential import PROD, Tiny
+
+
+def _opt(seed=0, **kw):
+    torch.manual_seed(seed)
+    m = Tiny(24)
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    kw.setdefault("lowrank_state", "compact")
+    kw.setdefault("lowrank_refresh_every", 3)
+    kw.setdefault("polar_method", "polar_express")      # production msign (the fold needs Gram-form PolarExpress)
+    kw.setdefault("ns_steps", 8)
+    return m, LR(m, lr=1e-2, **PROD, lowrank_rank=3, lowrank_oversample=2, **kw)
+
+
+def _run(kw, steps=7):
+    m, o = _opt(**kw)
+    for t in range(steps):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o.step()
+    return m, o
+
+
+def _rel(a, b):
+    return ((a - b).norm() / b.norm()).item()
+
+
+def test_gram_fold_polar_matches_explicit():
+    g = torch.Generator().manual_seed(0)
+    z = torch.randn(5, 4, 30, generator=g)
+    ref = _polar_express_gram_multi([z / (z.flatten(1).norm(dim=1).view(-1, 1, 1) + 1e-8)], nsteps=8)[0]
+    out = _polar_express_gram_fold([z], [z], nsteps=8, eps=1e-8)[0]
+    torch.testing.assert_close(out, ref, rtol=1e-4, atol=1e-5)
+
+
+def _AB(n=3, r=4, din=20, dout=16):
+    g = torch.Generator().manual_seed(1)
+    return (torch.randn(n, r, din, generator=g), torch.randn(n, dout, r, generator=g),
+            torch.randn(n, r, din, generator=g), torch.randn(n, dout, r, generator=g))
+
+
+def test_merged_fro_state_bitwise_and_advances():
+    A, B, WA, WB = _AB()
+    dA0, dB0, s0, h0 = merged_fro_step(A, B, WA, WB, 0.1, 2.0, 1.5)
+    st = {"BtB": B.transpose(-2, -1) @ B, "AAt": A @ A.transpose(-2, -1)}
+    dA1, dB1, s1, h1 = merged_fro_step(A, B, WA, WB, 0.1, 2.0, 1.5, state=st)
+    assert torch.equal(dA0, dA1) and torch.equal(dB0, dB1) and torch.equal(s0, s1) and torch.equal(h0, h1)
+    A2, B2 = A + dA1, B + dB1
+    torch.testing.assert_close(st["BtB"], B2.transpose(-2, -1) @ B2, rtol=1e-5, atol=1e-4)
+    torch.testing.assert_close(st["AAt"], A2 @ A2.transpose(-2, -1), rtol=1e-5, atol=1e-4)
+
+
+def test_merged_fro_fp16_grams_move_only_s():
+    A, B, WA, WB = _AB()
+    dA0, _, s0, _ = merged_fro_step(A, B, WA, WB, 0.1, 2.0, 1.5)
+    dA2, _, s2, _ = merged_fro_step(A, B, WA, WB, 0.1, 2.0, 1.5, gram_dtype=torch.float16)
+    ratio = s2 / s0
+    torch.testing.assert_close(dA2, dA0 * ratio.view(-1, 1, 1), rtol=1e-6, atol=0)
+    assert ((ratio - 1).abs() < 2e-3).all(), ratio
+
+
+@pytest.mark.parametrize("kw", [{}, {"lowrank_state": "fp32"}, {"lowrank_dside_power": 0.5},
+                                {"lowrank_refresh_core": "ns", "lowrank_refresh_basis": "cholqr"}])
+def test_fold_matches_unfolded(kw):
+    m0, o0 = _run(kw)
+    m1, o1 = _run({**kw, "cw_fold_apply": True})
+    assert o1._fold_on and all("UtU" in s for s in o1._lr_store.values())
+    assert any(int(s["nref"].max()) > 0 for s in o1._lr_store.values())     # refreshes happened
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert _rel(a, b) < 1e-4, _rel(a, b)
+
+
+def test_fold_fp16_apply_close():
+    m0, _ = _run({})
+    m1, _ = _run({"cw_fold_apply": True, "cw_lowp_gemms": "apply_fp16"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 3e-2
+
+
+def test_fold_refused_off_config():
+    with pytest.raises(ValueError, match="msign_precision"):
+        _opt(cw_fold_apply=True, msign_precision="fp16")
+
+
+@pytest.mark.parametrize("parts", ["", "mfro_fp16"])
+def test_mfro_state_matches_stateless(parts):
+    m0, _ = _run({"cw_lowp_gemms": parts})
+    m1, o1 = _run({"cw_lowp_gemms": parts, "cw_mfro_gram_resync": 4})
+    assert o1._mfro_grams
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert _rel(a, b) < (1e-5 if not parts else 3e-3), _rel(a, b)
+
+
+def test_mfro_fp16_close_to_fp32():
+    m0, _ = _run({})
+    m1, _ = _run({"cw_lowp_gemms": "mfro_fp16"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert _rel(a, b) < 3e-3
+
+
+def test_new_flags_reach_class_and_resume_bitwise(tmp_path):
+    from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
+    from tests.test_checkpoint import _equal_state, _PeftLikeWrapper, _step_once, _ToyModel
+
+    def make(model):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                               cw_picard_iters=1, precond="one-sided", cw_merged_fro=True, lowrank_rank=2,
+                               lowrank_oversample=1, lowrank_refresh_every=4, lowrank_state="compact",
+                               polar_method="polar_express", muon_ns_steps=8, cw_fold_apply=True, cw_mfro_gram_resync=3, cw_lowp_gemms="mfro_fp16")
+
+    def init(model):
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.3)
+        return model
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    torch.manual_seed(0)
+    src_model = _PeftLikeWrapper(init(_ToyModel()))
+    src = make(src_model.inner)
+    assert src._fold_on and src.cw_mfro_gram_resync == 3 and src._lowp_parts == {"mfro_fp16"}
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+    ckpt = ckpt_dir_for_step(tmp_path / "fm", step=6)
+    save_checkpoint(ckpt, bare_model=src_model, optimizer=src, scheduler=None, step=6,
+                    total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+    torch.manual_seed(99)
+    dst_model = _PeftLikeWrapper(init(_ToyModel()))
+    dst = make(dst_model.inner)
+    load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst, scheduler=None)
+    _equal_state(src, dst)
+    # resume re-forms the running Grams exactly from the loaded factors; the source keeps its running copy, so
+    # compare the source after the same re-form
+    src._mfro_grams.clear()
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+        _step_once(dst_model.inner, dst, x, y)
+    for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
+        assert torch.equal(a, b), k

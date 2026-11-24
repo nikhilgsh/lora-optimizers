@@ -1541,8 +1541,22 @@ def _foreach_add_cast(params, upd):
 MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
 
 
+def _gram_mm(x, y, dtype):
+    """x @ y in fp32 for an r x r Gram-type product: dtype None = fp32 operands (TF32 as the caller's flags);
+    torch.bfloat16 = bf16 operands; torch.float16 = fp16 operands with each operand scaled per matrix by
+    1 / max|.| first (every entry <= 1, so each output entry is bounded by the contraction length, < 65504 for
+    d <= 65504) and the scales multiplied back in fp32. Accumulation is fp32 in every case."""
+    if dtype is None:
+        return x @ y
+    if dtype == torch.float16:
+        sx = x.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30)
+        sy = y.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30)
+        return ((x / sx).half() @ (y / sy).half()).float() * (sx * sy)
+    return (x.to(dtype) @ y.to(dtype)).float()
+
+
 def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC, factor_norm="fro",
-                    gram_dtype=None):
+                    gram_dtype=None, state=None):
     """Merged Frobenius magnitude rule for stacked LoRA pairs A (n, r, d_in), B (n, d_out, r) and pre-magnitude
     directions WA (n, r, d_in), WB (n, d_out, r):
         dA = WA / ||WA||_F,   dB = lora_plus * WB / ||WB||_F,          (factor_norm="fro")
@@ -1554,8 +1568,15 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
     The relative floor stops cancellation between the two terms from blowing s up; at B = 0 the update is dB A
     alone and the floor is inactive. A pair with both terms zero takes no step (s = 0). `lr` may be a python float
     or a per-pair object supporting `lr / tensor` (the toy runner's PerCellLR).
-    gram_dtype: dtype of the six r x r Grams' inputs (None = float32; torch.bfloat16 = bf16 inputs, fp32
-    accumulation, the Grams and everything after them in fp32). Only s moves: dA, dB are formed in fp32."""
+    gram_dtype: dtype of the six r x r Grams' inputs (None = float32; torch.bfloat16 = bf16 inputs; torch.float16 =
+    fp16 inputs, each operand max-scaled per pair (`_gram_mm`); fp32 accumulation, the Grams and everything after
+    them in fp32). Only s moves: dA, dB are formed in fp32.
+    state: None, or a dict of running Grams {"BtB": (n, r, r), "AAt": (n, r, r)} (fp32) equal to BᵀB, AAᵀ of the
+    PRE-step A, B. They replace two of the six Grams and are advanced in place to the post-step factors from
+    products the rule forms anyway (ΔA = -s dA, ΔB = -s dB):
+        BᵀB <- BᵀB - s (Bᵀ dB + dBᵀ B) + s² dBᵀ dB,   AAᵀ <- AAᵀ - s (dA Aᵀ + A dAᵀ) + s² dA dAᵀ.
+    Exact in exact arithmetic; the caller re-forms them from the factors periodically (rounding of the factor
+    storage dtype and of these products accumulates)."""
     tiny = torch.finfo(torch.float32).tiny
     WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
     if factor_norm == "fro":
@@ -1565,15 +1586,19 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         dA, dB = WA, lora_plus * WB
     else:
         raise ValueError(f"factor_norm must be 'fro' or 'keep', got {factor_norm!r}")
-    if gram_dtype is None:
-        gA_, gB_, gdA, gdB = A, B, dA, dB
+    mm = lambda x, y: _gram_mm(x, y, gram_dtype)
+    if state is None:
+        BtB = mm(B.transpose(-2, -1), B)                              # (n, r, r)
+        AAt = mm(A, A.transpose(-2, -1))
     else:
-        gA_, gB_, gdA, gdB = A.to(gram_dtype), B.to(gram_dtype), dA.to(gram_dtype), dB.to(gram_dtype)
-    BtB = (gB_.transpose(-2, -1) @ gB_).float()                      # (n, r, r)
-    AAt = (gA_ @ gA_.transpose(-2, -1)).float()
-    t1 = (BtB * (gdA @ gdA.transpose(-2, -1)).float()).sum((-2, -1))        # ||B dA||^2
-    t2 = ((gdB.transpose(-2, -1) @ gdB).float() * AAt).sum((-2, -1))        # ||dB A||^2
-    t3 = ((gB_.transpose(-2, -1) @ gdB).float() * (gdA @ gA_.transpose(-2, -1)).float()).sum((-2, -1))   # <B dA, dB A>
+        BtB, AAt = state["BtB"], state["AAt"]
+    dAdAt = mm(dA, dA.transpose(-2, -1))
+    dBtdB = mm(dB.transpose(-2, -1), dB)
+    BtdB = mm(B.transpose(-2, -1), dB)
+    dAAt = mm(dA, A.transpose(-2, -1))
+    t1 = (BtB * dAdAt).sum((-2, -1))                                  # ||B dA||^2
+    t2 = (dBtdB * AAt).sum((-2, -1))                                  # ||dB A||^2
+    t3 = (BtdB * dAAt).sum((-2, -1))                                  # <B dA, dB A>
     sq = (t1 + t2 + 2 * t3).clamp_min(0)
     nrm = scale * sq.sqrt()
     floor = floor_frac * scale * (t1.clamp_min(0).sqrt() + t2.clamp_min(0).sqrt())
@@ -1581,6 +1606,10 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
     den = torch.maximum(nrm, floor)
     live = den > 0
     s = torch.where(live, lr / den.clamp_min(tiny), torch.zeros_like(den))
+    if state is not None:
+        sv = s.view(-1, 1, 1)
+        state["BtB"].add_(sv.square() * dBtdB - sv * (BtdB + BtdB.transpose(-2, -1)))
+        state["AAt"].add_(sv.square() * dAdAt - sv * (dAAt + dAAt.transpose(-2, -1)))
     return -s.view(-1, 1, 1) * dA, -s.view(-1, 1, 1) * dB, s, hit
 
 
@@ -2668,6 +2697,8 @@ class CurvatureWhitenLoRA(Optimizer):
         self._last_cw_heldout_directions = {}
         _timer = getattr(self, "_step_timer", None)
         if _timer: _timer.start("cw_pairstep")
+        if self.cw_mfro_gram_resync:
+            self._mfro_gram_sync()
         if self._step_compiled is not None:
             self._cw_apply_grouped_compiled(lr, cb, b1, eps)
         else:
@@ -2878,9 +2909,40 @@ class CurvatureWhitenLoRA(Optimizer):
             for v in store.values():
                 if isinstance(v, torch.Tensor):
                     torch._dynamo.mark_static_address(v)
+        for g in self._mfro_grams.values():
+            for v in g.values():
+                torch._dynamo.mark_static_address(v)
         for v in (self.merged_fro_floor_hits, self.merged_fro_steps, getattr(self, "_lr_buf", None)):
             if isinstance(v, torch.Tensor):
                 torch._dynamo.mark_static_address(v)
+
+    # cw_mfro_gram_resync (LowRankCurvatureWhitenLoRA): running BᵀB, AAᵀ per shape group for merged_fro_step's
+    # `state`, re-formed exactly from the factors every `cw_mfro_gram_resync` steps (and whenever missing).
+    cw_mfro_gram_resync = 0
+
+    @property
+    def _mfro_grams(self):
+        return self.__dict__.setdefault("_mfro_grams_d", {})
+
+    @torch.no_grad()
+    def _mfro_gram_sync(self):
+        """Host-side, before the (possibly compiled) step: re-form each group's running BᵀB, AAᵀ from the
+        pre-step factors, in place (fixed addresses for the CUDA graph) once they exist."""
+        t = int(self.pair_state[0]['step'])
+        if self._mfro_grams and t % self.cw_mfro_gram_resync != 0:
+            return
+        groups = {}
+        for i, (A, B) in enumerate(self.pairs):
+            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        for idxs in groups.values():
+            A = torch.stack([self.pairs[i][0].detach().float() for i in idxs])
+            B = torch.stack([self.pairs[i][1].detach().float() for i in idxs])
+            BtB, AAt = B.transpose(-2, -1) @ B, A @ A.transpose(-2, -1)
+            g = self._mfro_grams.get(tuple(idxs))
+            if g is None:
+                self._mfro_grams[tuple(idxs)] = {"BtB": BtB, "AAt": AAt}
+            else:
+                g["BtB"].copy_(BtB); g["AAt"].copy_(AAt)
 
     def _compile_reset(self):
         """Drop eager caches held for the compiled step (LowRankCurvatureWhitenLoRA)."""
@@ -4114,6 +4176,7 @@ class CurvatureWhitenLoRA(Optimizer):
             _lrg = self._lowrank_group(idxs) if self.diag_metric else None
             if timer: timer.start("cw_picard")
             for _pic in range(self.cw_picard_iters):
+                _fold = False
                 if self.soap_v:
                     zA = UA @ ((UAt @ (mA / bc1)) / ((vA / bc2).sqrt() + self.eps))
                     zB = (((mB / bc1) @ UB) / ((vB / bc2).sqrt() + self.eps)) @ UBt
@@ -4125,70 +4188,90 @@ class CurvatureWhitenLoRA(Optimizer):
                         cross_B = P_dmp.unsqueeze(-1) * (Bw @ ((dA * Q_dmp.unsqueeze(1)) @ Aw.transpose(-2, -1)))
                         inA = mhatA + (1.0 / lr) * cross_A
                         inB = mhatB + (1.0 / lr) * cross_B
-                    if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
-                    zA = _whA(inA) * _Qw.unsqueeze(1)
-                    zB = _whB(inB) * _Pw.unsqueeze(-1)
-                    if _lrg is not None:
-                        _lr = _lrg
-                        if self._hb_on:     # head-block base on q/k/v B and o A sides (head_block_base)
-                            zA = self._hb_apply(idxs, "A", _whA(inA), zA)
-                            zB = self._hb_apply(idxs, "B", _whB(inB), zB)
-                        zA = self._lowrank_isqrt(_lr, "A", zA)
-                        zB = self._lowrank_isqrt(_lr, "B", zB)
-                    if _inn is not None:     # the innovated metric's d-side whitening
-                        zA = _inn["A_in"](_whA(inA)); zB = _inn["B_in"](_whB(inB))
-                    if timer: timer.stop()
-                if _pic == 0:
-                    # H for the approximate-LMO scores: the matrix msign is about
-                    # to be applied to, at Picard iteration 0 only (k>=2 re-forms
-                    # zA/zB with the cross-coupling correction).
-                    self._maybe_dump_pre_polar(t, idxs, zA, zB)
-                    if not torch.compiler.is_compiling() and self._balance_capture is not None:
-                        for j, i in enumerate(idxs):     # pre-polar matrices (balance_probe.cw_conds)
-                            self._balance_capture[i] = {"zA": zA[j].detach().clone(), "zB": zB[j].detach().clone()}
-                if self.use_polar:
-                    if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
-                    # Small-side z has a different shape than the r-side z, so its
-                    # warm σ_max start vector is cached under its own key.
-                    zB_pre = zB
-                    if getattr(self, "_rsw_on", False):
-                        # cw_rside_whiten="expected_gram" (LowRankCurvatureWhitenLoRA): the expected r x r Gram
-                        # L^-1/2 replaces msign's instantaneous one (_rsw_core).
-                        zA, zB = self._rsw_core(idxs, zA, zB, gA, gB, Q_isqrt, P_isqrt)
-                    elif self._polar_pair_ok(zA, zB, grp):
-                        zA, zB = self._polar_pair(zA, zB)
+                    # cw_fold_apply (LowRankCurvatureWhitenLoRA): msign is Gram-form, msign(z) = q(z zᵀ) z, so the
+                    # unwhiten folds into the whiten: with a = S m̂ D and z = a R̂^-1/2 (A side),
+                    #   W = S msign(z) R̂^-1/2 D = S q(z zᵀ) (a R̂^-1) D,   z zᵀ = (a R̂^-1) aᵀ,
+                    # one R̂^-1 = I + U (2C + C UᵀU C) Uᵀ apply (C = K^-1/2 - I) instead of two R̂^-1/2 applies,
+                    # and msign's restart Gram is formed in r x r space (`_polar_express_gram_fold`). B mirrors.
+                    _fold = (_pic == 0 and getattr(self, "_fold_on", False) and _lrg is not None
+                             and self._balance_capture is None and self._polar_pair_ok(inA, inB, grp))
+                    if _fold:
+                        if timer: timer.start("op_fold")
+                        aA = _whA(inA) * _Qw.unsqueeze(1)
+                        aB = _whB(inB) * _Pw.unsqueeze(-1)
+                        yA = self._lowrank_isq2(_lrg, "A", aA)
+                        yB = self._lowrank_isq2(_lrg, "B", aB)
+                        oA, oB = _polar_express_gram_fold([yA, yB.transpose(-2, -1)], [aA, aB.transpose(-2, -1)],
+                                                          self.ns_steps, self.eps)
+                        WA = _whA(oA) * _Qw.unsqueeze(1)
+                        WB = _whB(oB.transpose(-2, -1)) * _Pw.unsqueeze(-1)
+                        if timer: timer.stop()
                     else:
-                        zA = self._split_direction_op(
-                            zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
-                        zB = self._split_direction_op(
-                            zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
-                    if self.head_split_msign != "off":     # q/k B sides: per-head msign (head_split_msign)
-                        zB = self._head_split_B(zB_pre, zB, idxs)
-                    if timer: timer.stop()
-                if self.flat_outer:
-                    # flat_outer: skip the un-whiten (flat-spectrum probe).
-                    WA, WB = zA, zB
-                else:
-                    if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
-                    if _inn is not None:
-                        WA = _inn["A_out"](_whA(zA)); WB = _inn["B_out"](_whB(zB))
-                    elif _lrg is not None:
-                        _lr = _lrg
-                        if self._hb_on:     # W = R̂^-1/2 φ(z) H̃^-1/2 on the head sides (head_block_base)
-                            VA = self._lowrank_isqrt(_lr, "A", _whA(zA))
-                            VB = self._lowrank_isqrt(_lr, "B", _whB(zB))
-                            WA = self._hb_apply(idxs, "A", VA, VA * Q_isqrt.unsqueeze(1))
-                            WB = self._hb_apply(idxs, "B", VB, VB * P_isqrt.unsqueeze(-1))
+                        if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
+                        zA = _whA(inA) * _Qw.unsqueeze(1)
+                        zB = _whB(inB) * _Pw.unsqueeze(-1)
+                        if _lrg is not None:
+                            _lr = _lrg
+                            if self._hb_on:     # head-block base on q/k/v B and o A sides (head_block_base)
+                                zA = self._hb_apply(idxs, "A", _whA(inA), zA)
+                                zB = self._hb_apply(idxs, "B", _whB(inB), zB)
+                            zA = self._lowrank_isqrt(_lr, "A", zA)
+                            zB = self._lowrank_isqrt(_lr, "B", zB)
+                        if _inn is not None:     # the innovated metric's d-side whitening
+                            zA = _inn["A_in"](_whA(inA)); zB = _inn["B_in"](_whB(inB))
+                        if timer: timer.stop()
+                if not _fold:
+                    if _pic == 0:
+                        # H for the approximate-LMO scores: the matrix msign is about
+                        # to be applied to, at Picard iteration 0 only (k>=2 re-forms
+                        # zA/zB with the cross-coupling correction).
+                        self._maybe_dump_pre_polar(t, idxs, zA, zB)
+                        if not torch.compiler.is_compiling() and self._balance_capture is not None:
+                            for j, i in enumerate(idxs):     # pre-polar matrices (balance_probe.cw_conds)
+                                self._balance_capture[i] = {"zA": zA[j].detach().clone(), "zB": zB[j].detach().clone()}
+                    if self.use_polar:
+                        if timer: timer.start("op_polar")       # matrix-sign φ(z) via Gram NS (Frobenius pre-norm for PolarExpress + a cache-warming σ_max)
+                        # Small-side z has a different shape than the r-side z, so its
+                        # warm σ_max start vector is cached under its own key.
+                        zB_pre = zB
+                        if getattr(self, "_rsw_on", False):
+                            # cw_rside_whiten="expected_gram" (LowRankCurvatureWhitenLoRA): the expected r x r Gram
+                            # L^-1/2 replaces msign's instantaneous one (_rsw_core).
+                            zA, zB = self._rsw_core(idxs, zA, zB, gA, gB, Q_isqrt, P_isqrt)
+                        elif self._polar_pair_ok(zA, zB, grp):
+                            zA, zB = self._polar_pair(zA, zB)
                         else:
-                            WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * _Qw.unsqueeze(1)
-                            WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * _Pw.unsqueeze(-1)
-                    elif ss_A or ss_B:
-                        WA = _unA(zA) * Q_isqrt.unsqueeze(1)
-                        WB = _unB(zB) * P_isqrt.unsqueeze(-1)
+                            zA = self._split_direction_op(
+                                zA, grp, 'v_sigma_zA_ss' if ss_A else 'v_sigma_zA', 'A')
+                            zB = self._split_direction_op(
+                                zB, grp, 'v_sigma_zB_ss' if ss_B else 'v_sigma_zB', 'B')
+                        if self.head_split_msign != "off":     # q/k B sides: per-head msign (head_split_msign)
+                            zB = self._head_split_B(zB_pre, zB, idxs)
+                        if timer: timer.stop()
+                    if self.flat_outer:
+                        # flat_outer: skip the un-whiten (flat-spectrum probe).
+                        WA, WB = zA, zB
                     else:
-                        WA = _whA(zA) * Q_isqrt.unsqueeze(1)
-                        WB = _whB(zB) * P_isqrt.unsqueeze(-1)
-                    if timer: timer.stop()
+                        if timer: timer.start("op_unwhiten")    # W = S^{-1/2} φ(z) D^{-1/2}
+                        if _inn is not None:
+                            WA = _inn["A_out"](_whA(zA)); WB = _inn["B_out"](_whB(zB))
+                        elif _lrg is not None:
+                            _lr = _lrg
+                            if self._hb_on:     # W = R̂^-1/2 φ(z) H̃^-1/2 on the head sides (head_block_base)
+                                VA = self._lowrank_isqrt(_lr, "A", _whA(zA))
+                                VB = self._lowrank_isqrt(_lr, "B", _whB(zB))
+                                WA = self._hb_apply(idxs, "A", VA, VA * Q_isqrt.unsqueeze(1))
+                                WB = self._hb_apply(idxs, "B", VB, VB * P_isqrt.unsqueeze(-1))
+                            else:
+                                WA = self._lowrank_isqrt(_lr, "A", _whA(zA)) * _Qw.unsqueeze(1)
+                                WB = self._lowrank_isqrt(_lr, "B", _whB(zB)) * _Pw.unsqueeze(-1)
+                        elif ss_A or ss_B:
+                            WA = _unA(zA) * Q_isqrt.unsqueeze(1)
+                            WB = _unB(zB) * P_isqrt.unsqueeze(-1)
+                        else:
+                            WA = _whA(zA) * Q_isqrt.unsqueeze(1)
+                            WB = _whB(zB) * P_isqrt.unsqueeze(-1)
+                        if timer: timer.stop()
                 if need_sigma:     # else merged_fro_step below forms dA, dB from W_A, W_B
                     if timer: timer.start("op_sigmax_rescale")  # σ_max(W_A),σ_max(W_B) for the ρ/σ_max operator-norm rescale
                     if mm_rescale:
@@ -4248,10 +4331,12 @@ class CurvatureWhitenLoRA(Optimizer):
                     dA, dB, s_m, hit = merged_fro_step(Aw, Bw, -dA, -dB, lr, self.cw_merged_lora_scale,
                                                        1.0, MERGED_FRO_FLOOR_FRAC, factor_norm="keep")
                 else:
-                    dA, dB, s_m, hit = merged_fro_step(Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale,
-                                                       self.lora_plus_multiplier, MERGED_FRO_FLOOR_FRAC,
-                                                       gram_dtype=(torch.bfloat16 if "mfro" in self._lowp_parts
-                                                                   else None))
+                    dA, dB, s_m, hit = merged_fro_step(
+                        Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
+                        MERGED_FRO_FLOOR_FRAC,
+                        gram_dtype=(torch.bfloat16 if "mfro" in self._lowp_parts
+                                    else torch.float16 if "mfro_fp16" in self._lowp_parts else None),
+                        state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
@@ -5005,7 +5090,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_refresh_warmup=False, lowrank_refresh_basis="cholqr",
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
-                 lowrank_dside_power=1.0, cw_lowp_gemms="", **kwargs):
+                 lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
+                 **kwargs):
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -5014,11 +5100,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
-        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "mfro"}
+        bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "mfro", "mfro_fp16"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, mfro")
-        for x in ("apply", "sketch"):
+                             "sketch_fp16, mfro, mfro_fp16")
+        for x in ("apply", "sketch", "mfro"):
             if {x, x + "_fp16"} <= parts:
                 raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
         self._lowp_parts = parts
@@ -5181,7 +5267,92 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lf_init(lowrank_floor_ref)
         self._rsw_init(cw_rside_whiten)
         self._dside_init(lowrank_dside_power)
+        self._fold_init(cw_fold_apply)
+        self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
+        if self.cw_mfro_gram_resync:
+            bad = [why for cond, why in (
+                (self.cw_mfro_gram_resync < 0, "cw_mfro_gram_resync >= 0"),
+                (not self.cw_merged_fro or self.cw_merged_keep_split, "cw_merged_fro without cw_merged_keep_split"),
+                (self.cw_rebalance_every, "cw_rebalance_every=0 (it rewrites A, B outside the step)"),
+                (self._step_schedule is not None, "no cw_step_schedule"),
+            ) if cond]
+            if bad:
+                raise ValueError("cw_mfro_gram_resync requires " + ", ".join(bad))
         self._warm_linalg()
+
+    # ── cw_fold_apply: one R̂^-1 apply instead of two R̂^-1/2 applies (see the fold branch of the step) ──
+    def _fold_init(self, cw_fold_apply):
+        self._fold_on = bool(cw_fold_apply)
+        self.cw_fold_apply = self._fold_on
+        if not self._fold_on:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not self.diag_metric, "the diagonal metric"),
+            (self._lf_on, "lowrank_floor_ref != 'lambda_max'"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (self._hb_on, "head_block_base='off'"),
+            (getattr(self, "_rsw_on", False), "cw_rside_whiten='msign'"),
+            (self.cw_picard_iters != 1, "cw_picard_iters=1"),
+            (not self.use_polar or self.flat_outer, "the full msign direction (use_polar, not flat_outer)"),
+            (self.msign != "full" or self.polar_method != "polar_express", "msign='full', polar_method='polar_express'"),
+            (self.msign_precision != "fp32", "msign_precision='fp32'"),
+            (self.head_split_msign != "off", "head_split_msign='off'"),
+            (self.soap_v, "soap_v off"),
+            (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0 (the fold never forms z)"),
+        ) if cond]
+        if bad:
+            raise ValueError("cw_fold_apply requires " + ", ".join(bad))
+        for s in self._lr_store.values():
+            s["UtU"] = self._utu(self._U(s))
+
+    @staticmethod
+    def _utu(U):
+        """UᵀU (n, k, k) in fp32 with TF32 off: the fold's R̂^-1 core 2C + C UᵀU C is exact only with the U the step
+        applies (the compact int8 U is not orthonormal), and C reaches ~1/sqrt(δ), so UᵀU - I must not carry
+        TF32's 1e-3 rounding."""
+        prev = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = False
+        try:
+            return U.transpose(-2, -1) @ U
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = prev
+
+    def _fold_refresh_utu(self, s):
+        if "UtU" in s:
+            s["UtU"].copy_(self._utu(self._U(s)))
+
+    @staticmethod
+    def _lowrank_isq2(lr, side, a):
+        """Apply R̂^-1 (the square of `_lowrank_isqrt`'s operator X = I + U C Uᵀ): X² = I + U C2 Uᵀ with
+        C2 = 2C + C UᵀU C (lr["<side>_sq"], k x k), on the right for A (a: r x d), on the left for B (a: d x r).
+        cw_lowp_gemms "apply" / "apply_fp16": the two d-sized products take low-precision inputs as in
+        `_lowrank_isqrt`; the k x k core product is fp32."""
+        U = lr[side][0]
+        C2 = lr[side + "_sq"]
+        Ul = lr.get(side + "_lp")
+        if Ul is not None:
+            lp = Ul.dtype
+            sc = (a.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30) if lp == torch.float16 else None)
+            az = a if sc is None else a / sc
+            if side == "A":
+                c = ((az.to(lp) @ Ul).float() @ C2)
+                if lp == torch.float16:
+                    cs = c.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30)
+                    corr = ((c / cs).to(lp) @ Ul.transpose(-2, -1)).float() * cs
+                else:
+                    corr = (c.to(lp) @ Ul.transpose(-2, -1)).float()
+            else:
+                c = C2 @ (Ul.transpose(-2, -1) @ az.to(lp)).float()
+                if lp == torch.float16:
+                    cs = c.abs().amax(dim=(-2, -1), keepdim=True).clamp_min(1e-30)
+                    corr = (Ul @ (c / cs).to(lp)).float() * cs
+                else:
+                    corr = (Ul @ c.to(lp)).float()
+            return a + (corr if sc is None else corr * sc)
+        if side == "A":
+            return a + ((a @ U) @ C2) @ U.transpose(-2, -1)
+        return a + U @ (C2 @ (U.transpose(-2, -1) @ a))
 
     # ── damping floor relative to λ_max of the full metric (lowrank_floor_ref) ──
     # State per side, stacked per shape group like U, K (pair_state views lrF*_<side>, serialized):
@@ -5242,6 +5413,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._core_after_load()
         self._pq_after_load()
         self._rsw_after_load()
+        self._lr_cache.clear()                  # a dequantized U cached before the load is stale
+        for s in self._lr_store.values():       # the loaded U (copied into the store views) -> its UᵀU
+            self._fold_refresh_utu(s)
+        self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -6155,6 +6330,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         else:
             for t, j in enumerate(js):
                 s["U"][j].copy_(U[t])
+        self._fold_refresh_utu(s)
 
     def _gen_columns(self, i, side, gstep, d, p, dev):
         # Same seed formula as _probe_columns, kept as a separate method on purpose:
@@ -6259,17 +6435,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             elif self._core_mat:   # lowrank_refresh_core="ns": k x k cores Kc - I, Kh - I
                 eye = torch.eye(s["Kc"].shape[-1], dtype=s["Kc"].dtype, device=s["Kc"].device)
                 out[side] = (self._U(s), s["Kc"] - eye, s["Kh"] - eye)
+                if self._fold_on:     # R̂^-1 core 2C + C UᵀU C, C = Kh - I (symmetric)
+                    C = out[side][2]
+                    out[side + "_sq"] = 2.0 * C + C @ s["UtU"] @ C
+                self._lowp_U(out, side, out[side][0])
                 continue
             else:
                 U, lam = self._U(s), s["K"]
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
-            if "apply_fp16" in self._lowp_parts:     # low-precision copy of U for `_lowrank_isqrt`
-                out[side + "_lp"] = U.to(torch.float16)
-            elif "apply" in self._lowp_parts:
-                out[side + "_lp"] = U.to(torch.bfloat16)
+            if self._fold_on:         # R̂^-1 core 2 diag(c) + diag(c) UᵀU diag(c), c = K^-p/2 - 1
+                c = out[side][2]
+                out[side + "_sq"] = torch.diag_embed(2.0 * c) + c.unsqueeze(-1) * s["UtU"] * c.unsqueeze(-2)
+            self._lowp_U(out, side, U)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
         return out
+
+    def _lowp_U(self, out, side, U):
+        if "apply_fp16" in self._lowp_parts:     # low-precision copy of U for `_lowrank_isqrt` / `_lowrank_isq2`
+            out[side + "_lp"] = U.to(torch.float16)
+        elif "apply" in self._lowp_parts:
+            out[side + "_lp"] = U.to(torch.bfloat16)
 
     # ── net d-side power of the direction (lowrank_dside_power) ─────────────────
     # Today (p = 1), A side in row form: S = D^-1/2 X, X = I + U(K^-1/2 - I)Uᵀ = R̂^-1/2 (Uᵀ U = I),
@@ -8890,6 +9076,50 @@ def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8):
     `enable_kernel_compile` rebinding applies). Returns fp32 polar factors in the inputs' orientations."""
     Xs = [Z / (Z.flatten(1).norm(dim=1).view(-1, 1, 1) + eps) for Z in Zs]
     return _polar_express_gram_multi(Xs, nsteps=nsteps, dtype=torch.float32, precision=precision)
+
+
+def _polar_express_gram_fold(Ys, Xs, nsteps, eps, safety_factor=1.05, restart_at=2):
+    """`msign_gram_shared` (fp32) of matrices Z_i given only through two r x d factors of their Gram:
+    Z_i Z_iᵀ = Y_i X_iᵀ (symmetric in exact arithmetic) and msign(Z_i) = q_i(Z_i Z_iᵀ) Y_i' where the caller
+    arranges Z_i = Y_i T, msign(Z_i) T = q_i(Z_i Z_iᵀ) Y_i / ‖Z_i‖ for the d-side map T it folds away
+    (LowRankCurvatureWhitenLoRA, cw_fold_apply: Y = M D R̂^-1 D, X = M D, T = R̂^-1/2 ...). Returns
+    q_i(.) Y_i / (‖Z_i‖_F + eps) / safety, i.e. the msign output already multiplied on the right by T.
+
+    Same arithmetic as `_polar_express_gram_multi` (coefficients, safety factor, restart at `restart_at`), with
+    the iterate X0 never formed: the Gram of the restarted iterate Q X0 is Q R_b Qᵀ (R_b the Gram at the
+    previous restart), and the output is Q_last ... Q_first Y. ‖Z‖_F² = tr(Z Zᵀ). The r x r iterations run in
+    fp32 with TF32 off, as in `_polar_express_gram_multi`; the Gram Y Xᵀ is formed there too (that path forms
+    its Gram X0 X0ᵀ under the same guard)."""
+    sizes = [y.shape[0] for y in Ys]
+    r = Ys[0].shape[-2]
+    coeffs = _polar_express_horizon_coeffs(nsteps)
+    guard = Ys[0].is_cuda
+    prev = torch.backends.cuda.matmul.allow_tf32
+    if guard:
+        torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        Gs = [y @ x.transpose(-2, -1) for y, x in zip(Ys, Xs)]
+        Gs = [0.5 * (g + g.transpose(-2, -1)) for g in Gs]
+        cs = [1.0 / ((g.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt() + eps) * safety_factor)
+              for g in Gs]
+        Rb = torch.cat([g * c.view(-1, 1, 1).square() for g, c in zip(Gs, cs)])
+        eye_b = torch.eye(r, dtype=torch.float32, device=Rb.device).expand(sum(sizes), r, r)
+        R, Q, Qacc = Rb, eye_b.clone(), None
+        for t, (a, b, c) in enumerate(coeffs, start=1):
+            if restart_at is not None and t == restart_at + 1:
+                Qacc = Q if Qacc is None else Q @ Qacc
+                Rb = Q @ Rb @ Q.transpose(-2, -1)
+                R, Q = Rb, eye_b.clone()
+            R2 = R @ R
+            M = (b * R) + (c * R2)
+            M.diagonal(dim1=-2, dim2=-1).add_(a)
+            Q = M @ Q
+            R = (M @ R) @ M
+        Qt = Q if Qacc is None else Q @ Qacc
+    finally:
+        if guard:
+            torch.backends.cuda.matmul.allow_tf32 = prev
+    return [(q * c.view(-1, 1, 1)) @ y for q, c, y in zip(Qt.split(sizes), cs, Ys)]
 
 
 def _polar_express_gram(X, nsteps=5, eps=1e-7):
@@ -16610,6 +16840,8 @@ def build_optimizer(
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
+    cw_fold_apply: bool = False,
+    cw_mfro_gram_resync: int = 0,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

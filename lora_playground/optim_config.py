@@ -170,6 +170,10 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora: comma list of step parts whose GEMMs take bf16 inputs with fp32 accumulation
     # ("" = none, default): apply (low-rank R^-1/2 applies), sketch (sketch increment), mfro (merged-fro Grams).
     cw_lowp_gemms: str = ""
+    # kl-lowrank-polar-lora: fold the unwhiten into the whiten (one R̂^-1 apply; msign from Gram factors). Exact algebra.
+    cw_fold_apply: bool = False
+    # kl-lowrank-polar-lora with cw_merged_fro: keep BᵀB, AAᵀ as running state, re-formed every N steps (0 = off).
+    cw_mfro_gram_resync: int = 0
     # kl-lowrank-polar-lora, precond one-sided: r-side whitening of the direction. "msign" = msign(M S) (instantaneous
     # Gram); "expected_gram" = L^-1/2 M S with L the EMA of the whitened gradients' r x r Gram plus a held-out ridge.
     cw_rside_whiten: str = "msign"

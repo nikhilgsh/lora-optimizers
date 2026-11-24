@@ -47,12 +47,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None)
     ap.add_argument("--msign_steps", type=int, default=8)
+    ap.add_argument("--dtypes", default="fp32",
+                    help="comma list of GEMM input dtypes to time (fp32 = TF32 as train.py; bf16/fp16 = low-precision "
+                         "inputs as --cw_lowp_gemms, fp32 accumulation)")
     a = ap.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda")
+    allrows = {}
+    for dt in a.dtypes.split(","):
+        allrows[dt] = bench(dev, a, {"fp32": torch.float32, "bf16": torch.bfloat16, "fp16": torch.float16}[dt])
+    report(a, allrows)
+
+
+def bench(dev, a, dtype):
     rows = []
-    rn = lambda *s: torch.randn(*s, device=dev)
+    rn = lambda *s: torch.randn(*s, device=dev, dtype=dtype)
     for gname, n, din, dout in GROUPS:
         for side, d in (("A", din), ("B", dout)):
             U, G = rn(n, d, K), rn(n, d, P)
@@ -81,6 +91,21 @@ def main():
             rows.append(("msign", gname, side, "apply", timed(lambda: rr @ zz)))
             # merged_fro_step: three r x r Grams of d x r operands per side
             rows.append(("merged_fro", gname, side, "3 Grams", 3 * timed(lambda: zz @ zz.transpose(-2, -1))))
+    return rows
+
+
+def report(a, allrows):
+    lines = []
+    for dt, rows in allrows.items():
+        lines += [f"## dtype {dt}"] + table(rows)
+    lines.insert(0, f"# {torch.cuda.get_device_name()}  torch {torch.__version__}")
+    txt = "\n".join(lines)
+    print(txt)
+    if a.out:
+        open(a.out, "w").write(txt + "\n")
+
+
+def table(rows):
     lines = [f"{'part':15s} {'group':8s} side {'gemm':22s} ms"]
     for p, g, s, nm, ms in rows:
         lines.append(f"{p:15s} {g:8s} {s:4s} {nm:22s} {ms:.3f}")
@@ -97,11 +122,8 @@ def main():
             grp[(g, s)] = grp.get((g, s), 0.0) + ms
     for (g, s), v in grp.items():
         lines.append(f"d-side by group {g:8s} {s} {v:.2f} ms")
-    lines.insert(0, f"# {torch.cuda.get_device_name()}  torch {torch.__version__}")
-    txt = "\n".join(lines)
-    print(txt)
-    if a.out:
-        open(a.out, "w").write(txt + "\n")
+    lines.append("")
+    return lines
 
 
 if __name__ == "__main__":
