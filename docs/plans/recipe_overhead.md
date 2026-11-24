@@ -1,10 +1,53 @@
-# Recipe optimizer overhead (kl-lowrank-polar-lora vs DiMuon)
+# polon optimizer overhead (kl-lowrank-polar-lora vs DiMuon)
 
-Target: the recipe's per-step optimizer cost at small batch (B1, B16), against DiMuon on the same card
-(RTX PRO 6000 Blackwell). Overhead is judged at B16 or smaller, never as a share of a B128 step.
-Earlier fixes (host syncs, low-precision options): `overhead_fixes_HANDOFF.md`.
+"polon" = PoLoRA + Nyström d-side preconditioner + merged Frobenius rule + identity r-side (one-sided); every other
+flag below is implementation. Target: per-step optimizer cost at small batch (B1, B16) on RTX PRO 6000 Blackwell,
+against DiMuon and against the bandwidth floor. Earlier fixes: `overhead_fixes_HANDOFF.md`.
 
-## Measured state (2026-11-23)
+## Scorecard (2026-11-24)
+
+Optimizer GPU ms per step. Profile = full-model kernel time (`scripts/bench/profile_recipe_vs_dimuon.py`); harness =
+optimizer-only (`scripts/bench/optim_step_fast.py`, reads ~1-1.5 ms above profile; compare arms only within one
+request). Floor = bytes a step must move / ~1.5 TB/s + r x r iteration + refresh (polon: grads 4 B, params 8, momentum
+8, Ny 10 (fp32), U 2 per LoRA parameter, ~3 reads of `a` per genuine GEMM dependency; DiMuon: grads, params, bf16
+momentum, msign).
+
+| | session start | production, torch 2.7 (profile v8, B16) | best torch 2.13 stack (harness) | floor | production / floor |
+|---|---|---|---|---|---|
+| polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | 24.5 + 1.1 (fold_2pass, sketch_fused, u16, mfro, ns + fp32) | ~8-10 | ~2.8x |
+| DiMuon | 21.1 | 11.55 | 11.5 (msign fp16k) | ~4-6 | ~2.3x |
+
+Production polon flags (launcher defaults since f57266da): `--lowrank_refresh_core ns --lowrank_state fp32`
+(refresh 0.23 vs 0.77 s on real state; 1000 B1 steps / 5 refreshes, loss within 0.007 of eigh), plus `--cw_fold_apply
+--cw_stacked_state --cw_mfro_gram_resync 100 --cw_lowp_gemms fold_fp16 --cw_step_fuse u16,mfro`.
+
+Levers since 2026-11-23 (harness ms unless noted; all default off):
+
+| lever | flag | result | status |
+|---|---|---|---|
+| ns refresh core + fp32 state | launcher defaults | refresh 0.77 -> 0.23 s; fp32 state +0.4-1.1 ms/step | production |
+| persistent fp16 U | `cw_step_fuse u16` | -0.3; bitwise | merged |
+| W from msign's output, Grams from W | `cw_step_fuse mfro` | -0.6..0.9 (2.7), -2.4 (2.13) | merged |
+| fused sketch (Z never formed) | `cw_lowp_gemms sketch_fused` | sketch 3.87 -> 3.07 (bf16 Ny), 6.34 -> 3.54 (fp32 Ny) microbench; -0.6 in step | merged (needs Triton >= 3.5) |
+| batched sketch | `sketch_batched` | slower than fused (3.98 / 4.04 ms) | kept off |
+| fp16 r x r msign, M in the R² epilogue | `msign_precision fp16k` | DiMuon 13.7 -> 11.5 (2.13); polon no gain yet | merged; polon under investigation |
+| fused fold expansion | `cw_lowp_gemms fold_fused` | 3.27 -> 1.71 ms microbench | merged; superseded by fold_2pass |
+| z-free Gram, r x r restart | `fold_zfree,fold_rrestart` | restart Gram err 1e-5, no indefinite; slower alone | merged |
+| two-pass fold (z, y never written) | `fold_2pass` | -0.6..1.5 vs base; ckpt-562 max err 4.1e-3 (prod 6.3e-3); B1 420-step loss = base | merged |
+| bf16 momentum | `cw_momentum_dtype bf16` | loss unchanged, no speed gain (fp32 momentum still materialized) | kept off |
+| fp16 sketch, constant / per-pair scale | `sketch_fp16c` | crashed the step-400 refresh at B1 | unsafe, never use |
+| mfro_fp16c, symmetric Triton GEMM, L2 chunking, overlap with backward, sketch/msign overlap | — | slower or <=10% | dropped |
+
+Toolchain: Triton GEMMs need torch >= 2.9 / Triton >= 3.5 (Triton 3.3's tl.dot fails on sm_120); env `bw-torch28`
+(torch 2.13, Triton 3.7). torch 2.13 reductions are slower than 2.7 (polon 1.9 -> 5.6 ms); Inductor
+`coordinate_descent_tuning` recovers half and brings 2.13 level with 2.7 for polon. Timing infra: warm workers
+(`scripts/bench/optq.sh <env> <id> -- <args>`, `scripts/bench/workers/`), requests use `--fullgraph` so a graph break
+fails loudly (a closure graph break made the step partly eager after the fold_zfree merge; fixed 5dc89ded).
+
+In progress: fp16k inside polon; sketch read fused with the momentum pass; merged-rule / update / diagonal-statistics
+fusion; DiMuon momentum + conditioner + output fusion; full-model profile v9 (torch 2.13).
+
+## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
 `--step_compile --step_compile_mode reduce-overhead`). Only runs with a finite train loss count.
