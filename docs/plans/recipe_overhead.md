@@ -35,6 +35,7 @@ Levers since 2026-11-23 (harness ms unless noted; all default off):
 | z-free Gram, r x r restart | `fold_zfree,fold_rrestart` | restart Gram err 1e-5, no indefinite; slower alone | merged |
 | two-pass fold (z, y never written) | `fold_2pass` | -0.6..1.5 vs base; ckpt-562 max err 4.1e-3 (prod 6.3e-3); B1 420-step loss = base | merged |
 | DiMuon fused step: momentum + both conditioner energies in one read (energies carried to the next step), ‖d‖ from r x r, output + scaling + update in one kernel, one msign call over all groups, 64-row Gram tiles | `--dimuon_fused_step` (needs stacked state, gram, fp16k) | 11.0 -> 8.6 (same request); GPU 10-step diff 6.6e-4 vs the unfused step's own 7.6e-4 sensitivity | merged |
+| sketch reads the raw grads (clip coefficient on the small W), wide projection tiles (each g tile read once), Q/P column sums from the projection | `cw_step_fuse sketch_g,sketch_wide,sketch_sq` | 24.65 -> 23.29 (same request); Ny bitwise at clip 1, 5e-4 rel (TF32) when clipping | merged |
 | bf16 momentum | `cw_momentum_dtype bf16` | loss unchanged, no speed gain (fp32 momentum still materialized) | kept off |
 | fp16 sketch, constant / per-pair scale | `sketch_fp16c` | crashed the step-400 refresh at B1 | unsafe, never use |
 | mfro_fp16c, symmetric Triton GEMM, L2 chunking, overlap with backward, sketch/msign overlap | — | slower or <=10% | dropped |
