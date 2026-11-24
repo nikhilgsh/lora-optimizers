@@ -2162,6 +2162,11 @@ class CurvatureWhitenLoRA(Optimizer):
             raise ValueError("msign_precision != 'fp32' applies to the paired PolarExpress msign only: needs "
                              "use_polar, polar_method='polar_express', msign='full', head_split_msign='off'")
         self.msign_precision = str(msign_precision)
+        # fp16k: whether the Triton kernels run, decided once here (outside any traced step)
+        self._msign_kernel = None
+        if self.msign_precision == "fp16k":
+            from lora_playground.kernels import triton_dot_ok
+            self._msign_kernel = torch.cuda.is_available() and triton_dot_ok(torch.cuda.current_device())
         if rdinv_variant not in {"A", "B", "VN"}:
             raise ValueError(f"rdinv_variant must be 'A', 'B', or 'VN', got {rdinv_variant!r}")
         if rdinv_variant == "VN" and not diag_metric:
@@ -3444,7 +3449,8 @@ class CurvatureWhitenLoRA(Optimizer):
         Frobenius-normalized on its own, and the r x r Gram iterations of the two run as one
         batch (`_polar_express_gram_multi`). msign_precision != "fp32": half-precision GEMM operands
         (`msign_gram_shared`, the routine DiMuon runs under dimuon_msign="gram")."""
-        outA, outB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps)
+        outA, outB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
+                                       kernel=self._msign_kernel)
         return outA, outB
 
     def _head_split_B(self, zB_pre, zB_out, idxs):
@@ -4302,10 +4308,10 @@ class CurvatureWhitenLoRA(Optimizer):
                             # (A) / row (B) scaling and the fold_fp16 scale ride on msign's output operand,
                             # W = msign(z) (y D / s) -- y was scaled where it was formed, no pass over o
                             WA, WB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
-                                                       Ys=(yA, yB))
+                                                       Ys=(yA, yB), kernel=self._msign_kernel)
                         else:
                             oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
-                                                       Ys=(yA, yB))
+                                                       Ys=(yA, yB), kernel=self._msign_kernel)
                             if sA is not None:
                                 oA = oA / sA; oB = oB / sB
                             WA = _whA(oA) * _Qw.unsqueeze(1)
@@ -5605,7 +5611,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (self.cw_picard_iters != 1, "cw_picard_iters=1"),
             (not self.use_polar or self.flat_outer, "the full msign direction (use_polar, not flat_outer)"),
             (self.msign != "full" or self.polar_method != "polar_express", "msign='full', polar_method='polar_express'"),
-            (self.msign_precision not in ("fp32", "fp16"), "msign_precision 'fp32' or 'fp16'"),
+            (self.msign_precision not in ("fp32", "fp16", "fp16k"), "msign_precision 'fp32', 'fp16' or 'fp16k'"),
             (self.head_split_msign != "off", "head_split_msign='off'"),
             (self.soap_v, "soap_v off"),
             (self.dump_pre_polar_every > 0, "dump_pre_polar_every=0"),
@@ -9466,7 +9472,7 @@ def _polar_express_gram_batched(
     return out.transpose(-2, -1) if tall else out
 
 
-MSIGN_PRECISIONS = ("fp32", "fp16", "bf16")
+MSIGN_PRECISIONS = ("fp32", "fp16", "bf16", "fp16k")
 
 
 def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1.05, restart_at=2,
@@ -9633,14 +9639,21 @@ def _polar_express_gram_multi_half(Xs, nsteps=5, safety_factor=1.05, restart_at=
     return outs
 
 
-def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None):
+def msign_gram_shared(Zs, nsteps, precision="fp32", eps=1e-8, Ys=None, kernel=None):
     """The shared msign of the Nystrom recipe (`CurvatureWhitenLoRA._polar_pair`) and of DiMuon under
     `dimuon_msign="gram"`: each Z in `Zs` ((n_i, p_i, q_i), common small side) Frobenius-normalized per matrix,
     Z / (‖Z‖_F + eps), then one `_polar_express_gram_multi` call (module global, so the
     `enable_kernel_compile` rebinding applies). Returns fp32 polar factors in the inputs' orientations.
     Ys (optional, one per Z, same shape): return msign(Z) T for Y = Z T (scaled by the same 1 / (‖Z‖_F + eps)).
     The recipe's cw_fold_apply calls this with Y = a R̂^-1 for Z = a R̂^-1/2; DiMuon under dimuon_msign="gram"
-    calls it without Ys: one routine, one iteration, for both."""
+    calls it without Ys: one routine, one iteration, for both.
+    precision="fp16k": the same iteration with fp16 storage between products and fused Triton kernels
+    (`kernels.gram_polar.polar_express_gram_fp16k`); `kernel` is the tl.dot capability decided outside traced code
+    (None: decided here, for eager callers)."""
+    if precision == "fp16k":
+        from lora_playground.kernels.gram_polar import polar_express_gram_fp16k
+        return polar_express_gram_fp16k(list(Zs), _polar_express_horizon_coeffs(nsteps), restart_at=2, eps=eps,
+                                        safety_factor=1.05, Ys=None if Ys is None else list(Ys), kernel=kernel)
     if precision == "fp32":     # the norm from the first Gram's trace, the scale on r x r factors (no d-sized copy)
         return _polar_express_gram_multi(list(Zs), nsteps=nsteps, dtype=torch.float32, precision=precision,
                                          Ys=None if Ys is None else list(Ys), gram_norm_eps=eps)

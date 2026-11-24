@@ -29,6 +29,10 @@ class DimuonGramMsign(Dimuon):
         self.ns_steps, self.msign_precision = int(ns_steps), str(msign_precision)
         # read by step_compile._dimuon_polar in place of the vendored `precision`
         self.polar_key = f"gram:{self.msign_precision}:{self.ns_steps}"
+        if self.msign_precision == "fp16k":     # the Triton kernels' capability, decided here, outside the trace
+            from .kernels import triton_dot_ok
+            ok = torch.cuda.is_available() and triton_dot_ok(torch.cuda.current_device())
+            self.polar_key += ":1" if ok else ":0"
 
     @torch.no_grad()
     def step(self, closure=None):

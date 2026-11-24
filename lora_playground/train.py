@@ -1524,12 +1524,14 @@ def make_parser():
                              "'expected_gram' = L^-1/2 M S, L the EMA (curvature_beta) of the whitened gradients' "
                              "r x r Gram plus a two-fold held-out ridge (LowRankCurvatureWhitenLoRA._rsw_*). "
                              "Eager optimizer step only.")
-    parser.add_argument("--msign_precision", choices=["fp32", "fp16", "bf16"], default="fp32",
+    parser.add_argument("--msign_precision", choices=["fp32", "fp16", "bf16", "fp16k"], default="fp32",
                         help="GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared; "
                              "fp32 accumulation either way): the curvature-whiten family's paired msign (kl-lowrank-"
                              "polar-lora with --polar_method polar_express) and dimuon-lora with --dimuon_msign gram. "
                              "fp32 (default) = unchanged. Iterations: --muon_ns_steps. Intended shared production "
-                             "setting for both optimizers: fp16 at 6 iterations (scripts/bench/msign_shared_routine.py).")
+                             "setting for both optimizers: fp16 at 6 iterations (scripts/bench/msign_shared_routine.py). "
+                             "fp16k = fp16 storage between products with fused Triton kernels "
+                             "(lora_playground/kernels/gram_polar.py; eager torch fallback without a working tl.dot).")
     parser.add_argument("--dimuon_msign", choices=["vendored", "gram"], default="vendored",
                         help="dimuon-lora's matrix sign. vendored (default, unchanged) = third_party.dimuon."
                              "_polar_express (fp16, 5 steps); gram = the recipe's routine (optim.msign_gram_shared) "

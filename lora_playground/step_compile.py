@@ -62,12 +62,13 @@ def is_dimuon_ref(optim):
 
 def _dimuon_polar(inner, precision):
     """The msign of one DiMuon shape group. `precision` is the vendored routine's ("fp16" / "fp32" / "fp64"), or
-    "gram:<msign_precision>:<nsteps>" for the shared Gram-space routine (`optim.msign_gram_shared`;
+    "gram:<msign_precision>:<nsteps>[:<kernel 0|1>]" for the shared Gram-space routine (`optim.msign_gram_shared`;
     `DimuonGramMsign.polar_key`)."""
     if precision.startswith("gram:"):
         from .optim import msign_gram_shared
-        _, mp, nsteps = precision.split(":")
-        return msign_gram_shared((inner,), int(nsteps), mp)[0].to(inner.dtype)
+        _, mp, nsteps, *k = precision.split(":")          # "gram:fp16k:<n>:<0|1>" carries the kernel decision
+        kernel = (k[0] == "1") if k else None
+        return msign_gram_shared((inner,), int(nsteps), mp, kernel=kernel)[0].to(inner.dtype)
     return _dm._polar_express(inner, precision)
 
 
