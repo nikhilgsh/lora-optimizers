@@ -1614,6 +1614,13 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         dBtdB = mm(dB.transpose(-2, -1), dB)
     BtdB = mm(B.transpose(-2, -1), dB)
     dAAt = mm(dA, A.transpose(-2, -1))
+    s, hit = _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, state)
+    return -s.view(-1, 1, 1) * dA, -s.view(-1, 1, 1) * dB, s, hit
+
+
+def _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, state):
+    """merged_fro_step's r x r part: s and the floor flag from the six Grams, and the running-Gram state advance."""
+    tiny = torch.finfo(torch.float32).tiny
     t1 = (BtB * dAdAt).sum((-2, -1))                                  # ||B dA||^2
     t2 = (dBtdB * AAt).sum((-2, -1))                                  # ||dB A||^2
     t3 = (BtdB * dAAt).sum((-2, -1))                                  # <B dA, dB A>
@@ -1628,7 +1635,37 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         sv = s.view(-1, 1, 1)
         state["BtB"].add_(sv.square() * dBtdB - sv * (BtdB + BtdB.transpose(-2, -1)))
         state["AAt"].add_(sv.square() * dAdAt - sv * (dAAt + dAAt.transpose(-2, -1)))
-    return -s.view(-1, 1, 1) * dA, -s.view(-1, 1, 1) * dB, s, hit
+    return s, hit
+
+
+def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC,
+                          state=None):
+    """merged_fro_step (factor_norm="fro") with the unit directions never formed: the Grams come from W itself,
+        G_A = W_A W_Aᵀ,  ||W_A||_F² = tr G_A,  dA dAᵀ = G_A / ||W_A||²,  dA Aᵀ = (W_A Aᵀ) / ||W_A||
+    (B mirrors, with the LoRA+ multiplier), and the update is returned as -(s / ||W_A||) W_A. Same algebra as
+    merged_fro_step(gram_dtype=None); the d-sized passes are the two Gram products per side and the update, with
+    no Frobenius-norm reduction and no materialized dA = W_A / ||W_A||. A zero W takes no step on that factor (as
+    W / max(||W||, tiny) = 0 does)."""
+    WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
+    GA = WA @ WA.transpose(-2, -1)
+    GB = WB.transpose(-2, -1) @ WB
+    nA = GA.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt()
+    nB = GB.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt()
+    iA = torch.where(nA > 0, 1.0 / nA.clamp_min(torch.finfo(torch.float32).tiny), torch.zeros_like(nA))
+    iB = torch.where(nB > 0, lora_plus / nB.clamp_min(torch.finfo(torch.float32).tiny), torch.zeros_like(nB))
+    va, vb = iA.view(-1, 1, 1), iB.view(-1, 1, 1)
+    if state is None:
+        BtB = B.transpose(-2, -1) @ B
+        AAt = A @ A.transpose(-2, -1)
+    else:
+        BtB, AAt = state["BtB"], state["AAt"]
+    dAdAt = GA * va.square()
+    dBtdB = GB * vb.square()
+    BtdB = (B.transpose(-2, -1) @ WB) * vb
+    dAAt = (WA @ A.transpose(-2, -1)) * va
+    s, hit = _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, state)
+    sv = s.view(-1, 1, 1)
+    return -(sv * va) * WA, -(sv * vb) * WB, s, hit
 
 
 def _head_split_dims(model, adapter_name, pairs):
@@ -4253,12 +4290,21 @@ class CurvatureWhitenLoRA(Optimizer):
                             sA = sB = None
                             zA, yA = self._lowrank_zy(_lrg, "A", aA)
                             zB, yB = self._lowrank_zy(_lrg, "B", aB)
-                        oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
-                                                   Ys=(yA, yB))
-                        if sA is not None:
-                            oA = oA / sA; oB = oB / sB
-                        WA = _whA(oA) * _Qw.unsqueeze(1)
-                        WB = _whB(oB) * _Pw.unsqueeze(-1)
+                        if "mfro" in self._fuse_parts:
+                            # cw_step_fuse "mfro" (one-sided: _whA/_whB are the identity): the unwhiten's column
+                            # (A) / row (B) scaling and the fold_fp16 scale ride on msign's output operand,
+                            # W = msign(z) (y D / s) -- scaled in the kernel that forms y, no pass over o
+                            cyA = _Qw.unsqueeze(1) if sA is None else _Qw.unsqueeze(1) / sA
+                            cyB = _Pw.unsqueeze(-1) if sB is None else _Pw.unsqueeze(-1) / sB
+                            WA, WB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
+                                                       Ys=(yA * cyA, yB * cyB))
+                        else:
+                            oA, oB = msign_gram_shared((zA, zB), self.ns_steps, self.msign_precision, self.eps,
+                                                       Ys=(yA, yB))
+                            if sA is not None:
+                                oA = oA / sA; oB = oB / sB
+                            WA = _whA(oA) * _Qw.unsqueeze(1)
+                            WB = _whB(oB) * _Pw.unsqueeze(-1)
                         if timer: timer.stop()
                     else:
                         if timer: timer.start("op_whiten")      # z = S^{-1/2} m̂ D^{-1/2}
@@ -4384,6 +4430,11 @@ class CurvatureWhitenLoRA(Optimizer):
                 if self.cw_merged_keep_split:   # the standard rule's dA, dB (LoRA+ already in dB), one common s
                     dA, dB, s_m, hit = merged_fro_step(Aw, Bw, -dA, -dB, lr, self.cw_merged_lora_scale,
                                                        1.0, MERGED_FRO_FLOOR_FRAC, factor_norm="keep")
+                elif "mfro" in getattr(self, "_fuse_parts", ()):     # cw_step_fuse "mfro": Grams from W
+                    dA, dB, s_m, hit = merged_fro_step_wgram(
+                        Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
+                        MERGED_FRO_FLOOR_FRAC,
+                        state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
                 else:
                     dA, dB, s_m, hit = merged_fro_step(
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
@@ -5477,8 +5528,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #        step otherwise dequantizes int8 -> fp16 over every pair-side's d x k U each step. Bitwise the same
     #        values (the copy is the same `_dq8(...).half()`); costs 2 bytes per U entry of device memory, not
     #        checkpointed (rebuilt from the int8 U).
-    # "mfro": the unwhiten W = o * D-diagonal, the merged rule's per-pair ||W||_F, the fp16 Gram operand and the
-    #         update are formed without materializing W or the unit direction (see `_fused_unwhiten_mfro`).
+    # "mfro": W comes straight out of msign's output product (the unwhiten diagonal and the fold_fp16 scale on
+    #         its operand y), and the merged rule takes its Grams and ||W||_F from W itself
+    #         (`merged_fro_step_wgram`): no o-sized rescale pass, no norm reduction, no materialized unit direction
+    #         or fp16 Gram operand. Same algebra; the self Grams are fp32/TF32 instead of mfro_fp16c's fp16.
     FUSE_PARTS = ("u16", "mfro")
 
     def _fuse_init(self, cw_step_fuse):
@@ -5507,7 +5560,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 (not self.rr_identity, "precond one-sided (W = o * diagonal, no r x r whitener)"),
                 (self.cw_solved_rho, "cw_solved_rho off"),
                 (self._step_schedule is not None, "no cw_step_schedule"),
-                ("mfro_fp16c" not in self._lowp_parts, "cw_lowp_gemms mfro_fp16c"),
+                (self.msign_precision != "fp32", "msign_precision fp32 (W is msign's scaled output operand)"),
+                (self._fold_fused, "cw_lowp_gemms without fold_fused (its kernel writes y)"),
+                (bool(self._lowp_parts & {"mfro", "mfro_fp16", "mfro_fp16c"}),
+                 "cw_lowp_gemms without mfro / mfro_fp16 / mfro_fp16c (the Grams come from W, TF32 as the "
+                 "caller's flags)"),
             ) if cond]
             if bad:
                 raise ValueError("cw_step_fuse 'mfro' requires " + ", ".join(bad))

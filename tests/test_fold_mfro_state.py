@@ -529,6 +529,7 @@ def test_u16_bitwise_and_follows_refresh(compiled):
     def run(fuse):
         m, o = _opt(**_U16_BASE, cw_step_fuse=fuse)
         if compiled:
+            torch._dynamo.reset()        # each arm compiles fresh (the recompile limit is per code object)
             o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
         for t in range(7):
             g = torch.Generator().manual_seed(1000 + t)
@@ -595,3 +596,60 @@ def test_u16_checkpoint_round_trip(tmp_path):
         _step_once(dst_model.inner, dst, x, y)
     for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
         assert torch.equal(a, b), k
+
+
+# ── cw_step_fuse "mfro": W from msign's output product, merged-rule Grams from W ──────────────────────────────
+
+@pytest.mark.parametrize("lora_plus", [1.0, 16.0])
+@pytest.mark.parametrize("with_state", [False, True])
+def test_merged_fro_wgram_matches_rule(lora_plus, with_state):
+    """Same algebra as merged_fro_step(factor_norm="fro", fp32 Grams): updates, s, floor flags and the advanced
+    running Grams agree to fp32 rounding; an all-zero W takes no step on that factor, like W / max(||W||, tiny)."""
+    from lora_playground.optim import merged_fro_step_wgram
+    A, B, WA, WB = _AB(din=300, dout=200)
+    WA[1].zero_()
+    mk = lambda: (None if not with_state else {"BtB": B.transpose(-2, -1) @ B, "AAt": A @ A.transpose(-2, -1)})
+    s0, s1 = mk(), mk()
+    dA0, dB0, sc0, h0 = merged_fro_step(A, B, WA, WB, 0.1, 2.0, lora_plus, state=s0)
+    dA1, dB1, sc1, h1 = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, lora_plus, state=s1)
+    assert torch.equal(h0, h1) and (dA1[1] == 0).all()
+    torch.testing.assert_close(sc1, sc0, rtol=1e-5, atol=0)
+    torch.testing.assert_close(dA1, dA0, rtol=1e-5, atol=1e-9)
+    torch.testing.assert_close(dB1, dB0, rtol=1e-5, atol=1e-9)
+    if with_state:
+        for k in ("BtB", "AAt"):
+            torch.testing.assert_close(s1[k], s0[k], rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_mfro_fuse_matches_unfused(compiled):
+    """7 steps with refreshes, the production lowp parts and the running Grams: the fused unwhiten + merged rule
+    tracks the unfused step to fp32 rounding (eager and compiled)."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,sketch_fp16c", "cw_mfro_gram_resync": 3}
+
+    def run(fuse):
+        m, o = _opt(**base, cw_step_fuse=fuse)
+        if compiled:
+            torch._dynamo.reset()        # each arm compiles fresh (the recompile limit is per code object)
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        return m, o
+    m0, _ = run("")
+    m1, o1 = run("mfro")
+    assert o1._fuse_parts == {"mfro"}
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 1e-5, _rel(a, b)
+    m2, _ = run("u16,mfro")
+    for a, b in zip(m2.parameters(), m1.parameters()):
+        assert torch.equal(a, b)                                            # u16 is bitwise on top of mfro
+
+
+def test_mfro_fuse_refused_off_config():
+    with pytest.raises(ValueError, match="mfro"):
+        _opt(cw_step_fuse="mfro")                                           # no fold
+    with pytest.raises(ValueError, match="mfro"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="mfro_fp16c", cw_step_fuse="mfro")
