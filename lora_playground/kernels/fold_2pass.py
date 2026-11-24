@@ -152,8 +152,8 @@ def pass2_ok(X, U16, BM=64, BK2=64):
             and X.shape[1] % BM == 0 and U16.shape[-1] % BK2 == 0 and triton_dot_ok(X.device.index or 0))
 
 
-def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32x3", BM=64, BN=128, BK=32, BK2=64,
-          num_warps=8, num_stages=3):
+def pass2(Q, X, V, U16, colscale=None, kernel=False, left=False, precision="tf32x3", BM=64, BN=64, BK=32, BK2=64,
+          num_warps=4, num_stages=3):
     """O = Q X + (Q V) Uᵀ (fp32), times colscale (n, d) per column if given. Q (n, r, r), X (n, r, d) (any strides),
     V = P C2 (n, r, k) fp32, U16 (n, d, k) fp16. left: X is the transpose of a (n, d, r) tensor and the result is
     returned as (n, d, r) (the B side), written there directly by the kernel. Off the kernel: `pass2_ref` (the
