@@ -321,11 +321,10 @@ def test_trainer_norms_and_clip_on_stacked_buffers():
 
 
 def test_sketch_fp16c_close_to_fp32():
+    # The parameters, not Ny: a refresh re-seeds Ny from the new U, whose column signs are arbitrary, so raw Ny is
+    # not comparable across runs once a refresh has happened (refresh every 3 steps here).
     m0, o0 = _run({"cw_fold_apply": True})
     m1, o1 = _run({"cw_fold_apply": True, "cw_lowp_gemms": "sketch_fp16c"})
-    for k in o0._lr_store:
-        a, b = o0._lr_store[k]["Ny"].float(), o1._lr_store[k]["Ny"].float()
-        assert ((a - b).norm() / a.norm().clamp_min(1e-30)).item() < 3e-2     # bf16 Ny storage noise ~1.4%
     for a, b in zip(m1.parameters(), m0.parameters()):
         assert torch.isfinite(a).all() and _rel(a, b) < 1e-2
     with pytest.raises(ValueError, match="alternatives"):
