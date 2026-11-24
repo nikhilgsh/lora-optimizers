@@ -5155,7 +5155,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
-                 cw_stacked_state=False, cw_momentum_dtype="fp32", **kwargs):
+                 cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", **kwargs):
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -5372,6 +5372,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if key in st:
                         st[key] = st[key].to(torch.bfloat16)
         self._stacked_init(cw_stacked_state)
+        self._fuse_init(cw_step_fuse)
         self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
         self._mfro_grams = {}
         self._fold_amax = {}        # fold_fp16: per (group, side) last step's max|a| per pair (see _fold_ascale)
@@ -5469,6 +5470,59 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for g in self._stk.values():
             g["gA"].zero_(); g["gB"].zero_()
         self._stk_attach()
+
+    # ── cw_step_fuse: removals of d-sized memory passes from the step, each default off ──────────────────────
+    # "u16": a persistent fp16 copy of the compact int8 U per store ("Uh"), refreshed only where U changes
+    #        (`_set_U`: a refresh, a migration; `after_checkpoint_load`), served as the step's `<side>_h16`. The
+    #        step otherwise dequantizes int8 -> fp16 over every pair-side's d x k U each step. Bitwise the same
+    #        values (the copy is the same `_dq8(...).half()`); costs 2 bytes per U entry of device memory, not
+    #        checkpointed (rebuilt from the int8 U).
+    # "mfro": the unwhiten W = o * D-diagonal, the merged rule's per-pair ||W||_F, the fp16 Gram operand and the
+    #         update are formed without materializing W or the unit direction (see `_fused_unwhiten_mfro`).
+    FUSE_PARTS = ("u16", "mfro")
+
+    def _fuse_init(self, cw_step_fuse):
+        parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
+        unknown = parts - set(self.FUSE_PARTS)
+        if unknown:
+            raise ValueError(f"cw_step_fuse: unknown part(s) {sorted(unknown)}; choose from {self.FUSE_PARTS}")
+        self._fuse_parts = parts
+        self.cw_step_fuse = ",".join(p for p in self.FUSE_PARTS if p in parts)
+        if "u16" in parts:
+            bad = [why for cond, why in (
+                (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+                (not self._compact, "lowrank_state='compact' (the int8 U it mirrors)"),
+                (self._lf_on, "lowrank_floor_ref != 'lambda_max' (the step's U is then a refit, not the stored U)"),
+                (not ({"fold_fp16", "sketch_fp16c"} & self._lowp_parts),
+                 "cw_lowp_gemms with fold_fp16 or sketch_fp16c (the fp16 U's readers)"),
+            ) if cond]
+            if bad:
+                raise ValueError("cw_step_fuse 'u16' requires " + ", ".join(bad))
+            for st in self._lr_store.values():
+                st["Uh"] = self._u16_of(st)
+        if "mfro" in parts:
+            bad = [why for cond, why in (
+                (not self._fold_on, "cw_fold_apply"),
+                (not self.cw_merged_fro or self.cw_merged_keep_split, "cw_merged_fro without cw_merged_keep_split"),
+                (not self.rr_identity, "precond one-sided (W = o * diagonal, no r x r whitener)"),
+                (self.cw_solved_rho, "cw_solved_rho off"),
+                (self._step_schedule is not None, "no cw_step_schedule"),
+                ("mfro_fp16c" not in self._lowp_parts, "cw_lowp_gemms mfro_fp16c"),
+            ) if cond]
+            if bad:
+                raise ValueError("cw_step_fuse 'mfro' requires " + ", ".join(bad))
+
+    def _u16_of(self, st, js=None):
+        """fp16 U of a compact store (all members, or the rows `js`, a device index tensor): exactly the
+        `_dq8(...).half()` the step would form."""
+        d = st["Ny"].shape[1]
+        if js is None:
+            return self._dq8(st["Uq"], st["Us"], d).half()
+        return self._dq8(st["Uq"].index_select(0, js), st["Us"].index_select(0, js), d).half()
+
+    def _u16_sync(self, st):
+        if "Uh" in st:
+            st["Uh"].copy_(self._u16_of(st))
 
     # ── cw_fold_apply: one R̂^-1 apply instead of two R̂^-1/2 applies (see the fold branch of the step) ──
     def _fold_init(self, cw_fold_apply):
@@ -5749,8 +5803,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._pq_after_load()
         self._rsw_after_load()
         self._lr_cache.clear()                  # a dequantized U cached before the load is stale
-        for s in self._lr_store.values():       # the loaded U (copied into the store views) -> its UᵀU
+        for s in self._lr_store.values():       # the loaded U (copied into the store views) -> its UᵀU, fp16 copy
             self._fold_refresh_utu(s)
+            self._u16_sync(s)
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         if self._lf_on:
             return
@@ -6661,6 +6716,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             q, sc = self._q8(U)
             jt = torch.tensor(js, device=q.device)
             s["Uq"].index_copy_(0, jt, q); s["Us"].index_copy_(0, jt, sc)
+            if "Uh" in s:     # cw_step_fuse "u16": the persistent fp16 copy follows the int8 U
+                s["Uh"].index_copy_(0, jt, self._u16_of(s, jt))
             self._lr_cache.pop(("U", id(s)), None)
         else:
             for t, j in enumerate(js):
@@ -6773,7 +6830,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if self._fold_on:     # R̂^-1 core 2C + C UᵀU C, C = Kh - I (symmetric)
                     C = out[side][2]
                     out[side + "_sq"] = 2.0 * C + C @ s["UtU"] @ C
-                self._lowp_U(out, side, out[side][0])
+                self._lowp_U(out, side, out[side][0], s)
                 continue
             else:
                 U, lam = self._U(s), s["K"]
@@ -6781,13 +6838,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._fold_on:         # R̂^-1 core 2 diag(c) + diag(c) UᵀU diag(c), c = K^-p/2 - 1
                 c = out[side][2]
                 out[side + "_sq"] = torch.diag_embed(2.0 * c) + c.unsqueeze(-1) * s["UtU"] * c.unsqueeze(-2)
-            self._lowp_U(out, side, U)
+            self._lowp_U(out, side, U, s)
         if not traced:      # keep=1: only the current group's (its U is a per-group fp32 transient)
             self._cache_put(key, out, keep=1)
         return out
 
-    def _lowp_U(self, out, side, U):
-        if "fold_fp16" in self._lowp_parts:      # fp16 U for the fold (`_lowrank_zy_h`) and sketch_fp16c
+    def _lowp_U(self, out, side, U, st=None):
+        if st is not None and "Uh" in st and not self._lf_on:   # cw_step_fuse "u16": the persistent fp16 U
+            out[side + "_h16"] = st["Uh"]
+        elif "fold_fp16" in self._lowp_parts:      # fp16 U for the fold (`_lowrank_zy_h`) and sketch_fp16c
             out[side + "_h16"] = U.half()
         if "apply_fp16" in self._lowp_parts:     # low-precision copy of U for `_lowrank_isqrt` / `_lowrank_isq2`
             out[side + "_lp"] = U.to(torch.float16)
@@ -17240,6 +17299,7 @@ def build_optimizer(
     cw_mfro_gram_resync: int = 0,
     cw_stacked_state: bool = False,
     cw_momentum_dtype: str = "fp32",
+    cw_step_fuse: str = "",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

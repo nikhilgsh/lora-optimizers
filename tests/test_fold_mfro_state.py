@@ -512,3 +512,86 @@ def test_bf16_momentum_close_and_stored_bf16(stacked):
         assert torch.isfinite(a).all() and _rel(a, b) < 2e-2, _rel(a, b)
     with pytest.raises(ValueError, match="cw_momentum_dtype"):
         _opt(cw_momentum_dtype="fp16")
+# ── cw_step_fuse "u16": persistent fp16 U ─────────────────────────────────────────────────────────────────────
+
+_U16_BASE = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,sketch_fp16c"}
+
+
+def _u16_matches_int8(o):
+    for s in o._lr_store.values():
+        assert torch.equal(s["Uh"], LR._dq8(s["Uq"], s["Us"], s["Ny"].shape[1]).half())
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_u16_bitwise_and_follows_refresh(compiled):
+    """The persistent fp16 U is the per-step dequantization's value, so the trajectory is bitwise unchanged
+    (eager and compiled), and it follows U through refreshes (refresh every 3 steps, 7 steps)."""
+    def run(fuse):
+        m, o = _opt(**_U16_BASE, cw_step_fuse=fuse)
+        if compiled:
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        return m, o
+    m0, _ = run("")
+    m1, o1 = run("u16")
+    assert any(int(s["nref"].max()) > 0 for s in o1._lr_store.values())     # refreshes happened
+    _u16_matches_int8(o1)
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.equal(a, b)
+
+
+def test_u16_refused_off_config():
+    with pytest.raises(ValueError, match="u16"):
+        _opt(cw_fold_apply=True, cw_step_fuse="u16")                         # no fp16 reader
+    with pytest.raises(ValueError, match="u16"):
+        _opt(**_U16_BASE, lowrank_state="fp32", cw_step_fuse="u16")
+    with pytest.raises(ValueError, match="unknown"):
+        _opt(**_U16_BASE, cw_step_fuse="nope")
+
+
+def test_u16_checkpoint_round_trip(tmp_path):
+    """The fp16 U is not checkpointed: a resume rebuilds it from the loaded int8 U and continues bitwise."""
+    from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
+    from tests.test_checkpoint import _equal_state, _PeftLikeWrapper, _step_once, _ToyModel
+
+    def make(model):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                               cw_picard_iters=1, precond="one-sided", cw_merged_fro=True, lowrank_rank=2,
+                               lowrank_oversample=1, lowrank_refresh_every=4, lowrank_state="compact",
+                               polar_method="polar_express", muon_ns_steps=8, cw_fold_apply=True,
+                               cw_lowp_gemms="fold_fp16,sketch_fp16c", cw_step_fuse="u16")
+
+    def init(model):
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.3)
+        return model
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    torch.manual_seed(0)
+    src_model = _PeftLikeWrapper(init(_ToyModel()))
+    src = make(src_model.inner)
+    assert src._fuse_parts == {"u16"} and src.cw_step_fuse == "u16"
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+    assert any(int(s["nref"].max()) > 0 for s in src._lr_store.values())
+    ckpt = ckpt_dir_for_step(tmp_path / "u16", step=6)
+    save_checkpoint(ckpt, bare_model=src_model, optimizer=src, scheduler=None, step=6,
+                    total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+    keys = {k for st in src.state_dict()["state"].values() for k in st}
+    assert not any("Uh" in k for k in keys), keys                 # the fp16 copy is not serialized
+    torch.manual_seed(99)
+    dst_model = _PeftLikeWrapper(init(_ToyModel()))
+    dst = make(dst_model.inner)
+    load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst, scheduler=None)
+    _equal_state(src, dst)
+    _u16_matches_int8(dst)
+    for a, b in zip(src._lr_store.values(), dst._lr_store.values()):
+        assert torch.equal(a["Uh"], b["Uh"])
+    for _ in range(6):
+        _step_once(src_model.inner, src, x, y)
+        _step_once(dst_model.inner, dst, x, y)
+    for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
+        assert torch.equal(a, b), k
