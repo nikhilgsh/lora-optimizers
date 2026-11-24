@@ -130,6 +130,14 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
                 a[0] += 1
                 a[1] += e.device_time_total / 1e3
         kern = {k: [round(v[0] / profile_steps), round(v[1] / profile_steps, 3)] for k, v in agg.items()}
+        per = defaultdict(lambda: [0, 0.0])
+        for e in prof.events():
+            if e.device_type.name == "CUDA" and e.device_time_total > 0:
+                q = per[e.name[:70]]
+                q[0] += 1
+                q[1] += e.device_time_total / 1e3
+        kern["_top"] = [[n, round(c / profile_steps), round(t / profile_steps, 3)]
+                        for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:15]]
     finite = all(torch.isfinite(p).all().item() for p in ps)
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
