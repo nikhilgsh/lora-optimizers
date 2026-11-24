@@ -6817,6 +6817,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
             Ny = s["Ny"].float() if self._compact else s["Ny"]
+            if os.environ.get("LORA_ZW_STATS") == "1" and not torch.compiler.is_compiling():
+                # range probe for the fp16 sketch / fp16 Ny design (diagnostic, eager only): one JSON line per side
+                _a = Zw.abs(); _ny = Ny.abs()
+                _c = self.SKETCH_FP16_PRESCALE
+                print(json.dumps({"event": "zw_stats", "step": int(self.pair_state[idxs[0]]["step"]), "side": side,
+                                  "d": int(Zw.shape[-1]), "zw_max": _a.max().item(),
+                                  "zw_med": _a.flatten()[::97].median().item(),
+                                  "zw_sub_frac_after_prescale": ((_a > 0) & (_a * _c < 6.1e-5)).float().mean().item(),
+                                  "ny_max": _ny.max().item(), "ny_med": _ny.flatten()[::97].median().item()}),
+                      flush=True)
             if legacy:        # checkpoint from before G was stored: the legacy probes, one batched product
                 Om = torch.stack([self._probe(self.pair_state[i], side, U[j], G[j]) for j, i in enumerate(idxs)])
                 Ny.mul_(cb).add_(Zw.transpose(-2, -1) @ (Zw @ Om), alpha=1.0 - cb)
