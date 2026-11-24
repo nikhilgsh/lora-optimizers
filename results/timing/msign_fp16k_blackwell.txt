@@ -1,0 +1,51 @@
+# NVIDIA RTX PRO 6000 Blackwell Server Edition  torch 2.13.0+cu129  nsteps=8  r=256  groups (n, d_in, d_out)=[(32, 2048, 2048), (32, 2048, 512), (32, 2048, 8192), (16, 8192, 2048)]
+## accuracy: per-matrix ‖out - out_fp64‖_F / ‖out_fp64‖_F, same iteration in fp64 (all 224 matrices)
+kappa=1e+02 Y=0 tf32   median 1.61e-03  p90 1.64e-03  max 1.68e-03
+kappa=1e+02 Y=0 ieee   median 3.09e-06  p90 3.50e-06  max 3.62e-06
+kappa=1e+02 Y=0 fp16   median 1.59e-03  p90 1.62e-03  max 1.66e-03
+kappa=1e+02 Y=0 fp16k  median 1.54e-03  p90 1.57e-03  max 1.61e-03
+kappa=1e+02 Y=1 tf32   median 1.46e-03  p90 1.51e-03  max 1.59e-03
+kappa=1e+02 Y=1 ieee   median 3.10e-06  p90 3.79e-06  max 4.02e-06
+kappa=1e+02 Y=1 fp16   median 1.23e-03  p90 1.27e-03  max 1.31e-03
+kappa=1e+02 Y=1 fp16k  median 1.50e-03  p90 1.54e-03  max 1.60e-03
+kappa=1e+03 Y=0 tf32   median 2.56e-03  p90 2.60e-03  max 2.67e-03
+kappa=1e+03 Y=0 ieee   median 5.75e-06  p90 8.96e-06  max 9.54e-06
+kappa=1e+03 Y=0 fp16   median 2.48e-03  p90 2.53e-03  max 2.57e-03
+kappa=1e+03 Y=0 fp16k  median 2.54e-03  p90 2.59e-03  max 2.63e-03
+kappa=1e+03 Y=1 tf32   median 2.87e-03  p90 2.97e-03  max 3.13e-03
+kappa=1e+03 Y=1 ieee   median 8.36e-06  p90 1.44e-05  max 1.62e-05
+kappa=1e+03 Y=1 fp16   median 2.42e-03  p90 2.50e-03  max 2.63e-03
+kappa=1e+03 Y=1 fp16k  median 2.81e-03  p90 2.90e-03  max 3.05e-03
+kappa=1e+06 Y=0 tf32   median 6.86e-01  p90 1.16e+00  max 1.83e+00
+kappa=1e+06 Y=0 ieee   median 6.10e-04  p90 1.24e-03  max 1.39e-03
+kappa=1e+06 Y=0 fp16   median 7.05e-01  p90 1.15e+00  max 2.55e+00
+kappa=1e+06 Y=0 fp16k  median 7.10e-01  p90 1.11e+00  max 2.72e+00
+kappa=1e+06 Y=1 tf32   median 1.67e+00  p90 2.79e+00  max 4.94e+00
+kappa=1e+06 Y=1 ieee   median 1.37e-03  p90 2.88e-03  max 3.46e-03
+kappa=1e+06 Y=1 fp16   median 1.73e+00  p90 2.87e+00  max 6.45e+00
+kappa=1e+06 Y=1 fp16k  median 1.76e+00  p90 2.85e+00  max 7.73e+00
+## time per step's msign (all 4 shape-group calls), CUDA-graph replay, median of 20 (ms)
+Y=0 tf32   7.916 ms
+Y=0 ieee   21.740 ms
+Y=0 fp16   12.806 ms
+Y=0 fp16k  4.194 ms
+Y=1 tf32   9.002 ms
+Y=1 ieee   23.260 ms
+Y=1 fp16   16.294 ms
+Y=1 fp16k  4.547 ms
+## optimizer-only harness (scripts/bench/optim_step_fast.py --steps 30 --warmup 6), one invocation per block, median / min ms per optimizer.step()
+# rc = recipe_b16 + --cw_fold_apply --cw_mfro_gram_resync 100 --cw_stacked_state --cw_lowp_gemms sketch_fp16c,fold_fp16,fold_fused; dm = dimuon_b16 + --dimuon_msign gram --muon_ns_steps 8 --dimuon_stacked_state; *32 = --msign_precision fp32, *16k = fp16k; *32b = the fp32 arm repeated last
+# default env
+rc32   median 29.301  min 28.924  finite True
+rc16k  median 27.185  min 25.837  finite True
+dm32   median 13.781  min 13.754  finite True
+dm16k  median 12.418  min 12.015  finite True
+rc32b  median 29.494  min 28.680  finite True
+dm32b  median 14.345  min 14.159  finite True
+# env LORA_MSIGN_TF32=1 (fp32 arms skip the TF32-off guard)
+rc32   median 29.258  min 28.677  finite True
+rc16k  median 27.373  min 27.189  finite True
+dm32   median 14.661  min 14.289  finite True
+dm16k  median 12.607  min 12.331  finite True
+rc32b  median 29.476  min 29.226  finite True
+dm32b  median 14.645  min 14.331  finite True
