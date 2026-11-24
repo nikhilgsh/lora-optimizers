@@ -100,6 +100,15 @@ Iteration harness: `scripts/bench/optim_step_fast.py` (production argv, no model
 by an `ml_utils.worker` warm worker; 10-60 s per arm. It reads ~1.5 ms above the full profile's kernel-time sum and
 varies ~0.7 ms between requests, so compared arms go in one request. Low-rank state fp32 vs compact: +0.37 ms/step.
 
+Nyström refresh, real step-1125 state, production entry point (`scripts/bench/refresh_core_timing.py`, B1,
+Blackwell, unprofiled forced refresh): eigh core 0.76-0.78 s, `ns` core 0.23 s (`results/timing/refresh_core_v2`,
+`_v3`): -2.65 ms/step amortized at refresh every 200. `ns` needs fp32 state (bf16 Ny makes its core indefinite; a
+compact-state `ns` refresh crashed on synthetic state, and resuming a compact checkpoint into fp32 state is not valid).
+fp32 state drew the refresh's probe columns on the CPU (~260 ms per refresh); now on device (9f7ea1b4). fp32 state
+costs +0.4-1.1 ms per step (harness; between-request noise ~0.7 ms). `ns` + fp32 passed B1's step-200 refresh once
+(`results/timing/refresh200_ns`). `--step_compile_mode max-autotune`: no gain (recipe 25.5 vs 25.3, DiMuon 12.6 vs 12.5
+ms, harness): the remaining elementwise / reduction passes need hand-fused kernels.
+
 ## Levers (all behind flags, default off)
 
 | lever | flag | correctness | expected saving | status |
