@@ -548,8 +548,6 @@ def test_u16_bitwise_and_follows_refresh(compiled):
 def test_u16_refused_off_config():
     with pytest.raises(ValueError, match="u16"):
         _opt(cw_fold_apply=True, cw_step_fuse="u16")                         # no fp16 reader
-    with pytest.raises(ValueError, match="u16"):
-        _opt(**_U16_BASE, lowrank_state="fp32", cw_step_fuse="u16")
     with pytest.raises(ValueError, match="unknown"):
         _opt(**_U16_BASE, cw_step_fuse="nope")
 
@@ -674,3 +672,22 @@ def test_zy_h_yscale():
         z0, y0 = LR._lowrank_zy_h(lr, side, a)
         z1, y1 = LR._lowrank_zy_h(lr, side, a, yscale=c)
         assert torch.equal(z0, z1) and torch.equal(y0 * c, y1) and y1.shape == shape
+
+
+def test_u16_fp32_state_bitwise():
+    """u16 with fp32 state: the fp16 copy is U.half(), the cast the step would form; trajectory bitwise unchanged
+    through refreshes, and the copy follows U."""
+    kw = dict(_U16_BASE, lowrank_state="fp32")
+    out = []
+    for fuse in ("", "u16"):
+        m, o = _opt(**kw, cw_step_fuse=fuse)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        out.append((m, o))
+    (m0, _), (m1, o1) = out
+    assert all(torch.equal(st["Uh"], st["U"].half()) for st in o1._lr_store.values())
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.equal(a, b)

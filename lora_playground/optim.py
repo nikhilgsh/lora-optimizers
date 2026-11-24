@@ -5549,7 +5549,6 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if "u16" in parts:
             bad = [why for cond, why in (
                 (self.lowrank_rank <= 0, "lowrank_rank > 0"),
-                (not self._compact, "lowrank_state='compact' (the int8 U it mirrors)"),
                 (self._lf_on, "lowrank_floor_ref != 'lambda_max' (the step's U is then a refit, not the stored U)"),
                 (not ({"fold_fp16", "sketch_fp16c"} & self._lowp_parts),
                  "cw_lowp_gemms with fold_fp16 or sketch_fp16c (the fp16 U's readers)"),
@@ -5575,8 +5574,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise ValueError("cw_step_fuse 'mfro' requires " + ", ".join(bad))
 
     def _u16_of(self, st, js=None):
-        """fp16 U of a compact store (all members, or the rows `js`, a device index tensor): exactly the
-        `_dq8(...).half()` the step would form."""
+        """fp16 U of a store (all members, or the rows `js`, a device index tensor): exactly the `_dq8(...).half()`
+        (compact) or `U.half()` (fp32 state) the step would form."""
+        if not self._compact:
+            return st["U"].half() if js is None else st["U"].index_select(0, js).half()
         d = st["Ny"].shape[1]
         if js is None:
             return self._dq8(st["Uq"], st["Us"], d).half()
@@ -6791,6 +6792,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         else:
             for t, j in enumerate(js):
                 s["U"][j].copy_(U[t])
+            if "Uh" in s:     # cw_step_fuse "u16" with fp32 state: the fp16 copy follows U
+                jt = torch.tensor(js, device=s["U"].device)
+                s["Uh"].index_copy_(0, jt, self._u16_of(s, jt))
         self._fold_refresh_utu(s)
 
     def _gen_columns(self, i, side, gstep, d, p, dev):
