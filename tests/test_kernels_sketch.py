@@ -96,3 +96,15 @@ def test_batched_sketch_through_refreshes_close():
         assert torch.isfinite(a).all() and ((a - b).norm() / b.norm()).item() < 2e-2
     with pytest.raises(ValueError, match="alternatives"):
         _opt(cw_lowp_gemms="sketch_fp16c,sketch_batched")
+
+
+def test_fused_sketch_option_matches_default():
+    """cw_lowp_gemms 'sketch_fused' (CPU: the reference arithmetic): parameters through refreshes equal the default
+    sketch's to fp32 rounding."""
+    kw = dict(cw_fold_apply=True, lowrank_refresh_every=3, lowrank_state="fp32")
+    m0, o0 = _opt(**kw)
+    m1, o1 = _opt(**kw, cw_lowp_gemms="sketch_fused")
+    _steps(o0, m0, 0, 9)
+    _steps(o1, m1, 0, 9)
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert ((a - b).norm() / b.norm()).item() < 1e-4

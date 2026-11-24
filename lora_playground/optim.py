@@ -5158,6 +5158,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # "fold_fp16" (needs cw_fold_apply): the fold's two d-sized products in fp16 (`_lowrank_zy_h`).
         # "mfro_fp16c": merged_fro_step's dA dAᵀ, dBᵀ dB in fp16 with a constant prescale (gram_dtype="fp16c").
+        # "sketch_fused": the sketch EMA per step as two kernels that never form Z, Zw or the increment
+        # (lora_playground.kernels.sketch.sketch_update; Blackwell: 3.87 -> 3.07 ms bf16 Ny, 6.34 -> 3.54 ms fp32 Ny).
         # "sketch_batched": the sketch EMA staged per step (g dw in bf16 + a small r x l factor) and folded into Ny
         # every SKETCH_BATCH_M steps by one GEMM (lora_playground.kernels.sketch; exact: the EMA is linear); Ny is
         # flushed before any reader (a due refresh, a checkpoint save).
@@ -5167,16 +5169,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
-                       "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched"}
+                       "mfro_fp16c", "fold_fp16", "fold_fused", "sketch_batched",
+                       "sketch_fused"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
                              "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused, "
-                             "sketch_batched")
+                             "sketch_batched, sketch_fused")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
-        if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched"}) > 1:
-            raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c', 'sketch_batched' are "
-                             "alternatives; pass one")
+        if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c", "sketch_batched", "sketch_fused"}) > 1:
+            raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c', 'sketch_batched', "
+                             "'sketch_fused' are alternatives; pass one")
         for x in ("apply", "sketch", "mfro"):
             if {x, x + "_fp16"} <= parts:
                 raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
@@ -5185,6 +5188,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if "fold_fused" in parts and "fold_fp16" not in parts:
             raise ValueError("cw_lowp_gemms 'fold_fused' requires 'fold_fp16'")
         self._sk_batched = "sketch_batched" in parts
+        self._sk_fused = "sketch_fused" in parts
         self._sk_pending = 0         # steps staged since the last flush
         self._sk_slot = 0            # this step's staging slot (host-side; a constant inside the traced step)
         self._sk_bufs = {}           # (gkey, side) -> {"GD": (n, m r, d) bf16, "Wst": (n, m r, l) fp32}
@@ -5519,9 +5523,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb):
         """sketch_batched: stage this step's sketch increment of one shape group (both sides) into slot _sk_slot.
         Z = Kᵀ g / sqrt(r) is never formed (lora_playground.kernels.sketch)."""
-        from lora_playground.kernels.sketch import sketch_stage
+        from lora_playground.kernels.sketch import sketch_stage, sketch_update
         m = self.SKETCH_BATCH_M
         traced = torch.compiler.is_compiling()
+        if getattr(self, "_sk_fused", False):
+            for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
+                               ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
+                s = self._store(idxs, side)
+                sketch_update(s["Ny"], g.float(), s["Dw"].rsqrt(), K, lr[side][0], self._G(s, idxs, side), cb,
+                              check=not traced)
+            return
         for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
                            ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
             s = self._store(idxs, side)
@@ -6867,7 +6878,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_rank == 0:
             return
         r = gA.shape[1]
-        if getattr(self, "_sk_batched", False) and not self._hb_on and not self._lf_on and lr is not None:
+        if ((getattr(self, "_sk_batched", False) or getattr(self, "_sk_fused", False))
+                and not self._hb_on and not self._lf_on and lr is not None):
             Ks = None if self.rr_est_identity else (
                 torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1))),
                 torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1))))
