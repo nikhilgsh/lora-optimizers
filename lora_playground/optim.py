@@ -9283,7 +9283,9 @@ def _polar_express_gram_multi(Xs, nsteps=5, dtype=torch.float32, safety_factor=1
         raise ValueError("_polar_express_gram_multi needs a common small side")
     sizes = [x.shape[0] for x in X0s]
     coeffs = _polar_express_horizon_coeffs(nsteps)
-    use_tf32_guard = (dtype == torch.float32) and X0s[0].is_cuda
+    # LORA_MSIGN_TF32=1 (diagnostic): skip the TF32-off guard. torch 2.7's compiled step ignores it at replay (its
+    # msign runs TF32 in production); torch >= 2.9 honours it, so the same code runs IEEE fp32 msign there.
+    use_tf32_guard = (dtype == torch.float32) and X0s[0].is_cuda and os.environ.get("LORA_MSIGN_TF32") != "1"
     prev_tf32_matmul = None
     if use_tf32_guard:
         prev_tf32_matmul = torch.backends.cuda.matmul.allow_tf32
