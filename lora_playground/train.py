@@ -1547,6 +1547,9 @@ def make_parser():
     parser.add_argument("--cw_fold_apply", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: one R^-1 apply instead of the R^-1/2 applies before and after "
                              "msign (Gram-form msign, exact algebra; needs msign_precision fp32).")
+    parser.add_argument("--cw_momentum_dtype", choices=["fp32", "bf16"], default="fp32",
+                        help="kl-lowrank-polar-lora: storage dtype of the momentum (bf16 as DiMuon: formed in fp32, "
+                             "used unrounded, stored rounded).")
     parser.add_argument("--cw_stacked_state", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: LoRA factors, their grads and the momentum stored as views into "
                              "one stacked buffer per shape group, so the step gathers and scatters nothing "
@@ -2216,7 +2219,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--lowrank_floor_ref is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     for flag, off in (("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None),
                       ("cw_rside_whiten", "msign"), ("cw_fold_apply", False), ("cw_mfro_gram_resync", 0),
-                      ("cw_stacked_state", False)):
+                      ("cw_stacked_state", False), ("cw_momentum_dtype", "fp32")):
         if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
             raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_refresh_core", "eigh") != "eigh" and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2319,6 +2322,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_fold_apply=getattr(args, "cw_fold_apply", False),
         cw_mfro_gram_resync=getattr(args, "cw_mfro_gram_resync", 0),
         cw_stacked_state=getattr(args, "cw_stacked_state", False),
+        cw_momentum_dtype=getattr(args, "cw_momentum_dtype", "fp32"),
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
         lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
         msign_precision=getattr(args, "msign_precision", "fp32"),
@@ -2564,6 +2568,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_fold_apply": getattr(optimizer, "cw_fold_apply", getattr(args, "cw_fold_apply", False)),
             "cw_mfro_gram_resync": getattr(optimizer, "cw_mfro_gram_resync", getattr(args, "cw_mfro_gram_resync", 0)),
             "cw_stacked_state": getattr(optimizer, "cw_stacked_state", getattr(args, "cw_stacked_state", False)),
+            "cw_momentum_dtype": getattr(optimizer, "cw_momentum_dtype", getattr(args, "cw_momentum_dtype", "fp32")),
             "dimuon_stacked_state": bool(getattr(args, "dimuon_stacked_state", False)),
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),

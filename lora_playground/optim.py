@@ -3793,15 +3793,21 @@ class CurvatureWhitenLoRA(Optimizer):
                 # grad_scale_buf: the trainer's clip coefficient (1 otherwise), multiplied in where the grads are read
                 gA, gB = stk["gA"] * self.grad_scale_buf, stk["gB"] * self.grad_scale_buf
                 Aw, Bw = stk["A"], stk["B"]
-                mA = stk["mA"].mul_(b1).add_(gA, alpha=1.0 - b1)
-                mB = stk["mB"].mul_(b1).add_(gB, alpha=1.0 - b1)
+                if stk["mA"].dtype == torch.float32:
+                    mA = stk["mA"].mul_(b1).add_(gA, alpha=1.0 - b1)
+                    mB = stk["mB"].mul_(b1).add_(gB, alpha=1.0 - b1)
+                else:       # cw_momentum_dtype="bf16": fp32 update, rounded store, unrounded use
+                    mA = stk["mA"].float().mul_(b1).add_(gA, alpha=1.0 - b1)
+                    mB = stk["mB"].float().mul_(b1).add_(gB, alpha=1.0 - b1)
+                    stk["mA"].copy_(mA)
+                    stk["mB"].copy_(mB)
             else:
                 gA = torch.stack([pairs[i][0].grad.float() for i in idxs])
                 gB = torch.stack([pairs[i][1].grad.float() for i in idxs])
                 Aw = torch.stack([pairs[i][0].detach().float() for i in idxs])
                 Bw = torch.stack([pairs[i][1].detach().float() for i in idxs])
-                mA = torch.stack([S[i]['m_A'] for i in idxs]).mul_(b1).add_(gA, alpha=1.0 - b1)
-                mB = torch.stack([S[i]['m_B'] for i in idxs]).mul_(b1).add_(gB, alpha=1.0 - b1)
+                mA = torch.stack([S[i]['m_A'] for i in idxs]).float().mul_(b1).add_(gA, alpha=1.0 - b1)
+                mB = torch.stack([S[i]['m_B'] for i in idxs]).float().mul_(b1).add_(gB, alpha=1.0 - b1)
             # PA_raw/QB_raw alias the RAW stacked buffers. On the factorwise
             # branch `PA`/`QB` are rebound below to lambda_max-normalized copies
             # for the step to consume, while the EMA update and the write-back
@@ -5149,7 +5155,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
-                 cw_stacked_state=False, **kwargs):
+                 cw_stacked_state=False, cw_momentum_dtype="fp32", **kwargs):
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -5355,6 +5361,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._rsw_init(cw_rside_whiten)
         self._dside_init(lowrank_dside_power)
         self._fold_init(cw_fold_apply)
+        # cw_momentum_dtype: storage dtype of m_A / m_B ("fp32" default; "bf16" as DiMuon: the new momentum is formed
+        # in fp32 from the stored one and used unrounded for this step; only the stored copy is rounded)
+        if cw_momentum_dtype not in ("fp32", "bf16"):
+            raise ValueError(f"cw_momentum_dtype must be 'fp32' or 'bf16', got {cw_momentum_dtype!r}")
+        self.cw_momentum_dtype = cw_momentum_dtype
+        if cw_momentum_dtype == "bf16":
+            for st in self.pair_state.values():
+                for key in ("m_A", "m_B"):
+                    if key in st:
+                        st[key] = st[key].to(torch.bfloat16)
         self._stacked_init(cw_stacked_state)
         self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
         self._mfro_grams = {}
@@ -17223,6 +17239,7 @@ def build_optimizer(
     cw_fold_apply: bool = False,
     cw_mfro_gram_resync: int = 0,
     cw_stacked_state: bool = False,
+    cw_momentum_dtype: str = "fp32",
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

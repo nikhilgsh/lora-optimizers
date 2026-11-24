@@ -493,3 +493,22 @@ def test_sketch_fp16c_scale_free(gscale):
         return [s["Ny"].clone() for s in o._lr_store.values()]
     for a, b in zip(ny("sketch_fp16c"), ny("")):
         assert b.abs().max() > 0 and _rel(a, b) < 2e-3, _rel(a, b)
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_bf16_momentum_close_and_stored_bf16(stacked):
+    """cw_momentum_dtype='bf16': momentum stored bf16 (formed in fp32, used unrounded), parameters close to the fp32
+    momentum run; refused values."""
+    kw = dict(cw_fold_apply=True, cw_stacked_state=stacked)
+    if stacked:
+        m0, o0 = _run_backward(kw)
+        m1, o1 = _run_backward({**kw, "cw_momentum_dtype": "bf16"})
+    else:
+        m0, o0 = _run(kw)
+        m1, o1 = _run({**kw, "cw_momentum_dtype": "bf16"})
+    assert all(st["m_A"].dtype == torch.bfloat16 for st in o1.pair_state.values())
+    assert all(st["m_A"].dtype == torch.float32 for st in o0.pair_state.values())
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 2e-2, _rel(a, b)
+    with pytest.raises(ValueError, match="cw_momentum_dtype"):
+        _opt(cw_momentum_dtype="fp16")
