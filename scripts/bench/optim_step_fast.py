@@ -50,7 +50,7 @@ def build(cell, extra):
     return m, opt, eff
 
 
-def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False, grad_model="iid"):
+def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False, grad_model="iid", profile_steps=0):
     t0 = time.perf_counter()
     torch._dynamo.reset()       # a warm worker builds many optimizers: without this the recompile limit is hit and
     #                             the step silently falls back to eager (2.4x slower medians)
@@ -107,11 +107,34 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
         opt._lowrank_refresh(force=True)
         torch.cuda.synchronize()
         rms.append((time.perf_counter() - t1) * 1e3)
+    kern = None
+    if profile_steps:
+        from collections import defaultdict
+        from torch.profiler import ProfilerActivity, profile
+
+        def cls(n):
+            if "gemm" in n or "Kernel2" in n or "cublas" in n.lower() or "xmma" in n or "sm90" in n or "sm100" in n:
+                return "gemm_tf32/fp32" if ("s1688" in n or "sgemm" in n or "tf32" in n) else "gemm_other"
+            if n.startswith("triton_"):
+                return "triton_" + n.split("_")[1]
+            return "other"
+        with profile(activities=[ProfilerActivity.CUDA]) as prof:
+            for _ in range(profile_steps):
+                fill()
+                opt.step()
+            torch.cuda.synchronize()
+        agg = defaultdict(lambda: [0, 0.0])
+        for e in prof.events():
+            if e.device_type.name == "CUDA" and e.device_time_total > 0:
+                a = agg[cls(e.name)]
+                a[0] += 1
+                a[1] += e.device_time_total / 1e3
+        kern = {k: [round(v[0] / profile_steps), round(v[1] / profile_steps, 3)] for k, v in agg.items()}
     finite = all(torch.isfinite(p).all().item() for p in ps)
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
            "min_ms": round(ms.min().item(), 3), "finite": finite, "wall_s": round(time.perf_counter() - t0, 1),
-           "refresh_ms": [round(x, 1) for x in rms]}
+           "refresh_ms": [round(x, 1) for x in rms], "kernels_per_class_ms": kern, "torch": torch.__version__}
     del opt, m
     torch.cuda.empty_cache()
     return rec
@@ -132,6 +155,8 @@ def main(argv=None):
     ap.add_argument("--out", default=None, help="append JSON lines here")
     ap.add_argument("--refresh", type=int, default=0, help="also time this many forced Nystrom refreshes")
     ap.add_argument("--refresh_profile", action="store_true", help="print a torch.profiler table of one refresh")
+    ap.add_argument("--profile_steps", type=int, default=0,
+                    help="profile this many steps after timing; report GPU kernel ms per step by kernel class")
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     a = ap.parse_args(argv)
@@ -140,7 +165,8 @@ def main(argv=None):
     for spec in a.arm:
         name, rest = spec.split("=", 1)
         cell, extra = rest.split(":", 1)
-        rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model)
+        rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model,
+                       a.profile_steps)
         recs.append(rec)
         print(json.dumps(rec), flush=True)
         if a.out:
