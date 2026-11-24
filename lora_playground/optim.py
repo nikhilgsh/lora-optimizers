@@ -6961,7 +6961,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             and not bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())):
                 path = (os.path.join(dump_all, f"ns_{step}_{side}_{idxs[js[0]]}.pt") if dump_all
                         else os.environ["LORA_NS_DUMP"])     # debug: inputs of a non-finite "ns" core
-                big = {} if dump_all else {"Qg": Qg.cpu(), "Uw": Uw.cpu(), "Y": Y.cpu(), "Om": Om.cpu(), "F": F.cpu()}
+                big = ({} if dump_all and os.environ.get("LORA_NS_DUMP_BIG") != "1"
+                   else {"Qg": Qg.cpu(), "Uw": Uw.cpu(), "Y": Y.cpu(), "Om": Om.cpu(), "F": F.cpu()})
                 torch.save({**big, "Kfull": Kfull.cpu(), "QtUw": (Qg.transpose(-2, -1) @ Uw).cpu(), "nu": nu.cpu(),
                             "Qg_Uw_finite": bool(torch.isfinite(Qg).all() & torch.isfinite(Uw).all()),
                             "idxs": [idxs[j] for j in js], "side": side, "step": step,
