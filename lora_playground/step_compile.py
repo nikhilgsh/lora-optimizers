@@ -178,11 +178,11 @@ def _dimuon_whole(groups, *, beta1, damping, precision, state_dtype, momentum_dt
                       state_dtype=state_dtype, momentum_dtype=momentum_dtype)
 
 
-def _dimuon_group_stacked(P, G, M, neg_target, *, beta1, damping, precision, state_dtype, momentum_dtype):
+def _dimuon_group_stacked(P, G, M, neg_target, gscale, *, beta1, damping, precision, state_dtype, momentum_dtype):
     """`_dimuon_group` on stacked buffers: P (n, a, b) the parameters, G their grads, M the stored momenta, each
     the backing store of the per-parameter views. Same operations; the stack and the per-matrix copy / add are
     one op each on the buffer."""
-    g3 = G.to(state_dtype)
+    g3 = G.to(state_dtype) * gscale          # gscale: the trainer's clip coefficient (1 otherwise)
     old3 = M.to(state_dtype)
     left = _dm._conditioner(old3, -1, damping)
     right = _dm._conditioner(old3, -2, damping)
@@ -259,8 +259,8 @@ class _DimuonStacks:
 
 
 def _dimuon_whole_stacked(groups, *, beta1, damping, precision, state_dtype, momentum_dtype):
-    for P, G, M, neg_target in groups:
-        _dimuon_group_stacked(P, G, M, neg_target, beta1=beta1, damping=damping, precision=precision,
+    for P, G, M, neg_target, gscale in groups:
+        _dimuon_group_stacked(P, G, M, neg_target, gscale, beta1=beta1, damping=damping, precision=precision,
                               state_dtype=state_dtype, momentum_dtype=momentum_dtype)
 
 
@@ -271,6 +271,8 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         if any(p.dtype != torch.float32 for g in optim.param_groups for p in g["params"]):
             raise ValueError("stacked Dimuon state needs fp32 parameters")
         optim.zero_grad = lambda set_to_none=True: stacks.zero_grad()     # keep the grads attached as views
+        optim.grad_scale_buf = torch.ones((), dtype=torch.float32,
+                                          device=optim.param_groups[0]["params"][0].device)
 
         def _bufs():
             for out in stacks.groups:
@@ -311,6 +313,10 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         # first step (no momentum yet), a closure, a missing grad or a non-2-D factor: the vendored eager step
         if (closure is not None or any(p.grad is None or p.dim() != 2 or "momentum" not in optim.state[p]
                                        for p in ps_all)):
+            if stacked:     # the eager step reads p.grad: apply the clip coefficient to the grads themselves
+                for out in stacks.groups:
+                    for _, _, b in out:
+                        b["G"].mul_(optim.grad_scale_buf)
             return eager_step(optim, closure)
         if stacked:
             stacks.sync()
@@ -334,11 +340,11 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                 if stacked:
                     b = next(b for k, _, b in stacks.groups[gi] if k == key)
                     if cudagraphs:
-                        for t in (b["P"], b["G"], b["M"]):
+                        for t in (b["P"], b["G"], b["M"], optim.grad_scale_buf):
                             mark(t)
                         if not hasattr(lr, "as_tensor"):
                             mark(nt)
-                    args.append((b["P"], b["G"], b["M"], nt))
+                    args.append((b["P"], b["G"], b["M"], nt, optim.grad_scale_buf))
                     continue
                 if cudagraphs:
                     for t in (*ps, *moms):

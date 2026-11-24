@@ -2914,6 +2914,8 @@ class CurvatureWhitenLoRA(Optimizer):
         for g in getattr(self, "_stk", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
+        if getattr(self, "grad_scale_buf", None) is not None:
+            torch._dynamo.mark_static_address(self.grad_scale_buf)
         for g in getattr(self, "_mfro_grams", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
@@ -3762,7 +3764,9 @@ class CurvatureWhitenLoRA(Optimizer):
             if timer: timer.start("op_gather")   # stack 112 pairs' grads/factors/state into 3 shape-group tensors + momentum EMA
             stk = self._stk.get(tuple(idxs)) if getattr(self, "cw_stacked_state", False) else None
             if stk is not None:     # cw_stacked_state: the factors, grads and momentum ARE these buffers
-                gA, gB, Aw, Bw = stk["gA"], stk["gB"], stk["A"], stk["B"]
+                # grad_scale_buf: the trainer's clip coefficient (1 otherwise), multiplied in where the grads are read
+                gA, gB = stk["gA"] * self.grad_scale_buf, stk["gB"] * self.grad_scale_buf
+                Aw, Bw = stk["A"], stk["B"]
                 mA = stk["mA"].mul_(b1).add_(gA, alpha=1.0 - b1)
                 mB = stk["mB"].mul_(b1).add_(gB, alpha=1.0 - b1)
             else:
@@ -5330,6 +5334,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for i, (A, B) in enumerate(self.pairs):
             groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
         S = self.pair_state
+        self.grad_scale_buf = torch.ones((), dtype=torch.float32, device=self.pairs[0][0].device)
         with torch.no_grad():
             for idxs in groups.values():
                 g = {"A": torch.stack([self.pairs[i][0].detach() for i in idxs]).contiguous(),

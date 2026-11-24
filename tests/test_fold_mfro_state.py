@@ -341,3 +341,35 @@ def test_clip_reuses_total_norm():
     _clip_grad_norm_buffers(gb, 0.5, total=total)
     for x, y in zip(a, gb):
         torch.testing.assert_close(x, y, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize("which", ["recipe", "dimuon"])
+def test_fused_grad_scale_equals_scaled_grads(which):
+    """grad_scale_buf = c (the trainer's fused clip) gives the same trajectory as grads multiplied by c in place."""
+    from lora_playground.step_compile import enable_step_compile
+    from lora_playground.third_party.dimuon import Dimuon
+
+    def build():
+        if which == "recipe":
+            m, o = _opt(cw_fold_apply=True, cw_stacked_state=True)
+            return list(m.parameters()), o
+        torch.manual_seed(4)
+        ps = [nn.Parameter(torch.randn(4, 16) * 0.1), nn.Parameter(torch.randn(16, 4) * 0.1)]
+        o = Dimuon(ps, lr=1e-3)
+        enable_step_compile(o, backend="aot_eager", whole_step=True, stacked=True)
+        return ps, o
+    (pa, oa), (pb, ob) = build(), build()
+    for t in range(5):
+        c = 0.3 + 0.1 * t
+        g = torch.Generator().manual_seed(50 + t)
+        grads = [torch.randn(p.shape, generator=g) for p in pa]
+        for o in (oa, ob):
+            o.zero_grad(set_to_none=True)
+        for p, q, gr in zip(pa, pb, grads):
+            p.grad.add_(gr * c)
+            q.grad.add_(gr)
+        ob.grad_scale_buf.fill_(c)
+        oa.step(); ob.step()
+        ob.grad_scale_buf.fill_(1.0)
+    for a, b in zip(pa, pb):
+        torch.testing.assert_close(a, b, rtol=1e-6, atol=1e-7)

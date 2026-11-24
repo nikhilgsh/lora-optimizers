@@ -431,8 +431,16 @@ def run_one_train_step(
                 grad_accum_steps - skipped_zero_token_microbatches),
         }
 
+    # fused clip: an optimizer with stacked state multiplies its grads by `grad_scale_buf` where it reads them, so
+    # the clip coefficient is handed over instead of a read-and-write pass over every gradient. Only when nothing
+    # reads p.grad between the clip and the step.
+    fused = (stacked is not None and hasattr(optimizer, "grad_scale_buf") and pre_step_callback is None
+             and not capture_factor_microbatch_grads and not hasattr(optimizer, "set_step_loss"))
     if max_grad_norm and max_grad_norm > 0:
-        if stacked is not None:
+        if fused:
+            g_l2 = norm_stats["grad_l2"]
+            optimizer.grad_scale_buf.fill_(min(1.0, max_grad_norm / (g_l2 + 1e-6)) if g_l2 == g_l2 else float("nan"))
+        elif stacked is not None:
             # the total grad norm was just computed from the same buffers (norm_stats["grad_l2"]): reuse it instead
             # of a second full read of every gradient
             _clip_grad_norm_buffers(stacked[1], max_grad_norm, total=norm_stats.get("grad_l2"))
@@ -450,6 +458,8 @@ def run_one_train_step(
         else:
             step_fn()
     finally:
+        if fused:
+            optimizer.grad_scale_buf.fill_(1.0)     # a later step outside this loop must not reuse the coefficient
         # Diagnostic-only transient state must not survive a step or enter a
         # checkpoint. The optimizer consumes it while emitting its shadow event.
         for transient_name in (
