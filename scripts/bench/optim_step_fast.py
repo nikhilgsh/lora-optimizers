@@ -185,6 +185,7 @@ def main(argv=None):
         recs.append(rec)
         print(json.dumps(rec), flush=True)
         if a.out:
+            os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             with open(a.out, "a") as f:
                 f.write(json.dumps(rec) + "\n")
     for k, v in saved_env.items():        # a warm worker serves the next request with its original settings
