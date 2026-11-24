@@ -2699,6 +2699,8 @@ class CurvatureWhitenLoRA(Optimizer):
         if _timer: _timer.start("cw_pairstep")
         if self.cw_mfro_gram_resync:
             self._mfro_gram_sync()
+        if getattr(self, "cw_stacked_state", False):
+            self._stk_check()
         if self._step_compiled is not None:
             self._cw_apply_grouped_compiled(lr, cb, b1, eps)
         else:
@@ -2909,6 +2911,9 @@ class CurvatureWhitenLoRA(Optimizer):
             for v in store.values():
                 if isinstance(v, torch.Tensor):
                     torch._dynamo.mark_static_address(v)
+        for g in getattr(self, "_stk", {}).values():
+            for v in g.values():
+                torch._dynamo.mark_static_address(v)
         for g in getattr(self, "_mfro_grams", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
@@ -2991,7 +2996,11 @@ class CurvatureWhitenLoRA(Optimizer):
                 self._graph_step = None
         else:
             self._step_compiled(lr_t, cb, b1, eps)
-        torch._foreach_zero_([p.grad for A, B in self.pairs for p in (A, B)])
+        if getattr(self, "cw_stacked_state", False):
+            for g in self._stk.values():
+                g["gA"].zero_(); g["gB"].zero_()
+        else:
+            torch._foreach_zero_([p.grad for A, B in self.pairs for p in (A, B)])
 
     def _factor_scales(self, r, d_in, d_out):
         """Per-factor shape coefficients (c_A, c_B) from the (a, b) exponents.
@@ -3756,12 +3765,18 @@ class CurvatureWhitenLoRA(Optimizer):
             bc1 = 1.0 - b1 ** t
             bc2 = 1.0 - beta2 ** t
             if timer: timer.start("op_gather")   # stack 112 pairs' grads/factors/state into 3 shape-group tensors + momentum EMA
-            gA = torch.stack([pairs[i][0].grad.float() for i in idxs])
-            gB = torch.stack([pairs[i][1].grad.float() for i in idxs])
-            Aw = torch.stack([pairs[i][0].detach().float() for i in idxs])
-            Bw = torch.stack([pairs[i][1].detach().float() for i in idxs])
-            mA = torch.stack([S[i]['m_A'] for i in idxs]).mul_(b1).add_(gA, alpha=1.0 - b1)
-            mB = torch.stack([S[i]['m_B'] for i in idxs]).mul_(b1).add_(gB, alpha=1.0 - b1)
+            stk = self._stk.get(tuple(idxs)) if getattr(self, "cw_stacked_state", False) else None
+            if stk is not None:     # cw_stacked_state: the factors, grads and momentum ARE these buffers
+                gA, gB, Aw, Bw = stk["gA"], stk["gB"], stk["A"], stk["B"]
+                mA = stk["mA"].mul_(b1).add_(gA, alpha=1.0 - b1)
+                mB = stk["mB"].mul_(b1).add_(gB, alpha=1.0 - b1)
+            else:
+                gA = torch.stack([pairs[i][0].grad.float() for i in idxs])
+                gB = torch.stack([pairs[i][1].grad.float() for i in idxs])
+                Aw = torch.stack([pairs[i][0].detach().float() for i in idxs])
+                Bw = torch.stack([pairs[i][1].detach().float() for i in idxs])
+                mA = torch.stack([S[i]['m_A'] for i in idxs]).mul_(b1).add_(gA, alpha=1.0 - b1)
+                mB = torch.stack([S[i]['m_B'] for i in idxs]).mul_(b1).add_(gB, alpha=1.0 - b1)
             # PA_raw/QB_raw alias the RAW stacked buffers. On the factorwise
             # branch `PA`/`QB` are rebound below to lambda_max-normalized copies
             # for the step to consume, while the EMA update and the write-back
@@ -4533,8 +4548,14 @@ class CurvatureWhitenLoRA(Optimizer):
             # values are bitwise those of the per-pair add_/copy_.
             As = [pairs[i][0] for i in idxs]
             Bs = [pairs[i][1] for i in idxs]
-            _foreach_add_cast(As, dA)
-            _foreach_add_cast(Bs, dB)
+            if stk is not None:
+                if diag_due:            # the diagnostic record reads the pre-step factors below
+                    Aw, Bw = Aw.clone(), Bw.clone()
+                stk["A"].add_(dA)
+                stk["B"].add_(dB)
+            else:
+                _foreach_add_cast(As, dA)
+                _foreach_add_cast(Bs, dB)
             if diag_due:
                 for j, i in enumerate(idxs):
                     self._last_cw_diag_records.append(self._cw_diag_record(
@@ -4551,7 +4572,7 @@ class CurvatureWhitenLoRA(Optimizer):
                         sigma_WA=sWA[j],
                         sigma_WB=sWB[j],
                     ))
-            grp_copy = [('m_A', mA), ('m_B', mB), ('Q', Q), ('P', P)]
+            grp_copy = ([] if stk is not None else [('m_A', mA), ('m_B', mB)]) + [('Q', Q), ('P', P)]
             if self.soap_v:
                 grp_copy += [('v_A', vA), ('v_B', vB)]
             # A small-side group never forms the r x r Gram; its (write-only
@@ -4565,7 +4586,10 @@ class CurvatureWhitenLoRA(Optimizer):
             for key, src in grp_copy:
                 torch._foreach_copy_([S[i][key] for i in idxs], list(src.unbind(0)))
             if not (self._step_compiled is not None and torch.compiler.is_compiling()):
-                torch._foreach_zero_([p.grad for p in As + Bs])     # compiled: zeroed after the graph
+                if stk is not None:
+                    stk["gA"].zero_(); stk["gB"].zero_()
+                else:
+                    torch._foreach_zero_([p.grad for p in As + Bs])     # compiled: zeroed after the graph
 
 
 
@@ -5089,7 +5113,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
-                 **kwargs):
+                 cw_stacked_state=False, **kwargs):
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -5266,6 +5290,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._rsw_init(cw_rside_whiten)
         self._dside_init(lowrank_dside_power)
         self._fold_init(cw_fold_apply)
+        self._stacked_init(cw_stacked_state)
         self.cw_mfro_gram_resync = int(cw_mfro_gram_resync or 0)
         self._mfro_grams = {}
         if self.cw_mfro_gram_resync:
@@ -5278,6 +5303,73 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if bad:
                 raise ValueError("cw_mfro_gram_resync requires " + ", ".join(bad))
         self._warm_linalg()
+
+    # ── cw_stacked_state: no per-step gather / scatter ─────────────────────────────────────────────────────
+    # Per shape group, the factors A, B, their grads and the momentum m_A, m_B live in one stacked fp32 buffer
+    # each; every pair's parameter (.data), .grad and pair_state m_A / m_B are views into them. The step reads the
+    # buffers directly, updates the momentum and the factors in place (one op per group instead of a stack and a
+    # foreach scatter of each per-pair tensor), and zeroes the grads in place. zero_grad never sets the pair grads
+    # to None (autograd then accumulates into the views; `_stk_check` verifies that before every step).
+    # Checkpoints are unaffected: pair_state holds views (saved as their own elements) and the restore copies
+    # into them; the model's load_state_dict copies into the parameter views.
+    def _stacked_init(self, on):
+        self.cw_stacked_state = bool(on)
+        self._stk = {}
+        if not self.cw_stacked_state:
+            return
+        bad = [why for cond, why in (
+            (int(os.environ.get("WORLD_SIZE", "1")) > 1, "a single process (DDP owns the grads)"),
+            (self.soap_v, "soap_v off"),
+            (self.cw_rebalance_every, "cw_rebalance_every=0"),
+            (self._step_schedule is not None, "no cw_step_schedule"),
+            (any(p.dtype != torch.float32 for A, B in self.pairs for p in (A, B)), "fp32 LoRA factors"),
+        ) if cond]
+        if bad:
+            raise ValueError("cw_stacked_state requires " + ", ".join(bad))
+        groups = {}
+        for i, (A, B) in enumerate(self.pairs):
+            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        S = self.pair_state
+        with torch.no_grad():
+            for idxs in groups.values():
+                g = {"A": torch.stack([self.pairs[i][0].detach() for i in idxs]).contiguous(),
+                     "B": torch.stack([self.pairs[i][1].detach() for i in idxs]).contiguous(),
+                     "mA": torch.stack([S[i]["m_A"] for i in idxs]).contiguous(),
+                     "mB": torch.stack([S[i]["m_B"] for i in idxs]).contiguous()}
+                g["gA"], g["gB"] = torch.zeros_like(g["A"]), torch.zeros_like(g["B"])
+                for j, i in enumerate(idxs):
+                    A, B = self.pairs[i]
+                    A.data, B.data = g["A"][j], g["B"][j]
+                    S[i]["m_A"], S[i]["m_B"] = g["mA"][j], g["mB"][j]
+                self._stk[tuple(idxs)] = g
+        self._stk_attach()
+
+    def _stk_attach(self):
+        for idxs, g in self._stk.items():
+            for j, i in enumerate(idxs):
+                A, B = self.pairs[i]
+                A.grad, B.grad = g["gA"][j], g["gB"][j]
+
+    def _stk_check(self):
+        """Every pair's .data, .grad and m_A/m_B must still be the buffer views (a set_to_none, a .data swap or a
+        state reassignment would silently detach them: the step would then read stale buffers)."""
+        for idxs, g in self._stk.items():
+            for j, i in enumerate(idxs):
+                A, B = self.pairs[i]
+                st = self.pair_state[i]
+                for t, buf in ((A, g["A"]), (B, g["B"]), (A.grad, g["gA"]), (B.grad, g["gB"]),
+                               (st["m_A"], g["mA"]), (st["m_B"], g["mB"])):
+                    if t is None or t.data_ptr() != buf[j].data_ptr():
+                        raise RuntimeError(f"cw_stacked_state: pair {i} detached from its stacked buffer")
+
+    def zero_grad(self, set_to_none=True):
+        """cw_stacked_state: zero the stacked grad buffers in place and keep the pair grads attached as views
+        (set_to_none would make autograd allocate fresh grads outside the buffers)."""
+        if not getattr(self, "cw_stacked_state", False):
+            return super().zero_grad(set_to_none=set_to_none)
+        for g in self._stk.values():
+            g["gA"].zero_(); g["gB"].zero_()
+        self._stk_attach()
 
     # ── cw_fold_apply: one R̂^-1 apply instead of two R̂^-1/2 applies (see the fold branch of the step) ──
     def _fold_init(self, cw_fold_apply):
@@ -16841,6 +16933,7 @@ def build_optimizer(
     cw_lowp_gemms: str = "",
     cw_fold_apply: bool = False,
     cw_mfro_gram_resync: int = 0,
+    cw_stacked_state: bool = False,
     cw_rebalance_every: int = 0,
     cw_rside_switch_step: int | None = None,
     cw_rside_estimator: str | None = None,

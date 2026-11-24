@@ -174,6 +174,8 @@ class OptimizerConfig:
     cw_fold_apply: bool = False
     # kl-lowrank-polar-lora with cw_merged_fro: keep BᵀB, AAᵀ as running state, re-formed every N steps (0 = off).
     cw_mfro_gram_resync: int = 0
+    # kl-lowrank-polar-lora: factors, grads and momentum as views into per-shape-group stacked buffers (no gathers).
+    cw_stacked_state: bool = False
     # kl-lowrank-polar-lora, precond one-sided: r-side whitening of the direction. "msign" = msign(M S) (instantaneous
     # Gram); "expected_gram" = L^-1/2 M S with L the EMA of the whitened gradients' r x r Gram plus a held-out ridge.
     cw_rside_whiten: str = "msign"

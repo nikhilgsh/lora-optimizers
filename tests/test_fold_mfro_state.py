@@ -169,3 +169,80 @@ def test_new_flags_compile_fullgraph(kw):
             p.grad = torch.randn(p.shape, generator=g)
         o.step()
     assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+# ── cw_stacked_state ────────────────────────────────────────────────────────────────────────────────────────
+
+def _run_backward(kw, steps=6, accum=1):
+    """Real autograd (not assigned grads): a linear readout through both LoRA pairs, zero_grad(set_to_none=True)
+    as the trainer calls it, `accum` microbatches per step."""
+    m, o = _opt(**kw)
+    g = torch.Generator().manual_seed(5)
+    for t in range(steps):
+        o.zero_grad(set_to_none=True)
+        for _ in range(accum):
+            x = torch.randn(3, 24, generator=g)
+            h = x @ m.l1.lora_A["default"].weight.T @ m.l1.lora_B["default"].weight.T
+            y = h @ m.l2.lora_A["default"].weight.T @ m.l2.lora_B["default"].weight.T
+            (y.square().mean() / accum).backward()
+        o.step()
+    return m, o
+
+
+@pytest.mark.parametrize("accum", [1, 2])
+def test_stacked_state_bitwise_and_views(accum):
+    m0, _ = _run_backward({"cw_fold_apply": True}, accum=accum)
+    m1, o1 = _run_backward({"cw_fold_apply": True, "cw_stacked_state": True}, accum=accum)
+    o1._stk_check()                                  # still views after zero_grad(set_to_none=True) + backward
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.equal(a, b)
+
+
+def test_stacked_state_resume_bitwise(tmp_path):
+    from lora_playground.checkpoint import ckpt_dir_for_step, load_checkpoint, save_checkpoint
+    from tests.test_checkpoint import _equal_state, _PeftLikeWrapper, _step_once, _ToyModel
+
+    def make(model):
+        return build_optimizer(model, optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                               cw_picard_iters=1, precond="one-sided", cw_merged_fro=True, lowrank_rank=2,
+                               lowrank_oversample=1, lowrank_refresh_every=4, lowrank_state="compact",
+                               polar_method="polar_express", muon_ns_steps=8, cw_fold_apply=True,
+                               cw_stacked_state=True)
+
+    def init(model):
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.3)
+        return model
+    x, y = torch.randn(2, 8), torch.randn(2, 8)
+    torch.manual_seed(0)
+    src_model = _PeftLikeWrapper(init(_ToyModel()))
+    src = make(src_model.inner)
+    for _ in range(5):
+        _step_once(src_model.inner, src, x, y)
+    ckpt = ckpt_dir_for_step(tmp_path / "st", step=5)
+    save_checkpoint(ckpt, bare_model=src_model, optimizer=src, scheduler=None, step=5,
+                    total_tokens=1, resume_segment=0, cfg_snapshot={"command": "test"})
+    torch.manual_seed(99)
+    dst_model = _PeftLikeWrapper(init(_ToyModel()))
+    dst = make(dst_model.inner)
+    load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst, scheduler=None)
+    dst._stk_check()
+    _equal_state(src, dst)
+    for _ in range(5):
+        _step_once(src_model.inner, src, x, y)
+        _step_once(dst_model.inner, dst, x, y)
+    for (k, a), (_, b) in zip(src_model.inner.named_parameters(), dst_model.inner.named_parameters()):
+        assert torch.equal(a, b), k
+
+
+def test_stacked_state_compile_fullgraph():
+    m, o = _opt(cw_fold_apply=True, cw_stacked_state=True, cw_mfro_gram_resync=3)
+    o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    gen = torch.Generator().manual_seed(3)
+    for t in range(4):
+        o.zero_grad(set_to_none=True)
+        for p in m.parameters():
+            p.grad.add_(torch.randn(p.shape, generator=gen))      # in place: the grads are the buffer views
+        o.step()
+    o._stk_check()
+    assert all(torch.isfinite(p).all() for p in m.parameters())
