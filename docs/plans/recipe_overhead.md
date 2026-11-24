@@ -52,9 +52,9 @@ Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_
 
 ## Open
 
-1. Done for 30 steps at the production refresh cadence; running: the same with `--lowrank_refresh_every 10`
-   (ill-conditioned K early), base vs all levers, 40 steps (`~/.tmp_scripts/opt_timing/fold_real.sh`).
-2. Re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
+1. Done: finite and on the base loss trace for 30 steps at the production refresh cadence, and for 40 steps with
+   `--lowrank_refresh_every 10` (all levers vs base within 0.006 per step; `~/.tmp_scripts/opt_timing/fold_real/`).
+2. Running: re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
 3. fp16 with in-kernel scales (a: stale per-pair amax; dA, dB: constant).
 4. `ns` refresh core: Kfull indefinite at the first refresh (min eigenvalue −0.5 to −4.1 vs max 30–264, 5 members,
    `/mnt/ceph/users/nghosh/nsdbg/all_b1`); `pd()` shifts it by ~+4 I. Needs a step-200 dump with Y, F, G.
