@@ -1542,7 +1542,8 @@ def make_parser():
                              "'apply_fp16' / 'sketch_fp16' / 'mfro_fp16': the same parts with max-scaled fp16 inputs; "
                              "'sketch_fp16c': the sketch in fp16 with a constant prescale; 'fold_fp16' (needs "
                              "--cw_fold_apply): the fold's two d-sized products in fp16, last step's per-pair "
-                             "max|a| as a power-of-two scale.")
+                             "max|a| as a power-of-two scale; 'mfro_fp16c': the merged rule's dA dA^T, dB^T dB in fp16 with a "
+                             "constant prescale.")
     parser.add_argument("--cw_fold_apply", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: one R^-1 apply instead of the R^-1/2 applies before and after "
                              "msign (Gram-form msign, exact algebra; needs msign_precision fp32).")

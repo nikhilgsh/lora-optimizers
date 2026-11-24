@@ -418,7 +418,7 @@ def test_fold_fp16_scale_is_exact_power_of_two():
 
 def test_fold_fp16_compile_fullgraph():
     m, o = _opt(cw_fold_apply=True, cw_mfro_gram_resync=3,
-                cw_lowp_gemms="fold_fp16,sketch_fp16c")
+                cw_lowp_gemms="fold_fp16,sketch_fp16c,mfro_fp16c")
     o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
     for t in range(4):
         g = torch.Generator().manual_seed(t)
@@ -426,3 +426,28 @@ def test_fold_fp16_compile_fullgraph():
             p.grad = torch.randn(p.shape, generator=g)
         o.step()
     assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+@pytest.mark.parametrize("lora_plus", [1.0, 16.0])
+def test_merged_fro_fp16c_moves_only_s(lora_plus):
+    """gram_dtype="fp16c": the directions are the fp32 rule's; only s moves (fp16 dA dAᵀ, dBᵀ dB), with and without
+    the running-Gram state, and the LoRA+ multiplier does not push the fp16 product past its range."""
+    A, B, WA, WB = _AB(din=300, dout=200)
+    for st in (None, "state"):
+        mk = lambda: (None if st is None else {"BtB": B.transpose(-2, -1) @ B, "AAt": A @ A.transpose(-2, -1)})
+        dA0, dB0, s0, _ = merged_fro_step(A, B, WA, WB, 0.1, 2.0, lora_plus, state=mk())
+        dA2, dB2, s2, _ = merged_fro_step(A, B, WA, WB, 0.1, 2.0, lora_plus, gram_dtype="fp16c", state=mk())
+        ratio = s2 / s0
+        assert torch.isfinite(s2).all() and ((ratio - 1).abs() < 2e-3).all(), ratio
+        torch.testing.assert_close(dB2, dB0 * ratio.view(-1, 1, 1), rtol=1e-5, atol=0)
+    with pytest.raises(ValueError, match="fp16c"):
+        merged_fro_step(A, B, WA, WB, 0.1, 2.0, 1.0, factor_norm="keep", gram_dtype="fp16c")
+
+
+def test_mfro_fp16c_close_to_fp32():
+    m0, _ = _run({"cw_mfro_gram_resync": 3})
+    m1, _ = _run({"cw_mfro_gram_resync": 3, "cw_lowp_gemms": "mfro_fp16c"})
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all() and _rel(a, b) < 3e-3, _rel(a, b)
+    with pytest.raises(ValueError, match="alternatives"):
+        _opt(cw_lowp_gemms="mfro_fp16,mfro_fp16c")

@@ -1539,6 +1539,7 @@ def _foreach_add_cast(params, upd):
 
 
 MERGED_FRO_FLOOR_FRAC = 1e-2   # merged_fro_step: denominator floor as a fraction of ||B dA||_F + ||dB A||_F
+MFRO_FP16C_SCALE = 2.0 ** 7    # merged_fro_step gram_dtype="fp16c": prescale of the unit-Frobenius directions
 
 
 def _gram_mm(x, y, dtype):
@@ -1576,10 +1577,26 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
     products the rule forms anyway (ΔA = -s dA, ΔB = -s dB):
         BᵀB <- BᵀB - s (Bᵀ dB + dBᵀ B) + s² dBᵀ dB,   AAᵀ <- AAᵀ - s (dA Aᵀ + A dAᵀ) + s² dA dAᵀ.
     Exact in exact arithmetic; the caller re-forms them from the factors periodically (rounding of the factor
-    storage dtype and of these products accumulates)."""
+    storage dtype and of these products accumulates).
+    gram_dtype="fp16c" (factor_norm "fro" only): dA dAᵀ and dBᵀ dB from fp16 operands with the constant prescale
+    MFRO_FP16C_SCALE = 2^7 on the unit-Frobenius directions (no max pass, so the cast fuses into the normalizing
+    kernel): every entry of a unit-Frobenius matrix's Gram is <= 1, so the fp16 products are <= 2^14; the LoRA+
+    multiplier and the scale come back in fp32. The two cross Grams stay fp32."""
     tiny = torch.finfo(torch.float32).tiny
     WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
-    if factor_norm == "fro":
+    dAdAt = dBtdB = None
+    if gram_dtype == "fp16c":
+        if factor_norm != "fro":
+            raise ValueError("merged_fro_step gram_dtype='fp16c' needs factor_norm='fro'")
+        sg = MFRO_FP16C_SCALE
+        uA = WA / torch.linalg.vector_norm(WA, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+        uB = WB / torch.linalg.vector_norm(WB, dim=(-2, -1), keepdim=True).clamp_min(tiny)
+        dA, dB = uA, lora_plus * uB
+        hA, hB = (uA * sg).half(), (uB * sg).half()
+        dAdAt = (hA @ hA.transpose(-2, -1)).float() * (1.0 / (sg * sg))
+        dBtdB = (hB.transpose(-2, -1) @ hB).float() * (lora_plus * lora_plus / (sg * sg))
+        gram_dtype = None                                               # the cross Grams: fp32
+    elif factor_norm == "fro":
         dA = WA / torch.linalg.vector_norm(WA, dim=(-2, -1), keepdim=True).clamp_min(tiny)
         dB = lora_plus * WB / torch.linalg.vector_norm(WB, dim=(-2, -1), keepdim=True).clamp_min(tiny)
     elif factor_norm == "keep":
@@ -1592,8 +1609,9 @@ def merged_fro_step(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGE
         AAt = mm(A, A.transpose(-2, -1))
     else:
         BtB, AAt = state["BtB"], state["AAt"]
-    dAdAt = mm(dA, dA.transpose(-2, -1))
-    dBtdB = mm(dB.transpose(-2, -1), dB)
+    if dAdAt is None:
+        dAdAt = mm(dA, dA.transpose(-2, -1))
+        dBtdB = mm(dB.transpose(-2, -1), dB)
     BtdB = mm(B.transpose(-2, -1), dB)
     dAAt = mm(dA, A.transpose(-2, -1))
     t1 = (BtB * dAdAt).sum((-2, -1))                                  # ||B dA||^2
@@ -4359,7 +4377,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
                         MERGED_FRO_FLOOR_FRAC,
                         gram_dtype=(torch.bfloat16 if "mfro" in self._lowp_parts
-                                    else torch.float16 if "mfro_fp16" in self._lowp_parts else None),
+                                    else torch.float16 if "mfro_fp16" in self._lowp_parts
+                                    else "fp16c" if "mfro_fp16c" in self._lowp_parts else None),
                         state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
@@ -5132,13 +5151,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "sketch_fp16" (fp16, per-pair max-scaled): the sketch increment Zwᵀ[Zw U | Zw G] (_lowrank_observe);
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # "fold_fp16" (needs cw_fold_apply): the fold's two d-sized products in fp16 (`_lowrank_zy_h`).
+        # "mfro_fp16c": merged_fro_step's dA dAᵀ, dBᵀ dB in fp16 with a constant prescale (gram_dtype="fp16c").
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
-                       "fold_fp16"}
+                       "mfro_fp16c", "fold_fp16"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, fold_fp16")
+                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16")
+        if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
+            raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'sketch', 'sketch_fp16', 'sketch_fp16c' are alternatives; pass one")
         for x in ("apply", "sketch", "mfro"):
