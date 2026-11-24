@@ -79,6 +79,27 @@ the last backward), recipe B1: step span 138.8 → 166.3 ms (slower); the optimi
 stream vs ~24 ms alone. Backward already occupies the GPU at B1, so overlapping the update with backward is not pursued
 (the DiMuon overlap arm failed: its in-place update trips autograd's version check during backward; not fixed).
 
+Profile v7 (`results/timing/profile_v7`, Blackwell, every run finite), optimizer GPU ms per step:
+
+| arm | B1 | B16 |
+|---|---|---|
+| recipe: fold, running Grams, stacked, `sketch_fp16c` (per-pair scale, f1bad49e), `fold_fp16` | 24.3 | 24.0 |
+| DiMuon matched, `live` mask dropped and ‖d‖ reduced from the polar factor (bc3ad4cf, c5a2cb9d) | **11.4** | **11.5** |
+
+`sketch_fp16c` with its original constant 2^-4 prescale lost the sketch increment to fp16 subnormals at B1 (max|Zw|
+5e-4..5e-3 over the first 200 steps, median ~1e-6; `LORA_ZW_STATS=1`, `results/timing/zw_stats`) and the eigh refresh
+at step 200 then failed ("Nyström core not positive definite"). With the per-pair scale from last step's max|Zw| it
+passes the step-200 refresh and tracks the TF32 sketch's loss (steps 240-260 within 0.008,
+`results/timing/refresh200`); the scale costs ~0.25 ms.
+
+Measured and dropped: the sketch on a second stream during msign's r x r iterations (one CUDA graph, Blackwell: 1.55
+ms slower than serial, `results/timing/sketch_msign_overlap.txt`); a Triton symmetric-output batched GEMM for the
+r x r iterations (A6000: 347 us vs cuBLAS 264 us while computing 3/4 of the tiles, larger error).
+
+Iteration harness: `scripts/bench/optim_step_fast.py` (production argv, no model, compiled step, CUDA events) served
+by an `ml_utils.worker` warm worker; 10-60 s per arm. It reads ~1.5 ms above the full profile's kernel-time sum and
+varies ~0.7 ms between requests, so compared arms go in one request. Low-rank state fp32 vs compact: +0.37 ms/step.
+
 ## Levers (all behind flags, default off)
 
 | lever | flag | correctness | expected saving | status |
