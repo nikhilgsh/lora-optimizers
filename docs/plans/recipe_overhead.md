@@ -57,4 +57,9 @@ Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_
 2. Running: re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
 3. fp16 with in-kernel scales (a: stale per-pair amax; dA, dB: constant).
 4. `ns` refresh core: Kfull indefinite at the first refresh (min eigenvalue −0.5 to −4.1 vs max 30–264, 5 members,
-   `/mnt/ceph/users/nghosh/nsdbg/all_b1`); `pd()` shifts it by ~+4 I. Needs a step-200 dump with Y, F, G.
+   `/mnt/ceph/users/nghosh/nsdbg/all_b1`); `pd()` shifts it by ~+4 I; the crash ("non-finite core") reproduces on
+   the A6000 at B1 (nondeterministically). Not TF32: with the refresh in full fp32 (`LORA_REFRESH_NOTF32=1`) Kfull is
+   still indefinite. Lead: the sketch is not R Ω for a PSD R — Bm = Ωᵀ Y is 1.4–1.65% asymmetric in every step-200
+   batch with negative eigenvalues exactly on the indefinite members (`nsdbg/big200`), matching the predicted
+   steady-state noise of the bf16-stored Ny EMA, 2^-9 / sqrt(1 - β²) ≈ 1.4% (β = 0.99). Running: the same with
+   `--lowrank_state fp32` (prediction: asymmetry ~1e-6, Kfull PD).
