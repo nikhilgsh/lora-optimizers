@@ -1639,16 +1639,23 @@ def _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, 
 
 
 def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac=MERGED_FRO_FLOOR_FRAC,
-                          state=None):
+                          state=None, gram_pair=None):
     """merged_fro_step (factor_norm="fro") with the unit directions never formed: the Grams come from W itself,
         G_A = W_A W_Aᵀ,  ||W_A||_F² = tr G_A,  dA dAᵀ = G_A / ||W_A||²,  dA Aᵀ = (W_A Aᵀ) / ||W_A||
     (B mirrors, with the LoRA+ multiplier), and the update is returned as -(s / ||W_A||) W_A. Same algebra as
     merged_fro_step(gram_dtype=None); the d-sized passes are the two Gram products per side and the update, with
     no Frobenius-norm reduction and no materialized dA = W_A / ||W_A||. A zero W takes no step on that factor (as
-    W / max(||W||, tiny) = 0 does)."""
+    W / max(||W||, tiny) = 0 does).
+    gram_pair (cw_step_fuse "mgram"): a function (X, U) -> (X Xᵀ, X U) evaluated in ONE kernel over X's d tiles
+    (`kernels.fold_2pass.pass1`, TF32): per side the self Gram and the cross product with the factor come from one
+    read of W (X = W_A, U = Aᵀ; X = W_Bᵀ, U = B), the self Gram's lower tiles mirrored instead of computed."""
     WA, WB, A, B = WA.float(), WB.float(), A.float(), B.float()
-    GA = WA @ WA.transpose(-2, -1)
-    GB = WB.transpose(-2, -1) @ WB
+    if gram_pair is not None:
+        GA, HA = gram_pair(WA, A.transpose(-2, -1))                     # W_A W_Aᵀ, W_A Aᵀ
+        GB, HB = gram_pair(WB.transpose(-2, -1), B)                     # W_Bᵀ W_B, W_Bᵀ B
+    else:
+        GA = WA @ WA.transpose(-2, -1)
+        GB = WB.transpose(-2, -1) @ WB
     nA = GA.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt()
     nB = GB.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(0).sqrt()
     iA = torch.where(nA > 0, 1.0 / nA.clamp_min(torch.finfo(torch.float32).tiny), torch.zeros_like(nA))
@@ -1661,8 +1668,12 @@ def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac
         BtB, AAt = state["BtB"], state["AAt"]
     dAdAt = GA * va.square()
     dBtdB = GB * vb.square()
-    BtdB = (B.transpose(-2, -1) @ WB) * vb
-    dAAt = (WA @ A.transpose(-2, -1)) * va
+    if gram_pair is not None:
+        BtdB = HB.transpose(-2, -1) * vb
+        dAAt = HA * va
+    else:
+        BtdB = (B.transpose(-2, -1) @ WB) * vb
+        dAAt = (WA @ A.transpose(-2, -1)) * va
     s, hit = _merged_fro_tail(BtB, AAt, dAdAt, dBtdB, BtdB, dAAt, lr, scale, floor_frac, state)
     sv = s.view(-1, 1, 1)
     return -(sv * va) * WA, -(sv * vb) * WB, s, hit
@@ -4471,7 +4482,8 @@ class CurvatureWhitenLoRA(Optimizer):
                     dA, dB, s_m, hit = merged_fro_step_wgram(
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
                         MERGED_FRO_FLOOR_FRAC,
-                        state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
+                        state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None),
+                        gram_pair=self._mgram_fn(Aw))
                 else:
                     dA, dB, s_m, hit = merged_fro_step(
                         Aw, Bw, WA, WB, lr, self.cw_merged_lora_scale, self.lora_plus_multiplier,
@@ -5612,7 +5624,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # "sketch_sq": with sketch_wide, the projection kernel also emits the column sums of squares the one-sided Q / P
     #         EMA reads ((g * g).sum over r), so that reduction no longer reads g a third time. Same sums, a
     #         different summation order.
-    FUSE_PARTS = ("u16", "mfro", "sketch_g", "sketch_wide", "sketch_sq")
+    # "mgram": with "mfro", the merged rule's per-side Grams W Wᵀ and W Fᵀ (F = A, or Bᵀ) in one kernel that reads
+    #          W once per tile pair and computes only the self Gram's upper tiles (`merged_fro_step_wgram`
+    #          gram_pair), in place of four TF32 cuBLAS products. TF32 as before; summation order only.
+    FUSE_PARTS = ("u16", "mfro", "mgram", "sketch_g", "sketch_wide", "sketch_sq")
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5662,6 +5677,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 ) if cond]
                 if bad:
                     raise ValueError(f"cw_step_fuse '{part}' requires " + ", ".join(bad))
+        if "mgram" in parts and "mfro" not in parts:
+            raise ValueError("cw_step_fuse 'mgram' requires 'mfro' (it forms mfro's Grams)")
 
     def _u16_of(self, st, js=None):
         """fp16 U of a store (all members, or the rows `js`, a device index tensor): exactly the `_dq8(...).half()`
@@ -5744,6 +5761,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         E = U @ torch.cat([CP, C2 @ P], -1)                                 # d x 2r
         r = a.shape[-1]
         return a + E[..., :r], a + E[..., r:]
+
+    def _mgram_fn(self, A):
+        """cw_step_fuse "mgram": the (X Xᵀ, X U) one-kernel pair for merged_fro_step_wgram, or None (torch
+        products). On the GPU kernel path when r is a multiple of the 64 tile; else the torch reference pair."""
+        if "mgram" not in self._fuse_parts:
+            return None
+        from lora_playground.kernels import fold_2pass as F2
+        r = A.shape[-2]
+        k = bool(self._fold_zfree_kernel) and r % 64 == 0
+        # 128 x 128 tiles, 8 warps where r allows (recipe_b16, r = 256: step median 24.12 vs 24.51 ms with 64 x 64)
+        bm, nw = (128, 8) if r % 128 == 0 else (64, 4)
+        return lambda X, U: F2.pass1(X, U, kernel=k, precision="tf32", BM=bm, num_warps=nw)
 
     def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb, want_sq=False):
         """sketch_batched: stage this step's sketch increment of one shape group (both sides) into slot _sk_slot.

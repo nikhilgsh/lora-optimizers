@@ -851,3 +851,52 @@ def test_fold_2pass_compile_fullgraph():
             p.grad = torch.randn(p.shape, generator=g)
         o.step()
     assert all(torch.isfinite(p).all() for p in m.parameters())
+
+
+# ── cw_step_fuse "mgram": the merged rule's per-side Grams in one kernel ────────────────────────────────────────
+
+def test_mgram_matches_mfro():
+    """CPU (the torch pair): 7 steps with refreshes and the running Grams, "mfro,mgram" tracks "mfro" to fp32
+    rounding; mgram alone is refused."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,sketch_fp16c", "cw_mfro_gram_resync": 3}
+    m0, _ = _run({**base, "cw_step_fuse": "mfro"})
+    m1, o1 = _run({**base, "cw_step_fuse": "mfro,mgram"})
+    assert o1.cw_step_fuse == "mfro,mgram"
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert _rel(a, b) < 1e-5
+    with pytest.raises(ValueError, match="mgram"):
+        _opt(**base, cw_step_fuse="mgram")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="GPU kernel")
+@pytest.mark.parametrize("with_state", [False, True])
+def test_gpu_mgram_wgram_kernel(with_state):
+    """The one-kernel Gram pair (fold_2pass.pass1, TF32) in merged_fro_step_wgram: updates, s and the advanced
+    running Grams agree with the torch products (fp32 reference) to TF32 accuracy; B's (n, d, r) W read in place."""
+    from lora_playground.kernels import fold_2pass as F2, triton_dot_ok
+    from lora_playground.optim import merged_fro_step_wgram
+    if not triton_dot_ok():
+        pytest.skip("tl.dot does not compile here")
+    g = torch.Generator(device="cuda").manual_seed(0)
+    n, r, din, dout = 3, 128, 1000, 700
+    A = torch.randn(n, r, din, device="cuda", generator=g) * 0.02
+    B = torch.randn(n, dout, r, device="cuda", generator=g) * 0.02
+    WA = torch.randn(n, r, din, device="cuda", generator=g)
+    WB = torch.randn(n, dout, r, device="cuda", generator=g)
+    mk = lambda: (None if not with_state else {"BtB": B.transpose(-2, -1) @ B, "AAt": A @ A.transpose(-2, -1)})
+    tf32 = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        s0, s1 = mk(), mk()
+        dA0, dB0, sc0, _ = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, 4.0, state=s0)
+        dA1, dB1, sc1, _ = merged_fro_step_wgram(A, B, WA, WB, 0.1, 2.0, 4.0, state=s1,
+                                                 gram_pair=lambda X, U: F2.pass1(X, U, kernel=True,
+                                                                                 precision="tf32", BM=128,
+                                                                                 num_warps=8))
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = tf32
+    assert _rel(sc1, sc0) < 2e-3
+    assert _rel(dA1, dA0) < 2e-3 and _rel(dB1, dB0) < 2e-3
+    if with_state:
+        for k in ("BtB", "AAt"):
+            assert _rel(s1[k], s0[k]) < 2e-3

@@ -53,7 +53,8 @@ def build(cell, extra):
     return m, opt, eff
 
 
-def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False, grad_model="iid", profile_steps=0):
+def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False, grad_model="iid", profile_steps=0,
+             profile_top=15):
     t0 = time.perf_counter()
     torch._dynamo.reset()       # a warm worker builds many optimizers: without this the recompile limit is hit and
     #                             the step silently falls back to eager (2.4x slower medians)
@@ -140,7 +141,7 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
                 q[0] += 1
                 q[1] += e.device_time_total / 1e3
         kern["_top"] = [[n, round(c / profile_steps), round(t / profile_steps, 3)]
-                        for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:int(os.environ.get("PROF_TOP", "15"))]]
+                        for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:profile_top]]
     finite = all(torch.isfinite(p).all().item() for p in ps)
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
@@ -215,6 +216,7 @@ def main(argv=None):
                          "(ml_utils.reload_order) before the request, so edited code (and its importers) is used")
     ap.add_argument("--profile_steps", type=int, default=0,
                     help="profile this many steps after timing; report GPU kernel ms per step by kernel class")
+    ap.add_argument("--profile_top", type=int, default=15, help="kernels listed in the profile's _top")
     ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     ap.add_argument("--compare", type=int, default=0,
@@ -251,7 +253,7 @@ def main(argv=None):
         name, rest = spec.split("=", 1)
         cell, extra = rest.split(":", 1)
         rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model,
-                       a.profile_steps)
+                       a.profile_steps, a.profile_top)
         recs.append(rec)
         print(json.dumps(rec), flush=True)
         if a.out:
