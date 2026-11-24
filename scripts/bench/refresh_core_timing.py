@@ -30,14 +30,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--steps", type=int, default=20)
-    ap.add_argument("--cores", default="eigh,ns")
+    ap.add_argument("--cores", default="eigh,ns",
+                    help="comma list of arms: <core> or <core>@<tag>=<extra flags> (e.g. 'ns@fp32=--lowrank_state fp32')")
     ap.add_argument("--repo", default=str(ROOT), help="checkout to run in (data/, logs/ resolve there)")
     ap.add_argument("--code", default=str(ROOT), help="checkout whose train_lora.py (and, as its sys.path[0], "
                                                       "lora_playground) runs; differs from --repo for a worktree")
     a = ap.parse_args()
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    for core in a.cores.split(","):
+    for spec in a.cores.split(","):
+        core, _, rest = spec.partition("@")
+        tag, _, extra = rest.partition("=")
+        name = core + (f"_{tag}" if tag else "")
         argv, _ = production_argv(Path(a.repo) / CKPT_LOG)
         for flag in ("--checkpoint_keep_fracs", "--persist_probe_modules"):    # need --checkpoint_dir (dropped)
             if flag in argv:
@@ -45,16 +49,16 @@ def main():
                 del argv[i:i + 2]
         last = 1125 + a.steps
         argv += FINAL_FLAGS + ["--resume_from", CKPT, "--max_steps", str(last), "--halt_after_step", str(last),
-                               "--optim_step_timing", "--lowrank_refresh_core", core]
+                               "--optim_step_timing", "--lowrank_refresh_core", core, *shlex.split(extra)]
         env = dict(os.environ,
                    LORA_CHECKPOINT_IDENTITY="mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1",
-                   LORA_PROFILE_DIR=str(out / f"refresh_{core}"), LORA_PROFILE_FORCE_REFRESH="1126",
-                   TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_refresh_core_{core}")
+                   LORA_PROFILE_DIR=str(out / f"refresh_{name}"), LORA_PROFILE_FORCE_REFRESH="1126",
+                   TORCHINDUCTOR_CACHE_DIR=f"/tmp/inductor_{os.environ.get('USER', 'u')}_refresh_core_{name}")
         cmd = [sys.executable, "-u", str(Path(a.code) / "train_lora.py"), *argv]
-        print(f"[{core}] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
-        with open(out / f"{core}.out", "w") as fo, open(out / f"{core}.err", "w") as fe:
+        print(f"[{name}] {' '.join(shlex.quote(c) for c in cmd)}", flush=True)
+        with open(out / f"{name}.out", "w") as fo, open(out / f"{name}.err", "w") as fe:
             rc = subprocess.call(cmd, cwd=a.repo, stdout=fo, stderr=fe, env=env)
-        print(json.dumps({"core": core, "exit": rc}), flush=True)
+        print(json.dumps({"core": name, "exit": rc}), flush=True)
 
 
 if __name__ == "__main__":

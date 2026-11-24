@@ -50,15 +50,28 @@ def build(cell, extra):
     return m, opt, eff
 
 
-def time_arm(name, cell, extra, steps, warmup):
+def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False, grad_model="iid"):
     t0 = time.perf_counter()
+    torch._dynamo.reset()       # a warm worker builds many optimizers: without this the recompile limit is hit and
+    #                             the step silently falls back to eager (2.4x slower medians)
     m, opt, eff = build(cell, extra)
     ps = list(m.parameters())
     g = torch.Generator(device="cuda").manual_seed(0)
     grads = [torch.randn(p.shape, device="cuda", generator=g) * 1e-3 for p in ps]
+    # structured gradients (grad_model="lowrank"): per matrix a fixed rank-32 basis with power-law scales and fresh
+    # coefficients each step, plus 5% isotropic noise -- distinct eigenvalues, so the Nystrom refresh sees a
+    # realistic, non-degenerate sketch (isotropic noise alone makes eigh fail on repeated eigenvalues)
+    basis = ([(torch.randn(p.shape[0], 32, device="cuda", generator=g), torch.randn(32, p.shape[1], device="cuda",
+                                                                                 generator=g)) for p in ps]
+             if grad_model == "lowrank" else None)
+    scales = torch.arange(1, 33, device="cuda", dtype=torch.float32) ** -1.0
 
     def fill():
-        for p, gr in zip(ps, grads):
+        for i, (p, gr) in enumerate(zip(ps, grads)):
+            if basis is not None:
+                L, R = basis[i]
+                c = torch.randn(32, device="cuda", generator=g) * scales
+                gr = (L * c) @ R * (1e-3 / 32 ** 0.5) + 0.05 * torch.randn_like(gr) * 1e-3
             if p.grad is None:
                 p.grad = gr.clone()
             else:
@@ -77,10 +90,28 @@ def time_arm(name, cell, extra, steps, warmup):
         e1.record()
         torch.cuda.synchronize()
         ms.append(e0.elapsed_time(e1))
+    rms = []
+    if refresh_profile:
+        from torch.profiler import ProfilerActivity, profile
+        opt._lowrank_refresh(force=True)
+        torch.cuda.synchronize()
+        with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+            opt._lowrank_refresh(force=True)
+            torch.cuda.synchronize()
+        print(f"## refresh profile {name}")
+        print(prof.key_averages().table(sort_by="self_cpu_time_total", row_limit=18))
+        print(prof.key_averages().table(sort_by="self_cuda_time_total", row_limit=12))
+    for _ in range(refresh):            # forced Nystrom refresh, timed alone (synchronized wall)
+        torch.cuda.synchronize()
+        t1 = time.perf_counter()
+        opt._lowrank_refresh(force=True)
+        torch.cuda.synchronize()
+        rms.append((time.perf_counter() - t1) * 1e3)
     finite = all(torch.isfinite(p).all().item() for p in ps)
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
-           "min_ms": round(ms.min().item(), 3), "finite": finite, "wall_s": round(time.perf_counter() - t0, 1)}
+           "min_ms": round(ms.min().item(), 3), "finite": finite, "wall_s": round(time.perf_counter() - t0, 1),
+           "refresh_ms": [round(x, 1) for x in rms]}
     del opt, m
     torch.cuda.empty_cache()
     return rec
@@ -99,13 +130,17 @@ def main(argv=None):
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--warmup", type=int, default=6)
     ap.add_argument("--out", default=None, help="append JSON lines here")
+    ap.add_argument("--refresh", type=int, default=0, help="also time this many forced Nystrom refreshes")
+    ap.add_argument("--refresh_profile", action="store_true", help="print a torch.profiler table of one refresh")
+    ap.add_argument("--grad_model", choices=["iid", "lowrank"], default="iid",
+                    help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     a = ap.parse_args(argv)
     recs = []
     print(f"# {torch.cuda.get_device_name()}", flush=True)
     for spec in a.arm:
         name, rest = spec.split("=", 1)
         cell, extra = rest.split(":", 1)
-        rec = time_arm(name, cell, extra, a.steps, a.warmup)
+        rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model)
         recs.append(rec)
         print(json.dumps(rec), flush=True)
         if a.out:
