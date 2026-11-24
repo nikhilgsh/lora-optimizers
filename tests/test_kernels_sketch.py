@@ -108,3 +108,98 @@ def test_fused_sketch_option_matches_default():
     _steps(o1, m1, 0, 9)
     for a, b in zip(m1.parameters(), m0.parameters()):
         assert ((a - b).norm() / b.norm()).item() < 1e-4
+
+
+# ── cw_step_fuse "sketch_g" / "sketch_wide" ─────────────────────────────────────────────────────────────────────
+
+def test_sketch_ref_gs_is_scaled_gradient():
+    """sketch_update_ref(g, gs) is the update of the gradient gs * g (the scale enters twice)."""
+    K, U, G, gs, dws, Ny0 = _case()
+    s = torch.tensor(0.37)
+    a, b = Ny0.clone(), Ny0.clone()
+    sketch_update_ref(a, gs[0], dws[0], K, U, G, 0.9, gs=s)
+    sketch_update_ref(b, gs[0] * s, dws[0], K, U, G, 0.9)
+    assert torch.equal(a, b)
+
+
+@pytest.mark.skipif(not (torch.cuda.is_available() and triton_dot_ok()), reason="needs a GPU whose tl.dot compiles")
+@pytest.mark.parametrize("transposed", [False, True])
+def test_gpu_gs_and_wide_match_reference(transposed):
+    """GPU: the gs-scaled update and the wide projection equal the fp32 reference to TF32 rounding, for a contiguous
+    g and for side B's transposed view of a (n, d, r) buffer; wide changes only the summation order."""
+    from lora_playground.kernels.sketch import wide_ok
+    gen = torch.Generator(device="cuda").manual_seed(0)
+    n, r, d, k, ell = 3, 128, 1000, 128, 192
+    assert wide_ok(r, k, ell)
+    g = torch.randn(n, d, r, device="cuda", generator=gen).transpose(-2, -1) if transposed else \
+        torch.randn(n, r, d, device="cuda", generator=gen)
+    dw = torch.rand(n, d, device="cuda", generator=gen) + 0.5
+    U = torch.randn(n, d, k, device="cuda", generator=gen) / d ** 0.5
+    G = torch.randn(n, d, ell - k, device="cuda", generator=gen) / d ** 0.5
+    Ny0 = torch.randn(n, d, ell, device="cuda", generator=gen)
+    s = torch.tensor(0.37, device="cuda")
+    ref = Ny0.clone()
+    tf = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    sketch_update_ref(ref, g, dw, None, U, G, 0.9, gs=s)
+    torch.backends.cuda.matmul.allow_tf32 = tf
+    inc = ref - 0.9 * Ny0
+    for gs_, wide in ((s, False), (s, True), (None, True)):
+        a = Ny0.clone()
+        sketch_update(a, g if gs_ is not None else g * s, dw, None, U, G, 0.9, gs=gs_, wide=wide)
+        assert ((a - ref).norm() / inc.norm()).item() < 2e-3, (gs_ is not None, wide)
+    a = Ny0.clone()                                             # sq: the column sums of squares of g as passed
+    _, sq = sketch_update(a, g, dw, None, U, G, 0.9, gs=s, wide=True, sq=True)
+    assert ((a - ref).norm() / inc.norm()).item() < 2e-3
+    torch.testing.assert_close(sq, (g * g).sum(-2), rtol=1e-5, atol=0)
+
+
+@pytest.mark.parametrize("fuse", ["sketch_g,sketch_wide", "sketch_g,sketch_wide,sketch_sq"])
+@pytest.mark.parametrize("compiled", [False, True])
+def test_sketch_g_wide_option_matches_sketch_fused(compiled, fuse):
+    """cw_step_fuse 'sketch_g,sketch_wide[,sketch_sq]' on the stacked state with a clip coefficient != 1 (CPU: the
+    reference arithmetic, where s g is formed the same way): parameters and Ny through refreshes equal plain
+    sketch_fused's (bitwise eager without sketch_sq, whose Q / P sums are s² sum g² instead of sum (s g)²; fp32
+    rounding otherwise)."""
+    kw = dict(cw_fold_apply=True, lowrank_refresh_every=3, lowrank_state="fp32", cw_stacked_state=True,
+              cw_lowp_gemms="sketch_fused")
+
+    def run(fuse):
+        m, o = _opt(**kw, cw_step_fuse=fuse)
+        if compiled:
+            torch._dynamo.reset()
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        o.grad_scale_buf.fill_(0.37)
+        gen = torch.Generator().manual_seed(3)
+        for t in range(7):
+            o.zero_grad(set_to_none=True)
+            for p in m.parameters():
+                p.grad.add_(torch.randn(p.shape, generator=gen))      # in place: the grads are the buffer views
+            o.step()
+        return m, o
+    m0, o0 = run("")
+    m1, o1 = run(fuse)
+    assert o1._fuse_parts == set(fuse.split(","))
+    bitwise = not compiled and "sketch_sq" not in fuse
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.isfinite(a).all()
+        if bitwise:
+            assert torch.equal(a, b)
+        else:
+            assert ((a - b).norm() / b.norm()).item() < 1e-5
+    for i in o0.pair_state:
+        for k in ("Q", "P"):
+            torch.testing.assert_close(o1.pair_state[i][k], o0.pair_state[i][k], rtol=1e-5, atol=0)
+    for s0, s1 in zip(o0._lr_store.values(), o1._lr_store.values()):
+        assert s0["Ny"].abs().max() > 0
+        if bitwise:
+            assert torch.equal(s0["Ny"], s1["Ny"])
+
+
+def test_sketch_g_refused_off_config():
+    with pytest.raises(ValueError, match="sketch_fused"):
+        _opt(cw_fold_apply=True, cw_stacked_state=True, cw_step_fuse="sketch_g")
+    with pytest.raises(ValueError, match="cw_stacked_state"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="sketch_fused", cw_step_fuse="sketch_g")
+    with pytest.raises(ValueError, match="sketch_wide"):
+        _opt(cw_fold_apply=True, cw_lowp_gemms="sketch_fused", cw_step_fuse="sketch_sq")

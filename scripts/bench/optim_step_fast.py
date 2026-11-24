@@ -15,6 +15,7 @@ harness change.
 """
 import argparse
 import json
+import os
 import shlex
 import sys
 import time
@@ -139,7 +140,7 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
                 q[0] += 1
                 q[1] += e.device_time_total / 1e3
         kern["_top"] = [[n, round(c / profile_steps), round(t / profile_steps, 3)]
-                        for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:15]]
+                        for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:int(os.environ.get("PROF_TOP", "15"))]]
     finite = all(torch.isfinite(p).all().item() for p in ps)
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
@@ -187,7 +188,12 @@ def compare_arms(arms, steps):
 def handle(argv):
     """ml_utils.worker target (mu-worker serve --target scripts.bench.optim_step_fast:handle): one request = one
     CLI invocation of this script, in a warm process (torch, CUDA, Inductor caches already up). Pass
-    `--reload lora_playground.<mods>` on the request to pick up edited optimizer code without a restart."""
+    `--reload lora_playground.<mods>` on the request to pick up edited optimizer code without a restart.
+    `--micro <module> <args...>`: instead run `<module>.main(<args>)` (a kernel microbench) in the same warm process;
+    list the module in the request's --reload to pick up its edits."""
+    if argv and argv[0] == "--micro":
+        import importlib
+        return {"records": importlib.import_module(argv[1]).main(argv[2:])}
     return {"records": main(argv)}
 
 

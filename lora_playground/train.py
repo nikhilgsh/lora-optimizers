@@ -1566,7 +1566,10 @@ def make_parser():
                              "none): 'u16' (a persistent fp16 copy of the compact int8 U, refreshed where U changes, "
                              "instead of a per-step dequantization; 2 bytes per U entry of device memory), 'mfro' "
                              "(the unwhiten, the merged rule's ||W||_F and its fp16 Gram operand, and the update "
-                             "formed without materializing W or the unit direction). Same algebra, fp32 rounding.")
+                             "formed without materializing W or the unit direction), 'sketch_g' (sketch_fused reads "
+                             "the stacked grads, clip scale on W: no s*g copies), 'sketch_wide' (one-pass-over-g "
+                             "projection kernel), 'sketch_sq' (that kernel also forms the one-sided Q/P column sums "
+                             "of squares). Same algebra, fp32 rounding.")
     parser.add_argument("--cw_mfro_gram_resync", type=int, default=0,
                         help="kl-lowrank-polar-lora with --cw_merged_fro: keep B^T B and A A^T as running state "
                              "updated from the step's own Grams, re-formed exactly every N steps (0 = off).")

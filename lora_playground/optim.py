@@ -3301,7 +3301,7 @@ class CurvatureWhitenLoRA(Optimizer):
     def _lowrank_group(self, idxs):
         return None
 
-    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None, want_sq=False):
         return None
 
     def _innovation(self, idxs, **kw):
@@ -4604,11 +4604,18 @@ class CurvatureWhitenLoRA(Optimizer):
                     # N·r·(d_in+d_out) for the sum of squares — an r-fold waste on
                     # every step of every one-sided run. Same expression as the
                     # non-coupled branch below, for the same reason.
-                    Q.mul_(cb).add_((gA_st * gA_st).sum(dim=1), alpha=(1.0 - cb) / r)
-                    P.mul_(cb).add_((gB_st * gB_st).sum(dim=2), alpha=(1.0 - cb) / r)
                     # Low-rank d-side sketch (LowRankCurvatureWhitenLoRA; a no-op here):
-                    # PAinv/QBinv are the pinned identities.
-                    self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb, lr=_lrg)
+                    # PAinv/QBinv are the pinned identities. cw_step_fuse "sketch_sq": the sketch's
+                    # projection kernel also returns the two column sums of squares below (None otherwise).
+                    want_sq = "sketch_sq" in getattr(self, "_fuse_parts", ())
+                    sqs = (self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb, lr=_lrg, want_sq=True)
+                           if want_sq else None)
+                    if sqs is None:
+                        sqs = ((gA_st * gA_st).sum(dim=1), (gB_st * gB_st).sum(dim=2))
+                    Q.mul_(cb).add_(sqs[0], alpha=(1.0 - cb) / r)
+                    P.mul_(cb).add_(sqs[1], alpha=(1.0 - cb) / r)
+                    if not want_sq:
+                        self._lowrank_observe(idxs, gA_st, PAinv, gB_st, QBinv, cb, lr=_lrg)
                 elif self.rr_diagonal:
                     PAinv_diag = PAinv.diagonal(dim1=-2, dim2=-1)
                     QBinv_diag = QBinv.diagonal(dim1=-2, dim2=-1)
@@ -5595,7 +5602,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #         its operand y), and the merged rule takes its Grams and ||W||_F from W itself
     #         (`merged_fro_step_wgram`): no o-sized rescale pass, no norm reduction, no materialized unit direction
     #         or fp16 Gram operand. Same algebra; the self Grams are fp32/TF32 instead of mfro_fp16c's fp16.
-    FUSE_PARTS = ("u16", "mfro")
+    # "sketch_g": the sketch_fused kernels read the stacked gradient buffers (stk["gA"], stk["gB"]) directly and take
+    #         the clip coefficient s on their r x l W (as s²), so the compiled step no longer materializes s g for the
+    #         opaque op: Inductor wrote it twice per side (one copy per kernel launch), 2 x 4 bytes per gradient
+    #         entry of writes per step. Same algebra; equal to the s g form to fp32 rounding (bitwise at s = 1).
+    # "sketch_wide": the sketch's projection Y0 = g dw [U | G] by one program per r-block over all l columns
+    #         (kernels.sketch._project_wide: each g tile loaded once, not once per 64-column block). Same TF32
+    #         products and fp32 accumulation; the summation order differs.
+    # "sketch_sq": with sketch_wide, the projection kernel also emits the column sums of squares the one-sided Q / P
+    #         EMA reads ((g * g).sum over r), so that reduction no longer reads g a third time. Same sums, a
+    #         different summation order.
+    FUSE_PARTS = ("u16", "mfro", "sketch_g", "sketch_wide", "sketch_sq")
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5633,6 +5650,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             ) if cond]
             if bad:
                 raise ValueError("cw_step_fuse 'mfro' requires " + ", ".join(bad))
+        for part in ("sketch_g", "sketch_wide", "sketch_sq"):
+            if part in parts:
+                bad = [why for cond, why in (
+                    (not getattr(self, "_sk_fused", False), "cw_lowp_gemms with sketch_fused (the kernels it changes)"),
+                    (part == "sketch_sq" and "sketch_wide" not in parts, "sketch_wide (its kernel forms the sums)"),
+                    (part == "sketch_sq" and not self.rr_est_identity,
+                     "precond one-sided (the Q / P EMA it feeds is the plain sum of squares)"),
+                    (part == "sketch_g" and not self.cw_stacked_state, "cw_stacked_state (the buffers it reads)"),
+                    (part == "sketch_g" and self.center_stats, "center_stats off (the sketch then reads s g itself)"),
+                ) if cond]
+                if bad:
+                    raise ValueError(f"cw_step_fuse '{part}' requires " + ", ".join(bad))
 
     def _u16_of(self, st, js=None):
         """fp16 U of a store (all members, or the rows `js`, a device index tensor): exactly the `_dq8(...).half()`
@@ -5716,19 +5745,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         r = a.shape[-1]
         return a + E[..., :r], a + E[..., r:]
 
-    def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb):
+    def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb, want_sq=False):
         """sketch_batched: stage this step's sketch increment of one shape group (both sides) into slot _sk_slot.
         Z = Kᵀ g / sqrt(r) is never formed (lora_playground.kernels.sketch)."""
         from lora_playground.kernels.sketch import sketch_stage, sketch_update
         m = self.SKETCH_BATCH_M
         traced = torch.compiler.is_compiling()
         if getattr(self, "_sk_fused", False):
+            fp = getattr(self, "_fuse_parts", ())
+            gs = None
+            stk = self._stk.get(tuple(idxs)) if "sketch_g" in fp else None
+            if stk is not None:     # gA = s stk["gA"], gB = s stk["gB"]: read the buffers, s on W (see FUSE_PARTS)
+                gA, gB, gs = stk["gA"], stk["gB"], self.grad_scale_buf
+            sqs = []
             for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
                                ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
                 s = self._store(idxs, side)
-                sketch_update(s["Ny"], g.float(), s["Dw"].rsqrt(), K, lr[side][0], self._G(s, idxs, side), cb,
-                              check=not traced)
-            return
+                out = sketch_update(s["Ny"], g.float(), s["Dw"].rsqrt(), K, lr[side][0], self._G(s, idxs, side),
+                                    cb, check=not traced, gs=gs, wide="sketch_wide" in fp, sq=want_sq)
+                if want_sq:     # column sums of squares of the g passed (raw under sketch_g: times s²)
+                    sqs.append(out[1] if gs is None else out[1] * (gs * gs))
+            return tuple(sqs) if want_sq else None
         for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
                            ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
             s = self._store(idxs, side)
@@ -7167,7 +7204,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     # ── estimator ──────────────────────────────────────────────────────────────
     @torch.no_grad()
-    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
+    def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None, want_sq=False):
+        """Fold this step's gradients into the Nystrom sketch. want_sq (sketch_fused path only): return
+        ((gA * gA).sum(1), (gB * gB).sum(2)) formed by the sketch's projection kernel; None otherwise."""
         if self._stream is not None:
             for j, i in enumerate(idxs):
                 if self._stream_pairs is None or i in self._stream_pairs:
@@ -7181,8 +7220,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Ks = None if self.rr_est_identity else (
                 torch.linalg.cholesky(0.5 * (PAinv + PAinv.transpose(-2, -1))),
                 torch.linalg.cholesky(0.5 * (QBinv + QBinv.transpose(-2, -1))))
-            self._sketch_stage_group(idxs, gA, gB, Ks, lr, cb)       # Z is never formed
-            return
+            return self._sketch_stage_group(idxs, gA, gB, Ks, lr, cb, want_sq=want_sq)   # Z is never formed
         if self.rr_est_identity:
             # precond="one-sided": C_B⁻¹ = C_A⁻¹ = I exactly, so Z = g / √r. Skipping the
             # Cholesky and the identity matmul keeps it exact (a TF32 matmul by I would
