@@ -14,8 +14,8 @@ momentum, msign).
 
 | | session start | production, torch 2.7 (profile v8, B16) | best torch 2.13 stack (harness) | floor | production / floor |
 |---|---|---|---|---|---|
-| polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | **21.8** + 1.1 (full stack below; previous stack 23.8 same request) | ~8-10 | ~2.8x |
-| DiMuon | 21.1 | 11.55 | **8.6** (`--dimuon_fused_step`, msign fp16k; 11.1 without, same request) | ~4-6 | ~2.3x |
+| polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | **≈15.8** + 1.1 (all options + `--cw_mfro_s_every 8`; 17.36 without s reuse; 18.50 previous stack; same request) | ~12-13 (TF32 GEMMs), ~8-10 (all fp16) | ~1.3x / ~1.8x |
+| DiMuon | 21.1 | 11.55 | **6.11** (v2 + CUDA graph + fp16 head/tail; 6.49 without) | ~4-6 | ~1.0-1.5x |
 
 Production polon flags (launcher defaults since f57266da): `--lowrank_refresh_core ns --lowrank_state fp32`
 (refresh 0.23 vs 0.77 s on real state; 1000 B1 steps / 5 refreshes, loss within 0.007 of eigh), plus `--cw_fold_apply
@@ -118,6 +118,11 @@ same request 18.39 -> 17.83 ms (Gram pair 1.59 -> 1.29, pass 2 2.31 -> 1.58); lo
 6.8e-4); graphed bitwise; `results/timing/mgram16_pass2_fp16.txt`. mgram16 alone gives nothing (fp32 operand reads).
 Sketch protocols on a polon stream (`results/kron_headroom/sketch_stride_polon_b128_step562.json`): `sum` = stride;
 core-only rejected (−0.031 closure, 11/84 indefinite); p = 16 free (worst side up).
+
+Final combined timing (`results/timing/worker/final_stack_1.jsonl`, one request, 48 steps, CUDA graph):
+polon all options = `--cw_lowp_gemms ...,fold_x1,restart_h2 --cw_step_fuse ...,fcore,mgram16,mgram16w,pass2_fp16x2`:
+17.36 ms; + `--cw_mfro_s_every 8`: median 15.63 (reuse steps; recompute steps ~17.4, mean ≈ 15.8); previous stack
+18.50. DiMuon `--dimuon_fused_v2 --optim_cuda_graph`: 6.49; + `--dimuon_fused_h2 restart_h2,norm_h2`: 6.11.
 
 ## Measured state (2026-11-23, earlier rounds)
 
