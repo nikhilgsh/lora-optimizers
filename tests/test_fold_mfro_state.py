@@ -653,3 +653,47 @@ def test_mfro_fuse_refused_off_config():
         _opt(cw_step_fuse="mfro")                                           # no fold
     with pytest.raises(ValueError, match="mfro"):
         _opt(cw_fold_apply=True, cw_lowp_gemms="mfro_fp16c", cw_step_fuse="mfro")
+
+
+# ── cw_step_fuse "zy": the fold's z and y from one kernel ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_zy_fuse_bitwise(compiled):
+    """z, y as the halves of one tensor: the same elementwise arithmetic, so the trajectory is bitwise unchanged
+    (eager and compiled), alone and under mfro (y scaled where it is formed)."""
+    base = {"cw_fold_apply": True, "cw_lowp_gemms": "fold_fp16,sketch_fp16c", "cw_mfro_gram_resync": 3}
+
+    def run(fuse):
+        m, o = _opt(**base, cw_step_fuse=fuse)
+        if compiled:
+            torch._dynamo.reset()
+            o.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+        for t in range(7):
+            g = torch.Generator().manual_seed(1000 + t)
+            for p in m.parameters():
+                p.grad = torch.randn(p.shape, generator=g)
+            o.step()
+        return m
+    for ref, new in (("", "zy"), ("mfro", "mfro,zy")):
+        for a, b in zip(run(new).parameters(), run(ref).parameters()):
+            assert torch.equal(a, b), (ref, new, _rel(a, b))
+
+
+def test_zy_helper_halves_and_scale():
+    """_lowrank_zy_h one=True returns the two-kernel z, y exactly, both orientations, with and without yscale."""
+    g = torch.Generator().manual_seed(5)
+    n, r, d, k = 3, 4, 40, 6
+    U = torch.linalg.qr(torch.randn(n, d, k, generator=g))[0]
+    lr = {}
+    for side in ("A", "B"):
+        C = torch.randn(n, k, generator=g) * 0.3
+        lr[side] = (U, C, C)
+        lr[side + "_sq"] = torch.diag_embed(2 * C) + C.unsqueeze(-1) * (U.mT @ U) * C.unsqueeze(-2)
+        lr[side + "_h16"] = U.half()
+    for side, shape, ys in (("A", (n, r, d), (n, 1, d)), ("B", (n, d, r), (n, d, 1))):
+        a = torch.randn(*shape, generator=g) * 0.1
+        c = torch.rand(*ys, generator=g) + 0.5
+        for sc in (None, c):
+            z0, y0 = LR._lowrank_zy_h(lr, side, a, yscale=sc)
+            z1, y1 = LR._lowrank_zy_h(lr, side, a, one=True, yscale=sc)
+            assert torch.equal(z0, z1) and torch.equal(y0, y1) and z1.shape == shape and y1.shape == shape
