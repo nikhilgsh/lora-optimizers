@@ -329,3 +329,15 @@ def test_sketch_fp16c_close_to_fp32():
         assert torch.isfinite(a).all() and _rel(a, b) < 1e-2
     with pytest.raises(ValueError, match="alternatives"):
         _opt(cw_lowp_gemms="sketch_fp16,sketch_fp16c")
+
+
+def test_clip_reuses_total_norm():
+    from lora_playground.training_kernel import _clip_grad_norm_buffers
+    torch.manual_seed(0)
+    gb = [torch.randn(3, 8, 16), torch.randn(3, 16, 8)]
+    a = [g.clone() for g in gb]
+    total = torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in gb])).item()
+    _clip_grad_norm_buffers(a, 0.5)
+    _clip_grad_norm_buffers(gb, 0.5, total=total)
+    for x, y in zip(a, gb):
+        torch.testing.assert_close(x, y, rtol=1e-6, atol=0)

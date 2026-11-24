@@ -433,7 +433,9 @@ def run_one_train_step(
 
     if max_grad_norm and max_grad_norm > 0:
         if stacked is not None:
-            _clip_grad_norm_buffers(stacked[1], max_grad_norm)
+            # the total grad norm was just computed from the same buffers (norm_stats["grad_l2"]): reuse it instead
+            # of a second full read of every gradient
+            _clip_grad_norm_buffers(stacked[1], max_grad_norm, total=norm_stats.get("grad_l2"))
         else:
             torch.nn.utils.clip_grad_norm_(train_model.parameters(), max_grad_norm)
     if pre_step_callback is not None:
@@ -475,10 +477,14 @@ def _stacked_buffers(model: nn.Module, optimizer):
     return pbufs, gbufs
 
 
-def _clip_grad_norm_buffers(gbufs, max_norm: float):
+def _clip_grad_norm_buffers(gbufs, max_norm: float, total=None):
     """torch.nn.utils.clip_grad_norm_ (L2, error_if_nonfinite=False) on grad buffers: the same total norm (a norm of
-    the per-buffer norms) and the same clamped coefficient max_norm / (total + 1e-6), applied in place."""
-    total = torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in gbufs]))
+    the per-buffer norms) and the same clamped coefficient max_norm / (total + 1e-6), applied in place. `total`: an
+    already computed total norm (a python float, e.g. `_compute_global_norms`' grad_l2 of the same buffers)."""
+    if total is None:
+        total = torch.linalg.vector_norm(torch.stack([torch.linalg.vector_norm(g) for g in gbufs]))
+    else:
+        total = torch.tensor(total, dtype=torch.float32, device=gbufs[0].device)
     coef = torch.clamp(max_norm / (total + 1e-6), max=1.0)
     for g in gbufs:
         g.mul_(coef)
