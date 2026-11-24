@@ -153,7 +153,7 @@ def main():
 
     stats = {}
 
-    def rec(name, x):
+    def rec_stat(name, x):
         x = x.detach().float()
         ax = x.abs()
         nz = (ax > 0).sum().clamp_min(1)
@@ -166,23 +166,23 @@ def main():
         orig_isq2, orig_obs, orig_mfro = LRc._lowrank_isq2, LRc._lowrank_observe, optim_mod.merged_fro_step
 
         def isq2(lr, side, x):
-            rec(f"fold_a_{side}", x)
+            rec_stat(f"fold_a_{side}", x)
             U = lr[side][0]
-            rec(f"fold_aU_{side}", (x @ U) if side == "A" else (U.transpose(-2, -1) @ x))
-            rec(f"fold_aUC2_{side}", ((x @ U) @ lr[side + "_sq"]) if side == "A"
+            rec_stat(f"fold_aU_{side}", (x @ U) if side == "A" else (U.transpose(-2, -1) @ x))
+            rec_stat(f"fold_aUC2_{side}", ((x @ U) @ lr[side + "_sq"]) if side == "A"
                 else (lr[side + "_sq"] @ (U.transpose(-2, -1) @ x)))
             return orig_isq2(lr, side, x)
 
         def obs(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None):
             r = gA.shape[1]
             for side, Z in (("A", gA / r ** 0.5), ("B", gB.transpose(-2, -1) / r ** 0.5)):
-                rec(f"sketch_Zw_{side}", Z * self._store(idxs, side)["Dw"].rsqrt().unsqueeze(1))
+                rec_stat(f"sketch_Zw_{side}", Z * self._store(idxs, side)["Dw"].rsqrt().unsqueeze(1))
             return orig_obs(self, idxs, gA, PAinv, gB, QBinv, cb, lr)
 
         def mfro(A, B, WA, WB, lr, *args, **kw):
-            rec("mfro_A", A); rec("mfro_B", B)
-            rec("mfro_dA", WA / WA.flatten(1).norm(dim=1).view(-1, 1, 1))
-            rec("mfro_dB", WB / WB.flatten(1).norm(dim=1).view(-1, 1, 1))
+            rec_stat("mfro_A", A); rec_stat("mfro_B", B)
+            rec_stat("mfro_dA", WA / WA.flatten(1).norm(dim=1).view(-1, 1, 1))
+            rec_stat("mfro_dB", WB / WB.flatten(1).norm(dim=1).view(-1, 1, 1))
             return orig_mfro(A, B, WA, WB, lr, *args, **kw)
         LRc._lowrank_isq2, LRc._lowrank_observe, optim_mod.merged_fro_step = staticmethod(isq2), obs, mfro
 
