@@ -188,6 +188,8 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora: Nystrom refresh core. "eigh" = top-k eigenpairs of the l x l Ritz matrix (U, diagonal K);
     # "ns" = eigendecomposition-free: subspace-iteration k-subspace + k x k matrix core and its Gram-NS inverse sqrt.
     lowrank_refresh_core: str = "eigh"
+    # kl-lowrank-polar-lora: Nystrom sketch update every s-th step at decay cb^s (1 = every step).
+    lowrank_sketch_stride: int = 1
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"

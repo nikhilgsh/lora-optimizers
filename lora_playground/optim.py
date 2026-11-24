@@ -5513,7 +5513,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
-                 cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1, **kwargs):
+                 cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
+                 lowrank_sketch_stride=1, **kwargs):
+        # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
+        # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
+        # step. 1 = every step (bitwise the unstrided step). The gate `_sk_on` is a host bool set in step() before the
+        # body runs, so a compiled body has one trace per value (and, under the manual CUDA graph, one graph each).
+        self.lowrank_sketch_stride = int(lowrank_sketch_stride)
+        if self.lowrank_sketch_stride < 1:
+            raise ValueError(f"lowrank_sketch_stride must be >= 1, got {lowrank_sketch_stride}")
+        self._sk_on = True
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -6271,7 +6280,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if not j:
             return
         from lora_playground.kernels.sketch import sketch_flush
-        cb = self.curvature_beta
+        cb = self.curvature_beta ** self.lowrank_sketch_stride     # the decay the staged steps were weighted with
         for (gkey, side), bufs in self._sk_bufs.items():
             s = self._lr_store[(gkey, side)]
             r = bufs["GD"].shape[1] // self.SKETCH_BATCH_M
@@ -6281,6 +6290,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def before_checkpoint_save(self):
         """Called by checkpoint.save_checkpoint: Ny must be exact in the saved state."""
         self._sketch_flush_pending()
+
+    def _cg_key(self):
+        """The base key (cw_mfro_s_every's reuse flag) plus lowrank_sketch_stride's host gate `_sk_on`: the body is
+        traced once per value of each, and one manual CUDA graph is held per (reuse, sketch-on) pair."""
+        return (super()._cg_key(), bool(self._sk_on))
 
     FOLD_FP16_FLOOR = 1e-20     # floor on the stored max|a| (an all-zero pair keeps a finite scale)
 
@@ -6563,6 +6577,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lf_c(self, s):
         """The store's per-pair ridge c (n,): δ·λ_max(M0) ("lambda_max"), or the selected c ("prequential")."""
         return s["Pc"] if self._pq_on else self._lf_delta() * s["Fl"]
+
+    def adapt_checkpoint_tensor(self, i, key, v, cur):
+        """Called by checkpoint.apply_checkpoint for a pair-state tensor whose saved shape differs from this run's.
+        A resume with a smaller lowrank_oversample p' < p: the sketch Ny = EMA[R_t] [U | G] has independent
+        columns, so its first k + p' columns are exactly the sketch with probe G[:, :p']. Returns the slice (and
+        makes `_gen_columns` regenerate G as the first p' of the checkpoint's p columns), or None (no adaptation)."""
+        side = key[-1]
+        if not (key in (f"lrNy_{side}", f"lrG_{side}") and side in "AB" and v.dim() == 2 and cur.dim() == 2
+                and v.shape[0] == cur.shape[0] and v.shape[1] > cur.shape[1]):
+            return None
+        k = self.pair_state[i][f"lrK_{side}"].shape[0]
+        p_ckpt = v.shape[1] - (k if key.startswith("lrNy") else 0)
+        prev = getattr(self, "_probe_draw_p", None)
+        if prev is not None and prev != p_ckpt:
+            raise ValueError(f"checkpoint oversample differs across pairs ({prev} vs {p_ckpt} at pair {i} {key})")
+        if v.shape[1] - p_ckpt + self.lowrank_oversample != cur.shape[1] and key.startswith("lrNy"):
+            return None     # ell clipped at d: not a plain oversample change
+        self._probe_draw_p = p_ckpt
+        return v[:, :cur.shape[1]].clone()
 
     def after_checkpoint_load(self):
         """Called by checkpoint.apply_checkpoint. A checkpoint written with lowrank_floor_ref="lambda_max"
@@ -7278,7 +7311,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self._hb_on:
             raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
-        return super().enable_step_compile(*a, **kw)
+        out = super().enable_step_compile(*a, **kw)
+        return out
 
     def _hb_sel(self, idxs, side):
         return [j for j, i in enumerate(idxs) if self._hb_layout[i].get(side)]
@@ -7504,8 +7538,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Same seed formula as _probe_columns, kept as a separate method on purpose:
         # scripts/toy/lora_teacher_ce_batched.py and scripts/bench/refresh_split_entry.py patch
         # the two independently (pair re-indexing, timing), so neither may call the other.
+        # _probe_draw_p (set only by a resume that shrinks the oversample, `adapt_checkpoint_tensor`): draw the
+        # checkpoint's wider block and keep its first p columns, so the regenerated probe is the one the sliced
+        # sketch Ny was formed with (columns are normalized one by one, so slicing commutes with the norm).
+        pd = max(p, getattr(self, "_probe_draw_p", None) or p)
         g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * gstep)
-        Gn = torch.randn(d, p, generator=g, device=dev)
+        Gn = torch.randn(d, pd, generator=g, device=dev)
+        if pd != p:
+            Gn = Gn[:, :p]
         return Gn / Gn.norm(dim=0, keepdim=True)
 
     def _G(self, s, idxs, side):
@@ -7728,6 +7768,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                        "gB": gB[j].detach().cpu().clone(), "CAinv": QBinv[j].float().cpu().clone()}
         if self.lowrank_rank == 0:
             return
+        if not self._sk_on:     # lowrank_sketch_stride: no sketch update this step (the caller forms the Q / P sums)
+            return
+        if self.lowrank_sketch_stride != 1:
+            cb = cb ** self.lowrank_sketch_stride
         r = gA.shape[1]
         if ((getattr(self, "_sk_batched", False) or getattr(self, "_sk_fused", False))
                 and not self._hb_on and not self._lf_on and lr is not None):
@@ -8232,13 +8276,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # lowrank_floor_ref="prequential": this step's sample into the window, read before the step body zeroes the
         # gradients; the window's metric state (U, K, Dw, U', K', c) is not touched by the body (no-op otherwise)
         self._pq_observe()
+        s_ = self.lowrank_sketch_stride
+        self._sk_on = s_ == 1 or (int(self.pair_state[0]["step"]) + 1) % s_ == 0    # the counter this step bumps to
         if getattr(self, "_sk_batched", False):
             self._sk_slot = self._sk_pending
+        # LORA_SKETCH_GATE_LOG=1 (smoke diagnostic; syncs): one line per step with the gate and whether Ny moved
+        gate_log = os.environ.get("LORA_SKETCH_GATE_LOG") == "1" and self.lowrank_rank > 0
+        if gate_log:
+            ny0 = [s["Ny"].float().clone() for s in self._lr_store.values()]
         loss = super().step(closure)
-        if getattr(self, "_sk_batched", False):
+        if getattr(self, "_sk_batched", False) and self._sk_on:
             self._sk_pending += 1
             if self._sk_pending == self.SKETCH_BATCH_M:
                 self._sketch_flush_pending()
+        if gate_log:
+            self._sketch_flush_pending()
+            moved = any(not torch.equal(a, s["Ny"].float()) for a, s in zip(ny0, self._lr_store.values()))
+            print(json.dumps({"event": "sketch_gate", "step": int(self.pair_state[0]["step"]),
+                              "stride": self.lowrank_sketch_stride, "sk_on": bool(self._sk_on),
+                              "ny_moved": bool(moved)}), flush=True)
         self._pq_select_cv()    # first-window sides: c for the NEXT step from the CV on the data so far
         if self._stream is not None:
             step = int(self.pair_state[0]["step"])
@@ -18212,6 +18268,7 @@ def build_optimizer(
     cw_rside_whiten: str = "msign",
     lowrank_dside_power: float = 1.0,
     lowrank_refresh_core: str = "eigh",
+    lowrank_sketch_stride: int = 1,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",

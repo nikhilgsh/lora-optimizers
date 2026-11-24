@@ -464,6 +464,11 @@ def apply_checkpoint(
                     continue
                 cur = dst.get(k)
                 if isinstance(v, torch.Tensor) and isinstance(cur, torch.Tensor):
+                    if v.shape != cur.shape and hasattr(optimizer, "adapt_checkpoint_tensor"):
+                        # optimizer-specific reshape of a resumed tensor (e.g. LowRankCurvatureWhitenLoRA with a
+                        # smaller lowrank_oversample slices its sketch); None = no adaptation (copy_ then raises)
+                        adapted = optimizer.adapt_checkpoint_tensor(i, k, v, cur)
+                        v = v if adapted is None else adapted
                     cur.copy_(v.to(cur.device, cur.dtype))
                 elif isinstance(v, torch.Tensor):
                     # Optimizer was just constructed but the diagnostic-state
