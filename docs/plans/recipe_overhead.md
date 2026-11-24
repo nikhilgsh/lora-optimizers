@@ -15,7 +15,7 @@ momentum, msign).
 | | session start | production, torch 2.7 (profile v8, B16) | best torch 2.13 stack (harness) | floor | production / floor |
 |---|---|---|---|---|---|
 | polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | 24.5 + 1.1 (fold_2pass, sketch_fused, u16, mfro, ns + fp32) | ~8-10 | ~2.8x |
-| DiMuon | 21.1 | 11.55 | 11.5 (msign fp16k) | ~4-6 | ~2.3x |
+| DiMuon | 21.1 | 11.55 | **8.6** (`--dimuon_fused_step`, msign fp16k) | ~4-6 | ~2.3x |
 
 Production polon flags (launcher defaults since f57266da): `--lowrank_refresh_core ns --lowrank_state fp32`
 (refresh 0.23 vs 0.77 s on real state; 1000 B1 steps / 5 refreshes, loss within 0.007 of eigh), plus `--cw_fold_apply
@@ -34,6 +34,7 @@ Levers since 2026-11-23 (harness ms unless noted; all default off):
 | fused fold expansion | `cw_lowp_gemms fold_fused` | 3.27 -> 1.71 ms microbench | merged; superseded by fold_2pass |
 | z-free Gram, r x r restart | `fold_zfree,fold_rrestart` | restart Gram err 1e-5, no indefinite; slower alone | merged |
 | two-pass fold (z, y never written) | `fold_2pass` | -0.6..1.5 vs base; ckpt-562 max err 4.1e-3 (prod 6.3e-3); B1 420-step loss = base | merged |
+| DiMuon fused step: momentum + both conditioner energies in one read (energies carried to the next step), ‖d‖ from r x r, output + scaling + update in one kernel, one msign call over all groups, 64-row Gram tiles | `--dimuon_fused_step` (needs stacked state, gram, fp16k) | 11.0 -> 8.6 (same request); GPU 10-step diff 6.6e-4 vs the unfused step's own 7.6e-4 sensitivity | merged |
 | bf16 momentum | `cw_momentum_dtype bf16` | loss unchanged, no speed gain (fp32 momentum still materialized) | kept off |
 | fp16 sketch, constant / per-pair scale | `sketch_fp16c` | crashed the step-400 refresh at B1 | unsafe, never use |
 | mfro_fp16c, symmetric Triton GEMM, L2 chunking, overlap with backward, sketch/msign overlap | — | slower or <=10% | dropped |
@@ -45,7 +46,7 @@ Toolchain: Triton GEMMs need torch >= 2.9 / Triton >= 3.5 (Triton 3.3's tl.dot f
 fails loudly (a closure graph break made the step partly eager after the fold_zfree merge; fixed 5dc89ded).
 
 In progress: fp16k inside polon; sketch read fused with the momentum pass; merged-rule / update / diagonal-statistics
-fusion; DiMuon momentum + conditioner + output fusion; full-model profile v9 (torch 2.13).
+fusion; full-model profile v9 (torch 2.13).
 
 ## Measured state (2026-11-23, earlier rounds)
 
