@@ -51,3 +51,21 @@ def test_pass2_matches_zfree_arithmetic(d, left):
     noscale = pass2(Q, X, V, U.half(), kernel=True, left=left)
     cs_b = cs.unsqueeze(-1) if left else cs.unsqueeze(1)
     torch.testing.assert_close(noscale * cs_b, out, rtol=1e-6, atol=1e-6)
+
+
+@gpu
+@pytest.mark.parametrize("split,left", [(2, False), (3, True), (4, False)])
+def test_pass1_split_matches_unsplit(split, left):
+    """split-d (cw_step_fuse mgram_split): the summed slice partials equal the unsplit kernel to TF32 summation-order
+    rounding and both equal fp64 to TF32 accuracy; d not a multiple of the slice (ragged last slice)."""
+    g = torch.Generator(device="cuda").manual_seed(2)
+    n, r, d = 3, 256, 3000
+    a = torch.randn((n, d, r) if left else (n, r, d), device="cuda", generator=g)
+    X = a.transpose(-2, -1) if left else a
+    U = torch.randn(n, d, r, device="cuda", generator=g)
+    G1, P1 = pass1(X, U, kernel=True, precision="tf32", BM=128, num_warps=8)
+    G2, P2 = pass1(X, U, kernel=True, precision="tf32", BM=128, num_warps=8, split=split)
+    assert G2.shape == G1.shape and P2.shape == P1.shape
+    assert _rel(G2, G1) < 2e-3 and _rel(P2, P1) < 2e-3
+    assert _rel(G2, X.double() @ X.double().transpose(-2, -1)) < 2e-3
+    assert _rel(P2, X.double() @ U.double()) < 2e-3

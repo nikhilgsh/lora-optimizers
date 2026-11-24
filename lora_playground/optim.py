@@ -5627,7 +5627,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # "mgram": with "mfro", the merged rule's per-side Grams W Wᵀ and W Fᵀ (F = A, or Bᵀ) in one kernel that reads
     #          W once per tile pair and computes only the self Gram's upper tiles (`merged_fro_step_wgram`
     #          gram_pair), in place of four TF32 cuBLAS products. TF32 as before; summation order only.
-    FUSE_PARTS = ("u16", "mfro", "mgram", "sketch_g", "sketch_wide", "sketch_sq")
+    # "mgram_split": with "mgram", that kernel's d range is cut into s slices, each reduced into its own partial and
+    #          the partials summed in slice order (`kernels.fold_2pass.pass1` split), s per side shape picked to fill
+    #          the SMs (`_mgram_split`). TF32 products as "mgram"; summation order only.
+    FUSE_PARTS = ("u16", "mfro", "mgram", "mgram_split", "sketch_g", "sketch_wide", "sketch_sq")
 
     def _fuse_init(self, cw_step_fuse):
         parts = {p.strip() for p in str(cw_step_fuse or "").split(",") if p.strip()}
@@ -5679,6 +5682,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     raise ValueError(f"cw_step_fuse '{part}' requires " + ", ".join(bad))
         if "mgram" in parts and "mfro" not in parts:
             raise ValueError("cw_step_fuse 'mgram' requires 'mfro' (it forms mfro's Grams)")
+        if "mgram_split" in parts and "mgram" not in parts:
+            raise ValueError("cw_step_fuse 'mgram_split' requires 'mgram' (it splits that kernel's d range)")
+        self._sm_count = (torch.cuda.get_device_properties(torch.cuda.current_device()).multi_processor_count
+                          if "mgram_split" in parts and torch.cuda.is_available() else 0)
 
     def _u16_of(self, st, js=None):
         """fp16 U of a store (all members, or the rows `js`, a device index tensor): exactly the `_dq8(...).half()`
@@ -5773,7 +5780,30 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         k = bool(self._fold_zfree_kernel) and r % 64 == 0
         # 128 x 128 tiles, 8 warps where r allows (recipe_b16, r = 256: step median 24.12 vs 24.51 ms with 64 x 64)
         bm, nw = (128, 8) if r % 128 == 0 else (64, 4)
+        if "mgram_split" in self._fuse_parts and k:
+            sms = self._sm_count
+            return lambda X, U: F2.pass1(X, U, kernel=k, precision="tf32", BM=bm, num_warps=nw,
+                                         split=self._mgram_split(X.shape[0], r, U.shape[-1], X.shape[-1], bm, sms))
         return lambda X, U: F2.pass1(X, U, kernel=k, precision="tf32", BM=bm, num_warps=nw)
+
+    @staticmethod
+    def _mgram_split(n, r, k, d, bm, sms, min_slice=1024, max_split=4):
+        """cw_step_fuse "mgram_split": the slice count s in 1..max_split whose active programs
+        A = n s (T(T+1)/2 + T k / bm), T = r / bm (the lower Gram tiles exit at once), fill the last of the
+        ceil(A / sms) waves best, among s with slices of at least min_slice columns; ties to the smaller s.
+        recipe_b16 on RTX PRO 6000 (188 SMs, bm 128): n 32 -> s 2 (d 2048), 4 (d 8192), 1 (d 512); n 16 -> s 1
+        (d 2048), 3 (d 8192)."""
+        t = r // bm
+        per = t * (t + 1) // 2 + t * (k // bm)
+        best, beff = 1, -1.0
+        for s in range(1, max_split + 1):
+            if s > 1 and d // s < min_slice:
+                break
+            a = n * s * per
+            eff = a / (-(-a // sms) * sms) if sms else 0.0
+            if eff > beff + 1e-9:
+                best, beff = s, eff
+        return best
 
     def _sketch_stage_group(self, idxs, gA, gB, Ks, lr, cb, want_sq=False):
         """sketch_batched: stage this step's sketch increment of one shape group (both sides) into slot _sk_slot.

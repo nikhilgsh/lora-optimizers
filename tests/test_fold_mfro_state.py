@@ -866,6 +866,22 @@ def test_mgram_matches_mfro():
         assert _rel(a, b) < 1e-5
     with pytest.raises(ValueError, match="mgram"):
         _opt(**base, cw_step_fuse="mgram")
+    with pytest.raises(ValueError, match="mgram_split"):
+        _opt(**base, cw_step_fuse="mfro,mgram_split")
+    m2, o2 = _run({**base, "cw_step_fuse": "mfro,mgram,mgram_split"})     # CPU: the torch pair, split unused
+    assert o2.cw_step_fuse == "mfro,mgram,mgram_split"
+    for a, b in zip(m2.parameters(), m1.parameters()):
+        assert torch.equal(a, b)
+
+
+def test_mgram_split_choice():
+    """_mgram_split: the slice count that best fills the last wave (188 SMs, 128 tiles, r = k = 256: 7 active
+    tiles per pair and slice), slices >= 1024 columns, ties to fewer slices; no SM count -> 1."""
+    from lora_playground.optim import LowRankCurvatureWhitenLoRA as L
+    got = {(n, d): L._mgram_split(n, 256, 256, d, 128, 188)
+           for n, d in [(32, 2048), (16, 8192), (32, 512), (32, 8192), (16, 2048)]}
+    assert got == {(32, 2048): 2, (16, 8192): 3, (32, 512): 1, (32, 8192): 4, (16, 2048): 1}
+    assert L._mgram_split(32, 256, 256, 8192, 128, 0) == 1
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="GPU kernel")

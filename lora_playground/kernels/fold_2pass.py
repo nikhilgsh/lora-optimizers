@@ -37,10 +37,17 @@ def pass1_ref(X, U):
 if triton is not None:
     @triton.jit
     def _pass1_kernel(X, U, G, P, D, R, K, T, KT,
-                      s_xb, s_xr, s_xd, s_ub, s_ud, s_uk, s_gb, s_gr, s_gc, s_pb, s_pr, s_pk,
+                      s_xb, s_xr, s_xd, s_ub, s_ud, s_uk, s_gb, s_gr, s_gc, s_pb, s_pr, s_pk, DS, s_gs, s_ps,
                       BM: tl.constexpr, BK: tl.constexpr, PREC: tl.constexpr):
         b = tl.program_id(1)
         idx = tl.program_id(0)
+        sp = tl.program_id(2)                    # split-d slice [sp DS, min((sp + 1) DS, D)), its own partial
+        d0 = sp * DS
+        X += d0 * s_xd
+        U += d0 * s_ud
+        G += sp * s_gs
+        P += sp * s_ps
+        D = tl.minimum(D - d0, DS)
         rk = tl.arange(0, BK)
         acc = tl.zeros((BM, BM), dtype=tl.float32)
         if idx < T * T:                          # Gram tile (pm, pn), upper triangle; the mirror stored too
@@ -85,20 +92,50 @@ def pass1_ok(X, U, BM=64):
             and triton_dot_ok(X.device.index or 0))
 
 
-def pass1(X, U, kernel=False, precision="tf32x3", BM=64, BK=32, num_warps=4, num_stages=3):
+def pass1(X, U, kernel=False, precision="tf32x3", BM=64, BK=32, num_warps=4, num_stages=3, split=1):
     """(G0, P): G0 = X Xᵀ (n, r, r), P = X U (n, r, k), fp32. X (n, r, d) fp32, any strides; U (n, d, k) fp32.
-    kernel: the caller decided (outside traced code) that the Triton kernel applies (`pass1_ok`); else torch."""
+    kernel: the caller decided (outside traced code) that the Triton kernel applies (`pass1_ok`); else torch.
+    split > 1 (split-d): the d range is cut into `split` slices (multiples of BK), each program reduces one slice
+    into its own partial (split, n, r, r) / (split, n, r, k), summed afterwards in slice order (deterministic; the
+    same products, a different summation order). More programs per launch: with BM = 128 the unsplit grid is
+    (T² + T·KT) x n = 8 x 32 = 256 programs on 188 SMs (1.36 waves)."""
     if not kernel:
         return pass1_ref(X, U)
     n, r, d = X.shape
     k = U.shape[-1]
-    G = torch.empty(n, r, r, device=X.device, dtype=torch.float32)
-    P = torch.empty(n, r, k, device=X.device, dtype=torch.float32)
+    ds = -(-d // split)
+    ds = -(-ds // BK) * BK
+    split = -(-d // ds)
+    G = torch.empty(split, n, r, r, device=X.device, dtype=torch.float32)
+    P = torch.empty(split, n, r, k, device=X.device, dtype=torch.float32)
     T, KT = r // BM, k // BM
-    _pass1_kernel[(T * T + T * KT, n)](X, U, G, P, d, r, k, T, KT, *X.stride(), *U.stride(), *G.stride(),
-                                       *P.stride(), BM=BM, BK=BK, PREC=precision,
-                                       num_warps=num_warps, num_stages=num_stages)
-    return G, P
+    _pass1_kernel[(T * T + T * KT, n, split)](X, U, G, P, d, r, k, T, KT, *X.stride(), *U.stride(),
+                                              *G.stride()[1:], *P.stride()[1:], ds, G.stride(0), P.stride(0),
+                                              BM=BM, BK=BK, PREC=precision,
+                                              num_warps=num_warps, num_stages=num_stages)
+    if split == 1:
+        return G[0], P[0]
+    return _sum_slices(G), _sum_slices(P)
+
+
+if triton is not None:
+    @triton.jit
+    def _sum_slices_kernel(S, O, N, NS, BLOCK: tl.constexpr):
+        offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+        m = offs < N
+        acc = tl.load(S + offs, mask=m, other=0.0)
+        for i in range(1, NS):
+            acc += tl.load(S + i * N + offs, mask=m, other=0.0)
+        tl.store(O + offs, acc, mask=m)
+
+
+def _sum_slices(S, BLOCK=1024):
+    """Σ_i S[i] over a contiguous (split, ...) fp32 buffer, added in slice order (one memory-bound kernel; Inductor
+    fused the torch .sum(0) into the merged rule's reduction kernel, which then ran ~0.3 ms longer per step)."""
+    out = torch.empty(S.shape[1:], device=S.device, dtype=S.dtype)
+    N = out.numel()
+    _sum_slices_kernel[(triton.cdiv(N, BLOCK),)](S, out, N, S.shape[0], BLOCK=BLOCK, num_warps=4)
+    return out
 
 
 def pass2_ref(Q, X, V, U16, colscale=None):
