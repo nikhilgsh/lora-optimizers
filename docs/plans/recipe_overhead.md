@@ -14,8 +14,8 @@ momentum, msign).
 
 | | session start | production, torch 2.7 (profile v8, B16) | best torch 2.13 stack (harness) | floor | production / floor |
 |---|---|---|---|---|---|
-| polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | 24.5 + 1.1 (fold_2pass, sketch_fused, u16, mfro, ns + fp32) | ~8-10 | ~2.8x |
-| DiMuon | 21.1 | 11.55 | **8.6** (`--dimuon_fused_step`, msign fp16k) | ~4-6 | ~2.3x |
+| polon (step + refresh amortized) | 34.2 + 3.8 | 24.2 + 1.1 | **21.8** + 1.1 (full stack below; previous stack 23.8 same request) | ~8-10 | ~2.8x |
+| DiMuon | 21.1 | 11.55 | **8.6** (`--dimuon_fused_step`, msign fp16k; 11.1 without, same request) | ~4-6 | ~2.3x |
 
 Production polon flags (launcher defaults since f57266da): `--lowrank_refresh_core ns --lowrank_state fp32`
 (refresh 0.23 vs 0.77 s on real state; 1000 B1 steps / 5 refreshes, loss within 0.007 of eigh), plus `--cw_fold_apply
@@ -60,7 +60,15 @@ sketch_g/wide/sq, mgram and `--dimuon_fused_step`.
 | DiMuon, fp32 msign | 11.79 | 11.86 | 0.68558 |
 | DiMuon, fp16k | 9.61 | 9.73 | 0.68553 |
 
-In progress: harness timing + kernel profile of the full stack (`full_stack_2`); next-lever breakdown.
+Full stack (`results/timing/worker/full_stack_2.jsonl`): polon `--cw_lowp_gemms fold_fp16,sketch_fused,fold_zfree,fold_rrestart,fold_2pass
+--cw_step_fuse u16,mfro,mgram,sketch_g,sketch_wide,sketch_sq --msign_precision fp16k` (+ ns/fp32 state flags); DiMuon
+`--dimuon_msign gram --muon_ns_steps 8 --msign_precision fp16k --dimuon_stacked_state --dimuon_fused_step`. Remaining
+polon kernel time: fold pass1 (8) + mgram pass1 (8) 5.0, pass2 2.2, r x r msign 2.0, sketch 3.5, fp16 cast of `a`
+(amax + cast) 2.6, updates ~1.4; GPU idle between launches 2.1 (DiMuon 1.4). The harness's grad fill (~1.2 ms of DtoD
+copies) lies outside the timed window.
+
+In progress: CUDA-graph capture of both steps (idle time); fp16 cast of `a` fused/deduplicated; merged-rule Grams from
+fold_2pass pass 2's epilogue.
 
 ## Measured state (2026-11-23, earlier rounds)
 
