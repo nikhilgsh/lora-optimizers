@@ -86,7 +86,19 @@ materialization and amax, separate momentum and update kernels) still pays; remo
 does not.
 DiMuon analogue: never store inner = L m R (formed in registers in the Gram and output kernels).
 
-In progress: polon input side (momentum in pass 1, `a` never stored); DiMuon inner never stored.
+polon vs DiMuon gap (~8 ms kernel time): sketch 3.5, merged-rule Grams 2.2-2.5, refresh 1.1 (polon only), plus the
+d-side U products in pass 1 / pass 2 (+2-3 over DiMuon's matching kernels). All TF32 GEMMs, compute-bound at r = 256.
+Lever order (agreed 2026-11-24): (1) fp16 operands for mgram (A1) and pass 2's output product at d <= 4096 (A2);
+(2) sketch every s steps with the `sum` protocol, decided by offline closure then one training check (B);
+(3) merged-rule s / Grams recomputed every m steps, offline drift check first (C1). Held: sketching `a` instead of g
+(D2). Ruled out: Grams on a column subsample (C2, noise in s), k < r (D3).
+
+DiMuon v2 (`--dimuon_fused_v2`, fb856211): two passes over the r x d objects, inner never stored: 8.72 -> 7.63 ms (same
+request; kernel time 7.36 -> 6.33); 30-step lockstep max rel 7.0e-4 vs v1 (1-ulp floor 5.5e-4), as close to fp32 msign
+as fp16k. polon `fold_x1` (row max of a from pass 1's diagonal tiles; no amax pass, a stored once): 22.9 -> 22.0 ms;
+rebasing onto mgram_split.
+
+In progress: A1/A2, B, C1, fold_x1 rebase.
 
 ## Measured state (2026-11-23, earlier rounds)
 
