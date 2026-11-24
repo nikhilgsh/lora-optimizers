@@ -67,8 +67,17 @@ polon kernel time: fold pass1 (8) + mgram pass1 (8) 5.0, pass2 2.2, r x r msign 
 (amax + cast) 2.6, updates ~1.4; GPU idle between launches 2.1 (DiMuon 1.4). The harness's grad fill (~1.2 ms of DtoD
 copies) lies outside the timed window.
 
-In progress: CUDA-graph capture of both steps (idle time); fp16 cast of `a` fused/deduplicated; merged-rule Grams from
-fold_2pass pass 2's epilogue.
+Plan: two passes per side, each large object read ~twice (≈10 KB per d-column per side vs ≈20 KB today; ≈7.2 GB/step
+over Llama-3.2-1B's ~0.70 M d-columns, ≈4.8 ms at 1.5 TB/s, + r x r ≈2 + refresh ≈1.1 ≈ 8 ms). Symbols per factor:
+a (r x d) whitened momentum, U (d x k) Nyström basis, R̂⁻¹ = I + U C₂ Uᵀ, y = a R̂⁻¹, Q the msign polynomial, W = Q y.
+- pass 1: read G, M, U, A; write M (bf16); `a` formed in registers; outputs a aᵀ, P = aU, a Aᵀ, AU, sketch projection.
+- r x r: msign Q; merged rule from W Wᵀ = Q(a aᵀ + P(2C₂ + C₂ UᵀU C₂)Pᵀ)Qᵀ, W Aᵀ = Q(a Aᵀ + P C₂ (AU)ᵀ) -> s.
+- pass 2: read M, U, A, G, Ny; write A ← A − s′ Q(a + P C₂ Uᵀ) and Ny ← β Ny + gᵀY. W and `a` are never stored.
+Unverified: the exact form of W in the fold code (a diagonal between a and Q adds r x k outputs, same structure).
+DiMuon analogue: never store inner = L m R (formed in registers in the Gram and output kernels).
+
+In progress: CUDA-graph capture of both steps; polon output side (W never formed, update in pass 2); polon input side
+(momentum in pass 1, `a` never stored); DiMuon inner never stored.
 
 ## Measured state (2026-11-23, earlier rounds)
 
