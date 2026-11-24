@@ -1,0 +1,270 @@
+NVIDIA RTX PRO 6000 Blackwell Server Edition (12, 0) triton 3.3.0
+python: /project/lib/Dialect/TritonGPU/Transforms/AccelerateMatmul.cpp:42: int mlir::triton::gpu::(anonymous namespace)::getMMAVersionSafe(int, DotOp): Assertion `false && "computeCapability not supported"' failed.
+module {
+  tt.func public @_k(%arg0: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg2: !tt.ptr<f32> {tt.divisibility = 16 : i32}) attributes {noinline = false} {
+    %cst = arith.constant dense<0.000000e+00> : tensor<64x64xf32>
+    %cst_0 = arith.constant dense<64> : tensor<64x1xi32>
+    %cst_1 = arith.constant dense<64> : tensor<32x1xi32>
+    %cst_2 = arith.constant dense<32> : tensor<64x1xi32>
+    %0 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %1 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %3 = arith.muli %2, %cst_2 : tensor<64x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %5 = tt.addptr %4, %3 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %7 = tt.broadcast %5 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x32x!tt.ptr<f32>>
+    %8 = tt.broadcast %6 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %9 = tt.addptr %7, %8 : tensor<64x32x!tt.ptr<f32>>, tensor<64x32xi32>
+    %10 = tt.load %9 : tensor<64x32x!tt.ptr<f32>>
+    %11 = tt.expand_dims %1 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %12 = arith.muli %11, %cst_1 : tensor<32x1xi32>
+    %13 = tt.splat %arg1 : !tt.ptr<f32> -> tensor<32x1x!tt.ptr<f32>>
+    %14 = tt.addptr %13, %12 : tensor<32x1x!tt.ptr<f32>>, tensor<32x1xi32>
+    %15 = tt.expand_dims %0 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %16 = tt.broadcast %14 : tensor<32x1x!tt.ptr<f32>> -> tensor<32x64x!tt.ptr<f32>>
+    %17 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %18 = tt.addptr %16, %17 : tensor<32x64x!tt.ptr<f32>>, tensor<32x64xi32>
+    %19 = tt.load %18 : tensor<32x64x!tt.ptr<f32>>
+    %20 = arith.muli %2, %cst_0 : tensor<64x1xi32>
+    %21 = tt.splat %arg2 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %22 = tt.addptr %21, %20 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %23 = tt.broadcast %22 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x64x!tt.ptr<f32>>
+    %24 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<64x64xi32>
+    %25 = tt.addptr %23, %24 : tensor<64x64x!tt.ptr<f32>>, tensor<64x64xi32>
+    %26 = tt.dot %10, %19, %cst, inputPrecision = tf32 : tensor<64x32xf32> * tensor<32x64xf32> -> tensor<64x64xf32>
+    tt.store %25, %26 : tensor<64x64x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(convert-triton-to-tritongpu{num-ctas=1 num-warps=4 target=cuda:120 threads-per-warp=32}, tritongpu-coalesce, tritongpu-F32DotTC, triton-nvidia-gpu-plan-cta, tritongpu-remove-layout-conversions, tritongpu-optimize-thread-locality, tritongpu-accelerate-matmul, tritongpu-remove-layout-conversions, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, cse, tritongpu-fuse-nested-loops, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, loop-invariant-code-motion, tritongpu-optimize-accumulator-init, tritongpu-warp-spec-task-partition{num-consumer-groups=0}, triton-gpu-taskid-propagate{num-consumer-groups=0}, tritongpu-warp-spec-data-partition{num-consumer-groups=0}, tritongpu-warp-spec-code-partition{consumer-reg-inc=0 num-buffers=0 num-consumer-groups=0 producer-reg-dec=0}, tritongpu-pipeline{dump-intermediate-steps=false num-stages=3}, tritongpu-combine-tensor-select-and-if, tritongpu-promote-lhs-to-tmem, tritongpu-keep-acc-in-tmem, tritongpu-warp-spec-lowering{num-consumer-groups=0}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-prefetch, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, tritongpu-coalesce-async-copy, tritongpu-remove-layout-conversions, tritongpu-reduce-data-duplication, tritongpu-reorder-instructions, cse, symbol-dce, triton-nvidia-gpu-fence-insertion{compute-capability=90}, triton-nvidia-tma-lowering, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-warp-spec-canonicalization{num-consumer-groups=0})",
+      disable_threading: false,
+      verify_each: true
+    }
+  }
+#-}
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: error: Failures have been detected while processing an MLIR pass pipeline
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: note: Pipeline failed while executing [`TritonGPUAccelerateMatmul` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+torch.float32 tf32: FAIL RuntimeError: PassManager::run failed
+python: /project/lib/Dialect/TritonGPU/Transforms/AccelerateMatmul.cpp:42: int mlir::triton::gpu::(anonymous namespace)::getMMAVersionSafe(int, DotOp): Assertion `false && "computeCapability not supported"' failed.
+module {
+  tt.func public @_k(%arg0: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg2: !tt.ptr<f32> {tt.divisibility = 16 : i32}) attributes {noinline = false} {
+    %cst = arith.constant dense<0.000000e+00> : tensor<64x64xf32>
+    %cst_0 = arith.constant dense<64> : tensor<64x1xi32>
+    %cst_1 = arith.constant dense<64> : tensor<32x1xi32>
+    %cst_2 = arith.constant dense<32> : tensor<64x1xi32>
+    %0 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %1 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %3 = arith.muli %2, %cst_2 : tensor<64x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %5 = tt.addptr %4, %3 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %7 = tt.broadcast %5 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x32x!tt.ptr<f32>>
+    %8 = tt.broadcast %6 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %9 = tt.addptr %7, %8 : tensor<64x32x!tt.ptr<f32>>, tensor<64x32xi32>
+    %10 = tt.load %9 : tensor<64x32x!tt.ptr<f32>>
+    %11 = tt.expand_dims %1 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %12 = arith.muli %11, %cst_1 : tensor<32x1xi32>
+    %13 = tt.splat %arg1 : !tt.ptr<f32> -> tensor<32x1x!tt.ptr<f32>>
+    %14 = tt.addptr %13, %12 : tensor<32x1x!tt.ptr<f32>>, tensor<32x1xi32>
+    %15 = tt.expand_dims %0 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %16 = tt.broadcast %14 : tensor<32x1x!tt.ptr<f32>> -> tensor<32x64x!tt.ptr<f32>>
+    %17 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %18 = tt.addptr %16, %17 : tensor<32x64x!tt.ptr<f32>>, tensor<32x64xi32>
+    %19 = tt.load %18 : tensor<32x64x!tt.ptr<f32>>
+    %20 = arith.muli %2, %cst_0 : tensor<64x1xi32>
+    %21 = tt.splat %arg2 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %22 = tt.addptr %21, %20 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %23 = tt.broadcast %22 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x64x!tt.ptr<f32>>
+    %24 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<64x64xi32>
+    %25 = tt.addptr %23, %24 : tensor<64x64x!tt.ptr<f32>>, tensor<64x64xi32>
+    %26 = tt.dot %10, %19, %cst, inputPrecision = tf32x3 : tensor<64x32xf32> * tensor<32x64xf32> -> tensor<64x64xf32>
+    tt.store %25, %26 : tensor<64x64x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(convert-triton-to-tritongpu{num-ctas=1 num-warps=4 target=cuda:120 threads-per-warp=32}, tritongpu-coalesce, tritongpu-F32DotTC, triton-nvidia-gpu-plan-cta, tritongpu-remove-layout-conversions, tritongpu-optimize-thread-locality, tritongpu-accelerate-matmul, tritongpu-remove-layout-conversions, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, cse, tritongpu-fuse-nested-loops, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, loop-invariant-code-motion, tritongpu-optimize-accumulator-init, tritongpu-warp-spec-task-partition{num-consumer-groups=0}, triton-gpu-taskid-propagate{num-consumer-groups=0}, tritongpu-warp-spec-data-partition{num-consumer-groups=0}, tritongpu-warp-spec-code-partition{consumer-reg-inc=0 num-buffers=0 num-consumer-groups=0 producer-reg-dec=0}, tritongpu-pipeline{dump-intermediate-steps=false num-stages=3}, tritongpu-combine-tensor-select-and-if, tritongpu-promote-lhs-to-tmem, tritongpu-keep-acc-in-tmem, tritongpu-warp-spec-lowering{num-consumer-groups=0}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-prefetch, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, tritongpu-coalesce-async-copy, tritongpu-remove-layout-conversions, tritongpu-reduce-data-duplication, tritongpu-reorder-instructions, cse, symbol-dce, triton-nvidia-gpu-fence-insertion{compute-capability=90}, triton-nvidia-tma-lowering, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-warp-spec-canonicalization{num-consumer-groups=0})",
+      disable_threading: false,
+      verify_each: true
+    }
+  }
+#-}
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: error: Failures have been detected while processing an MLIR pass pipeline
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: note: Pipeline failed while executing [`TritonGPUAccelerateMatmul` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+torch.float32 tf32x3: FAIL RuntimeError: PassManager::run failed
+python: /project/lib/Dialect/TritonGPU/Transforms/AccelerateMatmul.cpp:42: int mlir::triton::gpu::(anonymous namespace)::getMMAVersionSafe(int, DotOp): Assertion `false && "computeCapability not supported"' failed.
+module {
+  tt.func public @_k(%arg0: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f32> {tt.divisibility = 16 : i32}, %arg2: !tt.ptr<f32> {tt.divisibility = 16 : i32}) attributes {noinline = false} {
+    %cst = arith.constant dense<0.000000e+00> : tensor<64x64xf32>
+    %cst_0 = arith.constant dense<64> : tensor<64x1xi32>
+    %cst_1 = arith.constant dense<64> : tensor<32x1xi32>
+    %cst_2 = arith.constant dense<32> : tensor<64x1xi32>
+    %0 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %1 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %3 = arith.muli %2, %cst_2 : tensor<64x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %5 = tt.addptr %4, %3 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %7 = tt.broadcast %5 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x32x!tt.ptr<f32>>
+    %8 = tt.broadcast %6 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %9 = tt.addptr %7, %8 : tensor<64x32x!tt.ptr<f32>>, tensor<64x32xi32>
+    %10 = tt.load %9 : tensor<64x32x!tt.ptr<f32>>
+    %11 = tt.expand_dims %1 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %12 = arith.muli %11, %cst_1 : tensor<32x1xi32>
+    %13 = tt.splat %arg1 : !tt.ptr<f32> -> tensor<32x1x!tt.ptr<f32>>
+    %14 = tt.addptr %13, %12 : tensor<32x1x!tt.ptr<f32>>, tensor<32x1xi32>
+    %15 = tt.expand_dims %0 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %16 = tt.broadcast %14 : tensor<32x1x!tt.ptr<f32>> -> tensor<32x64x!tt.ptr<f32>>
+    %17 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %18 = tt.addptr %16, %17 : tensor<32x64x!tt.ptr<f32>>, tensor<32x64xi32>
+    %19 = tt.load %18 : tensor<32x64x!tt.ptr<f32>>
+    %20 = arith.muli %2, %cst_0 : tensor<64x1xi32>
+    %21 = tt.splat %arg2 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %22 = tt.addptr %21, %20 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %23 = tt.broadcast %22 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x64x!tt.ptr<f32>>
+    %24 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<64x64xi32>
+    %25 = tt.addptr %23, %24 : tensor<64x64x!tt.ptr<f32>>, tensor<64x64xi32>
+    %26 = tt.dot %10, %19, %cst : tensor<64x32xf32> * tensor<32x64xf32> -> tensor<64x64xf32>
+    tt.store %25, %26 : tensor<64x64x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(convert-triton-to-tritongpu{num-ctas=1 num-warps=4 target=cuda:120 threads-per-warp=32}, tritongpu-coalesce, tritongpu-F32DotTC, triton-nvidia-gpu-plan-cta, tritongpu-remove-layout-conversions, tritongpu-optimize-thread-locality, tritongpu-accelerate-matmul, tritongpu-remove-layout-conversions, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, cse, tritongpu-fuse-nested-loops, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, loop-invariant-code-motion, tritongpu-optimize-accumulator-init, tritongpu-warp-spec-task-partition{num-consumer-groups=0}, triton-gpu-taskid-propagate{num-consumer-groups=0}, tritongpu-warp-spec-data-partition{num-consumer-groups=0}, tritongpu-warp-spec-code-partition{consumer-reg-inc=0 num-buffers=0 num-consumer-groups=0 producer-reg-dec=0}, tritongpu-pipeline{dump-intermediate-steps=false num-stages=3}, tritongpu-combine-tensor-select-and-if, tritongpu-promote-lhs-to-tmem, tritongpu-keep-acc-in-tmem, tritongpu-warp-spec-lowering{num-consumer-groups=0}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-prefetch, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, tritongpu-coalesce-async-copy, tritongpu-remove-layout-conversions, tritongpu-reduce-data-duplication, tritongpu-reorder-instructions, cse, symbol-dce, triton-nvidia-gpu-fence-insertion{compute-capability=90}, triton-nvidia-tma-lowering, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-warp-spec-canonicalization{num-consumer-groups=0})",
+      disable_threading: false,
+      verify_each: true
+    }
+  }
+#-}
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: error: Failures have been detected while processing an MLIR pass pipeline
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: note: Pipeline failed while executing [`TritonGPUAccelerateMatmul` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+torch.float32 ieee: FAIL RuntimeError: PassManager::run failed
+python: /project/lib/Dialect/TritonGPU/Transforms/AccelerateMatmul.cpp:42: int mlir::triton::gpu::(anonymous namespace)::getMMAVersionSafe(int, DotOp): Assertion `false && "computeCapability not supported"' failed.
+module {
+  tt.func public @_k(%arg0: !tt.ptr<f16> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<f16> {tt.divisibility = 16 : i32}, %arg2: !tt.ptr<f32> {tt.divisibility = 16 : i32}) attributes {noinline = false} {
+    %cst = arith.constant dense<0.000000e+00> : tensor<64x64xf32>
+    %cst_0 = arith.constant dense<64> : tensor<64x1xi32>
+    %cst_1 = arith.constant dense<64> : tensor<32x1xi32>
+    %cst_2 = arith.constant dense<32> : tensor<64x1xi32>
+    %0 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %1 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %3 = arith.muli %2, %cst_2 : tensor<64x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<f16> -> tensor<64x1x!tt.ptr<f16>>
+    %5 = tt.addptr %4, %3 : tensor<64x1x!tt.ptr<f16>>, tensor<64x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %7 = tt.broadcast %5 : tensor<64x1x!tt.ptr<f16>> -> tensor<64x32x!tt.ptr<f16>>
+    %8 = tt.broadcast %6 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %9 = tt.addptr %7, %8 : tensor<64x32x!tt.ptr<f16>>, tensor<64x32xi32>
+    %10 = tt.load %9 : tensor<64x32x!tt.ptr<f16>>
+    %11 = tt.expand_dims %1 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %12 = arith.muli %11, %cst_1 : tensor<32x1xi32>
+    %13 = tt.splat %arg1 : !tt.ptr<f16> -> tensor<32x1x!tt.ptr<f16>>
+    %14 = tt.addptr %13, %12 : tensor<32x1x!tt.ptr<f16>>, tensor<32x1xi32>
+    %15 = tt.expand_dims %0 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %16 = tt.broadcast %14 : tensor<32x1x!tt.ptr<f16>> -> tensor<32x64x!tt.ptr<f16>>
+    %17 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %18 = tt.addptr %16, %17 : tensor<32x64x!tt.ptr<f16>>, tensor<32x64xi32>
+    %19 = tt.load %18 : tensor<32x64x!tt.ptr<f16>>
+    %20 = arith.muli %2, %cst_0 : tensor<64x1xi32>
+    %21 = tt.splat %arg2 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %22 = tt.addptr %21, %20 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %23 = tt.broadcast %22 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x64x!tt.ptr<f32>>
+    %24 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<64x64xi32>
+    %25 = tt.addptr %23, %24 : tensor<64x64x!tt.ptr<f32>>, tensor<64x64xi32>
+    %26 = tt.dot %10, %19, %cst : tensor<64x32xf16> * tensor<32x64xf16> -> tensor<64x64xf32>
+    tt.store %25, %26 : tensor<64x64x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(convert-triton-to-tritongpu{num-ctas=1 num-warps=4 target=cuda:120 threads-per-warp=32}, tritongpu-coalesce, tritongpu-F32DotTC, triton-nvidia-gpu-plan-cta, tritongpu-remove-layout-conversions, tritongpu-optimize-thread-locality, tritongpu-accelerate-matmul, tritongpu-remove-layout-conversions, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, cse, tritongpu-fuse-nested-loops, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, loop-invariant-code-motion, tritongpu-optimize-accumulator-init, tritongpu-warp-spec-task-partition{num-consumer-groups=0}, triton-gpu-taskid-propagate{num-consumer-groups=0}, tritongpu-warp-spec-data-partition{num-consumer-groups=0}, tritongpu-warp-spec-code-partition{consumer-reg-inc=0 num-buffers=0 num-consumer-groups=0 producer-reg-dec=0}, tritongpu-pipeline{dump-intermediate-steps=false num-stages=3}, tritongpu-combine-tensor-select-and-if, tritongpu-promote-lhs-to-tmem, tritongpu-keep-acc-in-tmem, tritongpu-warp-spec-lowering{num-consumer-groups=0}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-prefetch, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, tritongpu-coalesce-async-copy, tritongpu-remove-layout-conversions, tritongpu-reduce-data-duplication, tritongpu-reorder-instructions, cse, symbol-dce, triton-nvidia-gpu-fence-insertion{compute-capability=90}, triton-nvidia-tma-lowering, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-warp-spec-canonicalization{num-consumer-groups=0})",
+      disable_threading: false,
+      verify_each: true
+    }
+  }
+#-}
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: error: Failures have been detected while processing an MLIR pass pipeline
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: note: Pipeline failed while executing [`TritonGPUAccelerateMatmul` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+torch.float16 ieee: FAIL RuntimeError: PassManager::run failed
+python: /project/lib/Dialect/TritonGPU/Transforms/AccelerateMatmul.cpp:42: int mlir::triton::gpu::(anonymous namespace)::getMMAVersionSafe(int, DotOp): Assertion `false && "computeCapability not supported"' failed.
+module {
+  tt.func public @_k(%arg0: !tt.ptr<bf16> {tt.divisibility = 16 : i32}, %arg1: !tt.ptr<bf16> {tt.divisibility = 16 : i32}, %arg2: !tt.ptr<f32> {tt.divisibility = 16 : i32}) attributes {noinline = false} {
+    %cst = arith.constant dense<0.000000e+00> : tensor<64x64xf32>
+    %cst_0 = arith.constant dense<64> : tensor<64x1xi32>
+    %cst_1 = arith.constant dense<64> : tensor<32x1xi32>
+    %cst_2 = arith.constant dense<32> : tensor<64x1xi32>
+    %0 = tt.make_range {end = 64 : i32, start = 0 : i32} : tensor<64xi32>
+    %1 = tt.make_range {end = 32 : i32, start = 0 : i32} : tensor<32xi32>
+    %2 = tt.expand_dims %0 {axis = 1 : i32} : tensor<64xi32> -> tensor<64x1xi32>
+    %3 = arith.muli %2, %cst_2 : tensor<64x1xi32>
+    %4 = tt.splat %arg0 : !tt.ptr<bf16> -> tensor<64x1x!tt.ptr<bf16>>
+    %5 = tt.addptr %4, %3 : tensor<64x1x!tt.ptr<bf16>>, tensor<64x1xi32>
+    %6 = tt.expand_dims %1 {axis = 0 : i32} : tensor<32xi32> -> tensor<1x32xi32>
+    %7 = tt.broadcast %5 : tensor<64x1x!tt.ptr<bf16>> -> tensor<64x32x!tt.ptr<bf16>>
+    %8 = tt.broadcast %6 : tensor<1x32xi32> -> tensor<64x32xi32>
+    %9 = tt.addptr %7, %8 : tensor<64x32x!tt.ptr<bf16>>, tensor<64x32xi32>
+    %10 = tt.load %9 : tensor<64x32x!tt.ptr<bf16>>
+    %11 = tt.expand_dims %1 {axis = 1 : i32} : tensor<32xi32> -> tensor<32x1xi32>
+    %12 = arith.muli %11, %cst_1 : tensor<32x1xi32>
+    %13 = tt.splat %arg1 : !tt.ptr<bf16> -> tensor<32x1x!tt.ptr<bf16>>
+    %14 = tt.addptr %13, %12 : tensor<32x1x!tt.ptr<bf16>>, tensor<32x1xi32>
+    %15 = tt.expand_dims %0 {axis = 0 : i32} : tensor<64xi32> -> tensor<1x64xi32>
+    %16 = tt.broadcast %14 : tensor<32x1x!tt.ptr<bf16>> -> tensor<32x64x!tt.ptr<bf16>>
+    %17 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<32x64xi32>
+    %18 = tt.addptr %16, %17 : tensor<32x64x!tt.ptr<bf16>>, tensor<32x64xi32>
+    %19 = tt.load %18 : tensor<32x64x!tt.ptr<bf16>>
+    %20 = arith.muli %2, %cst_0 : tensor<64x1xi32>
+    %21 = tt.splat %arg2 : !tt.ptr<f32> -> tensor<64x1x!tt.ptr<f32>>
+    %22 = tt.addptr %21, %20 : tensor<64x1x!tt.ptr<f32>>, tensor<64x1xi32>
+    %23 = tt.broadcast %22 : tensor<64x1x!tt.ptr<f32>> -> tensor<64x64x!tt.ptr<f32>>
+    %24 = tt.broadcast %15 : tensor<1x64xi32> -> tensor<64x64xi32>
+    %25 = tt.addptr %23, %24 : tensor<64x64x!tt.ptr<f32>>, tensor<64x64xi32>
+    %26 = tt.dot %10, %19, %cst : tensor<64x32xbf16> * tensor<32x64xbf16> -> tensor<64x64xf32>
+    tt.store %25, %26 : tensor<64x64x!tt.ptr<f32>>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(convert-triton-to-tritongpu{num-ctas=1 num-warps=4 target=cuda:120 threads-per-warp=32}, tritongpu-coalesce, tritongpu-F32DotTC, triton-nvidia-gpu-plan-cta, tritongpu-remove-layout-conversions, tritongpu-optimize-thread-locality, tritongpu-accelerate-matmul, tritongpu-remove-layout-conversions, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, cse, tritongpu-fuse-nested-loops, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, loop-invariant-code-motion, tritongpu-optimize-accumulator-init, tritongpu-warp-spec-task-partition{num-consumer-groups=0}, triton-gpu-taskid-propagate{num-consumer-groups=0}, tritongpu-warp-spec-data-partition{num-consumer-groups=0}, tritongpu-warp-spec-code-partition{consumer-reg-inc=0 num-buffers=0 num-consumer-groups=0 producer-reg-dec=0}, tritongpu-pipeline{dump-intermediate-steps=false num-stages=3}, tritongpu-combine-tensor-select-and-if, tritongpu-promote-lhs-to-tmem, tritongpu-keep-acc-in-tmem, tritongpu-warp-spec-lowering{num-consumer-groups=0}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-prefetch, tritongpu-optimize-dot-operands{hoist-layout-conversion=true}, tritongpu-coalesce-async-copy, tritongpu-remove-layout-conversions, tritongpu-reduce-data-duplication, tritongpu-reorder-instructions, cse, symbol-dce, triton-nvidia-gpu-fence-insertion{compute-capability=90}, triton-nvidia-tma-lowering, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, tritongpu-warp-spec-canonicalization{num-consumer-groups=0})",
+      disable_threading: false,
+      verify_each: true
+    }
+  }
+#-}
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: error: Failures have been detected while processing an MLIR pass pipeline
+/mnt/home/nghosh/lora/scripts/bench/triton_dot_probe.py:9:0: note: Pipeline failed while executing [`TritonGPUAccelerateMatmul` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+torch.bfloat16 ieee: FAIL RuntimeError: PassManager::run failed
+== bw-torch28
+NVIDIA RTX PRO 6000 Blackwell Server Edition (12, 0) triton 3.7.1
+torch.float32 tf32: OK close=True
+torch.float32 tf32x3: OK close=True
+torch.float32 ieee: OK close=True
+torch.float16 ieee: OK close=True
+torch.bfloat16 ieee: OK close=True
+== transformers
+NVIDIA RTX PRO 6000 Blackwell Server Edition (12, 0) triton 3.5.1
+torch.float32 tf32: OK close=True
+torch.float32 tf32x3: OK close=True
+torch.float32 ieee: OK close=True
+torch.float16 ieee: OK close=True
+torch.bfloat16 ieee: OK close=True

@@ -4238,8 +4238,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         if "fold_fp16" in self._lowp_parts:     # exact power-of-two scales, removed below
                             sA = self._fold_ascale(idxs, "A", aA)
                             sB = self._fold_ascale(idxs, "B", aB)
-                            zA, yA = self._lowrank_zy_h(_lrg, "A", aA * sA)
-                            zB, yB = self._lowrank_zy_h(_lrg, "B", aB * sB)
+                            zA, yA = self._lowrank_zy_h(_lrg, "A", aA * sA, self._fold_fused)
+                            zB, yB = self._lowrank_zy_h(_lrg, "B", aB * sB, self._fold_fused)
                         else:
                             sA = sB = None
                             zA, yA = self._lowrank_zy(_lrg, "A", aA)
@@ -5155,13 +5155,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # "mfro" (bf16): the r x r Grams of the merged-Frobenius magnitude rule (merged_fro_step).
         # "fold_fp16" (needs cw_fold_apply): the fold's two d-sized products in fp16 (`_lowrank_zy_h`).
         # "mfro_fp16c": merged_fro_step's dA dAᵀ, dBᵀ dB in fp16 with a constant prescale (gram_dtype="fp16c").
+        # "fold_fused" (needs fold_fp16): the fold's expansion and its z, y epilogue as one Triton kernel per side
+        # (lora_playground.kernels.fold_expand); used only where Triton's tl.dot compiles on the GPU (decided once,
+        # here), else the same arithmetic unfused.
         # Equivalence on a production checkpoint: scripts/bench/perf_fixes_equiv.py.
         parts = frozenset(x for x in str(cw_lowp_gemms or "").replace(" ", "").split(",") if x)
         bad = parts - {"apply", "apply_fp16", "sketch", "sketch_fp16", "sketch_fp16c", "mfro", "mfro_fp16",
-                       "mfro_fp16c", "fold_fp16"}
+                       "mfro_fp16c", "fold_fp16", "fold_fused"}
         if bad:
             raise ValueError(f"cw_lowp_gemms: unknown part(s) {sorted(bad)}; choose from apply, apply_fp16, sketch, "
-                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16")
+                             "sketch_fp16, sketch_fp16c, mfro, mfro_fp16, mfro_fp16c, fold_fp16, fold_fused")
         if len(parts & {"mfro", "mfro_fp16", "mfro_fp16c"}) > 1:
             raise ValueError("cw_lowp_gemms: 'mfro', 'mfro_fp16', 'mfro_fp16c' are alternatives; pass one")
         if len(parts & {"sketch", "sketch_fp16", "sketch_fp16c"}) > 1:
@@ -5171,6 +5174,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise ValueError(f"cw_lowp_gemms: '{x}' (bf16) and '{x}_fp16' are alternatives; pass one")
         self._lowp_parts = parts
         self.cw_lowp_gemms = ",".join(sorted(parts))
+        if "fold_fused" in parts and "fold_fp16" not in parts:
+            raise ValueError("cw_lowp_gemms 'fold_fused' requires 'fold_fp16'")
+        self._fold_fused = False
+        if "fold_fused" in parts and torch.cuda.is_available():
+            from lora_playground.kernels import triton_dot_ok
+            self._fold_fused = triton_dot_ok(torch.cuda.current_device())
         # Refresh: how the orthonormal basis of the Nyström factor's range is formed (same
         # math, see _refresh_members). "cholqr" (default): Cholesky-QR of F. "eigh": the
         # original thin SVD of F through eigh(FᵀF), kept as the reference.
@@ -5533,7 +5542,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return not ok
 
     @staticmethod
-    def _lowrank_zy_h(lr, side, a):
+    def _lowrank_zy_h(lr, side, a, fused=False):
         """`_lowrank_zy` with the two d-sized products in fp16 (fp32 accumulation): a (already scaled so |a| is
         O(1), `_fold_ascale`) and U cast to fp16; the k x k core products P C, P C2 in fp32; their rows (A) /
         columns (B) scaled by powers of two to max 1 before the expansion's fp16 cast and multiplied back in fp32
@@ -5547,15 +5556,24 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             PC = (P @ kmh) if kmh.dim() == 3 else P * kmh.unsqueeze(1)
             M = torch.cat([PC, P @ C2], -2)                                 # 2r x k
             sm = p2(M, -1)
-            E = ((M / sm).half() @ U16.transpose(-2, -1)).float() * sm      # 2r x d
             r = a.shape[-2]
+            if fused:                   # expansion + epilogue in one kernel: E never reaches memory
+                from lora_playground.kernels.fold_expand import fold_expand
+                M16 = (M / sm).half()
+                return fold_expand(a.contiguous(), M16[:, :r], sm[:, :r], M16[:, r:], sm[:, r:], U16, check=False)
+            E = ((M / sm).half() @ U16.transpose(-2, -1)).float() * sm      # 2r x d
             return a + E[..., :r, :], a + E[..., r:, :]
         P = (U16.transpose(-2, -1) @ a.half()).float()                      # k x r
         CP = (kmh @ P) if kmh.dim() == 3 else kmh.unsqueeze(-1) * P
         M = torch.cat([CP, C2 @ P], -1)                                     # k x 2r
         sm = p2(M, -2)
-        E = (U16 @ (M / sm).half()).float() * sm                            # d x 2r
         r = a.shape[-1]
+        if fused:
+            from lora_playground.kernels.fold_expand import fold_expand_left
+            M16 = (M / sm).half()
+            return fold_expand_left(a.contiguous(), M16[..., :r], sm[..., :r], M16[..., r:], sm[..., r:], U16,
+                                    check=False)
+        E = (U16 @ (M / sm).half()).float() * sm                            # d x 2r
         return a + E[..., :r], a + E[..., r:]
 
     @staticmethod

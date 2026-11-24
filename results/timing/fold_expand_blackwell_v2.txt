@@ -1,0 +1,11 @@
+# NVIDIA RTX PRO 6000 Blackwell Server Edition torch 2.13.0+cu129  (ms per call, CUDA-graph replay)
+q,o      n=32 d=2048: unfused 0.271  fused 0.166 cfg=(128, 128, 64, 8, 3) err=1.5e-04
+k,v      n=32 d=2048: unfused 0.271  fused 0.166 cfg=(64, 64, 64, 4, 2) err=1.5e-04
+gate,up  n=32 d=2048: unfused 0.271  fused 0.166 cfg=(64, 64, 64, 4, 3) err=1.5e-04
+down     n=16 d=8192: unfused 0.562  fused 0.323 cfg=(128, 128, 64, 8, 3) err=1.5e-04
+TOTAL A side per step: unfused 1.375 ms, fused 0.821 ms
+B q,o      n=32 d=2048: unfused 0.267  fused 0.165 cfg=(128, 64, 64, 4, 3) err=1.5e-04
+B k,v      n=32 d=512: unfused 0.043  fused 0.027 cfg=(128, 64, 32, 4, 3) err=1.5e-04
+B gate,up  n=32 d=8192: unfused 1.468  fused 0.645 cfg=(128, 64, 32, 4, 3) err=1.5e-04
+B down     n=16 d=2048: unfused 0.116  fused 0.052 cfg=(128, 64, 32, 4, 3) err=1.5e-04
+TOTAL B side per step: unfused 1.893 ms, fused 0.889 ms
