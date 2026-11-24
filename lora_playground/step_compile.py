@@ -25,15 +25,23 @@ from .optim import CurvatureWhitenLoRA
 from .third_party import dimuon as _dm
 
 
-def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False):
+def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False,
+                        stacked=False):
     """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
     optimizer without a compiled path (so a caller cannot silently run eager).
-    whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`."""
+    whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`.
+    stacked (Dimuon whole_step only): parameters, grads and momenta as views into one buffer per shape group, so
+    the step gathers and scatters nothing (`_DimuonStacks`)."""
     if is_dimuon_ref(optim):
+        if stacked and not whole_step:
+            raise ValueError("stacked Dimuon state needs whole_step=True")
+        if stacked:
+            return _install_dimuon_whole(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
+                                         stacked=True)
         return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
                                whole_step=whole_step)
-    if whole_step:
-        raise TypeError(f"whole_step is a Dimuon option, not {type(optim).__name__}'s")
+    if whole_step or stacked:
+        raise TypeError(f"whole_step / stacked are Dimuon options, not {type(optim).__name__}'s")
     if isinstance(optim, CurvatureWhitenLoRA):
         return optim.enable_step_compile(mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
     raise TypeError(f"no compiled step for {type(optim).__name__}")
@@ -170,8 +178,99 @@ def _dimuon_whole(groups, *, beta1, damping, precision, state_dtype, momentum_dt
                       state_dtype=state_dtype, momentum_dtype=momentum_dtype)
 
 
-def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None):
+def _dimuon_group_stacked(P, G, M, neg_target, *, beta1, damping, precision, state_dtype, momentum_dtype):
+    """`_dimuon_group` on stacked buffers: P (n, a, b) the parameters, G their grads, M the stored momenta, each
+    the backing store of the per-parameter views. Same operations; the stack and the per-matrix copy / add are
+    one op each on the buffer."""
+    g3 = G.to(state_dtype)
+    old3 = M.to(state_dtype)
+    left = _dm._conditioner(old3, -1, damping)
+    right = _dm._conditioner(old3, -2, damping)
+    m_new = beta1 * old3 + (1.0 - beta1) * 1.0 * g3
+    if momentum_dtype == torch.bfloat16 and m_new.dtype == torch.float64:
+        M.copy_(m_new.to(torch.float32).to(momentum_dtype))
+    else:
+        M.copy_(m_new.to(momentum_dtype))
+    inner = left[..., :, None] * m_new * right[..., None, :]
+    live = torch.linalg.vector_norm(inner, dim=(-2, -1)) > 0
+    polar = _dimuon_polar(inner, precision)
+    d = left[..., :, None] * polar * right[..., None, :]
+    dn = torch.linalg.vector_norm(d, dim=(-2, -1), keepdim=True)
+    delta = torch.where(live[:, None, None], neg_target * d / dn.clamp_min(torch.finfo(d.dtype).tiny),
+                        torch.zeros_like(d))
+    P.add_(delta.to(P.dtype))
+
+
+class _DimuonStacks:
+    """Per (param group, shape group): one buffer each for the parameters, their grads and the momenta; every
+    parameter's .data and .grad and every state["momentum"] is a view into them. Built at install (parameters,
+    grads) and at the first compiled step (momenta: the eager first step creates them). `sync()` before every
+    compiled step re-attaches anything that was replaced -- a zero_grad(set_to_none=True), an
+    Optimizer.load_state_dict (which replaces the momentum tensors) -- by copying its values into the buffer, so a
+    replacement costs one copy and never a silent read of a stale buffer."""
+
+    def __init__(self, optim):
+        self.optim = optim
+        self.groups = []            # per param group: list of (key, ps, {"P","G","M"})
+        with torch.no_grad():
+            for group in optim.param_groups:
+                sg = {}
+                for p in group["params"]:
+                    sg.setdefault((tuple(p.shape), p.device, p.dtype), []).append(p)
+                out = []
+                for key, ps in sg.items():
+                    P = torch.stack([p.detach() for p in ps]).contiguous()
+                    G = torch.zeros_like(P)
+                    for j, p in enumerate(ps):
+                        p.data = P[j]
+                        p.grad = G[j]
+                    out.append((key, ps, {"P": P, "G": G, "M": None}))
+                self.groups.append(out)
+
+    @torch.no_grad()
+    def sync(self):
+        st = self.optim.state
+        for out in self.groups:
+            for key, ps, b in out:
+                if b["M"] is None:
+                    b["M"] = torch.stack([st[p]["momentum"] for p in ps]).contiguous()
+                    for j, p in enumerate(ps):
+                        st[p]["momentum"] = b["M"][j]
+                for j, p in enumerate(ps):
+                    if p.data_ptr() != b["P"][j].data_ptr():         # a .data swap: copy the value back in
+                        b["P"][j].copy_(p.detach()); p.data = b["P"][j]
+                    if p.grad is None or p.grad.data_ptr() != b["G"][j].data_ptr():
+                        if p.grad is not None:
+                            b["G"][j].copy_(p.grad)
+                        else:
+                            b["G"][j].zero_()
+                        p.grad = b["G"][j]
+                    m = st[p]["momentum"]
+                    if m.data_ptr() != b["M"][j].data_ptr():
+                        b["M"][j].copy_(m); st[p]["momentum"] = b["M"][j]
+
+    @torch.no_grad()
+    def zero_grad(self):
+        for out in self.groups:
+            for key, ps, b in out:
+                b["G"].zero_()
+                for j, p in enumerate(ps):
+                    p.grad = b["G"][j]
+
+
+def _dimuon_whole_stacked(groups, *, beta1, damping, precision, state_dtype, momentum_dtype):
+    for P, G, M, neg_target in groups:
+        _dimuon_group_stacked(P, G, M, neg_target, beta1=beta1, damping=damping, precision=precision,
+                              state_dtype=state_dtype, momentum_dtype=momentum_dtype)
+
+
+def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, stacked=False):
     eager_step = type(optim).step
+    stacks = _DimuonStacks(optim) if stacked else None
+    if stacked:
+        if any(p.dtype != torch.float32 for g in optim.param_groups for p in g["params"]):
+            raise ValueError("stacked Dimuon state needs fp32 parameters")
+        optim.zero_grad = lambda set_to_none=True: stacks.zero_grad()     # keep the grads attached as views
     fns = {}
     cudagraphs = mode in ("reduce-overhead", "max-autotune")
     marked = {}             # id -> tensor marked static (held so an id is never reused by a new tensor)
@@ -187,9 +286,10 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         f = fns.get(beta1)
         if f is None:
             def body(groups):
-                _dimuon_whole(groups, beta1=beta1, damping=optim.damping,
-                              precision=getattr(optim, "polar_key", optim.precision),
-                              state_dtype=optim.state_dtype, momentum_dtype=optim.momentum_dtype)
+                (_dimuon_whole_stacked if stacked else _dimuon_whole)(
+                    groups, beta1=beta1, damping=optim.damping,
+                    precision=getattr(optim, "polar_key", optim.precision),
+                    state_dtype=optim.state_dtype, momentum_dtype=optim.momentum_dtype)
             f = fns[beta1] = torch.compile(body, mode=mode, fullgraph=fullgraph, backend=backend,
                                            dynamic=dynamic)
         return f
@@ -201,6 +301,8 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
         if (closure is not None or any(p.grad is None or p.dim() != 2 or "momentum" not in optim.state[p]
                                        for p in ps_all)):
             return eager_step(optim, closure)
+        if stacked:
+            stacks.sync()
         for gi, group in enumerate(optim.param_groups):
             lr, beta1 = group["lr"], group["beta1"]
             shape_groups = {}
@@ -218,13 +320,22 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                         nt = lr_bufs[(gi, key)] = torch.zeros((), dtype=torch.float32, device=dev)
                     # the python double rounded once to float32, as _neg_target's torch.tensor does
                     nt.fill_(-(float(lr) * math.sqrt(min(shape)) * (min(shape) / 32) ** 0.175))
+                if stacked:
+                    b = next(b for k, _, b in stacks.groups[gi] if k == key)
+                    if cudagraphs:
+                        for t in (b["P"], b["G"], b["M"]):
+                            mark(t)
+                        if not hasattr(lr, "as_tensor"):
+                            mark(nt)
+                    args.append((b["P"], b["G"], b["M"], nt))
+                    continue
                 if cudagraphs:
                     for t in (*ps, *moms):
                         mark(t)
                     if not hasattr(lr, "as_tensor"):
                         mark(nt)
                 args.append((ps, [p.grad for p in ps], moms, nt))
-            if cudagraphs:
+            if cudagraphs and not stacked:
                 now = tuple(t.data_ptr() for ps, _, moms, _ in args for t in (*ps, *moms))
                 if sig.setdefault(gi, now) != now:
                     # a parameter or momentum was re-allocated (e.g. a state load): the CUDA graph

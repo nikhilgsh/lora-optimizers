@@ -107,3 +107,35 @@ def test_whole_step_rejected_for_other_optimizers():
     p = torch.nn.Parameter(torch.zeros(2, 2))
     with pytest.raises(TypeError):
         enable_step_compile(torch.optim.SGD([p], lr=0.1), whole_step=True)
+
+
+@pytest.mark.parametrize("msign", ["vendored", "gram"])
+def test_stacked_state_bitwise_and_views(msign):
+    """stacked=True (parameters, grads, momenta as views into one buffer per shape group): the same trajectory as
+    the unstacked whole step, bitwise, with zero_grad(set_to_none=True) between steps as the trainer calls it and
+    gradients written by in-place accumulation into the views; and a replaced momentum (Optimizer.load_state_dict
+    replaces state tensors) is re-attached by copy, not read stale."""
+    from lora_playground.dimuon_gram import DimuonGramMsign
+    torch._dynamo.reset()
+    mk = (lambda ps: Dimuon(ps, lr=3e-3)) if msign == "vendored" else \
+        (lambda ps: DimuonGramMsign(ps, lr=3e-3, ns_steps=8, msign_precision="fp32"))
+    pU, pS = _params(0), _params(0)
+    oU, oS = mk(pU), mk(pS)
+    enable_step_compile(oU, backend="aot_eager", fullgraph=True, whole_step=True)
+    enable_step_compile(oS, backend="aot_eager", fullgraph=True, whole_step=True, stacked=True)
+    for t in range(8):
+        g = torch.Generator().manual_seed(1000 + t)
+        grads = [torch.randn(p.shape, generator=g) * 1e-2 for p in pU]
+        for o, ps in ((oU, pU), (oS, pS)):
+            o.zero_grad(set_to_none=True)
+            for p, gr in zip(ps, grads):
+                if p.grad is None:
+                    p.grad = gr.clone()
+                else:
+                    p.grad.add_(gr)                      # autograd's in-place accumulation into the view
+            o.step()
+        if t == 4:                                       # a state reload replaces the momentum tensors
+            sd = oS.state_dict()
+            oS.load_state_dict(sd)
+    for a, b in zip(pU, pS):
+        assert torch.equal(a, b)
