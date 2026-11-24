@@ -2783,12 +2783,18 @@ class CurvatureWhitenLoRA(Optimizer):
         if _timer: _timer.start("cw_pairstep")
         if self.cw_mfro_gram_resync:
             self._mfro_gram_sync()
+        if self.cw_mfro_s_every > 1:
+            self._mfro_s_alloc()
+            self._mfro_reuse = bool(self._mfro_s_ready
+                                    and int(self.pair_state[0]['step']) % self.cw_mfro_s_every != 0)
         if getattr(self, "cw_stacked_state", False):
             self._stk_check()
         if self._step_compiled is not None:
             self._cw_apply_grouped_compiled(lr, cb, b1, eps)
         else:
             self._cw_apply_grouped(lr, cb, b1, eps)
+        if self.cw_mfro_s_every > 1 and not self._mfro_reuse:
+            self._mfro_s_ready = True
         if _timer: _timer.stop()
         if self._step_schedule is not None:
             self._apply_step_schedule()
@@ -2956,7 +2962,7 @@ class CurvatureWhitenLoRA(Optimizer):
                 raise ValueError(f"static-step compiled optimizer step does not support {why}")
         self._cuda_graph = bool(cuda_graph)
         self._cg_drop()
-        self._cg_warm = False
+        self._cg_warm = set()
         self._step_compiled = torch.compile(self._cw_apply_grouped, mode=mode, fullgraph=fullgraph,
                                             backend=backend, dynamic=dynamic)
         self._compile_reset()
@@ -3000,17 +3006,23 @@ class CurvatureWhitenLoRA(Optimizer):
         bad = [why for cond, why in checks if cond]
         return ", ".join(bad) or None
 
-    # cuda_graph state: the captured graph (None = capture on the next plain step), its memory pool (kept across
-    # re-captures) and whether one ungraphed compiled step has run since enable_step_compile.
+    # cuda_graph state: the captured graphs per control-flow key (`_cg_key`; empty = capture on the next plain
+    # step of that key), their memory pool (kept across re-captures) and the keys whose compiled variant has run
+    # ungraphed once since enable_step_compile.
     _cuda_graph = False
     _cg = None
     _cg_pool = None
-    _cg_warm = False
+    _cg_warm = frozenset()
 
     def _cg_drop(self):
-        """Something the graph was captured on may have changed (a refresh, a checkpoint load, an eager body):
-        re-capture on the next plain step."""
-        self._cg = None
+        """Something the graphs were captured on may have changed (a refresh, a checkpoint load, an eager body):
+        re-capture on the next plain step of each key."""
+        self._cg = {}
+
+    def _cg_key(self):
+        """The host-side control flow the traced step branches on: cw_mfro_s_every's reuse step (merged-rule
+        Grams and s skipped) vs recompute step. One graph is held per key, so alternating steps only replay."""
+        return bool(self._mfro_reuse)
 
     def _cg_body(self, lr_t, cb, b1, eps):
         self._graph_step = -1          # the trace never reads the counter (see enable_step_compile)
@@ -3026,18 +3038,22 @@ class CurvatureWhitenLoRA(Optimizer):
         runs ungraphed (compile, Triton first launches, cuBLAS workspace: none of it can run under capture); the
         next one is captured -- capture records without running, so it is then replayed -- and every later plain
         step only replays. lr_t is the persistent `_lr_buf`, refilled outside the graph."""
+        key = self._cg_key()
         if self._cg is None:
-            if not self._cg_warm:
+            self._cg = {}
+        g = self._cg.get(key)
+        if g is None:
+            if key not in self._cg_warm:      # this key's compiled variant (a dynamo guard on the key) first runs here
                 self._cg_body(lr_t, cb, b1, eps)
-                self._cg_warm = True
+                self._cg_warm = set(self._cg_warm) | {key}
                 return
             if self._cg_pool is None:
                 self._cg_pool = torch.cuda.graph_pool_handle()
             g = torch.cuda.CUDAGraph()
             with torch.cuda.graph(g, pool=self._cg_pool):
                 self._cg_body(lr_t, cb, b1, eps)
-            self._cg = g
-        self._cg.replay()
+            self._cg[key] = g
+        g.replay()
 
     def _compiled_step_needs_eager(self):
         """Static-step mode: whether THIS step must run the eager body, because host-side
@@ -3074,6 +3090,9 @@ class CurvatureWhitenLoRA(Optimizer):
         for g in getattr(self, "_mfro_grams", {}).values():
             for v in g.values():
                 torch._dynamo.mark_static_address(v)
+        for g in getattr(self, "_mfro_s", {}).values():
+            for v in g.values():
+                torch._dynamo.mark_static_address(v)
         for v in getattr(self, "_fold_amax", {}).values():
             torch._dynamo.mark_static_address(v)
         for b in getattr(self, "_sk_bufs", {}).values():
@@ -3088,6 +3107,52 @@ class CurvatureWhitenLoRA(Optimizer):
     # The dict is a plain instance attribute (set in LowRankCurvatureWhitenLoRA.__init__): dynamo cannot trace a
     # __dict__.setdefault, and the resulting graph break ran the whole compiled step eagerly.
     cw_mfro_gram_resync = 0
+
+    # cw_mfro_s_every m (LowRankCurvatureWhitenLoRA): the merged rule's W-side Grams and s run on steps t % m == 0
+    # only; in between the update is -(s_last lr_t / ||W_A||) W_A (B: LoRA+ multiplier), s_last = s / lr of the
+    # last recompute step per pair (`_mfro_s`, fixed buffers), ||W|| from one reduction over W. The decision is
+    # host-side (`_mfro_reuse`, set in step() from the counter), so the traced step holds two variants and the
+    # CUDA graph two graphs (`_cg_key`). On reuse steps the running BᵀB, AAᵀ (cw_mfro_gram_resync) are not
+    # advanced: the advance needs the step's cross Grams Bᵀ dB, dA Aᵀ, which are what the reuse skips. The state
+    # then lags the factors by the reuse steps' increments until the next exact resync; recompute steps still add
+    # their own exact increment (the formula uses only that step's s and Grams).
+    cw_mfro_s_every = 1
+    _mfro_reuse = False
+    _mfro_s_ready = False
+
+    def _mfro_s_alloc(self):
+        """Host-side: per shape group, the fixed s / lr and floor-flag buffers (allocated once)."""
+        if self._mfro_s:
+            return
+        dev = self.pairs[0][0].device
+        groups = {}
+        for i, (A, B) in enumerate(self.pairs):
+            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        for idxs in groups.values():
+            self._mfro_s[tuple(idxs)] = {"s": torch.zeros(len(idxs), device=dev),
+                                         "hit": torch.zeros(len(idxs), dtype=torch.bool, device=dev)}
+
+    def _mfro_s_store(self, idxs, s, hit, lr):
+        """Recompute step: keep s / lr (lr-free, so reuse steps follow the schedule) and the floor flag."""
+        b = self._mfro_s[tuple(idxs)]
+        if isinstance(lr, torch.Tensor):
+            b["s"].copy_(torch.where(lr > 0, s / lr.clamp_min(torch.finfo(torch.float32).tiny), torch.zeros_like(s)))
+        else:
+            b["s"].copy_(s / lr if lr > 0 else torch.zeros_like(s))
+        b["hit"].copy_(hit)
+
+    def _mfro_s_reuse_step(self, idxs, WA, WB, lr):
+        """Reuse step: dA = -(s_last lr / ||W_A||) W_A, dB = -(s_last lr lora_plus / ||W_B||) W_B; a zero W takes
+        no step on that factor (as merged_fro_step_wgram)."""
+        tiny = torch.finfo(torch.float32).tiny
+        b = self._mfro_s[tuple(idxs)]
+        s = b["s"] * lr
+        WA, WB = WA.float(), WB.float()
+        nA = torch.linalg.vector_norm(WA, dim=(-2, -1))
+        nB = torch.linalg.vector_norm(WB, dim=(-2, -1))
+        iA = torch.where(nA > 0, 1.0 / nA.clamp_min(tiny), torch.zeros_like(nA))
+        iB = torch.where(nB > 0, self.lora_plus_multiplier / nB.clamp_min(tiny), torch.zeros_like(nB))
+        return -(s * iA).view(-1, 1, 1) * WA, -(s * iB).view(-1, 1, 1) * WB, s, b["hit"]
 
     MFRO_DUMP_LAGS = (2, 4, 8)
     MFRO_DUMP_PROBES = (4, 8, 16)
@@ -4652,7 +4717,9 @@ class CurvatureWhitenLoRA(Optimizer):
             if self.cw_merged_fro:
                 # merged Frobenius rule (see __init__ and merged_fro_step): unit-Frobenius directions W_A, W_B
                 # (LoRA+ multiplier on B before s), one per-pair s = lr / ||scale (B dA + dB A)||_F
-                if self.cw_merged_keep_split:   # the standard rule's dA, dB (LoRA+ already in dB), one common s
+                if self._mfro_reuse:            # cw_mfro_s_every: last recompute step's s / lr, fresh ||W||
+                    dA, dB, s_m, hit = self._mfro_s_reuse_step(idxs, WA, WB, lr)
+                elif self.cw_merged_keep_split:   # the standard rule's dA, dB (LoRA+ already in dB), one common s
                     dA, dB, s_m, hit = merged_fro_step(Aw, Bw, -dA, -dB, lr, self.cw_merged_lora_scale,
                                                        1.0, MERGED_FRO_FLOOR_FRAC, factor_norm="keep")
                 elif "mfro" in getattr(self, "_fuse_parts", ()):     # cw_step_fuse "mfro": Grams from W
@@ -4671,6 +4738,8 @@ class CurvatureWhitenLoRA(Optimizer):
                                     else torch.float16 if "mfro_fp16" in self._lowp_parts
                                     else "fp16c" if "mfro_fp16c" in self._lowp_parts else None),
                         state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
+                if self.cw_mfro_s_every > 1 and not self._mfro_reuse:
+                    self._mfro_s_store(idxs, s_m, hit, lr)
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)
@@ -5444,7 +5513,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  dump_stream_dir=None, dump_query_pairs=None, head_block_base="off",
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
-                 cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", **kwargs):
+                 cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1, **kwargs):
         super().__init__(model, *args, **kwargs)
         # cw_lowp_gemms: comma list of step parts whose GEMMs take low-precision inputs with fp32 accumulation
         # ("" = none, the default: every product fp32 under TF32). "apply" (bf16) or "apply_fp16" (fp16, per-pair
@@ -5712,6 +5781,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             ) if cond]
             if bad:
                 raise ValueError("cw_mfro_gram_resync requires " + ", ".join(bad))
+        self.cw_mfro_s_every = int(cw_mfro_s_every or 1)
+        self._mfro_s = {}           # cw_mfro_s_every: per group {"s": s / lr, "hit"} of the last recompute step
+        self._mfro_s_ready = False
+        if self.cw_mfro_s_every != 1:
+            bad = [why for cond, why in (
+                (self.cw_mfro_s_every < 1, "cw_mfro_s_every >= 1"),
+                (not self.cw_merged_fro or self.cw_merged_keep_split, "cw_merged_fro without cw_merged_keep_split"),
+            ) if cond]
+            if bad:
+                raise ValueError("cw_mfro_s_every requires " + ", ".join(bad))
         self._warm_linalg()
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
@@ -6498,6 +6577,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._fold_refresh_utu(s)
             self._u16_sync(s)
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
+        self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -18137,6 +18217,7 @@ def build_optimizer(
     cw_lowp_gemms: str = "",
     cw_fold_apply: bool = False,
     cw_mfro_gram_resync: int = 0,
+    cw_mfro_s_every: int = 1,
     cw_stacked_state: bool = False,
     cw_momentum_dtype: str = "fp32",
     cw_step_fuse: str = "",

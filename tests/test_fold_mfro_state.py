@@ -1210,3 +1210,63 @@ def test_restart_h2_refused_off_config():
         _opt(cw_lowp_gemms="restart_h2")                                             # no fold
     m, o = _opt(cw_fold_apply=True, cw_lowp_gemms=_ZF + ",fold_2pass,restart_h2", msign_precision="fp16k")
     assert "restart_h2" in o.cw_lowp_gemms
+
+# ── cw_mfro_s_every ─────────────────────────────────────────────────────────────────────────────────────────
+
+def test_mfro_s_every_1_bitwise():
+    m0, _ = _run({"cw_fold_apply": True, "cw_mfro_gram_resync": 3})
+    m1, o1 = _run({"cw_fold_apply": True, "cw_mfro_gram_resync": 3, "cw_mfro_s_every": 1})
+    assert o1.cw_mfro_s_every == 1 and not o1._mfro_s
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert torch.equal(a, b)
+
+
+@pytest.mark.parametrize("fuse", ["", "mfro"])
+def test_mfro_s_every_reuses_s_over_lr(tmp_path, monkeypatch, fuse):
+    """m = 3: recompute steps (t % 3 == 0, and step 1) take the rule's s (= s_check, the fresh s from exact
+    Grams); reuse steps take s_last / lr_last * lr_t (s_check there is the fresh s the reuse replaces). Running
+    Grams re-formed every step here: with a longer resync they lag by the reuse steps' increments (by design)."""
+    import json
+    path = tmp_path / "mfro.jsonl"
+    monkeypatch.setenv("LORA_DUMP_MFRO_S", str(path))
+    kw = {"cw_fold_apply": True, "cw_mfro_gram_resync": 1, "cw_mfro_s_every": 3}
+    if fuse:
+        kw["cw_step_fuse"] = fuse
+    _run(kw, steps=7)
+    recs = [json.loads(x) for x in path.read_text().splitlines()]
+    by = {}
+    for r in recs:
+        for j, p in enumerate(r["pairs"]):
+            by.setdefault(p, {})[r["step"]] = (r["s"][j], r["s_check"][j], r["lr"])
+    for p, d in by.items():
+        last = None
+        for t in sorted(d):
+            s, sc, lr = d[t]
+            if t == 1 or t % 3 == 0:
+                assert abs(s / sc - 1) < 1e-4, (p, t, s, sc)
+                last = s / lr
+            else:
+                assert abs(s - last * lr) <= 1e-6 * abs(s), (p, t)
+                assert abs(s / sc - 1) < 0.5          # a lagged s, same scale
+    assert any(abs(d[t][0] / d[t][1] - 1) > 1e-6 for d in by.values() for t in d if t % 3)   # reuse is live
+
+
+def test_mfro_s_every_compiled_matches_eager():
+    """The host-side reuse flag gives the traced step two variants (fullgraph: no break); compiled == eager to
+    fp32 rounding over recompute and reuse steps."""
+    kw = {"cw_fold_apply": True, "cw_mfro_gram_resync": 3, "cw_mfro_s_every": 2}
+    m0, _ = _run(kw, steps=6)
+    m1, o1 = _opt(**kw)
+    o1.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    for t in range(6):
+        g = torch.Generator().manual_seed(1000 + t)
+        for p in m1.parameters():
+            p.grad = torch.randn(p.shape, generator=g)
+        o1.step()
+    for a, b in zip(m1.parameters(), m0.parameters()):
+        assert _rel(a, b) < 1e-5, _rel(a, b)
+
+
+def test_mfro_s_every_refused_off_config():
+    with pytest.raises(ValueError, match="cw_mfro_s_every"):
+        _opt(cw_mfro_s_every=-1)

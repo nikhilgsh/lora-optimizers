@@ -86,7 +86,7 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
         fill()
         opt.step()
     torch.cuda.synchronize()
-    ms = []
+    ms, phase = [], []
     for _ in range(steps):
         fill()
         e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
@@ -95,6 +95,7 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
         e1.record()
         torch.cuda.synchronize()
         ms.append(e0.elapsed_time(e1))
+        phase.append("reuse" if getattr(opt, "_mfro_reuse", False) else "recompute")   # cw_mfro_s_every
     rms = []
     if refresh_profile:
         from torch.profiler import ProfilerActivity, profile
@@ -144,8 +145,11 @@ def time_arm(name, cell, extra, steps, warmup, refresh=0, refresh_profile=False,
         kern["_top"] = [[n, round(c / profile_steps), round(t / profile_steps, 3)]
                         for n, (c, t) in sorted(per.items(), key=lambda x: -x[1][1])[:profile_top]]
     finite = all(torch.isfinite(p).all().item() for p in ps)
+    by_phase = {k: torch.tensor([x for x, ph in zip(ms, phase) if ph == k]) for k in set(phase)}
     ms = torch.tensor(ms)
     rec = {"arm": name, "cell": cell, "optimizer": eff, "extra": extra, "median_ms": round(ms.median().item(), 3),
+           "mean_ms": round(ms.mean().item(), 3),
+           "phase_median_ms": {k: [round(v.median().item(), 3), len(v)] for k, v in by_phase.items()},
            "min_ms": round(ms.min().item(), 3), "finite": finite, "wall_s": round(time.perf_counter() - t0, 1),
            "refresh_ms": [round(x, 1) for x in rms], "kernels_per_class_ms": kern, "torch": torch.__version__}
     del opt, m

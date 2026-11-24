@@ -248,6 +248,14 @@ r = s_used / s_fresh; the realized merged-update size error equals |r - 1| (same
 | Hutchinson, one draw, p = 4 / 8 / 16 probes | 1.5% / 1.1% / 0.8% | 6.9% / 5.0% / 3.5% | 28% / 16% / 9% |
 Verdict: reuse of s for m ≤ 8 is ~10x inside 2% median / 10% p99 (skips the four W-side r x d x r Grams; needs ‖W_A‖, ‖W_B‖); diagonal rule fails the median.
 
+`--cw_mfro_s_every m` (built 2026-11-24): Grams + s on t % m == 0; between, -(s/lr · lr_t / ‖W‖) W, one norm reduction;
+two CUDA graphs keyed on the host-side reuse flag; running BᵀB, AAᵀ not advanced on reuse steps (exact resync every 100).
+Harness, one request (`results/timing/worker/mfro_s_every.jsonl`, full stack + graph), phase medians ms: base 18.45 / 18.70
+(first / repeat arm); m = 2, 4, 8 recompute 18.65 / 18.68 / 18.71, reuse 17.11 / 17.12 / 17.13 -> -1.3..1.6 per reuse step,
+amortized ≈ -0.8 (m=2), -1.2 (m=4), -1.4 (m=8). Real trajectory (ckpt_step844, 48 eager steps, no resync in the window,
+`LORA_DUMP_MFRO_S`): s used vs fresh, median / p99 abs log: m=4 0.13% / 0.41%, m=8 0.16% / 0.47% (mostly the running-Gram
+lag: recompute steps alone 0.11% / 0.40%). m = 1 bitwise (tests/test_fold_mfro_state.py).
+
 ## Findings that constrain the design
 
 - **TF32 everywhere in the compiled step.** Inductor's extern mm reads the global `allow_tf32` at replay, so the

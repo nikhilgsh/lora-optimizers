@@ -1588,6 +1588,9 @@ def make_parser():
     parser.add_argument("--cw_mfro_gram_resync", type=int, default=0,
                         help="kl-lowrank-polar-lora with --cw_merged_fro: keep B^T B and A A^T as running state "
                              "updated from the step's own Grams, re-formed exactly every N steps (0 = off).")
+    parser.add_argument("--cw_mfro_s_every", type=int, default=1,
+                        help="kl-lowrank-polar-lora with --cw_merged_fro: compute the merged rule's Grams and step "
+                             "size s every m steps; in between reuse s / lr with a fresh ||W|| (1 = every step).")
     parser.add_argument("--head_block_base", choices=["off", "on"], default="off",
                         help="kl-lowrank-polar-lora with --precond one-sided: 'on' replaces the diagonal base D of the "
                              "d-side metric D^1/2 (I + U(K-I)U^T) D^1/2 by a head-block-diagonal base (EMA of the "
@@ -2250,7 +2253,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--lowrank_floor_ref is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     for flag, off in (("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None),
                       ("cw_rside_whiten", "msign"), ("cw_fold_apply", False), ("cw_mfro_gram_resync", 0),
-                      ("cw_stacked_state", False), ("cw_momentum_dtype", "fp32"), ("cw_step_fuse", "")):
+                      ("cw_mfro_s_every", 1), ("cw_stacked_state", False), ("cw_momentum_dtype", "fp32"), ("cw_step_fuse", "")):
         if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
             raise ValueError(f"--{flag} is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_refresh_core", "eigh") != "eigh" and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2358,6 +2361,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_lowp_gemms=getattr(args, "cw_lowp_gemms", ""),
         cw_fold_apply=getattr(args, "cw_fold_apply", False),
         cw_mfro_gram_resync=getattr(args, "cw_mfro_gram_resync", 0),
+        cw_mfro_s_every=getattr(args, "cw_mfro_s_every", 1),
         cw_stacked_state=getattr(args, "cw_stacked_state", False),
         cw_momentum_dtype=getattr(args, "cw_momentum_dtype", "fp32"),
         cw_step_fuse=getattr(args, "cw_step_fuse", ""),
@@ -2605,6 +2609,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_lowp_gemms": getattr(optimizer, "cw_lowp_gemms", getattr(args, "cw_lowp_gemms", "")),
             "cw_fold_apply": getattr(optimizer, "cw_fold_apply", getattr(args, "cw_fold_apply", False)),
             "cw_mfro_gram_resync": getattr(optimizer, "cw_mfro_gram_resync", getattr(args, "cw_mfro_gram_resync", 0)),
+            "cw_mfro_s_every": getattr(optimizer, "cw_mfro_s_every", getattr(args, "cw_mfro_s_every", 1)),
             "cw_stacked_state": getattr(optimizer, "cw_stacked_state", getattr(args, "cw_stacked_state", False)),
             "cw_momentum_dtype": getattr(optimizer, "cw_momentum_dtype", getattr(args, "cw_momentum_dtype", "fp32")),
             "cw_step_fuse": getattr(optimizer, "cw_step_fuse", getattr(args, "cw_step_fuse", "")),

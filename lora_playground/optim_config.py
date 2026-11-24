@@ -174,6 +174,8 @@ class OptimizerConfig:
     cw_fold_apply: bool = False
     # kl-lowrank-polar-lora with cw_merged_fro: keep BᵀB, AAᵀ as running state, re-formed every N steps (0 = off).
     cw_mfro_gram_resync: int = 0
+    # kl-lowrank-polar-lora with cw_merged_fro: merged-rule Grams and s every m steps, s / lr reused between (1 = off).
+    cw_mfro_s_every: int = 1
     # kl-lowrank-polar-lora: factors, grads and momentum as views into per-shape-group stacked buffers (no gathers).
     cw_stacked_state: bool = False
     cw_momentum_dtype: str = "fp32"
