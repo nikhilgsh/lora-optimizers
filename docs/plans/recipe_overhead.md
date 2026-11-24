@@ -40,7 +40,9 @@ Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_
 - **Fold NaN.** Eager fold: finite. Eager fold with its TF32 guard removed: NaN at step 2. Compiled with and
   without CUDA graphs: NaN at step 3. So the cause is TF32 inside the fold's polar. Gram as y aᵀ (two different
   matrices): not PSD under TF32 (synthetic test `test_fold_gram_is_psd_under_tf32_like_rounding`); fixed, still
-  NaN. Restart Gram formed in r space as Q R_b Qᵀ: the remaining suspect; now formed in d space as (Q z)(Q z)ᵀ.
+  NaN. Restart Gram formed in r space as Q R_b Qᵀ: re-formed in d space as (Q z)(Q z)ᵀ (4dfed55d), the compiled
+  real-model B1 run is finite for 30 steps, fold alone and all levers, and tracks the base loss step by step
+  (steps 1–8 within 0.002; `~/.tmp_scripts/opt_timing/fold_real/`).
 - **fp16 range** (ckpt-562, `results/timing/perf_equiv/operand_ranges.log`): Zw, A, B fit fp16 unscaled; dA, dB
   fit after a constant x256; the fold input a (gradient scale, max 1e-3–6e-3) is 95–99% subnormal and needs a
   per-pair scale. msign is invariant to a's scale, so the scale can be last step's amax, multiplied into the
@@ -50,8 +52,8 @@ Re-profile of every lever arm with the loss printed next to the timing: `~/.tmp_
 
 ## Open
 
-1. Verify the d-space-restart fold is finite: compiled real-model B1 run, 30 steps
-   (`~/.tmp_scripts/opt_timing/fold_real.sh`), then with `--lowrank_refresh_every 10` (ill-conditioned K early).
+1. Done for 30 steps at the production refresh cadence; running: the same with `--lowrank_refresh_every 10`
+   (ill-conditioned K early), base vs all levers, 40 steps (`~/.tmp_scripts/opt_timing/fold_real.sh`).
 2. Re-profile all arms (`prof_v2.sh`), B1 and B16, with the loss check.
 3. fp16 with in-kernel scales (a: stale per-pair amax; dA, dB: constant).
 4. `ns` refresh core: Kfull indefinite at the first refresh (min eigenvalue −0.5 to −4.1 vs max 30–264, 5 members,
