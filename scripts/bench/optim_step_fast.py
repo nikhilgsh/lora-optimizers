@@ -49,7 +49,8 @@ def build(cell, extra):
     mode = None if args.step_compile_mode == "default" else args.step_compile_mode
     enable_step_compile(opt, mode=mode, whole_step=is_dimuon_ref(opt), fullgraph=FULLGRAPH,   # FULLGRAPH: a graph
                         stacked=bool(getattr(args, "dimuon_stacked_state", False)),         # break raises
-                        fused=bool(getattr(args, "dimuon_fused_step", False)))
+                        fused=bool(getattr(args, "dimuon_fused_step", False)),
+                        cuda_graph=bool(getattr(args, "optim_cuda_graph", False)))
     return m, opt, eff
 
 
@@ -186,6 +187,123 @@ def compare_arms(arms, steps):
     return rec
 
 
+def _snapshot(opt):
+    """Every container reachable from the optimizer's attributes (and the stacked DiMuon buffers), with a clone of
+    each tensor in it: `_restore` puts back the original entries (dropping anything added since, e.g. a refresh's new
+    probe columns) and copies the saved values into the original tensors."""
+    seen, saved = set(), []
+
+    def walk(x):
+        if id(x) in seen:
+            return
+        if isinstance(x, dict):
+            seen.add(id(x))
+            saved.append((x, dict(x)))
+            for v in list(x.values()):
+                walk(v)
+        elif isinstance(x, list):
+            seen.add(id(x))
+            saved.append((x, list(x)))
+            for v in x:
+                walk(v)
+        elif isinstance(x, tuple):
+            seen.add(id(x))
+            for v in x:
+                walk(v)
+        elif isinstance(x, torch.Tensor):
+            seen.add(id(x))
+            saved.append((x, x.detach().clone()))
+        elif type(x).__name__ == "_DimuonStacks":
+            seen.add(id(x))
+            walk(x.groups)
+    scalars = {k: v for k, v in vars(opt).items() if isinstance(v, (int, float, bool, str, type(None)))}
+    for k, v in vars(opt).items():
+        if k not in ("step",):
+            walk(v)
+    return scalars, saved
+
+
+def _restore(opt, snap):
+    scalars, saved = snap
+    for k, v in scalars.items():
+        setattr(opt, k, v)
+    with torch.no_grad():
+        for obj, val in saved:
+            if isinstance(obj, torch.Tensor):
+                obj.copy_(val)
+            elif isinstance(obj, dict):
+                obj.clear()
+                obj.update(val)
+            else:
+                obj[:] = val
+
+
+def graph_exact(spec, steps, warm):
+    """Exactness of --optim_cuda_graph on ONE compiled instance: after `warm` steps, snapshot the optimizer; run
+    `steps` steps replaying the captured graph, record every tensor; restore the snapshot and run the same steps with
+    replay off (the same compiled callable, called directly); report max |Δ| over all optimizer tensors and the
+    parameters, and how many differ. Two separately built optimizers are not a usable reference: Inductor compiles
+    each instance separately and their steps already differ at float rounding."""
+    torch._dynamo.reset()
+    name, rest = spec.split("=", 1)
+    cell, extra = rest.split(":", 1)
+    m, opt, _ = build(cell, extra)
+    ps = list(m.parameters())
+    cg = getattr(opt, "_step_compile_cuda_graph", None)
+
+    def set_graph(on):
+        if cg is not None:
+            cg["on"] = on
+        else:
+            opt._cuda_graph = on
+
+    def run(t0, n, scale=1.0):
+        for t in range(t0, t0 + n):
+            g = torch.Generator(device="cuda").manual_seed(100 + t)
+            for p in ps:
+                gr = torch.randn(p.shape, device="cuda", generator=g) * 1e-3 * scale
+                if p.grad is None:
+                    p.grad = gr
+                else:
+                    p.grad.copy_(gr)
+            opt.step()
+        torch.cuda.synchronize()
+    run(0, warm)
+    snap = _snapshot(opt)
+    p0 = [p.detach().clone() for p in ps]
+    n_cap = [0]
+    orig = torch.cuda.CUDAGraph.capture_end
+
+    def counted(self):
+        n_cap[0] += 1
+        return orig(self)
+    torch.cuda.CUDAGraph.capture_end = counted
+    try:
+        set_graph(True)
+        # GRAPH_EXACT_PERTURB=1: the replayed run's gradients scaled by 1 + 2^-23 -- a known positive the check must flag
+        run(warm, steps, 1.0 + 2.0 ** -23 if os.environ.get("GRAPH_EXACT_PERTURB") == "1" else 1.0)
+    finally:
+        torch.cuda.CUDAGraph.capture_end = orig
+    after_graph = [x.detach().clone() for x, _ in snap[1] if isinstance(x, torch.Tensor)]
+    p_graph = [p.detach().clone() for p in ps]
+    _restore(opt, snap)
+    set_graph(False)
+    run(warm, steps)
+    set_graph(True)
+    after_plain = [x.detach().clone() for x, _ in snap[1] if isinstance(x, torch.Tensor)]
+    p_plain = [p.detach().clone() for p in ps]
+    pairs = list(zip(after_graph + p_graph, after_plain + p_plain))
+    same = [torch.equal(a.reshape(-1).contiguous().view(torch.uint8), b.reshape(-1).contiguous().view(torch.uint8))
+            for a, b in pairs]
+    diffs = [(a.double() - b.double()).nan_to_num().abs().max().item() if a.numel() else 0.0 for a, b in pairs]
+    rec = {"graph_exact": name, "extra": extra, "warm": warm, "steps": steps, "captures": n_cap[0],
+           "tensors": len(pairs), "n_differ": len(same) - sum(same), "max_abs_diff": max(diffs, default=0.0),
+           "param_moved": max((p - q).abs().max().item() for p, q in zip(p_plain, p0)), "bitwise": all(same)}
+    del opt, m
+    torch.cuda.empty_cache()
+    return rec
+
+
 def handle(argv):
     """ml_utils.worker target (mu-worker serve --target scripts.bench.optim_step_fast:handle): one request = one
     CLI invocation of this script, in a warm process (torch, CUDA, Inductor caches already up). Pass
@@ -221,6 +339,12 @@ def main(argv=None):
                     help="iid: N(0, 1e-6) grads (step timing); lowrank: structured grads for refresh timing")
     ap.add_argument("--compare", type=int, default=0,
                     help="exactness instead of timing: two --arm (A, B), this many lockstep steps (compare_arms)")
+    ap.add_argument("--graph_exact", type=int, default=0,
+                    help="exactness of --optim_cuda_graph instead of timing: per --arm, this many steps replayed vs "
+                         "the same steps ungraphed on the same compiled instance from one snapshot (graph_exact)")
+    ap.add_argument("--graph_exact_warm", type=int, default=2,
+                    help="steps before the snapshot (2: the eager first step and the ungraphed warm step, so the "
+                         "replayed run starts with a capture)")
     a = ap.parse_args(argv)
     global FULLGRAPH
     FULLGRAPH = a.fullgraph
@@ -249,7 +373,14 @@ def main(argv=None):
         if a.out:
             with open(a.out, "a") as f:
                 f.write(json.dumps(rec) + "\n")
-    for spec in ([] if a.compare else a.arm):
+    for spec in (a.arm if a.graph_exact else []):
+        rec = graph_exact(spec, a.graph_exact, a.graph_exact_warm)
+        print(json.dumps(rec), flush=True)
+        recs.append(rec)
+        if a.out:
+            with open(a.out, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+    for spec in ([] if a.compare or a.graph_exact else a.arm):
         name, rest = spec.split("=", 1)
         cell, extra = rest.split(":", 1)
         rec = time_arm(name, cell, extra, a.steps, a.warmup, a.refresh, a.refresh_profile, a.grad_model,

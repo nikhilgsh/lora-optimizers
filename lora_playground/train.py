@@ -834,6 +834,12 @@ def make_parser():
                              "fused step passes (one momentum read for the update and next step's conditioner "
                              "energies; the update norm from r x r quantities; the output product adds into the "
                              "parameters), lora_playground.step_compile._dimuon_whole_fused")
+    parser.add_argument("--optim_cuda_graph", action=argparse.BooleanOptionalAction, default=False,
+                        help="with --step_compile_mode set (kl-lowrank/kl-diag-polar-lora with --cw_stacked_state, or "
+                             "dimuon-lora with --dimuon_stacked_state): capture the steady-state compiled optimizer "
+                             "step into one torch.cuda.CUDAGraph and replay it (no dynamo guards, no CUDA-graph-tree "
+                             "bookkeeping, no per-kernel launches); compiled in Inductor's default mode. Refresh, "
+                             "eager and first steps run ungraphed and the graph is re-captured after them. Default off")
     parser.add_argument("--attn_implementation", default="sdpa",
                         choices=["eager", "sdpa", "flash_attention_2",
                                  "flash_attention_4", "auto"],
@@ -2943,6 +2949,8 @@ def main():
         raise ValueError("--dimuon_stacked_state is a dimuon-lora option and needs --step_compile_mode")
     if getattr(args, "dimuon_fused_step", False) and not getattr(args, "dimuon_stacked_state", False):
         raise ValueError("--dimuon_fused_step needs --dimuon_stacked_state")
+    if getattr(args, "optim_cuda_graph", False) and args.step_compile_mode is None:
+        raise ValueError("--optim_cuda_graph needs --step_compile and --step_compile_mode")
     if args.step_compile:
         from lora_playground.step_compile import enable_step_compile
         if args.step_compile_mode is None:
@@ -2952,7 +2960,8 @@ def main():
             from lora_playground.step_compile import is_dimuon_ref
             enable_step_compile(optimizer, mode=mode, whole_step=is_dimuon_ref(optimizer),
                                 stacked=bool(getattr(args, "dimuon_stacked_state", False)),
-                                fused=bool(getattr(args, "dimuon_fused_step", False)))
+                                fused=bool(getattr(args, "dimuon_fused_step", False)),
+                                cuda_graph=bool(getattr(args, "optim_cuda_graph", False)))
     # Schedule-Free outer loop (--schedule_free on): wraps the built (and step-compiled) optimizer; off returns it
     # unchanged. Before the resume, which restores the wrapper's z / x and sets the params to y.
     optimizer = schedule_free.from_args(args, optimizer)

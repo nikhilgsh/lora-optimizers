@@ -2895,7 +2895,7 @@ class CurvatureWhitenLoRA(Optimizer):
                 ent["lowrank"] = tuple(x[j].detach().clone() for x in (UA, kA, UB, kB))
 
     def enable_step_compile(self, mode=None, fullgraph=False, backend="inductor", dynamic=None,
-                            static_step=None):
+                            static_step=None, cuda_graph=False):
         """Compile the per-step numeric body (`_cw_apply_grouped`).
 
         Differences from the eager step, all confined to the compiled path:
@@ -2917,19 +2917,33 @@ class CurvatureWhitenLoRA(Optimizer):
         which any of that is due, or on which a balance capture is armed, runs the
         eager body instead (`_compiled_step_needs_eager`). Configs whose traced math
         would read the counter or store graph outputs across steps are refused
-        (`_static_step_unsupported`)."""
+        (`_static_step_unsupported`).
+
+        cuda_graph: the static step is captured into a torch.cuda.CUDAGraph and replayed (`_cg_step`); the compile
+        mode is then the Inductor default (the manual graph replaces reduce-overhead's graph trees, which cannot
+        nest in a capture). Refused where the traced body reads host state that changes between steps
+        (`_cuda_graph_unsupported`)."""
         if getattr(self, "head_split_msign", "off") != "off":
             raise ValueError("head_split_msign is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
         if getattr(self, "head_block_base", "off") != "off":
             raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
+        if cuda_graph:
+            why = self._cuda_graph_unsupported()
+            if why:
+                raise ValueError(f"cuda_graph compiled optimizer step does not support {why}")
+            mode = None if mode in ("reduce-overhead", "max-autotune") else mode
+            static_step = True
         cudagraphs = mode in ("reduce-overhead", "max-autotune")
         self._static_step = cudagraphs if static_step is None else bool(static_step)
         if self._static_step:
             why = self._static_step_unsupported()
             if why:
                 raise ValueError(f"static-step compiled optimizer step does not support {why}")
+        self._cuda_graph = bool(cuda_graph)
+        self._cg_drop()
+        self._cg_warm = False
         self._step_compiled = torch.compile(self._cw_apply_grouped, mode=mode, fullgraph=fullgraph,
                                             backend=backend, dynamic=dynamic)
         self._compile_reset()
@@ -2954,6 +2968,63 @@ class CurvatureWhitenLoRA(Optimizer):
         )
         bad = [why for cond, why in checks if cond]
         return ", ".join(bad) or None
+
+    def _cuda_graph_unsupported(self):
+        """Reason a captured step would replay stale host state, or None. The graph holds every address the body
+        reads (stacked state: the factors, grads and momenta are fixed buffers) and every python value it was traced
+        with; the configs below change one of those between steps."""
+        checks = (
+            (not getattr(self, "cw_stacked_state", False), "cw_stacked_state off (the pair grads are not fixed buffers)"),
+            (getattr(self, "_sk_batched", False), "sketch_batched (a per-step slot index in the trace)"),
+            (getattr(self, "_pq_on", False), "lowrank_floor_ref='prequential'"),
+            (getattr(self, "_lf_on", False), "lowrank_floor_ref='lambda_max'"),
+            (getattr(self, "_hb_on", False), "head_block_base"),
+            (getattr(self, "_rsw_on", False), "cw_rside_whiten"),
+            (getattr(self, "cw_rside_switch_step", None) is not None, "cw_rside_switch (a per-step ramp)"),
+            (getattr(self, "_rside_decoupled", False), "cw_rside_estimator / cw_rside_direction"),
+            (int(os.environ.get("WORLD_SIZE", "1")) > 1, "DDP"),
+        )
+        bad = [why for cond, why in checks if cond]
+        return ", ".join(bad) or None
+
+    # cuda_graph state: the captured graph (None = capture on the next plain step), its memory pool (kept across
+    # re-captures) and whether one ungraphed compiled step has run since enable_step_compile.
+    _cuda_graph = False
+    _cg = None
+    _cg_pool = None
+    _cg_warm = False
+
+    def _cg_drop(self):
+        """Something the graph was captured on may have changed (a refresh, a checkpoint load, an eager body):
+        re-capture on the next plain step."""
+        self._cg = None
+
+    def _cg_body(self, lr_t, cb, b1, eps):
+        self._graph_step = -1          # the trace never reads the counter (see enable_step_compile)
+        try:
+            self._step_compiled(lr_t, cb, b1, eps)
+        finally:
+            self._graph_step = None
+        for g in self._stk.values():
+            g["gA"].zero_(); g["gB"].zero_()
+
+    def _cg_step(self, lr_t, cb, b1, eps):
+        """The static compiled step through the manual CUDA graph. The first plain step after enable_step_compile
+        runs ungraphed (compile, Triton first launches, cuBLAS workspace: none of it can run under capture); the
+        next one is captured -- capture records without running, so it is then replayed -- and every later plain
+        step only replays. lr_t is the persistent `_lr_buf`, refilled outside the graph."""
+        if self._cg is None:
+            if not self._cg_warm:
+                self._cg_body(lr_t, cb, b1, eps)
+                self._cg_warm = True
+                return
+            if self._cg_pool is None:
+                self._cg_pool = torch.cuda.graph_pool_handle()
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, pool=self._cg_pool):
+                self._cg_body(lr_t, cb, b1, eps)
+            self._cg = g
+        self._cg.replay()
 
     def _compiled_step_needs_eager(self):
         """Static-step mode: whether THIS step must run the eager body, because host-side
@@ -3049,10 +3120,15 @@ class CurvatureWhitenLoRA(Optimizer):
         elif hasattr(lr, "as_tensor"):
             lr_t = lr.as_tensor(dev)
         elif static:
-            # one persistent buffer (a fill_ launch, no host-to-device copy of a new tensor)
+            # one persistent buffer (a fill_ launch, no host-to-device copy of a new tensor); refilled only when the
+            # lr moves (a constant schedule launches nothing ahead of the step)
             if getattr(self, "_lr_buf", None) is None:
                 self._lr_buf = torch.zeros((), dtype=torch.float32, device=dev)
-            lr_t = self._lr_buf.fill_(float(lr))
+                self._lr_buf_val = None
+            if getattr(self, "_lr_buf_val", None) != float(lr):
+                self._lr_buf.fill_(float(lr))
+                self._lr_buf_val = float(lr)
+            lr_t = self._lr_buf
         else:
             lr_t = torch.tensor(float(lr), dtype=torch.float32, device=dev)
         self._compile_prefill()
@@ -3061,11 +3137,18 @@ class CurvatureWhitenLoRA(Optimizer):
             # (warm-start vectors) as ordinary tensors, which the graph then updates in place.
             self._cw_apply_grouped(lr_t, cb, b1, eps)
             self._compile_warm = True
+            self._cg_drop()
             if self._compile_mode in ("reduce-overhead", "max-autotune"):
                 self._mark_static()
             return
         if static and self._compiled_step_needs_eager():
             self._cw_apply_grouped(lr_t, cb, b1, eps)
+            self._cg_drop()
+            return
+        if static and self._cuda_graph:
+            if isinstance(lr, torch.Tensor) or hasattr(lr, "as_tensor"):
+                raise ValueError("cuda_graph compiled step needs a python-float lr (a fresh tensor each step)")
+            self._cg_step(lr_t, cb, b1, eps)
             return
         if static:
             if self._compile_cudagraphs:
@@ -5573,15 +5656,22 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _stk_check(self):
         """Every pair's .data, .grad and m_A/m_B must still be the buffer views (a set_to_none, a .data swap or a
-        state reassignment would silently detach them: the step would then read stale buffers)."""
-        for idxs, g in self._stk.items():
-            for j, i in enumerate(idxs):
-                A, B = self.pairs[i]
-                st = self.pair_state[i]
-                for t, buf in ((A, g["A"]), (B, g["B"]), (A.grad, g["gA"]), (B.grad, g["gB"]),
-                               (st["m_A"], g["mA"]), (st["m_B"], g["mB"])):
-                    if t is None or t.data_ptr() != buf[j].data_ptr():
-                        raise RuntimeError(f"cw_stacked_state: pair {i} detached from its stacked buffer")
+        state reassignment would silently detach them: the step would then read stale buffers). The views'
+        addresses are cached (`_stk_ptrs`): indexing the buffers per view per step cost ~0.8 ms of host time."""
+        ptrs = getattr(self, "_stk_ptrs", None)
+        if ptrs is None or ptrs[0] is not self._stk:
+            names = ("A", "B", "gA", "gB", "mA", "mB")
+            ptrs = self._stk_ptrs = (self._stk, [(i, tuple(g[k][j].data_ptr() for k in names))
+                                                 for idxs, g in self._stk.items() for j, i in enumerate(idxs)])
+        P, S = self.pairs, self.pair_state
+        for i, want in ptrs[1]:
+            A, B = P[i]
+            st = S[i]
+            gA, gB = A.grad, B.grad
+            if (gA is None or gB is None
+                    or (A.data_ptr(), B.data_ptr(), gA.data_ptr(), gB.data_ptr(), st["m_A"].data_ptr(),
+                        st["m_B"].data_ptr()) != want):
+                raise RuntimeError(f"cw_stacked_state: pair {i} detached from its stacked buffer")
 
     def stacked_param_grad_buffers(self):
         """(factor buffers, grad buffers) for the trainer's global norms and clip (`training_kernel._stacked_buffers`),
@@ -6118,6 +6208,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """Called by checkpoint.apply_checkpoint. A checkpoint written with lowrank_floor_ref="lambda_max"
         carries lrF*_<side> state; resuming it with "diag_max" would silently change the step's metric
         mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
+        self._cg_drop()                         # the load may have replaced tensors a captured step reads
         self._core_after_load()
         self._pq_after_load()
         self._rsw_after_load()
@@ -7031,6 +7122,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return val
 
     def _set_U(self, s, js, U):
+        self._cg_drop()            # a refresh / migration: the probe columns the step reads are rebuilt
         if self._compact:
             q, sc = self._q8(U)
             jt = torch.tensor(js, device=q.device)
@@ -7502,6 +7594,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     self._refresh_members(idxs, js, side, dkey, s, step)
 
     def _refresh_members(self, idxs, js, side, dkey, s, step):
+        self._cg_drop()
         U_all, G_all = self._U(s), self._G(s, idxs, side)
         jt = torch.tensor(js, device=s["Ny"].device)
         d, k = U_all.shape[1], U_all.shape[2]

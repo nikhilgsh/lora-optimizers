@@ -26,27 +26,36 @@ from .third_party import dimuon as _dm
 
 
 def enable_step_compile(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, whole_step=False,
-                        stacked=False, fused=False):
+                        stacked=False, fused=False, cuda_graph=False):
     """Compile `optim`'s step in place; returns `optim`. Raises TypeError for an
     optimizer without a compiled path (so a caller cannot silently run eager).
     whole_step (Dimuon only): all shape groups in one graph, see `_install_dimuon`.
     stacked (Dimuon whole_step only): parameters, grads and momenta as views into one buffer per shape group, so
     the step gathers and scatters nothing (`_DimuonStacks`).
-    fused (stacked Dimuon at msign_precision fp16k only): the fused passes of `_dimuon_whole_fused`."""
+    fused (stacked Dimuon at msign_precision fp16k only): the fused passes of `_dimuon_whole_fused`.
+    cuda_graph: the steady-state compiled step is captured once into a torch.cuda.CUDAGraph and replayed (no
+    dynamo guard evaluation, no CUDA-graph-tree bookkeeping, no per-kernel launches); the compile mode is then the
+    Inductor default (the manual graph replaces reduce-overhead's graph trees, which cannot nest in a capture).
+    Stacked state only (every tensor the graph reads or writes has a fixed address). Steps that change control
+    flow run the ungraphed compiled (or eager) body and drop the graph, which is re-captured on the next plain
+    step (`CurvatureWhitenLoRA._cg_step`, `_install_dimuon_whole`)."""
     if fused and not stacked:
         raise ValueError("fused Dimuon step needs stacked=True")
     if is_dimuon_ref(optim):
         if stacked and not whole_step:
             raise ValueError("stacked Dimuon state needs whole_step=True")
+        if cuda_graph and not stacked:
+            raise ValueError("cuda_graph Dimuon step needs stacked=True")
         if stacked:
             return _install_dimuon_whole(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
-                                         stacked=True, fused=fused)
+                                         stacked=True, fused=fused, cuda_graph=cuda_graph)
         return _install_dimuon(optim, mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
                                whole_step=whole_step)
     if whole_step or stacked:
         raise TypeError(f"whole_step / stacked are Dimuon options, not {type(optim).__name__}'s")
     if isinstance(optim, CurvatureWhitenLoRA):
-        return optim.enable_step_compile(mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic)
+        return optim.enable_step_compile(mode=mode, fullgraph=fullgraph, backend=backend, dynamic=dynamic,
+                                         cuda_graph=cuda_graph)
     raise TypeError(f"no compiled step for {type(optim).__name__}")
 
 
@@ -243,6 +252,15 @@ class _DimuonStacks:
                     for j, p in enumerate(ps):
                         st[p]["momentum"] = b["M"][j]
                     b["E_ok"] = False
+                    # each view's address, so the per-step check below indexes no buffer (a select per view per
+                    # step cost ~0.6 ms of host time ahead of the step's first launch)
+                    b["ptrs"] = [(b["P"][j].data_ptr(), b["G"][j].data_ptr(), b["M"][j].data_ptr())
+                                 for j in range(len(ps))]
+                if all(p.data_ptr() == pp and p.grad is not None and p.grad.data_ptr() == pg
+                       and st[p]["momentum"].data_ptr() == pm for p, (pp, pg, pm) in zip(ps, b["ptrs"])):
+                    if self.energies and not b["E_ok"]:
+                        self._energies(b)
+                    continue
                 for j, p in enumerate(ps):
                     if p.data_ptr() != b["P"][j].data_ptr():         # a .data swap: copy the value back in
                         b["P"][j].copy_(p.detach()); p.data = b["P"][j]
@@ -256,13 +274,18 @@ class _DimuonStacks:
                     if m.data_ptr() != b["M"][j].data_ptr():
                         b["M"][j].copy_(m); st[p]["momentum"] = b["M"][j]
                         b["E_ok"] = False
-                if self.energies and not b["E_ok"]:     # energies of the stored momentum, as the step reads it
-                    s = b["M"].float().square()
-                    if b["ER"] is None:
-                        b["ER"], b["EC"] = s.sum(-1), s.sum(-2)
-                    else:
-                        b["ER"].copy_(s.sum(-1)); b["EC"].copy_(s.sum(-2))
-                    b["E_ok"] = True
+                if self.energies and not b["E_ok"]:
+                    self._energies(b)
+
+    @staticmethod
+    def _energies(b):
+        """Energies of the stored momentum, as the step reads it (in place once they exist)."""
+        s = b["M"].float().square()
+        if b["ER"] is None:
+            b["ER"], b["EC"] = s.sum(-1), s.sum(-2)
+        else:
+            b["ER"].copy_(s.sum(-1)); b["EC"].copy_(s.sum(-2))
+        b["E_ok"] = True
 
     def invalidate_energies(self):
         """The momentum may have changed outside the fused step (an eager step writes it in place)."""
@@ -330,8 +353,14 @@ def dimuon_fused_ok(optim):
 
 
 def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor", dynamic=None, stacked=False,
-                          fused=False):
+                          fused=False, cuda_graph=False):
     eager_step = type(optim).step
+    if cuda_graph:
+        if not stacked:
+            raise ValueError("cuda_graph Dimuon step needs stacked=True")
+        mode = None if mode in ("reduce-overhead", "max-autotune") else mode    # the manual graph replaces the trees
+    # on: replay (False runs the same compiled callable ungraphed: the harness's exactness check)
+    cg = {"graph": None, "warm": False, "key": None, "pool": None, "on": True}
     if fused and not dimuon_fused_ok(optim):
         raise ValueError("the fused Dimuon step needs dimuon_msign gram at msign_precision fp16k (ns_steps >= 3), "
                          "fp32 state and bf16 momentum")
@@ -393,9 +422,19 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                     for _, _, b in out:
                         b["G"].mul_(optim.grad_scale_buf)
                 stacks.invalidate_energies()
+            cg["graph"] = None
             return eager_step(optim, closure)
         if stacked:
             stacks.sync()
+        use_graph = cuda_graph and cg["on"]
+        if use_graph:
+            hp = tuple((group["lr"], group["beta1"]) for group in optim.param_groups)
+            if cg["graph"] is not None and hp == cg["key"]:
+                cg["graph"].replay()         # the steady state: one launch, no guards, no per-group python
+                return None
+            if cg["graph"] is not None and tuple(b for _, b in hp) != tuple(b for _, b in cg["key"]):
+                cg["graph"] = None           # beta1 is baked into the trace
+        calls = []
         for gi, group in enumerate(optim.param_groups):
             lr, beta1 = group["lr"], group["beta1"]
             shape_groups = {}
@@ -439,11 +478,35 @@ def _install_dimuon_whole(optim, mode=None, fullgraph=False, backend="inductor",
                     print("[step_compile] dimuon: static tensor addresses changed; CUDA graph re-records",
                           flush=True)
                     sig[gi] = now
+            calls.append((beta1, args))
+        if use_graph and hasattr(optim.param_groups[0]["lr"], "as_tensor"):
+            raise ValueError("cuda_graph Dimuon step needs a python-float lr (a per-matrix lr is a fresh tensor)")
+        if use_graph and cg["graph"] is not None:   # only the lr moved: its buffers were refilled above
+            cg["key"] = hp
+            cg["graph"].replay()
+            return None
+        if use_graph and cg["warm"]:
+            # capture after one ungraphed compiled step (compile, Triton first launches and cuBLAS init are done);
+            # capture records without running, so the step itself is the first replay
+            if cg["pool"] is None:
+                cg["pool"] = torch.cuda.graph_pool_handle()
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, pool=cg["pool"]):
+                for beta1, args in calls:
+                    fn_for(beta1)(args)
+            cg["graph"], cg["key"] = g, hp
+            g.replay()
+            return None
+        for beta1, args in calls:
             fn_for(beta1)(args)
+        if use_graph:
+            cg["warm"], cg["key"] = True, hp
         return None
 
     optim.step = step
     optim._step_compiled = True
+    optim._step_compile_cuda_graph = cg if cuda_graph else None
+    optim._dimuon_stacks = stacks
     optim._step_compile_whole = True
     optim._step_compile_fused = bool(fused)
     return optim

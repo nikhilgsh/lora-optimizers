@@ -190,3 +190,10 @@ def test_fused_rejects_unsupported():
     with pytest.raises(ValueError):
         enable_step_compile(DimuonGramMsign(_params(0), lr=3e-3, ns_steps=8, msign_precision="fp16k"),
                             whole_step=True, fused=True)
+
+
+def test_cuda_graph_needs_stacked_state():
+    """--optim_cuda_graph replays a graph recorded on fixed addresses: without the stacked buffers the grads are
+    fresh tensors each step, so it is refused rather than replaying stale ones."""
+    with pytest.raises(ValueError):
+        enable_step_compile(Dimuon(_params(0), lr=3e-3), whole_step=True, cuda_graph=True)
