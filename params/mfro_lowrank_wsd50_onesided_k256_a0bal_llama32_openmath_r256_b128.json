@@ -105,5 +105,8 @@
  ],
  "lora_init_a_scale": [
   "1"
+ ],
+ "lowrank_refresh_core": [
+  "eigh"
  ]
 }
