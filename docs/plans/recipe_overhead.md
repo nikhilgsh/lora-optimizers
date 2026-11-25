@@ -124,6 +124,13 @@ polon all options = `--cw_lowp_gemms ...,fold_x1,restart_h2 --cw_step_fuse ...,f
 17.36 ms; + `--cw_mfro_s_every 8`: median 15.63 (reuse steps; recompute steps ~17.4, mean ≈ 15.8); previous stack
 18.50. DiMuon `--dimuon_fused_v2 --optim_cuda_graph`: 6.49; + `--dimuon_fused_h2 restart_h2,norm_h2`: 6.11.
 
+msign iterations (`--muon_ns_steps`, Polar Express horizon-aware coefficients): offline on ckpts 112 / 562
+(`scripts/diag/msign_steps.py`, `results/timing/msign_steps.jsonl`), full-step min per-pair cosine vs the exact-polar
+step: 5 steps 0.9956 (9% error, σ of msign down to 0.87), 6 steps 0.9999985, 8 steps 0.9999991; fp16k error is the same
+at 6 and 8. Timing (`results/timing/worker/ns6_1.jsonl`, same request, all options + s every 8): 6 steps 16.38 vs 8
+steps 16.95 ms median (−0.57; recompute steps −0.58). This worker's absolute numbers sit ~1.3 ms above
+final_stack_1's; compare within a request. Not yet in a training run.
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
