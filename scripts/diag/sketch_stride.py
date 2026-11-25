@@ -41,7 +41,9 @@ before quantizing, inverted after) are the same 4.5 bits per entry; every 4-bit 
 k x k core refit for the stored basis (Vkᵀ W Vk in fp32) instead of the fp32 eigenvalues.
 Mixed-precision sketch arms (--quant): "resid8_{rn,sr}" / "residfp8_{rn,sr}" keep the fp32 core C = UᵀY (U = orth of the
 probe's top block, fixed between refreshes) and store only the residual R = (I - UUᵀ)Y in int8 / float8 (64-row absmax
-blocks, round-to-nearest or stochastic; "int8_{rn,sr}" is the control storing all of Y in int8), updated as C += (1 - b) Uᵀ inc, R <- Q(b R + (1 - b)(I - UUᵀ) inc); Y = U C + R. The q4 arms' applied basis gets one Björck step
+blocks, round-to-nearest or stochastic; "int8_{rn,sr}" is the control storing all of Y in int8; "q8resid8" combines int8 U (probe block and
+applied basis, as "q8") with the int8 residual, split on the dequantized U itself, Y = U C + R, round-to-nearest;
+"q8resid8qr" splits on the QR-orthonormalized dequantized U instead), updated as C += (1 - b) Uᵀ inc, R <- Q(b R + (1 - b)(I - UUᵀ) inc); Y = U C + R. The q4 arms' applied basis gets one Björck step
 after dequantization (without it the 4-bit basis is non-orthonormal enough that I + U(K - 1)Uᵀ goes indefinite).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
@@ -158,7 +160,7 @@ def lowrank_q(Q, k, levels):
     return g * h.unsqueeze(1) * M * h.unsqueeze(0)
 
 
-QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7}
+QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7, "q8resid8": 127, "q8resid8qr": 127}
 
 
 def _nf4_levels(dev):
@@ -244,7 +246,7 @@ def qfmt(U, name):
 
 
 QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2", "q4l2core")
-RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr")
+RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr", "q8resid8", "q8resid8qr")
 RAW8 = ("int8_rn", "int8_sr")
 
 
@@ -260,7 +262,7 @@ def int8_q(Y, gen=None):
 
 
 def resid_q(R, sto, gen):
-    q = int8_q if sto.startswith("resid8") else fp8_q
+    q = fp8_q if "fp8" in sto else int8_q
     return q(R, gen if sto.endswith("_sr") else None)
 
 
@@ -384,7 +386,8 @@ def main():
                                 st[(k, kk, sd, sto)] = [None, (QO[:, :kk] if sto == "live" else QO).clone()]
                                 continue
                             if sto in RESID:    # fp32 core C = UᵀY on span(U), low-precision residual (I - UUᵀ)Y
-                                Uo = torch.linalg.qr(Om[:, :kk]).Q
+                                # q8resid8: the split uses the stored (dequantized int8) U itself, as the step would
+                                Uo = Om[:, :kk] if sto == "q8resid8" else torch.linalg.qr(Om[:, :kk]).Q
                                 C = Uo.T @ QO
                                 st[(k, kk, sd, sto)] = [Om, Uo, C, resid_q(QO - Uo @ C, sto, gen)]
                                 continue

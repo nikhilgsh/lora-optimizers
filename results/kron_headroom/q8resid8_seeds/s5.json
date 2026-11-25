@@ -1,0 +1,88 @@
+{
+ "args": {
+  "stream_dir": "/mnt/ceph/users/nghosh/lora_query_dump/stream_polon_llama32_openmath_r256_b128_step562_L7",
+  "n_steps": 300,
+  "pairs": "49",
+  "merge": "",
+  "ks": "256",
+  "p": 16,
+  "ps": "",
+  "rows": "",
+  "live": false,
+  "quant": true,
+  "reseed": 100,
+  "strides": "2",
+  "stores": "bf16_rn,q8,resid8_rn,q8resid8,q8resid8qr",
+  "alt_strides": "",
+  "no_tails": true,
+  "delta": 0.0001,
+  "device": "cuda",
+  "seed": 5,
+  "out": "/mnt/home/nghosh/.tmp_scripts/qseed_parts/s5.json"
+ },
+ "n_sides": 2,
+ "rows": [
+  {
+   "pair": 49,
+   "module": "q",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7634837083941497,
+   "s2_resid8_rn_256_closed": 0.7485321771693587,
+   "s2_q8resid8_256_closed": 0.7484480009496804,
+   "s2_q8resid8qr_256_closed": 0.7483600475919396,
+   "s2_bf16_rn_256_closed": 0.7489007179260274,
+   "s2_q8_256_closed": 0.7484577135904125
+  },
+  {
+   "pair": 49,
+   "module": "q",
+   "side": "B",
+   "d": 2048,
+   "oracle256_closed": 0.6559686611764627,
+   "s2_resid8_rn_256_closed": 0.6110632959402489,
+   "s2_q8resid8_256_closed": 0.6104612736390537,
+   "s2_q8resid8qr_256_closed": 0.6099277012173979,
+   "s2_bf16_rn_256_closed": 0.6109314457624475,
+   "s2_q8_256_closed": 0.6114268657922288
+  }
+ ],
+ "summary": {
+  "oracle256": {
+   "closed_median": 0.6559686660766602,
+   "closed_min": 0.6559686660766602,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  },
+  "s2_resid8_rn_256": {
+   "closed_median": 0.6110633015632629,
+   "closed_min": 0.6110633015632629,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  },
+  "s2_q8resid8_256": {
+   "closed_median": 0.6104612946510315,
+   "closed_min": 0.6104612946510315,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  },
+  "s2_q8resid8qr_256": {
+   "closed_median": 0.6099277138710022,
+   "closed_min": 0.6099277138710022,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  },
+  "s2_bf16_rn_256": {
+   "closed_median": 0.6109314560890198,
+   "closed_min": 0.6109314560890198,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  },
+  "s2_q8_256": {
+   "closed_median": 0.6114268898963928,
+   "closed_min": 0.6114268898963928,
+   "worst_side": "q_B",
+   "hi_median": NaN
+  }
+ }
+}
