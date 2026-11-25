@@ -194,6 +194,15 @@ class OptimizerConfig:
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
     lowrank_core_only: bool = False
+    # kl-lowrank-polar-lora: the sketch probe's p random columns G. "gauss" = unit-norm Gaussian from a per-pair
+    # torch.Generator (held between steps); "rademacher" = ±1/√d from an integer hash of (pair, side, refresh step,
+    # row, column), formed inside the step (traceable, nothing held; scripts/diag/sketch_stride.py "rad" arm).
+    lowrank_probe: str = "gauss"
+    # kl-lowrank-polar-lora, compact state: bits per stored U entry. 8 = int8 (64-row absmax blocks per column);
+    # 4 = 4 bits in the same blocks with 4-bit Shampoo's linear-2 map, two rows packed per byte, plus one Björck step V <- 1.5 V - 0.5 V VᵀV after each
+    # dequantization (the raw 4-bit basis is non-orthonormal enough to make I + U(K - 1)Uᵀ indefinite;
+    # scripts/diag/sketch_stride.py "q4l2").
+    lowrank_u_bits: int = 8
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"

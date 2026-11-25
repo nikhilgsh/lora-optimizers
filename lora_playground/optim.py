@@ -5522,11 +5522,22 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
-                 lowrank_sketch_stride=1, lowrank_core_only=False, **kwargs):
+                 lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
+                 lowrank_u_bits=8, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
         self.lowrank_core_only = bool(lowrank_core_only)
+        # Probe columns G (optim_config.lowrank_probe): "rademacher" forms ±1/√d entries from an integer hash of
+        # (pair, side, refresh step, row, column) inside the step, so nothing is held (the Gaussian hold is fp32
+        # d x p per pair side) and the compiled step needs no eager prefill for G.
+        if lowrank_probe not in ("gauss", "rademacher"):
+            raise ValueError(f"lowrank_probe must be 'gauss' or 'rademacher', got {lowrank_probe!r}")
+        self.lowrank_probe = lowrank_probe
+        # Stored U precision (optim_config.lowrank_u_bits), compact state only; routed through _qU / _dqU.
+        if int(lowrank_u_bits) not in (8, 4):
+            raise ValueError(f"lowrank_u_bits must be 8 or 4, got {lowrank_u_bits!r}")
+        self.lowrank_u_bits = int(lowrank_u_bits)
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
         # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
         # step. 1 = every step (bitwise the unstrided step). The gate `_sk_on` is a host bool set in step() before the
@@ -5747,13 +5758,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     "Dw": torch.ones((n, d), dtype=torch.float32, device=dev),
                 }
                 if self._compact:
-                    store["Uq"], store["Us"] = self._q8(U0)
+                    store["Uq"], store["Us"] = self._qU(U0)
                     store["gstep"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = ("Uq", "Us", "K", "Ny", "Dw", "gstep", "nref")
                 else:
                     store["U"] = U0.contiguous()
-                    store["G"] = torch.stack([self._probe_columns(i, side, 0, d, ell - k)
-                                              for i in idxs]).to(dev)
+                    store["G"] = (torch.stack([self._probe_columns(i, side, 0, d, ell - k) for i in idxs]).to(dev)
+                                  if self.lowrank_probe == "gauss" else
+                                  torch.stack([self._gen_columns(i, side, 0, d, ell - k, dev) for i in idxs]))
                     names = ("U", "K", "Ny", "Dw", "G", "nref")
                 if self._core_mat:     # k x k cores Kc, Kh = Kc^-1/2 (I = no rank-k part yet)
                     eye_k = torch.eye(k, dtype=torch.float32, device=dev).expand(n, k, k)
@@ -6036,8 +6048,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return st["U"].half() if js is None else st["U"].index_select(0, js).half()
         d = st["Ny"].shape[1]
         if js is None:
-            return self._dq8(st["Uq"], st["Us"], d).half()
-        return self._dq8(st["Uq"].index_select(0, js), st["Us"].index_select(0, js), d).half()
+            return self._dqU(st["Uq"], st["Us"], d).half()
+        return self._dqU(st["Uq"].index_select(0, js), st["Us"].index_select(0, js), d).half()
 
     def _u16_sync(self, st):
         if "Uh" in st:
@@ -7506,17 +7518,56 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         V = q.view(n, dp // cls._QB, cls._QB, k).float() * sc.unsqueeze(2)
         return V.view(n, dp, k)[:, :d]
 
+    @staticmethod
+    def _l2_levels(dev):
+        """4-bit Shampoo's linear-2 map (arXiv 2405.18144): 16 levels ±(j/7)² on [-1, 1], dense near zero, where most
+        basis entries (~1/√d) sit."""
+        j = torch.arange(16, dtype=torch.float32, device=dev)
+        v = -1 + 2 * j / 15
+        return torch.where(j < 7, -v.square(), torch.where(j == 7, torch.zeros_like(v), v.square())).sort().values
+
+    @classmethod
+    def _q4(cls, U):
+        """U (n, d, k) fp32 -> (uint8 (n, nb*32, k): level indices of rows 2r / 2r+1 in the low / high nibble;
+        fp32 absmax scales (n, nb, k)), the `_q8` blocks with the linear-2 map (optim_config.lowrank_u_bits;
+        scripts/diag/sketch_stride.py "q4l2": worst-side closure -0.018 vs -0.052 for 15 linear levels)."""
+        n, d, k = U.shape
+        nb = -(-d // cls._QB)
+        V = torch.zeros((n, nb * cls._QB, k), dtype=U.dtype, device=U.device)
+        V[:, :d] = U
+        V = V.view(n, nb, cls._QB, k)
+        sc = V.abs().amax(2).clamp_min(1e-30)
+        L = cls._l2_levels(U.device)
+        q = torch.bucketize((V / sc.unsqueeze(2)).float().contiguous(), 0.5 * (L[1:] + L[:-1]))
+        q = q.to(torch.uint8).view(n, nb * cls._QB // 2, 2, k)
+        return q[:, :, 0] | (q[:, :, 1] << 4), sc
+
+    @classmethod
+    def _dq4(cls, q, sc, d):
+        """`_q4` inverse plus one Björck step V <- 1.5 V - 0.5 V (VᵀV) (optim_config.lowrank_u_bits)."""
+        n, dh, k = q.shape
+        L = cls._l2_levels(q.device)
+        x = L[torch.stack([(q & 15), (q >> 4)], 2).view(n, 2 * dh, k).long()]
+        V = (x.view(n, 2 * dh // cls._QB, cls._QB, k) * sc.unsqueeze(2)).view(n, 2 * dh, k)[:, :d]
+        return 1.5 * V - 0.5 * V @ (V.transpose(-2, -1) @ V)
+
+    def _qU(self, U):
+        return self._q4(U) if self.lowrank_u_bits == 4 else self._q8(U)
+
+    def _dqU(self, q, sc, d):
+        return self._dq4(q, sc, d) if self.lowrank_u_bits == 4 else self._dq8(q, sc, d)
+
     def _U(self, s):
         """This store's U (n, d, k) in fp32: the tensor itself, or (compact) its per-step
         dequantization, cached until the next write."""
         if not self._compact:
             return s["U"]
         if self._step_compiled is not None and torch.compiler.is_compiling():
-            return self._dq8(s["Uq"], s["Us"], s["Ny"].shape[1])    # traced: no id()-keyed cache
+            return self._dqU(s["Uq"], s["Us"], s["Ny"].shape[1])    # traced: no id()-keyed cache
         key = ("U", id(s))
         U = self._lr_cache.get(key)
         if U is None:
-            U = self._cache_put(key, self._dq8(s["Uq"], s["Us"], s["Ny"].shape[1]))
+            U = self._cache_put(key, self._dqU(s["Uq"], s["Us"], s["Ny"].shape[1]))
         return U
 
     def _cache_put(self, key, val, keep=2):
@@ -7532,7 +7583,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _set_U(self, s, js, U):
         self._cg_drop()            # a refresh / migration: the probe columns the step reads are rebuilt
         if self._compact:
-            q, sc = self._q8(U)
+            q, sc = self._qU(U)
             jt = torch.tensor(js, device=q.device)
             s["Uq"].index_copy_(0, jt, q); s["Us"].index_copy_(0, jt, sc)
             if "Uh" in s:     # cw_step_fuse "u16": the persistent fp16 copy follows the int8 U
@@ -7553,6 +7604,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # _probe_draw_p (set only by a resume that shrinks the oversample, `adapt_checkpoint_tensor`): draw the
         # checkpoint's wider block and keep its first p columns, so the regenerated probe is the one the sliced
         # sketch Ny was formed with (columns are normalized one by one, so slicing commutes with the norm).
+        if self.lowrank_probe == "rademacher":     # column c does not depend on p: a shrunk oversample slices
+            return self._rad_block(torch.tensor([self._probe_seed(i, side, gstep)], device=dev), d, p)[0]
         pd = max(p, getattr(self, "_probe_draw_p", None) or p)
         g = torch.Generator(device=dev).manual_seed(1000 * i + (0 if side == "A" else 1) + 7919 * gstep)
         Gn = torch.randn(d, pd, generator=g, device=dev)
@@ -7560,12 +7613,39 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Gn = Gn[:, :p]
         return Gn / Gn.norm(dim=0, keepdim=True)
 
+    @staticmethod
+    def _probe_seed(i, side, gstep):
+        return 1000 * i + (0 if side == "A" else 1) + 7919 * gstep
+
+    @staticmethod
+    def _rad_block(seed, d, p):
+        """±1/√d Rademacher columns (n, d, p) for int64 seeds (n,): entry (row, c) is a bit of a 32-bit integer hash
+        (lowbias32-style xorshift-multiply, every product < 2^63) of seed and row + 2^24 c. Traceable, no generator;
+        unit-norm columns by construction."""
+        M = 0xFFFFFFFF
+        dev = seed.device
+        idx = (torch.arange(p, device=dev, dtype=torch.int64).view(1, 1, p) << 24) \
+            + torch.arange(d, device=dev, dtype=torch.int64).view(1, d, 1)
+        x = (seed.view(-1, 1, 1).to(torch.int64) * 0x2545F491 + idx) & M
+        x = x ^ (x >> 16)
+        x = (x * 0x7FEB352D) & M
+        x = x ^ (x >> 15)
+        x = (x * 0x046CA68B) & M
+        x = x ^ (x >> 16)
+        return (((x >> 7) & 1).to(torch.float32) * 2 - 1) * d ** -0.5
+
     def _G(self, s, idxs, side):
         """Probe columns G (n, d, p): stored, or (compact) regenerated. A G restored from an
         fp32-state checkpoint (a plain lrG_<side> entry) is used until that pair's next refresh."""
         if not self._compact:
             return s["G"]
-        if self._step_compiled is not None and torch.compiler.is_compiling():
+        traced = self._step_compiled is not None and torch.compiler.is_compiling()
+        if self.lowrank_probe == "rademacher" and (s["_ckey"] not in self._G_hold if traced else
+                                                   not any(f"lrG_{side}" in self.pair_state[i] for i in idxs)):
+            ids = torch.tensor(list(idxs), device=s["gstep"].device, dtype=torch.int64)
+            seeds = 1000 * ids + (0 if side == "A" else 1) + 7919 * s["gstep"]
+            return self._rad_block(seeds, s["Ny"].shape[1], s["Ny"].shape[2] - s["K"].shape[1])
+        if traced:
             return self._G_hold[s["_ckey"]]                          # built eagerly by _compile_prefill
         # Held between steps, as the compiled step's `_G_hold` is (fp32, d x p per pair side):
         # regenerating every step cost one generator + randn + norm per pair (~900 launches)
@@ -7605,6 +7685,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return
         for idxs, gkey in self._lr_groups.items():
             for side in ("A", "B"):
+                if self.lowrank_probe == "rademacher" and not any(f"lrG_{side}" in self.pair_state[i] for i in idxs):
+                    continue      # formed in the traced step (a restored fp32-state G is held until its refresh)
                 if (gkey, side) not in self._G_hold:
                     self._G_hold[(gkey, side)] = self._G(self._lr_store[(gkey, side)], list(idxs), side)
 
@@ -18287,6 +18369,8 @@ def build_optimizer(
     lowrank_refresh_core: str = "eigh",
     lowrank_sketch_stride: int = 1,
     lowrank_core_only: bool = False,
+    lowrank_probe: str = "gauss",
+    lowrank_u_bits: int = 8,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",

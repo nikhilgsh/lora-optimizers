@@ -34,7 +34,8 @@ blocks of 64 rows, symmetric absmax, 127 / 7 levels) -- the probe's top block is
 the scored fit applies the dequantized top-k basis of the final fit (the step whitens with U, not with its fp32
 original); "fp8_rn" / "fp8_sr" store Ny as float8 e4m3 (same 64-row absmax blocks scaled to 448) between steps, with
 round-to-nearest or stochastic rounding; "q4_fp8_sr" combines both; "rad" replaces the Gaussian block G by
-Rademacher ±1/√d columns (bf16 round-to-nearest Ny, as the bf16_rn arm). The q4 arms' applied basis gets one Björck step
+Rademacher ±1/√d columns (bf16 round-to-nearest Ny, as the bf16_rn arm); "q4l2" stores U with 4-bit Shampoo's
+linear-2 map (quant4_bjorck: 16 levels ±(j/7)², Björck step included) instead of q4's 15 linear levels. The q4 arms' applied basis gets one Björck step
 after dequantization (without it the 4-bit basis is non-orthonormal enough that I + U(K - 1)Uᵀ goes indefinite).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
@@ -138,8 +139,8 @@ def lowrank_q(Q, k, levels):
     g = lam.log().mean().exp()
     ln = lam / g
     idx = torch.argsort(ln - 1 - ln.log(), descending=True)[:k]
-    Vk = blockq(V[:, idx], levels)
-    if levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
+    Vk = quant4_bjorck(V[:, idx]).to(V.dtype) if levels == 0 else blockq(V[:, idx], levels)
+    if 0 < levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
         Vk = 1.5 * Vk - 0.5 * Vk @ (Vk.T @ Vk)
     M = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype) + (Vk * (ln[idx] - 1)) @ Vk.T
     h = dvec.sqrt()
@@ -200,7 +201,7 @@ def main():
     rws = [int(x) for x in a.rows.split(",") if x]
     stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
               + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ())
-              + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad") if a.quant else ()))
+              + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad", "q4l2") if a.quant else ()))
     if a.stores:
         assert set(a.stores.split(",")) <= set(stores), a.stores
         stores = tuple(x for x in stores if x in a.stores.split(","))
@@ -260,6 +261,8 @@ def main():
                             if sto == "rad":    # Rademacher Gaussian block: ±1/√d entries (unit columns, 1 bit each)
                                 R = torch.randint(0, 2, (d, Om.shape[1] - kk), generator=gen, device=dev).to(Qw.dtype)
                                 Om = torch.cat([Om[:, :kk], (2 * R - 1) / d ** 0.5], 1)
+                            if sto == "q4l2":   # 4-bit Shampoo's linear-2 map (+ Björck) for the stored U
+                                Om = torch.cat([quant4_bjorck(Om[:, :kk]), Om[:, kk:]], 1)
                             if sto in QLEV:     # the probe's top block is the stored (dequantized) U
                                 Om = torch.cat([blockq(Om[:, :kk], QLEV[sto]), Om[:, kk:]], 1)
                             QO = Qw @ Om
@@ -321,7 +324,7 @@ def main():
                                 Y.copy_(bf16_rn(Y))
                             elif sto == "bf16_sr":
                                 Y.copy_(bf16_sr(Y, gen))
-                            elif sto == "rad":
+                            elif sto in ("rad", "q4l2"):
                                 Y.copy_(bf16_rn(Y))
                             elif sto == "fp8_rn":
                                 Y.copy_(fp8_q(Y))
@@ -365,6 +368,7 @@ def main():
                     Ql = sq.unsqueeze(1) * Ql * sq.unsqueeze(0)
                     Qs = Ql + torch.diag((diag[k].float() - Ql.diagonal()).clamp_min(0))
                     fits[f"s{sd}_{sto}_{kk}"] = (lowrank_q(damp(Qs, a.delta), kk, QLEV[sto]) if sto in QLEV
+                                                 else lowrank_q(damp(Qs, a.delta), kk, 0) if sto == "q4l2"
                                                  else lowrank(damp(Qs, a.delta), kk))
             for n, S in fits.items():
                 row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
