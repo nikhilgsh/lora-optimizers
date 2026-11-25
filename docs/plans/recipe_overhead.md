@@ -169,6 +169,11 @@ but rows cut only the Zw reads and flops; the sketch kernels' bytes are dominate
 per sketching step) and Ω, which stride skips and rows do not. Rejected: no time saving over stride 2 to buy with a
 3× worse worst side (64 rows).
 
+Stride 2 + 6-step msign in training (group `s2ns6_polon_wsd50_k256_s562_llama32_openmath_r256_b128`, the sketch A/B's
+branch at step 562): eval minus the sketch A/B base at 625 / 750 / 875 / 1000 / 1125: −0.00004, +0.00006, +0.00001,
++0.00006, +0.00008 (final 0.34585 vs 0.34577). Adopted as the launcher default (0904c765: positional 56
+`lowrank_sketch_stride` = 2, `msign_iters` = 6).
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
