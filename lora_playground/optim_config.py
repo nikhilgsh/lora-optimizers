@@ -203,6 +203,11 @@ class OptimizerConfig:
     # dequantization (the raw 4-bit basis is non-orthonormal enough to make I + U(K - 1)Uᵀ indefinite;
     # scripts/diag/sketch_stride.py "q4l2").
     lowrank_u_bits: int = 8
+    # kl-lowrank-polar-lora, compact state: storage of the sketch Ny. "dense" = Ny (bf16); "resid8" = an fp32 core
+    # C = UᵀNy (k x l) plus the residual R = Ny - U C in int8 (64-row absmax blocks, round-to-nearest), U the stored
+    # U (fixed between refreshes). Offline it matches bf16 Ny (scripts/diag/sketch_stride.py "q8resid8"); plain int8
+    # Ny does not ("int8_rn").
+    lowrank_ny_store: str = "dense"
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"

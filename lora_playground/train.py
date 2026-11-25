@@ -1291,6 +1291,9 @@ def make_parser():
     parser.add_argument("--lowrank_u_bits", type=int, choices=(8, 4), default=8,
                         help="kl-lowrank-polar-lora, --lowrank_state compact: bits per stored U entry; 4 = packed "
                              "int4 + one Björck step per dequantization (optim_config.lowrank_u_bits).")
+    parser.add_argument("--lowrank_ny_store", choices=("dense", "resid8"), default="dense",
+                        help="kl-lowrank-polar-lora, --lowrank_state compact: sketch storage; resid8 = fp32 core UᵀNy "
+                             "+ int8 residual (optim_config.lowrank_ny_store).")
     parser.add_argument("--lowrank_stagger", type=int, default=1,
                         help="kl-lowrank-polar-lora: refresh pairs in this many phases across each refresh "
                              "period (1 = all pairs at once).")
@@ -2317,6 +2320,9 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
     if getattr(args, "lowrank_u_bits", 8) != 8 and (effective_optimizer != "kl-lowrank-polar-lora"
                                                     or getattr(args, "lowrank_state", "fp32") != "compact"):
         raise ValueError("--lowrank_u_bits 4 is a kl-lowrank-polar-lora --lowrank_state compact option")
+    if getattr(args, "lowrank_ny_store", "dense") != "dense" and (effective_optimizer != "kl-lowrank-polar-lora"
+                                                                  or getattr(args, "lowrank_state", "fp32") != "compact"):
+        raise ValueError("--lowrank_ny_store resid8 is a kl-lowrank-polar-lora --lowrank_state compact option")
     if getattr(args, "lowrank_probe", "gauss") != "gauss" and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_probe is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_sketch_stride", 1) != 1 and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2428,6 +2434,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
         lowrank_probe=getattr(args, "lowrank_probe", "gauss"),
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
+        lowrank_ny_store=getattr(args, "lowrank_ny_store", "dense"),
         msign_precision=getattr(args, "msign_precision", "fp32"),
         dimuon_msign=getattr(args, "dimuon_msign", "vendored"),
         cw_rebalance_every=args.cw_rebalance_every,
@@ -2684,6 +2691,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_core_only": getattr(optimizer, "lowrank_core_only", getattr(args, "lowrank_core_only", False)),
             "lowrank_probe": getattr(optimizer, "lowrank_probe", getattr(args, "lowrank_probe", "gauss")),
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
+            "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
             "dimuon_msign": args.dimuon_msign,
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),

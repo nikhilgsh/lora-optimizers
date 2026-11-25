@@ -5523,7 +5523,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
-                 lowrank_u_bits=8, **kwargs):
+                 lowrank_u_bits=8, lowrank_ny_store="dense", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5538,6 +5538,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if int(lowrank_u_bits) not in (8, 4):
             raise ValueError(f"lowrank_u_bits must be 8 or 4, got {lowrank_u_bits!r}")
         self.lowrank_u_bits = int(lowrank_u_bits)
+        # Sketch storage (optim_config.lowrank_ny_store): "dense" = Ny itself (bf16 compact / fp32); "resid8" = the
+        # fp32 core C = UᵀNy (k x l) plus the residual R = Ny - U C in int8 (_q8 blocks), U the stored U, which is
+        # fixed between a pair's refreshes; read and written only through _ny_get / _ny_set / _ny_ema.
+        if lowrank_ny_store not in ("dense", "resid8"):
+            raise ValueError(f"lowrank_ny_store must be 'dense' or 'resid8', got {lowrank_ny_store!r}")
+        self.lowrank_ny_store = lowrank_ny_store
+        self._ny_resid = lowrank_ny_store == "resid8"
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
         # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
         # step. 1 = every step (bitwise the unstrided step). The gate `_sk_on` is a host bool set in step() before the
@@ -5753,14 +5760,23 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 store = {
                     "nref": torch.zeros((n,), dtype=torch.int64, device=dev),
                     "K": torch.ones((n, k), dtype=torch.float32, device=dev),
-                    "Ny": torch.zeros((n, d, ell), device=dev,
-                                      dtype=torch.bfloat16 if self._compact else torch.float32),
                     "Dw": torch.ones((n, d), dtype=torch.float32, device=dev),
                 }
+                if self._ny_resid:
+                    if not self._compact:
+                        raise ValueError("lowrank_ny_store='resid8' needs lowrank_state='compact' (the split uses the "
+                                         "stored int8 U)")
+                    store["Nyq"], store["Nys"] = self._q8(torch.zeros((n, d, ell), device=dev))
+                    store["Nyc"] = torch.zeros((n, k, ell), dtype=torch.float32, device=dev)
+                    ny_names = ("Nyq", "Nys", "Nyc")
+                else:
+                    store["Ny"] = torch.zeros((n, d, ell), device=dev,
+                                              dtype=torch.bfloat16 if self._compact else torch.float32)
+                    ny_names = ("Ny",)
                 if self._compact:
                     store["Uq"], store["Us"] = self._qU(U0)
                     store["gstep"] = torch.zeros((n,), dtype=torch.int64, device=dev)
-                    names = ("Uq", "Us", "K", "Ny", "Dw", "gstep", "nref")
+                    names = ("Uq", "Us", "K") + ny_names + ("Dw", "gstep", "nref")
                 else:
                     store["U"] = U0.contiguous()
                     store["G"] = (torch.stack([self._probe_columns(i, side, 0, d, ell - k) for i in idxs]).to(dev)
@@ -6041,12 +6057,57 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._sm_count = (torch.cuda.get_device_properties(torch.cuda.current_device()).multi_processor_count
                           if "mgram_split" in parts and torch.cuda.is_available() else 0)
 
+    # ── sketch storage (lowrank_ny_store) ──────────────────────────────────────
+    def _ny_dims(self, s):
+        """(n, d, l) of a store's sketch Ny, whatever its storage."""
+        c = s["Nyc"] if self._ny_resid else s["Ny"]
+        return s["Dw"].shape[0], s["Dw"].shape[1], c.shape[-1]
+
+    def _ny_get(self, s, jt=None):
+        """The sketch Ny (n, d, l) in fp32, or its rows jt (a device index tensor)."""
+        if not self._ny_resid:
+            Ny = s["Ny"] if jt is None else s["Ny"].index_select(0, jt)
+            return Ny.float()
+        U, C, q, sc = self._U(s), s["Nyc"], s["Nyq"], s["Nys"]
+        if jt is not None:
+            U, C, q, sc = (x.index_select(0, jt) for x in (U, C, q, sc))
+        return U @ C + self._dq8(q, sc, U.shape[1])
+
+    def _ny_set(self, s, Ny, jt=None, U=None):
+        """Store Ny (fp32; all rows, or rows jt). resid8: C = UᵀNy, R = Ny - U C rounded to int8, U = the stored U
+        (rows jt), or `U` when the caller already holds it."""
+        if not self._ny_resid:
+            if jt is None:
+                s["Ny"].copy_(Ny)
+            else:
+                s["Ny"].index_copy_(0, jt, Ny.to(s["Ny"].dtype))
+            return
+        if U is None:
+            U = self._U(s) if jt is None else self._U(s).index_select(0, jt)
+        C = U.transpose(-2, -1) @ Ny
+        q, sc = self._q8(Ny - U @ C)
+        if jt is None:
+            s["Nyc"].copy_(C); s["Nyq"].copy_(q); s["Nys"].copy_(sc)
+        else:
+            s["Nyc"].index_copy_(0, jt, C); s["Nyq"].index_copy_(0, jt, q); s["Nys"].index_copy_(0, jt, sc)
+
+    def _ny_ema(self, s, inc, cb):
+        """resid8: Ny <- cb Ny + (1 - cb) inc as C <- cb C + (1 - cb) Uᵀ inc (fp32) and R <- int8(cb Ny + (1 - cb) inc
+        - U C) (scripts/diag/sketch_stride.py "q8resid8": the split on the stored U itself)."""
+        U = self._U(s)
+        ci = U.transpose(-2, -1) @ inc
+        s["Nyc"].mul_(cb).add_(ci, alpha=1.0 - cb)
+        # R_new = cb R + (1 - cb)(inc - U Uᵀ inc): Ny_new - U C_new with Ny = U C + R
+        R = self._dq8(s["Nyq"], s["Nys"], U.shape[1]).mul_(cb).add_(inc - U @ ci, alpha=1.0 - cb)
+        q, sc = self._q8(R)
+        s["Nyq"].copy_(q); s["Nys"].copy_(sc)
+
     def _u16_of(self, st, js=None):
         """fp16 U of a store (all members, or the rows `js`, a device index tensor): exactly the `_dq8(...).half()`
         (compact) or `U.half()` (fp32 state) the step would form."""
         if not self._compact:
             return st["U"].half() if js is None else st["U"].index_select(0, js).half()
-        d = st["Ny"].shape[1]
+        d = st["Dw"].shape[1]
         if js is None:
             return self._dqU(st["Uq"], st["Us"], d).half()
         return self._dqU(st["Uq"].index_select(0, js), st["Us"].index_select(0, js), d).half()
@@ -6275,6 +6336,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for side, g, K in (("A", gA, None if Ks is None else Ks[0]),
                                ("B", gB.transpose(-2, -1), None if Ks is None else Ks[1])):
                 s = self._store(idxs, side)
+                if self._ny_resid:
+                    raise ValueError("lowrank_ny_store='resid8' is not implemented for the fused / batched sketch")
                 out = sketch_update(s["Ny"], g.float(), s["Dw"].rsqrt(), K, lr[side][0], self._G(s, idxs, side),
                                     cb, check=not traced, gs=gs, wide="sketch_wide" in fp, sq=want_sq)
                 if want_sq:     # column sums of squares of the g passed (raw under sketch_g: times s²)
@@ -6286,6 +6349,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             key = (self._lr_groups[tuple(idxs)], side)
             bufs = self._sk_bufs.get(key)
             n, r, d = g.shape
+            if self._ny_resid:
+                raise ValueError("lowrank_ny_store='resid8' is not implemented for the fused / batched sketch")
             ell = s["Ny"].shape[-1]
             if bufs is None:
                 if traced:
@@ -7254,8 +7319,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         are deterministic in their inputs. CPU stores are skipped."""
         done = set()
         for s in self._lr_store.values():
-            dev = s["Ny"].device
-            n, d, ell = s["Ny"].shape
+            dev = s["Dw"].device
+            n, d, ell = self._ny_dims(s)
             k = s["K"].shape[1]
             if dev.type != "cuda" or (dev, n, d, ell) in done:
                 continue
@@ -7563,11 +7628,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if not self._compact:
             return s["U"]
         if self._step_compiled is not None and torch.compiler.is_compiling():
-            return self._dqU(s["Uq"], s["Us"], s["Ny"].shape[1])    # traced: no id()-keyed cache
+            return self._dqU(s["Uq"], s["Us"], s["Dw"].shape[1])    # traced: no id()-keyed cache
         key = ("U", id(s))
         U = self._lr_cache.get(key)
         if U is None:
-            U = self._cache_put(key, self._dqU(s["Uq"], s["Us"], s["Ny"].shape[1]))
+            U = self._cache_put(key, self._dqU(s["Uq"], s["Us"], s["Dw"].shape[1]))
         return U
 
     def _cache_put(self, key, val, keep=2):
@@ -7644,7 +7709,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                                    not any(f"lrG_{side}" in self.pair_state[i] for i in idxs)):
             ids = torch.tensor(list(idxs), device=s["gstep"].device, dtype=torch.int64)
             seeds = 1000 * ids + (0 if side == "A" else 1) + 7919 * s["gstep"]
-            return self._rad_block(seeds, s["Ny"].shape[1], s["Ny"].shape[2] - s["K"].shape[1])
+            _, d_, ell_ = self._ny_dims(s)
+            return self._rad_block(seeds, d_, ell_ - s["K"].shape[1])
         if traced:
             return self._G_hold[s["_ckey"]]                          # built eagerly by _compile_prefill
         # Held between steps, as the compiled step's `_G_hold` is (fp32, d x p per pair side):
@@ -7657,9 +7723,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         held = hold.get(id(s))
         G = held[1] if held is not None and held[0] == tag else None
         if G is None:
-            d, ell = s["Ny"].shape[1], s["Ny"].shape[2]
+            _, d, ell = self._ny_dims(s)
             p = ell - s["K"].shape[1]
-            dev = s["Ny"].device
+            dev = s["Dw"].device
             steps = s["gstep"].tolist()
             cols = []
             for j, i in enumerate(idxs):
@@ -7700,7 +7766,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s = self._lr_store[(gkey, side)]
                 js = [j for j, i in enumerate(idxs) if f"lrU_{side}" in self.pair_state[i]]
                 if js:
-                    U = torch.stack([self.pair_state[idxs[j]].pop(f"lrU_{side}").to(s["Ny"].device).float()
+                    U = torch.stack([self.pair_state[idxs[j]].pop(f"lrU_{side}").to(s["Dw"].device).float()
                                      for j in js])
                     self._set_U(s, js, U)
 
@@ -7896,6 +7962,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
+            if self._ny_resid:
+                if legacy or any(x in self._lowp_parts for x in ("sketch", "sketch_fp16", "sketch_fp16c")):
+                    raise ValueError("lowrank_ny_store='resid8' supports only the plain fp32 sketch increment")
+                self._ny_ema(s, Zw.transpose(-2, -1) @ torch.cat([Zw @ U, Zw @ G], -1), cb)
+                if self.lowrank_live_spectrum:     # only on pairs whose U has been estimated
+                    live = (s["nref"] > 0).to(s["K"].dtype).unsqueeze(-1)
+                    upd = cb * s["K"] + (1.0 - cb) * (Zw @ U).square().sum(1)
+                    s["K"].copy_(live * upd + (1.0 - live) * s["K"])
+                continue
             Ny = s["Ny"].float() if self._compact else s["Ny"]
             if os.environ.get("LORA_ZW_STATS") == "1" and not torch.compiler.is_compiling():
                 # range probe for the fp16 sketch / fp16 Ny design (diagnostic, eager only): one JSON line per side
@@ -8082,9 +8157,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if not due:
                     continue
                 # one device check (one host sync) per (group, side) for all due members
-                dt = torch.tensor(due, device=s["Ny"].device)
-                seen = ((torch.stack([self.pair_state[idxs[j]][dkey] for j in due]).abs().amax(-1) > 0)
-                        & (s["Ny"].index_select(0, dt).abs().flatten(1).amax(-1) > 0))
+                dt = torch.tensor(due, device=s["Dw"].device)
+                if self._ny_resid:
+                    ny_seen = ((s["Nyc"].index_select(0, dt).abs().flatten(1).amax(-1) > 0)
+                               | s["Nyq"].index_select(0, dt).flatten(1).ne(0).any(-1))
+                else:
+                    ny_seen = s["Ny"].index_select(0, dt).abs().flatten(1).amax(-1) > 0
+                seen = (torch.stack([self.pair_state[idxs[j]][dkey] for j in due]).abs().amax(-1) > 0) & ny_seen
                 js = [j for j, ok in zip(due, seen.tolist()) if ok]
                 if js:
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
@@ -8094,12 +8173,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _refresh_members(self, idxs, js, side, dkey, s, step):
         self._cg_drop()
         U_all, G_all = self._U(s), self._G(s, idxs, side)
-        jt = torch.tensor(js, device=s["Ny"].device)
+        jt = torch.tensor(js, device=s["Dw"].device)
         d, k = U_all.shape[1], U_all.shape[2]
-        ell = s["Ny"].shape[2]
+        ell = self._ny_dims(s)[2]
         raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
         Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, U_all[j], G_all[j]) for j in js])
-        Y = s["Ny"].index_select(0, jt).float()
+        Y = self._ny_get(s, jt)       # read with the U it was split on, before _set_U below
         if self.lowrank_core_only and ell > k:
             Uk = Om[..., :k]
             proj = Uk @ torch.linalg.solve(Uk.transpose(-2, -1) @ Uk, Uk.transpose(-2, -1) @ Y[..., :k])
@@ -8215,6 +8294,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._step_compiled is not None:
                 self._G_hold.pop(s["_ckey"], None)
             U = self._U(s).index_select(0, jt)
+        ny_new = []
         for t, j in enumerate(js):
             i = idxs[j]
             st = self.pair_state[i]
@@ -8233,7 +8313,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 #                                                     + copy cost ~260 ms per refresh
                 Gj = s["G"][j]
             On = torch.cat([U[t], Gj], 1)
-            s["Ny"][j].copy_(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
+            ny_new.append(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
+        self._ny_set(s, torch.stack(ny_new), jt, U)
         if self._lf_on:
             self._lf_refit(s, js)
 
@@ -8361,7 +8442,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         On = torch.cat([U, Gn], -1)
         eye = torch.eye(k, dtype=Kc.dtype, device=Kc.device)
         Ny = On + U @ ((Kc - eye) @ (U.transpose(-2, -1) @ On))                                  # R̂ Om
-        s["Ny"].index_copy_(0, jt, Ny.to(s["Ny"].dtype))
+        self._ny_set(s, Ny, jt, U)
 
     def step(self, closure=None):
         self._lr_cache = {}
@@ -8382,7 +8463,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # LORA_SKETCH_GATE_LOG=1 (smoke diagnostic; syncs): one line per step with the gate and whether Ny moved
         gate_log = os.environ.get("LORA_SKETCH_GATE_LOG") == "1" and self.lowrank_rank > 0
         if gate_log:
-            ny0 = [s["Ny"].float().clone() for s in self._lr_store.values()]
+            ny0 = [self._ny_get(s).clone() for s in self._lr_store.values()]
         loss = super().step(closure)
         if getattr(self, "_sk_batched", False) and self._sk_on:
             self._sk_pending += 1
@@ -8390,7 +8471,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._sketch_flush_pending()
         if gate_log:
             self._sketch_flush_pending()
-            moved = any(not torch.equal(a, s["Ny"].float()) for a, s in zip(ny0, self._lr_store.values()))
+            moved = any(not torch.equal(a, self._ny_get(s)) for a, s in zip(ny0, self._lr_store.values()))
             print(json.dumps({"event": "sketch_gate", "step": int(self.pair_state[0]["step"]),
                               "stride": self.lowrank_sketch_stride, "sk_on": bool(self._sk_on),
                               "ny_moved": bool(moved)}), flush=True)
@@ -18371,6 +18452,7 @@ def build_optimizer(
     lowrank_core_only: bool = False,
     lowrank_probe: str = "gauss",
     lowrank_u_bits: int = 8,
+    lowrank_ny_store: str = "dense",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
