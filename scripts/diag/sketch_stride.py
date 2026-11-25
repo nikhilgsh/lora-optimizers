@@ -35,7 +35,9 @@ the scored fit applies the dequantized top-k basis of the final fit (the step wh
 original); "fp8_rn" / "fp8_sr" store Ny as float8 e4m3 (same 64-row absmax blocks scaled to 448) between steps, with
 round-to-nearest or stochastic rounding; "q4_fp8_sr" combines both; "rad" replaces the Gaussian block G by
 Rademacher ±1/√d columns (bf16 round-to-nearest Ny, as the bf16_rn arm); "q4l2" stores U with 4-bit Shampoo's
-linear-2 map (quant4_bjorck: 16 levels ±(j/7)², Björck step included) instead of q4's 15 linear levels. The q4 arms' applied basis gets one Björck step
+linear-2 map (16 levels ±(j/7)²) instead of q4's 15 linear levels; "nf4" (QLoRA normal-float levels), "nvfp4" (e2m1
+levels, 16-row blocks, e4m3 block scales) and "had_nf4" / "had_l2" (random-sign Walsh-Hadamard rotation of U's rows
+before quantizing, inverted after) are the same 4.5 bits per entry; every 4-bit format gets one Björck step (qfmt). The q4 arms' applied basis gets one Björck step
 after dequantization (without it the 4-bit basis is non-orthonormal enough that I + U(K - 1)Uᵀ goes indefinite).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
@@ -139,8 +141,8 @@ def lowrank_q(Q, k, levels):
     g = lam.log().mean().exp()
     ln = lam / g
     idx = torch.argsort(ln - 1 - ln.log(), descending=True)[:k]
-    Vk = quant4_bjorck(V[:, idx]).to(V.dtype) if levels == 0 else blockq(V[:, idx], levels)
-    if 0 < levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
+    Vk = qfmt(V[:, idx], levels) if isinstance(levels, str) else blockq(V[:, idx], levels)
+    if not isinstance(levels, str) and levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
         Vk = 1.5 * Vk - 0.5 * Vk @ (Vk.T @ Vk)
     M = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype) + (Vk * (ln[idx] - 1)) @ Vk.T
     h = dvec.sqrt()
@@ -148,6 +150,89 @@ def lowrank_q(Q, k, levels):
 
 
 QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7}
+
+
+def _nf4_levels(dev):
+    """QLoRA's NF4 construction from N(0,1) quantiles (offset 0.9677: 8 positive, 7 negative levels and an exact 0),
+    scaled to max |level| = 1."""
+    off = 0.9677
+    pos = torch.special.ndtri(torch.linspace(off, 0.5, 9, dtype=torch.float64))[:-1]
+    neg = -torch.special.ndtri(torch.linspace(off, 0.5, 8, dtype=torch.float64))[:-1]
+    v = torch.cat([pos, torch.zeros(1, dtype=torch.float64), neg]).sort().values
+    return (v / v.abs().max()).to(dev)
+
+
+def _l2_levels(dev):
+    j = torch.arange(16, dtype=torch.float64, device=dev)
+    v = -1 + 2 * j / 15
+    return torch.where(j < 7, -v.square(), torch.where(j == 7, torch.zeros_like(v), v.square())).sort().values
+
+
+_E2M1 = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+
+
+def blockq_levels(U, L, block=64, fp8_scale=False):
+    """Per column, `block`-row absmax blocks, each value to the nearest of the levels L (max |L| = 1). fp8_scale:
+    NVFP4-style block scale stored as float8 e4m3 after a per-tensor fp32 normalization."""
+    d, k = U.shape
+    pad = (-d) % block
+    X = (torch.cat([U, U.new_zeros(pad, k)]) if pad else U).view(-1, block, k)
+    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30)
+    if fp8_scale:
+        g = sc.max() / 448.0
+        sc = ((sc / g).to(torch.float8_e4m3fn).to(U.dtype) * g).clamp_min(1e-30)
+    Z = (X / sc).clamp(-1, 1)
+    L = L.to(U.dtype)
+    V = L[torch.bucketize(Z.contiguous(), 0.5 * (L[1:] + L[:-1]))] * sc
+    return V.view(-1, k)[:d]
+
+
+_HS = {}
+
+
+def hadamard_rows(X, inverse=False):
+    """Random-sign normalized Walsh-Hadamard transform of the rows of X (d a power of 2): H D X / √d, or its inverse
+    D H X / √d (H symmetric, H² = d I). Fixed signs per d (seed 0)."""
+    d = X.shape[0]
+    assert d & (d - 1) == 0, d
+    if (d, X.device) not in _HS:
+        g = torch.Generator(device="cpu").manual_seed(0)
+        _HS[(d, X.device)] = (torch.randint(0, 2, (d, 1), generator=g) * 2 - 1).to(X.device, X.dtype)
+    sg = _HS[(d, X.device)]
+    Y = X if inverse else X * sg
+    h = 1
+    Y = Y.clone()
+    while h < d:
+        Y = Y.view(d // (2 * h), 2, h, -1)
+        Y = torch.stack([Y[:, 0] + Y[:, 1], Y[:, 0] - Y[:, 1]], 1)
+        h *= 2
+    Y = Y.reshape(d, -1) / d ** 0.5
+    return Y * sg if inverse else Y
+
+
+def bjorck(V):
+    return 1.5 * V - 0.5 * V @ (V.T @ V)
+
+
+def qfmt(U, name):
+    """Stored-U round trips at 4.5 bits per entry, each followed by one Björck step (as the step's `_dq4`)."""
+    dev = U.device
+    if name == "q4l2":
+        V = blockq_levels(U, _l2_levels(dev))
+    elif name == "nf4":
+        V = blockq_levels(U, _nf4_levels(dev))
+    elif name == "nvfp4":
+        e = torch.tensor(_E2M1, dtype=torch.float64, device=dev) / 6.0
+        V = blockq_levels(U, torch.cat([-e.flip(0)[:-1], e]), block=16, fp8_scale=True)
+    elif name in ("had_nf4", "had_l2"):
+        L = _nf4_levels(dev) if name == "had_nf4" else _l2_levels(dev)
+        V = hadamard_rows(blockq_levels(hadamard_rows(U), L), inverse=True)
+    else:
+        raise ValueError(name)
+    return bjorck(V.to(U.dtype))
+
+
+QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2")
 
 
 def kl_topk(w, V, k):
@@ -201,7 +286,7 @@ def main():
     rws = [int(x) for x in a.rows.split(",") if x]
     stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
               + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ())
-              + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad", "q4l2") if a.quant else ()))
+              + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad") + QFMT if a.quant else ()))
     if a.stores:
         assert set(a.stores.split(",")) <= set(stores), a.stores
         stores = tuple(x for x in stores if x in a.stores.split(","))
@@ -261,8 +346,8 @@ def main():
                             if sto == "rad":    # Rademacher Gaussian block: ±1/√d entries (unit columns, 1 bit each)
                                 R = torch.randint(0, 2, (d, Om.shape[1] - kk), generator=gen, device=dev).to(Qw.dtype)
                                 Om = torch.cat([Om[:, :kk], (2 * R - 1) / d ** 0.5], 1)
-                            if sto == "q4l2":   # 4-bit Shampoo's linear-2 map (+ Björck) for the stored U
-                                Om = torch.cat([quant4_bjorck(Om[:, :kk]), Om[:, kk:]], 1)
+                            if sto in QFMT:     # 4.5-bit stored-U formats (+ Björck), see qfmt
+                                Om = torch.cat([qfmt(Om[:, :kk], sto), Om[:, kk:]], 1)
                             if sto in QLEV:     # the probe's top block is the stored (dequantized) U
                                 Om = torch.cat([blockq(Om[:, :kk], QLEV[sto]), Om[:, kk:]], 1)
                             QO = Qw @ Om
@@ -324,7 +409,7 @@ def main():
                                 Y.copy_(bf16_rn(Y))
                             elif sto == "bf16_sr":
                                 Y.copy_(bf16_sr(Y, gen))
-                            elif sto in ("rad", "q4l2"):
+                            elif sto == "rad" or sto in QFMT:
                                 Y.copy_(bf16_rn(Y))
                             elif sto == "fp8_rn":
                                 Y.copy_(fp8_q(Y))
@@ -368,7 +453,7 @@ def main():
                     Ql = sq.unsqueeze(1) * Ql * sq.unsqueeze(0)
                     Qs = Ql + torch.diag((diag[k].float() - Ql.diagonal()).clamp_min(0))
                     fits[f"s{sd}_{sto}_{kk}"] = (lowrank_q(damp(Qs, a.delta), kk, QLEV[sto]) if sto in QLEV
-                                                 else lowrank_q(damp(Qs, a.delta), kk, 0) if sto == "q4l2"
+                                                 else lowrank_q(damp(Qs, a.delta), kk, sto) if sto in QFMT
                                                  else lowrank(damp(Qs, a.delta), kk))
             for n, S in fits.items():
                 row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
