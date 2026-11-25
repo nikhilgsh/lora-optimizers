@@ -81,12 +81,14 @@
 #      Gram-NS inverse sqrt; always passed explicitly as --lowrank_refresh_core)
 #  52: msign_precision (OPTIONAL — default fp32; fp32 | fp16 | bf16: GEMM operand precision of the paired Gram-space
 #      PolarExpress msign, optim.msign_gram_shared; fp32 = today; always passed explicitly as --msign_precision)
-#  53: msign_iters (OPTIONAL — default 8; PolarExpress iterations of the msign, 8 = today, 5 = DiMuon's count; always
+#  53: msign_iters (OPTIONAL — default 6; PolarExpress iterations of the msign, 6 = today, 5 = DiMuon's count; always
 #      passed explicitly as --muon_ns_steps)
 #  54: lora_init_a_scale (OPTIONAL — default 1; multiplier on the LoRA A init, or on the balanced scale when 55 is
 #      balanced; always passed explicitly as --lora_init_a_scale)
 #  55: lora_init_a_rule (OPTIONAL — default none; none | balanced: A0 x sqrt(lr / (scaling sigma^2 d_in sqrt r)), so
 #      ||A0|| = ||B_1|| after the first merged-Frobenius step; always passed explicitly as --lora_init_a_rule)
+#  56: lowrank_sketch_stride (OPTIONAL — default 2; positive integer: update the Nystrom sketch on every s-th step only;
+#      always passed explicitly as --lowrank_sketch_stride)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -225,7 +227,7 @@ case "$msign_precision" in
     fp32|fp16|bf16) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: msign_precision (52) must be fp32, fp16 or bf16, got '$msign_precision'" >&2; exit 2 ;;
 esac
-msign_iters=${53:-8}
+msign_iters=${53:-6}
 case "$msign_iters" in
     ''|*[!0-9]*|0) echo "sweep_protagonist_lowrank_9k_preempt: msign_iters (53) must be a positive integer, got '$msign_iters'" >&2; exit 2 ;;
 esac
@@ -233,6 +235,10 @@ rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
 lora_init_a_scale=${54:-1}
 lora_init_a_rule=${55:-none}
+lowrank_sketch_stride=${56:-2}
+case "$lowrank_sketch_stride" in
+    ''|*[!0-9]*|0) echo "sweep_protagonist_lowrank_9k_preempt: lowrank_sketch_stride (56) must be a positive integer, got '$lowrank_sketch_stride'" >&2; exit 2 ;;
+esac
 case "$lora_init_a_rule" in
     none|balanced) ;;
     *) echo "sweep_protagonist_lowrank_9k_preempt: lora_init_a_rule (55) must be none or balanced, got '$lora_init_a_rule'" >&2; exit 2 ;;
@@ -367,6 +373,7 @@ python train_lora.py \
     --lowrank_dside_power "$lowrank_dside_power" \
     --cw_rside_whiten "$cw_rside_whiten" \
     --lowrank_refresh_core "$lowrank_refresh_core" \
+    --lowrank_sketch_stride "$lowrank_sketch_stride" \
     --lowrank_stagger "$lowrank_stagger" \
     --lowrank_innovation "$lowrank_innovation" \
     --lowrank_state "$lowrank_state" \
