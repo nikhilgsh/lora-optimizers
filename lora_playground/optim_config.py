@@ -190,6 +190,10 @@ class OptimizerConfig:
     lowrank_refresh_core: str = "eigh"
     # kl-lowrank-polar-lora: Nystrom sketch update every s-th step at decay cb^s (1 = every step).
     lowrank_sketch_stride: int = 1
+    # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
+    # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
+    # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
+    lowrank_core_only: bool = False
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"

@@ -5514,7 +5514,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_floor_ref="diag_max", lowrank_floor_pq_every=1, cw_rside_whiten="msign",
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
-                 lowrank_sketch_stride=1, **kwargs):
+                 lowrank_sketch_stride=1, lowrank_core_only=False, **kwargs):
+        # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
+        # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
+        # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
+        self.lowrank_core_only = bool(lowrank_core_only)
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
         # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
         # step. 1 = every step (bitwise the unstrided step). The gate `_sk_on` is a host bool set in step() before the
@@ -8006,6 +8010,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
         Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, U_all[j], G_all[j]) for j in js])
         Y = s["Ny"].index_select(0, jt).float()
+        if self.lowrank_core_only and ell > k:
+            Uk = Om[..., :k]
+            proj = Uk @ torch.linalg.solve(Uk.transpose(-2, -1) @ Uk, Uk.transpose(-2, -1) @ Y[..., :k])
+            est = (s["nref"].index_select(0, jt) > 0).view(-1, 1, 1)
+            Y = torch.cat([torch.where(est, proj, Y[..., :k]), Y[..., k:]], -1)
         Dw = s["Dw"].index_select(0, jt)
         eye = torch.eye(ell, device=Y.device)
         # rank-l Nyström of R (coordinates whitened by Dw). Stability shift nu (Tropp et
@@ -18269,6 +18278,7 @@ def build_optimizer(
     lowrank_dside_power: float = 1.0,
     lowrank_refresh_core: str = "eigh",
     lowrank_sketch_stride: int = 1,
+    lowrank_core_only: bool = False,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",

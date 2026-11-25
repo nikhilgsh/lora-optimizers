@@ -1280,6 +1280,10 @@ def make_parser():
                         help="kl-lowrank-polar-lora: update the Nyström sketch only on steps t with t %% s == 0, "
                              "at decay curvature_beta^s and weight 1 - curvature_beta^s (same EMA horizon); the "
                              "diagonal Q/P EMA still updates every step. 1 (default) = every step.")
+    parser.add_argument("--lowrank_core_only", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora: at each refresh keep only the projection of the sketch's U block "
+                             "onto span(U) (the k x k core Uᵀ Σ_w U), dropping the out-of-span part that rotates U; "
+                             "the Gaussian columns are kept (optim_config.lowrank_core_only).")
     parser.add_argument("--lowrank_stagger", type=int, default=1,
                         help="kl-lowrank-polar-lora: refresh pairs in this many phases across each refresh "
                              "period (1 = all pairs at once).")
@@ -2301,6 +2305,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         # core", crashed at B1); fp32 state keeps it <= 3e-4 and passed 1000 B1 steps / 5 refreshes
         raise ValueError("--lowrank_refresh_core ns needs --lowrank_state fp32 (compact state's bf16 sketch makes the ns "
                          "core indefinite); LORA_ALLOW_NS_COMPACT=1 overrides")
+    if getattr(args, "lowrank_core_only", False) and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--lowrank_core_only is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_sketch_stride", 1) != 1 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_sketch_stride is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2407,6 +2413,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
         lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
         lowrank_sketch_stride=getattr(args, "lowrank_sketch_stride", 1),
+        lowrank_core_only=getattr(args, "lowrank_core_only", False),
         msign_precision=getattr(args, "msign_precision", "fp32"),
         dimuon_msign=getattr(args, "dimuon_msign", "vendored"),
         cw_rebalance_every=args.cw_rebalance_every,
@@ -2660,6 +2667,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "cw_rside_whiten": getattr(optimizer, "cw_rside_whiten", args.cw_rside_whiten),
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "lowrank_sketch_stride": getattr(optimizer, "lowrank_sketch_stride", getattr(args, "lowrank_sketch_stride", 1)),
+            "lowrank_core_only": getattr(optimizer, "lowrank_core_only", getattr(args, "lowrank_core_only", False)),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
             "dimuon_msign": args.dimuon_msign,
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),

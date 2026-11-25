@@ -1,0 +1,13 @@
+{"event": "offload_overlap", "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "B": 16, "seq": 2048, "compile": true, "state_gb_per_dir": 1.6, "reps": 10, "fwdbwd_ms": 1601.3184814453125, "overlap_fwdbwd_ms": 1584.069580078125, "slowdown_pct": -1.0771686936142166, "copy_alone_ms": 56.4510383605957, "copy_overlapped_ms": 58.90132713317871, "pcie_gbps_per_dir_alone": 28.343145608404644, "copy_fits": true, "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562", "sec": 82.4}
+{"event": "offload_overlap", "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "B": 16, "seq": 2048, "compile": true, "state_gb_per_dir": 3.2, "reps": 10, "fwdbwd_ms": 1601.3346557617188, "overlap_fwdbwd_ms": 1582.1259765625, "slowdown_pct": -1.1995418403083047, "copy_alone_ms": 112.60587310791016, "copy_overlapped_ms": 117.61994934082031, "pcie_gbps_per_dir_alone": 28.417700708500714, "copy_fits": true, "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562", "sec": 62.8}
+{"event": "offload_overlap", "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "B": 32, "seq": 2048, "compile": true, "state_gb_per_dir": 1.6, "reps": 10, "fwdbwd_ms": 3209.9189453125, "overlap_fwdbwd_ms": 3196.734375, "slowdown_pct": -0.41074464923027687, "copy_alone_ms": 56.474687576293945, "copy_overlapped_ms": 58.923871994018555, "pcie_gbps_per_dir_alone": 28.33127669521846, "copy_fits": true, "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562", "sec": 79.2}
+            PCIe Generation
+                Max                                    : 5
+                Current                                : 5
+                Device Current                         : 5
+--
+            Link Width
+                Max                                    : 16x
+                Current                                : 16x
+        Bridge Chip
+DONE

@@ -1,0 +1,21 @@
+{
+ "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/task_1/ckpt_step562",
+ "variant": "--lowrank_state compact --lowrank_refresh_core eigh --cw_momentum_dtype bf16 --lowrank_oversample 16 --lowrank_core_only",
+ "ref": {
+  "state": "compact",
+  "momentum_dtype": "fp32",
+  "oversample": 64,
+  "core_only": false,
+  "finite": true
+ },
+ "var": {
+  "state": "compact",
+  "momentum_dtype": "bf16",
+  "oversample": 16,
+  "core_only": true,
+  "finite": true
+ },
+ "step_cos_all": 0.9998766779899597,
+ "refresh_overlap_min": 0.6241804361343384,
+ "refresh_overlap_median": 0.8529837131500244
+}
