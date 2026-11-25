@@ -37,7 +37,11 @@ round-to-nearest or stochastic rounding; "q4_fp8_sr" combines both; "rad" replac
 Rademacher ±1/√d columns (bf16 round-to-nearest Ny, as the bf16_rn arm); "q4l2" stores U with 4-bit Shampoo's
 linear-2 map (16 levels ±(j/7)²) instead of q4's 15 linear levels; "nf4" (QLoRA normal-float levels), "nvfp4" (e2m1
 levels, 16-row blocks, e4m3 block scales) and "had_nf4" / "had_l2" (random-sign Walsh-Hadamard rotation of U's rows
-before quantizing, inverted after) are the same 4.5 bits per entry; every 4-bit format gets one Björck step (qfmt). The q4 arms' applied basis gets one Björck step
+before quantizing, inverted after) are the same 4.5 bits per entry; every 4-bit format gets one Björck step (qfmt); "q4l2core" is q4l2 with the metric's
+k x k core refit for the stored basis (Vkᵀ W Vk in fp32) instead of the fp32 eigenvalues.
+Mixed-precision sketch arms (--quant): "resid8_{rn,sr}" / "residfp8_{rn,sr}" keep the fp32 core C = UᵀY (U = orth of the
+probe's top block, fixed between refreshes) and store only the residual R = (I - UUᵀ)Y in int8 / float8 (64-row absmax
+blocks, round-to-nearest or stochastic; "int8_{rn,sr}" is the control storing all of Y in int8), updated as C += (1 - b) Uᵀ inc, R <- Q(b R + (1 - b)(I - UUᵀ) inc); Y = U C + R. The q4 arms' applied basis gets one Björck step
 after dequantization (without it the 4-bit basis is non-orthonormal enough that I + U(K - 1)Uᵀ goes indefinite).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
@@ -144,7 +148,12 @@ def lowrank_q(Q, k, levels):
     Vk = qfmt(V[:, idx], levels) if isinstance(levels, str) else blockq(V[:, idx], levels)
     if not isinstance(levels, str) and levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
         Vk = 1.5 * Vk - 0.5 * Vk @ (Vk.T @ Vk)
-    M = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype) + (Vk * (ln[idx] - 1)) @ Vk.T
+    eye = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype)
+    if levels == "q4l2core":    # fp32 k x k core refit for the stored basis: Vkᵀ W Vk / g instead of diag(ln)
+        Ck = Vk.T @ (s.unsqueeze(1) * Q * s.unsqueeze(0)) @ Vk / g
+        M = eye + Vk @ (Ck - torch.eye(Ck.shape[0], dtype=Q.dtype, device=Q.device)) @ Vk.T
+    else:
+        M = eye + (Vk * (ln[idx] - 1)) @ Vk.T
     h = dvec.sqrt()
     return g * h.unsqueeze(1) * M * h.unsqueeze(0)
 
@@ -224,6 +233,8 @@ def qfmt(U, name):
     elif name == "nvfp4":
         e = torch.tensor(_E2M1, dtype=torch.float64, device=dev) / 6.0
         V = blockq_levels(U, torch.cat([-e.flip(0)[:-1], e]), block=16, fp8_scale=True)
+    elif name == "q4l2core":
+        V = blockq_levels(U, _l2_levels(dev))
     elif name in ("had_nf4", "had_l2"):
         L = _nf4_levels(dev) if name == "had_nf4" else _l2_levels(dev)
         V = hadamard_rows(blockq_levels(hadamard_rows(U), L), inverse=True)
@@ -232,7 +243,25 @@ def qfmt(U, name):
     return bjorck(V.to(U.dtype))
 
 
-QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2")
+QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2", "q4l2core")
+RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr")
+RAW8 = ("int8_rn", "int8_sr")
+
+
+def int8_q(Y, gen=None):
+    """int8 storage round trip of Y, 64-row absmax blocks per column (127 levels); gen = stochastic rounding."""
+    d, k = Y.shape
+    pad = (-d) % 64
+    X = (torch.cat([Y, Y.new_zeros(pad, k)]) if pad else Y).view(-1, 64, k)
+    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30) / 127.0
+    Z = X / sc
+    Z = Z.round() if gen is None else (Z + torch.rand(Z.shape, generator=gen, device=Z.device, dtype=Z.dtype)).floor()
+    return (Z.clamp(-127, 127) * sc).view(-1, k)[:d]
+
+
+def resid_q(R, sto, gen):
+    q = int8_q if sto.startswith("resid8") else fp8_q
+    return q(R, gen if sto.endswith("_sr") else None)
 
 
 def kl_topk(w, V, k):
@@ -284,7 +313,7 @@ def main():
     strides = [int(x) for x in a.strides.split(",")]
     ps = [int(x) for x in a.ps.split(",") if x]
     rws = [int(x) for x in a.rows.split(",") if x]
-    stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
+    stores = (RESID + RAW8 if a.quant else ()) + (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
               + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ())
               + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad") + QFMT if a.quant else ()))
     if a.stores:
@@ -354,6 +383,11 @@ def main():
                             if sto.startswith("live"):
                                 st[(k, kk, sd, sto)] = [None, (QO[:, :kk] if sto == "live" else QO).clone()]
                                 continue
+                            if sto in RESID:    # fp32 core C = UᵀY on span(U), low-precision residual (I - UUᵀ)Y
+                                Uo = torch.linalg.qr(Om[:, :kk]).Q
+                                C = Uo.T @ QO
+                                st[(k, kk, sd, sto)] = [Om, Uo, C, resid_q(QO - Uo @ C, sto, gen)]
+                                continue
                             if sto.startswith("eig"):
                                 U0, l0 = kl_topk(W0, V, kk)
                                 st[(k, kk, sd, sto)] = [None, quant4_bjorck(U0) if sto == "eig4" else U0.clone(), l0.clone()]
@@ -389,6 +423,13 @@ def main():
                                 Un, ln = kl_topk(w2, Qb @ V2, kk)
                                 st[(k, kk, sd, sto)] = [None, quant4_bjorck(Un) if sto == "eig4" else Un, ln]
                                 continue
+                            if sto in RESID:
+                                Om, Uo, C, R = st[(k, kk, sd, sto)]
+                                inc = Xw.T @ (Xw @ Om)
+                                ci = Uo.T @ inc
+                                C.mul_(b).add_(ci, alpha=1 - b)
+                                st[(k, kk, sd, sto)][3] = resid_q(b * R + (1 - b) * (inc - Uo @ ci), sto, gen)
+                                continue
                             Om, Y = st[(k, kk, sd, sto)]
                             if sto.startswith("live"):
                                 U = torch.linalg.qr(Y).Q
@@ -411,6 +452,8 @@ def main():
                                 Y.copy_(bf16_sr(Y, gen))
                             elif sto == "rad" or sto in QFMT:
                                 Y.copy_(bf16_rn(Y))
+                            elif sto in RAW8:     # control: the whole Y in int8, no core / residual split
+                                Y.copy_(int8_q(Y, gen if sto == "int8_sr" else None))
                             elif sto == "fp8_rn":
                                 Y.copy_(fp8_q(Y))
                             elif sto in ("fp8_sr", "q4_fp8_sr"):
@@ -431,6 +474,9 @@ def main():
                     if sto == "core":
                         Om, C, YG = st[(k, kk, sd, sto)]
                         Y = torch.cat([Om[:, :kk] @ C, YG], 1)
+                    elif sto in RESID:
+                        Om, Uo, C, R = st[(k, kk, sd, sto)]
+                        Y = Uo @ C + R
                     elif sto.startswith("eig"):
                         _, U, lam = st[(k, kk, sd, sto)]
                         Om = Y = None
