@@ -4055,7 +4055,10 @@ def main():
             log_event(step_timer.end_step(step))
 
         if args.halt_after_step is not None and step >= args.halt_after_step:
-            log_event({"event": "halt_after_step", "step": step})
+            log_event({"event": "halt_after_step", "step": step,
+                       **({"peak_memory_mb": torch.cuda.max_memory_allocated() / 1024**2,
+                           "allocated_memory_mb": torch.cuda.memory_allocated() / 1024**2}
+                          if device.type == "cuda" else {})})
             run_completed_cleanly = False          # retain checkpoints
             break
 

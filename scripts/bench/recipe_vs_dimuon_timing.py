@@ -29,6 +29,7 @@ ROOT = Path(setup_root(__file__))
 # (cell, production log, halt step, profiled optimizer steps)
 CELLS = [
     ("dimuon_b16", "logs/lin0_dimuon_llama32_openmath_r256/run_info/logs/log_1.out", 60, "30,31"),
+    ("adamw_b16", "logs/e2_adamw_seeds_llama32_openmath_r256_gpuxl/run_info/logs/log_0.out", 60, "30,31"),
     ("recipe_b16", "logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b16/run_info/logs/log_0.out",
      210, "30,31"),
     ("recipe_b128", "logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_0.out",
