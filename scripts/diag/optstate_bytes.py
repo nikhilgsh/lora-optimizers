@@ -65,6 +65,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--extra", default="")
     ap.add_argument("--steps", type=int, default=3)
+    ap.add_argument("--no_refresh", action="store_true", help="skip the forced low-rank refresh after the steps")
     a = ap.parse_args(argv)
     cmd = recorded_command(a.cmd_from)
     ra = make_parser().parse_args(shlex.split(cmd)[1:] + shlex.split(a.extra))
@@ -92,7 +93,7 @@ def main(argv=None):
                 (bare(**b).loss / ra.grad_accum_steps).backward()
         opt.step()
         opt.zero_grad(set_to_none=True)
-    if hasattr(opt, "_lowrank_refresh"):
+    if hasattr(opt, "_lowrank_refresh") and not a.no_refresh:
         opt._lowrank_refresh(force=True)
     torch.cuda.synchronize()
     m_after = torch.cuda.memory_allocated()
