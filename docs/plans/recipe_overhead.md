@@ -131,6 +131,20 @@ at 6 and 8. Timing (`results/timing/worker/ns6_1.jsonl`, same request, all optio
 steps 16.95 ms median (−0.57; recompute steps −0.58). This worker's absolute numbers sit ~1.3 ms above
 final_stack_1's; compare within a request. Not yet in a training run.
 
+Sketch A/B in training (group `sketch_ab_polon_wsd50_k256_s562_llama32_openmath_r256_b128`, commit 526db29c): the
+production polon b128 WSD50 lr 0.2 run resumed at step 562 on its replayed data stream, steps 563–1125 (refreshes 600,
+800, 1000), compiled step, one seed. Eval loss minus base (base 0.38551 / 0.37236 / 0.36018 / 0.35080 / 0.34577):
+
+| step | `--lowrank_oversample 16` | `--lowrank_sketch_stride 2` | parent run (eager step) |
+|---|---|---|---|
+| 625 | −0.00002 | −0.00008 | −0.00009 |
+| 750 | +0.00004 | +0.00002 | −0.00004 |
+| 875 | −0.00001 | +0.00009 | −0.00002 |
+| 1000 | −0.00008 | −0.00001 | −0.00002 |
+| 1125 | −0.00003 | +0.00008 | +0.00001 |
+
+Every gap ≤ 0.0001, a quarter of the 3-seed spread 0.0004 and the size of the compiled-vs-eager reproduction gap.
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
