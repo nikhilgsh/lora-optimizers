@@ -161,6 +161,14 @@ msign 8 / 6 / 5 steps: 5.93 / 5.39 / 5.22 (DiMuon's production launcher runs the
 `dimuon_msign_gram_wsd25_llama32_openmath_r256_b128` (gram, 6 steps, fp16, lr 0.007, seed 0) ends at eval 0.34897 vs
 the vendored 5-step run at the same lr (`bsz_dimuon_wsd25_...`) 0.34910 (Δ −0.00013 at step 1125).
 
+Row-sampled sketch (`scripts/diag/sketch_stride.py --rows`, arm `fp32_r<m>`: m of the 256 rows per sketching step,
+scaled by √(256/m); `results/kron_headroom/sketch_rowsample_polon_b128_step562.json`, layer 7, 14 sides, k = 256),
+closure minus every-step full sketch, median / worst side: 64 rows −0.011 / −0.078, 32 rows −0.026 / −0.179; stride 2
+−0.008 / −0.024, stride 4 −0.024 / −0.099, stride 8 −0.048 / −0.231. Per unit of sketch arithmetic rows beat stride,
+but rows cut only the Zw reads and flops; the sketch kernels' bytes are dominated by Ny (d × 320 fp32, read and written
+per sketching step) and Ω, which stride skips and rows do not. Rejected: no time saving over stride 2 to buy with a
+3× worse worst side (64 rows).
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,

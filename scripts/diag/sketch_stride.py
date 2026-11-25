@@ -16,7 +16,9 @@ s-th step the sketch takes S, scaled so its noise second moment is unbiased: Y +
 Two cheaper sketches (fp32, same strides): "core" keeps only the k x k core C = EMA[(Xw U)ᵀ(Xw U)] of the
 top-k block Ω = [U | G] and the Gaussian block Y_G = EMA[Xwᵀ Xw G] (d x p), and reconstructs the refresh's
 input as Y = [U C | Y_G] (dropping (I - UUᵀ) E[XwᵀXw] U, the part that rotates U); "fp32_p<n>" is the full
-sketch with n oversample columns instead of --p (n in --ps).
+sketch with n oversample columns instead of --p (n in --ps); "fp32_r<m>" is the full sketch fed, on each sketching
+step, a fresh uniform sample of m of the sample's rows (without replacement) scaled by sqrt(rows / m), so the
+increment XsᵀXs Ω is unbiased for XᵀX Ω at m / rows of the g-side arithmetic (m in --rows).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
 Streams recorded from kl-lowrank-polar-lora (`LowRankCurvatureWhitenLoRA._lowrank_observe`) carry no dense
@@ -71,6 +73,7 @@ def main():
     ap.add_argument("--ks", default="64,256")
     ap.add_argument("--p", type=int, default=64)
     ap.add_argument("--ps", default="32,16", help="extra oversample counts for the fp32_p<n> arms ('' = none)")
+    ap.add_argument("--rows", default="", help="row-sample sizes m for the fp32_r<m> arms ('' = none)")
     ap.add_argument("--reseed", type=int, default=100)
     ap.add_argument("--strides", default="1,2,4,8")
     ap.add_argument("--stores", default="", help="comma subset of the arms to run (default all)")
@@ -91,12 +94,14 @@ def main():
     ks = [int(x) for x in a.ks.split(",")]
     strides = [int(x) for x in a.strides.split(",")]
     ps = [int(x) for x in a.ps.split(",") if x]
-    stores = ("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
+    rws = [int(x) for x in a.rows.split(",") if x]
+    stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
+              + tuple(f"fp32_r{m}" for m in rws))
     if a.stores:
         assert set(a.stores.split(",")) <= set(stores), a.stores
         stores = tuple(x for x in stores if x in a.stores.split(","))
     alt = [int(x) for x in a.alt_strides.split(",")] if a.alt_strides else strides
-    run = lambda sd, sto: sd in alt if (sto == "core" or sto.startswith("fp32_p")) else True
+    run = lambda sd, sto: sd in alt if (sto == "core" or sto.startswith(("fp32_p", "fp32_r"))) else True
     acc = {}
     files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))
     files = files[:a.n_steps] if a.n_steps else files
@@ -174,6 +179,12 @@ def main():
                             if sto == "sum":
                                 S = acc[(k, sd)]
                                 Y.mul_(b).add_(S.T @ (S @ Om), alpha=(1 - b) / sd)
+                                continue
+                            if sto.startswith("fp32_r"):
+                                m = int(sto[6:])
+                                idx = torch.randperm(Xw.shape[0], generator=gen, device=dev)[:m]
+                                Xs = Xw[idx] * (Xw.shape[0] / m) ** 0.5
+                                Y.mul_(b).add_(Xs.T @ (Xs @ Om), alpha=1 - b)
                                 continue
                             Y.mul_(b).add_(Xw.T @ (Xw @ Om), alpha=1 - b)
                             if sto == "bf16_rn":
