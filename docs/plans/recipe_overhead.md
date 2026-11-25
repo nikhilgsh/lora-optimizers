@@ -145,6 +145,14 @@ production polon b128 WSD50 lr 0.2 run resumed at step 562 on its replayed data 
 
 Every gap ≤ 0.0001, a quarter of the 3-seed spread 0.0004 and the size of the compiled-vs-eager reproduction gap.
 
+Timing with 6-step msign (`results/timing/worker/sk_combo_1.jsonl`, one request, all options + s every 8): base
+16.34, `--lowrank_sketch_stride 2` 13.43 (reuse steps 13.20; recompute steps 17.41 always sketch, 8 being even),
+`--lowrank_oversample 16` 18.31 (slower: the fused sketch kernels are tuned for width 320; not a speed lever), both
+13.53. Stride 2 + s reuse under `--optim_cuda_graph`: 3 graphs (reuse/sketch-on, reuse/sketch-off, recompute), 20
+replayed steps bitwise equal to the ungraphed steps (`results/timing/worker/gx_s2_1.jsonl`). Candidate config
+`--lowrank_sketch_stride 2 --muon_ns_steps 6`: −3.5 ms vs the 8-step base in one worker (≈ 12.1 ms projected onto
+final_stack_1's 15.63); 6-step msign has no training run yet.
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
