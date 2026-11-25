@@ -2457,10 +2457,18 @@ class CurvatureWhitenLoRA(Optimizer):
         else:  # "zero"
             _minit_val = 0.0
         self.pair_state = {}
+        # precond="one-sided" (no decoupled r-side, not the eigh path): P_A, Q_B are pinned to I every step and
+        # U_A, U_B are read only by precond_method="eigh", so all four slots of every pair alias ONE r x r identity
+        # per (r, device) and the step skips their write-back (112 pairs x 4 x r^2 fp32 = 112 MB at r = 256).
+        self._rr_slots_shared = (self.precond == "one-sided" and not self._rside_decoupled
+                                 and self.precond_method != "eigh")
+        _rr_shared = {}
         for i, (A, B) in enumerate(pairs):
             r, d_in = A.shape
             d_out = B.shape[0]
             eye = torch.eye(r, dtype=torch.float32, device=A.device)
+            if self._rr_slots_shared:
+                eye = _rr_shared.setdefault((r, A.device), eye)
             self.pair_state[i] = {
                 'm_A': torch.zeros_like(A, dtype=torch.float32),   # momentum
                 'm_B': torch.zeros_like(B, dtype=torch.float32),
@@ -2499,16 +2507,16 @@ class CurvatureWhitenLoRA(Optimizer):
                 # buffer from A, B every step, so its init value is inert; it is
                 # kept zero-filled, as before.
                 # precond="one-sided": pinned to exactly I every step; init inert.
-                'P_A': (eye * RR_FREE_INIT_EPS if self.rr_factorwise
+                'P_A': (eye * RR_FREE_INIT_EPS if self.rr_factorwise else eye if self._rr_slots_shared
                         else torch.zeros((r, r), dtype=torch.float32, device=A.device)),
-                'Q_B': (eye * RR_FREE_INIT_EPS if self.rr_factorwise
+                'Q_B': (eye * RR_FREE_INIT_EPS if self.rr_factorwise else eye if self._rr_slots_shared
                         else torch.zeros((r, r), dtype=torch.float32, device=A.device)),
                 # large side: diagonal curvature = EMA of per-column / per-row
                 # gradient energy.
                 'Q': torch.full((d_in,), _minit_val, dtype=torch.float32, device=A.device),
                 'P': torch.full((d_out,), _minit_val, dtype=torch.float32, device=B.device),
-                'U_A': eye.clone(),
-                'U_B': eye.clone(),
+                'U_A': eye if self._rr_slots_shared else eye.clone(),
+                'U_B': eye if self._rr_slots_shared else eye.clone(),
                 'step': 0,
             }
             if self.soap_v:
@@ -4977,9 +4985,9 @@ class CurvatureWhitenLoRA(Optimizer):
                 grp_copy += [('v_A', vA), ('v_B', vB)]
             # A small-side group never forms the r x r Gram; its (write-only
             # on the product+gram_ns path) slot keeps its stored value.
-            if not ss_A:
+            if not ss_A and not self._rr_slots_shared:      # shared slots already hold the pinned I
                 grp_copy.append(('P_A', PA_st))
-            if not ss_B:
+            if not ss_B and not self._rr_slots_shared:
                 grp_copy.append(('Q_B', QB_st))
             if self.kl_coupled and self.center_stats:
                 grp_copy += [('gmean_A', gmA), ('gmean_B', gmB)]
