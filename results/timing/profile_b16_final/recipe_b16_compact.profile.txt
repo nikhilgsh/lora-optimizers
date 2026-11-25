@@ -1,0 +1,76 @@
+===== step 30 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         0.00%       0.000us         0.00%       0.000us       0.000us      17.622ms       106.43%      17.622ms      17.622ms             1  
+                                          _pass1_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       3.400ms        20.53%       3.400ms     425.004us             8  
+                              _sketch_accumulate_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.704ms        10.29%       1.704ms     212.962us             8  
+                            _sketch_project_wide_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.602ms         9.68%       1.602ms     200.294us             8  
+                                          _pass2_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.585ms         9.57%       1.585ms     198.118us             8  
+                                             _rr_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.487ms         8.98%       1.487ms      21.864us            68  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us       1.154ms         6.97%       1.154ms     288.394us             4  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     673.222us         4.07%     673.222us     673.222us             1  
+                                            _bmm_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     535.298us         3.23%     535.298us      33.456us            16  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     470.947us         2.84%     470.947us      52.327us             9  
+triton_poi_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     437.604us         2.64%     437.604us     437.604us             1  
+triton_poi_fused__to_copy_mul_rsqrt_transpose_unsque...         0.00%       0.000us         0.00%       0.000us       0.000us     429.156us         2.59%     429.156us     214.578us             2  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     395.940us         2.39%     395.940us     131.980us             3  
+triton_poi_fused__to_copy_mul_rsqrt_unsqueeze_view_2...         0.00%       0.000us         0.00%       0.000us       0.000us     358.946us         2.17%     358.946us      44.868us             8  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     305.026us         1.84%     305.026us     305.026us             1  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     255.298us         1.54%     255.298us     255.298us             1  
+triton_poi_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     228.866us         1.38%     228.866us     228.866us             1  
+                                         _bmm_h2_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     193.666us         1.17%     193.666us      24.208us             8  
+triton_poi_fused__to_copy_mul_rsqrt_unsqueeze_view_3...         0.00%       0.000us         0.00%       0.000us       0.000us     193.282us         1.17%     193.282us      96.641us             2  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     134.017us         0.81%     134.017us     134.017us             1  
+triton_red_fused__to_copy_linalg_vector_norm_transpo...         0.00%       0.000us         0.00%       0.000us       0.000us     133.025us         0.80%     133.025us     133.025us             1  
+        triton_poi_fused_add_cat_mul_select_transpose_6         0.00%       0.000us         0.00%       0.000us       0.000us     129.920us         0.78%     129.920us      43.307us             3  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us      81.247us         0.49%      81.247us      13.541us             6  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us      74.081us         0.45%      74.081us      74.081us             1  
+               triton_poi_fused_div_mul_rsqrt_select_13         0.00%       0.000us         0.00%       0.000us       0.000us      64.896us         0.39%      64.896us      10.816us             6  
+                                          _scast_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      51.296us         0.31%      51.296us       6.412us             8  
+triton_red_fused__to_copy_abs_add_amax_ceil_clamp_mi...         0.00%       0.000us         0.00%       0.000us       0.000us      51.042us         0.31%      51.042us      17.014us             3  
+        triton_red_fused__to_copy_linalg_vector_norm_54         0.00%       0.000us         0.00%       0.000us       0.000us      49.632us         0.30%      49.632us      49.632us             1  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us      39.936us         0.24%      39.936us      39.936us             1  
+triton_red_fused__to_copy_abs_add_amax_ceil_clamp_mi...         0.00%       0.000us         0.00%       0.000us       0.000us      34.719us         0.21%      34.719us      17.360us             2  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 19.308ms
+Self CUDA time total: 16.557ms
+
+===== step 31 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+         Optimizer.step#LowRankCurvatureWhitenLoRA.step         0.00%       0.000us         0.00%       0.000us       0.000us      14.792ms       109.36%      14.792ms      14.792ms             1  
+                                          _pass1_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       3.518ms        26.01%       3.518ms     439.802us             8  
+                                          _pass2_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.632ms        12.07%       1.632ms     204.041us             8  
+                                             _rr_kernel         0.00%       0.000us         0.00%       0.000us       0.000us       1.503ms        11.11%       1.503ms      22.106us            68  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us       1.126ms         8.33%       1.126ms     281.529us             4  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     703.268us         5.20%     703.268us     703.268us             1  
+                                            _bmm_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     554.305us         4.10%     554.305us      34.644us            16  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us     472.226us         3.49%     472.226us      52.470us             9  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     452.194us         3.34%     452.194us     150.731us             3  
+triton_poi_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     430.402us         3.18%     430.402us     430.402us             1  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     322.082us         2.38%     322.082us     322.082us             1  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     239.937us         1.77%     239.937us     239.937us             1  
+         triton_poi_fused__to_copy_mul_unsqueeze_view_3         0.00%       0.000us         0.00%       0.000us       0.000us     235.488us         1.74%     235.488us      58.872us             4  
+        triton_poi_fused__to_copy_mul_unsqueeze_view_29         0.00%       0.000us         0.00%       0.000us       0.000us     235.297us         1.74%     235.297us     235.297us             1  
+triton_poi_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us     226.913us         1.68%     226.913us     226.913us             1  
+                                         _bmm_h2_kernel         0.00%       0.000us         0.00%       0.000us       0.000us     195.327us         1.44%     195.327us      24.416us             8  
+                            triton_per_fused_mul_sum_32         0.00%       0.000us         0.00%       0.000us       0.000us     176.769us         1.31%     176.769us     176.769us             1  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us     152.417us         1.13%     152.417us     152.417us             1  
+                            triton_red_fused_mul_sum_13         0.00%       0.000us         0.00%       0.000us       0.000us     148.128us         1.10%     148.128us      49.376us             3  
+triton_red_fused__to_copy_linalg_vector_norm_transpo...         0.00%       0.000us         0.00%       0.000us       0.000us     132.481us         0.98%     132.481us     132.481us             1  
+        triton_poi_fused_add_cat_mul_select_transpose_5         0.00%       0.000us         0.00%       0.000us       0.000us     127.040us         0.94%     127.040us      42.347us             3  
+        triton_poi_fused__to_copy_mul_unsqueeze_view_37         0.00%       0.000us         0.00%       0.000us       0.000us     116.353us         0.86%     116.353us     116.353us             1  
+                            triton_red_fused_mul_sum_54         0.00%       0.000us         0.00%       0.000us       0.000us      94.656us         0.70%      94.656us      94.656us             1  
+void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_...         0.00%       0.000us         0.00%       0.000us       0.000us      82.369us         0.61%      82.369us      13.728us             6  
+triton_red_fused__to_copy_add_clamp_min_copy__gt_lin...         0.00%       0.000us         0.00%       0.000us       0.000us      72.032us         0.53%      72.032us      72.032us             1  
+triton_poi_fused_add_ceil_clamp_min_copy__div_exp2_l...         0.00%       0.000us         0.00%       0.000us       0.000us      55.328us         0.41%      55.328us      55.328us             1  
+                                          _scast_kernel         0.00%       0.000us         0.00%       0.000us       0.000us      51.904us         0.38%      51.904us       6.488us             8  
+triton_red_fused__to_copy_abs_add_amax_ceil_clamp_mi...         0.00%       0.000us         0.00%       0.000us       0.000us      51.872us         0.38%      51.872us      17.291us             3  
+                            triton_per_fused_mul_sum_15         0.00%       0.000us         0.00%       0.000us       0.000us      45.856us         0.34%      45.856us      45.856us             1  
+        triton_red_fused__to_copy_linalg_vector_norm_51         0.00%       0.000us         0.00%       0.000us       0.000us      44.801us         0.33%      44.801us      44.801us             1  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 16.199ms
+Self CUDA time total: 13.526ms
+

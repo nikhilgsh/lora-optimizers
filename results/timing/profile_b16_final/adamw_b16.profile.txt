@@ -1,0 +1,74 @@
+===== step 30 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                      Optimizer.step#LoRAPlusAdamW.step         0.00%       0.000us         0.00%       0.000us       0.000us       8.826ms       100.20%       8.826ms       8.826ms             1  
+                      Optimizer.step#LoRAPlusAdamW.step        15.70%       1.751ms        45.45%       5.069ms       5.069ms       0.000us         0.00%       8.808ms       8.808ms             1  
+                                aten::_foreach_addcdiv_         0.84%      94.120us         1.16%     129.180us      64.590us       1.969ms        22.35%       1.969ms     984.398us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.969ms        22.35%       1.969ms     218.755us             9  
+                                aten::_foreach_addcmul_         0.54%      60.388us         0.87%      96.797us      48.399us       1.479ms        16.79%       1.479ms     739.546us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.479ms        16.79%       1.479ms     164.344us             9  
+                                   aten::_foreach_lerp_         0.73%      81.820us         1.40%     155.943us      77.971us       1.438ms        16.33%       1.438ms     719.081us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.438ms        16.33%       1.438ms     159.796us             9  
+                                    aten::_foreach_mul_         0.44%      49.582us         0.78%      87.018us      43.509us     993.998us        11.28%     993.998us     496.999us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     993.998us        11.28%     993.998us     110.444us             9  
+                                    aten::_foreach_sqrt         1.25%     139.770us         5.97%     665.514us     332.757us     991.148us        11.25%     991.148us     495.574us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     991.148us        11.25%     991.148us     110.128us             9  
+                                    aten::_foreach_add_         0.96%     107.214us         2.35%     262.565us      65.641us     971.437us        11.03%     971.437us     242.859us             4  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     971.437us        11.03%     971.437us     107.937us             9  
+                                    aten::_foreach_div_         0.33%      36.348us         0.64%      71.835us      35.917us     965.580us        10.96%     965.580us     482.790us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     965.580us        10.96%     965.580us     107.287us             9  
+                                Activity Buffer Request        14.51%       1.618ms        14.51%       1.618ms       1.618ms       0.000us         0.00%       0.000us       0.000us             1  
+                                  cudaStreamIsCapturing         0.05%       5.229us         0.05%       5.229us       5.229us       0.000us         0.00%       0.000us       0.000us             1  
+                                            aten::empty         0.11%      12.367us         0.11%      12.367us       6.183us       0.000us         0.00%       0.000us       0.000us             2  
+                                               aten::to         0.01%       1.044us         0.01%       1.044us       0.522us       0.000us         0.00%       0.000us       0.000us             2  
+                                       aten::lift_fresh         0.01%       0.891us         0.01%       0.891us       0.446us       0.000us         0.00%       0.000us       0.000us             2  
+                                          aten::detach_         0.03%       3.776us         0.05%       5.968us       2.984us       0.000us         0.00%       0.000us       0.000us             2  
+                                                detach_         0.02%       2.192us         0.02%       2.192us       1.096us       0.000us         0.00%       0.000us       0.000us             2  
+                                             aten::add_         1.08%     120.530us         1.08%     120.530us       0.538us       0.000us         0.00%       0.000us       0.000us           224  
+                                       cudaLaunchKernel         2.63%     293.049us         2.63%     293.049us       4.652us       0.000us         0.00%       0.000us       0.000us            63  
+                                             aten::item         1.64%     182.498us         1.84%     205.680us       0.459us       0.000us         0.00%       0.000us       0.000us           448  
+                              aten::_local_scalar_dense         0.21%      23.182us         0.21%      23.182us       0.052us       0.000us         0.00%       0.000us       0.000us           448  
+                                    aten::empty_strided         4.36%     486.031us         4.36%     486.031us       2.170us       0.000us         0.00%       0.000us       0.000us           224  
+                                  cudaDeviceSynchronize        54.55%       6.083ms        54.55%       6.083ms       3.042ms       0.000us         0.00%       0.000us       0.000us             2  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 11.152ms
+Self CUDA time total: 8.808ms
+
+===== step 31 (profiled; optimizer.step only) =====
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                      Optimizer.step#LoRAPlusAdamW.step         0.00%       0.000us         0.00%       0.000us       0.000us       8.834ms       100.20%       8.834ms       8.834ms             1  
+                      Optimizer.step#LoRAPlusAdamW.step        16.96%       2.015ms        50.86%       6.042ms       6.042ms       0.000us         0.00%       8.816ms       8.816ms             1  
+                                aten::_foreach_addcdiv_         0.91%     107.798us         1.29%     152.744us      76.372us       1.966ms        22.30%       1.966ms     983.062us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.966ms        22.30%       1.966ms     218.458us             9  
+                                aten::_foreach_addcmul_         0.56%      66.121us         0.92%     109.548us      54.774us       1.477ms        16.75%       1.477ms     738.501us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.477ms        16.75%       1.477ms     164.111us             9  
+                                   aten::_foreach_lerp_         0.72%      86.009us         1.43%     170.297us      85.149us       1.446ms        16.41%       1.446ms     723.171us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us       1.446ms        16.41%       1.446ms     160.705us             9  
+                                    aten::_foreach_sqrt         1.09%     129.568us         5.96%     707.801us     353.901us     997.860us        11.32%     997.860us     498.930us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     997.860us        11.32%     997.860us     110.873us             9  
+                                    aten::_foreach_mul_         0.64%      75.574us         1.04%     122.985us      61.493us     996.421us        11.30%     996.421us     498.210us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     996.421us        11.30%     996.421us     110.713us             9  
+                                    aten::_foreach_add_         1.14%     135.777us         2.85%     338.404us      84.601us     972.711us        11.03%     972.711us     243.178us             4  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     972.711us        11.03%     972.711us     108.079us             9  
+                                    aten::_foreach_div_         0.32%      38.231us         0.67%      79.301us      39.650us     959.300us        10.88%     959.300us     479.650us             2  
+void at::native::(anonymous namespace)::multi_tensor...         0.00%       0.000us         0.00%       0.000us       0.000us     959.300us        10.88%     959.300us     106.589us             9  
+                                Activity Buffer Request        17.66%       2.098ms        17.66%       2.098ms       2.098ms       0.000us         0.00%       0.000us       0.000us             1  
+                                  cudaStreamIsCapturing         0.06%       7.434us         0.06%       7.434us       7.434us       0.000us         0.00%       0.000us       0.000us             1  
+                                            aten::empty         0.13%      15.453us         0.13%      15.453us       7.727us       0.000us         0.00%       0.000us       0.000us             2  
+                                               aten::to         0.01%       1.428us         0.01%       1.428us       0.714us       0.000us         0.00%       0.000us       0.000us             2  
+                                       aten::lift_fresh         0.01%       1.109us         0.01%       1.109us       0.554us       0.000us         0.00%       0.000us       0.000us             2  
+                                          aten::detach_         0.03%       3.785us         0.06%       6.887us       3.444us       0.000us         0.00%       0.000us       0.000us             2  
+                                                detach_         0.03%       3.102us         0.03%       3.102us       1.551us       0.000us         0.00%       0.000us       0.000us             2  
+                                             aten::add_         1.37%     162.889us         1.37%     162.889us       0.727us       0.000us         0.00%       0.000us       0.000us           224  
+                                       cudaLaunchKernel         2.89%     342.931us         2.89%     342.931us       5.443us       0.000us         0.00%       0.000us       0.000us            63  
+                                             aten::item         1.60%     190.419us         1.82%     215.773us       0.482us       0.000us         0.00%       0.000us       0.000us           448  
+                              aten::_local_scalar_dense         0.21%      25.354us         0.21%      25.354us       0.057us       0.000us         0.00%       0.000us       0.000us           448  
+                                    aten::empty_strided         4.51%     536.182us         4.51%     536.182us       2.394us       0.000us         0.00%       0.000us       0.000us           224  
+                                  cudaDeviceSynchronize        49.14%       5.838ms        49.14%       5.838ms       2.919ms       0.000us         0.00%       0.000us       0.000us             2  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 11.880ms
+Self CUDA time total: 8.816ms
+
