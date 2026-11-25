@@ -29,6 +29,13 @@ Eigenpair-only arms (--live; after 4-bit Shampoo, arXiv 2405.18144, Algorithm 1)
 Each sketching step forms b U diag(λ) Uᵀ + (1 - b) XwᵀXw on the span of [U | Xwᵀ] (thin QR, (k + r)² core, eigh) and keeps
 the k Ritz pairs of largest KL score λ - 1 - log λ. "eig": U in fp32; "eig4": U stored 4-bit (linear-2 map, absmax blocks
 of 64 rows per column) and rectified by one Björck step V ← 1.5 V - 0.5 V VᵀV before each use, as in the paper.
+Quantization arms (--quant): "q8" / "q4" store U as the step does (`LowRankCurvatureWhitenLoRA._q8`: per column,
+blocks of 64 rows, symmetric absmax, 127 / 7 levels) -- the probe's top block is the dequantized U from the reseed, and
+the scored fit applies the dequantized top-k basis of the final fit (the step whitens with U, not with its fp32
+original); "fp8_rn" / "fp8_sr" store Ny as float8 e4m3 (same 64-row absmax blocks scaled to 448) between steps, with
+round-to-nearest or stochastic rounding; "q4_fp8_sr" combines both; "rad" replaces the Gaussian block G by
+Rademacher ±1/√d columns (bf16 round-to-nearest Ny, as the bf16_rn arm). The q4 arms' applied basis gets one Björck step
+after dequantization (without it the 4-bit basis is non-orthonormal enough that I + U(K - 1)Uᵀ goes indefinite).
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
 Streams recorded from kl-lowrank-polar-lora (`LowRankCurvatureWhitenLoRA._lowrank_observe`) carry no dense
@@ -86,6 +93,62 @@ def quant4_bjorck(U):
     return 1.5 * V - 0.5 * V @ (V.T @ V)
 
 
+def blockq(U, levels):
+    """`LowRankCurvatureWhitenLoRA._q8` round trip with `levels` (127 = int8, 7 = int4): per column, 64-row absmax blocks."""
+    d, k = U.shape
+    pad = (-d) % 64
+    X = torch.cat([U, U.new_zeros(pad, k)]) if pad else U
+    X = X.view(-1, 64, k)
+    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30) / levels
+    return ((X / sc).round().clamp(-levels, levels) * sc).view(-1, k)[:d]
+
+
+_F8 = {}
+
+
+def fp8_q(Y, gen=None):
+    """float8 e4m3 storage round trip of Y with 64-row absmax blocks per column scaled to 448; gen = stochastic
+    rounding between the two neighbouring e4m3 magnitudes, None = round-to-nearest."""
+    d, k = Y.shape
+    pad = (-d) % 64
+    X = (torch.cat([Y, Y.new_zeros(pad, k)]) if pad else Y).view(-1, 64, k)
+    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30) / 448.0
+    Z = (X / sc).float()
+    if gen is None:
+        R = Z.to(torch.float8_e4m3fn).float()
+    else:
+        if Y.device not in _F8:
+            _F8[Y.device] = torch.arange(127, dtype=torch.uint8, device=Y.device).view(torch.float8_e4m3fn).float()
+        tab = _F8[Y.device]
+        a = Z.abs()
+        c = a.to(torch.float8_e4m3fn).view(torch.uint8).long().clamp(0, 126)
+        lo = torch.where(tab[c] > a, c - 1, c).clamp(0, 125)
+        vl, vh = tab[lo], tab[lo + 1]
+        up = torch.rand(a.shape, generator=gen, device=a.device) < (a - vl) / (vh - vl)
+        R = torch.where(up, vh, vl).copysign(Z)
+    return (R.to(Y.dtype) * sc).view(-1, k)[:d]
+
+
+def lowrank_q(Q, k, levels):
+    """structure_kl.lowrank with the top-k basis stored as the step stores U (blockq round trip)."""
+    dvec = Q.diagonal()
+    s = dvec.rsqrt()
+    lam, V = torch.linalg.eigh(s.unsqueeze(1) * Q * s.unsqueeze(0))
+    lam = lam.clamp_min(1e-12)
+    g = lam.log().mean().exp()
+    ln = lam / g
+    idx = torch.argsort(ln - 1 - ln.log(), descending=True)[:k]
+    Vk = blockq(V[:, idx], levels)
+    if levels < 127:    # int4: one Björck step V <- 1.5 V - 0.5 V VᵀV (as 4-bit Shampoo); int8 as the step stores it
+        Vk = 1.5 * Vk - 0.5 * Vk @ (Vk.T @ Vk)
+    M = torch.eye(Q.shape[0], device=Q.device, dtype=Q.dtype) + (Vk * (ln[idx] - 1)) @ Vk.T
+    h = dvec.sqrt()
+    return g * h.unsqueeze(1) * M * h.unsqueeze(0)
+
+
+QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7}
+
+
 def kl_topk(w, V, k):
     sc = w - 1 - torch.log(w.clamp_min(1e-30))
     idx = sc.topk(k).indices
@@ -113,6 +176,7 @@ def main():
     ap.add_argument("--ps", default="32,16", help="extra oversample counts for the fp32_p<n> arms ('' = none)")
     ap.add_argument("--rows", default="", help="row-sample sizes m for the fp32_r<m> arms ('' = none)")
     ap.add_argument("--live", action="store_true", help="add the sketch-free live-basis arms live / livep")
+    ap.add_argument("--quant", action="store_true", help="add the q8 / q4 / fp8_rn / fp8_sr / q4_fp8_sr arms")
     ap.add_argument("--reseed", type=int, default=100)
     ap.add_argument("--strides", default="1,2,4,8")
     ap.add_argument("--stores", default="", help="comma subset of the arms to run (default all)")
@@ -135,7 +199,8 @@ def main():
     ps = [int(x) for x in a.ps.split(",") if x]
     rws = [int(x) for x in a.rows.split(",") if x]
     stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
-              + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ()))
+              + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ())
+              + (("q8", "q4", "fp8_rn", "fp8_sr", "q4_fp8_sr", "rad") if a.quant else ()))
     if a.stores:
         assert set(a.stores.split(",")) <= set(stores), a.stores
         stores = tuple(x for x in stores if x in a.stores.split(","))
@@ -192,6 +257,11 @@ def main():
                     for sd in strides:
                         for sto in filter(lambda x: run(sd, x), stores):
                             Om = oms[int(sto[6:])] if sto.startswith("fp32_p") else oms[a.p]
+                            if sto == "rad":    # Rademacher Gaussian block: ±1/√d entries (unit columns, 1 bit each)
+                                R = torch.randint(0, 2, (d, Om.shape[1] - kk), generator=gen, device=dev).to(Qw.dtype)
+                                Om = torch.cat([Om[:, :kk], (2 * R - 1) / d ** 0.5], 1)
+                            if sto in QLEV:     # the probe's top block is the stored (dequantized) U
+                                Om = torch.cat([blockq(Om[:, :kk], QLEV[sto]), Om[:, kk:]], 1)
                             QO = Qw @ Om
                             if sto.startswith("live"):
                                 st[(k, kk, sd, sto)] = [None, (QO[:, :kk] if sto == "live" else QO).clone()]
@@ -251,6 +321,12 @@ def main():
                                 Y.copy_(bf16_rn(Y))
                             elif sto == "bf16_sr":
                                 Y.copy_(bf16_sr(Y, gen))
+                            elif sto == "rad":
+                                Y.copy_(bf16_rn(Y))
+                            elif sto == "fp8_rn":
+                                Y.copy_(fp8_q(Y))
+                            elif sto in ("fp8_sr", "q4_fp8_sr"):
+                                Y.copy_(fp8_q(Y, gen))
     rows = []
     for k in keys:
         T = damp(Q[k].float(), a.delta)
@@ -288,7 +364,8 @@ def main():
                             row.setdefault("pinv_fallback", []).append(f"s{sd}_{sto}_{kk}")
                     Ql = sq.unsqueeze(1) * Ql * sq.unsqueeze(0)
                     Qs = Ql + torch.diag((diag[k].float() - Ql.diagonal()).clamp_min(0))
-                    fits[f"s{sd}_{sto}_{kk}"] = lowrank(damp(Qs, a.delta), kk)
+                    fits[f"s{sd}_{sto}_{kk}"] = (lowrank_q(damp(Qs, a.delta), kk, QLEV[sto]) if sto in QLEV
+                                                 else lowrank(damp(Qs, a.delta), kk))
             for n, S in fits.items():
                 row[f"{n}_closed"] = 1 - kl_best_scale(T, S, ldQ) / kd
                 if not a.no_tails:

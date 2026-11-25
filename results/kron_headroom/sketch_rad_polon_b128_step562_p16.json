@@ -1,0 +1,172 @@
+{
+ "args": {
+  "stream_dir": null,
+  "n_steps": 0,
+  "pairs": "",
+  "merge": "/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_49.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_50.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_51.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_52.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_53.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_54.json,/mnt/home/nghosh/.tmp_scripts/rad_parts/pair_55.json",
+  "ks": "64,256",
+  "p": 64,
+  "ps": "32,16",
+  "rows": "",
+  "live": false,
+  "quant": false,
+  "reseed": 100,
+  "strides": "1,2,4,8",
+  "stores": "",
+  "alt_strides": "",
+  "no_tails": true,
+  "delta": 0.0001,
+  "device": "cuda",
+  "seed": 0,
+  "out": "results/kron_headroom/sketch_rad_polon_b128_step562_p16.json"
+ },
+ "n_sides": 14,
+ "rows": [
+  {
+   "pair": 49,
+   "module": "q",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7634837083941497,
+   "s2_bf16_rn_256_closed": 0.7489325538039827,
+   "s2_rad_256_closed": 0.7489239203455542
+  },
+  {
+   "pair": 49,
+   "module": "q",
+   "side": "B",
+   "d": 2048,
+   "oracle256_closed": 0.6559686611764627,
+   "s2_bf16_rn_256_closed": 0.6110672233923535,
+   "s2_rad_256_closed": 0.6109987735128142
+  },
+  {
+   "pair": 50,
+   "module": "k",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7573278456622763,
+   "s2_bf16_rn_256_closed": 0.740114176360331,
+   "s2_rad_256_closed": 0.7400793910862987
+  },
+  {
+   "pair": 50,
+   "module": "k",
+   "side": "B",
+   "d": 512,
+   "oracle256_closed": 0.9487622942715404,
+   "s2_bf16_rn_256_closed": 0.846870698868621,
+   "s2_rad_256_closed": 0.8469334747884059
+  },
+  {
+   "pair": 51,
+   "module": "v",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.864050760257026,
+   "s2_bf16_rn_256_closed": 0.8468301523012096,
+   "s2_rad_256_closed": 0.8464690713747987
+  },
+  {
+   "pair": 51,
+   "module": "v",
+   "side": "B",
+   "d": 512,
+   "oracle256_closed": 0.9288526037962267,
+   "s2_bf16_rn_256_closed": 0.37872400670120643,
+   "s2_rad_256_closed": 0.38163100892258217
+  },
+  {
+   "pair": 52,
+   "module": "o",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7777277800150049,
+   "s2_bf16_rn_256_closed": 0.7650752586140039,
+   "s2_rad_256_closed": 0.7647704335441948
+  },
+  {
+   "pair": 52,
+   "module": "o",
+   "side": "B",
+   "d": 2048,
+   "oracle256_closed": 0.5695640242856652,
+   "s2_bf16_rn_256_closed": 0.5323435586288163,
+   "s2_rad_256_closed": 0.5323158145362903
+  },
+  {
+   "pair": 53,
+   "module": "gate",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7312567080099692,
+   "s2_bf16_rn_256_closed": 0.7156907462404174,
+   "s2_rad_256_closed": 0.7156513287631584
+  },
+  {
+   "pair": 53,
+   "module": "gate",
+   "side": "B",
+   "d": 8192,
+   "oracle256_closed": 0.3172098931044427,
+   "s2_bf16_rn_256_closed": 0.2707934378635145,
+   "s2_rad_256_closed": 0.27077885677809854
+  },
+  {
+   "pair": 54,
+   "module": "up",
+   "side": "A",
+   "d": 2048,
+   "oracle256_closed": 0.7485219507329769,
+   "s2_bf16_rn_256_closed": 0.7346498611633842,
+   "s2_rad_256_closed": 0.7346366360045031
+  },
+  {
+   "pair": 54,
+   "module": "up",
+   "side": "B",
+   "d": 8192,
+   "oracle256_closed": 0.382376219334579,
+   "s2_bf16_rn_256_closed": 0.36456487605948007,
+   "s2_rad_256_closed": 0.36455990280846584
+  },
+  {
+   "pair": 55,
+   "module": "down",
+   "side": "A",
+   "d": 8192,
+   "oracle256_closed": 0.6177905084799052,
+   "s2_bf16_rn_256_closed": 0.6090734855253401,
+   "s2_rad_256_closed": 0.6090721754828161
+  },
+  {
+   "pair": 55,
+   "module": "down",
+   "side": "B",
+   "d": 2048,
+   "oracle256_closed": 0.594393879643505,
+   "s2_bf16_rn_256_closed": 0.5679627730893604,
+   "s2_rad_256_closed": 0.5679480505823278
+  }
+ ],
+ "summary": {
+  "oracle256": {
+   "closed_median": 0.7312567234039307,
+   "closed_min": 0.3172098994255066,
+   "worst_side": "gate_B",
+   "hi_median": NaN
+  },
+  "s2_bf16_rn_256": {
+   "closed_median": 0.6110672354698181,
+   "closed_min": 0.27079343795776367,
+   "worst_side": "gate_B",
+   "hi_median": NaN
+  },
+  "s2_rad_256": {
+   "closed_median": 0.6109987497329712,
+   "closed_min": 0.2707788646221161,
+   "worst_side": "gate_B",
+   "hi_median": NaN
+  }
+ }
+}
