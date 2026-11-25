@@ -801,6 +801,21 @@ def make_parser():
             "the merged weight at step 0 equals the pretrained weight."
         ),
     )
+    parser.add_argument("--lora_init_a_scale", type=float, default=1.0,
+                        help="Multiply every LoRA A at init by this (after --lora_init_b). With --lora_init_a_rule "
+                             "balanced, it multiplies the balanced scale instead (k x c*).")
+    parser.add_argument("--lora_init_a_rule", choices=["none", "balanced", "whitened"], default="none",
+                        help="'balanced': scale A0 by c* = sqrt(lr / (scaling sigma^2 d_in sqrt(r))), which makes "
+                             "||c A0||_F = ||B_1||_F after the first merged-Frobenius step from B = 0 "
+                             "(utils.balanced_a_scale). 'whitened': A0 <- k c msign(A0 Q^1/2) Q^-1/2 with Q polon's "
+                             "step-2 input metric and c the balanced scale, from a zeroth step on held-out batches "
+                             "(lora_playground/init_whiten.py). Both need --cw_merged_fro, --lora_init_b zero, no "
+                             "warmup.")
+    parser.add_argument("--lora_init_a_whiten_norm", choices=["balanced", "peft"], default="balanced",
+                        help="--lora_init_a_rule whitened: Frobenius norm of the shaped A0, the balanced scale or each "
+                             "pair's PEFT init norm (times --lora_init_a_scale).")
+    parser.add_argument("--lora_init_a_batches", type=int, default=8,
+                        help="Held-out microbatches for --lora_init_a_rule whitened's zeroth step.")
     parser.add_argument("--target_modules", default="all-linear")
     parser.add_argument("--lora_layers", type=parse_lora_layers, default=None,
                         help="Comma list of transformer block indices to adapt (PEFT layers_to_transform), e.g. "
@@ -2181,6 +2196,24 @@ def build_model(args, *, device, dtype, world_size, local_rank):
             "n_layers": len(overrides),
             "delta_w0_frob_total": sum(x[1] for x in overrides),
         })
+    if args.lora_init_a_rule != "none" or args.lora_init_a_scale != 1.0:
+        if args.training_mode != "lora":
+            raise ValueError("--lora_init_a_scale / --lora_init_a_rule are for --training_mode lora")
+        if args.lora_init_a_rule in ("balanced", "whitened"):
+            bad = [why for cond, why in (
+                (not getattr(args, "cw_merged_fro", False), "--cw_merged_fro"),
+                (args.lora_init_b != "zero", "--lora_init_b zero"),
+                (args.warmup_steps != 0, "--warmup_steps 0"),
+                (args.lora_plus_multiplier != 1.0, "--lora_plus_multiplier 1"),
+            ) if cond]
+            if bad:
+                raise ValueError(f"--lora_init_a_rule {args.lora_init_a_rule} assumes " + ", ".join(bad))
+    if args.lora_init_a_rule != "whitened" and (args.lora_init_a_rule != "none" or args.lora_init_a_scale != 1.0):
+        from lora_playground.utils import scale_lora_init_a
+        mults = scale_lora_init_a(peft.bare_model, args.lora_init_a_scale, rule=args.lora_init_a_rule, lr=args.lr)
+        cs = [c for _, c in mults]
+        log_event({"event": "lora_init_a_scale", "rule": args.lora_init_a_rule, "scale": args.lora_init_a_scale,
+                   "n_layers": len(mults), "mult_min": min(cs), "mult_max": max(cs)})
     return peft, parsed_target_modules, svd_rank
 
 
@@ -2677,6 +2710,9 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "beta1": getattr(optimizer, "beta1", args.beta1),
             "beta2": getattr(optimizer, "beta2", args.beta2),
             "lora_init_b": args.lora_init_b,
+            "lora_init_a_scale": args.lora_init_a_scale,
+            "lora_init_a_rule": args.lora_init_a_rule,
+            "lora_init_a_whiten_norm": args.lora_init_a_whiten_norm,
             "precond_delta": getattr(optimizer, "delta", args.precond_delta),
             "precond_delta_relative": getattr(optimizer, "precond_delta_relative", args.precond_delta_relative),
             "curvature_whitening": getattr(optimizer, "curvature_whitening", args.curvature_whitening),
@@ -2868,6 +2904,31 @@ def main():
         args, device=device, dtype=dtype, world_size=world_size, local_rank=local_rank)
     bare_model = peft.bare_model
     model = peft.train_model
+    if args.lora_init_a_rule == "whitened":
+        from lora_playground.init_whiten import whitened_a_init
+        # iter(eval_loader) draws its base seed from the global RNG: snapshot before it so every init arm consumes
+        # the same random numbers (whitened_a_init restores its own draws too)
+        _rng_cpu = torch.get_rng_state()
+        _rng_cuda = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+        wb = []
+        for b in eval_loader:
+            wb.append(batch_to_device(b, device))
+            if len(wb) >= args.lora_init_a_batches:
+                break
+        winfo = whitened_a_init(bare_model, wb, [count_tokens(b) for b in wb], lr=args.lr,
+                                delta=args.precond_delta, k=args.lora_init_a_scale,
+                                norm=args.lora_init_a_whiten_norm)
+        cs = sorted(x[1] for x in winfo)
+        ib = sorted(x[2] for x in winfo)
+        ia = sorted(x[3] for x in winfo)
+        log_event({"event": "lora_init_a_scale", "rule": "whitened", "scale": args.lora_init_a_scale,
+                   "whiten_norm": args.lora_init_a_whiten_norm,
+                   "n_layers": len(winfo), "n_batches": len(wb), "mult_min": cs[0], "mult_median": cs[len(cs) // 2],
+                   "mult_max": cs[-1], "iso_before_median": ib[len(ib) // 2], "iso_after_median": ia[len(ia) // 2]})
+        del wb
+        torch.set_rng_state(_rng_cpu)
+        if _rng_cuda is not None:
+            torch.cuda.set_rng_state_all(_rng_cuda)
     liger_applied = peft.liger_applied
     dense_targets = peft.dense_targets
     ucv_target_names = peft.ucv_target_names

@@ -755,6 +755,47 @@ def override_lora_init(model, mode, adapter_name=None):
     return overrides
 
 
+def balanced_a_scale(A, lr, scaling):
+    """Multiplier c on A0 that balances ||c A0||_F = ||B_1||_F after the first merged-Frobenius step from B = 0.
+
+    At B = 0 the merged-Frobenius rule takes dB with ||dB||_F = 1 and s = lr / (scaling ||dB A0||_F), so
+    ||B_1||_F = s. With i.i.d. A0 entries of variance σ², A0 A0ᵀ ≈ σ² d_in I, hence ||dB A0||_F ≈ σ √d_in and
+    ||A0||_F ≈ σ √(d_in r). Scaling A0 by c divides B_1 by c, and ||c A0|| = ||B_1|| / c gives
+        c² = lr / (scaling σ² d_in √r)          (Kaiming-uniform σ² = 1/(3 d_in): c² = 3 lr / (scaling √r)).
+    σ² is measured from A itself."""
+    import math
+    r, d_in = A.shape
+    var = float(A.detach().float().pow(2).mean())
+    if not var > 0:
+        raise ValueError("balanced_a_scale: A is zero")
+    return math.sqrt(lr / (scaling * var * d_in * math.sqrt(r)))
+
+
+def scale_lora_init_a(model, scale, rule="none", lr=None, adapter_name=None):
+    """Multiply every LoRA A by `scale` (rule 'none') or by scale * balanced_a_scale(A, lr, scaling) (rule
+    'balanced'). Returns [(layer_name, multiplier)]."""
+    if rule not in {"none", "balanced"}:
+        raise ValueError(f"unknown lora_init_a_rule: {rule}")
+    if rule == "balanced" and lr is None:
+        raise ValueError("lora_init_a_rule 'balanced' needs lr")
+    out = []
+    for name, mod in model.named_modules():
+        if not (hasattr(mod, "lora_A") and hasattr(mod, "lora_B")):
+            continue
+        for k in ([adapter_name] if adapter_name else list(mod.lora_A.keys())):
+            if k not in mod.lora_A:
+                continue
+            A = mod.lora_A[k].weight
+            c = float(scale)
+            if rule == "balanced":
+                scaling = float(mod.scaling[k]) if isinstance(getattr(mod, "scaling", None), dict) else 1.0
+                c *= balanced_a_scale(A, lr, scaling)
+            with torch.no_grad():
+                A.mul_(c)
+            out.append((f"{name}.{k}", c))
+    return out
+
+
 def collect_lora_pairs(model, adapter_name=None):
     """
     Collect LoRA (A, B) pairs from model.

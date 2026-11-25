@@ -83,6 +83,10 @@
 #      PolarExpress msign, optim.msign_gram_shared; fp32 = today; always passed explicitly as --msign_precision)
 #  53: msign_iters (OPTIONAL — default 8; PolarExpress iterations of the msign, 8 = today, 5 = DiMuon's count; always
 #      passed explicitly as --muon_ns_steps)
+#  54: lora_init_a_scale (OPTIONAL — default 1; multiplier on the LoRA A init, or on the balanced scale when 55 is
+#      balanced; always passed explicitly as --lora_init_a_scale)
+#  55: lora_init_a_rule (OPTIONAL — default none; none | balanced: A0 x sqrt(lr / (scaling sigma^2 d_in sqrt r)), so
+#      ||A0|| = ||B_1|| after the first merged-Frobenius step; always passed explicitly as --lora_init_a_rule)
 # Env MERGED_STEP_EVERY (optional): --merged_step_every cadence; unset = 1000.
 # Env OPTIM_DIAGNOSTICS_EVERY (optional): --optim_diagnostics_every cadence; unset = 1000.
 # Env TRAIN_LOSS_EVERY (optional): --train_loss_every cadence (train_step events carry lr); unset = train.py default.
@@ -227,6 +231,12 @@ case "$msign_iters" in
 esac
 rside_args=(--cw_rside_estimator "$rside_estimator" --cw_rside_direction "$rside_direction"
             --cw_rside_switch_kind "$rside_switch_kind" --cw_rside_ramp_steps "$rside_ramp_steps")
+lora_init_a_scale=${54:-1}
+lora_init_a_rule=${55:-none}
+case "$lora_init_a_rule" in
+    none|balanced) ;;
+    *) echo "sweep_protagonist_lowrank_9k_preempt: lora_init_a_rule (55) must be none or balanced, got '$lora_init_a_rule'" >&2; exit 2 ;;
+esac
 extra_args=()
 [ "$halt_after_step" != "none" ] && extra_args+=(--halt_after_step "$halt_after_step")
 [ "$eval_extra_steps" != "none" ] && extra_args+=(--eval_extra_steps "$eval_extra_steps")
@@ -334,6 +344,8 @@ python train_lora.py \
     --precond_delta "$precond_delta" \
     --polar_method polar_express \
     --muon_ns_steps "$msign_iters" \
+    --lora_init_a_scale "$lora_init_a_scale" \
+    --lora_init_a_rule "$lora_init_a_rule" \
     --msign_precision "$msign_precision" \
     --cw_picard_iters 1 \
     --cw_nesterov \
