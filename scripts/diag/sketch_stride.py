@@ -19,6 +19,16 @@ input as Y = [U C | Y_G] (dropping (I - UUᵀ) E[XwᵀXw] U, the part that rotat
 sketch with n oversample columns instead of --p (n in --ps); "fp32_r<m>" is the full sketch fed, on each sketching
 step, a fresh uniform sample of m of the sample's rows (without replacement) scaled by sqrt(rows / m), so the
 increment XsᵀXs Ω is unbiased for XᵀX Ω at m / rows of the g-side arithmetic (m in --rows).
+Sketch-free live-basis arms (--live; fp32, --alt_strides): the only stored state is Y (d x ℓ), and the basis is
+derived from it, U = orth(Y) (QR). Each sketching step forms U from Y, then Y ← b Y + (1 - b) XwᵀXw U (subspace
+iteration under the EMA, so Y's out-of-span part rotates U toward the top eigenspace); the fit is the Rayleigh-Ritz
+U sym(UᵀY) Uᵀ with U = orth(Y) of the final Y. "live": ℓ = k, seeded with Qw times the top-k eigenvectors; "livep":
+ℓ = k + p, seeded with Qw Ω (the same Ω as the sketch arms), the KL-selected rank-k fit chooses among the ℓ Ritz pairs.
+The Ritz core is projected onto the PSD cone (Y mixes increments taken under earlier bases, so sym(UᵀY) can be indefinite).
+Eigenpair-only arms (--live; after 4-bit Shampoo, arXiv 2405.18144, Algorithm 1): the stored state is (U, λ), d x k and k.
+Each sketching step forms b U diag(λ) Uᵀ + (1 - b) XwᵀXw on the span of [U | Xwᵀ] (thin QR, (k + r)² core, eigh) and keeps
+the k Ritz pairs of largest KL score λ - 1 - log λ. "eig": U in fp32; "eig4": U stored 4-bit (linear-2 map, absmax blocks
+of 64 rows per column) and rectified by one Björck step V ← 1.5 V - 0.5 V VᵀV before each use, as in the paper.
 The exact diagonal EMA is updated every step in every arm (it is O(d), not the sketch).
 
 Streams recorded from kl-lowrank-polar-lora (`LowRankCurvatureWhitenLoRA._lowrank_observe`) carry no dense
@@ -54,6 +64,34 @@ def bf16_sr(Y, gen):
     return ((b + noise) & -65536).view(torch.float32).to(Y.dtype)
 
 
+_L2 = None
+
+
+def quant4_bjorck(U):
+    """4-bit Shampoo's eigenvector storage round trip: per column, blocks of 64 rows scaled by their absmax, each value
+    mapped to the nearest of the 16 linear-2 levels, dequantized, then one Björck orthonormalization step."""
+    global _L2
+    if _L2 is None or _L2.device != U.device:
+        j = torch.arange(16, dtype=torch.float64, device=U.device)
+        v = -1 + 2 * j / 15
+        _L2 = torch.where(j < 7, -v.square(), torch.where(j == 7, torch.zeros_like(v), v.square())).sort().values
+    d, k = U.shape
+    pad = (-d) % 64
+    X = torch.cat([U, U.new_zeros(pad, k)]) if pad else U
+    X = X.T.reshape(k, -1, 64)
+    sc = X.abs().amax(-1, keepdim=True).clamp_min(1e-30)
+    Z = (X / sc).contiguous()
+    mid = 0.5 * (_L2[1:] + _L2[:-1])
+    V = (_L2[torch.bucketize(Z, mid)] * sc).reshape(k, -1).T[:d]
+    return 1.5 * V - 0.5 * V @ (V.T @ V)
+
+
+def kl_topk(w, V, k):
+    sc = w - 1 - torch.log(w.clamp_min(1e-30))
+    idx = sc.topk(k).indices
+    return V[:, idx], w[idx]
+
+
 def nystrom_pinv(Y, Om):
     """Y (ΩᵀY)₊ Yᵀ with the symmetrized core's non-positive eigenvalues dropped: the fallback when the
     Cholesky Nyström fails (the "core" arm's ΩᵀY carries GᵀUC where the truth has GᵀQU, so it need not be PSD)."""
@@ -74,6 +112,7 @@ def main():
     ap.add_argument("--p", type=int, default=64)
     ap.add_argument("--ps", default="32,16", help="extra oversample counts for the fp32_p<n> arms ('' = none)")
     ap.add_argument("--rows", default="", help="row-sample sizes m for the fp32_r<m> arms ('' = none)")
+    ap.add_argument("--live", action="store_true", help="add the sketch-free live-basis arms live / livep")
     ap.add_argument("--reseed", type=int, default=100)
     ap.add_argument("--strides", default="1,2,4,8")
     ap.add_argument("--stores", default="", help="comma subset of the arms to run (default all)")
@@ -96,12 +135,12 @@ def main():
     ps = [int(x) for x in a.ps.split(",") if x]
     rws = [int(x) for x in a.rows.split(",") if x]
     stores = (("fp32", "bf16_rn", "bf16_sr", "sum", "core") + tuple(f"fp32_p{n}" for n in ps)
-              + tuple(f"fp32_r{m}" for m in rws))
+              + tuple(f"fp32_r{m}" for m in rws) + (("live", "livep", "eig", "eig4") if a.live else ()))
     if a.stores:
         assert set(a.stores.split(",")) <= set(stores), a.stores
         stores = tuple(x for x in stores if x in a.stores.split(","))
     alt = [int(x) for x in a.alt_strides.split(",")] if a.alt_strides else strides
-    run = lambda sd, sto: sd in alt if (sto == "core" or sto.startswith(("fp32_p", "fp32_r"))) else True
+    run = lambda sd, sto: sd in alt if (sto == "core" or sto.startswith(("fp32_p", "fp32_r", "live", "eig"))) else True
     acc = {}
     files = sorted(glob.glob(os.path.join(a.stream_dir, "step_*.pt")))
     files = files[:a.n_steps] if a.n_steps else files
@@ -140,7 +179,7 @@ def main():
                 # coordinates whitened by the current diagonal, as a refresh does
                 s0[k] = diag[k].clamp_min(1e-30).rsqrt()
                 Qw = s0[k].unsqueeze(1) * Q[k] * s0[k].unsqueeze(0)
-                V = torch.linalg.eigh(0.5 * (Qw + Qw.T))[1]
+                W0, V = torch.linalg.eigh(0.5 * (Qw + Qw.T))
                 d = Qw.shape[0]
                 for kk in ks:
                     if kk >= d:
@@ -154,6 +193,13 @@ def main():
                         for sto in filter(lambda x: run(sd, x), stores):
                             Om = oms[int(sto[6:])] if sto.startswith("fp32_p") else oms[a.p]
                             QO = Qw @ Om
+                            if sto.startswith("live"):
+                                st[(k, kk, sd, sto)] = [None, (QO[:, :kk] if sto == "live" else QO).clone()]
+                                continue
+                            if sto.startswith("eig"):
+                                U0, l0 = kl_topk(W0, V, kk)
+                                st[(k, kk, sd, sto)] = [None, quant4_bjorck(U0) if sto == "eig4" else U0.clone(), l0.clone()]
+                                continue
                             st[(k, kk, sd, sto)] = ([Om, Om[:, :kk].T @ QO[:, :kk], QO[:, kk:]] if sto == "core"
                                                     else [Om, QO])
             elif t + 1 > a.reseed:
@@ -175,7 +221,21 @@ def main():
                                 C.mul_(b).add_(P[:, :kk].T @ P[:, :kk], alpha=1 - b)
                                 YG.mul_(b).add_(Xw.T @ P[:, kk:], alpha=1 - b)
                                 continue
+                            if sto.startswith("eig"):
+                                _, U, lam = st[(k, kk, sd, sto)]
+                                Qb = torch.linalg.qr(torch.cat([U, Xw.T], 1)).Q
+                                P = Qb.T @ U
+                                R = Xw @ Qb
+                                core = b * (P * lam) @ P.T + (1 - b) * (R.T @ R)
+                                w2, V2 = torch.linalg.eigh(0.5 * (core + core.T))
+                                Un, ln = kl_topk(w2, Qb @ V2, kk)
+                                st[(k, kk, sd, sto)] = [None, quant4_bjorck(Un) if sto == "eig4" else Un, ln]
+                                continue
                             Om, Y = st[(k, kk, sd, sto)]
+                            if sto.startswith("live"):
+                                U = torch.linalg.qr(Y).Q
+                                Y.mul_(b).add_(Xw.T @ (Xw @ U), alpha=1 - b)
+                                continue
                             if sto == "sum":
                                 S = acc[(k, sd)]
                                 Y.mul_(b).add_(S.T @ (S @ Om), alpha=(1 - b) / sd)
@@ -207,13 +267,25 @@ def main():
                     if sto == "core":
                         Om, C, YG = st[(k, kk, sd, sto)]
                         Y = torch.cat([Om[:, :kk] @ C, YG], 1)
+                    elif sto.startswith("eig"):
+                        _, U, lam = st[(k, kk, sd, sto)]
+                        Om = Y = None
                     else:
                         Om, Y = st[(k, kk, sd, sto)]
-                    try:
-                        Ql = nystrom(Y, Om).float()
-                    except torch.linalg.LinAlgError:
-                        Ql = nystrom_pinv(Y, Om).float()
-                        row.setdefault("pinv_fallback", []).append(f"s{sd}_{sto}_{kk}")
+                    if sto.startswith("eig"):
+                        Ql = ((U * lam) @ U.T).float()
+                    elif sto.startswith("live"):
+                        U = torch.linalg.qr(Y).Q
+                        M = U.T @ Y
+                        w, V = torch.linalg.eigh(0.5 * (M + M.T))
+                        F = (U @ V) * w.clamp_min(0).sqrt()
+                        Ql = (F @ F.T).float()
+                    else:
+                        try:
+                            Ql = nystrom(Y, Om).float()
+                        except torch.linalg.LinAlgError:
+                            Ql = nystrom_pinv(Y, Om).float()
+                            row.setdefault("pinv_fallback", []).append(f"s{sd}_{sto}_{kk}")
                     Ql = sq.unsqueeze(1) * Ql * sq.unsqueeze(0)
                     Qs = Ql + torch.diag((diag[k].float() - Ql.diagonal()).clamp_min(0))
                     fits[f"s{sd}_{sto}_{kk}"] = lowrank(damp(Qs, a.delta), kk)
