@@ -153,6 +153,12 @@ replayed steps bitwise equal to the ungraphed steps (`results/timing/worker/gx_s
 `--lowrank_sketch_stride 2 --muon_ns_steps 6`: −3.5 ms vs the 8-step base in one worker (≈ 12.1 ms projected onto
 final_stack_1's 15.63); 6-step msign has no training run yet.
 
+Measured in one request (`results/timing/worker/final_stack_2.jsonl`, 48 steps, CUDA graph; the mean column there
+includes graph captures, read the medians): polon all options + s every 8 at 8-step msign 16.87 → + `--muon_ns_steps 6
+--lowrank_sketch_stride 2` 13.43 (reuse steps 13.19, recompute 17.39; step-weighted ≈ 13.7). DiMuon all options at gram
+msign 8 / 6 / 5 steps: 5.93 / 5.39 / 5.22 (DiMuon's production launcher runs the vendored 5-step msign). Gap at equal
+6-step msign: 13.43 − 5.39 = 8.0 ms.
+
 ## Measured state (2026-11-23, earlier rounds)
 
 GPU ms of `optimizer.step`, steps 8–14, `scripts/bench/profile_recipe_vs_dimuon.py` (production argv,
