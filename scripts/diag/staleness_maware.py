@@ -1,0 +1,144 @@
+"""Momentum staleness of an M-aware d-side metric: does a P built to reproduce the dense step for the momentum at one
+step stay close to the dense step as the momentum changes?
+
+1. From a checkpoint of a one-sided kl-lowrank-polar-lora run, train --steps more steps with its own optimizer
+   (WSD lr as the run: hold to hold_frac, then linear), recording the momentum m_A / m_B of the truth layers' pairs
+   every --every steps (offset 0 = the checkpoint).
+2. For each recorded momentum M_t and each side, score against the dense step at the same M_t (reference metric
+   T_ref = a T + b I, damped as the step's diagonal D = a q + b; T = the checkpoint's truth, held fixed, so only the
+   momentum changes), all preconditioners built at offset 0 and held fixed:
+     current     polon's U, K, D at the checkpoint
+     maware512   U2 = orth([X0, R X0]), X0 = R^-1 h0ᵀ, h0 = M_0 D^-1/2 (exact at offset 0, always PD)
+     maware256   R̂ = I + E X0 (X0ᵀ E X0)^-1 X0ᵀ E, E = R - I (exact at offset 0 when PD)
+     diag        D only
+   Score 1 - cos(Δ, Δ_dense).
+
+    python scripts/diag/staleness_maware.py --ckpt <ckpt> --acc a.pt,b.pt --steps 200 --every 10 --out <json>
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
+from dside_kl_fit import draw_loader, load_frozen, merge  # noqa: E402
+from fullmetric_step import cosd, isqrt, step  # noqa: E402
+from head_block_score import truth  # noqa: E402
+
+
+def wsd_lr(ra, t):
+    T = ra.max_steps
+    h = int(ra.hold_frac * T)
+    return ra.lr if t < h else ra.lr * max(0.0, 1 - (t - h) / (T - h)) ** ra.decay_power
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--acc", required=True)
+    ap.add_argument("--steps", type=int, default=200)
+    ap.add_argument("--every", type=int, default=10)
+    ap.add_argument("--data_offset", type=int, default=400_000)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    from lora_playground.training_kernel import run_one_train_step
+    t0 = time.time()
+    dev = torch.device("cuda")
+    pays = [torch.load(p, map_location="cpu", weights_only=False, mmap=True) for p in a.acc.split(",")]
+    names = {int(i): tuple(v) for i, v in pays[0]["meta"]["names"].items()}
+    layers = sorted({L for L, _ in names.values()})
+    fz = load_frozen(a.ckpt, layers, dev)
+    ra, opt, model = fz["ra"], fz["opt"], fz["model"]
+    assert ra.lr_scheduler_type == "hold_power", ra.lr_scheduler_type
+    step0 = int(opt.pair_state[0]["step"])
+    # the step's own metric pieces at offset 0 (held fixed)
+    fixed = {}
+    for i in names:
+        S = opt.pair_state[i]
+        idxs = next(ix for ix in opt._lr_groups if i in ix)
+        g = opt._lowrank_group(list(idxs))
+        Q, P = S["Q"].float(), S["P"].float()
+        for side in "AB":
+            x, other = (Q, P) if side == "A" else (P, Q)
+            D = opt._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal().double().cpu()
+            U, km1, _ = g[side]
+            j = list(idxs).index(i)
+            fixed[(i, side)] = dict(D=D, q=x.double().cpu(), U=U[j].double().cpu(), K=km1[j].double().cpu() + 1.0)
+        opt._lr_cache = {}
+    moms = {}
+
+    def record(off):
+        for i in names:
+            S = opt.pair_state[i]
+            moms[(off, i, "A")] = S["m_A"].float().cpu().clone()
+            moms[(off, i, "B")] = S["m_B"].float().T.cpu().clone()
+
+    record(0)
+    dl, _ = draw_loader(ra, a.steps, a.data_offset)
+    it = iter(dl)
+    for n in range(1, a.steps + 1):
+        for gp in opt.param_groups:
+            gp["lr"] = wsd_lr(ra, step0 + n - 1)
+        _, _, it, _ = run_one_train_step(model, opt, it, dl, grad_accum_steps=ra.grad_accum_steps,
+                                         max_grad_norm=ra.max_grad_norm, device=dev)
+        if n % a.every == 0:
+            record(n)
+            print(json.dumps({"event": "trained", "step": step0 + n, "sec": round(time.time() - t0)}), flush=True)
+    del fz, opt, model
+    torch.cuda.empty_cache()
+    pay = merge(pays) if len(pays) > 1 else pays[0]
+    offs = sorted({o for o, _, _ in moms})
+    rows = []
+    for i, (L, mod) in sorted(names.items()):
+        for side in "AB":
+            f = fixed[(i, side)]
+            D, q, U, K = (f[x].to(dev) for x in ("D", "q", "U", "K"))
+            T, _ = truth(pay, i, side, dev)
+            A_ = torch.stack([q, torch.ones_like(q)], 1)
+            ca, cb = torch.linalg.lstsq(A_, D.unsqueeze(1)).solution.squeeze(1).tolist()
+            dd = D.numel()
+            I = torch.eye(dd, dtype=torch.float64, device=dev)
+            Tt = ca * T.double() + cb * I
+            Wref = isqrt(Tt.float()).double()
+            ds = D.sqrt()
+            Rw = Tt / ds[:, None] / ds[None, :]
+            k = U.shape[1]
+            Wcur = (1.0 / ds)[:, None] * (U * (K.rsqrt() - 1)) @ U.T + torch.diag(1.0 / ds)
+            M0 = moms[(0, i, side)].double().to(dev)
+            Xw = torch.linalg.solve(Rw, (M0 / ds[None, :]).T)
+            Ws = {"current": Wcur, "diag": torch.diag(1.0 / ds)}
+            if 2 * k < dd:
+                U2 = torch.linalg.qr(torch.cat([Xw, Rw @ Xw], 1)).Q
+                Kc = U2.T @ Rw @ U2
+                wk, Vk = torch.linalg.eigh(0.5 * (Kc + Kc.T))
+                Ws["maware512"] = (1.0 / ds)[:, None] * (U2 @ ((Vk * wk.clamp_min(1e-30).rsqrt()) @ Vk.T
+                                                              - torch.eye(2 * k, dtype=torch.float64, device=dev))
+                                                       @ U2.T) + torch.diag(1.0 / ds)
+            E = Rw - I
+            EX = E @ Xw
+            Vr = torch.linalg.qr(EX).Q
+            Cr = Vr.T @ EX @ torch.linalg.solve(Xw.T @ EX, EX.T @ Vr)
+            wr, Vc = torch.linalg.eigh(torch.eye(k, dtype=torch.float64, device=dev) + 0.5 * (Cr + Cr.T))
+            if wr.min() > 0:
+                Ws["maware256"] = (1.0 / ds)[:, None] * (Vr @ ((Vc * wr.rsqrt()) @ Vc.T
+                                                               - torch.eye(k, dtype=torch.float64, device=dev))
+                                                         @ Vr.T) + torch.diag(1.0 / ds)
+            for off in offs:
+                M = moms[(off, i, side)].double().to(dev)
+                ref = step(M, Wref)
+                row = dict(layer=L, module=mod, side=side, d=dd, offset=off, maware256_mineig=wr.min().item(),
+                           m_cos0=1 - cosd(M, M0))
+                row.update({n_: cosd(step(M, W), ref) for n_, W in Ws.items()})
+                rows.append(row)
+            print(json.dumps({k_: (round(v, 4) if isinstance(v, float) else v) for k_, v in rows[-1].items()}),
+                  flush=True)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(ckpt=a.ckpt, step0=step0, rows=rows), open(a.out, "w"), indent=1)
+    print(f"STALENESS_OK rows {len(rows)} wall {time.time() - t0:.0f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

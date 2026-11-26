@@ -106,6 +106,48 @@ def main():
                 Uo, Ko = V[:, -kk:], lam[-kk:].clamp_min(1e-12)
                 Wo = (1.0 / ds)[:, None] * (Uo * (Ko.rsqrt() - 1)) @ Uo.T + torch.diag(1.0 / ds)
                 sc[f"oracle{kk}"] = cosd(step(M, Wo), ref)
+            # diagonal-core fit (static oracle): R̂^-1 = I + U diag(x) Uᵀ maximizing (d + bᵀx)^2 / (v + 2qᵀx + xᵀTx),
+            # stats from the reference in the step's whitening (R = Rw normalized to unit mean diagonal)
+            Rn = Rw / Rw.diagonal().mean()
+            RU = Rn @ U
+            Bm = U.T @ RU
+            bb, qq, vv = Bm.diagonal(), (RU * RU).sum(0), (Rn * Rn).sum()
+            k = U.shape[1]
+            Mq = torch.zeros(k + 1, k + 1, dtype=torch.float64, device=dev)
+            Mq[0, 0], Mq[0, 1:], Mq[1:, 0], Mq[1:, 1:] = vv, qq, qq, Bm * Bm
+            cvec = torch.cat([torch.tensor([float(Rn.shape[0])], dtype=torch.float64, device=dev), bb])
+            y = torch.linalg.solve(Mq + 1e-9 * Mq.diagonal().mean() * torch.eye(k + 1, dtype=torch.float64, device=dev), cvec)
+            xg = (y[1:] / y[0]).clamp_min(-0.999)            # inverse gains a = 1 + x > 0
+            ainv = 1.0 + xg                                    # K^-1 diag: W = D^-1/2 (I + U (a^1/2 - 1) Uᵀ)
+            Wd = (1.0 / ds)[:, None] * (U * (ainv.sqrt() - 1)) @ U.T + torch.diag(1.0 / ds)
+            sc["diagfit"] = cosd(step(M, Wd), ref)
+            sc["frac_clamped"] = (y[1:] / y[0] < -0.999).float().mean().item()
+            # M-aware P (the exactness construction): in the step's whitening h = M D^-1/2, X = Rw^-1 hᵀ.
+            # rank 2r, always PD: U2 = orth([X, Rw X]), core = U2ᵀ Rw U2  =>  R̂^-1 hᵀ = Rw^-1 hᵀ exactly.
+            h = M / ds[None, :]
+            Xw = torch.linalg.solve(Rw, h.T)
+            dd = Rw.shape[0]
+            if 2 * k < dd:
+                U2 = torch.linalg.qr(torch.cat([Xw, Rw @ Xw], 1)).Q
+                Kc = U2.T @ Rw @ U2
+                wk, Vk = torch.linalg.eigh(0.5 * (Kc + Kc.T))
+                Kih = (Vk * wk.clamp_min(1e-30).rsqrt()) @ Vk.T
+                W2 = (1.0 / ds)[:, None] * (U2 @ (Kih - torch.eye(2 * k, dtype=torch.float64, device=dev)) @ U2.T) \
+                    + torch.diag(1.0 / ds)
+                sc["maware512"] = cosd(step(M, W2), ref)
+            # rank r (Nyström on R - I, the pasted construction): R̂ = I + E X (Xᵀ E X)^-1 Xᵀ E, E = Rw - I; PD not guaranteed
+            E = Rw - torch.eye(dd, dtype=torch.float64, device=dev)
+            EX = E @ Xw
+            Vr = torch.linalg.qr(EX).Q
+            Cr = Vr.T @ EX @ torch.linalg.solve(Xw.T @ EX, EX.T @ Vr)
+            Cr = 0.5 * (Cr + Cr.T)
+            wr, Vc = torch.linalg.eigh(torch.eye(k, dtype=torch.float64, device=dev) + Cr)
+            sc["maware256_mineig"] = wr.min().item()
+            if wr.min() > 0:
+                Kih = (Vc * wr.rsqrt()) @ Vc.T
+                W1 = (1.0 / ds)[:, None] * (Vr @ (Kih - torch.eye(k, dtype=torch.float64, device=dev)) @ Vr.T) \
+                    + torch.diag(1.0 / ds)
+                sc["maware256"] = cosd(step(M, W1), ref)
             sc["fit_err"] = fit_err
             rows.append(dict(layer=L, module=mod, side=side, d=D.numel(), z=z, zbest=zb, **sc))
             print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rows[-1].items()}), flush=True)
