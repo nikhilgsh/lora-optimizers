@@ -88,6 +88,12 @@ Findings:
     for a fixed metric; around the step-8200 refresh the two steps differ by 1 - cos = 0.0025 median, 0.0087 max at the
     first post-refresh step, ~0 after 20 steps (`scripts/diag/whiten_order.py`, `whiten_order_step8200.json`). Closed.
 
+11. Sketch vs truncation as the regularizer (Monte Carlo, n iid Gaussian rows, no EMA; `scripts/diag/sketch_toy.py`,
+    `results/oracle_window/sketch_toy_step8000.json`, T-weighted): diagonal + Nyström (ℓ = 272) + KL pick of k is flat in δ
+    (best δ ≈ 0 on 4/5 sides) — the sketch only resolves the top of the sample spectrum, so it never selects noise; exact
+    KL truncation is not flat and is worse than dense at small n, δ (the KL score picks the noisy bottom of the sample
+    spectrum). The sketch's price: a plateau (0.32-0.38 at n = 16d vs 0.28 for exact truncation; k_proj.B 0.20 vs 0.06).
+
 ## Damping (current handling)
 
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the

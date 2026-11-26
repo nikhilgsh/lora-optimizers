@@ -53,6 +53,7 @@ def main():
     ap.add_argument("--n_docs", type=int, default=512)
     ap.add_argument("--dirs", default="gbar,mom")
     ap.add_argument("--evals", type=int, default=7, help="loss evaluations per (candidate, direction) line search")
+    ap.add_argument("--alphas", default="0.03,0.1,0.3,1,3", help="coarse step-size grid (log-spaced); the minimum must be interior")
     a = ap.parse_args()
     t0 = time.time()
     dev = torch.device("cuda")
@@ -138,7 +139,7 @@ def main():
                     restore()
                 return cache[la]
             # bracket on log α: coarse grid, then golden-section refinement
-            grid = [math.log(x) for x in (0.03, 0.1, 0.3, 1.0, 3.0)]
+            grid = [math.log(float(x)) for x in a.alphas.split(",")]
             vals = [loss_at(g) for g in grid]
             j = min(range(len(grid)), key=lambda t: vals[t])
             lo, hi = grid[max(j - 1, 0)], grid[min(j + 1, len(grid) - 1)]
