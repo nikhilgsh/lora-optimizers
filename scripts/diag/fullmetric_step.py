@@ -1,0 +1,98 @@
+"""polon's applied d-side step vs the step with the full d x d metric, on the checkpoint's own momentum.
+
+At a checkpoint of a one-sided kl-lowrank-polar-lora run (layers of the truth accumulators):
+  full     Δ* = msign(M T̃^-1/2) T̃^-1/2,  T̃ = damped truth (dside_kl_fit / head_block_score.truth, structure_kl.damp)
+  current  Δ  with the metric the next step applies: D^1/2 (I + U (K - I) Uᵀ) D^1/2 (realized_dside_metric parts)
+  zres     same U, K/z:  z = s2/s1 of the spectrum the rank-k part leaves, R = D^-1/2 T̃ D^-1/2 (normalized to
+           unit mean diagonal): s1 = tr R - Σ λ_U, s2 = tr R² - Σ λ_U², λ_U = diag(Uᵀ R U)
+  best     same U, K/z at the z (grid) that best matches Δ* for this M (oracle of the rescale)
+  diag     D only
+M = the stored momentum (m_A, r x d; m_B transposed). Score: 1 - cos(Δ, Δ*) (scale-free; the merged rule sets the size).
+For B, the step Q^-1/2 msign(Q^-1/2 M_B) is the transpose of the A form on M_Bᵀ.
+
+    python scripts/diag/fullmetric_step.py --ckpt <ckpt> --acc a.pt[,b.pt] --out <json>
+"""
+import argparse
+import json
+import os
+import sys
+
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
+from dside_kl_fit import load_frozen, merge  # noqa: E402
+from head_block_score import truth  # noqa: E402
+from structure_kl import damp  # noqa: E402
+
+
+def isqrt(S):
+    w, V = torch.linalg.eigh(0.5 * (S + S.T))
+    return (V * w.clamp_min(1e-30).rsqrt()) @ V.T
+
+
+def step(M, W):
+    """msign(M W) Wᵀ (W W^T = metric^-1 up to a rotation on the right: the same step as the symmetric root)."""
+    U_, _, Vh = torch.linalg.svd(M @ W, full_matrices=False)
+    return U_ @ Vh @ W.T
+
+
+def cosd(a, b):
+    return 1 - ((a * b).sum() / (a.norm() * b.norm())).item()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--acc", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    dev = torch.device("cuda")
+    pays = [torch.load(p, map_location="cpu", weights_only=False) for p in a.acc.split(",")]
+    pay = merge(pays) if len(pays) > 1 else pays[0]
+    names = {int(i): tuple(v) for i, v in pay["meta"]["names"].items()}
+    layers = sorted({L for L, _ in names.values()})
+    fz = load_frozen(a.ckpt, layers, dev)
+    opt = fz["opt"]
+    rows = []
+    for i, (L, mod) in sorted(names.items()):
+        S = opt.pair_state[i]
+        idxs = next(ix for ix in opt._lr_groups if i in ix)
+        g = opt._lowrank_group(list(idxs))
+        Q, P = S["Q"].float(), S["P"].float()
+        for side in "AB":
+            if f"{i}|H{side}0" not in pay["acc"]:
+                continue
+            x, other = (Q, P) if side == "A" else (P, Q)
+            D = opt._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal().double().to(dev)
+            U, km1, _ = g[side]
+            U = U[list(idxs).index(i)].double().to(dev)
+            K = km1[list(idxs).index(i)].double().to(dev) + 1.0
+            opt._lr_cache = {}
+            T, _ = truth(pay, i, side, dev)
+            Tt = damp(T, pay["meta"]["delta"])
+            M = (S["m_A"] if side == "A" else S["m_B"].T).double().to(dev)
+            ds = D.sqrt()
+            # W = D^-1/2 (I + U (K^-1/2 - 1) Uᵀ): W Wᵀ = metric^-1 (UᵀU = I), O(d k) instead of an eigh
+            wfac = lambda Kv: (1.0 / ds)[:, None] * (U * (Kv.rsqrt() - 1)) @ U.T + torch.diag(1.0 / ds)
+            ref = step(M, isqrt(Tt.float()).double())   # fp32 eigh: T̃ is damped (cond <= ~1e4)
+            # z from the truth's spectrum in the step's own whitening (D), normalized to unit mean diagonal
+            R = Tt / ds[:, None] / ds[None, :]
+            R = R / R.diagonal().mean()
+            lu = (U * (R @ U)).sum(0)
+            s1 = R.diagonal().sum() - lu.sum()
+            s2 = (R * R).sum() - (lu * lu).sum()
+            z = (s2 / s1).item()
+            sc = {"diag": cosd(step(M, torch.diag(1.0 / ds)), ref),
+                  "current": cosd(step(M, wfac(K)), ref),
+                  "zres": cosd(step(M, wfac(K / z)), ref)}
+            grid = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5]
+            gz = [cosd(step(M, wfac(K / zz)), ref) for zz in grid]
+            sc["best"], zb = min(zip(gz, grid))
+            rows.append(dict(layer=L, module=mod, side=side, d=D.numel(), z=z, zbest=zb, **sc))
+            print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rows[-1].items()}), flush=True)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(dict(ckpt=a.ckpt, acc=a.acc, rows=rows), open(a.out, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()
