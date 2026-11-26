@@ -104,6 +104,48 @@ Findings:
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
 target is damped exactly as polon damps its own diagonal, so damping is held at polon's level, not varied or optimized.
 
+## Order of work
+
+No training run for a design change until: (1) every premise below has a status; (2) the analytic prediction for the
+change exists; (3) that prediction is confirmed on the real checkpoints (real momenta, real gradient statistics, truth).
+
+## Assumptions ledger
+
+Status: derived / measured (with source) / assumed (untested) / inherited (in polon, no recorded rationale).
+
+| # | premise | status |
+|---|---|---|
+| A1 | the dense step msign(M T^{-1/2}) T^{-1/2} is the target | measured indirectly: loss improves k = 256 → 512 and toward dense; the one-sided dense-metric optimizer itself never trained |
+| A2 | post-multiplying by Q̂^{-1/2} after msign beats using msign(M Q̂^{-1/2}) directly | user's prior results |
+| A3 | T = uncentered one-sided gradient second moment, damped as polon's D | by construction; centering assumed negligible (MN-Muon paper finds small effect) |
+| A4 | step quality = cosine to the dense step (direction only) | assumed: the merged Frobenius size rule taken as metric-independent |
+| A5 | the loss-relevant geometry is T-weighted (T ≈ Gauss-Newton) | derived from the quadratic model + user's prior T ≈ GN evidence; loss probe (rerun, wider α grid) pending |
+| A6 | momentum ≈ G T^{1/2} (zero-mean Gaussian around T) | measured: oracle fitted on it transfers (0.147 vs 0.136); real signal share ~1%, 8x below the iid model (partial, momentum-model agent) |
+| A7 | the 384-draw truth stands in for the population T | measured: cross-fit floor 0.027 T-weighted, 0.09-0.10 on 8192-wide sides |
+| A8 | T fixed over the 200-step window (only momenta move) | assumed |
+| A9 | sides scored independently, summarized by medians (A/B coupling of the factor update ignored) | assumed |
+| A10 | estimation model: iid Gaussian rows, n_eff from diagonal noise | assumed; δ* predictions match the real-momentum toy in 48/48 cells; n_eff estimate crude |
+| A11 | conclusions transfer beyond layers 3, 11 and steps 5500, 8000 | assumed |
+| P1 | rank cap k ≤ d/2 | inherited (probe room); binds only on 512-wide sides; toy: k = 448 halves the k_B error |
+| P2 | KL selection score λ − 1 − log λ | inherited; equals largest-λ on most sides; with noisy estimates it selects noise (sketch toy) |
+| P3 | leftover directions filled at 1 (D's value) | inherited; worth ≤ 0.002 at finite r/d in T geometry (T-geometry deteq) |
+| P4 | sketch width ℓ = k + 16 | inherited; sets the implicit ridge (RF-regression deteq) |
+| P5 | refresh every 200 steps, EMA β = 0.99, damping δ | inherited; δ irrelevant while the implicit ridge dominates (ν/δ ≥ 13) |
+
+## Stage 2: analytic predictions (open)
+
+- Truncation / Nyström from a noisy estimate (subagent; RF-regression deterministic equivalents for the sketch):
+  predicted T-weighted error vs (n, ℓ, k, δ); must reproduce sketch_toy (δ-flat Nyström, noisy exact truncation).
+- With it: the predicted gain of each inherited choice P1-P5 at polon's measured n_eff, per side.
+
+## Stage 3: real-checkpoint tests (open)
+
+- Loss probe (A5): mean-gradient direction, wider α grid (running).
+- Estimators built from REAL gradient statistics (`gstats8000.pt`: n = 25/50/100/200 steps + EMA) instead of Gaussian
+  draws, scored on the real momenta: polon's estimator, and each change Stage 2 predicts helps (e.g. k > d/2 on
+  512-wide sides).
+- Spot-check A8 and A11 (truth at a second checkpoint inside the window; a third layer).
+
 ## In flight (owner)
 
 - Level-1 random-matrix predictions: finite samples + damping, Gaussian rows g_i ~ N(0, T) (subagent; lora_playground/noise_deteq.py).
