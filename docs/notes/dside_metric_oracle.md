@@ -155,6 +155,20 @@ gives −0.05.
   predicted T-weighted error vs (n, ℓ, k, δ); must reproduce sketch_toy (δ-flat Nyström, noisy exact truncation).
 - With it: the predicted gain of each inherited choice P1-P5 at polon's measured n_eff, per side.
 
+Exact per-diagonal bound (`scripts/diag/spectral_bound.py`, `results/oracle_window/spectral_bound_step8000.json`):
+J_T depends only on the spectrum a of A = T̃^{1/2} Q̂^{-1} T̃^{1/2}; Q̂^{-1} = D^{-1} + E with rank E ≤ k and inertia (p, q)
+gives b_{i+q} ≤ a_i ≤ b_{i-p} (b = eig of T̃^{1/2} D^{-1} T̃^{1/2}); every such spectrum is reachable (synthetic check,
+residual ≤ 6e-5), so L(D) = min over p and boxes of J_T(a) is the exact best error for diagonal D (small-r: clip to one
+level, quasi-concave ⇒ global; finite r evaluated at that spectrum). Medians: polon 0.217 (formula = measured), L(D_polon)
+0.194, measured oracle (free D) 0.167. Shortfall J(polon) − J*: estimation ≈ 0.01 (warm sketch), structure
+J(polon) − L(D_polon) ≈ 0.023 (optimum = largest-λ eigenpairs + one filler level except on k_B / v_B, where it needs
+negative corrections), diagonal L(D_polon) − J* ≈ 0.027 (q_B 0.04-0.06, v_A 0.03-0.05; ≈ 0 on 8192-wide and MLP sides).
+
+Criterion check (`scripts/diag/loss_closeness.py`, `results/oracle_window/loss_closeness_L{3,11}.json`): the greedy
+one-step loss criterion J_loss (merged-rule unit step, each metric at its own best lr) disagrees with J_cos (median
+Spearman 0.48 model momenta, 0.24 real) and has polon beating the dense metric on many sides (v_B −0.66) — the
+one-step criterion over-penalizes the noise part of the step. Arbiter: long-run quadratic simulation (subagent, running).
+
 ## Stage 3: real-checkpoint tests (open)
 
 - Loss probe (A5): mean-gradient direction, wider α grid (running).
