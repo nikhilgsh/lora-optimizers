@@ -45,6 +45,12 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--save_moms", default="", help="also save the recorded momenta and the step's metric pieces here")
     ap.add_argument("--no_score", action="store_true", help="stop after saving (scoring done elsewhere)")
+    ap.add_argument("--save_gstats", default="",
+                    help="also save real per-step d-side statistics of the truth layers' pairs here: the running mean of "
+                         "g_Aᵀg_A / r and g_B g_Bᵀ / r (the clipped, accumulated factor gradients the optimizer observes) "
+                         "at the steps in --gstats_at, and a fresh bias-corrected EMA with --gstats_beta at the last step")
+    ap.add_argument("--gstats_at", default="25,50,100,200")
+    ap.add_argument("--gstats_beta", type=float, default=0.99)
     a = ap.parse_args()
     from lora_playground.training_kernel import run_one_train_step
     t0 = time.time()
@@ -94,6 +100,27 @@ def main():
                     live[k].append((off, v["U"], v["K"]))
 
     record(0)
+    gst = None
+    if a.save_gstats:
+        at = sorted(int(x) for x in a.gstats_at.split(","))
+        assert at[-1] <= a.steps, (at, a.steps)
+        gst = dict(n=0, sum={}, ema={}, snap={}, at=at)
+        orig_step = opt.step
+
+        def step_and_record(*args, **kw):         # gradients as the optimizer sees them (after clipping)
+            r_ = opt.pairs[next(iter(names))][0].shape[0]
+            gst["n"] += 1
+            for i in names:
+                A, B = opt.pairs[i][0], opt.pairs[i][1]
+                for side, g in (("A", A.grad.float()), ("B", B.grad.float().T)):
+                    H = g.T @ g / r_
+                    k_ = (i, side)
+                    gst["sum"][k_] = gst["sum"].get(k_, 0) + H
+                    gst["ema"][k_] = a.gstats_beta * gst["ema"].get(k_, 0) + (1 - a.gstats_beta) * H
+            if gst["n"] in gst["at"]:
+                gst["snap"][gst["n"]] = {k_: (v / gst["n"]).cpu() for k_, v in gst["sum"].items()}
+            return orig_step(*args, **kw)
+        opt.step = step_and_record
     dl, _ = draw_loader(ra, a.steps, a.data_offset)
     it = iter(dl)
     for n in range(1, a.steps + 1):
@@ -104,6 +131,13 @@ def main():
         if n % a.every == 0:
             record(n)
             print(json.dumps({"event": "trained", "step": step0 + n, "sec": round(time.time() - t0)}), flush=True)
+    if gst is not None:
+        bc = 1 - a.gstats_beta ** gst["n"]
+        os.makedirs(os.path.dirname(os.path.abspath(a.save_gstats)), exist_ok=True)
+        torch.save(dict(mean_at=gst["snap"], ema={k_: (v / bc).cpu() for k_, v in gst["ema"].items()},
+                        ema_beta=a.gstats_beta, n=gst["n"], names=names, step0=step0), a.save_gstats)
+        print(json.dumps({"event": "saved_gstats", "path": a.save_gstats, "n": gst["n"],
+                          "snaps": sorted(gst["snap"])}), flush=True)
     if a.save_moms:
         os.makedirs(os.path.dirname(os.path.abspath(a.save_moms)), exist_ok=True)
         torch.save(dict(moms=moms, fixed=fixed, names=names, step0=step0, every=a.every, Dlive=Dlive, live=live),
