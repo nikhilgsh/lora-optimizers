@@ -123,7 +123,7 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 | A6 | momentum ≈ G T^{1/2} (zero-mean Gaussian around T) | measured: oracle fitted on it transfers (0.147 vs 0.136); real signal share 5-10x below the iid signal+noise model (ḡ decorrelates over ~10-15 steps); adding the signal changes no candidate's error or ranking (Spearman 1.00, mean |Δ| ≤ 0.004; `docs/notes/momentum_model.md`) |
 | A7 | the 384-draw truth stands in for the population T | measured: cross-fit floor 0.027 T-weighted, 0.09-0.10 on 8192-wide sides |
 | A8 | T fixed over the 200-step window (only momenta move) | assumed |
-| A9 | sides scored independently, summarized by medians (A/B coupling of the factor update ignored) | assumed |
+| A9 | sides scored independently, summarized by medians (A/B coupling of the factor update ignored) | per-side weighting measured: scoring each side's contribution to ΔW = BΔA + ΔBA (r-side weight BᵀB / AAᵀ, or curvature-weighted BᵀT_out B / A T_in Aᵀ) instead of the factor update leaves the candidate ranking unchanged (Spearman median 1.00, min 0.90) and errors within 0.008, although those weights are far from isotropic (effective rank 29-240 of 256); `merged_space_step8000.json`. A/B coupling through the shared merged scale: untested |
 | A10 | estimation model: iid Gaussian rows, n_eff from diagonal noise | assumed; δ* predictions match the real-momentum toy in 48/48 cells; n_eff estimate crude |
 | A11 | conclusions transfer beyond layers 3, 11 and steps 5500, 8000 | assumed |
 | P1 | rank cap k ≤ d/2 | inherited (probe room); binds only on 512-wide sides; toy: k = 448 halves the k_B error |
