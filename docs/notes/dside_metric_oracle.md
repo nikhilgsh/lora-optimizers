@@ -145,6 +145,11 @@ New premise (A12): the toy and this theory use a ONE-SHOT Gaussian probe; polon 
 Gaussian] each refresh (warm start ≈ subspace iteration across refreshes). Measured polon (0.217 median, T-weighted) is far
 below the one-shot toy (0.32-0.38), so the one-shot floor does not describe polon. Next analytic piece: the warm-started
 sketch's steady state vs exact top-k at polon's n_eff. Also open: finite r, the real diagonal.
+A12 settled (`docs/notes/warm_sketch.md`, `results/warm_sketch/`): the warm-started recursion, simulated at the
+measured n_eff on the real truth, reaches exact top-k of the population (−0.004 to +0.020), and it reproduces polon's
+measured error per side (within 0.012 in the same geometry, 0.016 of geomT) and polon's subspace. Estimator levers
+(p, selection, cadence) move the error by ≤ 0.016, except a full probe on k_B (0.19 → 0.08). k = 512 on 8192-wide sides
+gives −0.05.
 
 - Truncation / Nyström from a noisy estimate (subagent; RF-regression deterministic equivalents for the sketch):
   predicted T-weighted error vs (n, ℓ, k, δ); must reproduce sketch_toy (δ-flat Nyström, noisy exact truncation).
