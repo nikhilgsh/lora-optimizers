@@ -94,3 +94,32 @@ def test_compiled_matches_eager():
     _run(oe, me, 1, 8); _run(oc, mc, 1, 8)
     for a, b in zip(me.parameters(), mc.parameters()):
         torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-6)
+
+
+def test_resid4_levels_and_roundtrip():
+    m, o = _opt(**KW, lowrank_ny_store="resid4")
+    _run(o, m, 1, 5)
+    g = torch.Generator().manual_seed(2)
+    for s in o._lr_store.values():
+        assert s["Nyq"].abs().max() <= 7
+        U = o._U(s)
+        n, d, ell = o._ny_dims(s)
+        Y = torch.randn(n, d, ell, generator=g)
+        o._ny_set(s, Y)
+        assert s["Nyq"].abs().max() <= 7
+        R = Y - U @ (U.transpose(-2, -1) @ Y)
+        assert (o._ny_get(s) - Y).abs().max() <= R.abs().amax() / 7 * 0.51 + 1e-6
+
+
+def test_resid4_with_u4_trains_and_compiles():
+    kw = dict(**KW, lowrank_ny_store="resid4", lowrank_u_bits=4, lowrank_probe="rademacher")
+    md, od = _opt(**KW)
+    me, oe = _opt(**kw)
+    mc, oc = _opt(**kw)
+    oc.enable_step_compile(mode="default", fullgraph=True, static_step=True)
+    _run(od, md, 1, 10); _run(oe, me, 1, 10); _run(oc, mc, 1, 10)
+    assert all(torch.isfinite(p).all() for p in me.parameters())
+    rel = max(((a - b).norm() / b.norm()).item() for a, b in zip(me.parameters(), md.parameters()))
+    assert 0 < rel < 0.05, rel
+    for a, b in zip(me.parameters(), mc.parameters()):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-6)

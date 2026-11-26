@@ -1294,7 +1294,7 @@ def make_parser():
     parser.add_argument("--lowrank_u_bits", type=int, choices=(8, 4), default=8,
                         help="kl-lowrank-polar-lora, --lowrank_state compact: bits per stored U entry; 4 = packed "
                              "int4 + one Björck step per dequantization (optim_config.lowrank_u_bits).")
-    parser.add_argument("--lowrank_ny_store", choices=("dense", "resid8"), default="dense",
+    parser.add_argument("--lowrank_ny_store", choices=("dense", "resid8", "resid4"), default="dense",
                         help="kl-lowrank-polar-lora, --lowrank_state compact: sketch storage; resid8 = fp32 core UᵀNy "
                              "+ int8 residual (optim_config.lowrank_ny_store).")
     parser.add_argument("--lowrank_stagger", type=int, default=1,

@@ -229,7 +229,7 @@ def bjorck(V):
 def qfmt(U, name):
     """Stored-U round trips at 4.5 bits per entry, each followed by one Björck step (as the step's `_dq4`)."""
     dev = U.device
-    if name in ("q4l2", "q4l2resid8"):
+    if name in ("q4l2", "q4l2resid8", "q4l2resid4"):
         V = blockq_levels(U, _l2_levels(dev))
     elif name == "nf4":
         V = blockq_levels(U, _nf4_levels(dev))
@@ -246,9 +246,9 @@ def qfmt(U, name):
     return bjorck(V.to(U.dtype))
 
 
-QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2", "q4l2core", "q4l2resid8")
+QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2", "q4l2core", "q4l2resid8", "q4l2resid4")
 RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr", "q8resid8", "q8resid8qr", "q4l2resid8",
-         "q8resid4_rn", "q8resid4_sr")
+         "q8resid4_rn", "q8resid4_sr", "q4l2resid4")
 RAW8 = ("int8_rn", "int8_sr")
 
 
@@ -392,7 +392,7 @@ def main():
                                 continue
                             if sto in RESID:    # fp32 core C = UᵀY on span(U), low-precision residual (I - UUᵀ)Y
                                 # q8resid8: the split uses the stored (dequantized int8) U itself, as the step would
-                                Uo = Om[:, :kk] if sto in ("q8resid8", "q4l2resid8", "q8resid4_rn", "q8resid4_sr") else torch.linalg.qr(Om[:, :kk]).Q
+                                Uo = Om[:, :kk] if sto in ("q8resid8", "q4l2resid8", "q8resid4_rn", "q8resid4_sr", "q4l2resid4") else torch.linalg.qr(Om[:, :kk]).Q
                                 C = Uo.T @ QO
                                 st[(k, kk, sd, sto)] = [Om, Uo, C, resid_q(QO - Uo @ C, sto, gen)]
                                 continue

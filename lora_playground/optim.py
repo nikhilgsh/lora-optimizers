@@ -5541,13 +5541,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Sketch storage (optim_config.lowrank_ny_store): "dense" = Ny itself (bf16 compact / fp32); "resid8" = the
         # fp32 core C = UᵀNy (k x l) plus the residual R = Ny - U C in int8 (_q8 blocks), U the stored U, which is
         # fixed between a pair's refreshes; read and written only through _ny_get / _ny_set / _ny_ema.
-        if lowrank_ny_store not in ("dense", "resid8"):
-            raise ValueError(f"lowrank_ny_store must be 'dense' or 'resid8', got {lowrank_ny_store!r}")
+        # "resid4" = the same split with the residual rounded to 7 levels per sign (4-bit values; held in the int8
+        # tensor, so the loss is exact and the 2-per-byte packing is not implemented).
+        if lowrank_ny_store not in ("dense", "resid8", "resid4"):
+            raise ValueError(f"lowrank_ny_store must be 'dense', 'resid8' or 'resid4', got {lowrank_ny_store!r}")
         self.lowrank_ny_store = lowrank_ny_store
         # Ablation (optim_config.lowrank_off_sides): module sides, e.g. "q_proj.B,k_proj.B", whose rank-k correction is
         # reset to the identity after every refresh (K = 1, Kc = Kh = I), leaving the diagonal metric D alone there.
         self.lowrank_off_sides = str(lowrank_off_sides or "")
-        self._ny_resid = lowrank_ny_store == "resid8"
+        self._ny_resid = lowrank_ny_store in ("resid8", "resid4")
+        self._ny_lev = 7 if lowrank_ny_store == "resid4" else 127
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
         # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
         # step. 1 = every step (bitwise the unstrided step). The gate `_sk_on` is a host bool set in step() before the
@@ -6089,7 +6092,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if U is None:
             U = self._U(s) if jt is None else self._U(s).index_select(0, jt)
         C = U.transpose(-2, -1) @ Ny
-        q, sc = self._q8(Ny - U @ C)
+        q, sc = self._q8(Ny - U @ C, self._ny_lev)
         if jt is None:
             s["Nyc"].copy_(C); s["Nyq"].copy_(q); s["Nys"].copy_(sc)
         else:
@@ -6103,7 +6106,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         s["Nyc"].mul_(cb).add_(ci, alpha=1.0 - cb)
         # R_new = cb R + (1 - cb)(inc - U Uᵀ inc): Ny_new - U C_new with Ny = U C + R
         R = self._dq8(s["Nyq"], s["Nys"], U.shape[1]).mul_(cb).add_(inc - U @ ci, alpha=1.0 - cb)
-        q, sc = self._q8(R)
+        q, sc = self._q8(R, self._ny_lev)
         s["Nyq"].copy_(q); s["Nys"].copy_(sc)
 
     def _u16_of(self, st, js=None):
@@ -7617,15 +7620,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     _QB = 64          # rows per int8 scale block
 
     @classmethod
-    def _q8(cls, U):
-        """U (n, d, k) fp32 -> (int8 (n, nb*64, k) zero-padded, fp32 scales (n, nb, k))."""
+    def _q8(cls, U, levels=127):
+        """U (n, d, k) fp32 -> (int8 (n, nb*64, k) zero-padded, fp32 scales (n, nb, k)); `levels` per sign (7 = the
+        4-bit residual of lowrank_ny_store="resid4")."""
         n, d, k = U.shape
         nb = -(-d // cls._QB)
         V = torch.zeros((n, nb * cls._QB, k), dtype=U.dtype, device=U.device)
         V[:, :d] = U
         V = V.view(n, nb, cls._QB, k)
-        sc = V.abs().amax(2).clamp_min(1e-30) / 127.0
-        q = (V / sc.unsqueeze(2)).round_().clamp_(-127, 127).to(torch.int8)
+        sc = V.abs().amax(2).clamp_min(1e-30) / levels
+        q = (V / sc.unsqueeze(2)).round_().clamp_(-levels, levels).to(torch.int8)
         return q.view(n, nb * cls._QB, k), sc
 
     @classmethod
