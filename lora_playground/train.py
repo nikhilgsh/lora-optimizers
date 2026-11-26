@@ -1284,6 +1284,9 @@ def make_parser():
                         help="kl-lowrank-polar-lora: at each refresh keep only the projection of the sketch's U block "
                              "onto span(U) (the k x k core Uᵀ Σ_w U), dropping the out-of-span part that rotates U; "
                              "the Gaussian columns are kept (optim_config.lowrank_core_only).")
+    parser.add_argument("--lowrank_share", choices=("off", "basis", "basis_resid"), default="off",
+                        help="kl-lowrank-polar-lora: share U across the A sides reading one input (q/k/v, gate/up of a "
+                             "layer); basis_resid also shares the sketch residual on U (optim_config.lowrank_share).")
     parser.add_argument("--lowrank_off_sides", default="",
                         help="kl-lowrank-polar-lora ablation: comma list of <module>.<A|B> sides whose rank-k correction "
                              "is reset to the identity after every refresh (optim_config.lowrank_off_sides).")
@@ -2439,6 +2442,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
         lowrank_ny_store=getattr(args, "lowrank_ny_store", "dense"),
         lowrank_off_sides=getattr(args, "lowrank_off_sides", ""),
+        lowrank_share=getattr(args, "lowrank_share", "off"),
         msign_precision=getattr(args, "msign_precision", "fp32"),
         dimuon_msign=getattr(args, "dimuon_msign", "vendored"),
         cw_rebalance_every=args.cw_rebalance_every,
@@ -2697,6 +2701,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
             "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),
             "lowrank_off_sides": getattr(optimizer, "lowrank_off_sides", getattr(args, "lowrank_off_sides", "")),
+            "lowrank_share": getattr(optimizer, "lowrank_share", getattr(args, "lowrank_share", "off")),
             "msign_precision": getattr(optimizer, "msign_precision", args.msign_precision),
             "dimuon_msign": args.dimuon_msign,
             "cw_rebalance_every": getattr(optimizer, "cw_rebalance_every", args.cw_rebalance_every),

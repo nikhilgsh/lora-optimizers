@@ -211,6 +211,10 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora ablation: comma list of <module>.<A|B> sides (e.g. "q_proj.B,k_proj.B") whose rank-k
     # correction is reset to the identity after every refresh, leaving the diagonal metric alone on those sides.
     lowrank_off_sides: str = ""
+    # kl-lowrank-polar-lora: "basis" = one U per group of A sides reading the same input (q/k/v_proj, gate/up_proj of a
+    # layer), members keep their own diagonal and eigenvalues; "basis_resid" also shares the sketch residual on the U
+    # columns (loss-exact emulation; storage still per member).
+    lowrank_share: str = "off"
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"

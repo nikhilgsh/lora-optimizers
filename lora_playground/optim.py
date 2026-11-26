@@ -5523,7 +5523,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
-                 lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", **kwargs):
+                 lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5549,6 +5549,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # Ablation (optim_config.lowrank_off_sides): module sides, e.g. "q_proj.B,k_proj.B", whose rank-k correction is
         # reset to the identity after every refresh (K = 1, Kc = Kh = I), leaving the diagonal metric D alone there.
         self.lowrank_off_sides = str(lowrank_off_sides or "")
+        # Shared input bases (optim_config.lowrank_share): "basis" = one U per group of A sides that read the same input
+        # (q/k/v_proj of a layer; gate/up_proj of a layer), chosen at each refresh as the top-k (KL mass) eigenvectors of
+        # the members' mean metric, each member keeping its own diagonal and its own eigenvalues along U (K_j =
+        # diag(Uᵀ R_j U)); "basis_resid" also replaces each member's sketch residual on its U columns, (I - UUᵀ) Ny[:, :k],
+        # by the group mean before the refresh, so only the members' k x l cores and probe residuals stay per member.
+        # Loss-exact emulation: storage is still per member (the shared layout is not implemented).
+        self.lowrank_share = str(lowrank_share or "off")
         self._ny_resid = lowrank_ny_store in ("resid8", "resid4")
         self._ny_lev = 7 if lowrank_ny_store == "resid4" else 127
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
@@ -5810,6 +5817,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_floor_pq_every applies to lowrank_floor_ref='prequential' only")
         self._pq_skipped = False      # this step was not sampled (set by _pq_observe, read by _pq_select_cv)
         self._lf_init(lowrank_floor_ref)
+        self._share_init(model, kwargs.get("adapter_name"))
         self._rsw_init(cw_rside_whiten)
         self._dside_init(lowrank_dside_power)
         self._fold_init(cw_fold_apply)
@@ -7388,6 +7396,40 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if hit != want:
             raise ValueError(f"lowrank_off_sides: no LoRA pair for {sorted(want - hit)}")
 
+    def _share_init(self, model, adapter_name):
+        """Resolve lowrank_share to groups [[(pair i, side), ...], ...] of A sides reading the same input."""
+        self._share = []
+        if self.lowrank_share == "off":
+            return
+        if self.lowrank_share not in ("basis", "basis_resid"):
+            raise ValueError(f"lowrank_share must be 'off', 'basis' or 'basis_resid', got {self.lowrank_share!r}")
+        if (self.lowrank_rank == 0 or self.lowrank_refresh_core != "eigh" or self.lowrank_stagger != 1
+                or self._hb_on or self.lowrank_core_only or self.lowrank_floor_ref in ("lambda_max", "prequential")
+                or self.lowrank_live_spectrum
+                or self.lowrank_innovation != "off" or getattr(self, "_off", None)):
+            raise ValueError("lowrank_share needs lowrank_rank > 0, lowrank_refresh_core='eigh', lowrank_stagger=1, "
+                             "head_block_base='off', no core_only / floor refit / live spectrum / innovation / "
+                             "lowrank_off_sides (every member must refresh together through the eigh core).")
+        import re
+        named = collect_lora_pairs_named(model, adapter_name)
+        if len(named) != len(self.pairs) or any(a is not A or b is not B for (a, b, _), (A, B) in zip(named, self.pairs)):
+            raise ValueError("lowrank_share: named LoRA pairs do not match the optimizer's pairs.")
+        groups = {}
+        for i, (_, _, name) in enumerate(named):
+            m = re.search(r"^(.*?)\.?(q_proj|k_proj|v_proj|gate_proj|up_proj)(?:\[|$)", name)
+            if m is None:
+                continue
+            kind = "attn_in" if m.group(2) in ("q_proj", "k_proj", "v_proj") else "mlp_in"
+            parent = re.sub(r"\.(self_attn|mlp)$", "", m.group(1))
+            groups.setdefault((parent, kind), []).append((i, "A"))
+        self._share = [g for g in groups.values() if len(g) > 1]
+        if not self._share:
+            raise ValueError("lowrank_share found no group of two or more q/k/v or gate/up pairs.")
+        widths = {(i, sd): self.pairs[i][0].shape[1] for g in self._share for i, sd in g}
+        for g in self._share:
+            if len({widths[m] for m in g}) != 1:
+                raise ValueError("lowrank_share: a group's input widths differ.")
+
     def _off_apply(self):
         """Identity rank-k correction on the lowrank_off_sides members (after a refresh; in place)."""
         for (gkey, side), js in self._off.items():
@@ -8203,23 +8245,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return
         if getattr(self, "_sk_pending", 0) and (force or any(self._due(i, step) for i in range(len(self.pairs)))):
             self._sketch_flush_pending()        # the refresh reads Ny: fold the staged steps in first
+        if self._share:
+            return self._refresh_shared(step, force)
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
-                s = self._lr_store[(gkey, side)]
-                # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
-                # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
-                due = [j for j, i in enumerate(idxs) if force or self._due(i, step)]
-                if not due:
-                    continue
-                # one device check (one host sync) per (group, side) for all due members
-                dt = torch.tensor(due, device=s["Dw"].device)
-                if self._ny_resid:
-                    ny_seen = ((s["Nyc"].index_select(0, dt).abs().flatten(1).amax(-1) > 0)
-                               | s["Nyq"].index_select(0, dt).flatten(1).ne(0).any(-1))
-                else:
-                    ny_seen = s["Ny"].index_select(0, dt).abs().flatten(1).amax(-1) > 0
-                seen = (torch.stack([self.pair_state[idxs[j]][dkey] for j in due]).abs().amax(-1) > 0) & ny_seen
-                js = [j for j, ok in zip(due, seen.tolist()) if ok]
+                s, js = self._refresh_due(idxs, gkey, side, dkey, step, force)
                 if js:
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
@@ -8227,7 +8257,78 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if getattr(self, "_off", None):
             self._off_apply()
 
+    def _refresh_due(self, idxs, gkey, side, dkey, step, force):
+        """(store, members j due now whose sketch and diagonal have seen data)."""
+        s = self._lr_store[(gkey, side)]
+        # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
+        # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
+        due = [j for j, i in enumerate(idxs) if force or self._due(i, step)]
+        if not due:
+            return s, []
+        # one device check (one host sync) per (group, side) for all due members
+        dt = torch.tensor(due, device=s["Dw"].device)
+        if self._ny_resid:
+            ny_seen = ((s["Nyc"].index_select(0, dt).abs().flatten(1).amax(-1) > 0)
+                       | s["Nyq"].index_select(0, dt).flatten(1).ne(0).any(-1))
+        else:
+            ny_seen = s["Ny"].index_select(0, dt).abs().flatten(1).amax(-1) > 0
+        seen = (torch.stack([self.pair_state[idxs[j]][dkey] for j in due]).abs().amax(-1) > 0) & ny_seen
+        return s, [j for j, ok in zip(due, seen.tolist()) if ok]
+
+    def _refresh_shared(self, step, force):
+        """lowrank_share: every due store is fitted first (_refresh_fit), then each group's members get the shared U =
+        top-k (KL mass) eigenvectors of the mean of their refreshed metrics R_j = I + Qg_j (Kfull_j - I) Qg_jᵀ and their
+        own K_j = diag(Uᵀ R_j U); "basis_resid" first replaces each member's sketch residual on its U columns by the
+        group mean (members with an estimated U only)."""
+        plan, loc = [], {}
+        for idxs, gkey in self._lr_groups.items():
+            for side, dkey in (("A", "Q"), ("B", "P")):
+                s, js = self._refresh_due(idxs, gkey, side, dkey, step, force)
+                if js:
+                    for t, j in enumerate(js):
+                        loc[(idxs[j], side)] = (len(plan), t)
+                    plan.append((idxs, side, dkey, s, js))
+        Ys = [self._ny_get(s, torch.tensor(js, device=s["Dw"].device)).clone() for _, _, _, s, js in plan]
+        groups = [[loc[m] for m in g if m in loc] for g in self._share]
+        groups = [g for g in groups if len(g) > 1]
+        if self.lowrank_share == "basis_resid":
+            for g in groups:
+                if not all(int(plan[pi][3]["nref"][plan[pi][4][t]]) > 0 for pi, t in g):
+                    continue
+                Us = [self._U(plan[pi][3])[plan[pi][4][t]].float() for pi, t in g]
+                k = Us[0].shape[1]
+                R = [Ys[pi][t, :, :k] - U @ (U.transpose(0, 1) @ Ys[pi][t, :, :k]) for (pi, t), U in zip(g, Us)]
+                Rm = sum(R) / len(R)
+                for (pi, t), Rj in zip(g, R):
+                    Ys[pi][t, :, :k] += Rm - Rj
+        fits = [self._refresh_fit(idxs, js, side, dkey, s, step, Y=Y) for (idxs, side, dkey, s, js), Y in zip(plan, Ys)]
+        over = [{} for _ in plan]
+        for g in groups:
+            Qs = [fits[pi][1][t] for pi, t in g]
+            Ks = [fits[pi][2][t] for pi, t in g]
+            k = fits[g[0][0]][6]
+            eye = torch.eye(Ks[0].shape[-1], dtype=Ks[0].dtype, device=Ks[0].device)
+            Q = torch.linalg.qr(torch.cat(Qs, 1)).Q
+            P = [Q.transpose(0, 1) @ Qj for Qj in Qs]
+            M = sum(Pj @ (Kj - eye) @ Pj.transpose(0, 1) for Pj, Kj in zip(P, Ks)) / len(P)
+            mu, V = torch.linalg.eigh(0.5 * (M + M.transpose(0, 1)))
+            lam = (1.0 + mu).clamp_min(1e-8)
+            Ush = Q @ V[:, torch.argsort(lam - 1 - lam.log(), descending=True)[:k]]
+            for (pi, t), Qj, Kj in zip(g, Qs, Ks):
+                W = Qj.transpose(0, 1) @ Ush
+                over[pi][t] = (Ush, (1.0 + ((Kj - eye) @ W * W).sum(0)).clamp_min(1e-8))
+        for (idxs, side, dkey, s, js), fit, ov in zip(plan, fits, over):
+            self._refresh_write(idxs, js, side, s, step, *fit, over=ov)
+
     def _refresh_members(self, idxs, js, side, dkey, s, step):
+        fit = self._refresh_fit(idxs, js, side, dkey, s, step)
+        if fit is not None:
+            self._refresh_write(idxs, js, side, s, step, *fit)
+
+    def _refresh_fit(self, idxs, js, side, dkey, s, step, Y=None):
+        """The refresh up to the Rayleigh-Ritz matrix: (jt, Qg, Kfull, raw, floor, d, k, ell), the refreshed metric on
+        span(Qg) being I + Qg (Kfull - I) Qgᵀ in the re-based coordinates; None when the ns core already wrote it.
+        Y: the members' sketch (n, d, l) in place of the stored one (lowrank_share="basis_resid")."""
         self._cg_drop()
         U_all, G_all = self._U(s), self._G(s, idxs, side)
         jt = torch.tensor(js, device=s["Dw"].device)
@@ -8235,7 +8336,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         ell = self._ny_dims(s)[2]
         raw = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])       # n x d
         Om = torch.stack([self._probe(self.pair_state[idxs[j]], side, U_all[j], G_all[j]) for j in js])
-        Y = self._ny_get(s, jt)       # read with the U it was split on, before _set_U below
+        if Y is None:
+            Y = self._ny_get(s, jt)   # read with the U it was split on, before _set_U below
         if self.lowrank_core_only and ell > k:
             Uk = Om[..., :k]
             proj = Uk @ torch.linalg.solve(Uk.transpose(-2, -1) @ Uk, Uk.transpose(-2, -1) @ Y[..., :k])
@@ -8338,12 +8440,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             "idxs": [idxs[j] for j in js], "side": side, "step": step,
                             "finite": bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())}, path)
             self._refresh_write_ns(idxs, js, jt, side, s, step, U, Kc, Kh, raw.clamp_min(floor), d, k, ell)
-            return
+            return None
+        return jt, Qg, Kfull, raw, floor, d, k, ell
+
+    def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, over=None):
+        """The eigh core's selection and the state writes. over: {member row t: (U (d, k), K (k,))} replacing the
+        selection of those rows (lowrank_share)."""
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
         sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
         lam_k = torch.gather(lam, 1, sel)
         U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
+        if over:
+            U, lam_k = U.clone(), lam_k.clone()
+            for t, (Ut, Kt) in over.items():
+                U[t], lam_k[t] = Ut, Kt
         Dw_new = raw.clamp_min(floor)
         self._set_U(s, js, U)
         if self._compact:          # the probe must be built from the U the step will read
@@ -18511,6 +18622,7 @@ def build_optimizer(
     lowrank_u_bits: int = 8,
     lowrank_ny_store: str = "dense",
     lowrank_off_sides: str = "",
+    lowrank_share: str = "off",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
