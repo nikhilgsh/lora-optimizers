@@ -322,3 +322,29 @@ def test_cross_fit_scores_against_T_eval():
     ref_ev = mo.dense_step(M, mo.sym_pow(q["T"], -0.5))
     assert abs(c["polon"] - mo.cos_err(mo.lowrank_step(M, p["ds"], U, K), ref_ev).mean().item()) < 1e-12
     assert c["dense"] > 1e-3 and "oracle_q_diagonly" in c
+
+
+def test_surrogate_exact_and_small_r_limit():
+    p = _problem(d=60, k=3)
+    assert abs(mo.surrogate_jw(p["T"], p["ds"], p["U0"], p["K0"])) < 1e-12          # Q̂ = T
+    assert abs(mo.surrogate_jw(p["T"], 3 * p["ds"], p["U0"], p["K0"])) < 1e-12      # scale-free
+    one = torch.ones(3, dtype=DT)
+    jw = mo.surrogate_jw(p["T"], p["ds"], p["U0"], one)                             # diagonal only
+    G = torch.randn(400, 1, 60, dtype=DT, generator=p["g"])                         # r = 1 << d: msign is a scalar
+    M = G @ mo.sym_pow(p["T"], 0.5)
+    mc = mo.cos_err(mo.lowrank_step(M, p["ds"], p["U0"], one), mo.msign(G) @ mo.sym_pow(p["T"], -0.5))
+    # J_w is 1 - E[num] / sqrt(E‖.‖² E‖.‖²); compare to the same ratio of Monte Carlo means
+    Dl = mo.lowrank_step(M, p["ds"], p["U0"], one)
+    Rf = mo.msign(G) @ mo.sym_pow(p["T"], -0.5)
+    ratio = 1 - (Dl * Rf).sum((-2, -1)).mean() / torch.sqrt((Dl ** 2).sum((-2, -1)).mean() * (Rf ** 2).sum((-2, -1)).mean())
+    assert jw > 1e-2 and abs(ratio.item() - jw) < 0.1 * jw, (ratio.item(), jw, mc.mean().item())
+
+
+def test_surrogate_jt_exact_and_spectral_form():
+    p = _problem(d=40, k=3)
+    assert abs(mo.surrogate_jt(p["T"], p["ds"], p["U0"], p["K0"])) < 1e-12
+    one = torch.ones(3, dtype=DT)
+    W = (1 / p["ds"])[:, None] * torch.eye(40, dtype=DT)
+    c = torch.linalg.eigvals(W @ W.T @ p["T"]).real                     # eig(Q̂^-1 T), Q̂ = D
+    want = 1 - c.mean() / c.pow(2).mean().sqrt()
+    assert abs(mo.surrogate_jt(p["T"], p["ds"], p["U0"], one) - want.item()) < 1e-10

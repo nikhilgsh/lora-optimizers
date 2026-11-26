@@ -226,6 +226,56 @@ def own_fillers(U, K, floor=0.02):
     return z, zj
 
 
+def candidate_forms(T, D, U, K, Ms, refs, zgrid=(0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7, 1.0)):
+    """score_window's structured candidates {name: (ds, U, K)} (see its docstring); the z grids select on refs.
+    Returns (forms, zbest, not_pd, z, zj)."""
+    k = U.shape[1]
+    ds = D.sqrt()
+    one = torch.ones(k, dtype=D.dtype, device=D.device)
+    err_fit = lambda ds_, U_, K_: cos_err(lowrank_step(Ms, ds_, U_, K_), refs).mean().item()
+    z, zj = own_fillers(U, K)
+    Ue, Ke = eig_init(T, ds, k)
+    Ut, Kt = eig_init(T, ds, k, "top")
+    forms = {"diag": (ds, U, one), "polon": (ds, U, K), "eigkl": (ds, Ue, Ke), "eigtop": (ds, Ut, Kt)}
+    not_pd = []
+    for n, zz in (("polon_z", z), ("polon_zj", zj)):
+        try:
+            forms[n] = filler_form(ds, U, K, zz)
+        except ValueError:          # the filled metric is indefinite (small K where z_j is large): candidate skipped
+            not_pd.append(n)
+    zbest = {}
+    for base, (U_, K_) in (("polon", (U, K)), ("eigtop", (Ut, Kt))):
+        gz = []
+        for zz in zgrid:
+            try:
+                f = filler_form(ds, U_, K_, zz)
+                gz.append((err_fit(*f), zz, f))
+            except ValueError:
+                pass
+        e, zz, f = min(gz, key=lambda t: t[0])
+        forms[f"{base}_zgrid"] = f
+        zbest[base] = zz
+    return forms, zbest, not_pd, z, zj
+
+
+def surrogate_jw(T, ds, U, K, Tinv_tr=None):
+    """Small-r surrogate of the expected step error under M = G T^1/2 (msign acting as a scalar on G A):
+    J_w = 1 - tr(Q̂^-1) / sqrt(tr(T Q̂^-2) tr(T^-1)) = 1 - cos_T(Q̂^-1, T^-1), <X, Y>_T = tr(X T Y)."""
+    W = (1.0 / ds)[:, None] * (torch.eye(ds.numel(), dtype=ds.dtype, device=ds.device) + U @ torch.diag(K.rsqrt() - 1) @ U.mT)
+    Qi = W @ W.mT
+    TQi = T @ Qi
+    ti = torch.linalg.inv(T).diagonal().sum() if Tinv_tr is None else Tinv_tr
+    return (1 - Qi.diagonal().sum() / (torch.sqrt((TQi * Qi.mT).sum()) * ti.sqrt())).item()
+
+
+def surrogate_jt(T, ds, U, K):
+    """Small-r surrogate of the expected T-weighted step error (<X, Y> = tr(X T Yᵀ), the loss-relevant geometry when T
+    ~ Gauss-Newton): J_T,w = 1 - tr(A) / sqrt(d tr(A²)) = 1 - mean(c) / rms(c), c = eig(A), A = T^1/2 Q̂^-1 T^1/2."""
+    W = (1.0 / ds)[:, None] * (torch.eye(ds.numel(), dtype=ds.dtype, device=ds.device) + U @ torch.diag(K.rsqrt() - 1) @ U.mT)
+    QiT = W @ W.mT @ T
+    return (1 - QiT.diagonal().sum() / torch.sqrt(ds.numel() * (QiT * QiT.mT).sum())).item()
+
+
 def score_window(T, D, U, K, Ms, iters=600, lr=0.03, syn_batch=8, syn_eval=16, gen=None, inits_top=2,
                  zgrid=(0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7, 1.0), log_every=0, T_eval=None, q_variants=None):
     """Candidates and oracles for one module side over one refresh window (Ms (L, r, d): every momentum of the window,
@@ -252,28 +302,7 @@ def score_window(T, D, U, K, Ms, iters=600, lr=0.03, syn_batch=8, syn_eval=16, g
     one = torch.ones(k, dtype=D.dtype, device=D.device)
     err = lambda ds_, U_, K_: cos_err(lowrank_step(Ms, ds_, U_, K_), refs_ev).mean().item()
     err_fit = lambda ds_, U_, K_: cos_err(lowrank_step(Ms, ds_, U_, K_), refs).mean().item()
-    z, zj = own_fillers(U, K)
-    Ue, Ke = eig_init(T, ds, k)
-    Ut, Kt = eig_init(T, ds, k, "top")
-    forms = {"diag": (ds, U, one), "polon": (ds, U, K), "eigkl": (ds, Ue, Ke), "eigtop": (ds, Ut, Kt)}
-    not_pd = []
-    for n, zz in (("polon_z", z), ("polon_zj", zj)):
-        try:
-            forms[n] = filler_form(ds, U, K, zz)
-        except ValueError:          # the filled metric is indefinite (small K where z_j is large): candidate skipped
-            not_pd.append(n)
-    zbest = {}
-    for base, (U_, K_) in (("polon", (U, K)), ("eigtop", (Ut, Kt))):
-        gz = []
-        for zz in zgrid:
-            try:
-                f = filler_form(ds, U_, K_, zz)
-                gz.append((err_fit(*f), zz, f))
-            except ValueError:
-                pass
-        e, zz, f = min(gz, key=lambda t: t[0])
-        forms[f"{base}_zgrid"] = f
-        zbest[base] = zz
+    forms, zbest, not_pd, z, zj = candidate_forms(T, D, U, K, Ms, refs, zgrid)
     out = dict(d=D.numel(), k=k, L=Ms.shape[0], z_own=z.item(), zj_q=[zj.quantile(q).item() for q in (0.05, .5, .95)])
     out.update({f"{b}_zgrid_z": v for b, v in zbest.items()})
     out["not_pd"] = not_pd
