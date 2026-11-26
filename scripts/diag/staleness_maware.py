@@ -50,6 +50,11 @@ def main():
                          "g_Aᵀg_A / r and g_B g_Bᵀ / r (the clipped, accumulated factor gradients the optimizer observes) "
                          "at the steps in --gstats_at, and a fresh bias-corrected EMA with --gstats_beta at the last step")
     ap.add_argument("--gstats_at", default="25,50,100,200")
+    ap.add_argument("--save_grads", default="",
+                    help="also save the per-step factor gradients the optimizer observes (fp32, r x d per side, m_B side "
+                         "transposed) for steps >= --record_from, here")
+    ap.add_argument("--record_from", type=int, default=0,
+                    help="record momenta (every --every steps) only from this offset on (offset 0 always recorded)")
     ap.add_argument("--gstats_beta", type=float, default=0.99)
     a = ap.parse_args()
     from lora_playground.training_kernel import run_one_train_step
@@ -101,6 +106,19 @@ def main():
 
     record(0)
     gst = None
+    grads = {}
+    if a.save_grads:
+        orig_step0 = opt.step
+        cnt = {"n": 0}
+
+        def step_and_grab(*args, **kw):
+            cnt["n"] += 1
+            if cnt["n"] >= a.record_from:
+                for i in names:
+                    grads[(cnt["n"], i, "A")] = opt.pairs[i][0].grad.float().cpu().clone()
+                    grads[(cnt["n"], i, "B")] = opt.pairs[i][1].grad.float().T.cpu().clone()
+            return orig_step0(*args, **kw)
+        opt.step = step_and_grab
     if a.save_gstats:
         at = sorted(int(x) for x in a.gstats_at.split(","))
         assert at[-1] <= a.steps, (at, a.steps)
@@ -128,9 +146,12 @@ def main():
             gp["lr"] = wsd_lr(ra, step0 + n - 1)
         _, _, it, _ = run_one_train_step(model, opt, it, dl, grad_accum_steps=ra.grad_accum_steps,
                                          max_grad_norm=ra.max_grad_norm, device=dev)
-        if n % a.every == 0:
+        if n % a.every == 0 and n >= a.record_from:
             record(n)
             print(json.dumps({"event": "trained", "step": step0 + n, "sec": round(time.time() - t0)}), flush=True)
+    if a.save_grads:
+        torch.save(dict(grads=grads, names=names, step0=step0), a.save_grads)
+        print(json.dumps({"event": "saved_grads", "path": a.save_grads, "n": len(grads)}), flush=True)
     if gst is not None:
         bc = 1 - a.gstats_beta ** gst["n"]
         os.makedirs(os.path.dirname(os.path.abspath(a.save_gstats)), exist_ok=True)
