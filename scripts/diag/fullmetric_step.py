@@ -45,6 +45,7 @@ def main():
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--acc", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--matched", action="store_true", help="reference damped like the step's own diagonal")
     a = ap.parse_args()
     dev = torch.device("cuda")
     pays = [torch.load(p, map_location="cpu", weights_only=False) for p in a.acc.split(",")]
@@ -69,7 +70,14 @@ def main():
             K = km1[list(idxs).index(i)].double().to(dev) + 1.0
             opt._lr_cache = {}
             T, _ = truth(pay, i, side, dev)
-            Tt = damp(T, pay["meta"]["delta"])
+            if a.matched:   # reference damped exactly as the step's diagonal: D = ca q + cb  =>  T_ref = ca T + cb I
+                q = x.double().to(dev)
+                A_ = torch.stack([q, torch.ones_like(q)], 1)
+                ca, cb = torch.linalg.lstsq(A_, D.unsqueeze(1)).solution.squeeze(1).tolist()
+                fit_err = ((A_ @ torch.tensor([ca, cb], dtype=torch.float64, device=dev) - D).abs().max() / D.max()).item()
+                Tt = ca * T.double() + cb * torch.eye(T.shape[0], dtype=torch.float64, device=dev)
+            else:
+                Tt, fit_err = damp(T, pay["meta"]["delta"]), 0.0
             M = (S["m_A"] if side == "A" else S["m_B"].T).double().to(dev)
             ds = D.sqrt()
             # W = D^-1/2 (I + U (K^-1/2 - 1) Uᵀ): W Wᵀ = metric^-1 (UᵀU = I), O(d k) instead of an eigh
@@ -88,6 +96,17 @@ def main():
             grid = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.25, 1.5]
             gz = [cosd(step(M, wfac(K / zz)), ref) for zz in grid]
             sc["best"], zb = min(zip(gz, grid))
+            # oracle U: the reference's own top-k eigenvectors in the step's whitening, exact eigenvalues
+            Rw = Tt / ds[:, None] / ds[None, :]
+            lam, V = torch.linalg.eigh(Rw.float())
+            lam, V = lam.double(), V.double()
+            for kk in (U.shape[1], 2 * U.shape[1]):
+                if kk >= D.numel():
+                    continue
+                Uo, Ko = V[:, -kk:], lam[-kk:].clamp_min(1e-12)
+                Wo = (1.0 / ds)[:, None] * (Uo * (Ko.rsqrt() - 1)) @ Uo.T + torch.diag(1.0 / ds)
+                sc[f"oracle{kk}"] = cosd(step(M, Wo), ref)
+            sc["fit_err"] = fit_err
             rows.append(dict(layer=L, module=mod, side=side, d=D.numel(), z=z, zbest=zb, **sc))
             print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in rows[-1].items()}), flush=True)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
