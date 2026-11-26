@@ -124,3 +124,12 @@ against a single step's gain, which dominates only when few steps are taken.
   (3.v_B J_loss syn −0.66, 3.gate_B −0.15).
 - Constant lr in the tables; WSD below is the only check of schedule dependence.
 
+## WSD schedule (3.k_proj.B only)
+
+`--schedules wsd` (one run per horizon; `summary.txt`). Tuned excess / L₀, T = 200: dense 0.728, polon_zj 0.727
+(paired −0.0009 ± 0.0002: polon_zj ahead by less than 0.1 % of L₀), eigkl 0.739, polon 0.775, diag 0.801;
+T = 1000: dense 0.320 best, polon_zj 0.335, eigkl 0.336, polon 0.433, diag 0.441. ρ(J_cos) 0.93 / 0.90,
+ρ(J_loss syn) 0.95 / 0.88 at T = 200 / 1000. WSD is worse than constant lr for every candidate at T = 200 and for
+dense at T = 1000 (0.320 vs 0.314): in this progress-limited regime decaying the lr costs progress more than it removes
+noise. The ranking matches the constant-lr one. 3.q_proj.B WSD was started and stopped (not run).
+
