@@ -120,7 +120,7 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 | A3 | T = uncentered one-sided gradient second moment, damped as polon's D | by construction; centering assumed negligible (MN-Muon paper finds small effect) |
 | A4 | step quality = cosine to the dense step (direction only) | assumed: the merged Frobenius size rule taken as metric-independent |
 | A5 | the loss-relevant geometry is T-weighted (T ≈ Gauss-Newton) | derived from the quadratic model + user's prior T ≈ GN evidence; loss probe (rerun, wider α grid) pending |
-| A6 | momentum ≈ G T^{1/2} (zero-mean Gaussian around T) | measured: oracle fitted on it transfers (0.147 vs 0.136); real signal share ~1%, 8x below the iid model (partial, momentum-model agent) |
+| A6 | momentum ≈ G T^{1/2} (zero-mean Gaussian around T) | measured: oracle fitted on it transfers (0.147 vs 0.136); real signal share 5-10x below the iid signal+noise model (ḡ decorrelates over ~10-15 steps); adding the signal changes no candidate's error or ranking (Spearman 1.00, mean |Δ| ≤ 0.004; `docs/notes/momentum_model.md`) |
 | A7 | the 384-draw truth stands in for the population T | measured: cross-fit floor 0.027 T-weighted, 0.09-0.10 on 8192-wide sides |
 | A8 | T fixed over the 200-step window (only momenta move) | assumed |
 | A9 | sides scored independently, summarized by medians (A/B coupling of the factor update ignored) | assumed |
