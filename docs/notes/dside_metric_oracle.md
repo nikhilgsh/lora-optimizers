@@ -80,6 +80,19 @@ Findings:
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
 target is damped exactly as polon damps its own diagonal, so damping is held at polon's level, not varied or optimized.
 
+## In flight (owner)
+
+- Level-1 random-matrix predictions: finite samples + damping, Gaussian rows g_i ~ N(0, T) (subagent; lora_playground/noise_deteq.py).
+- Momentum-structured model M ≈ a ḡ + b G Σ^{1/2} (Nesterov EMA of signal + noise) vs M = G T^{1/2} (subagent).
+- T-geometry finite-ratio deterministic equivalent (subagent; polar_deteq.py).
+- T-geometry oracles, cross-fit (cluster: results/oracle_window/geomT_step8000_L*.json).
+- One-step held-out loss probe, mean-gradient direction (local GPU: results/oracle_window/loss_probe_step8000.json).
+- Real per-step gradient statistics at n = 25/50/100/200 steps + EMA (cluster: /mnt/ceph/users/nghosh/dside_kl_fit/b16r8/gstats8000.pt).
+
+Judging the theory: by whether it predicts the downstream step error (polon's per-side error; the damping result:
+large gain for a dense estimate, none for polon's metric, results/oracle_window/polon_damp_step8000.json), not by
+testing the Gaussian ansatz itself.
+
 ## Open
 
 - Oracles under the T-weighted objective: running (`results/oracle_window/geomT_step8000_L*.json`).
