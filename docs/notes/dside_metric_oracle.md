@@ -75,6 +75,15 @@ Findings:
    refitting only the diagonal gets about half the gain on attention sides; U, K with D fixed gets most of it; the full
    fit is best. L11 o_A: diag-only 0.251, U,K fixed-D 0.164, full 0.153 (polon 0.332). Source `ablate_step8000.json`.
 
+8. T-weighted geometry, cross-fit (`results/oracle_window/geomT_step8000_L{3,11}.json`): medians diag 0.543, polon 0.217,
+   exact largest-λ + best level 0.200, Q-only oracle 0.167, hindsight 0.161, dense floor 0.027. Polon misses a median
+   h = 0.08 of the reachable gain (MLP and o sides 0.03-0.14); the headroom is on k_B (h 0.46 / 0.37; largest-λ + level
+   reaches 0.086 / 0.059 vs polon 0.196 / 0.122), v_B (0.24 / 0.20), q_B (0.22 / 0.18), v_A (0.17 / 0.12).
+9. Damping: a dense estimate from n ≈ d rows needs δ ≈ 0.3 (polon's δ 0.004-0.05), but adding damping to polon's own
+   metric gains nothing (`polon_damp_step8000.json`): the rank-256 truncation already regularizes. Level-1 theory
+   (`lora_playground/noise_deteq.py`, `docs/notes/noise_deteq.md`, fbae7116) predicts the dense-estimate δ* (0.28 vs
+   toy 0.3 on L3 q_A).
+
 ## Damping (current handling)
 
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
