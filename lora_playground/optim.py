@@ -5523,7 +5523,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
-                 lowrank_u_bits=8, lowrank_ny_store="dense", **kwargs):
+                 lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5544,6 +5544,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if lowrank_ny_store not in ("dense", "resid8"):
             raise ValueError(f"lowrank_ny_store must be 'dense' or 'resid8', got {lowrank_ny_store!r}")
         self.lowrank_ny_store = lowrank_ny_store
+        # Ablation (optim_config.lowrank_off_sides): module sides, e.g. "q_proj.B,k_proj.B", whose rank-k correction is
+        # reset to the identity after every refresh (K = 1, Kc = Kh = I), leaving the diagonal metric D alone there.
+        self.lowrank_off_sides = str(lowrank_off_sides or "")
         self._ny_resid = lowrank_ny_store == "resid8"
         # Sketch stride s: the Nystrom sketch Ny takes this step's increment only on steps t with t % s == 0, at decay
         # cb^s and weight 1 - cb^s (the EMA's horizon in steps is unchanged); the diagonal Q / P EMA still updates every
@@ -5793,6 +5796,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for name in names:
                         st[f"lr{name}_{side}"] = store[name][j]
         self._hb_init(model, kwargs.get("adapter_name"), head_block_base)
+        self._off_init(model, kwargs.get("adapter_name"))
         # "prequential": observe the window sample (moments a1..a3, or the first window's CV fold sums) only on
         # steps t with t % lowrank_floor_pq_every == 0 (1 = every step). The Newton step reads the window only
         # through the ratios a2/a1, a3/a1, so a phase-subsampled window leaves them unchanged in expectation.
@@ -7347,6 +7351,53 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if done:
             torch.cuda.synchronize()
 
+    # ── low-rank ablation (lowrank_off_sides) ──────────────────────────────────
+    def _off_init(self, model, adapter_name):
+        """Resolve lowrank_off_sides to {(group key, side): [member j]}. Raises on an unknown side token, a side
+        matching no pair, or a configuration whose K is written outside the refresh (live spectrum, innovation)."""
+        self._off = {}
+        toks = [t.strip() for t in self.lowrank_off_sides.split(",") if t.strip()]
+        if not toks:
+            return
+        if self.lowrank_rank == 0 or self.lowrank_live_spectrum or self.lowrank_innovation != "off":
+            raise ValueError("lowrank_off_sides needs lowrank_rank > 0, lowrank_live_spectrum=False and "
+                             "lowrank_innovation='off' (K must change only at a refresh).")
+        import re
+        want = set()
+        for t in toks:
+            m = re.fullmatch(r"(\w+)\.([AB])", t)
+            if m is None:
+                raise ValueError(f"lowrank_off_sides: {t!r} is not <module>.<A|B>")
+            want.add((m.group(1), m.group(2)))
+        named = collect_lora_pairs_named(model, adapter_name)
+        if len(named) != len(self.pairs) or any(a is not A or b is not B for (a, b, _), (A, B) in zip(named, self.pairs)):
+            raise ValueError("lowrank_off_sides: named LoRA pairs do not match the optimizer's pairs.")
+        hit = set()
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                js = []
+                for j, i in enumerate(idxs):
+                    for mod, sd in want:
+                        if sd == side and re.search(rf"(?:^|\.){mod}(?:\[|$)", named[i][2]):
+                            js.append(j); hit.add((mod, sd))
+                if js:
+                    self._off[(gkey, side)] = js
+        if hit != want:
+            raise ValueError(f"lowrank_off_sides: no LoRA pair for {sorted(want - hit)}")
+
+    def _off_apply(self):
+        """Identity rank-k correction on the lowrank_off_sides members (after a refresh; in place)."""
+        for (gkey, side), js in self._off.items():
+            s = self._lr_store[(gkey, side)]
+            jt = torch.tensor(js, device=s["K"].device)
+            s["K"].index_fill_(0, jt, 1.0)
+            if self._core_mat:
+                eye = torch.eye(s["Kc"].shape[-1], dtype=s["Kc"].dtype, device=s["Kc"].device)
+                for key in ("Kc", "Kh"):
+                    s[key].index_copy_(0, jt, eye.expand(len(js), -1, -1).contiguous())
+        if self._off:
+            self._fcore_dirty = True
+
     # ── head-block base (head_block_base="on") ─────────────────────────────────
     # On the head-structured d sides (q/k/v_proj B: d_out = heads x h; o_proj A: d_in = 32 x h)
     # the diagonal base D of Q̂ = D^1/2 R̂ D^1/2 is replaced by the head-block-diagonal
@@ -8169,6 +8220,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
                     self._refresh_members(idxs, js, side, dkey, s, step)
+        if getattr(self, "_off", None):
+            self._off_apply()
 
     def _refresh_members(self, idxs, js, side, dkey, s, step):
         self._cg_drop()
@@ -18453,6 +18506,7 @@ def build_optimizer(
     lowrank_probe: str = "gauss",
     lowrank_u_bits: int = 8,
     lowrank_ny_store: str = "dense",
+    lowrank_off_sides: str = "",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",

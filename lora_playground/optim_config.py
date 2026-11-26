@@ -208,6 +208,9 @@ class OptimizerConfig:
     # U (fixed between refreshes). Offline it matches bf16 Ny (scripts/diag/sketch_stride.py "q8resid8"); plain int8
     # Ny does not ("int8_rn").
     lowrank_ny_store: str = "dense"
+    # kl-lowrank-polar-lora ablation: comma list of <module>.<A|B> sides (e.g. "q_proj.B,k_proj.B") whose rank-k
+    # correction is reset to the identity after every refresh, leaving the diagonal metric alone on those sides.
+    lowrank_off_sides: str = ""
     # GEMM operand precision of the Gram-space PolarExpress msign (optim.msign_gram_shared): the curvature-whiten
     # family's paired msign (_polar_pair) and dimuon-lora under dimuon_msign="gram". "fp32" = unchanged.
     msign_precision: str = "fp32"
