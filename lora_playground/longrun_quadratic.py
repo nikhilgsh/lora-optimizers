@@ -18,7 +18,33 @@ import math
 
 import torch
 
-from lora_playground.metric_oracle import cos_err, dense_step, lowrank_step, msign  # noqa: F401  (msign re-exported)
+from lora_playground.metric_oracle import dense_step, lowrank_step, msign, w_apply, wt_apply  # noqa: F401
+
+
+def msign_ns(X, tol=1e-5, max_iter=80):
+    """(X Xᵀ)^-1/2 X for X (..., r, d) by the coupled Newton-Schulz iteration on the r x r Gram, in X's dtype.
+    G = X Xᵀ / s (s = ‖G‖_F, so eig ∈ (0, 1]); Y_0 = G, Z_0 = I; P = (3I - Z Y)/2, Y <- Y P, Z <- P Z: Z -> G^-1/2.
+    Stops when max |Z Y - I| < tol (iterations ~ log2 cond(G) + a few). Replaces metric_oracle.msign's batched float64
+    eigh (17 ms per 256 x 256 matrix on an A6000) in the simulation loop; agreement checked in the tests."""
+    G = X @ X.mT
+    s = torch.linalg.matrix_norm(G).clamp_min(torch.finfo(X.dtype).tiny)[..., None, None]
+    Y = G / s
+    I = torch.eye(G.shape[-1], dtype=X.dtype, device=X.device).expand_as(G)
+    Z = I.clone()
+    for _ in range(max_iter):
+        P = 0.5 * (3 * I - Z @ Y)
+        Y, Z = Y @ P, P @ Z
+        if (Z @ Y - I).abs().amax() < tol:
+            break
+    return (Z @ X) / s.sqrt()
+
+
+def lowrank_step_ns(M, ds, U, K):
+    return wt_apply(msign_ns(w_apply(M, ds, U, K)), ds, U, K)
+
+
+def dense_step_ns(M, Tisqrt):
+    return msign_ns(M @ Tisqrt) @ Tisqrt
 
 
 def psd_sqrt(S):
@@ -87,10 +113,11 @@ def simulate(step_fn, H, Y0, Sh, lrs, n_chains, horizon, evals, beta=0.9, nester
 
 
 def tune(step_fn, H, Y0, Sh, lrs, n_chains, horizon, evals, schedule="const", seed=0, max_extend=6, factor=2 ** 0.5,
-         chunk=None, **kw):
+         chunk=None, refine=(), **kw):
     """Grid over lr (sorted ascending), extended by one point at an edge (factor apart) while any eval's best lr sits
     on that edge (at most max_extend extensions per side). Every lr is run with the same seed (paired chains).
-    chunk: max lrs per simulate call (memory). Returns dict(lrs, excess {t: (n_lr, n_chain)}, best {t: dict}).
+    chunk: max lrs per simulate call (memory). refine: factors f (e.g. (2 ** 0.25, 2 ** 0.125)); after bracketing,
+    lrs best * f and best / f are added for each eval, one factor after the other. Returns dict(lrs, excess {t: (n_lr, n_chain)}, best {t: dict}).
     best[t] = dict(lr, mean, se, idx, interior) with mean/se over chains of the excess at the best lr."""
     lrs = sorted(float(x) for x in lrs)
     res = {}
@@ -122,6 +149,13 @@ def tune(step_fn, H, Y0, Sh, lrs, n_chains, horizon, evals, schedule="const", se
         if not add:
             break
         run(add)
+    for f in refine:                      # halve the spacing around each eval's best lr (after bracketing)
+        grid = sorted(res)
+        add = set()
+        for t in evals:
+            x = grid[torch.stack([res[y][t].mean() for y in grid]).argmin().item()]
+            add.update((x * f, x / f))
+        run(sorted(add))
     grid = sorted(res)
     best = {}
     for t in evals:
@@ -142,10 +176,12 @@ def onestep_decrease(steps, g, H):
     return (num.clamp_min(0) ** 2 / (2 * den)).item()
 
 
-def candidate_rules(forms, Tisqrt):
-    """{name: step_fn} for metric_oracle.candidate_forms' (ds, U, K) forms plus 'dense' (msign(M T^-1/2) T^-1/2)."""
-    rules = {n: (lambda M, f=f: lowrank_step(M, *f)) for n, f in forms.items()}
-    rules["dense"] = lambda M: dense_step(M, Tisqrt)
+def candidate_rules(forms, Tisqrt, ns=False):
+    """{name: step_fn} for metric_oracle.candidate_forms' (ds, U, K) forms plus 'dense' (msign(M T^-1/2) T^-1/2).
+    ns: msign by Newton-Schulz (msign_ns) instead of metric_oracle's float64 eigh."""
+    lo, de = (lowrank_step_ns, dense_step_ns) if ns else (lowrank_step, dense_step)
+    rules = {n: (lambda M, f=f: lo(M, *f)) for n, f in forms.items()}
+    rules["dense"] = lambda M: de(M, Tisqrt)
     return rules
 
 

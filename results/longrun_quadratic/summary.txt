@@ -1,0 +1,135 @@
+
+11.q_proj.A const T=200 interior=True best=dense rho(J_cos)=0.69 rho(Jloss_syn)=0.98 rho(Jloss_real)=0.74
+   dense         excess/L0 0.7446 ± 0.00028  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon         excess/L0 0.814 ± 0.00024  vs dense +0.0694 ± 0.00017  J_T 0.235 Jloss_syn 0.295
+   eigtop        excess/L0 0.8155 ± 0.00027  vs dense +0.0709 ± 0.00018  J_T 0.235 Jloss_syn 0.304
+   polon_zj      excess/L0 0.8177 ± 0.0002  vs dense +0.0731 ± 0.00022  J_T 0.233 Jloss_syn 0.339
+   polon_zgrid   excess/L0 0.8193 ± 0.0002  vs dense +0.0747 ± 0.00023  J_T 0.236 Jloss_syn 0.344
+   eigtop_zgrid  excess/L0 0.8194 ± 0.00024  vs dense +0.0748 ± 0.00022  J_T 0.226 Jloss_syn 0.354
+   polon_z       excess/L0 0.8204 ± 0.0002  vs dense +0.0758 ± 0.00023  J_T 0.238 Jloss_syn 0.349
+   eigkl         excess/L0 0.8356 ± 0.00033  vs dense +0.091 ± 0.00019  J_T 0.291 Jloss_syn 0.417
+   diag          excess/L0 0.8908 ± 0.00026  vs dense +0.146 ± 0.0003  J_T 0.570 Jloss_syn 0.670
+
+11.q_proj.A const T=1000 interior=True best=dense rho(J_cos)=0.79 rho(Jloss_syn)=0.36 rho(Jloss_real)=-0.05
+   dense         excess/L0 0.3796 ± 0.00026  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon_zj      excess/L0 0.4998 ± 0.00019  vs dense +0.12 ± 0.00015  J_T 0.233 Jloss_syn 0.339
+   eigtop_zgrid  excess/L0 0.4999 ± 0.00012  vs dense +0.12 ± 0.00016  J_T 0.226 Jloss_syn 0.354
+   polon_zgrid   excess/L0 0.5051 ± 0.00018  vs dense +0.126 ± 0.00016  J_T 0.236 Jloss_syn 0.344
+   polon_z       excess/L0 0.5063 ± 0.00018  vs dense +0.127 ± 0.00016  J_T 0.238 Jloss_syn 0.349
+   polon         excess/L0 0.5178 ± 0.00017  vs dense +0.138 ± 0.00014  J_T 0.235 Jloss_syn 0.295
+   eigtop        excess/L0 0.5224 ± 0.00017  vs dense +0.143 ± 0.00017  J_T 0.235 Jloss_syn 0.304
+   eigkl         excess/L0 0.5442 ± 0.00025  vs dense +0.165 ± 0.0002  J_T 0.291 Jloss_syn 0.417
+   diag          excess/L0 0.6383 ± 0.00033  vs dense +0.259 ± 0.00034  J_T 0.570 Jloss_syn 0.670
+
+3.k_proj.B const T=200 interior=True best=dense rho(J_cos)=0.93 rho(Jloss_syn)=0.95 rho(Jloss_real)=-0.33
+   dense         excess/L0 0.694 ± 0.00024  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon_zj      excess/L0 0.6962 ± 0.00033  vs dense +0.0022 ± 0.00021  J_T 0.103 Jloss_syn -0.106
+   eigkl         excess/L0 0.7063 ± 0.00035  vs dense +0.0124 ± 0.00021  J_T 0.051 Jloss_syn 0.035
+   eigtop_zgrid  excess/L0 0.7197 ± 0.0003  vs dense +0.0257 ± 0.0002  J_T 0.074 Jloss_syn 0.105
+   polon_zgrid   excess/L0 0.7265 ± 0.00039  vs dense +0.0325 ± 0.00022  J_T 0.148 Jloss_syn 0.089
+   polon_z       excess/L0 0.7398 ± 0.00049  vs dense +0.0459 ± 0.00033  J_T 0.184 Jloss_syn 0.172
+   polon         excess/L0 0.7488 ± 0.00024  vs dense +0.0548 ± 9.8e-05  J_T 0.193 Jloss_syn 0.153
+   eigtop        excess/L0 0.7581 ± 0.00019  vs dense +0.0641 ± 0.00016  J_T 0.199 Jloss_syn 0.219
+   diag          excess/L0 0.7858 ± 0.00037  vs dense +0.0918 ± 0.0004  J_T 0.399 Jloss_syn 0.336
+
+3.k_proj.B const T=1000 interior=True best=dense rho(J_cos)=0.98 rho(Jloss_syn)=0.93 rho(Jloss_real)=-0.24
+   dense         excess/L0 0.3136 ± 0.0004  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   eigkl         excess/L0 0.3346 ± 0.00036  vs dense +0.0211 ± 0.00014  J_T 0.051 Jloss_syn 0.035
+   polon_zj      excess/L0 0.3361 ± 0.00041  vs dense +0.0226 ± 0.00015  J_T 0.103 Jloss_syn -0.106
+   eigtop_zgrid  excess/L0 0.3581 ± 0.00039  vs dense +0.0445 ± 0.0001  J_T 0.074 Jloss_syn 0.105
+   polon_zgrid   excess/L0 0.3771 ± 0.0005  vs dense +0.0636 ± 0.00022  J_T 0.148 Jloss_syn 0.089
+   polon_z       excess/L0 0.379 ± 0.0005  vs dense +0.0655 ± 0.00027  J_T 0.184 Jloss_syn 0.172
+   polon         excess/L0 0.4372 ± 0.00053  vs dense +0.124 ± 0.00028  J_T 0.193 Jloss_syn 0.153
+   eigtop        excess/L0 0.4462 ± 0.00048  vs dense +0.133 ± 0.00024  J_T 0.199 Jloss_syn 0.219
+   diag          excess/L0 0.4729 ± 0.00048  vs dense +0.159 ± 0.00058  J_T 0.399 Jloss_syn 0.336
+
+3.o_proj.B const T=200 interior=True best=dense rho(J_cos)=0.31 rho(Jloss_syn)=0.98 rho(Jloss_real)=0.93
+   dense         excess/L0 0.7433 ± 0.00032  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon         excess/L0 0.7578 ± 0.00037  vs dense +0.0144 ± 7.5e-05  J_T 0.141 Jloss_syn -0.039
+   polon_zgrid   excess/L0 0.7615 ± 0.00038  vs dense +0.0182 ± 8.4e-05  J_T 0.146 Jloss_syn -0.006
+   polon_zj      excess/L0 0.7645 ± 0.00038  vs dense +0.0211 ± 7.7e-05  J_T 0.152 Jloss_syn 0.014
+   polon_z       excess/L0 0.7654 ± 0.00037  vs dense +0.022 ± 8.1e-05  J_T 0.152 Jloss_syn 0.020
+   eigtop        excess/L0 0.7705 ± 0.00035  vs dense +0.0272 ± 6e-05  J_T 0.131 Jloss_syn 0.107
+   eigkl         excess/L0 0.7793 ± 0.0003  vs dense +0.036 ± 9.8e-05  J_T 0.153 Jloss_syn 0.161
+   eigtop_zgrid  excess/L0 0.7826 ± 0.00032  vs dense +0.0393 ± 8.2e-05  J_T 0.135 Jloss_syn 0.188
+   diag          excess/L0 0.7993 ± 0.00036  vs dense +0.056 ± 5.3e-05  J_T 0.307 Jloss_syn 0.170
+
+3.o_proj.B const T=1000 interior=True best=dense rho(J_cos)=0.55 rho(Jloss_syn)=0.90 rho(Jloss_real)=0.95
+   dense         excess/L0 0.3756 ± 0.00031  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon         excess/L0 0.4274 ± 0.00032  vs dense +0.0518 ± 0.00011  J_T 0.141 Jloss_syn -0.039
+   polon_zgrid   excess/L0 0.4286 ± 0.00032  vs dense +0.053 ± 0.00012  J_T 0.146 Jloss_syn -0.006
+   polon_zj      excess/L0 0.4312 ± 0.00032  vs dense +0.0556 ± 0.00011  J_T 0.152 Jloss_syn 0.014
+   eigtop        excess/L0 0.4315 ± 0.00032  vs dense +0.0559 ± 9.3e-05  J_T 0.131 Jloss_syn 0.107
+   polon_z       excess/L0 0.4328 ± 0.00031  vs dense +0.0572 ± 0.00012  J_T 0.152 Jloss_syn 0.020
+   eigtop_zgrid  excess/L0 0.4371 ± 0.00033  vs dense +0.0615 ± 0.00012  J_T 0.135 Jloss_syn 0.188
+   eigkl         excess/L0 0.4392 ± 0.00035  vs dense +0.0636 ± 0.00011  J_T 0.153 Jloss_syn 0.161
+   diag          excess/L0 0.4867 ± 0.00034  vs dense +0.111 ± 0.00018  J_T 0.307 Jloss_syn 0.170
+
+3.q_proj.B const T=200 interior=True best=dense rho(J_cos)=0.64 rho(Jloss_syn)=0.90 rho(Jloss_real)=0.71
+   dense         excess/L0 0.7125 ± 0.00023  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon_zj      excess/L0 0.7572 ± 0.00028  vs dense +0.0447 ± 0.00025  J_T 0.200 Jloss_syn 0.082
+   polon         excess/L0 0.7679 ± 0.00019  vs dense +0.0553 ± 0.00013  J_T 0.221 Jloss_syn 0.082
+   polon_zgrid   excess/L0 0.769 ± 0.00022  vs dense +0.0565 ± 0.00017  J_T 0.216 Jloss_syn 0.104
+   eigtop        excess/L0 0.7766 ± 0.00016  vs dense +0.064 ± 0.00013  J_T 0.212 Jloss_syn 0.192
+   eigtop_zgrid  excess/L0 0.781 ± 0.00016  vs dense +0.0685 ± 0.00016  J_T 0.196 Jloss_syn 0.254
+   eigkl         excess/L0 0.7831 ± 0.00024  vs dense +0.0706 ± 0.00015  J_T 0.261 Jloss_syn 0.225
+   polon_z       excess/L0 0.7872 ± 0.00023  vs dense +0.0746 ± 0.00021  J_T 0.240 Jloss_syn 0.213
+   diag          excess/L0 0.8439 ± 0.0003  vs dense +0.131 ± 0.0002  J_T 0.535 Jloss_syn 0.482
+
+3.q_proj.B const T=1000 interior=True best=dense rho(J_cos)=0.79 rho(Jloss_syn)=0.55 rho(Jloss_real)=0.38
+   dense         excess/L0 0.3397 ± 0.00018  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon_zj      excess/L0 0.4239 ± 0.00031  vs dense +0.0842 ± 0.00018  J_T 0.200 Jloss_syn 0.082
+   eigtop_zgrid  excess/L0 0.4666 ± 0.00016  vs dense +0.127 ± 0.00011  J_T 0.196 Jloss_syn 0.254
+   polon_zgrid   excess/L0 0.4688 ± 0.00022  vs dense +0.129 ± 0.00015  J_T 0.216 Jloss_syn 0.104
+   polon         excess/L0 0.4732 ± 0.0002  vs dense +0.133 ± 0.00014  J_T 0.221 Jloss_syn 0.082
+   eigkl         excess/L0 0.4733 ± 0.00017  vs dense +0.134 ± 9.6e-05  J_T 0.261 Jloss_syn 0.225
+   eigtop        excess/L0 0.4766 ± 0.00014  vs dense +0.137 ± 0.00014  J_T 0.212 Jloss_syn 0.192
+   polon_z       excess/L0 0.4854 ± 0.00024  vs dense +0.146 ± 0.00016  J_T 0.240 Jloss_syn 0.213
+   diag          excess/L0 0.5679 ± 0.00034  vs dense +0.228 ± 0.00024  J_T 0.535 Jloss_syn 0.482
+
+3.v_proj.A const T=200 interior=True best=dense rho(J_cos)=0.69 rho(Jloss_syn)=0.90 rho(Jloss_real)=0.38
+   dense         excess/L0 0.6534 ± 0.00039  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   polon         excess/L0 0.6957 ± 0.00038  vs dense +0.0424 ± 0.00017  J_T 0.154 Jloss_syn 0.117
+   eigtop_zgrid  excess/L0 0.6985 ± 0.0003  vs dense +0.0451 ± 0.00018  J_T 0.108 Jloss_syn 0.169
+   polon_zgrid   excess/L0 0.6996 ± 0.00037  vs dense +0.0463 ± 0.00019  J_T 0.129 Jloss_syn 0.165
+   eigtop        excess/L0 0.7002 ± 0.00043  vs dense +0.0468 ± 0.00019  J_T 0.167 Jloss_syn 0.137
+   eigkl         excess/L0 0.7115 ± 0.00057  vs dense +0.0582 ± 0.00025  J_T 0.202 Jloss_syn 0.211
+   polon_zj      excess/L0 0.7132 ± 0.00034  vs dense +0.0598 ± 0.00018  J_T 0.133 Jloss_syn 0.218
+   polon_z       excess/L0 0.7375 ± 0.00032  vs dense +0.0841 ± 0.00021  J_T 0.171 Jloss_syn 0.300
+   diag          excess/L0 0.7903 ± 0.00071  vs dense +0.137 ± 0.00052  J_T 0.590 Jloss_syn 0.564
+
+3.v_proj.A const T=1000 interior=True best=dense rho(J_cos)=0.93 rho(Jloss_syn)=0.48 rho(Jloss_real)=-0.21
+   dense         excess/L0 0.2888 ± 0.00021  vs dense +0 ± 0  J_T 0.000 Jloss_syn 0.000
+   eigtop_zgrid  excess/L0 0.3528 ± 0.00019  vs dense +0.064 ± 6.9e-05  J_T 0.108 Jloss_syn 0.169
+   polon_zgrid   excess/L0 0.3603 ± 0.00022  vs dense +0.0715 ± 9.7e-05  J_T 0.129 Jloss_syn 0.165
+   polon_zj      excess/L0 0.3688 ± 0.00021  vs dense +0.08 ± 0.00011  J_T 0.133 Jloss_syn 0.218
+   polon         excess/L0 0.3716 ± 0.00022  vs dense +0.0828 ± 8.2e-05  J_T 0.154 Jloss_syn 0.117
+   eigkl         excess/L0 0.3749 ± 0.00025  vs dense +0.086 ± 0.00012  J_T 0.202 Jloss_syn 0.211
+   eigtop        excess/L0 0.3791 ± 0.00024  vs dense +0.0903 ± 0.00011  J_T 0.167 Jloss_syn 0.137
+   polon_z       excess/L0 0.4059 ± 0.00023  vs dense +0.117 ± 0.00013  J_T 0.171 Jloss_syn 0.300
+   diag          excess/L0 0.4722 ± 0.0004  vs dense +0.183 ± 0.0003  J_T 0.590 Jloss_syn 0.564
+
+### const, T = 200
+
+| side | diag | polon | eigkl | eigtop | polon_z | polon_zj | polon_zgrid | eigtop_zgrid | dense | best | ρ(J_cos) | ρ(J_loss syn) | ρ(J_loss real) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 11.q_proj.A | 0.891 | 0.814 | 0.836 | 0.815 | 0.820 | 0.818 | 0.819 | 0.819 | 0.745 | dense | 0.69 | 0.98 | 0.74 |
+| 3.k_proj.B | 0.786 | 0.749 | 0.706 | 0.758 | 0.740 | 0.696 | 0.726 | 0.720 | 0.694 | dense | 0.93 | 0.95 | -0.33 |
+| 3.o_proj.B | 0.799 | 0.758 | 0.779 | 0.771 | 0.765 | 0.764 | 0.762 | 0.783 | 0.743 | dense | 0.31 | 0.98 | 0.93 |
+| 3.q_proj.B | 0.844 | 0.768 | 0.783 | 0.777 | 0.787 | 0.757 | 0.769 | 0.781 | 0.713 | dense | 0.64 | 0.90 | 0.71 |
+| 3.v_proj.A | 0.790 | 0.696 | 0.712 | 0.700 | 0.738 | 0.713 | 0.700 | 0.698 | 0.653 | dense | 0.69 | 0.90 | 0.38 |
+
+median ρ: J_cos 0.69, J_loss syn 0.95, J_loss real 0.71; dense best on 5/5; all optima interior: True
+
+### const, T = 1000
+
+| side | diag | polon | eigkl | eigtop | polon_z | polon_zj | polon_zgrid | eigtop_zgrid | dense | best | ρ(J_cos) | ρ(J_loss syn) | ρ(J_loss real) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 11.q_proj.A | 0.638 | 0.518 | 0.544 | 0.522 | 0.506 | 0.500 | 0.505 | 0.500 | 0.380 | dense | 0.79 | 0.36 | -0.05 |
+| 3.k_proj.B | 0.473 | 0.437 | 0.335 | 0.446 | 0.379 | 0.336 | 0.377 | 0.358 | 0.314 | dense | 0.98 | 0.93 | -0.24 |
+| 3.o_proj.B | 0.487 | 0.427 | 0.439 | 0.432 | 0.433 | 0.431 | 0.429 | 0.437 | 0.376 | dense | 0.55 | 0.90 | 0.95 |
+| 3.q_proj.B | 0.568 | 0.473 | 0.473 | 0.477 | 0.485 | 0.424 | 0.469 | 0.467 | 0.340 | dense | 0.79 | 0.55 | 0.38 |
+| 3.v_proj.A | 0.472 | 0.372 | 0.375 | 0.379 | 0.406 | 0.369 | 0.360 | 0.353 | 0.289 | dense | 0.93 | 0.48 | -0.21 |
+
+median ρ: J_cos 0.79, J_loss syn 0.55, J_loss real -0.05; dense best on 5/5; all optima interior: True
+LONGRUN_SUMMARY_OK 10

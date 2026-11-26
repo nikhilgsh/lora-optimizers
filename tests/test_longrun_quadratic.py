@@ -102,3 +102,13 @@ def test_wsd_factor_and_lowrank_rule():
     M = torch.randn(3, r, d, generator=torch.Generator().manual_seed(13), dtype=DT)
     assert torch.allclose(rules["full"](M), rules["dense"](M), atol=1e-8)
     assert torch.allclose(rules["full"](M), lowrank_step(M, ds, V, w))
+
+
+def test_msign_ns_matches_eigh():
+    from lora_playground.longrun_quadratic import msign_ns
+    from lora_playground.metric_oracle import msign
+    g = torch.Generator().manual_seed(14)
+    X = torch.randn(5, 6, 40, generator=g, dtype=DT) * torch.logspace(0, -2, 40, dtype=DT)
+    assert (msign_ns(X, tol=1e-10) - msign(X)).abs().max() < 1e-8
+    X32 = X.float()
+    assert ((msign_ns(X32) - msign(X32)).norm() / msign(X32).norm()) < 1e-4

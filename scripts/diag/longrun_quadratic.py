@@ -77,7 +77,8 @@ def run_side(a, spec, mm, pays, merged, dev, dt):
     Tis = sym_pow(Tt, -0.5)
     refs = dense_step(Ms, Tis)
     forms, zbest, not_pd, _, _ = candidate_forms(Tt, S["D"], S["U"], S["K"], Ms, refs)
-    rules = candidate_rules(forms, Tis)
+    rules = candidate_rules(forms, Tis)                # exact (float64-eigh msign): the static criteria
+    rules_ns = candidate_rules(forms, Tis, ns=True)    # Newton-Schulz msign: the simulation loop
     # the two static criteria, as loss_closeness.py computes them
     gen = torch.Generator(device=dev).manual_seed(0)
     av = a_meas_of(a.signal_dir, L, mod, side)
@@ -100,19 +101,19 @@ def run_side(a, spec, mm, pays, merged, dev, dt):
                           L0=L0, s0=s0)), flush=True)
     # coarse pilot on the dense rule: locate the lr region (factor 4, few chains)
     t0 = time.time()
-    pil = tune(rules["dense"], Tt, Y0, Sh, [s0 * 4.0 ** -j for j in range(2, 10)], a.pilot_chains, hz[-1], hz,
+    pil = tune(rules_ns["dense"], Tt, Y0, Sh, [s0 * 4.0 ** -j for j in range(2, 10)], a.pilot_chains, hz[-1], hz,
                seed=a.seed + 1, factor=4.0, chunk=a.chunk)
     center = math.sqrt(pil["best"][hz[0]]["lr"] * pil["best"][hz[-1]]["lr"])
     out["pilot"] = dict(best={t: dict(lr=b["lr"], mean=b["mean"]) for t, b in pil["best"].items()}, sec=time.time() - t0)
     print(f"  pilot {time.time() - t0:.0f}s center lr/s0 {center / s0:.3g}", flush=True)
     for sched in a.schedules:
         runs = [(hz[-1], hz)] if sched == "const" else [(t, [t]) for t in hz]   # constant lr: one run gives all horizons
-        for n in [c for c in CANDS if c in rules]:
+        for n in [c for c in a.cands if c in rules]:
             for horizon, evals in runs:
                 t0 = time.time()
                 grid = [center * 2 ** (j / 2) for j in range(-3, 4)]
-                res = tune(rules[n], Tt, Y0, Sh, grid, a.chains, horizon, evals, schedule=sched, seed=a.seed,
-                           chunk=a.chunk)
+                res = tune(rules_ns[n], Tt, Y0, Sh, grid, a.chains, horizon, evals, schedule=sched, seed=a.seed,
+                           chunk=a.chunk, refine=(2 ** 0.25, 2 ** 0.125))
                 for t in evals:
                     b = res["best"][t]
                     out["sim"].setdefault(sched, {}).setdefault(str(t), {})[n] = dict(
@@ -125,7 +126,17 @@ def run_side(a, spec, mm, pays, merged, dev, dt):
 
 
 def summarize(root):
-    rows = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(root, "side_*.json")))]
+    rows = {}
+    for f in sorted(glob.glob(os.path.join(root, "side_*.json"))):      # one file per (side, schedules, cands): merge
+        o = json.load(open(f))
+        key = (o["layer"], o["module"], o["side"])
+        if key not in rows:
+            rows[key] = o
+        else:
+            for sched, by_t in o["sim"].items():
+                for t, sim in by_t.items():
+                    rows[key]["sim"].setdefault(sched, {}).setdefault(t, {}).update(sim)
+    rows = list(rows.values())
     summ = []
     for row in rows:
         st = row["static"]
@@ -157,6 +168,20 @@ def summarize(root):
             p = s["paired_vs_dense_rel"][n]
             print(f"   {n:13s} excess/L0 {s['excess_rel'][n]:.4g} ± {s['se_rel'][n]:.2g}  vs dense {p['mean']:+.3g} ± {p['se']:.2g}"
                   f"  J_T {s['static'][n]['J_T']:.3f} Jloss_syn {s['static'][n]['Jloss_syn']:.3f}")
+    # markdown: one table per (schedule, horizon); rows = sides, columns = candidates (excess / L0), then the Spearmans
+    med = lambda v: sorted(v)[len(v) // 2] if len(v) % 2 else 0.5 * (sorted(v)[len(v) // 2 - 1] + sorted(v)[len(v) // 2])
+    for sched, T in sorted({(s["sched"], s["T"]) for s in summ}):
+        ss = [s for s in summ if s["sched"] == sched and s["T"] == T]
+        print(f"\n### {sched}, T = {T}\n")
+        print("| side | " + " | ".join(CANDS) + " | best | ρ(J_cos) | ρ(J_loss syn) | ρ(J_loss real) |")
+        print("|---" * (len(CANDS) + 5) + "|")
+        for s in ss:
+            ex = s["excess_rel"]
+            print(f"| {s['side']} | " + " | ".join(f"{ex[n]:.3f}" if n in ex else "—" for n in CANDS) +
+                  f" | {s['best']} | {s['rho_Jcos']:.2f} | {s['rho_Jloss_syn']:.2f} | {s['rho_Jloss_real']:.2f} |")
+        print(f"\nmedian ρ: J_cos {med([s['rho_Jcos'] for s in ss]):.2f}, J_loss syn {med([s['rho_Jloss_syn'] for s in ss]):.2f}, "
+              f"J_loss real {med([s['rho_Jloss_real'] for s in ss]):.2f}; dense best on {sum(s['dense_best'] for s in ss)}"
+              f"/{len(ss)}; all optima interior: {all(s['all_interior'] for s in ss)}")
     print("LONGRUN_SUMMARY_OK", len(summ))
 
 
@@ -170,6 +195,7 @@ def main():
     ap.add_argument("--horizons", default="200,1000")
     ap.add_argument("--schedules", default="const")
     ap.add_argument("--chains", type=int, default=8)
+    ap.add_argument("--cands", default=",".join(CANDS))
     ap.add_argument("--pilot_chains", type=int, default=2)
     ap.add_argument("--chunk", type=int, default=7)
     ap.add_argument("--seed", type=int, default=0)
@@ -182,6 +208,7 @@ def main():
         return summarize(a.summarize)
     a.horizons = [int(x) for x in a.horizons.split(",")]
     a.schedules = a.schedules.split(",")
+    a.cands = a.cands.split(",")
     torch.backends.cuda.matmul.allow_tf32 = False
     dev, dt = torch.device("cuda"), torch.float32
     mm = torch.load(a.moms, map_location="cpu", weights_only=False)
@@ -192,7 +219,7 @@ def main():
     for spec in a.sides.split(","):
         out = run_side(a, spec, mm, pays, merged, dev, dt)
         out["argv"] = sys.argv
-        tag = "_".join(a.schedules)
+        tag = "_".join(a.schedules) + "_" + "-".join(a.cands)
         json.dump(out, open(os.path.join(a.out_dir, f"side_{spec}_{tag}.json"), "w"), indent=1)
         print(f"LONGRUN_SIDE_OK {spec}", flush=True)
 
