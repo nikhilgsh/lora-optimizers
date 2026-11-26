@@ -94,6 +94,11 @@ Findings:
     KL truncation is not flat and is worse than dense at small n, δ (the KL score picks the noisy bottom of the sample
     spectrum). The sketch's price: a plateau (0.32-0.38 at n = 16d vs 0.28 for exact truncation; k_proj.B 0.20 vs 0.06).
 
+12. Sketch as implicit ridge (random-feature-regression deterministic equivalents, arXiv 2405.15699, Definition 1
+    eq. 18, n → ∞): ν with Tr(R(R+ν)^{-1}) = ℓ = 272, in units of the mean eigenvalue of T: ν/δ_polon = 13 on L3 k_proj.B,
+    180-290 on 2048-wide q_A/o_A, 350-5500 on 8192-wide sides — explicit damping is negligible against the sketch's
+    implicit ridge except on k_proj.B, the one side whose toy Nyström curve prefers δ ≈ 0.03-0.3.
+
 ## Damping (current handling)
 
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
