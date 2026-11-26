@@ -1,0 +1,79 @@
+# How close is polon's d-side metric to the best diagonal + rank-k metric?
+
+Thread note: question, formulation, results with the command and commit behind each, open items.
+
+## Question
+
+Polon preconditions a LoRA factor's momentum M (r × d) on the d side with Q̂ = D^{1/2}(I + U(K−I)Uᵀ)D^{1/2}
+(D diagonal, U d × k orthonormal, K > 0, k = 256) and steps Δ(M; Q̂) = msign(M Q̂^{-1/2}) Q̂^{-1/2}. Training improves from
+k = 256 to 512 and toward the dense metric, so the target is the dense step Δ(M; T), T the true metric (one-sided
+gradient second moment, damped as polon's diagonal). Question: at k = 256, under polon's constraints (metric independent
+of the current momentum, held fixed over the 200-step refresh window), what is the best achievable step error, and how
+far is polon from it?
+
+## Formulation
+
+- Symbols: T (d × d) true metric, damped; M = G T^{1/2} with G r × d iid N(0, 1) (momentum-free model);
+  A = T^{1/2} Q̂^{-1} T^{1/2}, c = eig(A) = eig(Q̂^{-1} T). Then Δ(M; Q̂) = (G A Gᵀ)^{-1/2} G A T^{-1/2}.
+- Class 𝒞_k = {D^{1/2}(I + U(K−I)Uᵀ)D^{1/2}} = all PD diagonal + symmetric rank-≤k matrices; closed under inversion.
+- Problem: min over Q̂ ∈ 𝒞_k of J(Q̂) = E_G[1 − cos(Δ(GT^{1/2}; Q̂), Δ(GT^{1/2}; T))].
+- Geometry: with T ≈ Gauss-Newton, the loss-relevant cosine is T-weighted (<X, Y>_T = tr(X T Yᵀ)): the quadratic-model
+  loss decrease of a direction at its best scale, relative to the Newton direction, is cos²_H. Frobenius cosine was used
+  first; both are reported.
+- Small-r surrogates (msign acting as a scalar): Frobenius J_w = 1 − cos_T(Q̂^{-1}, T^{-1});
+  T-weighted J_T,w = 1 − mean(c)/rms(c). Finite r/d: deterministic equivalent in `docs/notes/polar_deteq.md`
+  (`lora_playground/polar_deteq.py`; matches Monte Carlo to 0.0025; J_w overstates J by 9–39 % at r/d = 0.125 and
+  1.6–2.5× at 0.5).
+- Damping and estimation: T + δI is linear shrinkage; with T estimated from n_eff draws the noise-optimal δ should come
+  out of min over δ, Q̂ of E[J]. Not yet run.
+
+## Setup of the measurements
+
+B16 polon run (resid8 storage, WSD50), checkpoint at step 8000 (a refresh step, so polon's U, K are constant over the
+window; verified: every side's U changes only at offset 200). Momenta every 10 steps over steps 8010–8200 (20 per side),
+layers 3 and 11, all 14 module sides each. Truth: two disjoint 192-draw passes (`head_block_score.py`). Data:
+`/mnt/ceph/users/nghosh/dside_kl_fit/b16r8/{moms8000_every10_live.pt, acc8000_p1.pt, acc8000_p2.pt}`.
+Code: `lora_playground/metric_oracle.py` (tests `tests/test_metric_oracle.py`, 27 synthetic tests incl. a mutation audit),
+drivers `scripts/diag/oracle_window.py`, `scripts/diag/surrogate_check.py`.
+
+## Results so far (step-8000 window, 28 sides, Frobenius error unless noted; medians)
+
+| metric | Frobenius J | T-weighted J |
+|---|---|---|
+| diag | 0.359 | 0.538 |
+| polon | 0.260 | 0.214 |
+| polon + scalar leftover level z = (d − ΣK)/(d − k) | 0.246 | 0.219 |
+| polon + per-coordinate leftover level z_j | 0.231 | 0.205 |
+| exact eigenpairs, KL-selected / largest λ | 0.255 / 0.262 | 0.266 / 0.214 |
+| exact largest λ + best scalar level | 0.238 | 0.199 |
+| Q-only oracle (fresh synthetic momenta, free diagonal; Frobenius objective) | 0.147 | — |
+| hindsight oracle (fitted in-sample to the window's momenta) | 0.136 | — |
+
+Source: `results/oracle_window/v2_step8000_L{3,11}.json` (commit 41fa1e87), `results/oracle_window/surrogate_step8000_L{3,11}.json` (a4e38247).
+
+Findings:
+1. Momentum knowledge adds little: hindsight oracle is 0.011 below the Q-only oracle; the synthetic model M = G T^{1/2}
+   transfers to real momenta.
+2. Under Frobenius error polon misses a median third of the reachable gain (h = (polon − oracle)/(diag − oracle) = 0.33),
+   concentrated on attention sides (q_B, o_A, v_A, k_B). On k_B (d = 512) exact KL eigenpairs are near-exact (0.04)
+   while polon ≈ diag: the useful directions there have λ ≪ 1 (true metric far below D), which a Nyström sketch of T
+   does not resolve.
+3. The leftover level matters: every un-kept direction is filled at 1 (D's value), but the leftover spectrum of
+   D^{-1/2} T D^{-1/2} sits near 0.3. Per-coordinate refill (= the factor-analysis stationarity condition
+   Ψ = diag(T − ΛΛᵀ)) helps on most sides but is unstable as a one-shot refit (L3 gate_A, up_A: 0.77, 0.73, worse than diag).
+4. The two geometries rank candidates differently (median Spearman 0.62). Under T-weighting polon ≈ exact largest-λ
+   eigenpairs, KL selection loses, and the best structured candidate is largest-λ + scalar level (16 of 28 sides).
+   Each closed-form surrogate ranks candidates like its own measured error (median Spearman 0.95 Frobenius, 0.98 T).
+5. The first-design oracles (fixed train/test momenta) overfit (train 0.19 vs test 0.25); replaced by the in-sample
+   hindsight and fresh-sample Q-only oracles.
+
+## Open
+
+- Cross-fit (fit on truth pass 1, score on pass 2, dense noise floor) and freeze ablations: running
+  (`results/oracle_window/cross_step8000_L*.json`, `ablate_step8000.json`).
+- Oracles under the T-weighted objective (the current ones optimize Frobenius error).
+- Back-check of the geometry: one-step held-out loss probe (each candidate's step on one module type, matched size), then
+  a training run of the winner.
+- Damping / estimation: δ*(n_eff) from synthetic draws of the truth; does polon's δ sit near it, and how much headroom
+  survives realistic n_eff.
+- Is T ≈ Gauss-Newton at this checkpoint (prior evidence says yes; not re-measured here).
