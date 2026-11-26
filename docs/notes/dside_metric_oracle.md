@@ -84,6 +84,10 @@ Findings:
    (`lora_playground/noise_deteq.py`, `docs/notes/noise_deteq.md`, fbae7116) predicts the dense-estimate δ* (0.28 vs
    toy 0.3 on L3 q_A).
 
+10. Whitening order (MN-Muon whitens each gradient before the momentum EMA; polon accumulates then whitens): identical
+    for a fixed metric; around the step-8200 refresh the two steps differ by 1 - cos = 0.0025 median, 0.0087 max at the
+    first post-refresh step, ~0 after 20 steps (`scripts/diag/whiten_order.py`, `whiten_order_step8200.json`). Closed.
+
 ## Damping (current handling)
 
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
