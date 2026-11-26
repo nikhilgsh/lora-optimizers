@@ -1,0 +1,3 @@
+{"layer": 3, "module": "down_proj", "side": "A", "d": 8192, "rho_g": 0.0063, "cos2": [0.009, 0.108], "span": [0.541, 0.581], "level": 0.97, "rho": {"syn_T": [0.98, 1.0], "syn_noise": [1.0, 1.0], "syn_ema": [1.0, 1.0], "syn_nest": [1.0, 1.0], "syn_meas": [1.0, 1.0]}, "sec": 55.1}
+{"layer": 3, "module": "down_proj", "side": "B", "d": 2048, "rho_g": 0.0019, "cos2": [0.004, 0.035], "span": [0.276, 0.286], "level": 1.047, "rho": {"syn_T": [1.0, 1.0], "syn_noise": [1.0, 1.0], "syn_ema": [1.0, 1.0], "syn_nest": [1.0, 1.0], "syn_meas": [1.0, 1.0]}, "sec": 25.6}
+MOMENTUM_SIGNAL_OK rows 2 wall 82s

@@ -1,0 +1,20 @@
+sides 28
+signal: {"rho_g": 0.0042, "rho_M_ema": 0.0803, "pass_cos": 0.4624, "cos2_meas": 0.0073, "cos2_pred": 0.0748, "a_meas": 0.207, "span_meas": 0.6282, "span_pred": 0.6446, "span_noise_only": 0.6255, "level_ratio": 0.9956}
+alpha_m by offset (median over sides): [0.72, 0.63, 0.4, 0.3, 0.28, 0.32, 0.21, 0.14, 0.01, 0.15, 0.21, 0.21, 0.25, 0.04, 0.1, 0.17, 0.17, 0.04, -0.01, 0.16]
+| arm | geom | Spearman vs real (min) | mean abs diff | mean diff | best = real's best |
+|---|---|---|---|---|---|
+| syn_T | fro | 1.000 (0.93) | 0.0034 | -0.0018 | 25/28 |
+| syn_T | T | 1.000 (0.90) | 0.0029 | +0.0002 | 25/28 |
+| syn_noise | fro | 1.000 (0.86) | 0.0014 | +0.0004 | 27/28 |
+| syn_noise | T | 1.000 (0.98) | 0.0036 | -0.0036 | 25/28 |
+| syn_ema | fro | 1.000 (0.86) | 0.0014 | +0.0007 | 26/28 |
+| syn_ema | T | 1.000 (0.98) | 0.0039 | -0.0039 | 25/28 |
+| syn_nest | fro | 1.000 (0.86) | 0.0014 | +0.0006 | 27/28 |
+| syn_nest | T | 1.000 (0.98) | 0.0039 | -0.0039 | 26/28 |
+| syn_meas | fro | 1.000 (0.86) | 0.0013 | +0.0004 | 26/28 |
+| syn_meas | T | 1.000 (0.98) | 0.0036 | -0.0036 | 26/28 |
+surrogate J_Tw vs real T-error: median Spearman 0.976
+surrogate J_Tw_ema vs real T-error: median Spearman 0.929
+surrogate J_Tw_nest vs real T-error: median Spearman 0.940
+fro median error per candidate: {'real': {'diag': 0.359, 'polon': 0.26, 'eigkl': 0.255, 'eigtop': 0.262, 'polon_z': 0.246, 'polon_zj': 0.231, 'polon_zgrid': 0.246, 'eigtop_zgrid': 0.238}, 'syn_T': {'diag': 0.34, 'polon': 0.252, 'eigkl': 0.243, 'eigtop': 0.249, 'polon_z': 0.242, 'polon_zj': 0.214, 'polon_zgrid': 0.242, 'eigtop_zgrid': 0.235}, 'syn_noise': {'diag': 0.362, 'polon': 0.261, 'eigkl': 0.257, 'eigtop': 0.263, 'polon_z': 0.247, 'polon_zj': 0.232, 'polon_zgrid': 0.247, 'eigtop_zgrid': 0.237}, 'syn_ema': {'diag': 0.364, 'polon': 0.261, 'eigkl': 0.257, 'eigtop': 0.263, 'polon_z': 0.248, 'polon_zj': 0.233, 'polon_zgrid': 0.248, 'eigtop_zgrid': 0.238}, 'syn_nest': {'diag': 0.364, 'polon': 0.261, 'eigkl': 0.257, 'eigtop': 0.263, 'polon_z': 0.248, 'polon_zj': 0.233, 'polon_zgrid': 0.247, 'eigtop_zgrid': 0.238}, 'syn_meas': {'diag': 0.363, 'polon': 0.261, 'eigkl': 0.257, 'eigtop': 0.263, 'polon_z': 0.247, 'polon_zj': 0.232, 'polon_zgrid': 0.247, 'eigtop_zgrid': 0.238}}
+T median error per candidate: {'real': {'diag': 0.538, 'polon': 0.214, 'eigkl': 0.266, 'eigtop': 0.214, 'polon_z': 0.219, 'polon_zj': 0.205, 'polon_zgrid': 0.204, 'eigtop_zgrid': 0.191}, 'syn_T': {'diag': 0.541, 'polon': 0.216, 'eigkl': 0.267, 'eigtop': 0.219, 'polon_z': 0.22, 'polon_zj': 0.209, 'polon_zgrid': 0.205, 'eigtop_zgrid': 0.194}, 'syn_noise': {'diag': 0.531, 'polon': 0.211, 'eigkl': 0.26, 'eigtop': 0.209, 'polon_z': 0.217, 'polon_zj': 0.202, 'polon_zgrid': 0.201, 'eigtop_zgrid': 0.187}, 'syn_ema': {'diag': 0.53, 'polon': 0.211, 'eigkl': 0.259, 'eigtop': 0.208, 'polon_z': 0.217, 'polon_zj': 0.202, 'polon_zgrid': 0.201, 'eigtop_zgrid': 0.187}, 'syn_nest': {'diag': 0.53, 'polon': 0.211, 'eigkl': 0.259, 'eigtop': 0.208, 'polon_z': 0.217, 'polon_zj': 0.202, 'polon_zgrid': 0.201, 'eigtop_zgrid': 0.187}, 'syn_meas': {'diag': 0.531, 'polon': 0.211, 'eigkl': 0.26, 'eigtop': 0.208, 'polon_z': 0.217, 'polon_zj': 0.202, 'polon_zgrid': 0.201, 'eigtop_zgrid': 0.187}}
