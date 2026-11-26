@@ -38,6 +38,10 @@ def main():
     ap.add_argument("--syn_batch", type=int, default=8, help="fresh synthetic momenta per step (Q-only oracle)")
     ap.add_argument("--syn_eval", type=int, default=16, help="fixed synthetic momenta tracking the Q-only fit")
     ap.add_argument("--layer", type=int, default=None, help="score only this layer")
+    ap.add_argument("--cross", action="store_true",
+                    help="cross-fit: fit / select on the first --acc file's truth, score against the second's")
+    ap.add_argument("--ablate", action="store_true",
+                    help="also fit the Q-only oracle with parts frozen: diagonal only; U, K with D fixed; K only")
     ap.add_argument("--only", default="", help="comma list of '<layer>.<module>.<side>' to score (default all)")
     a = ap.parse_args()
     t0 = time.time()
@@ -45,7 +49,12 @@ def main():
     mm = torch.load(a.moms, map_location="cpu", weights_only=False)
     moms, fixed, names, Dlive, live = mm["moms"], mm["fixed"], mm["names"], mm.get("Dlive"), mm.get("live")
     pays = [torch.load(p, map_location="cpu", weights_only=False, mmap=True) for p in a.acc.split(",")]
-    pay = merge(pays) if len(pays) > 1 else pays[0]
+    if a.cross:
+        assert len(pays) == 2, "--cross needs two truth passes"
+    else:
+        pay = merge(pays) if len(pays) > 1 else pays[0]
+    qv = (dict(diagonly=dict(free_diag=True, freeze_U=True, freeze_K=True), uk_fixD=dict(free_diag=False),
+               konly=dict(free_diag=False, freeze_U=True)) if a.ablate else None)
     offs = sorted({o for o, _, _ in moms})
     # the momentum at offset 0 was stepped with the metric before the checkpoint's refresh: the window is offs[1:]
     # (start the window at a refresh: step0 % refresh_every == 0, checked below via polon's recorded U versions)
@@ -63,13 +72,16 @@ def main():
                 ch = [v[0] for v in live[(i, side)][1:]]
                 assert all(o >= win[-1] for o in ch), f"polon refreshed inside the window at offsets {ch}"
             D, q, U, K = (f[x].to(dev) for x in ("D", "q", "U", "K"))
-            T, _ = truth(pay, i, side, dev)
             A_ = torch.stack([q, torch.ones_like(q)], 1)
             ca, cb = torch.linalg.lstsq(A_, D.unsqueeze(1)).solution.squeeze(1).tolist()
-            Tt = (ca * T.double() + cb * torch.eye(D.numel(), dtype=torch.float64, device=dev)).to(dt)
+            damped = lambda T_: (ca * T_.double() + cb * torch.eye(D.numel(), dtype=torch.float64, device=dev)).to(dt)
+            if a.cross:
+                Tt, Tev = (damped(truth(p_, i, side, dev)[0]) for p_ in pays)
+            else:
+                Tt, Tev = damped(truth(pay, i, side, dev)[0]), None
             Ms = torch.stack([moms[(o, i, side)] for o in win]).to(dev, dt)
             out = score_window(Tt, D.to(dt), U.to(dt), K.to(dt), Ms, iters=a.iters, lr=a.lr, syn_batch=a.syn_batch,
-                               syn_eval=a.syn_eval, gen=gen)
+                               syn_eval=a.syn_eval, gen=gen, T_eval=Tev, q_variants=qv)
             out.update(layer=L, module=mod, side=side, offsets=win,
                        refreshes=[v[0] for v in live[(i, side)]] if live is not None else None,
                        sec=round(time.time() - ts, 1))
@@ -78,7 +90,7 @@ def main():
                               if not isinstance(v, dict)}), flush=True)
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             json.dump(dict(moms=a.moms, acc=a.acc, iters=a.iters, lr=a.lr, syn_batch=a.syn_batch, syn_eval=a.syn_eval,
-                           rows=rows),
+                           cross=a.cross, ablate=a.ablate, rows=rows),
                       open(a.out, "w"), indent=1)
     print(f"ORACLE_WINDOW_OK rows {len(rows)} wall {time.time() - t0:.0f}s", flush=True)
 

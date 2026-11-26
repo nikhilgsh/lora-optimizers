@@ -293,3 +293,32 @@ def test_score_window_exact_and_ordering():
     assert out["oracle_hind"] <= best_cand + 1e-12     # in-sample oracle starts at the best candidates
     assert out["diag"] > out["oracle_hind"]
     assert out["polon_zgrid"] <= out["polon"] + 1e-12   # z = 1 is on the grid
+
+
+def test_freeze_holds_parts_fixed():
+    p = _problem(exact=False, d=16, r=3, k=2, L=3, seed=8)
+    ref = mo.dense_step(p["Mtr"], mo.sym_pow(p["T"], -0.5))
+    U1, K1 = _orth(16, 2, p["g"]), torch.tensor([2.0, 0.5], dtype=DT)
+    f = mo.fit_oracle(p["Mtr"], ref, p["ds"], [("x", U1, K1)], iters=50, lr=0.05, freeze_U=True)
+    torch.testing.assert_close(f["U"], U1, rtol=0, atol=1e-12)
+    f = mo.fit_oracle(p["Mtr"], ref, p["ds"], [("x", U1, K1)], iters=50, lr=0.05, freeze_K=True, free_diag=True)
+    torch.testing.assert_close(f["K"], K1, rtol=1e-12, atol=0)
+    assert f["it"] > 0
+
+
+def test_cross_fit_scores_against_T_eval():
+    p = _problem(exact=False, d=16, r=3, k=2, L=3, seed=9)
+    M = torch.cat([p["Mtr"], p["Mte"]])
+    U, K = _orth(16, 2, p["g"]), torch.tensor([3.0, 1.5], dtype=DT)
+    kw = dict(iters=10, syn_batch=2, syn_eval=3)
+    a = mo.score_window(p["T"], p["D"], U, K, M, gen=torch.Generator().manual_seed(0), **kw)
+    b = mo.score_window(p["T"], p["D"], U, K, M, gen=torch.Generator().manual_seed(0), T_eval=p["T"], **kw)
+    for key in ("polon", "eigkl", "oracle_hind", "oracle_q"):
+        assert abs(a[key] - b[key]) < 1e-12, key
+    assert b["dense"] < 1e-12
+    q = _problem(exact=False, d=16, r=3, k=2, L=3, seed=10)          # a different "truth" draw
+    c = mo.score_window(p["T"], p["D"], U, K, M, gen=torch.Generator().manual_seed(0), T_eval=q["T"],
+                        q_variants={"diagonly": dict(free_diag=True, freeze_U=True, freeze_K=True)}, **kw)
+    ref_ev = mo.dense_step(M, mo.sym_pow(q["T"], -0.5))
+    assert abs(c["polon"] - mo.cos_err(mo.lowrank_step(M, p["ds"], U, K), ref_ev).mean().item()) < 1e-12
+    assert c["dense"] > 1e-3 and "oracle_q_diagonly" in c
