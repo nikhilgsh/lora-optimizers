@@ -1,0 +1,1195 @@
+{
+ "note": "partial: 119 of 140 rows before the 900 s local timeout (layer 11 down_proj and part of up/gate missing)",
+ "rows": [
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2664,
+   "diag": 0.4044
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0092,
+   "current": 0.2666,
+   "diag": 0.4047
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0084,
+   "current": 0.267,
+   "diag": 0.4056
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2675,
+   "diag": 0.4064
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.2678,
+   "diag": 0.4067
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2844,
+   "diag": 0.3729
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0089,
+   "current": 0.2844,
+   "diag": 0.3726
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0099,
+   "current": 0.2846,
+   "diag": 0.373
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2846,
+   "diag": 0.3726
+  },
+  {
+   "layer": 3,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.284,
+   "diag": 0.3723
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2829,
+   "diag": 0.4277
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0095,
+   "current": 0.283,
+   "diag": 0.4276
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0087,
+   "current": 0.2829,
+   "diag": 0.4278
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2832,
+   "diag": 0.4278
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.2839,
+   "diag": 0.4287
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.262,
+   "diag": 0.2736
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 2,
+   "bound": 0.0,
+   "current": 0.2622,
+   "diag": 0.2741
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 5,
+   "bound": 0.0,
+   "current": 0.2618,
+   "diag": 0.2736
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2615,
+   "diag": 0.273
+  },
+  {
+   "layer": 3,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.262,
+   "diag": 0.2732
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.1925,
+   "diag": 0.3039
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0066,
+   "current": 0.1926,
+   "diag": 0.3041
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0062,
+   "current": 0.193,
+   "diag": 0.3045
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.1933,
+   "diag": 0.3049
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.1934,
+   "diag": 0.3051
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.0448,
+   "diag": 0.0787
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 2,
+   "bound": 0.0,
+   "current": 0.0447,
+   "diag": 0.0786
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 5,
+   "bound": 0.0,
+   "current": 0.0447,
+   "diag": 0.0788
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.0448,
+   "diag": 0.0788
+  },
+  {
+   "layer": 3,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.0448,
+   "diag": 0.0789
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3329,
+   "diag": 0.4509
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0089,
+   "current": 0.3318,
+   "diag": 0.4497
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.008,
+   "current": 0.3315,
+   "diag": 0.4495
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.3323,
+   "diag": 0.4505
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.3338,
+   "diag": 0.4531
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.1724,
+   "diag": 0.2572
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0068,
+   "current": 0.1724,
+   "diag": 0.2574
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.007,
+   "current": 0.1724,
+   "diag": 0.2576
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.1726,
+   "diag": 0.2579
+  },
+  {
+   "layer": 3,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.1727,
+   "diag": 0.2579
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3164,
+   "diag": 0.4083
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0099,
+   "current": 0.3167,
+   "diag": 0.4083
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0099,
+   "current": 0.3164,
+   "diag": 0.4085
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.3175,
+   "diag": 0.4097
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.318,
+   "diag": 0.4103
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.0626,
+   "diag": 0.0703
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 2,
+   "bound": 0.0028,
+   "current": 0.0625,
+   "diag": 0.0702
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 5,
+   "bound": 0.0064,
+   "current": 0.0626,
+   "diag": 0.0703
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 10,
+   "bound": 0.0087,
+   "current": 0.0631,
+   "diag": 0.0709
+  },
+  {
+   "layer": 3,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 20,
+   "bound": 0.0061,
+   "current": 0.0633,
+   "diag": 0.0711
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3136,
+   "diag": 0.423
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.01,
+   "current": 0.3135,
+   "diag": 0.4226
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0102,
+   "current": 0.3137,
+   "diag": 0.4223
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.3145,
+   "diag": 0.423
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.3148,
+   "diag": 0.4231
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3083,
+   "diag": 0.3576
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 2,
+   "bound": 0.0129,
+   "current": 0.3085,
+   "diag": 0.3577
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 5,
+   "bound": 0.0314,
+   "current": 0.3083,
+   "diag": 0.3576
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 10,
+   "bound": 0.049,
+   "current": 0.3082,
+   "diag": 0.358
+  },
+  {
+   "layer": 3,
+   "module": "up_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 20,
+   "bound": 0.0491,
+   "current": 0.3087,
+   "diag": 0.3586
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "A",
+   "d": 8192,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2685,
+   "diag": 0.3839
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "A",
+   "d": 8192,
+   "L": 2,
+   "bound": 0.0125,
+   "current": 0.2684,
+   "diag": 0.3839
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "A",
+   "d": 8192,
+   "L": 5,
+   "bound": 0.0278,
+   "current": 0.2684,
+   "diag": 0.3842
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "A",
+   "d": 8192,
+   "L": 10,
+   "bound": 0.0379,
+   "current": 0.269,
+   "diag": 0.3856
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "A",
+   "d": 8192,
+   "L": 20,
+   "bound": 0.0302,
+   "current": 0.2694,
+   "diag": 0.3862
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.1521,
+   "diag": 0.2396
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0064,
+   "current": 0.1522,
+   "diag": 0.2396
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0066,
+   "current": 0.1523,
+   "diag": 0.2397
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.1525,
+   "diag": 0.24
+  },
+  {
+   "layer": 3,
+   "module": "down_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.1525,
+   "diag": 0.2398
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2981,
+   "diag": 0.4374
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0103,
+   "current": 0.2982,
+   "diag": 0.4372
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0101,
+   "current": 0.2984,
+   "diag": 0.4373
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2985,
+   "diag": 0.4376
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.299,
+   "diag": 0.4381
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2052,
+   "diag": 0.279
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0066,
+   "current": 0.2051,
+   "diag": 0.2789
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0071,
+   "current": 0.2049,
+   "diag": 0.2786
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2045,
+   "diag": 0.2781
+  },
+  {
+   "layer": 11,
+   "module": "q_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.2043,
+   "diag": 0.2775
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3017,
+   "diag": 0.4431
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0106,
+   "current": 0.3019,
+   "diag": 0.4428
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0099,
+   "current": 0.3023,
+   "diag": 0.4431
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.3024,
+   "diag": 0.4431
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.3029,
+   "diag": 0.4433
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.1498,
+   "diag": 0.1777
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 2,
+   "bound": 0.0,
+   "current": 0.1498,
+   "diag": 0.1778
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 5,
+   "bound": 0.0,
+   "current": 0.149,
+   "diag": 0.1769
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.1478,
+   "diag": 0.1756
+  },
+  {
+   "layer": 11,
+   "module": "k_proj",
+   "side": "B",
+   "d": 512,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.1478,
+   "diag": 0.1756
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2363,
+   "diag": 0.3752
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0088,
+   "current": 0.2363,
+   "diag": 0.3754
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0079,
+   "current": 0.2367,
+   "diag": 0.3758
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2373,
+   "diag": 0.3768
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.2374,
+   "diag": 0.3772
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.0315,
+   "diag": 0.0772
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 2,
+   "bound": 0.0,
+   "current": 0.0316,
+   "diag": 0.0772
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 5,
+   "bound": 0.0,
+   "current": 0.0318,
+   "diag": 0.0776
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.0318,
+   "diag": 0.0777
+  },
+  {
+   "layer": 11,
+   "module": "v_proj",
+   "side": "B",
+   "d": 512,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.0318,
+   "diag": 0.0777
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.3454,
+   "diag": 0.4468
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0061,
+   "current": 0.3438,
+   "diag": 0.4458
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0054,
+   "current": 0.3443,
+   "diag": 0.4466
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.3437,
+   "diag": 0.4462
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.3466,
+   "diag": 0.4501
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.1751,
+   "diag": 0.2798
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.0069,
+   "current": 0.1751,
+   "diag": 0.2797
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0075,
+   "current": 0.1751,
+   "diag": 0.2798
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.1749,
+   "diag": 0.2796
+  },
+  {
+   "layer": 11,
+   "module": "o_proj",
+   "side": "B",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.1749,
+   "diag": 0.2795
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.2742,
+   "diag": 0.4124
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 2,
+   "bound": 0.01,
+   "current": 0.2745,
+   "diag": 0.4125
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 5,
+   "bound": 0.0106,
+   "current": 0.2742,
+   "diag": 0.4121
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 10,
+   "bound": 0.0,
+   "current": 0.2747,
+   "diag": 0.4129
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "L": 20,
+   "bound": 0.0,
+   "current": 0.275,
+   "diag": 0.4131
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 1,
+   "bound": 0.0,
+   "current": 0.0833,
+   "diag": 0.1017
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 2,
+   "bound": 0.0038,
+   "current": 0.0834,
+   "diag": 0.1019
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 5,
+   "bound": 0.0091,
+   "current": 0.0836,
+   "diag": 0.1021
+  },
+  {
+   "layer": 11,
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "L": 10,
+   "bound": 0.0121,
+   "current": 0.0839,
+   "diag": 0.1025
+  }
+ ]
+}

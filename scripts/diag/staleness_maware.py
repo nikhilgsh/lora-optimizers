@@ -43,6 +43,8 @@ def main():
     ap.add_argument("--every", type=int, default=10)
     ap.add_argument("--data_offset", type=int, default=400_000)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--save_moms", default="", help="also save the recorded momenta and the step's metric pieces here")
+    ap.add_argument("--no_score", action="store_true", help="stop after saving (scoring done elsewhere)")
     a = ap.parse_args()
     from lora_playground.training_kernel import run_one_train_step
     t0 = time.time()
@@ -87,6 +89,12 @@ def main():
         if n % a.every == 0:
             record(n)
             print(json.dumps({"event": "trained", "step": step0 + n, "sec": round(time.time() - t0)}), flush=True)
+    if a.save_moms:
+        os.makedirs(os.path.dirname(os.path.abspath(a.save_moms)), exist_ok=True)
+        torch.save(dict(moms=moms, fixed=fixed, names=names, step0=step0, every=a.every), a.save_moms)
+        print(json.dumps({"event": "saved_moms", "path": a.save_moms, "n": len(moms)}), flush=True)
+        if a.no_score:
+            return
     del fz, opt, model
     torch.cuda.empty_cache()
     pay = merge(pays) if len(pays) > 1 else pays[0]
