@@ -67,11 +67,22 @@ Findings:
 5. The first-design oracles (fixed train/test momenta) overfit (train 0.19 vs test 0.25); replaced by the in-sample
    hindsight and fresh-sample Q-only oracles.
 
+6. Cross-fit (everything fitted or selected on truth pass 1, scored against pass 2; Frobenius): the headroom survives.
+   Medians: diag 0.367, polon 0.263, Q-only oracle 0.160, hindsight 0.151; h(polon) = 0.27. Dense noise floor (pass-1
+   dense metric scored against pass 2) 0.026 median, but 0.08-0.10 on the 8192-wide sides, where the oracle's gain over
+   polon is within the floor. Source `results/oracle_window/cross_step8000_L{3,11}.json` (72f50950).
+7. Freeze ablations of the cross-fit Q-only oracle (inits = the two best structured candidates, which use the truth):
+   refitting only the diagonal gets about half the gain on attention sides; U, K with D fixed gets most of it; the full
+   fit is best. L11 o_A: diag-only 0.251, U,K fixed-D 0.164, full 0.153 (polon 0.332). Source `ablate_step8000.json`.
+
+## Damping (current handling)
+
+The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
+target is damped exactly as polon damps its own diagonal, so damping is held at polon's level, not varied or optimized.
+
 ## Open
 
-- Cross-fit (fit on truth pass 1, score on pass 2, dense noise floor) and freeze ablations: running
-  (`results/oracle_window/cross_step8000_L*.json`, `ablate_step8000.json`).
-- Oracles under the T-weighted objective (the current ones optimize Frobenius error).
+- Oracles under the T-weighted objective: running (`results/oracle_window/geomT_step8000_L*.json`).
 - Back-check of the geometry: one-step held-out loss probe (each candidate's step on one module type, matched size), then
   a training run of the winner.
 - Damping / estimation: δ*(n_eff) from synthetic draws of the truth; does polon's δ sit near it, and how much headroom
