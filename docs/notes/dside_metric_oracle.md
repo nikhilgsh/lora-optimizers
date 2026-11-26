@@ -134,6 +134,18 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 
 ## Stage 2: analytic predictions (open)
 
+Done (`lora_playground/trunc_deteq.py`, `docs/notes/trunc_deteq.md`, d2ece99e; small r, isotropic diagonal; MC ≤ 0.0026):
+- KL selection on a noisy estimate picks the null space (n < d) or the Marchenko–Pastur bottom edge (n ≥ d): exact KL
+  truncation blows up below δ_c and loses to dense at n ≤ d; top-k selection is flat in δ at every n (bears on P2).
+- Nyström: Q̂^{-1} = (I − P + P R̂^{-1} P)/c, P onto range(R̂Ω); implicit ridge ν₂ on R̂², tr R̂²(R̂²+ν₂)^{-1} = ℓ; directions
+  with ρ ≪ √ν₂ are never sketched (√ν₂/δ_polon = 15 on k_B, 95-1900 elsewhere). One-shot sketch floor (n → ∞): 0.31 vs
+  0.18 for exact top-k.
+- Filler z ≈ 0.5c helps top-k on a power-law spectrum (J_T 0.245 → 0.222 at γ = 1).
+New premise (A12): the toy and this theory use a ONE-SHOT Gaussian probe; polon re-seeds its probe as [U | fresh
+Gaussian] each refresh (warm start ≈ subspace iteration across refreshes). Measured polon (0.217 median, T-weighted) is far
+below the one-shot toy (0.32-0.38), so the one-shot floor does not describe polon. Next analytic piece: the warm-started
+sketch's steady state vs exact top-k at polon's n_eff. Also open: finite r, the real diagonal.
+
 - Truncation / Nyström from a noisy estimate (subagent; RF-regression deterministic equivalents for the sketch):
   predicted T-weighted error vs (n, ℓ, k, δ); must reproduce sketch_toy (δ-flat Nyström, noisy exact truncation).
 - With it: the predicted gain of each inherited choice P1-P5 at polon's measured n_eff, per side.
