@@ -227,3 +227,69 @@ def test_synthetic_refs_are_true_steps():
     p = _problem()
     out = mo.score_side(p["T"], p["D"], p["U0"], p["K0"], p["Mtr"], p["Mte"], iters=0, synthetic=4, gen=p["g"])
     assert out["polon_test_syn"] < 1e-10 and out["diag_test_syn"] > 1e-2
+
+
+# --- filler_form / own_fillers / score_window (fixed-window oracles, redesign) ---
+def _dense_metric(ds, U, K):
+    return ds[:, None] * (torch.eye(ds.numel(), dtype=DT) + U @ torch.diag(K - 1) @ U.T) * ds[None, :]
+
+
+def test_filler_form_reproduces_the_filled_metric():
+    p = _problem(d=16, k=3)
+    U = _orth(16, 3, p["g"])
+    K = torch.tensor([5.0, 2.0, 0.7], dtype=DT)
+    for z in (torch.rand(16, dtype=DT, generator=p["g"]) * 0.5 + 0.2, torch.tensor(0.3, dtype=DT)):
+        zv = z.expand(16)
+        C = torch.diag(K) - U.T @ (zv[:, None] * U)
+        want = p["ds"][:, None] * (torch.diag(zv) + U @ C @ U.T) * p["ds"][None, :]
+        dsp, Up, Kp = mo.filler_form(p["ds"], U, K, z)
+        torch.testing.assert_close(_dense_metric(dsp, Up, Kp), want, rtol=1e-10, atol=1e-10)
+        torch.testing.assert_close(Up.T @ Up, torch.eye(3, dtype=DT), rtol=0, atol=1e-10)
+        # U's values are unchanged: Uᵀ (D^-1/2 Q̂ D^-1/2) U = diag(K)
+        Rh = want / p["ds"][:, None] / p["ds"][None, :]
+        torch.testing.assert_close(U.T @ Rh @ U, torch.diag(K), rtol=1e-10, atol=1e-10)
+
+
+def test_filler_form_z1_is_identity_map():
+    p = _problem(d=16, k=3)
+    dsp, Up, Kp = mo.filler_form(p["ds"], p["U0"], p["K0"], 1.0)
+    torch.testing.assert_close(_dense_metric(dsp, Up, Kp), _dense_metric(p["ds"], p["U0"], p["K0"]), rtol=1e-10,
+                               atol=1e-10)
+
+
+def test_own_fillers_formulas():
+    d, k = 12, 3
+    U = torch.eye(d, dtype=DT)[:, :k]                 # U on the first k coordinate axes
+    K = torch.tensor([4.0, 2.0, 3.0], dtype=DT)
+    z, zj = mo.own_fillers(U, K)
+    assert abs(z.item() - (d - 9.0) / (d - k)) < 1e-12
+    torch.testing.assert_close(zj[k:], torch.ones(d - k, dtype=DT))     # coordinates outside U: nothing removed
+
+
+def test_stochastic_fit_recovers_exact_metric():
+    p = _problem(d=20, r=3, k=3)
+    Tis, Th = mo.sym_pow(p["T"], -0.5), mo.sym_pow(p["T"], 0.5)
+    mk = lambda n: (lambda G: (G @ Th, mo.msign(G) @ Tis))(torch.randn(n, 3, 20, dtype=DT, generator=p["g"]))
+    Sev, Rev = mk(8)
+    U1 = _orth(20, 3, p["g"])
+    fit = mo.fit_oracle(Sev, Rev, p["ds"], [("rand", U1, torch.ones(3, dtype=DT))], iters=1500, lr=0.05,
+                        batch_fn=lambda: mk(4), eval_every=50)
+    assert fit["curve"][0] > 1e-2 and fit["train"] < 1e-3, (fit["curve"][0], fit["train"])
+
+
+def test_score_window_exact_and_ordering():
+    p = _problem()
+    M = torch.cat([p["Mtr"], p["Mte"]])
+    out = mo.score_window(p["T"], p["D"], p["U0"], p["K0"], M, iters=20, syn_batch=2, syn_eval=4, gen=p["g"])
+    for key in ("polon", "eigkl", "oracle_hind", "oracle_q"):
+        assert abs(out[key]) < 1e-8, (key, out[key])
+    q = _problem(exact=False, d=20, r=3, k=2, L=3, seed=7)
+    M = torch.cat([q["Mtr"], q["Mte"]])
+    U = _orth(20, 2, q["g"])
+    out = mo.score_window(q["T"], q["D"], U, torch.tensor([3.0, 1.5], dtype=DT), M, iters=60, syn_batch=2,
+                          syn_eval=4, gen=q["g"])
+    best_cand = min(out[n] for n in ("polon", "polon_z", "polon_zj", "polon_zgrid", "eigkl", "eigtop",
+                                     "eigtop_zgrid") if n in out)
+    assert out["oracle_hind"] <= best_cand + 1e-12     # in-sample oracle starts at the best candidates
+    assert out["diag"] > out["oracle_hind"]
+    assert out["polon_zgrid"] <= out["polon"] + 1e-12   # z = 1 is on the grid

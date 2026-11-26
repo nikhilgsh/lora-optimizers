@@ -83,18 +83,24 @@ def rank_bound(refs, Ms, D, k):
     return ((sv[k:] ** 2).sum() / (2 * L)).item()
 
 
-def fit_oracle(Mtr, refs_tr, ds, inits, iters=300, lr=0.03, free_diag=False, log_every=0):
+def fit_oracle(Mtr, refs_tr, ds, inits, iters=300, lr=0.03, free_diag=False, log_every=0, batch_fn=None,
+               eval_every=25):
     """Minimize mean cos_err(lowrank_step(M, ds', U, K), ref) over (U, log K) [and log of a diagonal rescale of D].
 
-    Mtr, refs_tr (L, r, d); inits: list of (name, U0, K0). Adam; U = qr(Z).Q (columns sign-fixed to Z's), Z's step
-    scaled by 1/sqrt(d) so the relative change per step matches log K's. Returns dict(name, U, K, ds, train, curve)
-    of the best iterate (by train error) over all inits; 'per_init' gives each init's best train error."""
+    Mtr, refs_tr (L, r, d); inits: list of (name, U0, K0) or (name, U0, K0, ds0) (ds0 replaces ds for that init).
+    Adam; U = qr(Z).Q (columns sign-fixed to Z's), Z's step scaled by 1/sqrt(d) so the relative change per step matches
+    log K's. Returns dict(name, U, K, ds, train, curve) of the best iterate (by train error) over all inits;
+    'per_init' gives each init's best train error.
+    batch_fn: if given, each gradient step uses a fresh batch (Ms, refs) = batch_fn() (stochastic minimization of an
+    expected error), and the best iterate is tracked on the fixed (Mtr, refs_tr) every eval_every steps."""
     d = ds.numel()
     best, per_init = None, {}
-    for name, U0, K0 in inits:
+    for init in inits:
+        name, U0, K0 = init[:3]
+        ds0 = init[3] if len(init) > 3 else ds
         Z = U0.clone().requires_grad_(True)
         lk = K0.log().clone().requires_grad_(True)
-        ld = torch.zeros_like(ds).requires_grad_(True)
+        ld = torch.zeros_like(ds0).requires_grad_(True)
         groups = [dict(params=[Z], lr=lr / d ** 0.5), dict(params=[lk], lr=lr)]
         if free_diag:
             groups.append(dict(params=[ld], lr=lr))
@@ -104,11 +110,20 @@ def fit_oracle(Mtr, refs_tr, ds, inits, iters=300, lr=0.03, free_diag=False, log
             Qz, Rz = torch.linalg.qr(Z)
             dg = torch.diagonal(Rz)
             U = Qz * torch.where(dg != 0, torch.sign(dg), torch.ones_like(dg))
-            dsi = ds * ld.exp() if free_diag else ds
-            loss = cos_err(lowrank_step(Mtr, dsi, U, lk.exp()), refs_tr).mean()
-            v = loss.item()
-            curve.append(v)
-            if cur is None or v < cur["train"]:
+            dsi = ds0 * ld.exp() if free_diag else ds0
+            track = batch_fn is None or it % eval_every == 0 or it == iters
+            if batch_fn is None:
+                loss = cos_err(lowrank_step(Mtr, dsi, U, lk.exp()), refs_tr).mean()
+                v = loss.item()
+            else:
+                if track:
+                    with torch.no_grad():
+                        v = cos_err(lowrank_step(Mtr, dsi, U, lk.exp()), refs_tr).mean().item()
+                Mb, Rb = batch_fn()
+                loss = cos_err(lowrank_step(Mb, dsi, U, lk.exp()), Rb).mean()
+            if track:
+                curve.append(v)
+            if track and (cur is None or v < cur["train"]):
                 cur = dict(name=name, U=U.detach().clone(), K=lk.detach().exp(), ds=dsi.detach().clone(), train=v,
                            it=it)
             if log_every and it % log_every == 0:
@@ -180,4 +195,95 @@ def score_side(T, D, U, K, M_tr, M_te, k=None, iters=300, lr=0.03, synthetic=0, 
         if f"{o}_test" in out:
             den = out["diag_test"] - out[f"{o}_test"]
             out[f"h_{o}"] = (out["polon_test"] - out[f"{o}_test"]) / den if den > 0 else float("nan")
+    return out
+
+
+def filler_form(ds, U, K, z):
+    """The metric D^1/2 (diag(z) + U C Uᵀ) D^1/2, C = diag(K) - Uᵀ diag(z) U (U's values kept at K, every direction
+    outside U filled at z_j per coordinate), rewritten in this module's form D'^1/2 (I + U' (K' - I) U'ᵀ) D'^1/2:
+    D' = D z, B = Z^-1/2 U = Qb Rb, Rb C Rbᵀ = V E Vᵀ, U' = Qb V, K' = 1 + E. z: (d,) > 0 or a scalar.
+    Raises if the metric is not PD (K' <= 0)."""
+    z = torch.as_tensor(z, dtype=ds.dtype, device=ds.device).expand_as(ds)
+    C = torch.diag(K) - U.mT @ (z[:, None] * U)
+    Qb, Rb = torch.linalg.qr(U / z.sqrt()[:, None])
+    E, V = torch.linalg.eigh(0.5 * (Rb @ C @ Rb.mT + (Rb @ C @ Rb.mT).mT))
+    Kp = 1 + E
+    if Kp.min() <= 0:
+        raise ValueError(f"filler metric not PD: min K' = {Kp.min().item():.3e}")
+    return ds * z.sqrt(), Qb @ V, Kp
+
+
+def own_fillers(U, K, floor=0.02):
+    """Leftover levels from polon's own U, K, assuming diag(D^-1/2 T D^-1/2) = 1 (what D is fitted to make true):
+    scalar z = (d - Σ K) / (d - k); per coordinate z_j = (1 - Σ_i K_i U_ji²) / (1 - Σ_i U_ji²), floored."""
+    d, k = U.shape
+    z = ((d - K.sum()) / (d - k)).clamp_min(floor)
+    lev = (U ** 2).sum(1)
+    zj = ((1 - (U ** 2 * K).sum(1)) / (1 - lev).clamp_min(1e-3)).clamp_min(floor)
+    return z, zj
+
+
+def score_window(T, D, U, K, Ms, iters=600, lr=0.03, syn_batch=8, syn_eval=16, gen=None, inits_top=2,
+                 zgrid=(0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7, 1.0), log_every=0):
+    """Candidates and oracles for one module side over one refresh window (Ms (L, r, d): every momentum of the window,
+    all stepped with the window-start metric D, U, K; T the reference metric, damped as D).
+
+    Candidates (error = mean 1 - cos to the dense step over Ms): diag; polon; polon_z / polon_zj (polon + its own
+    scalar / per-coordinate leftover level, own_fillers); polon_zgrid (best scalar z on zgrid, uses the truth); eigkl,
+    eigtop (exact eigenpairs of D^-1/2 T D^-1/2, KL / largest-lam selected) and eigtop_zgrid.
+    Oracles over all diagonal + rank-k metrics (free diagonal), each started from the inits_top best candidates:
+      oracle_hind  fitted to Ms themselves (in-sample): the best metric held fixed over this window, knowing its momenta
+      oracle_q     fitted by stochastic descent on fresh synthetic momenta G T^1/2 each step (uses T only), tracked on a
+                   fixed synthetic set of syn_eval draws, then scored on Ms
+    h_<cand>_<oracle> = (cand - oracle) / (diag - oracle): the fraction of the reachable gain the candidate misses."""
+    k = U.shape[1]
+    ds = D.sqrt()
+    Tis, Th = sym_pow(T, -0.5), sym_pow(T, 0.5)
+    refs = dense_step(Ms, Tis)
+    one = torch.ones(k, dtype=D.dtype, device=D.device)
+    err = lambda ds_, U_, K_: cos_err(lowrank_step(Ms, ds_, U_, K_), refs).mean().item()
+    z, zj = own_fillers(U, K)
+    Ue, Ke = eig_init(T, ds, k)
+    Ut, Kt = eig_init(T, ds, k, "top")
+    forms = {"diag": (ds, U, one), "polon": (ds, U, K), "eigkl": (ds, Ue, Ke), "eigtop": (ds, Ut, Kt)}
+    not_pd = []
+    for n, zz in (("polon_z", z), ("polon_zj", zj)):
+        try:
+            forms[n] = filler_form(ds, U, K, zz)
+        except ValueError:          # the filled metric is indefinite (small K where z_j is large): candidate skipped
+            not_pd.append(n)
+    zbest = {}
+    for base, (U_, K_) in (("polon", (U, K)), ("eigtop", (Ut, Kt))):
+        gz = []
+        for zz in zgrid:
+            try:
+                f = filler_form(ds, U_, K_, zz)
+                gz.append((err(*f), zz, f))
+            except ValueError:
+                pass
+        e, zz, f = min(gz, key=lambda t: t[0])
+        forms[f"{base}_zgrid"] = f
+        zbest[base] = zz
+    out = dict(d=D.numel(), k=k, L=Ms.shape[0], z_own=z.item(), zj_q=[zj.quantile(q).item() for q in (0.05, .5, .95)])
+    out.update({f"{b}_zgrid_z": v for b, v in zbest.items()})
+    out["not_pd"] = not_pd
+    for n, f in forms.items():
+        out[n] = err(*f)
+    cands = sorted((n for n in forms if n != "diag"), key=lambda n: out[n])[:inits_top]
+    inits = [(n, f[1], f[2], f[0]) for n, f in ((n, forms[n]) for n in cands)]
+    fh = fit_oracle(Ms, refs, ds, inits, iters, lr, free_diag=True, log_every=log_every)
+    out["oracle_hind"], out["oracle_hind_init"] = fh["train"], fh["name"]
+    r, d = Ms.shape[-2:]
+    mk = lambda n: (lambda G: (G @ Th, msign(G) @ Tis))(
+        torch.randn(n, r, d, dtype=D.dtype, device=D.device, generator=gen))
+    Sev, Rev = mk(syn_eval)
+    fq = fit_oracle(Sev, Rev, ds, inits, iters, lr, free_diag=True, log_every=log_every,
+                    batch_fn=lambda: mk(syn_batch))
+    out["oracle_q"], out["oracle_q_syn"], out["oracle_q_init"] = err(fq["ds"], fq["U"], fq["K"]), fq["train"], fq["name"]
+    for n in forms:
+        if n == "diag":
+            continue
+        for o in ("oracle_hind", "oracle_q"):
+            den = out["diag"] - out[o]
+            out[f"h_{n}_{o}"] = (out[n] - out[o]) / den if den > 0 else float("nan")
     return out
