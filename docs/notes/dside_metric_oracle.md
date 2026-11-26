@@ -115,7 +115,7 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 
 | # | premise | status |
 |---|---|---|
-| A1 | the dense step msign(M T^{-1/2}) T^{-1/2} is the target | measured indirectly: loss improves k = 256 → 512 and toward dense; the one-sided dense-metric optimizer itself never trained |
+| A1 | the dense step msign(M T^{-1/2}) T^{-1/2} is the target | supported: loss improves k = 256 → 512; in the long-run noisy-quadratic model (polon's momentum, unit-Frobenius steps, lr tuned per metric; `docs/notes/longrun_quadratic.md`) the dense metric has the lowest excess loss on 5/5 sides at 200 and 1000 steps (lead over polon 0.05-0.14 of L₀ at 1000, growing); the one-sided dense optimizer itself never trained |
 | A2 | post-multiplying by Q̂^{-1/2} after msign beats using msign(M Q̂^{-1/2}) directly | user's prior results |
 | A3 | T = uncentered one-sided gradient second moment, damped as polon's D | by construction; centering assumed negligible (MN-Muon paper finds small effect) |
 | A4 | step quality = cosine to the dense step (direction only) | assumed: the merged Frobenius size rule taken as metric-independent |
@@ -167,7 +167,9 @@ negative corrections), diagonal L(D_polon) − J* ≈ 0.027 (q_B 0.04-0.06, v_A 
 Criterion check (`scripts/diag/loss_closeness.py`, `results/oracle_window/loss_closeness_L{3,11}.json`): the greedy
 one-step loss criterion J_loss (merged-rule unit step, each metric at its own best lr) disagrees with J_cos (median
 Spearman 0.48 model momenta, 0.24 real) and has polon beating the dense metric on many sides (v_B −0.66) — the
-one-step criterion over-penalizes the noise part of the step. Arbiter: long-run quadratic simulation (subagent, running).
+one-step criterion over-penalizes the noise part of the step. Arbiter (long-run quadratic model, 5 sides): median Spearman with
+the tuned long-run ranking at 1000 steps J_cos 0.79, J_loss 0.55 (model momenta) / −0.05 (real); at 200 steps J_loss is
+better (0.95 vs 0.69). J_cos is the proxy for the horizon that matters; one-step J_loss is not used further.
 
 ## Stage 3: real-checkpoint tests (open)
 
