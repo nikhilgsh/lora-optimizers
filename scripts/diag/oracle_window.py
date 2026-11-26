@@ -40,6 +40,7 @@ def main():
     ap.add_argument("--layer", type=int, default=None, help="score only this layer")
     ap.add_argument("--cross", action="store_true",
                     help="cross-fit: fit / select on the first --acc file's truth, score against the second's")
+    ap.add_argument("--geom", choices=("fro", "T"), default="fro", help="step-error geometry (T: tr(X T Yᵀ))")
     ap.add_argument("--ablate", action="store_true",
                     help="also fit the Q-only oracle with parts frozen: diagonal only; U, K with D fixed; K only")
     ap.add_argument("--only", default="", help="comma list of '<layer>.<module>.<side>' to score (default all)")
@@ -81,7 +82,8 @@ def main():
                 Tt, Tev = damped(truth(pay, i, side, dev)[0]), None
             Ms = torch.stack([moms[(o, i, side)] for o in win]).to(dev, dt)
             out = score_window(Tt, D.to(dt), U.to(dt), K.to(dt), Ms, iters=a.iters, lr=a.lr, syn_batch=a.syn_batch,
-                               syn_eval=a.syn_eval, gen=gen, T_eval=Tev, q_variants=qv)
+                               syn_eval=a.syn_eval, gen=gen, T_eval=Tev, q_variants=qv,
+                               geom=a.geom)
             out.update(layer=L, module=mod, side=side, offsets=win,
                        refreshes=[v[0] for v in live[(i, side)]] if live is not None else None,
                        sec=round(time.time() - ts, 1))
@@ -90,7 +92,7 @@ def main():
                               if not isinstance(v, dict)}), flush=True)
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             json.dump(dict(moms=a.moms, acc=a.acc, iters=a.iters, lr=a.lr, syn_batch=a.syn_batch, syn_eval=a.syn_eval,
-                           cross=a.cross, ablate=a.ablate, rows=rows),
+                           cross=a.cross, ablate=a.ablate, geom=a.geom, rows=rows),
                       open(a.out, "w"), indent=1)
     print(f"ORACLE_WINDOW_OK rows {len(rows)} wall {time.time() - t0:.0f}s", flush=True)
 

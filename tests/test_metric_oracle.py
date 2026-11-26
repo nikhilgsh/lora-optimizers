@@ -172,8 +172,9 @@ def test_score_side_oracle_test_is_scored_on_test_split():
     Tis = mo.sym_pow(p["T"], -0.5)
     ref_tr, ref_te = mo.dense_step(p["Mtr"], Tis), mo.dense_step(p["Mte"], Tis)
     inits = {"polon": (U, K), "eig": mo.eig_init(p["T"], p["ds"], 2), "eigtop": mo.eig_init(p["T"], p["ds"], 2, "top")}
-    best = min(inits, key=lambda n: _ev(p["Mtr"], ref_tr, p["ds"], *inits[n]))
-    assert out["oracle_b_init"] == best
+    tr_err = {n: _ev(p["Mtr"], ref_tr, p["ds"], *inits[n]) for n in inits}
+    best = out["oracle_b_init"]
+    assert tr_err[best] <= min(tr_err.values()) + 1e-12          # ties (identical inits) may resolve either way
     assert abs(out["oracle_b_test"] - _ev(p["Mte"], ref_te, p["ds"], *inits[best])) < 1e-12
     assert abs(out["oracle_b_test"] - out["oracle_b_train"]) > 1e-6     # the splits differ, so must the scores
 
@@ -348,3 +349,19 @@ def test_surrogate_jt_exact_and_spectral_form():
     c = torch.linalg.eigvals(W @ W.T @ p["T"]).real                     # eig(Q̂^-1 T), Q̂ = D
     want = 1 - c.mean() / c.pow(2).mean().sqrt()
     assert abs(mo.surrogate_jt(p["T"], p["ds"], p["U0"], one) - want.item()) < 1e-10
+
+
+def test_weighted_cos_err_and_T_geometry_window():
+    p = _problem(d=16, r=3, k=2, L=3, exact=False, seed=11)
+    A, B = p["Mtr"], p["Mte"]
+    Wh = mo.sym_pow(p["T"], 0.5)
+    torch.testing.assert_close(mo.cos_err(A, B, p["T"]), mo.cos_err(A @ Wh, B @ Wh), rtol=1e-10, atol=1e-12)
+    torch.testing.assert_close(mo.cos_err(A, B), mo.cos_err(A, B, torch.eye(16, dtype=DT)), rtol=1e-12, atol=1e-12)
+    M = torch.cat([p["Mtr"], p["Mte"]])
+    U, K = _orth(16, 2, p["g"]), torch.tensor([3.0, 1.5], dtype=DT)
+    out = mo.score_window(p["T"], p["D"], U, K, M, iters=30, syn_batch=2, syn_eval=3, gen=p["g"], geom="T")
+    ref = mo.dense_step(M, mo.sym_pow(p["T"], -0.5))
+    want = mo.cos_err(mo.lowrank_step(M, p["ds"], U, K), ref, p["T"]).mean().item()
+    assert abs(out["polon"] - want) < 1e-12 and out["geom"] == "T"
+    best = min(out[n] for n in ("polon", "eigkl", "eigtop", "eigtop_zgrid", "polon_zgrid") if n in out)
+    assert out["oracle_hind"] <= best + 1e-12
