@@ -8418,8 +8418,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 _, lam, _ = head_block_damped_isqrt(Hn[:1], raw[hb_t[:1]], self._hb_delta())
                 self._hb_marker(f"refresh@{step}", idxs[js[hb_t[0]]], side, lam[0], Hn[0])
         Gg = G.transpose(-2, -1) @ G
-        Gg = 0.5 * (Gg + Gg.transpose(-2, -1)) + 1e-7 * Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1) * eye
-        Rg = torch.linalg.cholesky(Gg).transpose(-2, -1)                           # G = Qg Rg
+        Gg = 0.5 * (Gg + Gg.transpose(-2, -1))
+        gmean = Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1)
+        # fp32 rounding can leave the rebased sketch Gram just below PD (seen at B16 lr 0.19, EMA momentum, step
+        # 4800: leading minor 258 of 272); escalate the relative jitter only for the batch elements that fail
+        Lg, ginfo = torch.linalg.cholesky_ex(Gg + 1e-7 * gmean * eye)
+        for jit in (1e-5, 1e-3, 1e-1):
+            bad = ginfo != 0
+            if not bool(bad.any()):
+                break
+            Lb, ginfo_b = torch.linalg.cholesky_ex(Gg[bad] + jit * gmean[bad] * eye)
+            Lg, ginfo = Lg.clone(), ginfo.clone()
+            Lg[bad], ginfo[bad] = Lb, ginfo_b
+        if bool((ginfo != 0).any()):
+            raise torch.linalg.LinAlgError(f"refresh sketch Gram not PD after jitter 1e-1 (step {step}, side {side})")
+        Rg = Lg.transpose(-2, -1)                                                  # G = Qg Rg
         Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
         core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
         res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
