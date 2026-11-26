@@ -89,4 +89,47 @@ Reading: δ* grows about linearly in γ at small γ (the asymptote holds while �
 
 Truth spectra and $(c_a, c_b)$ of the six sides of `results/oracle_window/damping_toy_step8000.json` (extraction `scripts/diag/noise_deteq_toy_spectra.py`, data `/mnt/ceph/users/nghosh/dside_kl_fit/b16r8/{moms8000_every10_live,acc8000_p1,acc8000_p2}.pt`), stored in `results/noise_deteq/toy_spectra_step8000.npz`. The toy's momenta have $r = 256$ rows (the LoRA rank), so $r/d \in \{1/32, 1/8, 1/2\}$ and the finite-$r$ formula is required ($J_{\rm small}$ overstates $J$ by up to 0.17 at $r/d = 1/2$). γ = 1/mult. For $d \le 2048$ a CPU Monte Carlo on the same spectrum with Gaussian momenta ("gauss") and with the recorded momenta ("real") separates the formula's error from the real-momentum offset.
 
-TOY_TABLE_PLACEHOLDER
+Columns: δ*_toy is the argmin on the toy's grid $\{1,3\}\times10^k$; δ*_pred is continuous (finite $r$); J* is each curve's minimum; max ΔJ = $\max_\delta\lvert J_{\rm pred}-J_{\rm toy}\rvert$ over the 9 toy δ's; "vs gauss MC" is the same against the Gaussian-momentum Monte Carlo on the same spectrum ($d \le 2048$ only).
+
+| side | d | γ | δ*_toy Fro | δ*_pred Fro | δ*_toy T | δ*_pred T | J*_toy T | J*_pred T | max ΔJ Fro | max ΔJ T | max ΔJ T vs gauss MC |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3.k_proj.B | 512 | 0.0625 | 0.003 | 0.00534 | 0.01 | 0.00693 | 0.017 | 0.016 | 0.003 | 0.003 | 0.000 |
+| 3.k_proj.B | 512 | 0.25 | 0.01 | 0.0117 | 0.03 | 0.0187 | 0.057 | 0.055 | 0.010 | 0.003 | 0.000 |
+| 3.k_proj.B | 512 | 1 | 0.1 | 0.0675 | 0.1 | 0.0693 | 0.136 | 0.134 | 0.033 | 0.017 | 0.004 |
+| 3.k_proj.B | 512 | 4 | 0.3 | 0.319 | 0.1 | 0.158 | 0.235 | 0.232 | 0.005 | 0.004 | 0.002 |
+| 3.o_proj.A | 2048 | 0.0625 | 0.01 | 0.0055 | 0.01 | 0.00616 | 0.023 | 0.022 | 0.047 | 0.031 | 0.000 |
+| 3.o_proj.A | 2048 | 0.25 | 0.01 | 0.00477 | 0.01 | 0.00972 | 0.086 | 0.088 | 0.047 | 0.024 | 0.001 |
+| 3.o_proj.A | 2048 | 1 | 0.03 | 0.0265 | 0.1 | 0.0773 | 0.226 | 0.244 | 0.086 | 0.023 | 0.001 |
+| 3.o_proj.A | 2048 | 4 | 0.3 | 0.27 | 0.3 | 0.29 | 0.386 | 0.408 | 0.043 | 0.022 | 0.000 |
+| 3.q_proj.A | 2048 | 0.0625 | 0.01 | 0.0147 | 0.01 | 0.0161 | 0.023 | 0.022 | 0.002 | 0.007 | 0.000 |
+| 3.q_proj.A | 2048 | 0.25 | 0.03 | 0.0353 | 0.03 | 0.037 | 0.078 | 0.077 | 0.006 | 0.007 | 0.000 |
+| 3.q_proj.A | 2048 | 1 | 0.1 | 0.131 | 0.1 | 0.115 | 0.201 | 0.203 | 0.012 | 0.008 | 0.001 |
+| 3.q_proj.A | 2048 | 4 | 0.3 | 0.488 | 0.3 | 0.283 | 0.354 | 0.359 | 0.003 | 0.006 | 0.000 |
+| 3.up_proj.B | 8192 | 0.0625 | 0.03 | 0.0219 | 0.03 | 0.0248 | 0.028 | 0.027 | 0.002 | 0.006 | nan |
+| 3.up_proj.B | 8192 | 0.25 | 0.1 | 0.091 | 0.1 | 0.0861 | 0.092 | 0.090 | 0.005 | 0.006 | nan |
+| 3.up_proj.B | 8192 | 1 | 0.3 | 0.343 | 0.3 | 0.268 | 0.228 | 0.224 | 0.011 | 0.007 | nan |
+| 3.up_proj.B | 8192 | 4 | 1 | 1.12 | 1 | 0.67 | 0.396 | 0.387 | 0.008 | 0.008 | nan |
+| 11.down_proj.A | 8192 | 0.0625 | 0.1 | 0.0582 | 0.03 | 0.0567 | 0.022 | 0.017 | 0.003 | 0.012 | nan |
+| 11.down_proj.A | 8192 | 0.25 | 0.1 | 0.0973 | 0.1 | 0.087 | 0.063 | 0.062 | 0.012 | 0.012 | nan |
+| 11.down_proj.A | 8192 | 1 | 0.3 | 0.253 | 0.3 | 0.185 | 0.180 | 0.179 | 0.025 | 0.013 | nan |
+| 11.down_proj.A | 8192 | 4 | 1 | 0.746 | 0.3 | 0.317 | 0.346 | 0.357 | 0.018 | 0.014 | nan |
+| 11.gate_proj.B | 8192 | 0.0625 | 0.03 | 0.026 | 0.03 | 0.0338 | 0.025 | 0.025 | 0.020 | 0.005 | nan |
+| 11.gate_proj.B | 8192 | 0.25 | 0.03 | 0.037 | 0.1 | 0.103 | 0.088 | 0.090 | 0.020 | 0.005 | nan |
+| 11.gate_proj.B | 8192 | 1 | 0.3 | 0.387 | 1 | 0.555 | 0.207 | 0.203 | 0.020 | 0.005 | nan |
+| 11.gate_proj.B | 8192 | 4 | 1 | 2.01 | 1 | 1.11 | 0.316 | 0.319 | 0.023 | 0.006 | nan |
+
+| side | δ_polon | max ΔJ Fro | max ΔJ T |
+|---|---|---|---|
+| 3.k_proj.B | 0.0043 | 0.033 | 0.017 |
+| 3.o_proj.A | 0.0058 | 0.086 | 0.031 |
+| 3.q_proj.A | 0.0098 | 0.012 | 0.008 |
+| 3.up_proj.B | 0.0042 | 0.011 | 0.008 |
+| 11.down_proj.A | 0.0466 | 0.025 | 0.014 |
+| 11.gate_proj.B | 0.0246 | 0.023 | 0.006 |
+
+Reading:
+1. The formula is exact for Gaussian momenta on the real spectra: max |J_pred − J_gauss| ≤ 0.004 over all 12 cells with $d \le 2048$, at $r/d$ up to 1/2.
+2. All curve error against the toy is the real-momentum offset: a CPU Monte Carlo with the recorded momenta reproduces the toy to ≤ 0.0065 (q_proj.A 0.0065, k_proj.B 0.0055, o_proj.A 0.0023), while the prediction is off by up to 0.086 (o_proj.A, Frobenius). The offset is largest in the Frobenius geometry and on o_proj.A, smallest T-weighted (≤ 0.017 except o_proj.A 0.031).
+3. δ*: in all 48 (side, n, geometry) cells the predicted δ* lies within one toy grid step (ratio ≤ 3.4) of the toy's grid argmin; the largest ratio is 2.0 (11.gate_proj.B, γ = 4, Frobenius). J at the predicted optimum matches the toy's best grid value to ≤ 0.04 (worst o_proj.A, the momentum offset).
+4. δ* (T-weighted) grows with γ = d/n: 0.006–0.06 at γ = 1/16, 0.16–1.1 at γ = 4. Relative to polon's own level δ_polon (0.004–0.05), δ*/δ_polon is 1.7–20 at γ = 1/4 and 7–160 at γ = 4 (T-weighted; per side from the table).
+

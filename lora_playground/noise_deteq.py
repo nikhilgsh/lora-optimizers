@@ -177,14 +177,19 @@ def noise_deteq(lam, tref, gamma, delta, r, geometry="fro", v_step=0.1, t_floor=
     # The integrand is smooth and decays like e^{-|v|/2} at both ends (t ~ tr(A) e^{-v}), so the uniform
     # trapezoid converges fast; the grid stops where t = t_floor tr(A) (below that, r / m - g_1 loses digits to
     # cancellation) and the two tails are added in closed form.
-    v = np.arange(-45.0, np.log(1.0 / t_floor) + 8.0, v_step)
+    # Large-t end: the closed-form tail needs m_A(t) a_j << 1 for every j; a_max ~ max_i tref_i / D_i(0) (the
+    # equivalent's diagonal), so start where tau e^v a_max <= 1e-14.
+    e0 = solve_e(lam, tref, gamma, mu, np.array([0.0]))[0]
+    a_max = float(np.max(tref / (mu + lam / (1.0 + e0))))
+    v_min = min(-45.0, np.log(1e-14 / (tau * a_max)))
+    v = np.arange(v_min, np.log(1.0 / t_floor) + 8.0, v_step)
     m = tau * expit(v)
     e, (gF,), g1 = traces(lam, tref, gamma, mu, m, [F])
     t = r / m - g1
     keep = t > t_floor * trA
     assert keep[0] and not keep[-1] and np.all(np.diff(keep.astype(int)) <= 0), "t(v) grid does not bracket t_floor"
     m, gF, g1, t, e, v = m[keep], gF[keep], g1[keep], t[keep], e[keep], v[keep]
-    assert np.all(np.diff(t) < 0) and t[0] > 1e18 * trA, "t(v) not decreasing or large-t tail not reached"
+    assert np.all(np.diff(t) < 0), "t(v) not decreasing"
     dtdv = (r / m**2 + dtrace(lam, tref, gamma, mu, m, np.ones_like(lam), e=e)) * m * (1.0 - expit(v))  # = -dt/dv
     S0 = d - m * g1
     Kint = U_STEP * np.sum(np.sqrt(s)[None, :] / (s1[None, :] + S0[:, None]), axis=1)
