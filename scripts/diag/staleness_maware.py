@@ -56,27 +56,42 @@ def main():
     ra, opt, model = fz["ra"], fz["opt"], fz["model"]
     assert ra.lr_scheduler_type == "hold_power", ra.lr_scheduler_type
     step0 = int(opt.pair_state[0]["step"])
-    # the step's own metric pieces at offset 0 (held fixed)
-    fixed = {}
-    for i in names:
-        S = opt.pair_state[i]
-        idxs = next(ix for ix in opt._lr_groups if i in ix)
-        g = opt._lowrank_group(list(idxs))
-        Q, P = S["Q"].float(), S["P"].float()
-        for side in "AB":
-            x, other = (Q, P) if side == "A" else (P, Q)
-            D = opt._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal().double().cpu()
-            U, km1, _ = g[side]
-            j = list(idxs).index(i)
-            fixed[(i, side)] = dict(D=D, q=x.double().cpu(), U=U[j].double().cpu(), K=km1[j].double().cpu() + 1.0)
-        opt._lr_cache = {}
+    # pieces() reads D as _rdinv(q)^-2 and K as a diagonal: true only for this configuration
+    assert (opt.lowrank_refresh_core == "eigh" and opt.lowrank_floor_ref == "diag_max"
+            and opt.lowrank_dside_power == 1.0 and opt.head_block_base == "off"), "pieces() assumes polon defaults"
+    def pieces():
+        """The step's metric pieces now: per (pair, side) D (the diagonal), q (the raw statistic), U, K."""
+        out = {}
+        for i in names:
+            S = opt.pair_state[i]
+            idxs = next(ix for ix in opt._lr_groups if i in ix)
+            g = opt._lowrank_group(list(idxs))
+            Q, P = S["Q"].float(), S["P"].float()
+            for side in "AB":
+                x, other = (Q, P) if side == "A" else (P, Q)
+                D = opt._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal().double().cpu()
+                U, km1, _ = g[side]
+                j = list(idxs).index(i)
+                out[(i, side)] = dict(D=D, q=x.double().cpu(), U=U[j].double().cpu(), K=km1[j].double().cpu() + 1.0)
+            opt._lr_cache = {}
+        return out
+
+    fixed = pieces()     # the step's own metric pieces at offset 0 (held fixed)
     moms = {}
+    # with --save_moms: the metric polon actually applies at each recorded offset (D, q per offset; U, K stored only
+    # when a refresh changed them: live[(i, side)] = list of (first offset, U, K))
+    Dlive, live = {}, {k: [(0, v["U"], v["K"])] for k, v in fixed.items()}
 
     def record(off):
         for i in names:
             S = opt.pair_state[i]
             moms[(off, i, "A")] = S["m_A"].float().cpu().clone()
             moms[(off, i, "B")] = S["m_B"].float().T.cpu().clone()
+        if a.save_moms:
+            for k, v in (fixed.items() if off == 0 else pieces().items()):
+                Dlive[(off,) + k] = (v["D"], v["q"])
+                if not torch.equal(v["U"], live[k][-1][1]) or not torch.equal(v["K"], live[k][-1][2]):
+                    live[k].append((off, v["U"], v["K"]))
 
     record(0)
     dl, _ = draw_loader(ra, a.steps, a.data_offset)
@@ -91,7 +106,8 @@ def main():
             print(json.dumps({"event": "trained", "step": step0 + n, "sec": round(time.time() - t0)}), flush=True)
     if a.save_moms:
         os.makedirs(os.path.dirname(os.path.abspath(a.save_moms)), exist_ok=True)
-        torch.save(dict(moms=moms, fixed=fixed, names=names, step0=step0, every=a.every), a.save_moms)
+        torch.save(dict(moms=moms, fixed=fixed, names=names, step0=step0, every=a.every, Dlive=Dlive, live=live),
+                   a.save_moms)
         print(json.dumps({"event": "saved_moms", "path": a.save_moms, "n": len(moms)}), flush=True)
         if a.no_score:
             return
