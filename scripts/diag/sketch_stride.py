@@ -161,7 +161,7 @@ def lowrank_q(Q, k, levels):
     return g * h.unsqueeze(1) * M * h.unsqueeze(0)
 
 
-QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7, "q8resid8": 127, "q8resid8qr": 127}
+QLEV = {"q8": 127, "q4": 7, "q4_fp8_sr": 7, "q8resid8": 127, "q8resid8qr": 127, "q8resid4_rn": 127, "q8resid4_sr": 127}
 
 
 def _nf4_levels(dev):
@@ -247,24 +247,28 @@ def qfmt(U, name):
 
 
 QFMT = ("q4l2", "nf4", "nvfp4", "had_nf4", "had_l2", "q4l2core", "q4l2resid8")
-RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr", "q8resid8", "q8resid8qr", "q4l2resid8")
+RESID = ("resid8_rn", "resid8_sr", "residfp8_rn", "residfp8_sr", "q8resid8", "q8resid8qr", "q4l2resid8",
+         "q8resid4_rn", "q8resid4_sr")
 RAW8 = ("int8_rn", "int8_sr")
 
 
-def int8_q(Y, gen=None):
-    """int8 storage round trip of Y, 64-row absmax blocks per column (127 levels); gen = stochastic rounding."""
+def int8_q(Y, gen=None, levels=127):
+    """int8 storage round trip of Y, 64-row absmax blocks per column (`levels` levels each sign: 127 = int8,
+    7 = int4); gen = stochastic rounding."""
     d, k = Y.shape
     pad = (-d) % 64
     X = (torch.cat([Y, Y.new_zeros(pad, k)]) if pad else Y).view(-1, 64, k)
-    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30) / 127.0
+    sc = X.abs().amax(1, keepdim=True).clamp_min(1e-30) / levels
     Z = X / sc
     Z = Z.round() if gen is None else (Z + torch.rand(Z.shape, generator=gen, device=Z.device, dtype=Z.dtype)).floor()
-    return (Z.clamp(-127, 127) * sc).view(-1, k)[:d]
+    return (Z.clamp(-levels, levels) * sc).view(-1, k)[:d]
 
 
 def resid_q(R, sto, gen):
-    q = fp8_q if "fp8" in sto else int8_q
-    return q(R, gen if sto.endswith("_sr") else None)
+    g = gen if sto.endswith("_sr") else None
+    if "resid4" in sto:     # q8resid4_{rn,sr}: int8 U split, 4-bit (7-level) residual in the same 64-row blocks
+        return int8_q(R, g, levels=7)
+    return (fp8_q if "fp8" in sto else int8_q)(R, g)
 
 
 def kl_topk(w, V, k):
@@ -388,7 +392,7 @@ def main():
                                 continue
                             if sto in RESID:    # fp32 core C = UᵀY on span(U), low-precision residual (I - UUᵀ)Y
                                 # q8resid8: the split uses the stored (dequantized int8) U itself, as the step would
-                                Uo = Om[:, :kk] if sto in ("q8resid8", "q4l2resid8") else torch.linalg.qr(Om[:, :kk]).Q
+                                Uo = Om[:, :kk] if sto in ("q8resid8", "q4l2resid8", "q8resid4_rn", "q8resid4_sr") else torch.linalg.qr(Om[:, :kk]).Q
                                 C = Uo.T @ QO
                                 st[(k, kk, sd, sto)] = [Om, Uo, C, resid_q(QO - Uo @ C, sto, gen)]
                                 continue
