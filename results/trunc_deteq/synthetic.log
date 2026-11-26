@@ -1,0 +1,9 @@
+cell power gamma=4.0 done 816s
+cell lognormal gamma=4.0 done 819s
+cell lognormal gamma=0.25 done 836s
+cell power gamma=0.25 done 836s
+cell lognormal gamma=0.0625 done 871s
+cell power gamma=0.0625 done 871s
+cell power gamma=1.0 done 966s
+cell lognormal gamma=1.0 done 1022s
+TRUNC_DETEQ_VALIDATE_OK mode=synthetic rows=56 wall 1024s
