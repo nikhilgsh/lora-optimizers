@@ -72,6 +72,11 @@ def solve_m_A(a: np.ndarray, r: int, t: np.ndarray, iters: int = 200) -> np.ndar
     # Bracket: f(m) < 0 at m -> 0 and f(m) > 0 for m large enough.
     lo = np.full_like(t, -80.0)
     hi = np.full_like(t, 80.0)
+    for _ in range(10):  # widen the lower bracket where t m alone exceeds r (large t * tr A scales)
+        bad = f(np.exp(lo)) >= 0
+        if not bad.any():
+            break
+        lo = np.where(bad, lo - 80.0, lo)
     assert np.all(f(np.exp(lo)) < 0), "lower bracket failed"
     assert np.all(f(np.exp(hi)) > 0), "upper bracket failed (r close to d with tiny t?)"
     for _ in range(iters):
@@ -94,7 +99,7 @@ def m_I(d: int, r: int, s: np.ndarray) -> np.ndarray:
     return 2.0 * r / (b + np.sqrt(b * b + 4.0 * s * r))
 
 
-def cross_kernel(a: np.ndarray, r: int) -> np.ndarray:
+def cross_kernel(a: np.ndarray, r: int, step: float = U_STEP) -> np.ndarray:
     """h(a_j) ~ E[g_j^T (G G^T)^{-1/2} (G A G^T)^{-1/2} g_j], A = diag(a).
 
     h(a) = (1/pi^2) int int (s t)^{-1/2} m_A(t)
@@ -103,7 +108,7 @@ def cross_kernel(a: np.ndarray, r: int) -> np.ndarray:
     """
     a = np.asarray(a, dtype=np.float64)
     d = a.size
-    u = np.arange(-U_MAX, U_MAX + 0.5 * U_STEP, U_STEP)
+    u = np.arange(-U_MAX, U_MAX + 0.5 * step, step)
     t = a.sum() * np.exp(u)  # eigenvalues of G A G^T are O(tr A)
     s = float(d) * np.exp(u)  # eigenvalues of G G^T are O(d)
     mA = solve_m_A(a, r, t)
@@ -111,9 +116,9 @@ def cross_kernel(a: np.ndarray, r: int) -> np.ndarray:
     mI = m_I(d, r, s)
     s1 = s * (1.0 + mI)  # (Ns,)
     # Inner s-integral in log variable: ds = s du, weight s^{-1/2} s = s^{1/2}.
-    K = U_STEP * np.sum(np.sqrt(s)[None, :] / (s1[None, :] + S0[:, None]), axis=1)
+    K = step * np.sum(np.sqrt(s)[None, :] / (s1[None, :] + S0[:, None]), axis=1)
     # Outer t-integral: weight t^{1/2} m_A(t) K(t) / (1 + a m_A(t)).
-    wt = U_STEP * np.sqrt(t) * mA * K  # (Nt,)
+    wt = step * np.sqrt(t) * mA * K  # (Nt,)
     h = (1.0 / (1.0 + a[:, None] * mA[None, :])) @ wt
     return h / np.pi**2
 
@@ -141,6 +146,34 @@ def deteq_from_spectrum(a: np.ndarray, w: np.ndarray, r: int) -> PolarDeteq:
     return PolarDeteq(J=float(J), num=num, norm_Q=norm_Q, norm_T=norm_T, J_w=float(J_w), tau=tau)
 
 
+def spectrum_A(T: np.ndarray, Qh: np.ndarray) -> np.ndarray:
+    """Eigenvalues of A = T^{1/2} Qh^{-1} T^{1/2} (ascending)."""
+    T_half = _sym_fn(np.asarray(T, dtype=np.float64), np.sqrt)
+    A = T_half @ _sym_fn(np.asarray(Qh, dtype=np.float64), lambda x: 1.0 / x) @ T_half
+    return np.linalg.eigvalsh(0.5 * (A + A.T))
+
+
+def polar_deteq_T(a: np.ndarray, r: int, quad_tol: float = 1e-9) -> PolarDeteq:
+    """Deterministic equivalent of the T-weighted error J_T = 1 - E cos_T(Delta(Qh), Delta(T)).
+
+    <X, Y>_T = tr(X T Y^T).  The T^{-1/2} factors of both steps cancel against T, so
+    Delta(Qh) T Delta(T)^T = (G A G^T)^{-1/2} G A G^T (G G^T)^{-1/2} and J_T depends on A's
+    eigenvalues ``a`` only: it is the Frobenius equivalent with every w_j = 1
+    (docs/notes/polar_deteq.md, "T-weighted geometry").  Fields: num = E tr(X^{1/2} Y^{-1/2}),
+    norm_Q = E ||Delta(Qh)||_T^2, norm_T = E ||Delta(T)||_T^2 = r (exact), J_w = 1 - mean(a)/rms(a).
+
+    Convergence: the tau / m_A fixed points assert their residuals (solve_m_A); the cross-kernel
+    quadrature is re-run at twice the step and must agree to ``quad_tol`` (relative).
+    """
+    a = np.asarray(a, dtype=np.float64).ravel()
+    assert np.all(np.isfinite(a)) and np.all(a > 0), "A must be SPD"
+    p = deteq_from_spectrum(a, np.ones_like(a), r)
+    num2 = float(np.sum(a * cross_kernel(a, r, step=2 * U_STEP)))
+    assert abs(num2 - p.num) <= quad_tol * abs(p.num), f"cross-kernel quadrature not converged: {num2} vs {p.num}"
+    assert abs(p.norm_T - r) <= 1e-12 * r
+    return p
+
+
 def polar_deteq(T: np.ndarray, Qh: np.ndarray, r: int) -> PolarDeteq:
     """Predicted J and the three expected traces for metrics T (true) and Qh."""
     T = np.asarray(T, dtype=np.float64)
@@ -162,7 +195,9 @@ def j_w(T: np.ndarray, Qh: np.ndarray) -> float:
 
 
 def polar_mc(T: np.ndarray, Qh: np.ndarray, r: int, n_draws: int, seed: int = 0, batch: int = 8) -> dict:
-    """Monte Carlo reference: exact SVD msign of M Q^{-1/2}, M = G T^{1/2}."""
+    """Monte Carlo reference: exact SVD msign of M Q^{-1/2}, M = G T^{1/2}.
+
+    Keys without suffix: Frobenius geometry; ``*_T``: the T-weighted geometry tr(X T Y^T)."""
     rng = np.random.default_rng(seed)
     T = np.asarray(T, dtype=np.float64)
     d = T.shape[0]
@@ -175,6 +210,7 @@ def polar_mc(T: np.ndarray, Qh: np.ndarray, r: int, n_draws: int, seed: int = 0,
         return Uu @ Vt
 
     cos, num, nQ, nT = [], [], [], []
+    cosT, numT, nQT, nTT = [], [], [], []
     done = 0
     while done < n_draws:
         b = min(batch, n_draws - done)
@@ -189,8 +225,18 @@ def polar_mc(T: np.ndarray, Qh: np.ndarray, r: int, n_draws: int, seed: int = 0,
         num.append(n_)
         nQ.append(q_)
         nT.append(t_)
+        # T-weighted geometry <X, Y>_T = tr(X T Y^T), computed directly (no algebraic simplification)
+        DQT, DTT = DQ @ T, DT @ T
+        nt_ = np.einsum("bij,bij->b", DQT, DT)
+        qt_ = np.einsum("bij,bij->b", DQT, DQ)
+        tt_ = np.einsum("bij,bij->b", DTT, DT)
+        cosT.append(nt_ / np.sqrt(qt_ * tt_))
+        numT.append(nt_)
+        nQT.append(qt_)
+        nTT.append(tt_)
         done += b
     cos, num, nQ, nT = (np.concatenate(x) for x in (cos, num, nQ, nT))
+    cosT, numT, nQT, nTT = (np.concatenate(x) for x in (cosT, numT, nQT, nTT))
     n = cos.size
     return {
         "J": float(1.0 - cos.mean()),
@@ -200,4 +246,10 @@ def polar_mc(T: np.ndarray, Qh: np.ndarray, r: int, n_draws: int, seed: int = 0,
         "norm_Q": float(nQ.mean()),
         "norm_T": float(nT.mean()),
         "n": n,
+        "J_T": float(1.0 - cosT.mean()),
+        "J_T_se": float(cosT.std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan"),
+        "J_T_ratio": float(1.0 - numT.mean() / np.sqrt(nQT.mean() * nTT.mean())),
+        "num_T": float(numT.mean()),
+        "norm_Q_T": float(nQT.mean()),
+        "norm_T_T": float(nTT.mean()),
     }

@@ -66,3 +66,86 @@ def test_matches_monte_carlo_noncommuting(rho):
     assert abs(p.J - mc["J"]) < 0.03 * p.J + 4 * mc["J_se"]
     for key in ("num", "norm_Q", "norm_T"):
         assert abs(getattr(p, key) - mc[key]) < 0.03 * abs(mc[key])
+
+
+# ---- T-weighted geometry <X, Y>_T = tr(X T Y^T) ----
+
+from lora_playground.polar_deteq import _sym_fn, polar_deteq_T, spectrum_A  # noqa: E402
+
+
+def _msign(X):
+    U, _, Vt = np.linalg.svd(X, full_matrices=False)
+    return U @ Vt
+
+
+def _pair_with_spectrum(d, a, rng):
+    """(T, Qh) with T random non-commuting and eig(T^{1/2} Qh^{-1} T^{1/2}) = a."""
+    T = _spd(d, rng, 0.8)
+    O, _ = np.linalg.qr(rng.standard_normal((d, d)))
+    Th = _sym_fn(T, np.sqrt)
+    Qh = Th @ ((O / a) @ O.T) @ Th
+    return T, 0.5 * (Qh + Qh.T)
+
+
+def test_T_weighted_cancellation_exact():
+    # Delta(Qh) T Delta(T)^T = X^{-1/2} X Y^{-1/2}, ||Delta(Qh)||_T^2 = tr(X^{-1} G A^2 G^T), ||Delta(T)||_T^2 = r.
+    rng = np.random.default_rng(10)
+    d, r = 48, 12
+    T, Qh = _pair_with_spectrum(d, np.exp(rng.standard_normal(d)), rng)
+    Th = _sym_fn(T, np.sqrt)
+    A = Th @ np.linalg.inv(Qh) @ Th
+    G = rng.standard_normal((r, d))
+    Qm, Tm = _sym_fn(Qh, lambda x: x**-0.5), _sym_fn(T, lambda x: x**-0.5)
+    DQ = _msign(G @ Th @ Qm) @ Qm
+    DT = _msign(G @ Th @ Tm) @ Tm
+    X, Y = G @ A @ G.T, G @ G.T
+    np.testing.assert_allclose(DQ @ T @ DT.T, _sym_fn(X, lambda x: x**-0.5) @ X @ _sym_fn(Y, lambda x: x**-0.5),
+                               atol=1e-10)
+    np.testing.assert_allclose(np.trace(DQ @ T @ DQ.T), np.trace(np.linalg.solve(X, G @ A @ A @ G.T)), rtol=1e-10)
+    np.testing.assert_allclose(np.trace(DT @ T @ DT.T), r, rtol=1e-10)
+
+
+@pytest.mark.parametrize("r", [3, 32, 64])
+def test_T_isotropic_A_gives_zero(r):
+    p = polar_deteq_T(np.full(64, 0.7), r)
+    assert abs(p.J) < 1e-8 and abs(p.J_w) < 1e-12
+
+
+def test_T_small_rho_limit_is_mean_over_rms():
+    rng = np.random.default_rng(11)
+    a = np.exp(0.8 * rng.standard_normal(4000))
+    p = polar_deteq_T(a, r=2)
+    J_w = 1 - a.mean() / np.sqrt((a * a).mean())
+    assert abs(p.J_w - J_w) < 1e-12
+    assert abs(p.J - J_w) < 2e-3 * J_w
+
+
+def test_T_equals_frobenius_at_T_identity():
+    # With T = I both geometries coincide and A = Qh^{-1}.
+    rng = np.random.default_rng(12)
+    Qh = _spd(40, rng)
+    pf = polar_deteq(np.eye(40), Qh, 10)
+    pt = polar_deteq_T(1.0 / np.linalg.eigvalsh(Qh), 10)
+    np.testing.assert_allclose([pt.J, pt.num, pt.norm_Q, pt.norm_T], [pf.J, pf.num, pf.norm_Q, pf.norm_T], rtol=1e-10)
+
+
+def test_T_full_rank_norm_exact():
+    # r = d: ||Delta(Qh)||_T^2 = tr(A) deterministically.
+    a = np.exp(np.random.default_rng(13).standard_normal(32))
+    np.testing.assert_allclose(polar_deteq_T(a, 32).norm_Q, a.sum(), rtol=1e-12)
+
+
+@pytest.mark.parametrize("rho", [0.125, 0.5, 1.0])
+@pytest.mark.parametrize("spec", ["lognormal", "two-level"])
+def test_T_matches_monte_carlo(rho, spec):
+    rng = np.random.default_rng(14)
+    d = 64
+    a = np.exp(0.7 * rng.standard_normal(d)) if spec == "lognormal" else np.r_[np.ones(4), np.full(d - 4, 0.3)]
+    T, Qh = _pair_with_spectrum(d, a, rng)
+    np.testing.assert_allclose(np.sort(spectrum_A(T, Qh)), np.sort(a), rtol=1e-8)
+    r = int(rho * d)
+    p = polar_deteq_T(a, r)
+    mc = polar_mc(T, Qh, r, n_draws=40, seed=15)
+    assert abs(p.J - mc["J_T"]) < 0.03 * p.J + 4 * mc["J_T_se"]
+    for key, mkey in (("num", "num_T"), ("norm_Q", "norm_Q_T"), ("norm_T", "norm_T_T")):
+        assert abs(getattr(p, key) - mc[mkey]) < 0.03 * abs(mc[mkey])
