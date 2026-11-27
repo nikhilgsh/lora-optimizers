@@ -1,0 +1,113 @@
+  3.q_proj.B start polon
+    it 25 L 0.1689 p 0
+    it 50 L 0.1478 p 0
+    it 75 L 0.1360 p 0
+    it 100 L 0.1304 p 0
+    it 125 L 0.1278 p 0
+    it 150 L 0.1267 p 0
+    it 175 L 0.1264 p 0
+    it 200 L 0.1264 p 0
+  3.q_proj.B start diagT
+    it 25 L 0.1685 p 0
+    it 50 L 0.1476 p 0
+    it 75 L 0.1360 p 0
+    it 100 L 0.1304 p 0
+    it 125 L 0.1278 p 0
+    it 150 L 0.1267 p 0
+    it 175 L 0.1264 p 0
+    it 200 L 0.1263 p 0
+  3.q_proj.B start fa
+    it 25 L 0.1393 p 0
+    it 50 L 0.1323 p 0
+    it 75 L 0.1294 p 0
+    it 100 L 0.1280 p 0
+    it 125 L 0.1273 p 0
+    it 150 L 0.1270 p 0
+    it 175 L 0.1269 p 0
+    it 200 L 0.1268 p 0
+{"layer": 3, "module": "q_proj", "side": "B", "d": 2048, "k": 256, "best_start": "diagT", "L_best": 0.1263, "deteq_polonD": 0.2021, "deteq_best": 0.1163, "logratio_vs_polon": {"std": 1.207225014418762, "q05": -2.544633726034185, "q95": 1.0839358220608748}, "corr_logD": {"polon": 0.5966194435552739, "diagT": 0.5948496102068515, "fa": 0.8153913224280294}, "corr_ratio_vs_diagT_over_polon": 0.0539, "corr_ratio_vs_fa_over_polon": 0.8724, "sec": 161.8953, "starts": {"polon": [0.2106, 0.1264, 0], "diagT": [0.2098, 0.1263, 0], "fa": [0.1669, 0.1268, 0]}}
+  3.v_proj.A start polon
+    it 25 L 0.0897 p 0
+    it 50 L 0.0808 p 0
+    it 75 L 0.0768 p 0
+    it 100 L 0.0749 p 0
+    it 125 L 0.0743 p 0
+    it 150 L 0.0740 p 0
+    it 175 L 0.0738 p 0
+    it 200 L 0.0734 p 0
+  3.v_proj.A start diagT
+    it 25 L 0.0897 p 0
+    it 50 L 0.0808 p 0
+    it 75 L 0.0769 p 0
+    it 100 L 0.0749 p 0
+    it 125 L 0.0743 p 0
+    it 150 L 0.0740 p 0
+    it 175 L 0.0738 p 0
+    it 200 L 0.0734 p 0
+  3.v_proj.A start fa
+    it 25 L 0.0757 p 0
+    it 50 L 0.0739 p 0
+    it 75 L 0.0734 p 0
+    it 100 L 0.0733 p 0
+    it 125 L 0.0732 p 0
+    it 150 L 0.0732 p 0
+    it 175 L 0.0732 p 0
+    it 200 L 0.0732 p 0
+{"layer": 3, "module": "v_proj", "side": "A", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.0732, "deteq_polonD": 0.1138, "deteq_best": 0.0644, "logratio_vs_polon": {"std": 0.7943626666321242, "q05": -3.051439772578058, "q95": -0.9048942731383477}, "corr_logD": {"polon": 0.6455466242227662, "diagT": 0.6432383679343481, "fa": -0.4202929609154022}, "corr_ratio_vs_diagT_over_polon": -0.0173, "corr_ratio_vs_fa_over_polon": 0.9487, "sec": 175.0896, "starts": {"polon": [0.1217, 0.0734, 0], "diagT": [0.1215, 0.0734, 0], "fa": [0.0874, 0.0732, 0]}}
+  11.q_proj.B start polon
+    it 25 L 0.1255 p 8
+    it 50 L 0.1119 p 0
+    it 75 L 0.1038 p 0
+    it 100 L 0.1001 p 0
+    it 125 L 0.0989 p 0
+    it 150 L 0.0986 p 0
+    it 175 L 0.0986 p 0
+    it 200 L 0.0985 p 0
+  11.q_proj.B start diagT
+    it 25 L 0.1251 p 8
+    it 50 L 0.1116 p 0
+    it 75 L 0.1037 p 0
+    it 100 L 0.1000 p 0
+    it 125 L 0.0989 p 0
+    it 150 L 0.0986 p 0
+    it 175 L 0.0986 p 0
+    it 200 L 0.0985 p 0
+  11.q_proj.B start fa
+    it 25 L 0.1153 p 0
+    it 50 L 0.1045 p 0
+    it 75 L 0.1005 p 0
+    it 100 L 0.0992 p 0
+    it 125 L 0.0988 p 0
+    it 150 L 0.0987 p 0
+    it 175 L 0.0987 p 0
+    it 200 L 0.0987 p 0
+{"layer": 11, "module": "q_proj", "side": "B", "d": 2048, "k": 256, "best_start": "diagT", "L_best": 0.0985, "deteq_polonD": 0.1488, "deteq_best": 0.0907, "logratio_vs_polon": {"std": 0.9295397389565049, "q05": -2.178215867584767, "q95": 0.7322891130336682}, "corr_logD": {"polon": 0.7491161432676976, "diagT": 0.7487009534827893, "fa": 0.857157928259884}, "corr_ratio_vs_diagT_over_polon": 0.1149, "corr_ratio_vs_fa_over_polon": 0.8234, "sec": 175.3711, "starts": {"polon": [0.1565, 0.0985, 0], "diagT": [0.1556, 0.0985, 0], "fa": [0.1529, 0.0987, 0]}}
+  11.v_proj.A start polon
+    it 25 L 0.1719 p 0
+    it 50 L 0.1697 p 0
+    it 75 L 0.1688 p 0
+    it 100 L 0.1683 p 0
+    it 125 L 0.1680 p 0
+    it 150 L 0.1679 p 0
+    it 175 L 0.1677 p 0
+    it 200 L 0.1674 p 0
+  11.v_proj.A start diagT
+    it 25 L 0.1719 p 0
+    it 50 L 0.1698 p 0
+    it 75 L 0.1688 p 0
+    it 100 L 0.1683 p 0
+    it 125 L 0.1681 p 0
+    it 150 L 0.1679 p 0
+    it 175 L 0.1677 p 0
+    it 200 L 0.1674 p 0
+  11.v_proj.A start fa
+    it 25 L 0.1775 p 0
+    it 50 L 0.1733 p 0
+    it 75 L 0.1707 p 0
+    it 100 L 0.1688 p 0
+    it 125 L 0.1676 p 0
+    it 150 L 0.1673 p 0
+    it 175 L 0.1673 p 0
+    it 200 L 0.1673 p 0
+{"layer": 11, "module": "v_proj", "side": "A", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.1673, "deteq_polonD": 0.17, "deteq_best": 0.1512, "logratio_vs_polon": {"std": 0.584419749881878, "q05": -2.372596844191795, "q95": -1.0984947112510999}, "corr_logD": {"polon": 0.7047819201752329, "diagT": 0.7007241001911435, "fa": -0.44423549284938063}, "corr_ratio_vs_diagT_over_polon": -0.2375, "corr_ratio_vs_fa_over_polon": 0.7335, "sec": 174.822, "starts": {"polon": [0.1854, 0.1674, 0], "diagT": [0.1856, 0.1674, 0], "fa": [0.19, 0.1673, 0]}}
+SPECTRAL_BOUND_D_OK rows 4

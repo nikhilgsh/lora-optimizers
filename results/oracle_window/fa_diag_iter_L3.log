@@ -1,0 +1,111 @@
+  3.q_proj.A it 0 L 0.2096 p 0
+  3.q_proj.A it 1 L 0.1998 p 0
+  3.q_proj.A it 2 L 0.1995 p 0
+  3.q_proj.A it 3 L 0.1998 p 0
+  3.q_proj.A it 4 L 0.2000 p 0
+  3.q_proj.A it 5 L 0.2001 p 0
+  3.q_proj.A it 6 L 0.2002 p 0
+  3.q_proj.A it 7 L 0.2002 p 0
+  3.q_proj.A it 8 L 0.2003 p 0
+{"layer": 3, "module": "q_proj", "side": "A", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.2096, "L_fa1": 0.1998, "L_last": 0.2003, "L_best": 0.1995, "deteq_polon": 0.1941, "deteq_last": 0.1835, "sec": 37.5287}
+  3.q_proj.B it 0 L 0.2106 p 8
+  3.q_proj.B it 1 L 0.1491 p 0
+  3.q_proj.B it 2 L 0.1362 p 0
+  3.q_proj.B it 3 L 0.1342 p 0
+  3.q_proj.B it 4 L 0.1339 p 0
+  3.q_proj.B it 5 L 0.1338 p 0
+  3.q_proj.B it 6 L 0.1338 p 0
+  3.q_proj.B it 7 L 0.1338 p 0
+  3.q_proj.B it 8 L 0.1338 p 0
+{"layer": 3, "module": "q_proj", "side": "B", "d": 2048, "k": 256, "best_it": 6, "L_polon": 0.2106, "L_fa1": 0.1491, "L_last": 0.1338, "L_best": 0.1338, "deteq_polon": 0.2021, "deteq_last": 0.1206, "sec": 36.8378}
+  3.k_proj.A it 0 L 0.2175 p 0
+  3.k_proj.A it 1 L 0.2097 p 0
+  3.k_proj.A it 2 L 0.2095 p 0
+  3.k_proj.A it 3 L 0.2096 p 0
+  3.k_proj.A it 4 L 0.2097 p 0
+  3.k_proj.A it 5 L 0.2097 p 0
+  3.k_proj.A it 6 L 0.2098 p 0
+  3.k_proj.A it 7 L 0.2098 p 0
+  3.k_proj.A it 8 L 0.2098 p 0
+{"layer": 3, "module": "k_proj", "side": "A", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.2175, "L_fa1": 0.2097, "L_last": 0.2098, "L_best": 0.2095, "deteq_polon": 0.2013, "deteq_last": 0.1925, "sec": 36.338}
+  3.k_proj.B it 0 L 0.0452 p 168
+  3.k_proj.B it 1 L 0.0213 p 104
+  3.k_proj.B it 2 L 0.0147 p 48
+  3.k_proj.B it 3 L 0.0124 p 32
+  3.k_proj.B it 4 L 0.0113 p 32
+  3.k_proj.B it 5 L 0.0107 p 24
+  3.k_proj.B it 6 L 0.0104 p 16
+  3.k_proj.B it 7 L 0.0101 p 16
+  3.k_proj.B it 8 L 0.0099 p 8
+{"layer": 3, "module": "k_proj", "side": "B", "d": 512, "k": 256, "best_it": 8, "L_polon": 0.0452, "L_fa1": 0.0213, "L_last": 0.0099, "L_best": 0.0099, "deteq_polon": 0.0328, "deteq_last": 0.0065, "sec": 5.3823}
+  3.v_proj.A it 0 L 0.1217 p 0
+  3.v_proj.A it 1 L 0.0769 p 0
+  3.v_proj.A it 2 L 0.0741 p 0
+  3.v_proj.A it 3 L 0.0737 p 0
+  3.v_proj.A it 4 L 0.0737 p 0
+  3.v_proj.A it 5 L 0.0738 p 0
+  3.v_proj.A it 6 L 0.0739 p 0
+  3.v_proj.A it 7 L 0.0739 p 0
+  3.v_proj.A it 8 L 0.0740 p 0
+{"layer": 3, "module": "v_proj", "side": "A", "d": 2048, "k": 256, "best_it": 3, "L_polon": 0.1217, "L_fa1": 0.0769, "L_last": 0.074, "L_best": 0.0737, "deteq_polon": 0.1138, "deteq_last": 0.0648, "sec": 36.1067}
+  3.v_proj.B it 0 L 0.0089 p 48
+  3.v_proj.B it 1 L 0.0085 p 40
+  3.v_proj.B it 2 L 0.0084 p 32
+  3.v_proj.B it 3 L 0.0083 p 32
+  3.v_proj.B it 4 L 0.0082 p 32
+  3.v_proj.B it 5 L 0.0082 p 16
+  3.v_proj.B it 6 L 0.0081 p 16
+  3.v_proj.B it 7 L 0.0081 p 16
+  3.v_proj.B it 8 L 0.0081 p 16
+{"layer": 3, "module": "v_proj", "side": "B", "d": 512, "k": 256, "best_it": 8, "L_polon": 0.0089, "L_fa1": 0.0085, "L_last": 0.0081, "L_best": 0.0081, "deteq_polon": 0.0058, "deteq_last": 0.0053, "sec": 4.7725}
+  3.o_proj.A it 0 L 0.2303 p 0
+  3.o_proj.A it 1 L 0.2102 p 0
+  3.o_proj.A it 2 L 0.2104 p 0
+  3.o_proj.A it 3 L 0.2114 p 0
+  3.o_proj.A it 4 L 0.2120 p 0
+  3.o_proj.A it 5 L 0.2122 p 0
+  3.o_proj.A it 6 L 0.2124 p 0
+  3.o_proj.A it 7 L 0.2125 p 0
+  3.o_proj.A it 8 L 0.2125 p 0
+{"layer": 3, "module": "o_proj", "side": "A", "d": 2048, "k": 256, "best_it": 1, "L_polon": 0.2303, "L_fa1": 0.2102, "L_last": 0.2125, "L_best": 0.2102, "deteq_polon": 0.2142, "deteq_last": 0.1942, "sec": 35.0862}
+  3.o_proj.B it 0 L 0.1351 p 0
+  3.o_proj.B it 1 L 0.1343 p 0
+  3.o_proj.B it 2 L 0.1343 p 0
+  3.o_proj.B it 3 L 0.1344 p 0
+  3.o_proj.B it 4 L 0.1345 p 0
+  3.o_proj.B it 5 L 0.1345 p 0
+  3.o_proj.B it 6 L 0.1346 p 0
+  3.o_proj.B it 7 L 0.1346 p 0
+  3.o_proj.B it 8 L 0.1346 p 0
+{"layer": 3, "module": "o_proj", "side": "B", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.1351, "L_fa1": 0.1343, "L_last": 0.1346, "L_best": 0.1343, "deteq_polon": 0.1246, "deteq_last": 0.1239, "sec": 35.1954}
+  3.gate_proj.A it 0 L 0.2099 p 0
+  3.gate_proj.A it 1 L 0.2050 p 0
+  3.gate_proj.A it 2 L 0.2047 p 0
+  3.gate_proj.A it 3 L 0.2048 p 0
+  3.gate_proj.A it 4 L 0.2050 p 0
+  3.gate_proj.A it 5 L 0.2051 p 0
+  3.gate_proj.A it 6 L 0.2051 p 0
+  3.gate_proj.A it 7 L 0.2051 p 0
+  3.gate_proj.A it 8 L 0.2051 p 0
+{"layer": 3, "module": "gate_proj", "side": "A", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.2099, "L_fa1": 0.205, "L_last": 0.2051, "L_best": 0.2047, "deteq_polon": 0.1944, "deteq_last": 0.1887, "sec": 35.9021}
+  3.up_proj.A it 0 L 0.2165 p 0
+  3.up_proj.A it 1 L 0.2103 p 0
+  3.up_proj.A it 2 L 0.2100 p 0
+  3.up_proj.A it 3 L 0.2102 p 0
+  3.up_proj.A it 4 L 0.2103 p 0
+  3.up_proj.A it 5 L 0.2104 p 0
+  3.up_proj.A it 6 L 0.2105 p 0
+  3.up_proj.A it 7 L 0.2105 p 0
+  3.up_proj.A it 8 L 0.2105 p 0
+{"layer": 3, "module": "up_proj", "side": "A", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.2165, "L_fa1": 0.2103, "L_last": 0.2105, "L_best": 0.21, "deteq_polon": 0.2004, "deteq_last": 0.1936, "sec": 36.6717}
+  3.down_proj.B it 0 L 0.1243 p 0
+  3.down_proj.B it 1 L 0.1231 p 0
+  3.down_proj.B it 2 L 0.1230 p 0
+  3.down_proj.B it 3 L 0.1230 p 0
+  3.down_proj.B it 4 L 0.1230 p 0
+  3.down_proj.B it 5 L 0.1231 p 0
+  3.down_proj.B it 6 L 0.1231 p 0
+  3.down_proj.B it 7 L 0.1231 p 0
+  3.down_proj.B it 8 L 0.1231 p 0
+{"layer": 3, "module": "down_proj", "side": "B", "d": 2048, "k": 256, "best_it": 2, "L_polon": 0.1243, "L_fa1": 0.1231, "L_last": 0.1231, "L_best": 0.123, "deteq_polon": 0.1143, "deteq_last": 0.1129, "sec": 36.7657}
+FA_DIAG_ITER_OK rows 11

@@ -1,0 +1,87 @@
+  3.q_proj.A start polon
+  3.q_proj.A start diagT
+  3.q_proj.A start fa
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py:2922: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py:2923: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[None, :]
+{"layer": 3, "module": "q_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.2096, "deteq_polonD": 0.1941, "deteq_best": 0.1941, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9998730364770405, "fa": 0.28104202080526147}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 33.971, "starts": {"polon": [0.2096, 0.2096, 0], "diagT": [0.2097, 0.2097, 0], "fa": [0.2165, 0.2165, 0]}}
+  3.q_proj.B start polon
+  3.q_proj.B start diagT
+  3.q_proj.B start fa
+{"layer": 3, "module": "q_proj", "side": "B", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.1669, "deteq_polonD": 0.2021, "deteq_best": 0.1503, "logratio_vs_polon": {"std": 1.3450720877997653, "q05": -4.19342638430371, "q95": -0.1005491134980189}, "corr_logD": {"polon": 0.4328742917221759, "diagT": 0.4312771287183619, "fa": 1.0}, "corr_ratio_vs_diagT_over_polon": 0.1287, "corr_ratio_vs_fa_over_polon": 1.0, "sec": 29.9196, "starts": {"polon": [0.2106, 0.2106, 8], "diagT": [0.2098, 0.2098, 8], "fa": [0.1669, 0.1669, 0]}}
+  3.k_proj.A start polon
+  3.k_proj.A start diagT
+  3.k_proj.A start fa
+{"layer": 3, "module": "k_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.2175, "deteq_polonD": 0.2013, "deteq_best": 0.2013, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9998276095412613, "fa": 0.15062802652073812}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 29.9033, "starts": {"polon": [0.2175, 0.2175, 0], "diagT": [0.2176, 0.2176, 0], "fa": [0.225, 0.225, 0]}}
+  3.k_proj.B start polon
+  3.k_proj.B start diagT
+  3.k_proj.B start fa
+{"layer": 3, "module": "k_proj", "side": "B", "d": 512, "k": 256, "best_start": "diagT", "L_best": 0.0449, "deteq_polonD": 0.0328, "deteq_best": 0.0325, "logratio_vs_polon": {"std": 0.02267896976370011, "q05": -0.10160991222702753, "q95": -0.02861709262390808}, "corr_logD": {"polon": 0.9998588788449466, "diagT": 1.0, "fa": -0.3619736865959002}, "corr_ratio_vs_diagT_over_polon": 1.0, "corr_ratio_vs_fa_over_polon": 0.212, "sec": 3.8349, "starts": {"polon": [0.0452, 0.0452, 168], "diagT": [0.0449, 0.0449, 176], "fa": [0.0451, 0.0451, 0]}}
+  3.v_proj.A start polon
+  3.v_proj.A start diagT
+  3.v_proj.A start fa
+{"layer": 3, "module": "v_proj", "side": "A", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.0874, "deteq_polonD": 0.1138, "deteq_best": 0.0761, "logratio_vs_polon": {"std": 1.0002743524791744, "q05": -3.600972620693448, "q95": -0.7535568285730636}, "corr_logD": {"polon": -0.3866440168976293, "diagT": -0.3866736333815392, "fa": 0.9999999999999999}, "corr_ratio_vs_diagT_over_polon": 0.0341, "corr_ratio_vs_fa_over_polon": 1.0, "sec": 30.0148, "starts": {"polon": [0.1217, 0.1217, 0], "diagT": [0.1215, 0.1215, 0], "fa": [0.0874, 0.0874, 0]}}
+  3.v_proj.B start polon
+  3.v_proj.B start diagT
+  3.v_proj.B start fa
+{"layer": 3, "module": "v_proj", "side": "B", "d": 512, "k": 256, "best_start": "polon", "L_best": 0.0089, "deteq_polonD": 0.0058, "deteq_best": 0.0058, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9976750583947637, "fa": -0.7244370488463275}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 4.2911, "starts": {"polon": [0.0089, 0.0089, 48], "diagT": [0.009, 0.009, 48], "fa": [0.03, 0.03, 40]}}
+  3.o_proj.A start polon
+  3.o_proj.A start diagT
+  3.o_proj.A start fa
+{"layer": 3, "module": "o_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.2303, "deteq_polonD": 0.2142, "deteq_best": 0.2142, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9996059918560822, "fa": 0.7583886159054385}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 31.5593, "starts": {"polon": [0.2303, 0.2303, 0], "diagT": [0.2304, 0.2304, 0], "fa": [0.2369, 0.2369, 0]}}
+  3.o_proj.B start polon
+  3.o_proj.B start diagT
+  3.o_proj.B start fa
+{"layer": 3, "module": "o_proj", "side": "B", "d": 2048, "k": 256, "best_start": "diagT", "L_best": 0.1351, "deteq_polonD": 0.1246, "deteq_best": 0.1246, "logratio_vs_polon": {"std": 0.012126286948377496, "q05": -0.09554278364351791, "q95": -0.056145782824294214}, "corr_logD": {"polon": 0.9993066732301311, "diagT": 0.9999999999999998, "fa": -0.6751869250606172}, "corr_ratio_vs_diagT_over_polon": 1.0, "corr_ratio_vs_fa_over_polon": 0.0231, "sec": 30.1162, "starts": {"polon": [0.1351, 0.1351, 0], "diagT": [0.1351, 0.1351, 0], "fa": [0.1475, 0.1475, 0]}}
+  3.gate_proj.A start polon
+  3.gate_proj.A start diagT
+  3.gate_proj.A start fa
+{"layer": 3, "module": "gate_proj", "side": "A", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.2084, "deteq_polonD": 0.1944, "deteq_best": 0.1916, "logratio_vs_polon": {"std": 0.4761550101715826, "q05": -2.173974598403345, "q95": -0.9201230391094781}, "corr_logD": {"polon": 0.22284660568144454, "diagT": 0.21810094680590025, "fa": 1.0}, "corr_ratio_vs_diagT_over_polon": -0.0662, "corr_ratio_vs_fa_over_polon": 1.0, "sec": 29.9141, "starts": {"polon": [0.2099, 0.2099, 0], "diagT": [0.2098, 0.2098, 0], "fa": [0.2084, 0.2084, 0]}}
+  3.gate_proj.B start polon
+  3.gate_proj.B start diagT
+  3.gate_proj.B start fa
+{"layer": 3, "module": "gate_proj", "side": "B", "d": 8192, "k": 256, "best_start": "diagT", "L_best": 0.0686, "deteq_polonD": 0.067, "deteq_best": 0.0668, "logratio_vs_polon": {"std": 0.029517635644802656, "q05": -0.10216902085881996, "q95": -0.01978654337001374}, "corr_logD": {"polon": 0.9996692195924187, "diagT": 1.0, "fa": 0.8182314949308125}, "corr_ratio_vs_diagT_over_polon": 1.0, "corr_ratio_vs_fa_over_polon": 0.1107, "sec": 153.4845, "starts": {"polon": [0.0689, 0.0689, 0], "diagT": [0.0686, 0.0686, 0], "fa": [0.0895, 0.0895, 0]}}
+  3.up_proj.A start polon
+  3.up_proj.A start diagT
+  3.up_proj.A start fa
+{"layer": 3, "module": "up_proj", "side": "A", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.2136, "deteq_polonD": 0.2004, "deteq_best": 0.1963, "logratio_vs_polon": {"std": 0.49721565671680806, "q05": -2.2825392924806533, "q95": -0.9937358290710159}, "corr_logD": {"polon": 0.228662778049593, "diagT": 0.22375943052129924, "fa": 0.9999999999999999}, "corr_ratio_vs_diagT_over_polon": -0.2056, "corr_ratio_vs_fa_over_polon": 1.0, "sec": 29.9936, "starts": {"polon": [0.2165, 0.2165, 0], "diagT": [0.2164, 0.2164, 0], "fa": [0.2136, 0.2136, 0]}}
+  3.up_proj.B start polon
+  3.up_proj.B start diagT
+  3.up_proj.B start fa
+{"layer": 3, "module": "up_proj", "side": "B", "d": 8192, "k": 256, "best_start": "diagT", "L_best": 0.29, "deteq_polonD": 0.2818, "deteq_best": 0.2817, "logratio_vs_polon": {"std": 0.01756707512598237, "q05": -0.0938778711434147, "q95": -0.042032796769711854}, "corr_logD": {"polon": 0.9996965441079455, "diagT": 0.9999999999999999, "fa": 0.9278252782521162}, "corr_ratio_vs_diagT_over_polon": 1.0, "corr_ratio_vs_fa_over_polon": 0.0584, "sec": 153.2751, "starts": {"polon": [0.2902, 0.2902, 0], "diagT": [0.29, 0.29, 0], "fa": [0.3333, 0.3333, 0]}}
+  3.down_proj.A start polon
+  3.down_proj.A start diagT
+  3.down_proj.A start fa
+{"layer": 3, "module": "down_proj", "side": "A", "d": 8192, "k": 256, "best_start": "polon", "L_best": 0.3122, "deteq_polonD": 0.3001, "deteq_best": 0.3001, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 0.9999999999999998, "diagT": 0.9995758532022327, "fa": 0.85153469871107}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 155.8765, "starts": {"polon": [0.3122, 0.3122, 0], "diagT": [0.3124, 0.3124, 0], "fa": [0.3365, 0.3365, 0]}}
+  3.down_proj.B start polon
+  3.down_proj.B start diagT
+  3.down_proj.B start fa
+{"layer": 3, "module": "down_proj", "side": "B", "d": 2048, "k": 256, "best_start": "diagT", "L_best": 0.1243, "deteq_polonD": 0.1143, "deteq_best": 0.1143, "logratio_vs_polon": {"std": 0.008905732837751715, "q05": -0.0827360163496961, "q95": -0.05304545159410718}, "corr_logD": {"polon": 0.9994845576205837, "diagT": 1.0, "fa": -0.44904679428200556}, "corr_ratio_vs_diagT_over_polon": 1.0, "corr_ratio_vs_fa_over_polon": 0.0418, "sec": 29.9956, "starts": {"polon": [0.1243, 0.1243, 0], "diagT": [0.1243, 0.1243, 0], "fa": [0.1333, 0.1333, 0]}}
+  11.q_proj.A start polon
+  11.q_proj.A start diagT
+  11.q_proj.A start fa
+{"layer": 11, "module": "q_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.2246, "deteq_polonD": 0.2087, "deteq_best": 0.2087, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9998042264860789, "fa": -0.31953768131902255}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 29.8388, "starts": {"polon": [0.2246, 0.2246, 0], "diagT": [0.2246, 0.2246, 0], "fa": [0.2353, 0.2353, 0]}}
+  11.q_proj.B start polon
+  11.q_proj.B start diagT
+  11.q_proj.B start fa
+{"layer": 11, "module": "q_proj", "side": "B", "d": 2048, "k": 256, "best_start": "fa", "L_best": 0.1529, "deteq_polonD": 0.1488, "deteq_best": 0.137, "logratio_vs_polon": {"std": 1.092338703482218, "q05": -3.265028702204073, "q95": -0.037219280768215283}, "corr_logD": {"polon": 0.644510327702597, "diagT": 0.6444585818841457, "fa": 1.0}, "corr_ratio_vs_diagT_over_polon": 0.1743, "corr_ratio_vs_fa_over_polon": 1.0, "sec": 30.185, "starts": {"polon": [0.1565, 0.1565, 40], "diagT": [0.1556, 0.1556, 40], "fa": [0.1529, 0.1529, 0]}}
+  11.k_proj.A start polon
+  11.k_proj.A start diagT
+  11.k_proj.A start fa
+{"layer": 11, "module": "k_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.2266, "deteq_polonD": 0.2107, "deteq_best": 0.2107, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9998557236007233, "fa": -0.43531749262952046}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 29.8357, "starts": {"polon": [0.2266, 0.2266, 0], "diagT": [0.2266, 0.2266, 0], "fa": [0.2437, 0.2437, 0]}}
+  11.k_proj.B start polon
+  11.k_proj.B start diagT
+  11.k_proj.B start fa
+{"layer": 11, "module": "k_proj", "side": "B", "d": 512, "k": 256, "best_start": "polon", "L_best": 0.0228, "deteq_polonD": 0.0157, "deteq_best": 0.0157, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9997996793584718, "fa": -0.44230477566777493}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 3.6659, "starts": {"polon": [0.0228, 0.0228, 184], "diagT": [0.0229, 0.0229, 184], "fa": [0.0477, 0.0477, 0]}}
+  11.v_proj.A start polon
+  11.v_proj.A start diagT
+  11.v_proj.A start fa
+{"layer": 11, "module": "v_proj", "side": "A", "d": 2048, "k": 256, "best_start": "polon", "L_best": 0.1854, "deteq_polonD": 0.17, "deteq_best": 0.17, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 1.0, "diagT": 0.9998128291875376, "fa": -0.4833185749655191}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 29.9024, "starts": {"polon": [0.1854, 0.1854, 0], "diagT": [0.1856, 0.1856, 0], "fa": [0.19, 0.19, 0]}}
+  11.v_proj.B start polon
+  11.v_proj.B start diagT
+  11.v_proj.B start fa
+{"layer": 11, "module": "v_proj", "side": "B", "d": 512, "k": 256, "best_start": "polon", "L_best": 0.0093, "deteq_polonD": 0.006, "deteq_best": 0.006, "logratio_vs_polon": {"std": 0.0, "q05": 0.0, "q95": 0.0}, "corr_logD": {"polon": 0.9999999999999998, "diagT": 0.9991605929048848, "fa": -0.6235038256661729}, "corr_ratio_vs_diagT_over_polon": NaN, "corr_ratio_vs_fa_over_polon": NaN, "sec": 3.7299, "starts": {"polon": [0.0093, 0.0093, 56], "diagT": [0.0093, 0.0093, 56], "fa": [0.0373, 0.0373, 112]}}
+  11.o_proj.A start polon
+  11.o_proj.A start diagT
+  11.o_proj.A start fa
