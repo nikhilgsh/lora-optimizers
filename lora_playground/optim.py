@@ -5986,8 +5986,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         A = g * mmA + (1.0 - g) * (q + z * z * l) * mlt * mlt
         B = g * mmB + (1.0 - g) * (h + z * l) * mlt
         rn = ran.unsqueeze(-1)
+        R = A / B
+        if os.environ.get("LORA_DMM_LEVEL") == "unit":      # diagnostic: keep the multiplier's geometric mean at 1
+            R = R / R.clamp_min(1e-30).log().mean(-1, keepdim=True).exp()       # (shape only; polon's level stays)
         # torch.where, not a blend: a skipped member's q, h may be anything (its xd is not the sketch's diagonal)
-        return torch.where(rn, A / B, mlt), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
+        return torch.where(rn, R, mlt), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
 
     # ── lowrank_dense_ref: the dense d-side metric (diagnostic reference, the ceiling of the rank-k part) ────────────
     # Per side a dense fp32 EMA of the second moment the sketch tracks, from the same rows Z (r x d; one-sided:
