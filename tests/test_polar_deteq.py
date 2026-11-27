@@ -149,3 +149,19 @@ def test_T_matches_monte_carlo(rho, spec):
     assert abs(p.J - mc["J_T"]) < 0.03 * p.J + 4 * mc["J_T_se"]
     for key, mkey in (("num", "num_T"), ("norm_Q", "norm_Q_T"), ("norm_T", "norm_T_T")):
         assert abs(getattr(p, key) - mc[mkey]) < 0.03 * abs(mc[mkey])
+
+
+@pytest.mark.parametrize("r", [8, 32])
+def test_T_torch_matches_numpy_and_gradient(r):
+    import torch
+    from lora_playground.polar_deteq import polar_deteq_T_torch
+    a = np.exp(0.8 * np.random.default_rng(16).standard_normal(64))
+    at = torch.tensor(a, dtype=torch.float64, requires_grad=True)
+    J = polar_deteq_T_torch(at, r)
+    np.testing.assert_allclose(J.item(), polar_deteq_T(a, r).J, rtol=1e-9, atol=1e-12)
+    J.backward()
+    for j in (0, 7, 40):
+        e = np.zeros_like(a)
+        e[j] = 1e-5 * a[j]
+        fd = (polar_deteq_T(a + e, r).J - polar_deteq_T(a - e, r).J) / (2 * e[j])
+        np.testing.assert_allclose(at.grad[j].item(), fd, rtol=1e-4, atol=1e-9)

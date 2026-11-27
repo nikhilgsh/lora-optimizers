@@ -253,3 +253,52 @@ def polar_mc(T: np.ndarray, Qh: np.ndarray, r: int, n_draws: int, seed: int = 0,
         "norm_Q_T": float(nQT.mean()),
         "norm_T_T": float(nTT.mean()),
     }
+
+
+def _solve_m_A_torch(a, r, t, iters=200):
+    """solve_m_A in torch (float64), differentiable in ``a``: bisection without grad, then one Newton step whose
+    gradient is the implicit-function derivative dm/da = -(df/da) / (df/dm) at the root."""
+    import torch
+    with torch.no_grad():
+        ad = a.detach()
+        f = lambda m: t * m + (ad[None, :] * m[:, None] / (1.0 + ad[None, :] * m[:, None])).sum(1) - r
+        lo, hi = torch.full_like(t, -80.0), torch.full_like(t, 80.0)
+        for _ in range(10):
+            bad = f(lo.exp()) >= 0
+            if not bad.any():
+                break
+            lo = torch.where(bad, lo - 80.0, lo)
+        for _ in range(iters):
+            mid = 0.5 * (lo + hi)
+            pos = f(mid.exp()) > 0
+            hi, lo = torch.where(pos, mid, hi), torch.where(pos, lo, mid)
+        m0 = (0.5 * (lo + hi)).exp()
+    am = a[None, :] * m0[:, None]
+    fval = t * m0 + (am / (1.0 + am)).sum(1) - r
+    fprime = t + (a[None, :] / (1.0 + am) ** 2).sum(1)
+    return m0 - fval / fprime.detach()
+
+
+def polar_deteq_T_torch(a, r):
+    """Torch (float64, autograd) version of polar_deteq_T(a, r).J for r < d: the T-weighted finite-r deterministic
+    equivalent as a differentiable function of A's spectrum ``a``. The quadrature grid scale is detached (the
+    integral does not depend on it)."""
+    import torch
+    d = a.numel()
+    assert 0 < r < d
+    one = torch.zeros(1, dtype=a.dtype, device=a.device)
+    tau = _solve_m_A_torch(a, r, one)[0]
+    norm_Q = (a * a * tau / (1.0 + tau * a)).sum()
+    u = torch.arange(-U_MAX, U_MAX + 0.5 * U_STEP, U_STEP, dtype=a.dtype, device=a.device)
+    t = a.detach().sum() * u.exp()
+    s = float(d) * u.exp()
+    mA = _solve_m_A_torch(a, r, t)
+    S0 = (1.0 / (1.0 + a[None, :] * mA[:, None])).sum(1)
+    b = s + d - r
+    mI = 2.0 * r / (b + torch.sqrt(b * b + 4.0 * s * r))
+    s1 = s * (1.0 + mI)
+    K = U_STEP * (s.sqrt()[None, :] / (s1[None, :] + S0[:, None])).sum(1)
+    wt = U_STEP * t.sqrt() * mA * K
+    h = (1.0 / (1.0 + a[:, None] * mA[None, :])) @ wt / np.pi ** 2
+    num = (a * h).sum()
+    return 1.0 - num / torch.sqrt(norm_Q * r)

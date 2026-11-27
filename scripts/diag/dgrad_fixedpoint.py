@@ -39,7 +39,8 @@ def main():
     ap.add_argument("--only", required=True)
     ap.add_argument("--k", type=int, default=256)
     ap.add_argument("--iters", type=int, default=6)
-    ap.add_argument("--alphas", default="0.5,1")
+    ap.add_argument("--alphas", default="0.5,1", help="fixed-point exponents; empty string to skip")
+    ap.add_argument("--mm", action="store_true", help="also run the majorize-minimize update")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev, dt = torch.device("cuda"), torch.float64
@@ -76,7 +77,7 @@ def main():
                    corr_logrho_merged_vs_cross=torch.corrcoef(torch.stack([rho_m.log(), rho_x.clamp_min(1e-12).log()]))[0, 1].item())
         del Hs, Hm, P
         # (a) fixed point
-        for al in (float(x) for x in a.alphas.split(",")):
+        for al in (float(x) for x in a.alphas.split(",") if x):
             x, traj = D.log().clone(), [L_of(lam, k)]
             for _ in range(a.iters):
                 lam_, V_, ds_ = leftover(T, x, k)
@@ -88,6 +89,24 @@ def main():
                 x = x - x.mean() + D.log().mean()
                 traj.append(L_of(torch.linalg.eigvalsh(T / torch.exp(0.5 * x)[:, None] / torch.exp(0.5 * x)[None, :]), k))
             row[f"fp_alpha{al:g}"] = [round(v, 5) for v in traj]
+        if a.mm:
+            # majorize-minimize: D_j <- D_j (q_j + z² l_j) / (z (h_j + z l_j)), q = diag H², h = diag H, l = diag U Uᵀ
+            x, traj = D.log().clone(), [L_of(lam, k)]
+            for it in range(a.iters):
+                lam_, V_, _ = leftover(T, x, k)
+                Vb_, lb = V_[:, :-k], lam_[:-k]
+                h, q_ = (Vb_ ** 2) @ lb, (Vb_ ** 2) @ lb ** 2
+                l = (V_[:, -k:] ** 2).sum(1)
+                z = (lb ** 2).sum() / lb.sum()
+                m_ = (q_ + z * z * l) / (z * (h + z * l))
+                if it == 0:
+                    lr_ = ((q_ / (lb ** 2).sum()) / (h / lb.sum())).log()
+                    row["mm_step1_corr_with_fp"] = torch.corrcoef(torch.stack([m_.log(), lr_]))[0, 1].item()
+                    row["mm_step1_norm_ratio"] = ((m_.log() - m_.log().mean()).norm() / (lr_ - lr_.mean()).norm()).item()
+                x = x + m_.log()
+                x = x - x.mean() + D.log().mean()
+                traj.append(L_of(torch.linalg.eigvalsh(T / torch.exp(0.5 * x)[:, None] / torch.exp(0.5 * x)[None, :]), k))
+            row["mm"] = [round(v, 5) for v in traj]
         rows.append(row)
         print(json.dumps(row), flush=True)
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
