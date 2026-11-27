@@ -112,7 +112,43 @@ Findings:
     Oracle refit started from D_FA + exact top-k (`scripts/diag/fa_oracle_refit.py`, `fa_oracle_refit_g*.json`, same
     protocol as oracle_q): median 0.143, equal to the old oracle (0.143; FA's wins over it were ≤ 0.004), FA point 0.006
     above it (max 0.009). FA closes (0.208 − 0.148)/(0.208 − 0.143) ≈ 92% of polon's median gap to the oracle.
-    Open: the same with polon's estimator (sketch, EMA, warm start) instead of exact truth eigenpairs.
+    Estimator level: Ψ = D − diag(polon's own ΛΛᵀ) on the saved real metric, median 0.208 → 0.173
+    (`scripts/diag/fa_polon_real.py`); FA inside the warm-sketch simulator (`lora_playground/warm_sketch.py`, `fa=True`)
+    better on 9/12 sides (3.k_B 0.192 → 0.045, 3.v_A 0.161 → 0.081), worse on both 8192-wide sides tried.
+
+14. FA fails on the 8192-wide sides; maximizing the leftover flatness S₁²/S₂ does not. On up_B / down_A the FA diagonal
+    is worse than polon's D, cross-fit and in-sample (3.up_B 0.313 → 0.348; `fa_diag_measured_wide*.json`,
+    `fa_diag_insample_wide*.json`): with C = D^-1/2 T̃ D^-1/2 at polon's D, 22% of eigenvalues exceed 1 and
+    λ_{k+1} = 4.15, so the excess has rank ≫ k and FA's premise fails. Subtracting only (λ − λ_{k+1})₊ ("kplus1",
+    `fa_diag_measured.py --ref kplus1`, `fa_kp1_*.json`): median 0.167 over 28 sides (FA 0.173), never worse than FA,
+    wide sides still +0.008 to +0.015 vs top-k at polon's D.
+    Reduction (lowering-only; S₁, S₂ = sum and sum of squares of the d − k smallest eigenvalues of C): the best fill is
+    z* = S₂/S₁ and (1 − J_w*)² = (k + S₁²/S₂)/d, so min_D L(D) = max_D S₁²/S₂. Gradient in x = log D:
+    ∇(log S₂ − 2 log S₁) = 2(diag H / tr H − diag H² / tr H²), H = Σ_{i>k} λ_i u_i u_iᵀ. Step-size-free fixed point
+    D_j ← D_j ρ_j, ρ_j = (diag H²_j / tr H²)/(diag H_j / tr H) (`scripts/diag/dgrad_fixedpoint.py`,
+    `dgrad_fixedpoint_{narrow,upB3}.json`), L by iteration with exact T̃, monotone on all six sides:
+
+    | side | L(D_polon) | it 1 | it 3 | it 5-6 | L(D_FA) | L(D*) |
+    |---|---|---|---|---|---|---|
+    | 3.q_B | 0.211 | 0.166 | 0.138 | 0.129 | 0.134 | |
+    | 3.v_A | 0.122 | 0.087 | 0.075 | 0.074 | 0.074 | |
+    | 11.q_B | 0.158 | 0.124 | 0.104 | 0.100 | 0.104 | |
+    | 3.k_B | 0.087 | 0.047 | 0.020 | 0.012 | 0.013 | |
+    | 3.gate_A | 0.210 | 0.207 | 0.205 | 0.204 | 0.205 | |
+    | 3.up_B | 0.290 | 0.276 | 0.272 | 0.272 | 0.324 | 0.272 |
+
+    D* on 3.up_B = 40 Adam steps on log D through eigvalsh (`spectral_bound_D.py --starts polon --iters 40`,
+    `spectral_bound_D_wide_upB3.json`); measured top-k at D*: 0.313 → 0.299 (D* fit on both passes, partly in-sample;
+    `Dstar_measured_upB3.json`). D*'s shift correlates −0.60 with FA's shift and +0.79 with top-k leverage: it raises D
+    where the rank-k part lives. One rule thus lands on FA on narrow sides and on D* on the wide side.
+    Model vs measured (22 sides, polon's D → D_FA): ΔL vs ΔJ_T correlation 0.90; sign agrees 8/8 when |ΔL| ≥ 0.015,
+    unreliable below ~0.01. Sampling-noise bias of diag H² (merged truth vs the pass-1 × pass-2 cross estimate):
+    0.3-2.9%, ρ correlation 0.9999 (truth sample size; polon's window not checked).
+    Long-run quadratic (`scripts/diag/longrun_quadratic.py --cands fa_top,kp1_top,dstar_top`), 3.q_B excess / L₀ at
+    T = 1000: exact top-k at polon's D 0.477, FA 0.389, kplus1 0.391 (polon 0.473, dense 0.340); other sides running.
+    Open: measured J_T and long-run loss at the fixed-point D; ρ from polon's sketch (diag H² by Hutchinson on extra
+    probe columns independent of U; two-half-window cross estimate if the window's noise bias matters); one iteration
+    per refresh with drifting T.
 
 ## Damping (current handling)
 

@@ -1,0 +1,2 @@
+{"side": "3.up_proj.B", "d": 8192, "k": 256, "L_polon": 0.2902, "L_onestep": 0.2764, "eta_onestep": 0.8, "L_nsteps": 0.2715, "traj": [0.27641, 0.27374, 0.27374, 0.27226, 0.27188, 0.27172, 0.27161, 0.27155], "L_fa": 0.3239, "corr_negrad_vs_fa_shift": -0.8313}
+DGRAD_ONESTEP_OK rows 1
