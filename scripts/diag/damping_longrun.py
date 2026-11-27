@@ -79,15 +79,15 @@ def main():
             Y0 = make_start(Hs, gbar.double()).to(dt)
             s0, L0 = Y0.norm().item(), excess_loss(Y0, Hf).item()
             o = out["sim"].setdefault(start, dict(L0=L0, s0=s0, res={}))
-            center = None
-            for f in sorted(facs, key=lambda x: abs(math.log(x)) if x > 0 else 1e9):   # f = 1 first: its lr centres the rest
+            # coarse pilot (f = 1, factor-4 grid, 2 chains) centres one common grid; every arm then gets the same grid
+            pil = tune(rules[1.0] if 1.0 in rules else rules[facs[0]], Hf, Y0, Sh, [s0 * 4.0 ** -j for j in range(2, 10)],
+                       2, hz[-1], hz, seed=a.seed + 1, factor=4.0, chunk=a.chunk)
+            center = math.sqrt(pil["best"][hz[0]]["lr"] * pil["best"][hz[-1]]["lr"])
+            for f in facs:
                 t0 = time.time()
-                grid = ([s0 * 4.0 ** -j for j in range(2, 10)] if center is None else
-                        [center * 2 ** (j / 2) for j in range(-3, 4)])
+                grid = [center * 2 ** (j / 2) for j in range(-3, 4)]
                 res = tune(rules[f], Hf, Y0, Sh, grid, a.chains, hz[-1], hz, seed=a.seed, chunk=a.chunk,
                            refine=(2 ** 0.25, 2 ** 0.125))
-                if center is None:
-                    center = math.sqrt(res["best"][hz[0]]["lr"] * res["best"][hz[-1]]["lr"])
                 o["res"][str(f)] = {str(t): dict(lr=res["best"][t]["lr"], mean=res["best"][t]["mean"],
                                                  se=res["best"][t]["se"], interior=res["best"][t]["interior"],
                                                  chains=res["excess"][t][res["best"][t]["idx"]].tolist()) for t in hz}
