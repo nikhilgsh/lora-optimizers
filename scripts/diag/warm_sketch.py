@@ -61,6 +61,8 @@ def main():
     ap.add_argument("--levers", action="store_true")
     ap.add_argument("--fa", default="", help="comma list of Ψ floors: also run the factor-analysis estimator "
                                             "(WarmSketchSim fa=True) at each floor")
+    ap.add_argument("--dmm", action="store_true", help="also run the per-refresh MM diagonal estimator (dmm=True)")
+    ap.add_argument("--only_dmm", action="store_true", help="skip levers / theory stages after the dmm stage")
     ap.add_argument("--lever_refresh", type=int, default=9)
     ap.add_argument("--lever_burn", type=int, default=4)
     ap.add_argument("--device", default="cuda")
@@ -163,15 +165,15 @@ def main():
     print(json.dumps({"stage": "static", **{kk: round(v, 4) for kk, v in sc.items()},
                       **{kk: round(v, 4) for kk, v in ov.items()}}), flush=True)
 
-    def run(kk, p, select, n_upd_, n_ref, burn, comparators, fa=None):
+    def run(kk, p, select, n_upd_, n_ref, burn, comparators, fa=None, dmm=False):
         sim = WarmSketchSim(Th, kk, p, m_rows, b, n_upd_, gen, select=select, probe="rademacher",
-                            track_full=comparators, fa=fa is not None, fa_floor=fa or 0.05)
+                            track_full=comparators, fa=fa is not None, fa_floor=fa or 0.05, dmm=dmm)
         Ut_k = V_pop[:, :kk]
         traj = []
         for j in range(n_ref):
             Uprev = sim.U
             sim.step()
-            Dm = (ca * sim.raw.double() + cb).to(dt)
+            Dm = (ca * sim.raw.double() * sim.mlt.double() + cb).to(dt)
             gw = commutator(sim.U.double(), R_pop)
             if fa is not None:       # step metric c_a (Ψ + Λ Λᵀ) + c_b I
                 Dm_, Uf_, Kf_ = fa_form(sim.Psi.double(), sim.Lam.double(), ca, cb)
@@ -180,7 +182,7 @@ def main():
                 e_now = score(Dm, sim.U, sim.K)
             traj.append(dict(err=e_now, ov_top=subspace_overlap(sim.U.double(), Ut_k), gw=gw,
                              ov_prev=subspace_overlap(sim.U.double(), Uprev.double()) if j else None,
-                             K_mean=sim.K.mean().item()))
+                             K_mean=sim.K.mean().item(), **(sim.mm_log[-1] if dmm else {})))
         st = traj[burn:]
         res = dict(k=kk, p=p, select=select, n_upd=n_upd_, a=b ** n_upd_, traj=traj,
                    err=sum(t["err"] for t in st) / len(st), ov_top=sum(t["ov_top"] for t in st) / len(st),
@@ -215,6 +217,19 @@ def main():
         out.setdefault("fa", {})[str(fl)] = r
         print(json.dumps({"stage": "fa", "floor": fl, "err": round(r["err"], 4), "prod_err": round(prod["err"], 4),
                           "traj_err": [round(t["err"], 4) for t in r["traj"]]}), flush=True)
+
+    if a.dmm:
+        r = run(k, P_PROD, "kl", n_upd, a.n_refresh, a.burn, False, dmm=True)
+        out["dmm"] = r
+        print(json.dumps({"stage": "dmm", "err": round(r["err"], 4), "prod_err": round(prod["err"], 4),
+                          "traj_err": [round(t["err"], 4) for t in r["traj"]],
+                          "traj_z": [round(t.get("z", 0), 3) for t in r["traj"]],
+                          "traj_step_std": [round(t.get("step_std", 0), 3) for t in r["traj"]],
+                          "traj_clamped": [round(t.get("clamped", 0), 4) for t in r["traj"]]}), flush=True)
+        if a.only_dmm:
+            json.dump(out, open(a.out, "w"), indent=1)
+            print("WARM_SKETCH_DMM_OK", flush=True)
+            return
 
     # linearized theory at the production setting (population λ of R_pop, K_i = λ_i)
     warm, exact, c = stationary_var(lam_pop, k, a_prior, nw_u * m_rows)

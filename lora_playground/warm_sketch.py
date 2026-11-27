@@ -55,11 +55,33 @@ def _sym(M):
     return 0.5 * (M + M.T)
 
 
-def refresh(Y, Om, Dw, raw, k, select="kl"):
+def mm_diag_multiplier(Y, Om, k, cdiag, clamp=8.0):
+    """One majorize-minimize step for the diagonal (maximize S1²/S2 of the leftover spectrum), estimated from the sketch
+    Y = X Om, Om = [U_prev | G] (X in the current whitened coordinates, U_prev frozen, G drawn after U_prev was chosen):
+      H G = P (Y_G - Y_U (U_prevᵀ G)), P = I - U_prev U_prevᵀ  ->  q_j = (d / p) Σ_c (H G)_jc²  (Rademacher ±1/√d columns),
+      h_j = (P X P)_jj = cdiag_j - 2 (U ∘ Y_U)_j· 1 + (U (Uᵀ Y_U) ∘ U)_j· 1,  l_j = Σ_i U_ji²,  z = Σ q / Σ h,
+      multiplier μ_j = (q_j + z² l_j) / (z (h_j + z l_j))   (D_j <- D_j μ_j; scale fixed by the caller).
+    cdiag: diag of X (raw / Dw). Returns (μ clamped to [1/clamp, clamp], z, q, h, l)."""
+    U, G = Om[:, :k], Om[:, k:]
+    YU, YG = Y[:, :k], Y[:, k:]
+    d, p = Om.shape[0], G.shape[1]
+    HG = YG - YU @ (U.T @ G)
+    HG = HG - U @ (U.T @ HG)
+    q = (HG * HG).sum(1) * (d / p)
+    h = (cdiag - 2 * (U * YU).sum(1) + ((U @ (U.T @ YU)) * U).sum(1)).clamp_min(1e-12 * cdiag.mean())
+    l = (U * U).sum(1)
+    z = q.sum() / h.sum()
+    mu = (q + z * z * l) / (z * (h + z * l))
+    return mu.clamp(1.0 / clamp, clamp), z.item(), q, h, l
+
+
+def refresh(Y, Om, Dw, raw, k, select="kl", cdiag=None):
     """Polon's refresh from the sketch Y = X Om (d x ℓ, coordinates whitened by Dw) to (U, K) in the coordinates
     whitened by raw. Mirrors _refresh_fit (optim.py:8328-8458; Nyström with shift nu, Cholesky-QR basis, re-basing
     sc = (Dw / raw)^1/2, Rayleigh-Ritz with the diagonal-residual fill) and _refresh_write's selection (8462-8466).
-    select: "kl" (production: largest λ - 1 - log λ) or "top" (largest λ)."""
+    select: "kl" (production: largest λ - 1 - log λ) or "top" (largest λ).
+    cdiag: the diagonal of the target whitened matrix in the new coordinates (default 1, i.e. raw is the curvature
+    diagonal); with a learned diagonal D ≠ diag T it is diag(T) / D, and the residual fill is (cdiag - diag N)₊."""
     ell = Om.shape[1]
     eye = torch.eye(ell, dtype=Y.dtype, device=Y.device)
     nu = 1e-6 * Y.norm()
@@ -92,7 +114,7 @@ def refresh(Y, Om, Dw, raw, k, select="kl"):
     Rg = Lg.T
     Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
     core = Rg @ Mf @ Rg.T
-    res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)
+    res = ((1.0 if cdiag is None else cdiag) - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)
     Kfull = core + Qg.T @ (res.unsqueeze(-1) * Qg)
     lam, V = torch.linalg.eigh(_sym(Kfull))
     lam = lam.clamp_min(1e-8)
@@ -183,9 +205,11 @@ class WarmSketchSim:
     fresh G, re-seed (optim.py:8459-8500). Start: raw = S = diag(T), T (burned in), U random, K = 1."""
 
     def __init__(self, Th, k, p, m, b, n_upd, gen, select="kl", probe="rademacher", track_full=True, U0=None,
-                 fa=False, fa_floor=0.05):
+                 fa=False, fa_floor=0.05, dmm=False):
         self.Th, self.k, self.p, self.m, self.b, self.n_upd = Th, k, p, m, b, n_upd
-        self.fa, self.fa_floor = fa, fa_floor
+        self.fa, self.fa_floor, self.dmm = fa, fa_floor, dmm
+        self.mlt = torch.ones(Th.shape[0], dtype=Th.dtype, device=Th.device)   # dmm: learned D = raw ∘ mlt
+        self.mm_log = []
         self.gen, self.select, self.probe, self.track_full = gen, select, probe, track_full
         d = Th.shape[0]
         self.d, dt, dev = d, Th.dtype, Th.device
@@ -220,6 +244,18 @@ class WarmSketchSim:
             self.Psi, self.Lam = Psi.to(self.Th.dtype), Lam.to(self.Th.dtype)
             self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)
             self.Dw = self.Psi.clone()
+        elif self.dmm:  # one MM diagonal step scored on the frozen U_prev with the fresh G, then polon's refresh at it
+            Y, Om, Dw, raw = self.Ny.double(), self.Om.double(), self.Dw.double(), self.raw.double()
+            mu, z, _, _, _ = mm_diag_multiplier(Y, Om, self.k, raw / Dw)
+            mlt = self.mlt.double() * mu
+            mlt = mlt / mlt.log().mean().exp()
+            Dnew = raw * mlt
+            U, K = refresh(Y, Om, Dw, Dnew, self.k, self.select, cdiag=raw / Dnew)
+            self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)
+            self.mlt = mlt.to(self.Th.dtype)
+            self.Dw = Dnew.to(self.Th.dtype)
+            lm = mu.log()
+            self.mm_log.append(dict(z=z, step_std=(lm - lm.mean()).std().item(), clamped=(mu.log().abs() >= math.log(8.0) - 1e-9).double().mean().item()))
         else:
             U, K = refresh(self.Ny.double(), self.Om.double(), self.Dw.double(), self.raw.double(), self.k, self.select)
             self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)

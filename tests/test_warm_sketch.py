@@ -184,3 +184,26 @@ def test_noiseless_fa_recursion_reaches_the_fa_fixed_point():
         sim.step()
     err = ((sim.Psi - Psi0).abs() / Psi0).max().item()
     assert err < 0.05 and err < 0.2 * err0, (err0, err)
+
+
+def test_mm_diag_multiplier_estimates_and_flat_tail_fixed_point():
+    from lora_playground.warm_sketch import mm_diag_multiplier, probe_columns
+    gen = torch.Generator().manual_seed(3)
+    d, k, p = 40, 5, 6000
+    A = torch.randn(d, d, generator=gen, dtype=torch.float64)
+    X = A @ A.T / d + torch.eye(d, dtype=torch.float64)
+    lam, V = torch.linalg.eigh(X)
+    U = V[:, -k:]
+    G = probe_columns(d, p, gen, "rademacher", torch.float64)
+    Om = torch.cat([U, G], 1)
+    mu, z, q, h, l = mm_diag_multiplier(X @ Om, Om, k, X.diagonal())
+    P = torch.eye(d, dtype=torch.float64) - U @ U.T
+    H = P @ X @ P
+    torch.testing.assert_close(h, H.diagonal(), rtol=1e-10, atol=1e-10)
+    torch.testing.assert_close(q, (H @ H).diagonal(), rtol=0.1, atol=0.0)
+    torch.testing.assert_close(l, torch.ones(d, dtype=torch.float64) * 0 + (U * U).sum(1))
+    # flat tail (X = I + rank-k inside span U): H = P, the MM multiplier is 1 everywhere
+    Xf = torch.eye(d, dtype=torch.float64) + U @ torch.diag(torch.arange(2.0, 2.0 + k, dtype=torch.float64)) @ U.T
+    mu_f, z_f, *_ = mm_diag_multiplier(Xf @ Om, Om, k, Xf.diagonal())
+    assert abs(z_f - 1) < 0.05
+    torch.testing.assert_close(mu_f, torch.ones(d, dtype=torch.float64), rtol=0.05, atol=0.0)
