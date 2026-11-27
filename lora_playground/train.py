@@ -1280,6 +1280,14 @@ def make_parser():
                         help="kl-lowrank-polar-lora: update the Nyström sketch only on steps t with t %% s == 0, "
                              "at decay curvature_beta^s and weight 1 - curvature_beta^s (same EMA horizon); the "
                              "diagonal Q/P EMA still updates every step. 1 (default) = every step.")
+    parser.add_argument("--lowrank_diag_mm", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora: learn a d-side diagonal multiplier (the step's diagonal is the "
+                             "damped diagonal times it) by one majorize-minimize step per refresh, scored with the "
+                             "sketch's fresh probe columns; the refresh then keeps the k largest eigenvalues "
+                             "(optim_config.lowrank_diag_mm). Default off.")
+    parser.add_argument("--lowrank_diag_mm_gamma", type=float, default=0.9,
+                        help="kl-lowrank-polar-lora --lowrank_diag_mm: averaging weight of the majorizer coefficients "
+                             "over refreshes (0 = plain MM).")
     parser.add_argument("--lowrank_core_only", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: at each refresh keep only the projection of the sketch's U block "
                              "onto span(U) (the k x k core Uᵀ Σ_w U), dropping the out-of-span part that rotates U; "
@@ -2333,6 +2341,11 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--lowrank_probe is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_sketch_stride", 1) != 1 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_sketch_stride is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if getattr(args, "lowrank_diag_mm", False) and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--lowrank_diag_mm is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
+    if getattr(args, "lowrank_diag_mm_gamma", 0.9) != 0.9 and not (
+            effective_optimizer == "kl-lowrank-polar-lora" and getattr(args, "lowrank_diag_mm", False)):
+        raise ValueError("--lowrank_diag_mm_gamma is a kl-lowrank-polar-lora --lowrank_diag_mm option")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2437,6 +2450,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         cw_rside_whiten=getattr(args, "cw_rside_whiten", "msign"),
         lowrank_refresh_core=getattr(args, "lowrank_refresh_core", "eigh"),
         lowrank_sketch_stride=getattr(args, "lowrank_sketch_stride", 1),
+        lowrank_diag_mm=bool(getattr(args, "lowrank_diag_mm", False)),      # forwarded both ways (True and False)
+        lowrank_diag_mm_gamma=getattr(args, "lowrank_diag_mm_gamma", 0.9),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
         lowrank_probe=getattr(args, "lowrank_probe", "gauss"),
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
@@ -2697,6 +2712,9 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_refresh_core": getattr(optimizer, "lowrank_refresh_core", getattr(args, "lowrank_refresh_core", "eigh")),
             "lowrank_sketch_stride": getattr(optimizer, "lowrank_sketch_stride", getattr(args, "lowrank_sketch_stride", 1)),
             "lowrank_core_only": getattr(optimizer, "lowrank_core_only", getattr(args, "lowrank_core_only", False)),
+            "lowrank_diag_mm": getattr(optimizer, "lowrank_diag_mm", getattr(args, "lowrank_diag_mm", False)),
+            "lowrank_diag_mm_gamma": getattr(optimizer, "lowrank_diag_mm_gamma",
+                                             getattr(args, "lowrank_diag_mm_gamma", 0.9)),
             "lowrank_probe": getattr(optimizer, "lowrank_probe", getattr(args, "lowrank_probe", "gauss")),
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
             "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),

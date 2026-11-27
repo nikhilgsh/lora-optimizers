@@ -123,6 +123,26 @@ def refresh(Y, Om, Dw, raw, k, select="kl", cdiag=None):
     return Qg @ V[:, sel], lam[sel]
 
 
+def mm_refresh(Y, Om, Dw, raw, xd, mlt, mmA, mmB, k, gamma, has_state):
+    """One refresh of LowRankCurvatureWhitenLoRA with lowrank_diag_mm (the reference for its math; one member).
+    Y = X Om (coordinates whitened by Dw), Om = [U_prev | G], raw the Q / P EMA, xd = diag X (exact: tracked beside the
+    sketch), mlt the learned multiplier (the whitening diagonal is raw ∘ mlt), mmA / mmB the averaged majorizer
+    coefficients, has_state: a previous MM step wrote them. With q, h, l of `mm_diag_multiplier` at cdiag = xd:
+      z = Σq / Σh,  a = q + z² l,  b = h + z l,  g = gamma if has_state else 0,
+      mmA <- g mmA + (1 - g) a mlt²,  mmB <- g mmB + (1 - g) b mlt,  mlt_new = mmA / mmB   (the level z is absorbed),
+      Dw_new = max(raw, floor) ∘ mlt_new,  (U, K) = refresh(..., Dw_new, select="top", cdiag=raw / Dw_new).
+    Returns (U, K, Dw_new, mlt_new, mmA, mmB)."""
+    _, _, q, h, l = mm_diag_multiplier(Y, Om, k, xd)
+    z = q.sum() / h.sum()
+    g = gamma if has_state else 0.0
+    mmA = g * mmA + (1 - g) * (q + z * z * l) * mlt * mlt
+    mmB = g * mmB + (1 - g) * (h + z * l) * mlt
+    mlt_new = mmA / mmB
+    Dw_new = raw.clamp_min(raw.max() * 1e-12 + 1e-30) * mlt_new
+    U, K = refresh(Y, Om, Dw, Dw_new, k, select="top", cdiag=raw / Dw_new)
+    return U, K, Dw_new, mlt_new, mmA, mmB
+
+
 def refresh_fa(Y, Om, Dw, raw, k, floor=0.05):
     """Factor-analysis refresh: from the sketch Y = X Om (X in the coordinates whitened by the current Ψ = Dw), the
     Nyström Ritz pairs (λ, v) of X; the k largest with λ > 1 give the loadings Λ = Dw^1/2 V_k diag(λ_k - 1)^1/2 (the

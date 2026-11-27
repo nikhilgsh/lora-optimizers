@@ -5523,7 +5523,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_dside_power=1.0, cw_lowp_gemms="", cw_fold_apply=False, cw_mfro_gram_resync=0,
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
-                 lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off", **kwargs):
+                 lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
+                 lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5749,6 +5750,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                              "precond='product', and the pinned, curvature-on step")
         if self.lowrank_stagger > self.lowrank_refresh_every:
             raise ValueError("lowrank_stagger must not exceed lowrank_refresh_every")
+        self._dmm_init(lowrank_diag_mm, lowrank_diag_mm_gamma, head_block_base=head_block_base,
+                       lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power)
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
         # step uses -- so the step reads U, K without copying; pair_state holds VIEWS of
         # them (checkpoints save compact clones of the views and restore by copy_ into
@@ -5800,6 +5803,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     eye_k = torch.eye(k, dtype=torch.float32, device=dev).expand(n, k, k)
                     store["Kc"], store["Kh"] = eye_k.clone(), eye_k.clone()
                     names = names + ("Kc", "Kh")
+                if self._dmm:          # lowrank_diag_mm (see _dmm_init): multiplier, diag of the sketched matrix,
+                    if ell <= k:       # majorizer coefficients, MM-step count, and "xd is exact" (set by a re-seed)
+                        raise ValueError(f"lowrank_diag_mm requires fresh probe columns on every side (l > k); side "
+                                         f"{side} of the {d_in} x {d_out} group has d = {d}, k = {k}, l = {ell}")
+                    store["mlt"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+                    store["xd"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+                    store["mmA"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                    store["mmB"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                    store["mmn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    store["xdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    names = names + self.DMM_STATE
                 self._lr_store[((d_in, d_out), side)] = store
                 for j, i in enumerate(idxs):
                     st = self.pair_state[i]
@@ -5856,6 +5870,95 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if bad:
                 raise ValueError("cw_mfro_s_every requires " + ", ".join(bad))
         self._warm_linalg()
+
+    # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
+    # The step's diagonal is D = (the damped diagonal of `_rdinv`) ∘ mlt, the multiplier OUTSIDE the damping, and the
+    # sketch's whitening diagonal is Dw = max(raw, floor) ∘ mlt (raw = the Q / P EMA at the last refresh). mlt (n, d)
+    # moves only at a refresh, by one stochastic majorize-minimize step on the leftover spectrum off the frozen
+    # U_prev, scored with the sketch's p fresh probe columns G (reference: lora_playground.warm_sketch.mm_refresh;
+    # simulator: scripts/diag/dmm_variants.py src=probe,hfix=1,smm=γ,select=top,absorb=1). With Y = X Om the sketch
+    # (X in the coordinates whitened by Dw), Om = [U | G], P = I - U Uᵀ, p = l - k:
+    #     H G = P (Y_G - Y_U (Uᵀ G)),                 q_j = (d / p) Σ_c (H G)_jc²       ≈ diag((P X P)²)
+    #     h_j = xd_j - 2 (U ∘ Y_U)_j· 1 + ((U (Uᵀ Y_U)) ∘ U)_j· 1  = diag(P X P),       l_j = Σ_i U_ji²
+    #     z = Σq / Σh,   a = q + z² l,   b = h + z l,   g = γ (0 on a member's first MM step)
+    #     mmA <- g mmA + (1 - g) a mlt²,   mmB <- g mmB + (1 - g) b mlt,   mlt <- mmA / mmB
+    # and the refresh then runs in the coordinates D_new = max(raw, floor) ∘ mlt: sc = (Dw / D_new)^1/2, residual fill
+    # (raw / D_new - diag(Qg core Qgᵀ))₊, the k LARGEST λ kept (not the KL score), Dw <- D_new.
+    # xd (n, d) is the exact diagonal of X: xd <- cb xd + (1 - cb) Σ_rows Zw² at every sketch update (the decay the
+    # sketch itself takes), and xd = 1 + Σ_i (K_i - 1) U_ji² at a re-seed (diag of R̂ with the U the step reads).
+    # Before a member's first re-seed xd is not the sketch's diagonal (the sketch starts at 0, or was restored from
+    # a checkpoint written without this state), which `xdok` = 0 records: the MM step runs on the members with
+    # nref > 0 and xdok = 1 only, so a run resumed from a lowrank_diag_mm=False checkpoint (keys absent: the fresh
+    # mlt = 1, xdok = 0 stay) does its first refresh as plain polon in the top-λ selection and starts learning at the
+    # second. State per member: mlt, xd, mmA, mmB (d, fp32), mmn (MM steps taken), xdok.
+    DMM_STATE = ("mlt", "xd", "mmA", "mmB", "mmn", "xdok")
+    _dmm = False
+
+    def _dmm_init(self, on, gamma, *, head_block_base, lowrank_floor_ref, lowrank_dside_power):
+        self.lowrank_diag_mm = bool(on)
+        self.lowrank_diag_mm_gamma = float(gamma)
+        self._dmm = self.lowrank_diag_mm
+        if not self._dmm:
+            return
+        bad = [why for cond, why in (
+            (not 0.0 <= self.lowrank_diag_mm_gamma < 1.0, "lowrank_diag_mm_gamma in [0, 1)"),
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (self.lowrank_oversample < 1, "lowrank_oversample >= 1 (the fresh probe columns score the leftover)"),
+            (self.lowrank_refresh_core != "eigh", "lowrank_refresh_core='eigh'"),
+            (self.lowrank_ny_store not in ("dense", "resid8"), "lowrank_ny_store in {'dense', 'resid8'}"),
+            (self.lowrank_probe != "rademacher", "lowrank_probe='rademacher' (q's d / p scale is its ±1/√d columns')"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off (the step would not read the diagonal)"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (head_block_base != "off", "head_block_base='off'"),
+            (lowrank_floor_ref != "diag_max", "lowrank_floor_ref='diag_max'"),
+            (float(lowrank_dside_power) != 1.0, "lowrank_dside_power=1"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (self.lowrank_core_only, "lowrank_core_only=False"),
+            (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
+            (self._sk_batched or self._sk_fused,
+             "cw_lowp_gemms without sketch_batched / sketch_fused (their kernels do not form the sketch's diagonal)"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_diag_mm requires " + ", ".join(bad))
+
+    def _dmm_after_load(self):
+        """A checkpoint written with lowrank_diag_mm carries lrmlt_<side> (Dw then holds raw ∘ mlt, and the step's
+        diagonal the multiplier): a run without the flag would silently drop the multiplier mid-run."""
+        if self._dmm:
+            return
+        found = sorted({k for st in self.pair_state.values() for k in st
+                        if k.startswith(tuple(f"lr{x}_" for x in self.DMM_STATE))})
+        if found:
+            raise ValueError(f"checkpoint carries lowrank_diag_mm state ({', '.join(found[:4])}...); resume with "
+                             "--lowrank_diag_mm")
+
+    @torch.no_grad()
+    def _dmm_step(self, idxs, js, jt, side, s, Y, Om, k):
+        """The MM step of members js (rows jt of store s) from their sketch Y and probe Om (n, d, l): returns
+        (mlt_new, mmA_new, mmB_new, ran), ran (n,) bool. Members with no estimated U, no exact xd, or a legacy probe
+        keep their state (ran False). Nothing is written here (`_refresh_write` does, with the refit)."""
+        d, p = Om.shape[1], Om.shape[2] - k
+        mlt, mmA, mmB, xd = (s[x].index_select(0, jt) for x in ("mlt", "mmA", "mmB", "xd"))
+        ran = (s["nref"].index_select(0, jt) > 0) & (s["xdok"].index_select(0, jt) > 0)
+        legacy = [f"lrOm_{side}" in self.pair_state[idxs[j]] for j in js]     # a restored probe that is not [U | G]
+        if any(legacy):
+            ran = ran & ~torch.tensor(legacy, device=ran.device)
+        U, G, YU, YG = Om[..., :k], Om[..., k:], Y[..., :k], Y[..., k:]
+        Ut = U.transpose(-2, -1)
+        HG = YG - YU @ (Ut @ G)
+        HG = HG - U @ (Ut @ HG)
+        q = HG.square().sum(-1) * (d / p)
+        h = (xd - 2.0 * (U * YU).sum(-1) + ((U @ (Ut @ YU)) * U).sum(-1)).clamp_min(1e-12 * xd.mean(-1, keepdim=True))
+        l = U.square().sum(-1)
+        z = q.sum(-1, keepdim=True) / h.sum(-1, keepdim=True)
+        g = torch.where(s["mmn"].index_select(0, jt) > 0, self.lowrank_diag_mm_gamma, 0.0).to(mlt.dtype).unsqueeze(-1)
+        A = g * mmA + (1.0 - g) * (q + z * z * l) * mlt * mlt
+        B = g * mmB + (1.0 - g) * (h + z * l) * mlt
+        rn = ran.unsqueeze(-1)
+        # torch.where, not a blend: a skipped member's q, h may be anything (its xd is not the sketch's diagonal)
+        return torch.where(rn, A / B, mlt), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
@@ -6707,6 +6810,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         mid-run, so it raises unless env LOWRANK_FLOOR_ALLOW_DROP=1 (the state is then discarded)."""
         self._cg_drop()                         # the load may have replaced tensors a captured step reads
         self._core_after_load()
+        self._dmm_after_load()
         self._pq_after_load()
         self._rsw_after_load()
         self._lr_cache.clear()                  # a dequantized U cached before the load is stale
@@ -6760,7 +6864,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _rdinv_side(self, idxs, side, x, partner_trace=None):
         """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0)."""
         if not self._lf_on:
-            return self._rdinv(x, partner_trace=partner_trace)
+            out = self._rdinv(x, partner_trace=partner_trace)
+            if self._dmm:     # lowrank_diag_mm: D = (damped diagonal) ∘ mlt, the multiplier outside the damping
+                out = out * self._store(idxs, side)["mlt"].rsqrt()
+            return out
         c = self._lf_c(self._store(idxs, side)).unsqueeze(-1)
         xmax = x.amax(dim=-1, keepdim=True)
         out = (x / xmax.clamp_min(1e-30) + c).rsqrt()
@@ -7140,7 +7247,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if i in idxs:
                 j = list(idxs).index(i)
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
-                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))[0]
+                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
+                D = D[j if self._dmm else 0]      # lowrank_diag_mm: one row per member (its own multiplier)
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
                 if g is None:
@@ -7629,9 +7737,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and self._lf_on:     # lowrank_floor_ref="lambda_max": the floored diagonal
-                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
-                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))[0].square().reciprocal()
+            if i in idxs and (self._lf_on or self._dmm):     # lowrank_floor_ref="lambda_max": the floored diagonal;
+                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # lowrank_diag_mm: times member i's mlt
+                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
+                D = D[list(idxs).index(i) if self._dmm else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
                 if g is not None:
@@ -8051,6 +8160,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
             if self._hb_on:     # head-block base: block EMA + Hw^-1/2 sketch whitening on head sides
                 Zw = self._hb_observe_side(idxs, side, Z, Zw, cb)
+            if self._dmm:       # lowrank_diag_mm: the exact diagonal of the matrix Ny sketches, at Ny's own decay
+                s["xd"].mul_(cb).add_(Zw.square().sum(1), alpha=1.0 - cb)
             # U: the group's raw U as `_lowrank_group` already formed it this step (the caller passes it in), so a
             # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
             # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
@@ -8394,7 +8505,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Mf, lamf = None, (ev - nu.view(-1, 1)).clamp_min(0)
         # re-base to the current raw diagonal: R in the new coordinates
         floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
-        sc = (Dw / raw.clamp_min(floor)).sqrt()
+        dmm = None
+        if self._dmm:     # lowrank_diag_mm: one MM step of the multiplier, then the refit in D_new = raw ∘ mlt_new
+            mlt_new, mmA_new, mmB_new, ran = self._dmm_step(idxs, js, jt, side, s, Y, Om, k)
+            D_new = raw.clamp_min(floor) * mlt_new
+            dmm = (D_new, mlt_new, mmA_new, mmB_new, ran)
+            sc = (Dw / D_new).sqrt()
+        else:
+            sc = (Dw / raw.clamp_min(floor)).sqrt()
         G = sc.unsqueeze(-1) * Uf
         hb_t = ([t for t, j in enumerate(js) if self._hb_layout[idxs[j]].get(side)] if self._hb_on else [])
         if hb_t:
@@ -8435,7 +8553,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Rg = Lg.transpose(-2, -1)                                                  # G = Qg Rg
         Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
         core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
-        res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                      # diag(R) = 1 now
+        if dmm is None:
+            res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                  # diag(R) = 1 now
+        else:             # lowrank_diag_mm: diag(R) = raw / D_new in the learned coordinates
+            res = (raw / dmm[0] - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)
         Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
         if self._core_mat:     # lowrank_refresh_core="ns": no eigendecomposition
             # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
@@ -8454,21 +8575,24 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             "finite": bool(torch.isfinite(Kh).all() & torch.isfinite(U).all())}, path)
             self._refresh_write_ns(idxs, js, jt, side, s, step, U, Kc, Kh, raw.clamp_min(floor), d, k, ell)
             return None
+        if dmm is not None:
+            return jt, Qg, Kfull, raw, floor, d, k, ell, dmm
         return jt, Qg, Kfull, raw, floor, d, k, ell
 
-    def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, over=None):
+    def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, dmm=None, over=None):
         """The eigh core's selection and the state writes. over: {member row t: (U (d, k), K (k,))} replacing the
-        selection of those rows (lowrank_share)."""
+        selection of those rows (lowrank_share). dmm: `_refresh_fit`'s (D_new, mlt_new, mmA, mmB, ran) under
+        lowrank_diag_mm (the k largest λ are kept then, and Dw <- D_new)."""
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
-        sel = torch.argsort(lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+        sel = torch.argsort(lam if dmm is not None else lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
         lam_k = torch.gather(lam, 1, sel)
         U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
         if over:
             U, lam_k = U.clone(), lam_k.clone()
             for t, (Ut, Kt) in over.items():
                 U[t], lam_k[t] = Ut, Kt
-        Dw_new = raw.clamp_min(floor)
+        Dw_new = raw.clamp_min(floor) if dmm is None else dmm[0]
         self._set_U(s, js, U)
         if self._compact:          # the probe must be built from the U the step will read
             # (the eager G hold `_G_eager` is invalidated by the gstep write below)
@@ -8496,6 +8620,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             On = torch.cat([U[t], Gj], 1)
             ny_new.append(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
         self._ny_set(s, torch.stack(ny_new), jt, U)
+        if dmm is not None:       # in-place writes: a compiled step reads these tensors
+            _, mlt_new, mmA_new, mmB_new, ran = dmm
+            s["mlt"].index_copy_(0, jt, mlt_new)
+            s["mmA"].index_copy_(0, jt, mmA_new)
+            s["mmB"].index_copy_(0, jt, mmB_new)
+            s["mmn"].index_add_(0, jt, ran.to(s["mmn"].dtype))
+            # re-seed: Ny = R̂ Om now, so diag X = diag R̂ = 1 + Σ_i (K_i - 1) U_ji², with the U the step reads
+            s["xd"].index_copy_(0, jt, 1.0 + (U.square() * (lam_k - 1.0).unsqueeze(1)).sum(-1))
+            s["xdok"].index_fill_(0, jt, 1)
         if self._lf_on:
             self._lf_refit(s, js)
 
@@ -18636,6 +18769,8 @@ def build_optimizer(
     lowrank_ny_store: str = "dense",
     lowrank_off_sides: str = "",
     lowrank_share: str = "off",
+    lowrank_diag_mm: bool = False,
+    lowrank_diag_mm_gamma: float = 0.9,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -18709,6 +18844,13 @@ def build_optimizer(
     from .optim_config import OptimizerConfig, CONFIG_FIELDS
     from . import optim_specs
     _loc = locals()
+    # lowrank_diag_mm reaches the class only through OptimizerConfig's fields (the builder forwards config fields):
+    # without them the flag would be dropped silently and the run would be plain polon.
+    _dmm_missing = {"lowrank_diag_mm", "lowrank_diag_mm_gamma"} - CONFIG_FIELDS
+    if _dmm_missing and (lowrank_diag_mm or lowrank_diag_mm_gamma != 0.9):
+        raise ValueError(f"build_optimizer cannot forward {sorted(_dmm_missing)}: add the field(s) to "
+                         "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
+                         "lowrank_diag_mm_gamma: float = 0.9)")
     config = OptimizerConfig(**{k: _loc[k] for k in CONFIG_FIELDS if k in _loc})
     spec = optim_specs.REGISTRY[optimizer_type]
     target = targets if spec.takes_targets else model
