@@ -24,13 +24,16 @@ from head_block_score import truth  # noqa: E402
 ZGRID = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 1.0)
 
 
-def fa_update(T, D, k, floor):
+def fa_update(T, D, k, floor, ref="one"):
+    """One FA step. ref='one': subtract the excess over 1 of the top-k (factor analysis); ref='kplus1': subtract only the
+    excess over the (k+1)-th eigenvalue, the level the rank-k part cannot resolve (= FA when the excess has rank <= k)."""
     ds = D.sqrt()
-    lam, V = torch.linalg.eigh(T / ds[:, None] / ds[None, :])
-    lam, V = lam[-k:], V[:, -k:]
-    keep = lam > 1
+    lam_all, V = torch.linalg.eigh(T / ds[:, None] / ds[None, :])
+    base = 1.0 if ref == "one" else max(lam_all[-k - 1].item(), 1.0)
+    lam, V = lam_all[-k:], V[:, -k:]
+    keep = lam > base
     Vk = V[:, keep] * ds[:, None]
-    return (T.diagonal() - ((Vk ** 2) * (lam[keep] - 1)).sum(1)).clamp_min(floor)
+    return (T.diagonal() - ((Vk ** 2) * (lam[keep] - base)).sum(1)).clamp_min(floor)
 
 
 def main():
@@ -41,6 +44,9 @@ def main():
     ap.add_argument("--only", required=True)
     ap.add_argument("--k", type=int, default=256)
     ap.add_argument("--fa_iters", type=int, default=4)
+    ap.add_argument("--ref", default="one", choices=["one", "kplus1"])
+    ap.add_argument("--insample", action="store_true",
+                    help="fit and score on the merged truth (both passes): the noise-free world of the warm-sketch model")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev, dt = torch.device("cuda"), torch.float32
@@ -58,11 +64,15 @@ def main():
         ca, cb = torch.linalg.lstsq(torch.stack([q, torch.ones_like(q)], 1), D.unsqueeze(1)).solution.squeeze(1).tolist()
         d = D.numel()
         I = torch.eye(d, dtype=torch.float64, device=dev)
-        T1, T2 = (ca * truth(p, i, side, dev)[0].double() + cb * I for p in pays)
+        if a.insample:
+            from dside_kl_fit import merge
+            T1 = T2 = ca * truth(merge(pays), i, side, dev)[0].double() + cb * I
+        else:
+            T1, T2 = (ca * truth(p, i, side, dev)[0].double() + cb * I for p in pays)
         k = min(a.k, d - 16)
         Dfa = D.clone()
         for _ in range(a.fa_iters):
-            Dfa = fa_update(T1, Dfa, k, 1e-3 * T1.diagonal().mean())
+            Dfa = fa_update(T1, Dfa, k, 1e-3 * T1.diagonal().mean(), a.ref)
         Ms = torch.stack([mm["moms"][(o, i, side)] for o in win]).to(dev, dt)
         T1f, T2f = T1.to(dt), T2.to(dt)
         ref1, ref2 = dense_step(Ms, sym_pow(T1f, -0.5)), dense_step(Ms, sym_pow(T2f, -0.5))

@@ -1,0 +1,4 @@
+{"layer": 3, "module": "up_proj", "side": "B", "d": 8192, "k": 256, "polon": 0.3187, "dense_pass1": 0.0954, "top1_Dpolon": 0.3133, "topz_Dpolon": 0.3133, "z_Dpolon": 1.0, "top1_Dfa": 0.3477, "topz_Dfa": 0.3477, "z_Dfa": 1.0, "logD_shift_std": 0.2429, "sec": 96.9081}
+{"layer": 11, "module": "down_proj", "side": "A", "d": 8192, "k": 256, "polon": 0.2942, "dense_pass1": 0.0522, "top1_Dpolon": 0.2888, "topz_Dpolon": 0.2888, "z_Dpolon": 1.0, "top1_Dfa": 0.3059, "topz_Dfa": 0.3059, "z_Dfa": 1.0, "logD_shift_std": 0.2732, "sec": 97.0131}
+{"layer": 3, "module": "gate_proj", "side": "B", "d": 8192, "k": 256, "polon": 0.1033, "dense_pass1": 0.0885, "top1_Dpolon": 0.0991, "topz_Dpolon": 0.0991, "z_Dpolon": 1.0, "top1_Dfa": 0.0992, "topz_Dfa": 0.0992, "z_Dfa": 1.0, "logD_shift_std": 0.1014, "sec": 98.7754}
+FA_DIAG_MEASURED_OK rows 3
