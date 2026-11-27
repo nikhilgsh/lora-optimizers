@@ -5688,6 +5688,28 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._stream_pairs = ({int(x) for x in str(dump_query_pairs).split(",")}
                               if dump_query_pairs else None)
         self._stream = None
+        # Row capture (scripts/diag/dmm_replay.py): with dump_stream_dir and env LORA_DUMP_STREAM_SIDES=<comma list
+        # of "<layer>.<module>.<A|B>", e.g. "3.up_proj.B">, the stream keeps ONLY those sides' rows (r x d: g_A, or
+        # g_Bᵀ; unscaled, the sketch's Z is rows / √r) of EVERY step in host memory, with the Q / P EMA after the step,
+        # and writes one file per side, rows_<layer>.<module>.<side>.pt, after step LORA_DUMP_STREAM_UNTIL (then the
+        # capture is off). Dtype LORA_DUMP_STREAM_DTYPE (default bf16: fp16 would flush the ~1e-6 entries of early
+        # gradients to subnormals). No step_<n>.pt files are written in this mode.
+        self._stream_sides = None
+        if self.dump_stream_dir and os.environ.get("LORA_DUMP_STREAM_SIDES"):
+            named = [nm for _, _, nm in collect_lora_pairs_named(model, kwargs.get("adapter_name"))]
+            if len(named) != len(self.pairs):
+                raise ValueError("LORA_DUMP_STREAM_SIDES: could not name the LoRA pairs")
+            self._stream_sides = {}
+            for spec in os.environ["LORA_DUMP_STREAM_SIDES"].split(","):
+                layer, mod, side = spec.strip().split(".")
+                hit = [i for i, nm in enumerate(named) if f".layers.{layer}." in nm and f".{mod}" in nm]
+                if len(hit) != 1 or side not in ("A", "B"):
+                    raise ValueError(f"LORA_DUMP_STREAM_SIDES: {spec!r} matched pairs {hit}")
+                self._stream_sides[(hit[0], side)] = {"spec": spec.strip(), "name": named[hit[0]], "pair": hit[0],
+                                                      "side": side, "rows": [], "raw": [], "steps": []}
+            self._stream_until = int(os.environ["LORA_DUMP_STREAM_UNTIL"])
+            self._stream_dtype = {"bf16": torch.bfloat16, "fp32": torch.float32, "fp16": torch.float16}[
+                os.environ.get("LORA_DUMP_STREAM_DTYPE", "bf16")]
         # precond: "product" (PoLoRA's C_B = Bᵀ P̂ B, C_A = A Q̂ Aᵀ) or "one-sided"
         # (C_B = C_A = I_r everywhere: the r x r whitening and the estimator's C⁻¹ both become
         # the identity, so the sketch observes Z_A = g_A / √r, Z_B = g_Bᵀ / √r). The d-side
@@ -8491,7 +8513,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lowrank_observe(self, idxs, gA, PAinv, gB, QBinv, cb, lr=None, want_sq=False):
         """Fold this step's gradients into the Nystrom sketch. want_sq (sketch_fused path only): return
         ((gA * gA).sum(1), (gB * gB).sum(2)) formed by the sketch's projection kernel; None otherwise."""
-        if self._stream is not None:
+        if self._stream is not None and self._stream_sides is not None:
+            for j, i in enumerate(idxs):
+                for side, g in (("A", gA[j]), ("B", gB[j].transpose(0, 1))):
+                    rec = self._stream_sides.get((i, side))
+                    if rec is not None:
+                        rec["rows"].append(g.detach().to("cpu", self._stream_dtype).contiguous())
+        elif self._stream is not None:
             for j, i in enumerate(idxs):
                 if self._stream_pairs is None or i in self._stream_pairs:
                     self._stream[i] = {"gA": gA[j].detach().cpu().clone(), "CBinv": PAinv[j].float().cpu().clone(),
@@ -8699,6 +8727,35 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         out["whA"] = lambda x: PAh_n @ x
         out["whB"] = lambda x: x @ QBh_n
         return out
+
+    def _stream_rows_step(self):
+        """LORA_DUMP_STREAM_SIDES: record the Q / P EMA after this step; after step LORA_DUMP_STREAM_UNTIL write one
+        file per side and switch the capture off."""
+        step = int(self.pair_state[0]["step"])
+        for (i, side), rec in self._stream_sides.items():
+            if len(rec["rows"]) != len(rec["steps"]) + 1:
+                raise RuntimeError(f"row capture {rec['spec']}: {len(rec['rows'])} row blocks after "
+                                   f"{len(rec['steps']) + 1} steps (the step did not reach `_lowrank_observe` once)")
+            rec["steps"].append(step)
+            rec["raw"].append(self.pair_state[i]["Q" if side == "A" else "P"].detach().float().cpu().clone())
+        self._stream = None
+        if step < self._stream_until:
+            return
+        os.makedirs(self.dump_stream_dir, exist_ok=True)
+        for rec in self._stream_sides.values():
+            torch.save({"spec": rec["spec"], "name": rec["name"], "pair": rec["pair"], "side": rec["side"],
+                        "steps": torch.tensor(rec["steps"]), "rows": torch.stack(rec["rows"]),
+                        "raw": torch.stack(rec["raw"]), "curvature_beta": self.curvature_beta, "delta": self.delta,
+                        "rdinv_delta": self.rdinv_delta, "metric_init": self._metric_init_eps,
+                        "sketch_stride": self.lowrank_sketch_stride, "refresh_every": self.lowrank_refresh_every,
+                        "refresh_warmup": self.lowrank_refresh_warmup, "rank": self.lowrank_rank,
+                        "oversample": self.lowrank_oversample},
+                       os.path.join(self.dump_stream_dir, f"rows_{rec['spec']}.pt"))
+        if _is_main_process():
+            print(json.dumps({"event": "stream_rows_saved", "step": step, "dir": self.dump_stream_dir,
+                              "sides": [r["spec"] for r in self._stream_sides.values()]}), flush=True)
+        self._stream_sides = None
+        self.dump_stream_dir = None
 
     def _due(self, i, step):
         """Whether pair i refreshes after this step (staggered phases)."""
@@ -9168,7 +9225,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                               "stride": self.lowrank_sketch_stride, "sk_on": bool(self._sk_on),
                               "ny_moved": bool(moved)}), flush=True)
         self._pq_select_cv()    # first-window sides: c for the NEXT step from the CV on the data so far
-        if self._stream is not None:
+        if self._stream is not None and self._stream_sides is not None:
+            self._stream_rows_step()
+        elif self._stream is not None:
             step = int(self.pair_state[0]["step"])
             os.makedirs(self.dump_stream_dir, exist_ok=True)
             torch.save({"step": step, "curvature_beta": self.curvature_beta, "delta": self.delta,
