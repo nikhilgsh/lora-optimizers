@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--iters", type=int, default=6)
     ap.add_argument("--alphas", default="0.5,1", help="fixed-point exponents; empty string to skip")
     ap.add_argument("--mm", action="store_true", help="also run the majorize-minimize update")
+    ap.add_argument("--mm_alpha", type=float, default=1.0, help="MM over-relaxation in w = D_old/D_new, in (0, 2)")
+    ap.add_argument("--skip_noise", action="store_true", help="skip the noise-bias block (b)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev, dt = torch.device("cuda"), torch.float64
@@ -60,22 +62,23 @@ def main():
         T = ca * truth(pay, i, side, dev)[0].to(dt) + cb * I
         k = min(a.k, d - 16)
         row = dict(side=s, d=d, k=k)
-        # (b) noise bias at polon's D
         lam, V, ds = leftover(T, D.log(), k)
-        Vb = V[:, :-k]
-        P = Vb @ Vb.T
-        Hs = []
-        for p in pays:
-            Tp = ca * truth(p, i, side, dev)[0].to(dt) + cb * I
-            Hs.append(P @ (Tp / ds[:, None] / ds[None, :]) @ P)
-        Hm = P @ (T / ds[:, None] / ds[None, :]) @ P
-        h2m, h2x = (Hm * Hm).sum(1), (Hs[0] * Hs[1]).sum(1)
-        rho_m = (h2m / h2m.sum()) / (Hm.diagonal() / Hm.diagonal().sum())
-        rho_x = (h2x / h2x.sum()) / (Hm.diagonal() / Hm.diagonal().sum())
-        row.update(trH2_merged_over_cross=(h2m.sum() / h2x.sum()).item(),
-                   diagH2_ratio_q=torch.quantile(h2m / h2x.clamp_min(1e-30), torch.tensor([.05, .5, .95], dtype=dt, device=dev)).tolist(),
-                   corr_logrho_merged_vs_cross=torch.corrcoef(torch.stack([rho_m.log(), rho_x.clamp_min(1e-12).log()]))[0, 1].item())
-        del Hs, Hm, P
+        if not a.skip_noise:
+            # (b) noise bias at polon's D
+            Vb = V[:, :-k]
+            P = Vb @ Vb.T
+            Hs = []
+            for p in pays:
+                Tp = ca * truth(p, i, side, dev)[0].to(dt) + cb * I
+                Hs.append(P @ (Tp / ds[:, None] / ds[None, :]) @ P)
+            Hm = P @ (T / ds[:, None] / ds[None, :]) @ P
+            h2m, h2x = (Hm * Hm).sum(1), (Hs[0] * Hs[1]).sum(1)
+            rho_m = (h2m / h2m.sum()) / (Hm.diagonal() / Hm.diagonal().sum())
+            rho_x = (h2x / h2x.sum()) / (Hm.diagonal() / Hm.diagonal().sum())
+            row.update(trH2_merged_over_cross=(h2m.sum() / h2x.sum()).item(),
+                       diagH2_ratio_q=torch.quantile(h2m / h2x.clamp_min(1e-30), torch.tensor([.05, .5, .95], dtype=dt, device=dev)).tolist(),
+                       corr_logrho_merged_vs_cross=torch.corrcoef(torch.stack([rho_m.log(), rho_x.clamp_min(1e-12).log()]))[0, 1].item())
+            del Hs, Hm, P
         # (a) fixed point
         for al in (float(x) for x in a.alphas.split(",") if x):
             x, traj = D.log().clone(), [L_of(lam, k)]
@@ -99,6 +102,14 @@ def main():
                 l = (V_[:, -k:] ** 2).sum(1)
                 z = (lb ** 2).sum() / lb.sum()
                 m_ = (q_ + z * z * l) / (z * (h + z * l))
+                if a.mm_alpha != 1.0:
+                    # over-relaxation in w = D_old / D_new (the majorizer is a separable quadratic in w, tight at
+                    # w0 = 1/z): w_j = w0 + α_j (w*_j - w0), α_j = α capped so w_j >= w0 / 8 (any α_j in (0, 2) descends)
+                    w0, ws = 1.0 / z, (h + z * l) / (q_ + z * z * l)
+                    dw = ws - w0
+                    cap = torch.where(dw < 0, (w0 * (1 - 1 / 8.0)) / (-dw).clamp_min(1e-30), torch.full_like(dw, 2.0))
+                    al_j = torch.minimum(torch.full_like(dw, a.mm_alpha), cap.clamp_max(1.999))
+                    m_ = 1.0 / (z * (w0 + al_j * dw))
                 if it == 0:
                     lr_ = ((q_ / (lb ** 2).sum()) / (h / lb.sum())).log()
                     row["mm_step1_corr_with_fp"] = torch.corrcoef(torch.stack([m_.log(), lr_]))[0, 1].item()
