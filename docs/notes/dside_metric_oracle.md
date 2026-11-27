@@ -116,39 +116,137 @@ Findings:
     (`scripts/diag/fa_polon_real.py`); FA inside the warm-sketch simulator (`lora_playground/warm_sketch.py`, `fa=True`)
     better on 9/12 sides (3.k_B 0.192 → 0.045, 3.v_A 0.161 → 0.081), worse on both 8192-wide sides tried.
 
-14. FA fails on the 8192-wide sides; maximizing the leftover flatness S₁²/S₂ does not. On up_B / down_A the FA diagonal
-    is worse than polon's D, cross-fit and in-sample (3.up_B 0.313 → 0.348; `fa_diag_measured_wide*.json`,
-    `fa_diag_insample_wide*.json`): with C = D^-1/2 T̃ D^-1/2 at polon's D, 22% of eigenvalues exceed 1 and
-    λ_{k+1} = 4.15, so the excess has rank ≫ k and FA's premise fails. Subtracting only (λ − λ_{k+1})₊ ("kplus1",
-    `fa_diag_measured.py --ref kplus1`, `fa_kp1_*.json`): median 0.167 over 28 sides (FA 0.173), never worse than FA,
-    wide sides still +0.008 to +0.015 vs top-k at polon's D.
-    Reduction (lowering-only; S₁, S₂ = sum and sum of squares of the d − k smallest eigenvalues of C): the best fill is
-    z* = S₂/S₁ and (1 − J_w*)² = (k + S₁²/S₂)/d, so min_D L(D) = max_D S₁²/S₂. Gradient in x = log D:
-    ∇(log S₂ − 2 log S₁) = 2(diag H / tr H − diag H² / tr H²), H = Σ_{i>k} λ_i u_i u_iᵀ. Step-size-free fixed point
-    D_j ← D_j ρ_j, ρ_j = (diag H²_j / tr H²)/(diag H_j / tr H) (`scripts/diag/dgrad_fixedpoint.py`,
-    `dgrad_fixedpoint_{narrow,upB3}.json`), L by iteration with exact T̃, monotone on all six sides:
+14. What the diagonal should optimize, and where it matters for the loss.
 
-    | side | L(D_polon) | it 1 | it 3 | it 5-6 | L(D_FA) | L(D*) |
+    **Objective for D.** Fix D and correct with the exact top-k eigenvectors of C = D^-1/2 T̃ D^-1/2 at free gains
+    (lowering-only). Let λ₁ ≥ … ≥ λ_d be the eigenvalues of C, and S₁, S₂ the sum and the sum of squares of the d − k
+    smallest. The small-r surrogate then has the closed form
+
+        z* = S₂ / S₁,        (1 − J_w*)² = (k + S₁² / S₂) / d,
+
+    where z* is the best level for the corrected directions (the fill).
+    - Choosing D therefore means maximizing S₁²/S₂, i.e. making the leftover eigenvalues as equal as possible.
+    - z* is a weighted mean of the leftover eigenvalues, so z* ≤ λ_{k+1} ≤ λ_i for every selected i: with exact
+      eigenvalues the top-k correction only lowers eigenvalues.
+    - The general family, which also raises bottom eigenvalues, does better on k_B and v_B (the exact bound in Stage 2
+      selects negative corrections there). It is not used here.
+
+    **Finite r leaves the optimum in place.** Descending the exact r = 256 deterministic equivalent J_r over D
+    (`lora_playground/polar_deteq.py: polar_deteq_T_torch`, tested against numpy and finite differences;
+    `scripts/diag/dgrad_finite_r.py`, `dgrad_finite_r.json`), started from the surrogate's fixed point D_fp:
+
+    | side | r/d | J_r at polon's D | J_r at D_fp | finite-r optimum from D_fp |
+    |---|---|---|---|---|
+    | 3.k_B | 1/2 | 0.076 | 0.0071 | 0.0060 |
+    | 11.k_B | 1/2 | 0.054 | 0.0051 | 0.0043 |
+    | 3.q_B | 1/8 | 0.202 | 0.1172 | 0.1158 |
+
+    On 22 sides the surrogate's change from polon's D to the FA diagonal tracks the finite-r change (correlation 0.99,
+    `fa_diag_iter_L*.json`).
+
+    **FA fails on the 8192-wide sides.** The excess of T̃ over its diagonal has rank far above k there, so FA's premise
+    fails (measured J_T: `fa_diag_measured_wide*.json`, `fa_diag_insample_wide*.json`, `fa_kp1_*.json`):
+
+    | quantity on 3.up_B (C at polon's D) | value |
+    |---|---|
+    | eigenvalues of C above 1 | 22% |
+    | λ_{k+1} | 4.15 |
+    | J_T, top-k at polon's D | 0.313 |
+    | J_T, top-k at the FA diagonal | 0.348 |
+
+    - Subtracting only the excess over λ_{k+1} ("kplus1"): median J_T 0.167 over 28 sides, against 0.173 for FA.
+    - kplus1 still leaves the wide sides 0.008–0.015 above top-k at polon's D.
+
+    **Update rules for D.** With H = Σ_{i>k} λ_i u_i u_iᵀ the leftover part of C, define per coordinate j
+
+        h_j = H_jj,    q_j = (H²)_jj,    ℓ_j = Σ_{i≤k} u_ij²,
+
+    where ℓ_j is the leverage of coordinate j in the top-k subspace. The gradient of f = log S₂ − 2 log S₁ in x = log D is
+    2(h/S₁ − q/S₂). Each rule below is D_j ← D_j μ_j, and each is stationary exactly where q_j = z* h_j:
+
+    | rule | multiplier μ_j | descent guarantee |
+    |---|---|---|
+    | raw fixed point | q_j / (z* h_j) | direction only |
+    | majorize-minimize (MM) | (q_j + z*² ℓ_j) / (z* (h_j + z* ℓ_j)) | every step, any SPD T, exact moments |
+    | MM over-relaxed, α ∈ (1, 2) | MM step lengthened in w = D_old/D_new | every step, smaller guaranteed decrease |
+
+    - MM minimizes a separable quadratic upper bound on min_s ‖I − s A‖_F², obtained from 2 w_i w_j ≤ w_i² + w_j²,
+      which touches the objective at the current D.
+    - Its multiplier averages the raw one and 1 with weights h_j and z* ℓ_j, so it damps the step on coordinates the
+      rank-k part covers.
+    - Over-relaxation keeps the guarantee for any α < 2, but α > 1 only helps where the bound is loose, which depends on
+      T. α = 1.8 was picked from these sides and is rejected. α = 1 maximizes the guaranteed decrease and is kept.
+
+    Model error L after 6 iterations with exact T̃ (`scripts/diag/dgrad_fixedpoint.py`, `dgrad_fixedpoint_*.json`,
+    `dgrad_mm_*.json`, `dgrad_mm18_narrow.json`; D* from 40 Adam steps through eigvalsh, `spectral_bound_D.py`):
+
+    | side | polon's D | raw | MM | MM α = 1.8 | FA | D* |
     |---|---|---|---|---|---|---|
-    | 3.q_B | 0.211 | 0.166 | 0.138 | 0.129 | 0.134 | |
-    | 3.v_A | 0.122 | 0.087 | 0.075 | 0.074 | 0.074 | |
-    | 11.q_B | 0.158 | 0.124 | 0.104 | 0.100 | 0.104 | |
-    | 3.k_B | 0.087 | 0.047 | 0.020 | 0.012 | 0.013 | |
-    | 3.gate_A | 0.210 | 0.207 | 0.205 | 0.204 | 0.205 | |
-    | 3.up_B | 0.290 | 0.276 | 0.272 | 0.272 | 0.324 | 0.272 |
+    | 3.q_B | 0.211 | 0.129 | 0.136 | 0.131 | 0.134 | |
+    | 3.v_A | 0.122 | 0.074 | 0.075 | 0.074 | 0.074 | |
+    | 11.q_B | 0.158 | 0.100 | 0.104 | 0.100 | 0.104 | |
+    | 3.k_B | 0.087 | 0.012 | 0.026 | 0.019 | 0.013 | |
+    | 3.gate_A | 0.210 | 0.204 | 0.205 | 0.204 | 0.205 | |
+    | 3.up_B | 0.290 | 0.272 | 0.272 | | 0.324 | 0.272 |
 
-    D* on 3.up_B = 40 Adam steps on log D through eigvalsh (`spectral_bound_D.py --starts polon --iters 40`,
-    `spectral_bound_D_wide_upB3.json`); measured top-k at D*: 0.313 → 0.299 (D* fit on both passes, partly in-sample;
-    `Dstar_measured_upB3.json`). D*'s shift correlates −0.60 with FA's shift and +0.79 with top-k leverage: it raises D
-    where the rank-k part lives. One rule thus lands on FA on narrow sides and on D* on the wide side.
-    Model vs measured (22 sides, polon's D → D_FA): ΔL vs ΔJ_T correlation 0.90; sign agrees 8/8 when |ΔL| ≥ 0.015,
-    unreliable below ~0.01. Sampling-noise bias of diag H² (merged truth vs the pass-1 × pass-2 cross estimate):
-    0.3-2.9%, ρ correlation 0.9999 (truth sample size; polon's window not checked).
-    Long-run quadratic (`scripts/diag/longrun_quadratic.py --cands fa_top,kp1_top,dstar_top`), 3.q_B excess / L₀ at
-    T = 1000: exact top-k at polon's D 0.477, FA 0.389, kplus1 0.391 (polon 0.473, dense 0.340); other sides running.
-    Open: measured J_T and long-run loss at the fixed-point D; ρ from polon's sketch (diag H² by Hutchinson on extra
-    probe columns independent of U; two-half-window cross estimate if the window's noise bias matters); one iteration
-    per refresh with drifting T.
+    - Every rule decreased L at every iteration on every side.
+    - On narrow sides the iterations reach the FA level, and on 3.up_B they reach D*.
+    - D* raises D where the rank-k part lives: its shift from polon's D correlates +0.79 with ℓ and −0.60 with FA's shift.
+
+    **Loss.** Long-run noisy quadratic (`docs/notes/longrun_quadratic.md`, `--cands fa_top,kp1_top,dstar_top`): excess
+    loss after 1000 steps over the starting loss L₀, each metric at its own tuned lr, exact top-k at each diagonal:
+
+    | side | top-k at polon's D | polon | FA | kplus1 | D* | dense |
+    |---|---|---|---|---|---|---|
+    | 3.q_B | 0.477 | 0.473 | 0.389 | 0.391 | | 0.340 |
+    | 3.v_A | 0.379 | 0.372 | 0.310 | 0.307 | | 0.289 |
+    | 3.k_B | 0.446 | 0.437 | 0.313 | 0.313 | | 0.314 |
+    | 11.q_A | 0.522 | 0.518 | 0.488 | 0.490 | | 0.380 |
+    | 3.o_B | 0.432 | 0.427 | 0.431 | 0.429 | | 0.376 |
+    | 3.up_B | 0.574 | 0.576 | 0.576 | 0.573 | 0.587 | 0.453 |
+
+    - Narrow sides: the better diagonal lowers the loss wherever it lowered J_T, recovering 24–100% of the gap to dense.
+    - 3.up_B: every diagonal lands within 0.003 L₀ except D*, which is worse despite a lower measured J_T (fit partly
+      in-sample). The gap to dense there comes from the rank limit, not the diagonal.
+
+    **How far the surrogate predicts the measured error.** On 22 sides, from polon's D to the FA diagonal:
+    - the surrogate change and the measured cross-fit change correlate at 0.90;
+    - their signs agree on all 8 sides where the surrogate predicts a change of at least 0.015, and are unreliable below
+      0.01;
+    - the finite-r result rules out r/d as the cause, which leaves the non-Gaussian real momenta.
+
+15. One MM step per refresh inside polon's sketch diverges in the simulator.
+
+    **Setup.** `WarmSketchSim(dmm=True)` (`lora_playground/warm_sketch.py: mm_diag_multiplier`, test in
+    `tests/test_warm_sketch.py`; `scripts/diag/warm_sketch.py --dmm --only_dmm --n_refresh 20`,
+    `results/warm_sketch/dmm_*.json`), per refresh:
+    - q from the 64 fresh probe columns on the frozen U_prev, HG = P(Y_G − Y_U U_prevᵀ G);
+    - one MM step, multiplier clamped to [1/8, 8];
+    - U refit with the Nyström fill (diag T / D − diag N)₊.
+
+    J_T in the simulator:
+
+    | side | polon (simulated) | best refresh | refresh 20 | z* at refresh 20 |
+    |---|---|---|---|---|
+    | 3.q_B | 0.226 | 0.218 | 0.392 | 11.7 |
+    | 3.v_A | 0.160 | 0.145 | 0.423 | 41 |
+    | 11.q_B | 0.165 | 0.163 | 0.345 | 6.0 |
+    | 3.k_B | 0.192 | 0.104 | 0.339 | 2.7 |
+    | 3.up_B | 0.301 | 0.319 | 0.427 | 2.8 |
+
+    **Observations.**
+    - The error falls for about 10 refreshes, then rises past polon's.
+    - The step does not shrink: the standard deviation of log μ stays near 0.3, where exact-T iterations shrink to 0.
+    - z* drifts far above its exact-T values near 1, and the clamp binds on 3–8% of coordinates.
+
+    **Cause unknown.** Candidates:
+    - probe noise in q (64 columns);
+    - sampling noise of the window's curvature estimate, which biases q upward by about T_jj tr T / n. This bias is
+      0.3–2.9% at the truth's 384 draws (`dgrad_fixedpoint_*.json`), but polon's window has far fewer.
+
+    The run is also confounded: it kept polon's KL selection and gains K = λ, where the design uses largest-λ selection
+    and K = λ / z*. Discriminating test: the same run with q computed exactly from the simulator's window matrix, top-k
+    selection and K = λ / z*. Stable means probe noise; still diverging means window noise.
 
 ## Damping (current handling)
 
@@ -177,9 +275,9 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 | A9 | sides scored independently, summarized by medians (A/B coupling of the factor update ignored) | per-side weighting measured: scoring each side's contribution to ΔW = BΔA + ΔBA (r-side weight BᵀB / AAᵀ, or curvature-weighted BᵀT_out B / A T_in Aᵀ) instead of the factor update leaves the candidate ranking unchanged (Spearman median 1.00, min 0.90) and errors within 0.008, although those weights are far from isotropic (effective rank 29-240 of 256); `merged_space_step8000.json`. A/B coupling through the shared merged scale: untested |
 | A10 | estimation model: iid Gaussian rows, n_eff from diagonal noise | assumed; δ* predictions match the real-momentum toy in 48/48 cells; n_eff estimate crude |
 | A11 | conclusions transfer beyond layers 3, 11 and steps 5500, 8000 | assumed |
-| P1 | rank cap k ≤ d/2 | inherited (probe room); binds only on 512-wide sides; toy: k = 448 halves the k_B error |
-| P2 | KL selection score λ − 1 − log λ | inherited; equals largest-λ on most sides; with noisy estimates it selects noise (sketch toy) |
-| P3 | leftover directions filled at 1 (D's value) | derived for the FA diagonal (result 13: z = 1 selected on every side at D_FA); with D = diag(T̃) inherited; worth ≤ 0.002 at finite r/d in T geometry (T-geometry deteq) |
+| P1 | rank cap k ≤ d/2 | removed (e86bacc4): k = min(lowrank_rank, d − p), so only the probe width bounds it; no-op at k = 256 on Llama-3.2-1B widths |
+| P2 | KL selection score λ − 1 − log λ | inherited; equals largest-λ on most sides; with noisy estimates it selects noise (sketch toy); the reduction (result 14) prescribes largest-λ |
+| P3 | leftover directions filled at 1 (D's value) | derived: the best fill is z* = S₂/S₁ (result 14), which is 1 at the FA fixed point (result 13); with D = diag(T̃) inherited; worth ≤ 0.002 at finite r/d in T geometry |
 | P4 | sketch width ℓ = k + 16 | inherited; sets the implicit ridge (RF-regression deteq) |
 | P5 | refresh every 200 steps, EMA β = 0.99, damping δ | inherited; δ irrelevant while the implicit ridge dominates (ν/δ ≥ 13) |
 
@@ -222,33 +320,38 @@ one-step criterion over-penalizes the noise part of the step. Arbiter (long-run 
 the tuned long-run ranking at 1000 steps J_cos 0.79, J_loss 0.55 (model momenta) / −0.05 (real); at 200 steps J_loss is
 better (0.95 vs 0.69). J_cos is the proxy for the horizon that matters; one-step J_loss is not used further.
 
-## Stage 3: real-checkpoint tests (open)
+## Design status
 
-- Loss probe (A5): mean-gradient direction, wider α grid (running).
-- Estimators built from REAL gradient statistics (`gstats8000.pt`: n = 25/50/100/200 steps + EMA) instead of Gaussian
-  draws, scored on the real momenta: polon's estimator, and each change Stage 2 predicts helps (e.g. k > d/2 on
-  512-wide sides).
-- Spot-check A8 and A11 (truth at a second checkpoint inside the window; a third layer).
+Candidate change to polon's d-side metric, one rule for every layer and module:
+1. Learn D: once per refresh, one MM step D_j ← D_j μ_j (result 14) from q, h, ℓ estimated from the sketch. The relative
+   multiplier is stored as a d-vector on top of the live diagonal.
+2. Select the k Ritz pairs with the largest λ (not the KL score), and set the gains to K = λ / z*.
+3. Fill the Nyström residual with (diag T / D − diag N)₊ instead of (1 − diag N)₊.
 
-## In flight (owner)
+**Justification.**
+- Independent of this checkpoint: the reduction and MM's descent guarantee (result 14).
+- From this checkpoint only: the size of the gain, its transfer to the long-run loss on the attention sides, and its
+  absence on the 8192-wide sides.
 
-- Level-1 random-matrix predictions: finite samples + damping, Gaussian rows g_i ~ N(0, T) (subagent; lora_playground/noise_deteq.py).
-- Momentum-structured model M ≈ a ḡ + b G Σ^{1/2}: done, `docs/notes/momentum_model.md`. The signal is 5–10× weaker than the
-  iid model predicts (ḡ decorrelates within ~15 steps) and changes no candidate error or ranking; M = G T̃^{1/2} stands.
-- T-geometry finite-ratio deterministic equivalent (subagent; polar_deteq.py).
-- T-geometry oracles, cross-fit (cluster: results/oracle_window/geomT_step8000_L*.json).
-- One-step held-out loss probe, mean-gradient direction (local GPU: results/oracle_window/loss_probe_step8000.json).
-- Real per-step gradient statistics at n = 25/50/100/200 steps + EMA (cluster: /mnt/ceph/users/nghosh/dside_kl_fit/b16r8/gstats8000.pt).
+**Not yet working.** Item 1 diverges in the simulator (result 15). The fallback is the FA estimator inside the same sketch
+(result 13):
+- stable, and better on 9 of 12 sides;
+- worse in J_T on the 8192-wide sides, where the long-run loss is insensitive to the diagonal.
 
-Judging the theory: by whether it predicts the downstream step error (polon's per-side error; the damping result:
-large gain for a dense estimate, none for polon's metric, results/oracle_window/polon_damp_step8000.json), not by
-testing the Gaussian ansatz itself.
+**Constants picked from this workload or inherited without a reason.**
+- the multiplier clamp [1/8, 8] (arbitrary);
+- the 64 probe columns (polon's p);
+- one step per refresh, every 200 steps (polon's cadence).
 
-## Open
+## Next steps
 
-- Oracles under the T-weighted objective: running (`results/oracle_window/geomT_step8000_L*.json`).
-- Back-check of the geometry: one-step held-out loss probe (each candidate's step on one module type, matched size), then
-  a training run of the winner.
-- Damping / estimation: δ*(n_eff) from synthetic draws of the truth; does polon's δ sit near it, and how much headroom
-  survives realistic n_eff.
-- Is T ≈ Gauss-Newton at this checkpoint (prior evidence says yes; not re-measured here).
+1. Discriminate result 15's divergence: exact q from the simulator's window matrix vs the probe estimate, with top-k
+   selection and K = λ / z*.
+2. If probe noise: shrink each coordinate's log-step by its standard error, computed from the spread over the probe
+   columns (replaces the clamp). If window noise: the cross estimate from two half-window accumulators.
+3. A second checkpoint or a second workload before any training run (A8, A11).
+4. Older items still open: damping δ*(n_eff) from synthetic draws (`docs/notes/noise_deteq.md`); T ≈ Gauss-Newton at
+   this checkpoint (prior evidence says yes, not re-measured).
+
+Judging the theory: by whether it predicts the downstream step error and the long-run loss, not by testing the Gaussian
+ansatz itself.
