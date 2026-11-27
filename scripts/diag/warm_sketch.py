@@ -18,7 +18,7 @@ import time
 import torch
 
 from lora_playground.metric_oracle import cos_err, dense_step, lowrank_step, sym_pow
-from lora_playground.warm_sketch import (WarmSketchSim, commutator, ema_neff, gap_weighted, neff_frobenius, pick,
+from lora_playground.warm_sketch import (WarmSketchSim, commutator, ema_neff, fa_form, gap_weighted, neff_frobenius, pick,
                                          probe_columns, refresh, sample_subspace, stationary_var, subspace_overlap)
 
 F32 = torch.float32
@@ -59,6 +59,8 @@ def main():
     ap.add_argument("--n_refresh", type=int, default=14)
     ap.add_argument("--burn", type=int, default=5)
     ap.add_argument("--levers", action="store_true")
+    ap.add_argument("--fa", default="", help="comma list of Ψ floors: also run the factor-analysis estimator "
+                                            "(WarmSketchSim fa=True) at each floor")
     ap.add_argument("--lever_refresh", type=int, default=9)
     ap.add_argument("--lever_burn", type=int, default=4)
     ap.add_argument("--device", default="cuda")
@@ -161,9 +163,9 @@ def main():
     print(json.dumps({"stage": "static", **{kk: round(v, 4) for kk, v in sc.items()},
                       **{kk: round(v, 4) for kk, v in ov.items()}}), flush=True)
 
-    def run(kk, p, select, n_upd_, n_ref, burn, comparators):
+    def run(kk, p, select, n_upd_, n_ref, burn, comparators, fa=None):
         sim = WarmSketchSim(Th, kk, p, m_rows, b, n_upd_, gen, select=select, probe="rademacher",
-                            track_full=comparators)
+                            track_full=comparators, fa=fa is not None, fa_floor=fa or 0.05)
         Ut_k = V_pop[:, :kk]
         traj = []
         for j in range(n_ref):
@@ -171,7 +173,12 @@ def main():
             sim.step()
             Dm = (ca * sim.raw.double() + cb).to(dt)
             gw = commutator(sim.U.double(), R_pop)
-            traj.append(dict(err=score(Dm, sim.U, sim.K), ov_top=subspace_overlap(sim.U.double(), Ut_k), gw=gw,
+            if fa is not None:       # step metric c_a (Ψ + Λ Λᵀ) + c_b I
+                Dm_, Uf_, Kf_ = fa_form(sim.Psi.double(), sim.Lam.double(), ca, cb)
+                e_now = score(Dm_.to(dt), Uf_, Kf_)
+            else:
+                e_now = score(Dm, sim.U, sim.K)
+            traj.append(dict(err=e_now, ov_top=subspace_overlap(sim.U.double(), Ut_k), gw=gw,
                              ov_prev=subspace_overlap(sim.U.double(), Uprev.double()) if j else None,
                              K_mean=sim.K.mean().item()))
         st = traj[burn:]
@@ -202,6 +209,12 @@ def main():
                                           if kk != "traj"},
                       "traj_err": [round(t["err"], 4) for t in prod["traj"]],
                       "traj_ov": [round(t["ov_top"], 4) for t in prod["traj"]]}), flush=True)
+
+    for fl in (float(x) for x in a.fa.split(",") if x):
+        r = run(k, P_PROD, "kl", n_upd, a.n_refresh, a.burn, False, fa=fl)
+        out.setdefault("fa", {})[str(fl)] = r
+        print(json.dumps({"stage": "fa", "floor": fl, "err": round(r["err"], 4), "prod_err": round(prod["err"], 4),
+                          "traj_err": [round(t["err"], 4) for t in r["traj"]]}), flush=True)
 
     # linearized theory at the production setting (population λ of R_pop, K_i = λ_i)
     warm, exact, c = stationary_var(lam_pop, k, a_prior, nw_u * m_rows)

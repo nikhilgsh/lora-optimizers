@@ -101,6 +101,45 @@ def refresh(Y, Om, Dw, raw, k, select="kl"):
     return Qg @ V[:, sel], lam[sel]
 
 
+def refresh_fa(Y, Om, Dw, raw, k, floor=0.05):
+    """Factor-analysis refresh: from the sketch Y = X Om (X in the coordinates whitened by the current Ψ = Dw), the
+    Nyström Ritz pairs (λ, v) of X; the k largest with λ > 1 give the loadings Λ = Dw^1/2 V_k diag(λ_k - 1)^1/2 (the
+    excess over the current diagonal, fa_diag_iter.py's update), and the new uniquenesses Ψ = max(raw - diag(Λ Λᵀ),
+    floor raw). The model of T is Ψ + Λ Λᵀ (no diagonal fill: outside span(Λ) the metric is Ψ itself). One call is one
+    FA iteration; successive refreshes alternate it with the sketch's subspace iteration. Returns (Ψ, Λ)."""
+    ell = Om.shape[1]
+    nu = 1e-6 * Y.norm()
+    for _ in range(6):
+        Yn = Y + nu * Om
+        C, info = torch.linalg.cholesky_ex(_sym(Om.T @ Yn))
+        if int(info) == 0:
+            break
+        nu = nu * 10
+    else:
+        raise torch.linalg.LinAlgError("Nyström core not PD")
+    F = torch.linalg.solve_triangular(C, Yn.T, upper=False).T          # N + nu-shift = F Fᵀ
+    ev, Vf = torch.linalg.eigh(_sym(F.T @ F))
+    lam = ev - nu
+    keep = torch.argsort(lam, descending=True)[:k]
+    keep = keep[lam[keep] > 1]
+    Uf = (F @ Vf[:, keep]) / ev[keep].clamp_min(1e-30).sqrt()
+    Lam = Dw.sqrt().unsqueeze(-1) * Uf * (lam[keep] - 1).sqrt()
+    if Lam.shape[1] < k:
+        Lam = torch.cat([Lam, torch.zeros(Lam.shape[0], k - Lam.shape[1], dtype=Lam.dtype, device=Lam.device)], 1)
+    Psi = torch.maximum(raw - (Lam ** 2).sum(1), floor * raw)
+    return Psi, Lam
+
+
+def fa_form(Psi, Lam, scale=1.0, shift=0.0):
+    """The metric scale (Ψ + Λ Λᵀ) + shift I as D^1/2 (I + U (K - 1) Uᵀ) D^1/2, D = scale Ψ + shift: U, K from
+    W = scale^1/2 D^-1/2 Λ = Q R, R Rᵀ = V E Vᵀ, U = Q V, K = 1 + E. Returns (D, U, K)."""
+    D = scale * Psi + shift
+    W = (scale ** 0.5) * Lam / D.sqrt().unsqueeze(-1)
+    Q, R = torch.linalg.qr(W)
+    e, V = torch.linalg.eigh(_sym(R @ R.T))
+    return D, Q @ V, 1 + e.clamp_min(0)
+
+
 def pick(lam, V, k, select="kl"):
     """k of the eigenpairs (lam, V) by KL score or largest eigenvalue."""
     lam = lam.clamp_min(lam.max() * 1e-12)
@@ -143,8 +182,10 @@ class WarmSketchSim:
     S <- b S + (1 - b) ZᵀZ for the exact comparators. At a refresh: (U, K) = refresh(Ny, Om, Dw, raw), Dw <- raw,
     fresh G, re-seed (optim.py:8459-8500). Start: raw = S = diag(T), T (burned in), U random, K = 1."""
 
-    def __init__(self, Th, k, p, m, b, n_upd, gen, select="kl", probe="rademacher", track_full=True, U0=None):
+    def __init__(self, Th, k, p, m, b, n_upd, gen, select="kl", probe="rademacher", track_full=True, U0=None,
+                 fa=False, fa_floor=0.05):
         self.Th, self.k, self.p, self.m, self.b, self.n_upd = Th, k, p, m, b, n_upd
+        self.fa, self.fa_floor = fa, fa_floor
         self.gen, self.select, self.probe, self.track_full = gen, select, probe, track_full
         d = Th.shape[0]
         self.d, dt, dev = d, Th.dtype, Th.device
@@ -155,6 +196,7 @@ class WarmSketchSim:
         if U0 is None:
             U0 = torch.linalg.qr(torch.randn(d, k, generator=gen, device=dev, dtype=dt)).Q
         self.U, self.K = U0, torch.ones(k, dtype=dt, device=dev)
+        self.Psi, self.Lam = self.raw.clone(), torch.zeros(d, k, dtype=dt, device=dev)   # fa: model Ψ + Λ Λᵀ
         self.G = probe_columns(d, p, gen, probe, dt, dev)
         self.Om, self.Ny = reseed(self.U, self.K, self.G)
         self.refreshes = 0
@@ -171,9 +213,17 @@ class WarmSketchSim:
                 self.S.mul_(b).add_(Z.T @ Z, alpha=1 - b)
 
     def refresh(self):
-        U, K = refresh(self.Ny.double(), self.Om.double(), self.Dw.double(), self.raw.double(), self.k, self.select)
-        self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)
-        self.Dw = self.raw.clone()
+        if self.fa:     # whitening by Ψ, not raw: Dw <- Ψ, and the re-seed carries R̂ = Ψ^-1/2 (Ψ + Λ Λᵀ) Ψ^-1/2
+            Psi, Lam = refresh_fa(self.Ny.double(), self.Om.double(), self.Dw.double(), self.raw.double(), self.k,
+                                  self.fa_floor)
+            _, U, K = fa_form(Psi, Lam)
+            self.Psi, self.Lam = Psi.to(self.Th.dtype), Lam.to(self.Th.dtype)
+            self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)
+            self.Dw = self.Psi.clone()
+        else:
+            U, K = refresh(self.Ny.double(), self.Om.double(), self.Dw.double(), self.raw.double(), self.k, self.select)
+            self.U, self.K = U.to(self.Th.dtype), K.to(self.Th.dtype)
+            self.Dw = self.raw.clone()
         self.G = probe_columns(self.d, self.p, self.gen, self.probe, self.Th.dtype, self.Th.device)
         self.Om, self.Ny = reseed(self.U, self.K, self.G)
         self.refreshes += 1

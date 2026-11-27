@@ -1,0 +1,17 @@
+{"side": "3.v_proj.A", "d": 2048, "k": 256, "s_scale": 1.0627798729793148, "truth_noise_share": 0.21963179996269172, "neff": {"mean25": 4788.586160335479, "mean50": 12538.466650346983, "mean100": 28401.141201391285, "mean200": 20461.19750271613, "ema200": 11579.576374993703}, "nu": 76.19329948484375, "m_rows": 76, "n_w": 5789.934390577265, "n_full": 7581.424739192908, "n_full_over_d": 3.7018675484340373}
+{"stage": "static", "pop_top": 0.1568, "pop_kl": 0.9554, "diag": 0.594, "eigtop_polonD": 0.1643, "eigkl_polonD": 0.2016, "polon_real": 0.1583, "realema_top": 0.1615, "realema_kl": 0.4251, "realema_oneshot": 0.2051, "polon_vs_p1_top": 0.815, "polon_vs_p2_top": 0.8142, "polon_vs_merged_top": 0.8167, "p1_vs_p2_top": 0.9592, "polon_vs_p1_kl": 0.1537, "polon_vs_p2_kl": 0.1498, "polon_vs_merged_kl": 0.1537, "p1_vs_p2_kl": 0.9443, "polon_refresh_to_refresh": 0.8996}
+{"stage": "prod", "k": 256, "p": 16, "select": "kl", "n_upd": 100, "a": 0.134, "err": 0.1605, "ov_top": 0.811, "gw": 0.2751, "ov_prev": 0.8901, "noisy_top": 0.1638, "noisy_top_ov_top": 0.9087, "noisy_top_gw": 0.2805, "noisy_kl": 0.4848, "noisy_kl_ov_top": 0.1404, "oneshot": 0.2067, "oneshot_ov_top": 0.6705, "pop_top": 0.1568, "traj_err": [0.2172, 0.1757, 0.1659, 0.1627, 0.1623, 0.1608, 0.1605, 0.1604, 0.1602, 0.1604, 0.1609, 0.1605, 0.1597, 0.1609], "traj_ov": [0.6018, 0.7445, 0.7846, 0.7974, 0.8039, 0.8087, 0.8108, 0.8103, 0.81, 0.8111, 0.8114, 0.8119, 0.8113, 0.8131]}
+{"stage": "fa", "floor": 0.05, "err": 0.081, "prod_err": 0.1605, "traj_err": [0.2012, 0.1332, 0.1037, 0.0906, 0.0861, 0.0839, 0.0824, 0.0815, 0.0809, 0.0805, 0.0802, 0.08, 0.0798, 0.0797]}
+{"stage": "fa", "floor": 0.2, "err": 0.0957, "prod_err": 0.1605, "traj_err": [0.2019, 0.141, 0.1165, 0.1048, 0.1001, 0.0983, 0.0972, 0.0962, 0.0957, 0.0953, 0.0946, 0.095, 0.0946, 0.0946]}
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/scripts/diag/warm_sketch.py", line 259, in <module>
+    main()
+  File "/mnt/home/nghosh/lora/scripts/diag/warm_sketch.py", line 226, in main
+    th_err.append(score(D_pop, Us, Ks))
+  File "/mnt/home/nghosh/lora/scripts/diag/warm_sketch.py", line 115, in <lambda>
+    score = lambda Dd, U, K: cos_err(lowrank_step(Ms, Dd.sqrt(), U.to(dt), K.to(dt)), ref, Tref).mean().item()
+  File "/mnt/home/nghosh/lora/lora_playground/metric_oracle.py", line 43, in lowrank_step
+    return wt_apply(msign(w_apply(M, ds, U, K)), ds, U, K)
+  File "/mnt/home/nghosh/lora/lora_playground/metric_oracle.py", line 37, in msign
+    w, V = torch.linalg.eigh(G)
+torch._C._LinAlgError: linalg.eigh: (Batch element 0): The algorithm failed to converge because the input matrix is ill-conditioned or has too many repeated eigenvalues (error code: 254).

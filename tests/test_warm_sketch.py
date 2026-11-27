@@ -143,3 +143,44 @@ def test_commutator_is_gap_weighted_angle_at_first_order():
     U = torch.linalg.qr(V[:, :k] + V[:, k:] @ Th).Q
     assert commutator(V[:, [0, 3, 7, 11, 20]], R) < 1e-12               # any eigenvectors: invariant
     torch.testing.assert_close(commutator(U, R), gap_weighted(Th ** 2, lam, k), rtol=1e-3, atol=0)
+
+
+def _fa_model(d=40, k=4, seed=3):
+    g = torch.Generator().manual_seed(seed)
+    Psi0 = 0.5 + torch.rand(d, generator=g, dtype=torch.float64)
+    Lam0 = torch.randn(d, k, generator=g, dtype=torch.float64) * 1.5
+    return Psi0, Lam0, torch.diag(Psi0) + Lam0 @ Lam0.T
+
+
+def test_fa_form_reproduces_scaled_shifted_model():
+    from lora_playground.warm_sketch import fa_form
+    Psi0, Lam0, T = _fa_model()
+    D, U, K = fa_form(Psi0, Lam0, scale=2.0, shift=0.3)
+    ds = D.sqrt()
+    Q = ds[:, None] * _rhat(U, K) * ds[None, :]
+    torch.testing.assert_close(Q, 2.0 * T + 0.3 * torch.eye(T.shape[0], dtype=T.dtype), rtol=1e-9, atol=1e-9)
+
+
+def test_refresh_fa_full_probe_recovers_the_fa_model():
+    from lora_playground.warm_sketch import refresh_fa
+    Psi0, Lam0, T = _fa_model()
+    d, k = T.shape[0], Lam0.shape[1]
+    s = Psi0.rsqrt()
+    X = T * s[:, None] * s[None, :]
+    Om = torch.linalg.qr(torch.randn(d, d, generator=torch.Generator().manual_seed(1), dtype=T.dtype)).Q
+    Psi, Lam = refresh_fa(X @ Om, Om, Psi0, T.diagonal().clone(), k, floor=1e-3)
+    torch.testing.assert_close(Psi, Psi0, rtol=1e-5, atol=1e-5)
+    torch.testing.assert_close(Lam @ Lam.T, Lam0 @ Lam0.T, rtol=1e-5, atol=1e-5)
+
+
+def test_noiseless_fa_recursion_reaches_the_fa_fixed_point():
+    Psi0, Lam0, T = _fa_model(d=48, k=4)
+    w, V = torch.linalg.eigh(T)
+    Th = (V * w.sqrt()) @ V.T
+    sim = WarmSketchSim(Th, 4, p=4, m=200000, b=0.95, n_upd=40, gen=torch.Generator().manual_seed(2),
+                        track_full=False, fa=True, fa_floor=1e-3)
+    err0 = ((sim.raw - Psi0).abs() / Psi0).max().item()
+    for _ in range(12):
+        sim.step()
+    err = ((sim.Psi - Psi0).abs() / Psi0).max().item()
+    assert err < 0.05 and err < 0.2 * err0, (err0, err)
