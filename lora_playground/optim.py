@@ -6182,6 +6182,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_dense_shadow = bool(on)
         self._shadow = self.lowrank_dense_shadow
         self._lr_store_m = {}
+        self._shadow_next = {}      # (id(P store), member) -> the candidates frozen at its last refresh (scoring only)
         self._shadow_recs = []
         self.last_dense_shadow = None
         if not self._shadow:
@@ -6205,6 +6206,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     v.copy_(sp[x])
             sm["mlt"].fill_(1.0); sm["xd"].fill_(1.0); sm["mmA"].zero_(); sm["mmB"].zero_()
             sm["mmn"].zero_(); sm["xdok"].zero_()
+        self._shadow_next = {}
         self._lr_cache = {}
 
     @torch.no_grad()
@@ -6236,14 +6238,276 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._dmm = False
 
     @torch.no_grad()
-    def _shadow_pre(self, st, js):
+    def _shadow_pre(self, st, js, idxs=None, side=None):
         """Members js of a sketch store as they are BEFORE their refresh: the U in the probe (dequantized, as the
-        sketch and `_dmm_step` read it), the whitening diagonal Dw the sketch accumulated in, and mlt (M only)."""
+        sketch and `_dmm_step` read it), K, the whitening diagonal Dw the sketch accumulated in, and mlt (M only).
+        With idxs, side (the P store): also the sketch Y = Ny and the probe columns G (`_shadow_ideas`)."""
         jt = torch.tensor(js, device=st["Dw"].device)
-        out = {"U": self._U(st).index_select(0, jt).float().clone(), "Dw": st["Dw"].index_select(0, jt).clone()}
+        out = {"U": self._U(st).index_select(0, jt).float().clone(), "Dw": st["Dw"].index_select(0, jt).clone(),
+               "K": st["K"].index_select(0, jt).clone()}
         if "mlt" in st:
             out["mlt"] = st["mlt"].index_select(0, jt).clone()
+        if idxs is not None:
+            out["Y"] = self._ny_get(st, jt).clone()
+            out["G"] = self._G(st, idxs, side).index_select(0, jt).float().clone()
         return out
+
+    # ── candidate formulations scored on the P shadow's sketch (scoring only; nothing here is read by the step) ─────
+    # All in the coordinates whitened by polon's live diagonal D_t, where the dense reference is C (unit diagonal)
+    # and a candidate inverse metric is Q̂^-1 = D_t^-1/2 X D_t^-1/2, scored exactly as J_P is:
+    #     J(X) = 1 - tr(X C) / sqrt(d tr(X C X C))        (metric_oracle.surrogate_jt with A ~ X C).
+    # Family X = w0 I + Ω W Ωᵀ (Ω d x m orthonormal, W symmetric). With S = ΩᵀCΩ, Z = ΩᵀC²Ω = (CΩ)ᵀ(CΩ),
+    # t1 = tr C, t2 = tr C²:   tr(XC) = w0 t1 + tr(W S),   tr(XCXC) = w0² t2 + 2 w0 tr(W Z) + tr(W S W S).
+    # S and Z do not identify the level: w0 needs t1, t2 (a separate estimate), or is held at polon's level 1.
+    # (A) unrestricted level, `_idea_a_fit`: stationarity in W gives S W S = μ S - w0 Z, W = μ S^-1 - w0 S^-1 Z S^-1,
+    #     μ = tr(XCXC) / tr(XC); with τ = tr(S^-1 Z), ρ = tr((S^-1 Z)²), α = t1 - τ, β = t2 - ρ this leaves
+    #     tr(XC) = w0 α + μ m, tr(XCXC) = w0² β + μ² m, maximized (Cauchy-Schwarz) at w0 / μ = α / β, so (μ = 1)
+    #         w0 = (t1 - τ) / (t2 - ρ),   W = S^-1 - w0 S^-1 Z S^-1,   J_A = 1 - sqrt((m + α²/β) / d).
+    #     (τ, ρ = tr N, tr N² of the Nystrom approximation N = CΩ S^-1 ΩᵀC. Exact invariant subspace: Z = S²,
+    #     X = w0 (I - ΩΩᵀ) + Ω S^-1 Ωᵀ with w0 = S1 / S2, and J_A = dmm_variants.model_L's L.)
+    # (X0) the baseline, polon's form on the sampled basis itself: Ritz pairs S = V Θ Vᵀ, the k of them with the
+    #     largest KL mass θ - 1 - log θ (polon's selection), W0 = V_k (Θ_k^-1 - w0 I) V_kᵀ, w0 = 1 (polon's level).
+    #     (Production polon is not this: its U lies in span(Y) and its Ritz matrix carries the diagonal-residual fill.)
+    # (cA) constrained, no level estimate, `_idea_c_fit`: w0 fixed, tr(W S) = tr(W0 S) (the cosine's numerator is
+    #     the baseline's), minimize the denominator's variable part g(W) = 2 w0 tr(W Z) + tr(W S W S):
+    #         W* = μ S^-1 - w0 S^-1 Z S^-1,   μ = (tr(W0 S) + w0 tr(S^-1 Z)) / m.
+    #     Deployment bound w0 I + W >= φ I (φ = min(IDEA_POS_FLOOR w0, λ_min(w0 I + W0) / 2), so the baseline is
+    #     feasible) by a line search W(t) = W0 + t (W* - W0), the largest t in [0, 1] meeting the bound (bisection;
+    #     λ_min is concave in t). The trace constraint is linear and g convex, so g(W(t)) <= g(W0): with the
+    #     statistics the fit used, J(X_cA) <= J(X0) by construction.
+    # (cB) the same constrained problem with W diagonal in the Ritz basis (S = Θ there, z = diag Z):
+    #         w_i = (μ θ_i - w0 z_i) / θ_i²,   μ = (tr(W0 S) + w0 Σ z_i / θ_i) / n;   same line search.
+    #     A and B then differ only in the core's off-diagonal entries.
+    # Rank: every variant at rank k (W supported on the k selected Ritz directions V_k) and at the full m = k + p
+    # (suffix _k / _m); X0 is rank k and lies in both.
+    IDEA_POS_FLOOR = 1e-4
+
+    @staticmethod
+    def _idea_a_fit(S, Z, t1, t2):
+        """(w0, W, ok) of (A) at μ = 1; ok False when α <= 0 or β <= 0 (inconsistent estimates: no stationary point
+        with w0 > 0). S is inverted through its eigendecomposition, eigenvalues floored at 1e-6 of the largest."""
+        e, V = torch.linalg.eigh(0.5 * (S + S.transpose(0, 1)))
+        Si = (V / e.clamp_min(e[-1] * 1e-6 + 1e-30)) @ V.transpose(0, 1)
+        SiZ = Si @ Z
+        alpha, beta = t1 - SiZ.diagonal().sum(), t2 - (SiZ * SiZ.transpose(0, 1)).sum()
+        ok = bool(alpha > 0) and bool(beta > 0)
+        w0 = alpha / beta if ok else torch.zeros_like(alpha)
+        W = Si - w0 * (SiZ @ Si)
+        return w0, 0.5 * (W + W.transpose(0, 1)), ok
+
+    @classmethod
+    def _idea_c_fit(cls, S, Z, W0, w0, diag=False):
+        """(W, t) of (cA) (diag False) or (cB) (diag True; S must be diagonal: the Ritz basis): the constrained
+        minimizer, pulled back toward the baseline W0 by the line-search fraction t (1 = the bound does not bind)."""
+        n = S.shape[0]
+        c0 = (W0 * S).sum()
+        if diag:
+            th, z = S.diagonal(), Z.diagonal()
+            th = th.clamp_min(th.amax() * 1e-6 + 1e-30)
+            mu = (c0 + w0 * (z / th).sum()) / n
+            Ws = torch.diag((mu * th - w0 * z) / th.square())
+        else:
+            e, V = torch.linalg.eigh(0.5 * (S + S.transpose(0, 1)))
+            Si = (V / e.clamp_min(e[-1] * 1e-6 + 1e-30)) @ V.transpose(0, 1)
+            SiZ = Si @ Z
+            mu = (c0 + w0 * SiZ.diagonal().sum()) / n
+            Ws = mu * Si - w0 * (SiZ @ Si)
+            Ws = 0.5 * (Ws + Ws.transpose(0, 1))
+        if not bool(torch.isfinite(Ws).all()):
+            return W0, 0.0
+        lmin = lambda W: torch.linalg.eigvalsh(W)[0] + w0
+        phi = torch.minimum(torch.as_tensor(cls.IDEA_POS_FLOOR * w0, dtype=S.dtype, device=S.device), 0.5 * lmin(W0))
+        if bool(lmin(Ws) >= phi):
+            return Ws, 1.0
+        lo, hi = 0.0, 1.0
+        for _ in range(20):
+            mid = 0.5 * (lo + hi)
+            if bool(lmin(W0 + mid * (Ws - W0)) >= phi):
+                lo = mid
+            else:
+                hi = mid
+        return W0 + lo * (Ws - W0), lo
+
+    @staticmethod
+    def _idea_b_fit(U, CU, t1, t2):
+        """Unconstrained idea B on an orthonormal U: X = w0 (I - UUᵀ) + U diag(w) Uᵀ, θ = (w0, w) = M^-1 a with
+        a_0 = tr(PCP), a_i = u_iᵀCu_i, M_00 = tr((PCP)²), M_0i = ‖P C u_i‖², M_ij = (u_iᵀCu_j)². Returns (w0, w)."""
+        G = U.transpose(0, 1) @ CU
+        G = 0.5 * (G + G.transpose(0, 1))
+        k = G.shape[0]
+        M = torch.zeros(k + 1, k + 1, dtype=G.dtype, device=G.device)
+        a = torch.zeros(k + 1, dtype=G.dtype, device=G.device)
+        M[1:, 1:] = G.square()
+        M[0, 1:] = M[1:, 0] = CU.square().sum(0) - G.square().sum(0)
+        M[0, 0] = t2 - 2.0 * CU.square().sum() + G.square().sum()
+        a[1:] = G.diagonal()
+        a[0] = t1 - G.diagonal().sum()
+        th = torch.linalg.lstsq(M, a.unsqueeze(-1)).solution.squeeze(-1)
+        return th[0], th[1:]
+
+    @staticmethod
+    def _idea_j(Se, Ze, d, t2, w0, W):
+        """J of X = w0 I + Ω W Ωᵀ against C from the EXACT Se = ΩᵀCΩ, Ze = (CΩ)ᵀ(CΩ), t1 = d, t2 = tr C²."""
+        WS = W @ Se
+        a = w0 * d + WS.diagonal().sum()
+        b = w0 * w0 * t2 + 2.0 * w0 * (W * Ze).sum() + (WS * WS.transpose(0, 1)).sum()
+        return float(1.0 - a / (d * b).clamp_min(1e-30).sqrt())
+
+    @torch.no_grad()
+    def _shadow_ideas(self, rec, C, lam, s, j, raw, pre):
+        """The candidate formulations' scores of member j at its refresh, into rec (see the block comment).
+        Sketch statistics ("sk": the deployable versions) come from the P shadow's ACTUAL sketch Y = X_sk [U_old | G]
+        as it is before this refresh re-seeds it; X_sk lives in the coordinates whitened by Dw_old, and its history
+        before the last re-seed is polon's truncated R̂, not the EMA. Map to the scoring coordinates as polon's own
+        refresh re-bases (`_refresh_fit`: sc = (Dw_old / raw)^1/2, raw = the Q / P EMA now; D_t = raw / max + δ):
+        C' = sc X_sk sc ≈ C, so with sc^-1 [U_old | G] = Ω R (QR; Ω orthonormal d x m, the lagged basis)
+            C' Ω = sc Y R^-1 =: Y',   S = sym(Ωᵀ Y'),   Z = Y'ᵀ Y',   t1 = d (unit diagonal, as polon assumes).
+        t2 = tr C'² (used by the unrestricted-level A_sk only) is not determined by the sketch; it is estimated in
+        the old coordinates as `_dmm_step` does, t2_old = 2 ‖Y_U‖² - ‖U_oldᵀ Y_U‖² + (d / p) ‖P (Y_G - Y_U U_oldᵀ G)‖²
+        (U block exact, leftover by the p probe columns), and carried over by the ratio the seen part gives,
+        t2 = t2_old ‖Y'‖² / ‖Y R_old^-1‖² (exact for a uniform sc). "ex" = the same Ω with S, Z, t2 from the dense C.
+        Dense information enters a _sk variant only in its score.
+        Keys (J of each, evaluated exactly against C), src in {sk, ex}, rk in {k, m}:
+          J_X0_<src>; J_cA_<src>_<rk>, J_cB_<src>_<rk> with cA_t_/cB_t_<src>_<rk> (line-search fraction);
+          J_A_<src>_<rk> (unrestricted level) with A_w0_, A_minev_ (smallest / largest eigenvalue of X), A_clamp_
+          (1 if an eigenvalue is below IDEA_POS_FLOOR of the largest) and J_A_<src>_<rk>_pos (eigenvalues of X
+          clamped there); J_A_new_ex, J_B_new_ex (unrestricted A / B on orth of the U this refresh wrote, exact
+          statistics); J_topk_ex (the TOP-k reference, not a rank limit: exact top-k eigenvectors of C, K = λ,
+          level 1); J_bestk_ex / bestk_nbottom (the best eigen-subset reference); (top-k with the idea-B weights and level
+          it is L_P = J_topk_opt_ex); t2_ratio = t2_sk / tr C²; w0_A_sk / w0_A_ex = the level w0 of A_<src>_m
+          (polon's level is 1 in these coordinates).
+          Retrospective (computed at this refresh for the interval that ends here, from this refresh's dense C):
+          J_A_retro_<rk> (+ _pos, w0_A_retro_<rk>): best core and level on the PREVIOUS refresh's lagged basis Ω;
+          J_Apol_retro / J_Bpol_retro (+ w0_*): best k x k core + level / diagonal weights + level on the U polon
+          deployed over the interval; compare J_P_next (polon as deployed) and the *_sk_*_next candidates.
+          <key>_next: the candidate frozen at the member's PREVIOUS refresh (its Ω and core, applied with the live
+          diagonal as polon's frozen R̂ is) scored against this refresh's C, before anything is refit.
+        Cost: C Ω for the new and the previous Ω and C U_new (d² (2m + k)), two QRs, m x m eigendecompositions."""
+        nan = float("nan")
+        t = pre["js"].index(j)
+        P = pre["P"]
+        Uo, Go, Y, Dwo = P["U"][t], P["G"][t], P["Y"][t], P["Dw"][t]
+        d, k = Uo.shape
+        p = Go.shape[1]
+        t2 = C.square().sum()
+        key = (id(s), j)
+        prev = self._shadow_next.pop(key, None)
+        if prev is not None:      # last refresh's candidates against this C
+            CO = C @ prev["Om"]
+            Se, Ze = prev["Om"].transpose(0, 1) @ CO, CO.transpose(0, 1) @ CO
+            for name, (w0, W) in prev["c"].items():
+                rec[f"J_{name}_next"] = self._idea_j(Se, Ze, d, t2, w0, W)
+            # retrospective oracle on the interval that ends here: the best core AND level (A, least-squares
+            # scaling) on the basis fixed at the previous refresh, from this refresh's dense C; rank m and rank k
+            # (the k Ritz directions of the exact S with the largest KL mass); _pos = X's eigenvalues clamped
+            th, V = torch.linalg.eigh(0.5 * (Se + Se.transpose(0, 1)))
+            th = th.clamp_min(th[-1] * 1e-6 + 1e-30)
+            sel = torch.argsort(th - 1.0 - th.log(), descending=True)[:k]
+            for rk, B in (("k", V[:, sel]), ("m", V)):
+                Sb, Zb = B.transpose(0, 1) @ Se @ B, B.transpose(0, 1) @ Ze @ B
+                w0, Wb, ok = self._idea_a_fit(Sb, Zb, float(d), t2)
+                rec[f"J_A_retro_{rk}"] = self._idea_j(Sb, Zb, d, t2, w0, Wb) if ok else nan
+                if ok:
+                    e, Vw = torch.linalg.eigh(Wb)
+                    fl = self.IDEA_POS_FLOOR * torch.maximum(e[-1] + w0, w0)
+                    w0c = w0.clamp_min(fl)
+                    rec[f"J_A_retro_{rk}_pos"] = self._idea_j(
+                        Sb, Zb, d, t2, w0c, (Vw * ((e + w0).clamp_min(fl) - w0c)) @ Vw.transpose(0, 1))
+                    rec[f"w0_A_retro_{rk}"] = w0.item()
+                else:
+                    rec[f"J_A_retro_{rk}_pos"] = rec[f"w0_A_retro_{rk}"] = nan
+            del CO
+        # the same oracle on polon's deployed basis over that interval (the U before this refresh): unrestricted
+        # k x k core + level (Apol), diagonal weights + level (Bpol, idea B). J_P_next - these = the room for any
+        # reweighting of the directions polon already had.
+        Up = torch.linalg.qr(Uo).Q
+        CUp = C @ Up
+        Sp, Zp = Up.transpose(0, 1) @ CUp, CUp.transpose(0, 1) @ CUp
+        w0, W, ok = self._idea_a_fit(Sp, Zp, float(d), t2)
+        rec["J_Apol_retro"] = self._idea_j(Sp, Zp, d, t2, w0, W) if ok else nan
+        rec["w0_Apol_retro"] = w0.item() if ok else nan
+        w0, w = self._idea_b_fit(Up, CUp, float(d), t2)
+        rec["J_Bpol_retro"] = self._idea_j(Sp, Zp, d, t2, w0, torch.diag(w - w0))
+        rec["w0_Bpol_retro"] = w0.item()
+        del CUp
+        lb = lam[: d - k].clamp_min(0.0)
+        rec["J_topk_ex"] = (1.0 - (k + lb.sum()) / (d * (k + lb.square().sum())).sqrt()).item()
+        rec["J_topk_opt_ex"] = rec["L_P"]         # the same eigenvectors with the optimal weights and level
+        # best eigen-SUBSET reference (top-k is only one choice): correct k eigen-directions of C exactly (each
+        # contributes 1) and give the rest one optimal level, J = 1 - sqrt((k + S1²/S2) / d) with S1, S2 over the
+        # kept eigenvalues; the kept set is a contiguous window of the sorted spectrum, so scan nb = 0..k corrected
+        # from the bottom (k - nb from the top) with prefix sums. Gain bound: the deployed form clamps K >= 1e-8
+        # (`_refresh_write`), i.e. a corrected gain 1/λ <= 1e8; λ(C) >= δ / (1 + δ), so it binds only if δ < ~1e-8
+        # (bestk_bound_binds). Logged at every refresh: at refresh n+1 it is the deployment interval's reference.
+        dl = self._dense_delta()
+        ls = lam.clamp_min(dl / (1.0 + dl))
+        zero = torch.zeros(1, dtype=ls.dtype, device=ls.device)
+        c1, c2 = torch.cat([zero, ls.cumsum(0)]), torch.cat([zero, ls.square().cumsum(0)])
+        nb = torch.arange(k + 1, device=ls.device)
+        gain = (c1[d - k + nb] - c1[nb]).square() / (c2[d - k + nb] - c2[nb]).clamp_min(1e-30)
+        best = int(gain.argmax())
+        rec["J_bestk_ex"] = (1.0 - ((k + gain[best]) / d).sqrt()).item()
+        rec["bestk_nbottom"] = float(best)
+        rec["bestk_bound_binds"] = float(bool(ls[0] < 1e-8))
+        sc = (Dwo / raw.clamp_min(raw.amax() * 1e-12 + 1e-30)).sqrt()
+        Om, R = torch.linalg.qr(torch.cat([Uo, Go], 1) / sc.unsqueeze(1))
+        Yn = torch.linalg.solve_triangular(R, sc.unsqueeze(1) * Y, upper=True, left=False)
+        Ro = torch.linalg.qr(torch.cat([Uo, Go], 1)).R
+        Yo = torch.linalg.solve_triangular(Ro, Y, upper=True, left=False)
+        YU, YG = Y[:, :k], Y[:, k:]
+        HG = YG - YU @ (Uo.transpose(0, 1) @ Go)
+        HG = HG - Uo @ (Uo.transpose(0, 1) @ HG)
+        t2_old = 2.0 * YU.square().sum() - (Uo.transpose(0, 1) @ YU).square().sum() + HG.square().sum() * (d / p)
+        t2_sk = t2_old * Yn.square().sum() / Yo.square().sum().clamp_min(1e-30)
+        rec["t2_ratio"] = (t2_sk / t2).item()
+        CO = C @ Om
+        Se, Ze = Om.transpose(0, 1) @ CO, CO.transpose(0, 1) @ CO
+        S_sk = Om.transpose(0, 1) @ Yn
+        stats = {"sk": (0.5 * (S_sk + S_sk.transpose(0, 1)), Yn.transpose(0, 1) @ Yn, t2_sk),
+                 "ex": (0.5 * (Se + Se.transpose(0, 1)), Ze, t2)}
+        del CO
+        one = torch.ones((), dtype=C.dtype, device=C.device)
+        cands = {}
+        for src, (S, Z, t2s) in stats.items():
+            th, V = torch.linalg.eigh(S)
+            th = th.clamp_min(th[-1] * 1e-6 + 1e-30)
+            sel = torch.argsort(th - 1.0 - th.log(), descending=True)[:k]
+            W0 = (V[:, sel] * (1.0 / th[sel] - 1.0)) @ V[:, sel].transpose(0, 1)
+            cands[f"X0_{src}"] = (one, W0)
+            for rk, B in (("k", V[:, sel]), ("m", V)):
+                Bt = B.transpose(0, 1)
+                Sb, Zb, W0b = Bt @ S @ B, Bt @ Z @ B, Bt @ W0 @ B
+                for nm, dg in (("cA", False), ("cB", True)):
+                    Wb, tf = self._idea_c_fit(torch.diag(Sb.diagonal()) if dg else Sb, Zb, W0b, one, diag=dg)
+                    cands[f"{nm}_{src}_{rk}"] = (one, B @ Wb @ Bt)
+                    rec[f"{nm}_t_{src}_{rk}"] = float(tf)
+                w0, Wb, ok = self._idea_a_fit(Sb, Zb, float(d), t2s)
+                tag = f"A_{src}_{rk}"
+                if not ok:
+                    rec.update({f"J_{tag}": nan, f"A_w0_{src}_{rk}": nan, f"A_minev_{src}_{rk}": nan,
+                                f"A_clamp_{src}_{rk}": 1.0, f"J_{tag}_pos": nan})
+                    continue
+                e, Vw = torch.linalg.eigh(Wb)
+                ev = torch.cat([e + w0, w0.reshape(1)])
+                fl = self.IDEA_POS_FLOOR * ev.amax()
+                w0c = w0.clamp_min(fl)
+                Wc = (Vw * ((e + w0).clamp_min(fl) - w0c)) @ Vw.transpose(0, 1)
+                cands[tag], cands[tag + "_pos"] = (w0, B @ Wb @ Bt), (w0c, B @ Wc @ Bt)
+                rec.update({f"A_w0_{src}_{rk}": w0.item(), f"A_minev_{src}_{rk}": (ev.amin() / ev.amax()).item(),
+                            f"A_clamp_{src}_{rk}": float(bool(ev.amin() < fl))})
+        for src in ("sk", "ex"):      # the fitted level of the full-m A, relative to polon's level 1
+            rec[f"w0_A_{src}"] = rec.get(f"A_w0_{src}_m", nan)
+        for name, (w0, W) in cands.items():
+            rec[f"J_{name}"] = self._idea_j(Se, Ze, d, t2, w0, W)
+        self._shadow_next[key] = {"Om": Om, "c": cands}
+        # the refreshed basis, exact statistics: what the families could do on the U polon just wrote
+        Un = torch.linalg.qr(self._U(s)[j].float()).Q
+        CUn = C @ Un
+        Sn, Zn = Un.transpose(0, 1) @ CUn, CUn.transpose(0, 1) @ CUn
+        w0, W, ok = self._idea_a_fit(Sn, Zn, float(d), t2)
+        rec["J_A_new_ex"] = self._idea_j(Sn, Zn, d, t2, w0, W) if ok else nan
+        w0, w = self._idea_b_fit(Un, CUn, float(d), t2)
+        rec["J_B_new_ex"] = self._idea_j(Sn, Zn, d, t2, w0, torch.diag(w - w0))
 
     @torch.no_grad()
     def _shadow_levels(self, rec, s, sm, j, pre):
@@ -6361,6 +6625,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             rec["cosT_" + tag] = ((Y * YTC).sum() / (((Y @ C) * Y).sum() * nT).sqrt()).item()
         if pre is not None and j in pre["js"]:
             self._shadow_levels(rec, s, sm, j, pre)
+            if "Y" in pre["P"]:
+                # the metrics the optimizer / the MM run were using over the interval that ends here (U, K, mlt as
+                # they were before this refresh), scored against the dense C of this refresh
+                t = pre["js"].index(j)
+                rec["J_P_next"] = j_low(pre["P"]["U"][t], pre["P"]["K"][t])
+                rec["J_M_next"] = j_low(pre["M"]["U"][t], pre["M"]["K"][t], pre["M"]["mlt"][t])
+                try:      # scoring only: a degenerate statistic (e.g. an almost empty sketch) must not stop the run
+                    self._shadow_ideas(rec, C, lam, s, j, st[dkey].float(), pre)
+                    rec["ideas_err"] = 0.0
+                except (torch.linalg.LinAlgError, RuntimeError):
+                    self._shadow_next.pop((id(s), j), None)
+                    rec["ideas_err"] = 1.0
         return rec
 
     def _shadow_emit(self, step):
@@ -6382,7 +6658,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for d in sorted({r["d"] for r in recs}):
                 vals = [r[key] for r in recs if r["d"] == d and key in r and fin(r[key]) is not None]
                 payload[f"{key}_med_d{d}"] = statistics.median(vals) if vals else None
-            if key in self.SHADOW_SIDE_MEDIANS:
+            if key.startswith("A_clamp_"):      # the fraction of sides where the positivity clamp binds
+                vals = [r[key] for r in recs if key in r]
+                payload[f"{key}_frac"] = sum(vals) / len(vals) if vals else None
+            if key in self.SHADOW_SIDE_MEDIANS or key.startswith(("J_", "A_w0_", "w0_")):
                 for kd in sorted({kind(r) for r in recs}):
                     vals = [r[key] for r in recs if kind(r) == kd and key in r and fin(r[key]) is not None]
                     payload[f"{key}_med_{kd}"] = statistics.median(vals) if vals else None
@@ -8818,7 +9097,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
                     if self._shadow:    # lowrank_dense_shadow: the pre-refresh U, Dw the level diagnostics need
-                        pre = {"js": list(js), "P": self._shadow_pre(s, js)}
+                        pre = {"js": list(js), "P": self._shadow_pre(s, js, idxs, side)}
                     self._refresh_members(idxs, js, side, dkey, s, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
                         shadow = None

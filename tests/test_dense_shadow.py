@@ -254,3 +254,226 @@ def test_level_diagnostics_reproduce_the_mm_steps_z_on_a_stationary_stream():
         assert z == pytest.approx(e["z_exact_old_M"][name], rel=0.25)
         assert e["sum_q"][name] / e["sum_h"][name] == pytest.approx(z, rel=1e-5)
         assert e["u_defect_M"][name] < 1e-4 and e["mlt_logstd"][name] > 0
+
+
+# ── candidate formulations (idea A / B closed forms; static helpers in float64) ──────────────────────────────────────
+
+def _spd(d, seed):
+    g = torch.Generator().manual_seed(seed)
+    V = torch.linalg.qr(torch.randn(d, d, generator=g, dtype=torch.float64)).Q
+    lam = torch.cat([torch.tensor([40.0, 25.0, 12.0, 6.0], dtype=torch.float64),
+                     0.2 + 1.5 * torch.rand(d - 4, generator=g, dtype=torch.float64)])
+    C = (V * lam) @ V.T
+    s = C.diagonal().rsqrt()
+    return C * s[:, None] * s[None, :]              # unit diagonal, as the dense C
+
+
+def _J(C, X):
+    XC = X @ C
+    return (1 - XC.diagonal().sum() / (C.shape[0] * (XC * XC.T).sum()).sqrt()).item()
+
+
+def _stats(C, Om):
+    CO = C @ Om
+    return Om.T @ CO, CO.T @ CO, C.shape[0], C.square().sum()
+
+
+def _x0(S, k):
+    th, V = torch.linalg.eigh(S)
+    sel = torch.argsort(th - 1 - th.log(), descending=True)[:k]
+    return (V[:, sel] * (1 / th[sel] - 1)) @ V[:, sel].T, V, sel
+
+
+def test_idea_a_on_an_exact_invariant_subspace_is_polons_form_at_the_optimal_level():
+    d, m = 40, 6
+    C = _spd(d, 0)
+    lam, V = torch.linalg.eigh(C)
+    Om, lt, lb = V[:, -m:], lam[-m:], lam[:-m]
+    S, Z, t1, t2 = _stats(C, Om)
+    w0, W, ok = LR._idea_a_fit(S, Z, t1, t2)
+    assert ok and w0.item() == pytest.approx((lb.sum() / lb.square().sum()).item(), rel=1e-9)        # S1 / S2
+    torch.testing.assert_close(W, torch.diag(1 / lt - w0), rtol=1e-8, atol=1e-10)                    # no leakage term
+    JA = LR._idea_j(S, Z, d, t2, w0, W)
+    assert JA == pytest.approx(1 - ((m + lb.sum() ** 2 / lb.square().sum()) / d).sqrt().item(), abs=1e-10)   # model_L
+    assert JA == pytest.approx(_J(C, w0 * torch.eye(d, dtype=torch.float64) + Om @ W @ Om.T), abs=1e-10)
+    wb0, wb = LR._idea_b_fit(Om, C @ Om, t1, t2)                                                     # idea B coincides
+    torch.testing.assert_close(wb / wb0, (1 / lt) / w0, rtol=1e-7, atol=0)
+    # constrained forms: nothing to gain over the baseline on an invariant subspace (W* = W0)
+    one = torch.ones((), dtype=torch.float64)
+    W0, Vr, sel = _x0(S, m)
+    for diag in (False, True):
+        B = Vr if diag else torch.eye(m, dtype=torch.float64)
+        Wc, t = LR._idea_c_fit(B.T @ S @ B, B.T @ Z @ B, B.T @ W0 @ B, one, diag=diag)
+        assert t == 1.0
+        torch.testing.assert_close(B @ Wc @ B.T, W0, rtol=1e-8, atol=1e-10)
+
+
+def test_constrained_ideas_never_lose_to_the_baseline_and_a_is_optimal_in_its_family():
+    d, m, k = 40, 9, 6
+    one = torch.ones((), dtype=torch.float64)
+    for seed in range(4):
+        C = _spd(d, 1 + seed)
+        lam, V = torch.linalg.eigh(C)
+        g = torch.Generator().manual_seed(7 + seed)
+        Om = torch.linalg.qr(V[:, -m:] + 0.35 * torch.randn(d, m, generator=g, dtype=torch.float64)).Q   # inexact Ω
+        S, Z, t1, t2 = _stats(C, Om)
+        W0, Vr, sel = _x0(S, k)
+        J0 = LR._idea_j(S, Z, d, t2, one, W0)
+        assert J0 == pytest.approx(_J(C, torch.eye(d, dtype=torch.float64) + Om @ W0 @ Om.T), abs=1e-10)
+        Jc = {}
+        for rk, B in (("k", Vr[:, sel]), ("m", Vr)):
+            Sb, Zb, W0b = B.T @ S @ B, B.T @ Z @ B, B.T @ W0 @ B
+            for nm, diag in (("cA", False), ("cB", True)):
+                Wb, t = LR._idea_c_fit(torch.diag(Sb.diagonal()) if diag else Sb, Zb, W0b, one, diag=diag)
+                W = B @ Wb @ B.T
+                assert (W * S).sum().item() == pytest.approx((W0 * S).sum().item(), rel=1e-9)     # numerator kept
+                assert torch.linalg.eigvalsh(W)[0] + 1 > 0                                        # deployable
+                Jc[nm, rk, t] = LR._idea_j(S, Z, d, t2, one, W)
+        vals = {(nm, rk): v for (nm, rk, t), v in Jc.items()}
+        full = {(nm, rk) for (nm, rk, t) in Jc if t == 1.0}
+        for key, v in vals.items():
+            assert v <= J0 + 1e-12, key                                # the guarantee, bound active or not
+        for rk in ("k", "m"):
+            if {("cA", rk), ("cB", rk)} <= full:
+                assert vals["cA", rk] <= vals["cB", rk] + 1e-12       # A ⊇ B in the same Ritz basis
+        assert vals["cA", "k"] < J0 - 1e-5                             # and it does gain on an inexact basis
+        # unrestricted level: optimal in the family (no perturbation of (w0, W) improves on the closed form)
+        w0, W, ok = LR._idea_a_fit(S, Z, t1, t2)
+        JA = LR._idea_j(S, Z, d, t2, w0, W)
+        tau = torch.linalg.solve(S, Z)
+        al, be = t1 - tau.diagonal().sum(), t2 - (tau * tau.T).sum()
+        assert ok and JA == pytest.approx(1 - ((m + al ** 2 / be) / d).sqrt().item(), abs=1e-10)
+        assert JA <= min(vals.values()) + 1e-12
+        for it in range(100):
+            dW = torch.randn(m, m, generator=g, dtype=torch.float64)
+            eps = 10.0 ** -(1 + it % 4)
+            Jp = LR._idea_j(S, Z, d, t2, w0 * (1 + eps * torch.randn((), generator=g, dtype=torch.float64)),
+                            W + eps * W.abs().max() * (dW + dW.T))
+            assert Jp >= JA - 1e-12
+
+
+def test_constrained_fit_respects_the_deployment_bound_by_line_search():
+    """A statistic pair (S, Z) whose unconstrained minimizer leaves w0 I + W indefinite: the line search stops at
+    the bound, keeps the trace constraint, and still does not lose to the baseline on g."""
+    m = 5
+    one = torch.ones((), dtype=torch.float64)
+    S = torch.diag(torch.tensor([9.0, 4.0, 2.0, 1.0, 0.5], dtype=torch.float64))
+    Z = S @ S + torch.diag(torch.tensor([0.0, 0.0, 0.0, 30.0, 0.0], dtype=torch.float64))       # heavy leakage on one
+    W0 = torch.diag(1 / S.diagonal() - 1)
+    g = lambda W: 2 * (W * Z).sum() + ((W @ S) * (W @ S).T).sum()
+    Ws, t = LR._idea_c_fit(S, Z, W0, one)
+    assert 0 < t < 1 and torch.linalg.eigvalsh(Ws)[0] + 1 >= min(LR.IDEA_POS_FLOOR, 0.5 * 0.1) - 1e-9
+    assert (Ws * S).sum().item() == pytest.approx((W0 * S).sum().item(), rel=1e-9) and g(Ws) <= g(W0)
+
+
+def test_idea_scores_in_the_event_and_next_interval_scores():
+    """Stationary stream, short EMA, p = 32, three refreshes: all fields present with per-width and per-side-type
+    medians; with exact statistics the constrained fits do not lose to the baseline, A <= B; the unrestricted
+    dense-moment A is the family's floor; `_next` = last refresh's frozen candidates against this refresh's C."""
+    from torch import nn
+    from tests.test_dense_ref import _stream
+    from tests.test_lowrank_refresh_cholqr import PROD
+    cov = {}
+    for d in (64, 48):
+        g = torch.Generator().manual_seed(d)
+        U0 = torch.linalg.qr(torch.randn(d, 3, generator=g, dtype=torch.float64)).Q
+        K0 = torch.tensor([30.0, 15.0, 8.0], dtype=torch.float64)
+        cov[d] = (_rhat(U0, K0.sqrt()) * (0.5 + torch.rand(d, generator=g, dtype=torch.float64)).sqrt()[None, :]).float()
+    torch.manual_seed(0)
+    m = Tiny()
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    o = LR(m, lr=1e-3, **{**PROD, "curvature_beta": 0.9}, lowrank_rank=6, lowrank_oversample=32,
+           lowrank_probe="rademacher", precond="one-sided", lowrank_refresh_every=100, lowrank_dense_ref=True,
+           lowrank_dense_shadow=True, lowrank_state="fp32")
+    grads = _stream(cov)
+    _run(m, o, 1, 200, grads)
+    e2 = o.last_dense_shadow
+    # an independent J_P_next for step 300: polon's U, K as they stand after the step-200 refresh
+    frozen = {(gkey, side, j): (o._U(s)[j].double().clone(), s["K"][j].double().clone())
+              for idxs, gkey, side, dkey, s, j, i in _members(o)}
+    _run(m, o, 201, 300, grads)
+    e = o.last_dense_shadow
+    assert e2["step"] == 200 and e["step"] == 300
+    fam = [f"{nm}_{src}_{rk}" for nm in ("cA", "cB", "A") for src in ("sk", "ex") for rk in ("k", "m")]
+    names = ["X0_sk", "X0_ex"] + fam + [f"A_{src}_{rk}_pos" for src in ("sk", "ex") for rk in ("k", "m")]
+    keys = [f"J_{n}" for n in names] + [f"J_{n}_next" for n in names] + [
+        "J_P_next", "J_M_next", "J_A_new_ex", "J_B_new_ex", "J_topk_ex", "t2_ratio", "A_w0_sk_m", "A_w0_ex_m",
+        "A_minev_sk_m", "A_clamp_sk_m", "cA_t_sk_k", "cB_t_ex_m"]
+    for key in keys:
+        assert len(e[key]) == 6 and all(v is not None for v in e[key].values()), key
+        assert f"{key}_med_d64" in e, key
+    assert {"A_clamp_sk_m_frac", "J_cA_sk_k_med_l1.A", "J_cA_sk_k_next_med_l2.B", "J_P_next_med_l3.A"} <= e.keys()
+    tol = 2e-4
+    for n in e["J_P"]:
+        for rk in ("k", "m"):
+            assert e[f"J_cA_ex_{rk}"][n] <= e["J_X0_ex"][n] + tol and e[f"J_cB_ex_{rk}"][n] <= e["J_X0_ex"][n] + tol
+            if e[f"cA_t_ex_{rk}"][n] == 1.0 and e[f"cB_t_ex_{rk}"][n] == 1.0:
+                assert e[f"J_cA_ex_{rk}"][n] <= e[f"J_cB_ex_{rk}"][n] + tol
+            assert e[f"J_A_ex_{rk}"][n] <= e[f"J_cA_ex_{rk}"][n] + tol          # dense-moment level: the floor
+            assert e[f"J_A_ex_{rk}"][n] <= e[f"J_A_sk_{rk}"][n] + tol and e[f"J_A_ex_{rk}"][n] <= e[f"J_A_ex_{rk}_pos"][n] + tol
+        assert e["J_A_ex_m"][n] <= e["J_A_ex_k"][n] + tol and e["L_P"][n] <= e["J_topk_ex"][n] + tol
+        assert e["J_A_new_ex"][n] <= e["J_B_new_ex"][n] + tol <= e["J_P"][n] + 2e-3
+        assert e["J_cA_sk_k"][n] < e["J_diag"][n] and 0.6 < e["t2_ratio"][n] < 1.6
+    # J_P_next: the frozen polon metric of step 200 against the dense metric of step 300 (canonical function)
+    n = 0
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        name = f"{o._shadow_names[i]}.{side}"
+        q = o.pair_state[i][dkey].double()
+        T = _dense_metric_ref(s["Td"][j].double(), q, DELTA)
+        U, K = frozen[(gkey, side, j)]
+        assert e["J_P_next"][name] == pytest.approx(mo.surrogate_jt(T, (q / q.max() + DELTA).sqrt(), U, K),
+                                                    rel=2e-3, abs=2e-4)
+        n += 1
+    assert n == 6 and len(o._shadow_next) == 6
+    # retrospective oracles: best core + level on the bases fixed at step 200, from the dense C of step 300
+    for key in ("J_A_retro_k", "J_A_retro_m", "J_A_retro_m_pos", "J_Apol_retro", "J_Bpol_retro", "w0_A_retro_m",
+                "w0_Apol_retro", "w0_Bpol_retro", "w0_A_sk", "w0_A_ex", "J_topk_opt_ex"):
+        assert len(e[key]) == 6 and all(v is not None for v in e[key].values()) and f"{key}_med_d64" in e, key
+    assert "J_Apol_retro_med_l1.A" in e and "w0_A_sk_med_l2.B" in e
+    for n_ in e["J_P"]:
+        assert e["J_Apol_retro"][n_] <= e["J_Bpol_retro"][n_] + tol <= e["J_P_next"][n_] + 2e-3
+        assert e["J_A_retro_m"][n_] <= e["J_A_retro_k"][n_] + tol
+        for nm in ("A_sk_m", "A_ex_m", "cA_sk_m", "cB_sk_m", "X0_sk"):
+            assert e["J_A_retro_m"][n_] <= e[f"J_{nm}_next"][n_] + tol          # the oracle on that basis
+        for nm in ("cA_sk_k", "cB_sk_k", "cA_ex_k", "X0_ex"):
+            assert e["J_A_retro_m"][n_] <= e[f"J_{nm}_next"][n_] + tol
+        assert e["w0_A_ex"][n_] == e["A_w0_ex_m"][n_] and e["J_topk_opt_ex"][n_] == e["L_P"][n_]
+        assert e["J_bestk_ex"][n_] <= e["J_topk_opt_ex"][n_] + 1e-6 and 0 <= e["bestk_nbottom"][n_] <= 6
+        assert e["bestk_bound_binds"][n_] == 0.0
+    assert all("J_P_next" in e2 and v is not None for v in e2["J_cA_sk_k_next"].values())
+
+
+def test_bestk_reference_is_the_brute_force_best_eigen_subset():
+    """C = diag(1, 4, 4), k = 1: correcting the eigenvalue 1 flattens everything (J = 0); the top-1 reference does
+    not. Checked through the event on a member whose Td is set so that C has a chosen spectrum."""
+    import itertools
+    m, o = _sh()
+    _grads(m, 1); o.step()
+    d = 64
+    g = torch.Generator().manual_seed(3)
+    lam = torch.cat([torch.tensor([0.05, 0.1, 0.2]), torch.full((d - 3,), 1.0) + 0.3 * torch.rand(d - 3, generator=g)])
+    H = _hadamard(d)
+    lam = (lam * d / lam.sum()).double()                 # trace d; Hadamard eigenvectors: unit diagonal
+    C = (H * lam) @ H.T
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        if s["Td"].shape[-1] != d:
+            continue
+        k = s["K"].shape[1]
+        Td = (1 + DELTA) * C - DELTA * torch.eye(d, dtype=torch.float64)        # x = 1, D_r = 1 + δ: C exactly
+        s["Td"][j].copy_(Td)
+        o.pair_state[i][dkey].fill_(1.0)
+        sm = o._lr_store_m[(gkey, side)]
+        pre = {"js": [j], "P": o._shadow_pre(s, [j], idxs, side), "M": o._shadow_pre(sm, [j]), "mm": None}
+        pre["P"]["Y"] = (C.float() @ torch.cat([pre["P"]["U"][0], pre["P"]["G"][0]], 1)).unsqueeze(0)
+        o._shadow_recs = []
+        o._dense_refresh(s, [j], (idxs, side, dkey, sm, pre))
+        rec = o._shadow_recs[-1]
+        ls = lam.sort().values
+        best = min((1 - ((k + ls[nb:d - k + nb].sum() ** 2 / (ls[nb:d - k + nb] ** 2).sum()) / d).sqrt().item(), nb)
+                   for nb in range(k + 1))
+        assert rec["bestk_nbottom"] == best[1] and best[1] == 3          # the three small eigenvalues, then the top
+        assert rec["J_bestk_ex"] == pytest.approx(best[0], abs=2e-5) and rec["J_bestk_ex"] < rec["J_topk_opt_ex"] - 1e-3
+        break
+    else:
+        raise AssertionError("no d = 64 member")
