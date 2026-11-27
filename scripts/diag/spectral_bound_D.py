@@ -90,6 +90,7 @@ def main():
     ap.add_argument("--iters", type=int, default=400)
     ap.add_argument("--lr", type=float, default=0.02)
     ap.add_argument("--repick", type=int, default=50)
+    ap.add_argument("--starts", default="polon,diagT,fa", help="comma subset of polon,diagT,fa")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev, dt = torch.device("cuda"), torch.float64
@@ -112,9 +113,11 @@ def main():
         top = (V[:, -k:] * lam[-k:]) @ V[:, -k:].T
         psi = (Tt.diagonal() - top.diagonal()).clamp_min(1e-3 * Tt.diagonal().mean())
         starts = {"polon": D.log(), "diagT": Tt.diagonal().log(), "fa": psi.log()}
+        run_starts = [n for n in a.starts.split(",")]
         row = dict(layer=int(L), module=mod, side=side, d=d, k=k, starts={})
         best = None
-        for n, l0 in starts.items():
+        for n in run_starts:
+            l0 = starts[n]
             print(f"  {spec_} start {n}", flush=True)
             logD, hist = descend(Tt, l0, k, ps, a.iters, a.lr, a.repick, True)
             row["starts"][n] = dict(L_start=hist[0][1], L_end=hist[-1][1], p_end=hist[-1][2], hist=hist)

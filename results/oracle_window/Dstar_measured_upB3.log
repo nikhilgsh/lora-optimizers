@@ -1,0 +1,2 @@
+{"layer": 3, "module": "up_proj", "side": "B", "d": 8192, "k": 256, "polon": 0.3187, "dense_pass1": 0.0954, "top1_Dpolon": 0.3133, "topz_Dpolon": 0.3133, "z_Dpolon": 1.0, "top1_Dfa": 0.2985, "topz_Dfa": 0.2985, "z_Dfa": 1.0, "logD_shift_std": 0.3822, "sec": 23.4242}
+FA_DIAG_MEASURED_OK rows 1

@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--ref", default="one", choices=["one", "kplus1"])
     ap.add_argument("--insample", action="store_true",
                     help="fit and score on the merged truth (both passes): the noise-free world of the warm-sketch model")
+    ap.add_argument("--Dfrom", default=None,
+                    help="spectral_bound_D json: score its Dstar in place of the FA diagonal (fit on merged truth)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     dev, dt = torch.device("cuda"), torch.float32
@@ -73,6 +75,9 @@ def main():
         Dfa = D.clone()
         for _ in range(a.fa_iters):
             Dfa = fa_update(T1, Dfa, k, 1e-3 * T1.diagonal().mean(), a.ref)
+        if a.Dfrom:
+            src = {(r_["layer"], r_["module"], r_["side"]): r_ for r_ in json.load(open(a.Dfrom))}
+            Dfa = torch.tensor(src[(int(L), mod, side)]["Dstar"], dtype=torch.float64, device=dev)
         Ms = torch.stack([mm["moms"][(o, i, side)] for o in win]).to(dev, dt)
         T1f, T2f = T1.to(dt), T2.to(dt)
         ref1, ref2 = dense_step(Ms, sym_pow(T1f, -0.5)), dense_step(Ms, sym_pow(T2f, -0.5))

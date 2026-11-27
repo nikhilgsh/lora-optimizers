@@ -1,0 +1,7 @@
+  3.up_proj.B start polon
+    it 10 L 0.2769 p 0
+    it 20 L 0.2732 p 0
+    it 30 L 0.2723 p 0
+    it 40 L 0.2718 p 0
+{"layer": 3, "module": "up_proj", "side": "B", "d": 8192, "k": 256, "best_start": "polon", "L_best": 0.2718, "deteq_polonD": 0.2818, "deteq_best": 0.2664, "logratio_vs_polon": {"std": 0.3821633956041518, "q05": -0.3788298645540819, "q95": 0.6345211114415479}, "corr_logD": {"polon": 0.9517553259356131, "diagT": 0.9526428690507962, "fa": 0.8529870076371554}, "corr_ratio_vs_diagT_over_polon": 0.0948, "corr_ratio_vs_fa_over_polon": -0.6043, "sec": 452.4773, "starts": {"polon": [0.2902, 0.2718, 0]}}
+SPECTRAL_BOUND_D_OK rows 1

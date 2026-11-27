@@ -20,11 +20,12 @@ import torch
 
 from lora_playground.longrun_quadratic import (candidate_rules, excess_loss, make_start, onestep_decrease, psd_sqrt,
                                                simulate, spearman, tune)
-from lora_playground.metric_oracle import candidate_forms, cos_err, dense_step, sym_pow
+from lora_playground.metric_oracle import candidate_forms, cos_err, dense_step, eig_init, sym_pow
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # bootstrap: sibling diagnostic helpers
 from dside_kl_fit import merge  # noqa: E402
 from head_block_score import truth  # noqa: E402
+from fa_diag_measured import fa_update  # noqa: E402
 
 CANDS = ("diag", "polon", "eigkl", "eigtop", "polon_z", "polon_zj", "polon_zgrid", "eigtop_zgrid", "dense")
 
@@ -77,6 +78,22 @@ def run_side(a, spec, mm, pays, merged, dev, dt):
     Tis = sym_pow(Tt, -0.5)
     refs = dense_step(Ms, Tis)
     forms, zbest, not_pd, _, _ = candidate_forms(Tt, S["D"], S["U"], S["K"], Ms, refs)
+    # diagonal variants, each with exact largest-λ eigenpairs at fill 1 (as eigtop): iterated FA (fa_top), excess over
+    # the (k+1)-th eigenvalue (kp1_top), and the bound-descent optimum D* read from --Dfrom (dstar_top)
+    T64, D64, kk = Tt.double(), S["D"].double(), S["U"].shape[1]
+    for n, ref in (("fa_top", "one"), ("kp1_top", "kplus1")):
+        if n in a.cands:
+            Dv = D64.clone()
+            for _ in range(4):
+                Dv = fa_update(T64, Dv, kk, 1e-3 * T64.diagonal().mean(), ref)
+            Uv, Kv = eig_init(T64, Dv.sqrt(), kk, "top")
+            forms[n] = (Dv.sqrt().to(dt), Uv.to(dt), Kv.to(dt))
+    if "dstar_top" in a.cands and a.Dfrom:
+        src = {(r_["layer"], r_["module"], r_["side"]): r_ for f in a.Dfrom.split(",") for r_ in json.load(open(f))}
+        if (L, mod, side) in src:
+            Dv = torch.tensor(src[(L, mod, side)]["Dstar"], dtype=torch.float64, device=dev)
+            Uv, Kv = eig_init(T64, Dv.sqrt(), kk, "top")
+            forms["dstar_top"] = (Dv.sqrt().to(dt), Uv.to(dt), Kv.to(dt))
     rules = candidate_rules(forms, Tis)                # exact (float64-eigh msign): the static criteria
     rules_ns = candidate_rules(forms, Tis, ns=True)    # Newton-Schulz msign: the simulation loop
     # the two static criteria, as loss_closeness.py computes them
@@ -201,6 +218,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--draws", type=int, default=64)
     ap.add_argument("--b2", type=float, default=0.0706)
+    ap.add_argument("--Dfrom", default="", help="spectral_bound_D json(s) with Dstar, for the dstar_top candidate")
     ap.add_argument("--out_dir", default="results/longrun_quadratic")
     ap.add_argument("--summarize", default=None)
     a = ap.parse_args()
