@@ -198,6 +198,9 @@ class OptimizerConfig:
     # dense fp32 EMA per side and one eigh per side per refresh); damping None = the low-rank path's own δ.
     lowrank_dense_ref: bool = False
     lowrank_dense_damping: float | None = None
+    # with lowrank_dense_ref: also run an unread polon + MM-diagonal shadow sketch and log, at every refresh, the
+    # T-weighted step error J_T,w of the polon / polon+MM / diagonal metrics against the run's dense metric.
+    lowrank_dense_shadow: bool = False
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

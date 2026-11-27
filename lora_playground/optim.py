@@ -5525,7 +5525,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
                  lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
-                 lowrank_dense_ref=False, lowrank_dense_damping=None, **kwargs):
+                 lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5757,6 +5757,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                          lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power,
                          cw_rside_whiten=cw_rside_whiten, cw_fold_apply=cw_fold_apply, cw_step_fuse=cw_step_fuse,
                          cw_stacked_state=cw_stacked_state)
+        self._shadow_init(lowrank_dense_shadow, model, kwargs.get("adapter_name"), head_block_base=head_block_base,
+                          lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power)
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
         # step uses -- so the step reads U, K without copying; pair_state holds VIEWS of
         # them (checkpoints save compact clones of the views and restore by copy_ into
@@ -5825,6 +5827,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["tdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = names + self.DENSE_STATE
                 self._lr_store[((d_in, d_out), side)] = store
+                if self._shadow:       # lowrank_dense_shadow: the polon + MM shadow's own sketch store (not in
+                    if ell <= k:       # pair_state: never read by the step, never checkpointed)
+                        raise ValueError(f"lowrank_dense_shadow requires fresh probe columns on every side (l > k); "
+                                         f"side {side} of the {d_in} x {d_out} group has d = {d}, k = {k}, l = {ell}")
+                    sm = {x: v.clone() for x, v in store.items() if x not in self.DENSE_STATE}
+                    sm["mlt"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+                    sm["xd"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+                    sm["mmA"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                    sm["mmB"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                    sm["mmn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    sm["xdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    self._lr_store_m[((d_in, d_out), side)] = sm
                 for j, i in enumerate(idxs):
                     st = self.pair_state[i]
                     for name in names:
@@ -5910,7 +5924,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dmm = self.lowrank_diag_mm
         if not self._dmm:
             return
-        bad = [why for cond, why in (
+        bad = self._dmm_requirements(head_block_base=head_block_base, lowrank_floor_ref=lowrank_floor_ref,
+                                     lowrank_dside_power=lowrank_dside_power)
+        if bad:
+            raise ValueError("lowrank_diag_mm requires " + ", ".join(bad))
+
+    def _dmm_requirements(self, *, head_block_base, lowrank_floor_ref, lowrank_dside_power):
+        """What the MM diagonal learner needs of the configuration (unmet items; also lowrank_dense_shadow's)."""
+        return [why for cond, why in (
             (not 0.0 <= self.lowrank_diag_mm_gamma < 1.0, "lowrank_diag_mm_gamma in [0, 1)"),
             (self.lowrank_rank <= 0, "lowrank_rank > 0"),
             (self.lowrank_oversample < 1, "lowrank_oversample >= 1 (the fresh probe columns score the leftover)"),
@@ -5930,8 +5951,6 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (self._sk_batched or self._sk_fused,
              "cw_lowp_gemms without sketch_batched / sketch_fused (their kernels do not form the sketch's diagonal)"),
         ) if cond]
-        if bad:
-            raise ValueError("lowrank_diag_mm requires " + ", ".join(bad))
 
     def _dmm_after_load(self):
         """A checkpoint written with lowrank_diag_mm carries lrmlt_<side> (Dw then holds raw ∘ mlt, and the step's
@@ -6050,9 +6069,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return self.delta if self.rdinv_delta is None else self.rdinv_delta
 
     @torch.no_grad()
-    def _dense_refresh(self, s, js):
+    def _dense_refresh(self, s, js, shadow=None):
         """C^-1/2 - I of members js of store s from their dense EMA Td (see the block comment above). A member whose
-        Td is still empty keeps its Th."""
+        Td is still empty keeps its Th. shadow = (idxs, side, dkey, sm): lowrank_dense_shadow scores the low-rank
+        shadows of each refreshed member against its C (`_shadow_score`), reusing this eigendecomposition."""
         delta = self._dense_delta()
         tf32 = torch.backends.cuda.matmul.allow_tf32
         torch.backends.cuda.matmul.allow_tf32 = False       # V f(λ) Vᵀ in full fp32 (once per refresh)
@@ -6068,11 +6088,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 C = 0.5 * (C + C.transpose(0, 1))
                 C.diagonal().fill_(1.0)                      # (x + δ) / (x + δ)
                 # diagnostic exception: an eigh in the optimizer (see the block comment)
-                lam, V = torch.linalg.eigh(C)
-                del C
-                lam = lam.clamp_min(delta / (1.0 + delta))  # the exact lower bound of λ(C); fp32 can undershoot it
+                lam_raw, V = torch.linalg.eigh(C)
+                lam = lam_raw.clamp_min(delta / (1.0 + delta))  # the exact lower bound of λ(C); fp32 can undershoot it
                 s["Th"][j].copy_((V * (lam.rsqrt() - 1.0).unsqueeze(0)) @ V.transpose(0, 1))
                 del V
+                if shadow is not None:
+                    self._shadow_recs.append(self._shadow_score(C, lam_raw, s, j, *shadow))
+                del C
         finally:
             torch.backends.cuda.matmul.allow_tf32 = tf32
         self._lr_cache = {}
@@ -6109,6 +6131,177 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._dense_seed(s, js)
                 self._dense_refresh(s, js)
         self._lr_cache = {}
+        if self._shadow:
+            self._shadow_reset()
+
+    # ── lowrank_dense_shadow: score low-rank shadows against the dense metric, along a dense run ─────────────────────
+    # A lowrank_dense_ref run keeps polon's sketch state (P: U, K, Dw of `_lr_store`) running unread. This flag adds a
+    # second unread shadow (M): polon + the MM diagonal multiplier (lowrank_diag_mm, gamma = lowrank_diag_mm_gamma),
+    # with its own store `_lr_store_m` (sketch Ny, U, K, Dw = raw ∘ mlt, gstep, nref and mlt, xd, mmA, mmB, mmn, xdok)
+    # because MM changes the coordinates the sketch runs in. M consumes the same rows Z on the same steps and
+    # regenerates the same probe columns G (seed = pair, side, refresh step), and is refreshed by the same
+    # `_refresh_fit` / `_refresh_write` / `_dmm_step` code a real lowrank_diag_mm run executes (`_dmm` is raised for
+    # the duration of those calls only). Neither shadow is read by the step: the trajectory is the dense run's, bit
+    # for bit (tests/test_dense_shadow.py). M is not in pair_state, so it is not checkpointed; a checkpoint load
+    # restarts it from the loaded P sketch with mlt = 1 (as a lowrank_diag_mm run resumed from a flag-off checkpoint).
+    # Score, at each refresh of a member, after P, M and the dense C are refreshed. Reference metric
+    #     T = D_t^1/2 C D_t^1/2        (the metric the next dense step applies; D_t = q / max q + δ, C as above),
+    # candidates X:  diag: Q̂ = D_t;   P: Q̂ = D_t^1/2 R̂_P D_t^1/2;   M: Q̂ = (D_t m)^1/2 R̂_M (D_t m)^1/2 (m = mlt),
+    # with R̂^-1 = (I + U(K^-1/2 - I)Uᵀ)² = I + U E Uᵀ the operator the step would realize with the stored U.
+    # Statistic: the project's T-weighted small-r step error, lora_playground/metric_oracle.py:273 `surrogate_jt`
+    # (docs/notes/dside_metric_oracle.md, "Formulation"):
+    #     J_T,w(Q̂) = 1 - tr(A) / sqrt(d tr(A²)) = 1 - mean(c) / rms(c),   c = eig(A),  A = T^1/2 Q̂^-1 T^1/2,
+    # mirrored here without its d x d products: Q̂^-1 T is similar to R̂^-1 C_m, C_m = m^-1/2 C m^-1/2 (m = 1 for P), so
+    #     tr(A)  = tr(C_m) + tr(E G),                                  G = Uᵀ C_m U,
+    #     tr(A²) = tr(C_m²) + 2 tr(E (C_m U)ᵀ (C_m U)) + tr(E G E G),
+    #     tr(C_m) = Σ_j 1 / m_j (diag C = 1),   tr(C_m²) = wᵀ (C ∘ C) w,  w = 1 / m;     diag: J = 1 - sqrt(d / ‖C‖_F²).
+    # Cost per member: C U for P and for M (2 d² k multiply-adds) and one d² pass; J of the dense metric itself is 0.
+    # L_P: the model error of scripts/diag/dmm_variants.py:218 `model_L` at polon's diagonal, from the eigenvalues
+    # already in hand: L = 1 - sqrt((k + S1²/S2) / d), S1, S2 the sums of λ, λ² of C below its k largest (the error
+    # of exact top-k at D_t with the best leftover level). L at M's diagonal would need eig(C_m): not logged.
+    # Second statistic (cosT_*): with the pair's ACTUAL momentum m_A / m_B as stored at that step (no Nesterov / bias
+    # terms) and exact msign (r x r eigh), the cosine in <X, Y>_T = tr(X T Yᵀ) between the step direction
+    # msign(M S_X) S_Xᵀ under X and under the dense operator (metric_oracle.py:42 `lowrank_step`, :46 `dense_step`,
+    # :50 `cos_err` with W = T); ~6 r d² multiply-adds per member.
+    # One JSON line per refresh round: event "dense_shadow" (see `_shadow_emit`).
+    _shadow = False
+
+    def _shadow_init(self, on, model, adapter_name, *, head_block_base, lowrank_floor_ref, lowrank_dside_power):
+        self.lowrank_dense_shadow = bool(on)
+        self._shadow = self.lowrank_dense_shadow
+        self._lr_store_m = {}
+        self._shadow_recs = []
+        self.last_dense_shadow = None
+        if not self._shadow:
+            return
+        if not self._dense:
+            raise ValueError("lowrank_dense_shadow requires lowrank_dense_ref")
+        bad = self._dmm_requirements(head_block_base=head_block_base, lowrank_floor_ref=lowrank_floor_ref,
+                                     lowrank_dside_power=lowrank_dside_power)
+        if bad:
+            raise ValueError("lowrank_dense_shadow (the MM shadow) requires " + ", ".join(bad))
+        names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)]
+        self._shadow_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
+
+    def _shadow_reset(self):
+        """M restarts from the P sketch (construction state, or the one a checkpoint load restored): mlt = 1, no MM
+        state, xd not yet exact."""
+        for key, sm in self._lr_store_m.items():
+            sp = self._lr_store[key]
+            for x, v in sm.items():
+                if x in sp and isinstance(v, torch.Tensor):
+                    v.copy_(sp[x])
+            sm["mlt"].fill_(1.0); sm["xd"].fill_(1.0); sm["mmA"].zero_(); sm["mmB"].zero_()
+            sm["mmn"].zero_(); sm["xdok"].zero_()
+        self._lr_cache = {}
+
+    @torch.no_grad()
+    def _shadow_observe(self, idxs, side, Z, cb):
+        """M's sketch update from this step's rows Z (n, r, d): `_lowrank_observe`'s plain fp32 increment and its
+        lowrank_diag_mm diagonal, on M's store (its own Dw, U; the same G seeds)."""
+        s = self._lr_store_m[(self._lr_groups[tuple(idxs)], side)]
+        Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
+        s["xd"].mul_(cb).add_(Zw.square().sum(1), alpha=1.0 - cb)
+        inc = Zw.transpose(-2, -1) @ torch.cat([Zw @ self._U(s), Zw @ self._G(s, idxs, side)], -1)
+        if self._ny_resid:
+            self._ny_ema(s, inc, cb)
+            return
+        Ny = s["Ny"].float() if self._compact else s["Ny"]
+        Ny.mul_(cb).add_(inc, alpha=1.0 - cb)
+        if self._compact:
+            s["Ny"].copy_(Ny)
+
+    @torch.no_grad()
+    def _shadow_refresh(self, idxs, gkey, side, dkey, step, force):
+        """M's refresh of its due members: the lowrank_diag_mm refresh itself, on M's store."""
+        sm, js = self._refresh_due(idxs, gkey, side, dkey, step, force, s=self._lr_store_m[(gkey, side)])
+        if not js:
+            return
+        self._dmm = True
+        try:
+            self._refresh_members(idxs, js, side, dkey, sm, step)
+        finally:
+            self._dmm = False
+
+    @torch.no_grad()
+    def _shadow_score(self, C, lam, s, j, idxs, side, dkey, sm):
+        """One member's scores against its dense C (d x d, unit diagonal; lam its eigenvalues, ascending): see the
+        block comment. Returns a dict of floats."""
+        i = idxs[j]
+        st = self.pair_state[i]
+        d, k = C.shape[0], s["K"].shape[1]
+        Dih = self._rdinv_side(list(idxs), side, st[dkey].float().unsqueeze(0))[0]        # D_t^-1/2
+        Th = s["Th"][j]
+        trC2 = C.square().sum()
+
+        def jt(t1, t2):      # metric_oracle.surrogate_jt: 1 - tr(A) / sqrt(d tr(A²))
+            return (1.0 - t1 / (d * t2).sqrt()).item()
+
+        def j_low(U, K, m=None):
+            c = K.rsqrt() - 1.0
+            E = 2.0 * torch.diag(c) + c.unsqueeze(1) * (U.transpose(0, 1) @ U) * c.unsqueeze(0)
+            if m is None:
+                CU, t1, t2 = C @ U, float(d), trC2
+            else:
+                mi = m.rsqrt()
+                CU = mi.unsqueeze(1) * (C @ (mi.unsqueeze(1) * U))
+                w = m.reciprocal()
+                t1, t2 = w.sum(), w @ (C.square() @ w)
+            G = U.transpose(0, 1) @ CU
+            EG = E @ G
+            return jt(t1 + (E * G).sum(), t2 + 2.0 * (E * (CU.transpose(0, 1) @ CU)).sum()
+                      + (EG * EG.transpose(0, 1)).sum())
+
+        UP, KP = self._U(s)[j].float(), s["K"][j]
+        UM, KM, mlt = self._U(sm)[j].float(), sm["K"][j], sm["mlt"][j]
+        lb = lam[: d - k].clamp_min(0.0)
+        rec = {"d": d, "name": f"{self._shadow_names[i]}.{side}",
+               "J_P": j_low(UP, KP), "J_M": j_low(UM, KM, mlt), "J_diag": jt(float(d), trC2),
+               "L_P": (1.0 - ((k + lb.sum().square() / lb.square().sum().clamp_min(1e-30)) / d).sqrt()).item(),
+               "mlt_gmean": mlt.log().mean().exp().item(), "mmn": int(sm["mmn"][j])}
+        # second statistic: T-cosine of the realized step directions on the pair's stored momentum
+        M = st["m_A"].float() if side == "A" else st["m_B"].float().transpose(0, 1)       # r x d
+
+        def msign(z):
+            g = z @ z.transpose(0, 1)
+            e, V = torch.linalg.eigh(0.5 * (g + g.transpose(0, 1)))
+            e = e.clamp_min(e[-1] * 1e-12 + 1e-30)
+            return ((V * e.rsqrt()) @ V.transpose(0, 1)) @ z
+
+        def y_low(U, K, Dx):     # D_t^1/2-scaled step under D_x^1/2 R̂ D_x^1/2 (Dx = D_x^-1/2)
+            c = K.rsqrt() - 1.0
+            ap = (lambda x: x + ((x @ U) * c) @ U.transpose(0, 1)) if U is not None else (lambda x: x)
+            return ap(msign(ap(M * Dx))) * Dx / Dih
+
+        o = msign(M * Dih + (M * Dih) @ Th)
+        YT = o + o @ Th                                   # (msign(z) C^-1/2 D_t^-1/2) D_t^1/2
+        YTC = YT @ C
+        nT = (YTC * YT).sum()
+        for tag, Y in (("P", y_low(UP, KP, Dih)), ("M", y_low(UM, KM, Dih * mlt.rsqrt())),
+                       ("diag", y_low(None, KP, Dih))):
+            rec["cosT_" + tag] = ((Y * YTC).sum() / (((Y @ C) * Y).sum() * nT).sqrt()).item()
+        return rec
+
+    def _shadow_emit(self, step):
+        """One "dense_shadow" JSON line for the refresh round: per statistic a {side name: value} dict and the median
+        per d-side width (keys <stat>_med_d<width>)."""
+        recs, self._shadow_recs = self._shadow_recs, []
+        if not recs:
+            return
+        fin = lambda v: v if v == v and abs(v) != float("inf") else None
+        payload = {"event": "dense_shadow", "step": int(step), "n_sides": len(recs),
+                   "gamma": self.lowrank_diag_mm_gamma, "delta": self._dense_delta(),
+                   "width": {r["name"]: r["d"] for r in recs}}
+        for key in ("J_P", "J_M", "J_diag", "L_P", "cosT_P", "cosT_M", "cosT_diag", "mlt_gmean", "mmn"):
+            payload[key] = {r["name"]: fin(r[key]) for r in recs}
+            if key == "mmn":
+                continue
+            for d in sorted({r["d"] for r in recs}):
+                vals = [r[key] for r in recs if r["d"] == d and fin(r[key]) is not None]
+                payload[f"{key}_med_d{d}"] = statistics.median(vals) if vals else None
+        self.last_dense_shadow = payload
+        if _is_main_process():
+            print(json.dumps(payload, sort_keys=True), flush=True)
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
@@ -8333,6 +8526,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._dense:     # lowrank_dense_ref: the dense EMA of the same rows at the sketch's decay, EMA units
                 s["Td"].baddbmm_(Z.transpose(-2, -1), Z, beta=cb, alpha=1.0 - cb)
                 s["tdok"].fill_(1)
+                if self._shadow:    # lowrank_dense_shadow: the polon + MM shadow's sketch, from the same rows
+                    self._shadow_observe(idxs, side, Z, cb)
             # U: the group's raw U as `_lowrank_group` already formed it this step (the caller passes it in), so a
             # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
             # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
@@ -8537,13 +8732,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         self._pq_select(s, js, step)
                     self._refresh_members(idxs, js, side, dkey, s, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
-                        self._dense_refresh(s, js)
+                        shadow = None
+                        if self._shadow:    # the MM shadow first, then the scores against the new C
+                            self._shadow_refresh(idxs, gkey, side, dkey, step, force)
+                            shadow = (idxs, side, dkey, self._lr_store_m[(gkey, side)])
+                        self._dense_refresh(s, js, shadow)
+        if self._shadow:
+            self._shadow_emit(step)
         if getattr(self, "_off", None):
             self._off_apply()
 
-    def _refresh_due(self, idxs, gkey, side, dkey, step, force):
-        """(store, members j due now whose sketch and diagonal have seen data)."""
-        s = self._lr_store[(gkey, side)]
+    def _refresh_due(self, idxs, gkey, side, dkey, step, force, s=None):
+        """(store, members j due now whose sketch and diagonal have seen data). s: a store other than the group's
+        own (lowrank_dense_shadow's MM shadow)."""
+        s = self._lr_store[(gkey, side)] if s is None else s
         # A side whose sketch has seen nothing (e.g. B = 0 at a PEFT init, so
         # g_A = 0) keeps its previous U, K: there is nothing to estimate from.
         due = [j for j, i in enumerate(idxs) if force or self._due(i, step)]
@@ -18946,6 +19148,7 @@ def build_optimizer(
     lowrank_diag_mm_gamma: float = 0.9,
     lowrank_dense_ref: bool = False,
     lowrank_dense_damping: float | None = None,
+    lowrank_dense_shadow: bool = False,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -19022,12 +19225,12 @@ def build_optimizer(
     # lowrank_diag_mm reaches the class only through OptimizerConfig's fields (the builder forwards config fields):
     # without them the flag would be dropped silently and the run would be plain polon.
     _dmm_missing = {"lowrank_diag_mm", "lowrank_diag_mm_gamma"} - CONFIG_FIELDS
-    if _dmm_missing and (lowrank_diag_mm or lowrank_diag_mm_gamma != 0.9):
+    if _dmm_missing and (lowrank_diag_mm or lowrank_diag_mm_gamma != 0.9):   # (as the dense fields below)
         raise ValueError(f"build_optimizer cannot forward {sorted(_dmm_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
-    _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping"} - CONFIG_FIELDS     # as lowrank_diag_mm above
-    if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None):
+    _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow"} - CONFIG_FIELDS
+    if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
