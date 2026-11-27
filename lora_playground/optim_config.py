@@ -190,6 +190,10 @@ class OptimizerConfig:
     lowrank_refresh_core: str = "eigh"
     # kl-lowrank-polar-lora: Nystrom sketch update every s-th step at decay cb^s (1 = every step).
     lowrank_sketch_stride: int = 1
+    # kl-lowrank-polar-lora: learned d-side diagonal multiplier, one majorize-minimize step per refresh (the step's
+    # diagonal is the damped diagonal times the multiplier); gamma = EMA weight of the majorizer coefficients over refreshes.
+    lowrank_diag_mm: bool = False
+    lowrank_diag_mm_gamma: float = 0.9
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
