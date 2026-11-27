@@ -5524,7 +5524,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  cw_stacked_state=False, cw_momentum_dtype="fp32", cw_step_fuse="", cw_mfro_s_every=1,
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
                  lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
-                 lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9, **kwargs):
+                 lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
+                 lowrank_dense_ref=False, lowrank_dense_damping=None, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5752,6 +5753,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_stagger must not exceed lowrank_refresh_every")
         self._dmm_init(lowrank_diag_mm, lowrank_diag_mm_gamma, head_block_base=head_block_base,
                        lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power)
+        self._dense_init(lowrank_dense_ref, lowrank_dense_damping, head_block_base=head_block_base,
+                         lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power,
+                         cw_rside_whiten=cw_rside_whiten, cw_fold_apply=cw_fold_apply, cw_step_fuse=cw_step_fuse,
+                         cw_stacked_state=cw_stacked_state)
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
         # step uses -- so the step reads U, K without copying; pair_state holds VIEWS of
         # them (checkpoints save compact clones of the views and restore by copy_ into
@@ -5814,6 +5819,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["mmn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     store["xdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = names + self.DMM_STATE
+                if self._dense:        # lowrank_dense_ref (see _dense_init): dense EMA, C^-1/2 - I, "Td holds data"
+                    store["Td"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
+                    store["Th"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
+                    store["tdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                    names = names + self.DENSE_STATE
                 self._lr_store[((d_in, d_out), side)] = store
                 for j, i in enumerate(idxs):
                     st = self.pair_state[i]
@@ -5959,6 +5969,146 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         rn = ran.unsqueeze(-1)
         # torch.where, not a blend: a skipped member's q, h may be anything (its xd is not the sketch's diagonal)
         return torch.where(rn, A / B, mlt), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
+
+    # ── lowrank_dense_ref: the dense d-side metric (diagnostic reference, the ceiling of the rank-k part) ────────────
+    # Per side a dense fp32 EMA of the second moment the sketch tracks, from the same rows Z (r x d; one-sided:
+    # Z_A = g_A / √r, Z_B = g_Bᵀ / √r), on the same steps and at the same decay as the sketch (cb^s on steps with
+    # t % s == 0, s = lowrank_sketch_stride), in the EMA's own units (not whitened by Dw):
+    #     Td <- cb^s Td + (1 - cb^s) Zᵀ Z                       (r d² multiply-adds per side per sketch update).
+    # polon's metric is Q̂ = D^1/2 R̂ D^1/2 with D = q / max q + δ live every step (`_rdinv`, q the Q / P EMA) and
+    # R̂ = I + U(K - I)Uᵀ frozen between refreshes. Here R̂ is replaced by a dense C, frozen between refreshes too:
+    #     τ = max diag(Td),   x = diag(Td) / τ,   D_r = x + δ,
+    #     C = D_r^-1/2 (Td / τ + δ I) D_r^-1/2          (unit diagonal; λ_min(C) >= δ / (1 + δ)),
+    #     Q̂_dense(t) = D_t^1/2 C D_t^1/2,               D_t = q_t / max q_t + δ   (the live diagonal, as polon),
+    # so Q̂_dense = Td / τ + δ I (the dense analogue of q / max q + δ: same reference scale, the largest diagonal
+    # entry, and the same δ) at D_t = D_r, and C = I, Q̂_dense = D_t exactly (polon's diagonal step) when Td is
+    # diagonal. The step applies S = D_t^-1/2 C^-1/2 where polon applies D_t^-1/2 R̂^-1/2 (S Sᵀ = Q̂^-1 is all the
+    # direction msign(M S) Sᵀ depends on): `_lowrank_isqrt` multiplies by C^-1/2 = I + Th, Th stored (the identity
+    # part stays exact under TF32, as in polon's I + U(K^-1/2 - I)Uᵀ). Everything else (momentum, msign, the merged
+    # Frobenius rule, the r side) is polon's. δ = lowrank_dense_damping, or polon's own δ when None; when given it
+    # replaces δ in D_t as well.
+    # Refresh (same cadence and stagger as the rank-k part: the members `_refresh_due` returns): one
+    # torch.linalg.eigh of C per member, fp32, on the state's device, one side at a time (transients: C, its
+    # eigenvectors and the product, d x d each). DIAGNOSTIC EXCEPTION to "no eigh in optimizer paths": this mode
+    # exists to measure what the exact dense metric would give, and is not a production path.
+    # polon's own state (sketch, U, K, Dw) keeps running unchanged beside it; it is not read by the step.
+    # Seeding: a checkpoint written without this state (the branch experiment) leaves tdok = 0, and
+    # `_dense_after_load` then starts Td from the checkpoint's own polon metric in the EMA's units,
+    #     Td_0 = Dw^1/2 (R̂ - Diag(diag R̂) + I) Dw^1/2,   R̂ = I + U(K - I)Uᵀ:
+    # the sketch tracks R = Dw^-1/2 EMA[ZᵀZ] Dw^-1/2 with Dw = the Q / P EMA at the last refresh, so R has unit
+    # diagonal and Dw^1/2 R Dw^1/2 is the EMA with no further scale. R̂ carries R's off-diagonal (rank-k) part, but
+    # NOT its diagonal level: the refresh models R = N + Diag(res) on span(Qg) and the identity (not Diag(res)) off
+    # it, so diag R̂ = 1 + Σ_i (K_i - 1) U_ji² exceeds 1 by about the rank-k part's share of each coordinate (44% on
+    # tests/test_dense_ref.py's stream). The seed therefore takes R̂'s off-diagonal and the EMA's own diagonal Dw.
+    # It need not be PSD (it is when max_j (diag R̂ - 1)_j <= min(1, min K)); the refresh's clamp of λ(C) at its
+    # lower bound δ / (1 + δ) then treats such a direction as a null direction of Td. The load refreshes C from the
+    # seed at once; the seed decays as cb^(s n) over n sketch updates. Members without an estimated U (nref = 0)
+    # start from Td = 0 as a fresh run.
+    # State per member: Td, Th (d x d fp32), tdok (Td holds data: set by the seed and by every EMA update).
+    DENSE_STATE = ("Td", "Th", "tdok")
+    _dense = False
+
+    def _dense_init(self, on, damping, *, head_block_base, lowrank_floor_ref, lowrank_dside_power, cw_rside_whiten,
+                    cw_fold_apply, cw_step_fuse, cw_stacked_state):
+        self.lowrank_dense_ref = bool(on)
+        self.lowrank_dense_damping = None if damping is None else float(damping)
+        self._dense = self.lowrank_dense_ref
+        if not self._dense:
+            if damping is not None:
+                raise ValueError("lowrank_dense_damping is a lowrank_dense_ref option")
+            return
+        if self._dmm:
+            raise ValueError("lowrank_dense_ref and lowrank_diag_mm are mutually exclusive (the dense metric replaces "
+                             "the diagonal + rank-k part the multiplier is fitted to)")
+        bad = [why for cond, why in (
+            (self.lowrank_dense_damping is not None and not self.lowrank_dense_damping > 0.0,
+             "lowrank_dense_damping > 0"),
+            (not self._dense_delta() > 0.0, "a positive damping δ (C^-1/2 is bounded by (1 + 1/δ)^1/2)"),
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (self.lowrank_refresh_core != "eigh", "lowrank_refresh_core='eigh'"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided'"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off"),
+            (self.cw_rside_switch_step is not None, "no cw_rside_switch"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (head_block_base != "off", "head_block_base='off'"),
+            (lowrank_floor_ref != "diag_max", "lowrank_floor_ref='diag_max'"),
+            (float(lowrank_dside_power) != 1.0, "lowrank_dside_power=1"),
+            (cw_rside_whiten != "msign", "cw_rside_whiten='msign'"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (bool(cw_fold_apply), "cw_fold_apply off (the fold expands the rank-k form)"),
+            (bool(self._lowp_parts), "cw_lowp_gemms='' (its kernels read the rank-k form)"),
+            (bool(cw_step_fuse), "cw_step_fuse=''"),
+            (bool(cw_stacked_state), "cw_stacked_state off"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_dense_ref requires " + ", ".join(bad))
+
+    def _dense_delta(self):
+        if self.lowrank_dense_damping is not None:
+            return self.lowrank_dense_damping
+        return self.delta if self.rdinv_delta is None else self.rdinv_delta
+
+    @torch.no_grad()
+    def _dense_refresh(self, s, js):
+        """C^-1/2 - I of members js of store s from their dense EMA Td (see the block comment above). A member whose
+        Td is still empty keeps its Th."""
+        delta = self._dense_delta()
+        tf32 = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = False       # V f(λ) Vᵀ in full fp32 (once per refresh)
+        try:
+            for j in js:      # one member at a time: d x d transients (C, V, the product) of one side only
+                T = s["Td"][j]
+                dg = T.diagonal()
+                tau = dg.amax()
+                if not bool(tau > 1e-30):
+                    continue
+                isq = (dg / tau + delta).rsqrt()
+                C = (T / tau) * isq.unsqueeze(1) * isq.unsqueeze(0)
+                C = 0.5 * (C + C.transpose(0, 1))
+                C.diagonal().fill_(1.0)                      # (x + δ) / (x + δ)
+                # diagnostic exception: an eigh in the optimizer (see the block comment)
+                lam, V = torch.linalg.eigh(C)
+                del C
+                lam = lam.clamp_min(delta / (1.0 + delta))  # the exact lower bound of λ(C); fp32 can undershoot it
+                s["Th"][j].copy_((V * (lam.rsqrt() - 1.0).unsqueeze(0)) @ V.transpose(0, 1))
+                del V
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = tf32
+        self._lr_cache = {}
+
+    @torch.no_grad()
+    def _dense_seed(self, s, js):
+        """Td_0 = Dw^1/2 (R̂ - Diag(diag R̂) + I) Dw^1/2 for members js of store s: the off-diagonal of their polon
+        metric and the EMA's own diagonal Dw (see the block comment for the level)."""
+        U_all = self._U(s)
+        for j in js:
+            sq = s["Dw"][j].sqrt()
+            W = sq.unsqueeze(-1) * U_all[j].float()
+            T = (W * (s["K"][j] - 1.0).unsqueeze(0)) @ W.transpose(0, 1)
+            T = 0.5 * (T + T.transpose(0, 1))
+            T.diagonal().copy_(s["Dw"][j])
+            s["Td"][j].copy_(T)
+            s["tdok"][j] = 1
+
+    def _dense_after_load(self):
+        """After a checkpoint load. Flag off: a checkpoint carrying dense state is refused (its step is not the
+        diagonal + rank-k one). Flag on: members whose Td was not in the checkpoint (tdok = 0) and that have an
+        estimated U are seeded from their polon state and refreshed at once, so the first step after a branch
+        already applies the dense operator; the others are left alone."""
+        if not self._dense:
+            found = sorted({k for st in self.pair_state.values() for k in st
+                            if k.startswith(tuple(f"lr{x}_" for x in self.DENSE_STATE))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_dense_ref state ({', '.join(found[:4])}...); resume with "
+                                 "--lowrank_dense_ref")
+            return
+        for s in self._lr_store.values():
+            js = ((s["tdok"] == 0) & (s["nref"] > 0)).nonzero().flatten().tolist()
+            if js:
+                self._dense_seed(s, js)
+                self._dense_refresh(s, js)
+        self._lr_cache = {}
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
@@ -6817,6 +6967,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for s in self._lr_store.values():       # the loaded U (copied into the store views) -> its UᵀU, fp16 copy
             self._fold_refresh_utu(s)
             self._u16_sync(s)
+        self._dense_after_load()                # after the cache clear: the seed reads the loaded U
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
         if self._lf_on:
@@ -6864,6 +7015,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _rdinv_side(self, idxs, side, x, partner_trace=None):
         """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0)."""
         if not self._lf_on:
+            if self._dense and self.lowrank_dense_damping is not None:    # lowrank_dense_ref with its own δ
+                xmax = x.amax(dim=-1, keepdim=True)                       # (`_rdinv` variant "A" at that δ)
+                out = (x / xmax.clamp_min(1e-30) + self.lowrank_dense_damping).rsqrt()
+                return torch.where(xmax < 1e-30, torch.ones_like(out), out)
             out = self._rdinv(x, partner_trace=partner_trace)
             if self._dmm:     # lowrank_diag_mm: D = (damped diagonal) ∘ mlt, the multiplier outside the damping
                 out = out * self._store(idxs, side)["mlt"].rsqrt()
@@ -7237,6 +7392,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """(D, U, K) on CPU, fp32: the step applies D^1/2 (I + U(K - I)Uᵀ) D^1/2 on pair i's `side`
         (U: d x k, None without a rank-k part). The scoring hook for offline checks
         (scripts/diag/metric_vs_truth.used_state)."""
+        if self._dense:
+            raise NotImplementedError("applied_dside_factors returns the diagonal + rank-k factors; lowrank_dense_ref "
+                                      "applies a dense metric (use realized_dside_metric)")
         if self._core_mat:
             raise NotImplementedError("applied_dside_factors returns a diagonal K; lowrank_refresh_core='ns' has a "
                                       "k x k core (use realized_dside_metric)")
@@ -7598,6 +7756,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
 
     def enable_step_compile(self, *a, **kw):
+        if self._dense:
+            raise ValueError("lowrank_dense_ref is eager-only: the compiled optimizer step is not supported.")
         if self._rsw_on:
             raise ValueError("cw_rside_whiten='expected_gram' is eager-only: the compiled optimizer step is not "
                              "supported (run with STEP_COMPILE_MODE=off / no --step_compile).")
@@ -7737,13 +7897,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and (self._lf_on or self._dmm):     # lowrank_floor_ref="lambda_max": the floored diagonal;
+            if i in idxs and (self._lf_on or self._dmm or self._dense):   # "lambda_max": the floored diagonal;
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # lowrank_diag_mm: times member i's mlt
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
                 D = D[list(idxs).index(i) if self._dmm else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
-                if g is not None:
+                if g is not None and self._dense:      # lowrank_dense_ref: C = (I + Th)^-2
+                    X = R + g[side + "_dn"][list(idxs).index(i)].double().cpu()
+                    R = torch.linalg.inv(X @ X)
+                elif g is not None:
                     U, km1, _ = g[side]
                     j = list(idxs).index(i)
                     U = U[j].double().cpu()
@@ -8016,6 +8179,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             else:
                 U, lam = self._U(s), s["K"]
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
+            if self._dense:           # lowrank_dense_ref: `_lowrank_isqrt` applies I + Th (= C^-1/2) instead
+                out[side + "_dn"] = s["Th"]
             if self._fold_on:         # R̂^-1 core 2 diag(c) + diag(c) UᵀU diag(c), c = K^-p/2 - 1
                 out[side + "_sq"] = s["Fsq"] if self._fcore_on else self._fold_core(s)
             self._lowp_U(out, side, U, s)
@@ -8101,6 +8266,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         products take low-precision inputs (fp32 accumulation, low-precision output) and the
         correction is added to z in fp32. fp16 (TF32's 10-bit mantissa, 5-bit exponent) first
         scales each pair's z by 1 / max|z| so it cannot overflow; the scale is undone in fp32."""
+        Th = lr.get(side + "_dn")
+        if Th is not None:                  # lowrank_dense_ref: C^-1/2 = I + Th (symmetric), dense d x d
+            return z + (z @ Th if side == "A" else Th @ z)
         U, _, kmh = lr[side]
         if kmh.dim() == 3:                  # matrix core (refresh_core="ns"): I + U (Kh - I) Uᵀ
             if side == "A":
@@ -8162,6 +8330,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Zw = self._hb_observe_side(idxs, side, Z, Zw, cb)
             if self._dmm:       # lowrank_diag_mm: the exact diagonal of the matrix Ny sketches, at Ny's own decay
                 s["xd"].mul_(cb).add_(Zw.square().sum(1), alpha=1.0 - cb)
+            if self._dense:     # lowrank_dense_ref: the dense EMA of the same rows at the sketch's decay, EMA units
+                s["Td"].baddbmm_(Z.transpose(-2, -1), Z, beta=cb, alpha=1.0 - cb)
+                s["tdok"].fill_(1)
             # U: the group's raw U as `_lowrank_group` already formed it this step (the caller passes it in), so a
             # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
             # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
@@ -8365,6 +8536,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
                     self._refresh_members(idxs, js, side, dkey, s, step)
+                    if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
+                        self._dense_refresh(s, js)
         if getattr(self, "_off", None):
             self._off_apply()
 
@@ -18771,6 +18944,8 @@ def build_optimizer(
     lowrank_share: str = "off",
     lowrank_diag_mm: bool = False,
     lowrank_diag_mm_gamma: float = 0.9,
+    lowrank_dense_ref: bool = False,
+    lowrank_dense_damping: float | None = None,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -18851,6 +19026,11 @@ def build_optimizer(
         raise ValueError(f"build_optimizer cannot forward {sorted(_dmm_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
+    _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping"} - CONFIG_FIELDS     # as lowrank_diag_mm above
+    if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None):
+        raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
+                         "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
+                         "lowrank_dense_damping: float | None = None)")
     config = OptimizerConfig(**{k: _loc[k] for k in CONFIG_FIELDS if k in _loc})
     spec = optim_specs.REGISTRY[optimizer_type]
     target = targets if spec.takes_targets else model
