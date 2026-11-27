@@ -88,6 +88,11 @@ def run_side(a, spec, mm, pays, merged, dev, dt):
                 Dv = fa_update(T64, Dv, kk, 1e-3 * T64.diagonal().mean(), ref)
             Uv, Kv = eig_init(T64, Dv.sqrt(), kk, "top")
             forms[n] = (Dv.sqrt().to(dt), Uv.to(dt), Kv.to(dt))
+    if a.forms_from:       # external metrics {side: {name: (D, U, K)}} (e.g. dmm_variants.py --save_forms): cands "ext:<name>"
+        ext = torch.load(a.forms_from, map_location="cpu", weights_only=False).get(spec, {})
+        for n, (Dv, Uv, Kv) in ext.items():
+            if f"ext:{n}" in a.cands:
+                forms[f"ext:{n}"] = (Dv.to(dev, dt).sqrt(), Uv.to(dev, dt), Kv.to(dev, dt))
     if "dstar_top" in a.cands and a.Dfrom:
         src = {(r_["layer"], r_["module"], r_["side"]): r_ for f in a.Dfrom.split(",") for r_ in json.load(open(f))}
         if (L, mod, side) in src:
@@ -219,6 +224,7 @@ def main():
     ap.add_argument("--draws", type=int, default=64)
     ap.add_argument("--b2", type=float, default=0.0706)
     ap.add_argument("--Dfrom", default="", help="spectral_bound_D json(s) with Dstar, for the dstar_top candidate")
+    ap.add_argument("--forms_from", default="", help="pt of {side: {name: (D, U, K)}} external metrics; cands 'ext:<name>'")
     ap.add_argument("--out_dir", default="results/longrun_quadratic")
     ap.add_argument("--summarize", default=None)
     a = ap.parse_args()
