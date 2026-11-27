@@ -40,6 +40,16 @@ def test_shadow_does_not_perturb_the_dense_run(state, ny, capsys):
         assert len(e[key]) == 6 and all(v is not None and v == v for v in e[key].values())
         assert {f"{key}_med_d48", f"{key}_med_d64"} <= e.keys()
     assert sorted(set(e["width"].values())) == [48, 64] and all(n.endswith((".A", ".B")) for n in e["J_P"])
+    # leftover-level diagnostics: per side, per width and per (module, side) medians
+    for key in ("z_used", "sum_q", "sum_h", "h_clamp_frac", "q_ratio", "h_ratio", "mlt_logstd", "z_exact_old_M",
+                "z_exact_new_M", "z_resid_new_M", "overlap_M", "top_share_M", "u_defect_M", "z_exact_old_P",
+                "z_resid_new_P", "overlap_P", "top_share_P", "u_defect_P"):
+        assert len(e[key]) == 6 and all(v is not None for v in e[key].values()), key
+        assert {f"{key}_med_d48", f"{key}_med_d64"} <= e.keys()
+    for key in ("J_P", "J_M", "z_used", "z_exact_old_M", "z_exact_new_M", "overlap_M"):
+        assert {f"{key}_med_l1.A", f"{key}_med_l2.B"} <= e.keys()
+    assert all(0 < v <= 1 + 1e-4 for v in e["overlap_M"].values()) and all(v < 0.05 for v in e["u_defect_P"].values())
+    assert all(v is None for v in events[0]["z_used"].values())            # first refresh: no MM step ran
     assert all(0 <= e["J_P"][n] <= e["J_diag"][n] + 0.05 and -1e-4 <= e["J_M"][n] < 1 for n in e["J_P"])
 
 
@@ -212,3 +222,35 @@ def test_shadow_cli_flags_round_trip_and_are_never_dropped():
     assert o.lowrank_dense_shadow is True and o.lowrank_diag_mm_gamma == 0.5 and len(o._lr_store_m) == len(o._lr_store) == 4
     with pytest.raises(ValueError, match="requires lowrank_dense_ref"):
         build(lowrank_dense_shadow=True)
+
+
+def test_level_diagnostics_reproduce_the_mm_steps_z_on_a_stationary_stream():
+    """Stationary rows, many probes (p = 32) and a short EMA (cb = 0.9: nothing of the re-seeded R̂ is left after a
+    100-step window, so the sketched matrix is the dense EMA in the old coordinates): the exact leftover level
+    tr(H²) / tr(H) at (Dw_old, U_old) is the z `_dmm_step` used, Σh exactly and Σq within probe noise."""
+    from torch import nn
+    from tests.test_dense_ref import _stream
+    from tests.test_lowrank_refresh_cholqr import PROD
+    cov = {}
+    for d in (64, 48):
+        g = torch.Generator().manual_seed(d)
+        U0 = torch.linalg.qr(torch.randn(d, 3, generator=g, dtype=torch.float64)).Q
+        K0 = torch.tensor([30.0, 15.0, 8.0], dtype=torch.float64)
+        cov[d] = (_rhat(U0, K0.sqrt()) * (0.5 + torch.rand(d, generator=g, dtype=torch.float64)).sqrt()[None, :]).float()
+    grads = _stream(cov)
+    torch.manual_seed(0)
+    m = Tiny()
+    for p in m.parameters():
+        nn.init.normal_(p, std=0.3)
+    o = LR(m, lr=1e-3, **{**PROD, "curvature_beta": 0.9}, lowrank_rank=6, lowrank_oversample=32,
+           lowrank_probe="rademacher", precond="one-sided", lowrank_refresh_every=100, lowrank_dense_ref=True,
+           lowrank_dense_shadow=True, lowrank_state="fp32")
+    _run(m, o, 1, 300, grads)
+    e = o.last_dense_shadow
+    assert e["step"] == 300 and len(e["z_used"]) == 6
+    for name, z in e["z_used"].items():
+        assert e["h_ratio"][name] == pytest.approx(1.0, abs=2e-3) and e["h_clamp_frac"][name] == 0.0
+        assert e["q_ratio"][name] == pytest.approx(1.0, abs=0.25)
+        assert z == pytest.approx(e["z_exact_old_M"][name], rel=0.25)
+        assert e["sum_q"][name] / e["sum_h"][name] == pytest.approx(z, rel=1e-5)
+        assert e["u_defect_M"][name] < 1e-4 and e["mlt_logstd"][name] > 0

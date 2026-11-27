@@ -5979,9 +5979,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         HG = YG - YU @ (Ut @ G)
         HG = HG - U @ (Ut @ HG)
         q = HG.square().sum(-1) * (d / p)
-        h = (xd - 2.0 * (U * YU).sum(-1) + ((U @ (Ut @ YU)) * U).sum(-1)).clamp_min(1e-12 * xd.mean(-1, keepdim=True))
+        h_raw = xd - 2.0 * (U * YU).sum(-1) + ((U @ (Ut @ YU)) * U).sum(-1)
+        h_floor = 1e-12 * xd.mean(-1, keepdim=True)
+        h = h_raw.clamp_min(h_floor)
         l = U.square().sum(-1)
         z = q.sum(-1, keepdim=True) / h.sum(-1, keepdim=True)
+        if self._shadow:      # lowrank_dense_shadow: what this MM step used, for `_shadow_levels` (read-only)
+            self._shadow_mm = {"js": list(js), "ran": ran, "sum_q": q.sum(-1), "sum_h": h.sum(-1),
+                               "clamp": (h_raw < h_floor).float().mean(-1)}
         g = torch.where(s["mmn"].index_select(0, jt) > 0, self.lowrank_diag_mm_gamma, 0.0).to(mlt.dtype).unsqueeze(-1)
         A = g * mmA + (1.0 - g) * (q + z * z * l) * mlt * mlt
         B = g * mmB + (1.0 - g) * (h + z * l) * mlt
@@ -6096,7 +6101,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["Th"][j].copy_((V * (lam.rsqrt() - 1.0).unsqueeze(0)) @ V.transpose(0, 1))
                 del V
                 if shadow is not None:
-                    self._shadow_recs.append(self._shadow_score(C, lam_raw, s, j, *shadow))
+                    self._shadow_recs.append(self._shadow_score(C, lam_raw, s, j, *shadow[:4],
+                                                                pre=shadow[4] if len(shadow) > 4 else None))
                 del C
         finally:
             torch.backends.cuda.matmul.allow_tf32 = tf32
@@ -6168,6 +6174,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # :50 `cos_err` with W = T); ~6 r d² multiply-adds per member.
     # One JSON line per refresh round: event "dense_shadow" (see `_shadow_emit`).
     _shadow = False
+    _shadow_mm = None
+    SHADOW_SIDE_MEDIANS = ("J_P", "J_M", "z_used", "z_exact_old_M", "z_exact_new_M", "z_resid_new_M", "overlap_M",
+                           "overlap_P", "z_exact_old_P", "z_resid_new_P", "mlt_gmean")
 
     def _shadow_init(self, on, model, adapter_name, *, head_block_base, lowrank_floor_ref, lowrank_dside_power):
         self.lowrank_dense_shadow = bool(on)
@@ -6227,9 +6236,76 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._dmm = False
 
     @torch.no_grad()
-    def _shadow_score(self, C, lam, s, j, idxs, side, dkey, sm):
+    def _shadow_pre(self, st, js):
+        """Members js of a sketch store as they are BEFORE their refresh: the U in the probe (dequantized, as the
+        sketch and `_dmm_step` read it), the whitening diagonal Dw the sketch accumulated in, and mlt (M only)."""
+        jt = torch.tensor(js, device=st["Dw"].device)
+        out = {"U": self._U(st).index_select(0, jt).float().clone(), "Dw": st["Dw"].index_select(0, jt).clone()}
+        if "mlt" in st:
+            out["mlt"] = st["mlt"].index_select(0, jt).clone()
+        return out
+
+    @torch.no_grad()
+    def _shadow_levels(self, rec, s, sm, j, pre):
+        """Leftover-level diagnostics of member j at its refresh (why is the MM step's z what it is?), into rec.
+        With Td the member's dense EMA (the sketch's rows, decay and steps), a whitening diagonal w and a basis U:
+            X(w) = w^-1/2 Td w^-1/2,   H(w, U) = (I - UUᵀ) X(w) (I - UUᵀ),   level(w, U) = tr(H²) / tr(H)
+        (I - UUᵀ with the U as stored, exactly as `_dmm_step` forms it). `_dmm_step` estimates level(Dw_old, U_old)
+        of the SKETCHED matrix (z = Σq / Σh; Σq a p-probe estimate of tr(H²), Σh = tr(H) from xd and Y_U); the sketched
+        matrix is X(Dw_old) except that its history before the last re-seed is the truncated R̂, not the EMA's.
+        Per shadow S in {M, P} (keys suffixed _M / _P):
+          z_exact_old  level(Dw_old, U_old): the old coordinates and the U in the probe   (M: compare z_used)
+          z_exact_new  level(Dw_old, U_new): the same matrix, the U this refresh wrote      (stale basis or not)
+          z_resid_new  level(Dw_new, U_new): the leftover the refreshed model fills at 1, in its own coordinates
+          overlap      ‖U_oldᵀ U_new‖_F² / k
+          top_share    tr(U_newᵀ X(Dw_new) U_new) / tr(X(Dw_new))
+          u_defect     ‖U_oldᵀ U_old - I‖_F / √k
+        M only: z_used, sum_q, sum_h, h_clamp_frac (share of coordinates at the h clamp), q_ratio = Σq / tr(H²),
+        h_ratio = Σh / tr(H) at (Dw_old, U_old) (NaN where the MM step did not run), mlt_logstd (after the update).
+        Cost: ~15 d² k multiply-adds per shadow (three explicit H)."""
+        nan = float("nan")
+        t = pre["js"].index(j)
+        Td = s["Td"][j]
+
+        def level(w, U):
+            wi = w.clamp_min(1e-30).rsqrt()
+            X = Td * wi.unsqueeze(1) * wi.unsqueeze(0)
+            XU = X @ U
+            A = XU @ U.transpose(0, 1)
+            H = X - A - A.transpose(0, 1) + U @ ((U.transpose(0, 1) @ XU) @ U.transpose(0, 1))
+            return H.diagonal().sum(), H.square().sum(), X.diagonal().sum(), (U * XU).sum()
+
+        for tag, st in (("M", sm), ("P", s)):
+            Uo, Dwo = pre[tag]["U"][t], pre[tag]["Dw"][t]
+            Un, Dwn = self._U(st)[j].float(), st["Dw"][j]
+            k = Uo.shape[1]
+            s1o, s2o, _, _ = level(Dwo, Uo)
+            s1n, s2n, _, _ = level(Dwo, Un)
+            s1r, s2r, trx, tru = level(Dwn, Un)
+            eye = torch.eye(k, dtype=Uo.dtype, device=Uo.device)
+            rec.update({
+                f"z_exact_old_{tag}": (s2o / s1o).item(), f"z_exact_new_{tag}": (s2n / s1n).item(),
+                f"z_resid_new_{tag}": (s2r / s1r).item(),
+                f"overlap_{tag}": ((Uo.transpose(0, 1) @ Un).square().sum() / k).item(),
+                f"top_share_{tag}": (tru / trx).item(),
+                f"u_defect_{tag}": ((Uo.transpose(0, 1) @ Uo - eye).norm() / k ** 0.5).item()})
+            if tag == "M":
+                mm = pre.get("mm")
+                tm = mm["js"].index(j) if mm is not None and j in mm["js"] else None
+                if tm is not None and bool(mm["ran"][tm]):
+                    sq, sh = mm["sum_q"][tm], mm["sum_h"][tm]
+                    rec.update({"z_used": (sq / sh).item(), "sum_q": sq.item(), "sum_h": sh.item(),
+                                "h_clamp_frac": mm["clamp"][tm].item(),
+                                "q_ratio": (sq / s2o).item(), "h_ratio": (sh / s1o).item()})
+                else:
+                    rec.update({x: nan for x in ("z_used", "sum_q", "sum_h", "h_clamp_frac", "q_ratio", "h_ratio")})
+                rec["mlt_logstd"] = sm["mlt"][j].log().std().item()
+
+    @torch.no_grad()
+    def _shadow_score(self, C, lam, s, j, idxs, side, dkey, sm, pre=None):
         """One member's scores against its dense C (d x d, unit diagonal; lam its eigenvalues, ascending): see the
-        block comment. Returns a dict of floats."""
+        block comment. Returns a dict of floats. pre: the pre-refresh captures (`_shadow_levels` then adds the
+        leftover-level diagnostics)."""
         i = idxs[j]
         st = self.pair_state[i]
         d, k = C.shape[0], s["K"].shape[1]
@@ -6283,25 +6359,33 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for tag, Y in (("P", y_low(UP, KP, Dih)), ("M", y_low(UM, KM, Dih * mlt.rsqrt())),
                        ("diag", y_low(None, KP, Dih))):
             rec["cosT_" + tag] = ((Y * YTC).sum() / (((Y @ C) * Y).sum() * nT).sqrt()).item()
+        if pre is not None and j in pre["js"]:
+            self._shadow_levels(rec, s, sm, j, pre)
         return rec
 
     def _shadow_emit(self, step):
-        """One "dense_shadow" JSON line for the refresh round: per statistic a {side name: value} dict and the median
-        per d-side width (keys <stat>_med_d<width>)."""
+        """One "dense_shadow" JSON line for the refresh round: per statistic a {side name: value} dict, the median
+        per d-side width (keys <stat>_med_d<width>) and, for SHADOW_SIDE_MEDIANS, per module side type (keys
+        <stat>_med_<module>.<A|B>, module = the pair name's last component without its [adapter], e.g. up_proj)."""
         recs, self._shadow_recs = self._shadow_recs, []
         if not recs:
             return
         fin = lambda v: v if v == v and abs(v) != float("inf") else None
+        kind = lambda r: r["name"].rsplit(".", 2)[-2].split("[")[0] + "." + r["name"].rsplit(".", 1)[-1]
         payload = {"event": "dense_shadow", "step": int(step), "n_sides": len(recs),
                    "gamma": self.lowrank_diag_mm_gamma, "delta": self._dense_delta(),
                    "width": {r["name"]: r["d"] for r in recs}}
-        for key in ("J_P", "J_M", "J_diag", "L_P", "cosT_P", "cosT_M", "cosT_diag", "mlt_gmean", "mmn"):
-            payload[key] = {r["name"]: fin(r[key]) for r in recs}
+        for key in sorted({x for r in recs for x in r} - {"name", "d"}):
+            payload[key] = {r["name"]: fin(r[key]) for r in recs if key in r}
             if key == "mmn":
                 continue
             for d in sorted({r["d"] for r in recs}):
-                vals = [r[key] for r in recs if r["d"] == d and fin(r[key]) is not None]
+                vals = [r[key] for r in recs if r["d"] == d and key in r and fin(r[key]) is not None]
                 payload[f"{key}_med_d{d}"] = statistics.median(vals) if vals else None
+            if key in self.SHADOW_SIDE_MEDIANS:
+                for kd in sorted({kind(r) for r in recs}):
+                    vals = [r[key] for r in recs if kind(r) == kd and key in r and fin(r[key]) is not None]
+                    payload[f"{key}_med_{kd}"] = statistics.median(vals) if vals else None
         self.last_dense_shadow = payload
         if _is_main_process():
             print(json.dumps(payload, sort_keys=True), flush=True)
@@ -8733,12 +8817,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if js:
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
+                    if self._shadow:    # lowrank_dense_shadow: the pre-refresh U, Dw the level diagnostics need
+                        pre = {"js": list(js), "P": self._shadow_pre(s, js)}
                     self._refresh_members(idxs, js, side, dkey, s, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
                         shadow = None
                         if self._shadow:    # the MM shadow first, then the scores against the new C
+                            sm = self._lr_store_m[(gkey, side)]
+                            pre["M"] = self._shadow_pre(sm, js)
+                            self._shadow_mm = None
                             self._shadow_refresh(idxs, gkey, side, dkey, step, force)
-                            shadow = (idxs, side, dkey, self._lr_store_m[(gkey, side)])
+                            pre["mm"], self._shadow_mm = self._shadow_mm, None
+                            shadow = (idxs, side, dkey, sm, pre)
                         self._dense_refresh(s, js, shadow)
         if self._shadow:
             self._shadow_emit(step)
