@@ -5484,7 +5484,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     Kf = Fᵀ(FFᵀ + Diag(res))F-form on span(F), the k eigenpairs with the largest
     KL mass lam - 1 - log lam give U and K; then Dw is re-based, Om re-seeded to
     [U | fresh Gaussian columns] and Ny = R̂ Om. Per side the rank is capped at
-    k = min(lowrank_rank, d // 2) and the probe width at l = min(k + p, d).
+    k = min(lowrank_rank, d - p), so the probe width l = k + p never exceeds d.
 
     Persistent state per side: U (d k), K (k), the sketch Ny (d l), the random probe
     columns G (d p), and O(d) diagonals; nothing else survives a step (the probe
@@ -5766,7 +5766,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             dev = self.pairs[idxs[0]][0].device
             n = len(idxs)
             for side, d in (("A", d_in), ("B", d_out)):
-                k = min(self.lowrank_rank, d // 2)
+                k = max(min(self.lowrank_rank, d - self.lowrank_oversample), 1)  # room for the p random probe columns
                 ell = min(k + self.lowrank_oversample, d)
                 U0 = torch.linalg.qr(torch.stack(
                     [self._probe_columns(i, side, -1, d, k) for i in idxs]).to(dev))[0]
