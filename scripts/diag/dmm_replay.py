@@ -25,6 +25,9 @@ Variants (';'-separated, key=value comma lists; defaults rule=none,select=kl):
   stat    probe (the sketch's p fresh columns) | exact (q = diag H², h = diag H from the exact sketched matrix X:
           no probe noise; simulator only)
   start   first step at which an MM update may run (0)
+  fix     0 | 1 | self | coord: LORA_DMM_FIX of `_dmm_step` / `_dmm_self` (self: q <- max(q - s, h²), s the
+          within-update part of q accumulated per sketch update; coord: Dw / raw_now in place of the multiplier in
+          the majorizer accumulators)
 Per refresh and variant (JSON; tables printed): J (J_T,w of the variant's metric), J_diag, gm / ls (geometric mean and
 log-std of the multiplier), z (Σq / Σh as MM computes it), and with the EXACT sketched matrix X = a R̂ + Dw^-1/2 W
 Dw^-1/2: z_old = tr(H²) / tr(H) of the leftover off the probe's U, z_new = the same off the basis this refresh writes
@@ -52,8 +55,9 @@ from lora_playground.warm_sketch import mm_diag_multiplier, mm_refresh, probe_co
 
 ROWS = "/mnt/ceph/users/nghosh/dside_kl_fit/early_rows_b16"
 VARIANTS = ("rule=none;rule=mm;rule=mm,level=unit;rule=mm,basis=new;rule=mm,start=200;rule=mm,gamma=0;"
-            "rule=mm,stat=exact;rule=mm,stat=exact,basis=new;rule=none,select=top")
-DEF = dict(rule="none", select="kl", gamma=0.9, level="absorb", basis="old", start=0, stat="probe")
+            "rule=mm,stat=exact;rule=mm,stat=exact,basis=new;rule=none,select=top;rule=mm,fix=1;rule=mm,fix=self;"
+            "rule=mm,fix=coord")
+DEF = dict(rule="none", select="kl", gamma=0.9, level="absorb", basis="old", start=0, stat="probe", fix="0")
 
 
 def parse(spec):
@@ -128,10 +132,15 @@ class Sim:
         self.mmA, self.mmB = torch.zeros(d, device=dev), torch.zeros(d, device=dev)
         self.mmn = self.nref = 0
         self.xdok = False
+        self.qs = torch.zeros(d, device=dev)       # `_dmm_self`: the within-update part of q (tracked for every sim)
 
     def observe(self, Z, b):
         Zw = Z * self.Dw.rsqrt()
         self.xd.mul_(b).add_(Zw.square().sum(0), alpha=1.0 - b)
+        U, G = self.U, self.G
+        HG = Zw.T @ (Zw @ (G - U @ (U.T @ G)))
+        HG = HG - U @ (U.T @ HG)
+        self.qs.mul_(b * b).add_(HG.square().sum(1), alpha=(1.0 - b) ** 2 * self.d / self.p)
         self.Ny.mul_(b).add_(Zw.T @ (Zw @ self.Om), alpha=1.0 - b)
 
     def exact_x(self, W, a):
@@ -192,8 +201,15 @@ class Sim:
             rec["z_old"] = leftover_level(X, U_old) if self.nref > 0 else None
         if ran:
             _, z, q, h, l = mm_diag_multiplier(Y, Om, k, self.xd)
-            rec.update(z=z, q_sum=q.sum().item(), h_sum=h.sum().item())
-            if o["level"] == "absorb" and o["basis"] == "old" and o["stat"] == "probe":     # the implemented path, by its reference function
+            rec.update(z=z, q_sum=q.sum().item(), h_sum=h.sum().item(), self_share=(self.qs.sum() / q.sum()).item())
+            m_old = self.mlt
+            if o["fix"] in ("1", "self"):
+                q = torch.maximum(q - self.qs, h.square())
+                z = (q.sum() / h.sum()).item()
+                rec["z"] = z
+            if o["fix"] in ("1", "coord"):
+                m_old = Dw_old / rawc
+            if o["level"] == "absorb" and o["basis"] == "old" and o["stat"] == "probe" and o["fix"] == "0":     # the implemented path, by its reference function
                 U, K, Dnew, mlt, self.mmA, self.mmB = mm_refresh(Y, Om, Dw_old, raw, self.xd, self.mlt, self.mmA,
                                                                  self.mmB, k, o["gamma"], self.mmn > 0)
             else:
@@ -205,8 +221,8 @@ class Sim:
                     z = (q.sum() / h.sum()).item()
                     rec["z"] = z
                 g = o["gamma"] if self.mmn > 0 else 0.0
-                self.mmA = g * self.mmA + (1 - g) * (q + z * z * l) * self.mlt * self.mlt
-                self.mmB = g * self.mmB + (1 - g) * (h + z * l) * self.mlt
+                self.mmA = g * self.mmA + (1 - g) * (q + z * z * l) * m_old * m_old
+                self.mmB = g * self.mmB + (1 - g) * (h + z * l) * m_old
                 mlt = self.mmA / self.mmB
                 if o["level"] == "unit":                           # `_dmm_step` under LORA_DMM_LEVEL=unit
                     mlt = mlt / gmean(mlt)
@@ -229,6 +245,7 @@ class Sim:
         self.Om, self.Ny = reseed(U, K, self.G)
         self.xd = 1.0 + (U.square() * (K - 1.0)).sum(1)
         self.xdok = True
+        self.qs.zero_()
         self.nref += 1
         rec.update(ran=bool(ran), gm=gmean(mlt).item(), ls=mlt.log().std().item(), K_max=K.max().item(),
                    K_min=K.min().item())
