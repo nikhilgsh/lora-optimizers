@@ -99,6 +99,18 @@ Findings:
     180-290 on 2048-wide q_A/o_A, 350-5500 on 8192-wide sides — explicit damping is negligible against the sketch's
     implicit ridge except on k_proj.B, the one side whose toy Nyström curve prefers δ ≈ 0.03-0.3.
 
+13. The diagonal gap is a factor-analysis effect. Minimizing the exact fixed-D bound over D (`scripts/diag/spectral_bound_D.py`,
+    `spectral_bound_D_step8000.json`) on 3/11 q_B, v_A: L(D_polon) 0.211/0.122/0.157/0.185 -> L(D*) 0.126/0.073/0.099/0.167;
+    D* moves from polon's D toward Ψ (log-ratio correlation 0.73-0.95). The iterated FA diagonal D <- diag(T̃ - ΛΛᵀ),
+    ΛΛᵀ = D^1/2 V_k diag(λ_k - 1)₊ V_kᵀ D^1/2 (top-k of D^-1/2 T̃ D^-1/2; `scripts/diag/fa_diag_iter.py`) converges in 2-3
+    iterations, lowers the bound on 16/22 sides (≤ 2048 wide), worse on none, and reaches 0.134/0.074/0.104/0.169 on the four.
+    Measured, cross-fit (fitted on truth pass 1, scored on pass 2, real window momenta; `scripts/diag/fa_diag_measured.py`,
+    `fa_diag_measured_L{3,11}.json`): exact top-k + fill at 1, median 0.217 at D_polon -> 0.148 at D_FA (better on 20/22,
+    worse on none; polon 0.208); k_B 0.196/0.122 -> 0.022/0.014, v_A 0.156/0.199 -> 0.066/0.149, q_B 0.228/0.175 ->
+    0.145/0.115, about the measured free-diagonal oracle. With D_FA the pass-1-selected fill level is z = 1 on every side:
+    fill-at-1 (P3) is the self-consistent choice for the FA diagonal; polon's D = diag(T̃) double-counts the rank-k part.
+    Open: the same with polon's estimator (sketch, EMA, warm start) instead of exact truth eigenpairs.
+
 ## Damping (current handling)
 
 The reference is T̃ = ca T + cb I with (ca, cb) fitted so polon's diagonal satisfies D = ca q + cb (fit error ~1e-7): the
@@ -128,7 +140,7 @@ Status: derived / measured (with source) / assumed (untested) / inherited (in po
 | A11 | conclusions transfer beyond layers 3, 11 and steps 5500, 8000 | assumed |
 | P1 | rank cap k ≤ d/2 | inherited (probe room); binds only on 512-wide sides; toy: k = 448 halves the k_B error |
 | P2 | KL selection score λ − 1 − log λ | inherited; equals largest-λ on most sides; with noisy estimates it selects noise (sketch toy) |
-| P3 | leftover directions filled at 1 (D's value) | inherited; worth ≤ 0.002 at finite r/d in T geometry (T-geometry deteq) |
+| P3 | leftover directions filled at 1 (D's value) | derived for the FA diagonal (result 13: z = 1 selected on every side at D_FA); with D = diag(T̃) inherited; worth ≤ 0.002 at finite r/d in T geometry (T-geometry deteq) |
 | P4 | sketch width ℓ = k + 16 | inherited; sets the implicit ridge (RF-regression deteq) |
 | P5 | refresh every 200 steps, EMA β = 0.99, damping δ | inherited; δ irrelevant while the implicit ridge dominates (ν/δ ≥ 13) |
 
