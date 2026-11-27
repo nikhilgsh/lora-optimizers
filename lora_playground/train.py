@@ -105,6 +105,33 @@ def _current_attempt_metadata(args) -> dict:
     )
 
 
+class _SkipBatches:
+    """A batch sampler that draws and discards the first n index batches of batch_sampler, then yields the rest."""
+
+    def __init__(self, batch_sampler, n):
+        self.batch_sampler, self.n = batch_sampler, int(n)
+
+    def __iter__(self):
+        it = iter(self.batch_sampler)
+        for _ in range(self.n):
+            next(it)
+        yield from it
+
+    def __len__(self):
+        return max(len(self.batch_sampler) - self.n, 0)
+
+
+def skip_batches_loader(loader, n):
+    """A DataLoader over the dataset of loader whose iterator starts at batch n of the stream iter(loader) would
+    produce. The skipped batches are consumed as indices only (no dataset fetch, no collation). The global RNG is
+    consumed in the same order as iter(loader) followed by n next() calls (loader base seed, then the shuffle seed),
+    so batch n onward is identical; requires n < len(loader) (no epoch wrap)."""
+    if n >= len(loader.batch_sampler):
+        raise ValueError(f"skip_batches_loader: n = {n} >= {len(loader.batch_sampler)} batches in one pass")
+    return DataLoader(loader.dataset, batch_sampler=_SkipBatches(loader.batch_sampler, n),
+                      collate_fn=loader.collate_fn, num_workers=loader.num_workers, pin_memory=loader.pin_memory)
+
+
 def _resume_replays_original_dataloader(args) -> bool:
     return bool(
         getattr(args, "resume_replay_original_dataloader", False)
@@ -1914,6 +1941,11 @@ def make_parser():
              "(parent ckpt, L, start lr). Refuses to start without a loadable checkpoint.",
     )
     parser.add_argument(
+        "--resume_replay_fast", action="store_true",
+        help="With --resume_replay_original_dataloader: skip the parent's microbatches at the index level "
+             "(skip_batches_loader: same shuffle, no data fetched) instead of iterating the loader.",
+    )
+    parser.add_argument(
         "--resume_parent_grad_accum_steps", type=int, default=None,
         help="grad_accum_steps of the run that wrote the --resume_from checkpoint, when it differs from "
              "this run's (e.g. a batch-128 branch from a batch-16 trunk). Sets the "
@@ -3236,12 +3268,21 @@ def main():
     )
     if train_sampler is not None:
         train_sampler.set_epoch(sampler_epoch)
-    train_iter = iter(train_loader)
+    _fast_skip = (resume_state is not None and resume_replay_original_dataloader
+                  and getattr(args, "resume_replay_fast", False))
+    if _fast_skip:
+        if train_sampler is not None:
+            raise ValueError("--resume_replay_fast supports the single-process loader only")
+        microbatches_to_skip = resume_state["step"] * resume_parent_grad_accum(args)
+        train_iter = iter(skip_batches_loader(train_loader, microbatches_to_skip))
+        skipped = microbatches_to_skip
+    else:
+        train_iter = iter(train_loader)
     heldout_probe_iter = iter(eval_loader) if args.optim_heldout_probe else None
     if resume_state is not None and resume_replay_original_dataloader:
         microbatches_to_skip = resume_state["step"] * resume_parent_grad_accum(args)
-        skipped = 0
-        for _ in range(microbatches_to_skip):
+        skipped = microbatches_to_skip if _fast_skip else 0
+        for _ in range(0 if _fast_skip else microbatches_to_skip):
             try:
                 next(train_iter)
             except StopIteration:

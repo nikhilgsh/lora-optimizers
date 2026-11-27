@@ -411,3 +411,24 @@ def test_weight_ema_averaged_matches_manual_average():
         ema.update()
     want = (0.5 * 0.5 * vals[0] + 0.5 * vals[1]) / (1 - 0.5 ** 2)
     assert torch.allclose(ema.averaged(0.5)[id(p)], want)
+
+
+def test_skip_batches_loader_matches_iterating():
+    import torch
+    from torch.utils.data import DataLoader
+    from lora_playground.train import skip_batches_loader
+    ds = list(range(1000))
+    for workers in (0, 2):
+        mk = lambda: DataLoader(ds, batch_size=4, shuffle=True, drop_last=True, num_workers=workers)
+        torch.manual_seed(7)
+        it = iter(mk())
+        for _ in range(37):
+            next(it)
+        slow = [next(it).tolist() for _ in range(20)]
+        after_slow = torch.rand(1).item()
+        torch.manual_seed(7)
+        it = iter(skip_batches_loader(mk(), 37))
+        fast = [next(it).tolist() for _ in range(20)]
+        assert fast == slow and torch.rand(1).item() == after_slow
+        torch.manual_seed(8)
+        assert [next(iter(mk())).tolist()] != [slow[0]]      # the check can fail: another seed gives another stream
