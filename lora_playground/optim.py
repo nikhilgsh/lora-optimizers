@@ -5821,6 +5821,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["mmn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     store["xdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = names + self.DMM_STATE
+                    if self._dmm_fix in ("1", "self"):     # the window's within-update part of q (_dmm_self)
+                        store["qs"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+                        names = names + ("qs",)
                 if self._dense:        # lowrank_dense_ref (see _dense_init): dense EMA, C^-1/2 - I, "Td holds data"
                     store["Td"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
                     store["Th"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
@@ -5915,13 +5918,32 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # nref > 0 and xdok = 1 only, so a run resumed from a lowrank_diag_mm=False checkpoint (keys absent: the fresh
     # mlt = 1, xdok = 0 stay) does its first refresh as plain polon in the top-λ selection and starts learning at the
     # second. State per member: mlt, xd, mmA, mmB (d, fp32), mmn (MM steps taken), xdok.
+    #
+    # LORA_DMM_FIX=1 (default off; read at construction; "self" / "coord" = (i) / (ii) alone) corrects two estimator
+    # errors that are small over a full stationary window and dominate at the refresh warmup
+    # (tests/test_dmm_early.py, scripts/diag/dmm_early_toy.py):
+    #  (i) q is the diagonal of the square of a SAMPLE matrix. The window part of X is W = Σ_u w_u Z_uᵀ Z_u (one term
+    #      per sketch update, w_u = (1 - cb) cb^age), so diag((P X P)²) contains the within-update products
+    #      s_j = Σ_u w_u² diag(H_u²)_j, H_u = P Z_uᵀ Z_u P: the square of each update with itself, which is not zero
+    #      for a population with no leftover structure at all (one update of r rows is rank <= r: s = (tr H_u)² / r
+    #      at the least). `_dmm_self` accumulates s with the same probe columns (decay cb², reset at a re-seed) and the
+    #      step uses q <- max(q - s, h²)  (h² <= diag(H²): Cauchy-Schwarz, the value for a diagonal leftover).
+    #  (ii) the statistics are measured in the coordinates Dw = raw_prev ∘ mlt, while the new diagonal is
+    #      raw_now ∘ mlt_new. Relative to raw_now the old diagonal is m̃ = Dw / raw_now, not mlt (they differ by
+    #      raw_prev / raw_now: ~1/2 per warmup refresh while the Q / P EMA fills from its 1e-12 init):
+    #      mmA <- g mmA + (1 - g) a m̃²,   mmB <- g mmB + (1 - g) b m̃.
     DMM_STATE = ("mlt", "xd", "mmA", "mmB", "mmn", "xdok")
     _dmm = False
+    _dmm_fix = ""
 
     def _dmm_init(self, on, gamma, *, head_block_base, lowrank_floor_ref, lowrank_dside_power):
         self.lowrank_diag_mm = bool(on)
         self.lowrank_diag_mm_gamma = float(gamma)
         self._dmm = self.lowrank_diag_mm
+        fix = os.environ.get("LORA_DMM_FIX", "")       # "1": both corrections; "self" / "coord": (i) / (ii) alone
+        if fix not in ("", "0", "1", "self", "coord"):
+            raise ValueError(f"LORA_DMM_FIX must be 1, self or coord, got {fix!r}")
+        self._dmm_fix = fix if fix != "0" else ""
         if not self._dmm:
             return
         bad = self._dmm_requirements(head_block_base=head_block_base, lowrank_floor_ref=lowrank_floor_ref,
@@ -5964,10 +5986,24 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                              "--lowrank_diag_mm")
 
     @torch.no_grad()
-    def _dmm_step(self, idxs, js, jt, side, s, Y, Om, k):
+    def _dmm_self(self, s, idxs, side, Zw, cb):
+        """LORA_DMM_FIX=1: s <- cb² s + (1 - cb)² (d / p) Σ_c (H_u G)_jc², H_u G = P Zwᵀ (Zw P G), P = I - U Uᵀ, for
+        this sketch update's rows Zw (n, r, d) of store s (its own U and probe columns G): the within-update part of
+        q. Cost 4 d k p + 2 r d p multiply-adds per member."""
+        U, G = self._U(s), self._G(s, idxs, side)
+        Ut = U.transpose(-2, -1)
+        HG = Zw.transpose(-2, -1) @ (Zw @ (G - U @ (Ut @ G)))
+        HG = HG - U @ (Ut @ HG)
+        if "qs" not in s:      # the MM shadow's store (lowrank_dense_shadow): not registered in pair_state
+            s["qs"] = torch.zeros_like(s["xd"])
+        s["qs"].mul_(cb * cb).add_(HG.square().sum(-1), alpha=(1.0 - cb) ** 2 * G.shape[1] / G.shape[2])
+
+    @torch.no_grad()
+    def _dmm_step(self, idxs, js, jt, side, s, Y, Om, k, raw=None):
         """The MM step of members js (rows jt of store s) from their sketch Y and probe Om (n, d, l): returns
         (mlt_new, mmA_new, mmB_new, ran), ran (n,) bool. Members with no estimated U, no exact xd, or a legacy probe
-        keep their state (ran False). Nothing is written here (`_refresh_write` does, with the refit)."""
+        keep their state (ran False). Nothing is written here (`_refresh_write` does, with the refit). raw (n, d):
+        the floored Q / P EMA the new diagonal is relative to (read under LORA_DMM_FIX=1 only)."""
         d, p = Om.shape[1], Om.shape[2] - k
         mlt, mmA, mmB, xd = (s[x].index_select(0, jt) for x in ("mlt", "mmA", "mmB", "xd"))
         ran = (s["nref"].index_select(0, jt) > 0) & (s["xdok"].index_select(0, jt) > 0)
@@ -5981,6 +6017,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         q = HG.square().sum(-1) * (d / p)
         h = (xd - 2.0 * (U * YU).sum(-1) + ((U @ (Ut @ YU)) * U).sum(-1)).clamp_min(1e-12 * xd.mean(-1, keepdim=True))
         l = U.square().sum(-1)
+        if self._dmm_fix in ("1", "self") and "qs" in s:     # (i) the cross-update part of q
+            q = torch.maximum(q - s["qs"].index_select(0, jt), h.square())
+        if self._dmm_fix in ("1", "coord"):                  # (ii) the old diagonal relative to the current raw
+            mlt = s["Dw"].index_select(0, jt) / raw
         z = q.sum(-1, keepdim=True) / h.sum(-1, keepdim=True)
         g = torch.where(s["mmn"].index_select(0, jt) > 0, self.lowrank_diag_mm_gamma, 0.0).to(mlt.dtype).unsqueeze(-1)
         A = g * mmA + (1.0 - g) * (q + z * z * l) * mlt * mlt
@@ -5990,7 +6030,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if os.environ.get("LORA_DMM_LEVEL") == "unit":      # diagnostic: keep the multiplier's geometric mean at 1
             R = R / R.clamp_min(1e-30).log().mean(-1, keepdim=True).exp()       # (shape only; polon's level stays)
         # torch.where, not a blend: a skipped member's q, h may be anything (its xd is not the sketch's diagonal)
-        return torch.where(rn, R, mlt), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
+        return torch.where(rn, R, s["mlt"].index_select(0, jt)), torch.where(rn, A, mmA), torch.where(rn, B, mmB), ran
 
     # ── lowrank_dense_ref: the dense d-side metric (diagnostic reference, the ceiling of the rank-k part) ────────────
     # Per side a dense fp32 EMA of the second moment the sketch tracks, from the same rows Z (r x d; one-sided:
@@ -6205,6 +6245,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         s = self._lr_store_m[(self._lr_groups[tuple(idxs)], side)]
         Zw = Z * s["Dw"].rsqrt().unsqueeze(1)
         s["xd"].mul_(cb).add_(Zw.square().sum(1), alpha=1.0 - cb)
+        if self._dmm_fix in ("1", "self"):
+            self._dmm_self(s, idxs, side, Zw, cb)
         inc = Zw.transpose(-2, -1) @ torch.cat([Zw @ self._U(s), Zw @ self._G(s, idxs, side)], -1)
         if self._ny_resid:
             self._ny_ema(s, inc, cb)
@@ -8526,6 +8568,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Zw = self._hb_observe_side(idxs, side, Z, Zw, cb)
             if self._dmm:       # lowrank_diag_mm: the exact diagonal of the matrix Ny sketches, at Ny's own decay
                 s["xd"].mul_(cb).add_(Zw.square().sum(1), alpha=1.0 - cb)
+                if self._dmm_fix in ("1", "self"):
+                    self._dmm_self(s, idxs, side, Zw, cb)
             if self._dense:     # lowrank_dense_ref: the dense EMA of the same rows at the sketch's decay, EMA units
                 s["Td"].baddbmm_(Z.transpose(-2, -1), Z, beta=cb, alpha=1.0 - cb)
                 s["tdok"].fill_(1)
@@ -8885,7 +8929,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         floor = raw.amax(-1, keepdim=True) * 1e-12 + 1e-30
         dmm = None
         if self._dmm:     # lowrank_diag_mm: one MM step of the multiplier, then the refit in D_new = raw ∘ mlt_new
-            mlt_new, mmA_new, mmB_new, ran = self._dmm_step(idxs, js, jt, side, s, Y, Om, k)
+            mlt_new, mmA_new, mmB_new, ran = self._dmm_step(idxs, js, jt, side, s, Y, Om, k,
+                                                            raw=raw.clamp_min(floor))
             D_new = raw.clamp_min(floor) * mlt_new
             dmm = (D_new, mlt_new, mmA_new, mmB_new, ran)
             sc = (Dw / D_new).sqrt()
@@ -9007,6 +9052,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             # re-seed: Ny = R̂ Om now, so diag X = diag R̂ = 1 + Σ_i (K_i - 1) U_ji², with the U the step reads
             s["xd"].index_copy_(0, jt, 1.0 + (U.square() * (lam_k - 1.0).unsqueeze(1)).sum(-1))
             s["xdok"].index_fill_(0, jt, 1)
+            if "qs" in s:         # LORA_DMM_FIX=1: a new window starts at the re-seed
+                s["qs"].index_fill_(0, jt, 0.0)
         if self._lf_on:
             self._lf_refit(s, js)
 
