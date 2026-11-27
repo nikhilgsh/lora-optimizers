@@ -109,6 +109,9 @@ Findings:
     worse on none; polon 0.208); k_B 0.196/0.122 -> 0.022/0.014, v_A 0.156/0.199 -> 0.066/0.149, q_B 0.228/0.175 ->
     0.145/0.115, about the measured free-diagonal oracle. With D_FA the pass-1-selected fill level is z = 1 on every side:
     fill-at-1 (P3) is the self-consistent choice for the FA diagonal; polon's D = diag(T̃) double-counts the rank-k part.
+    Oracle refit started from D_FA + exact top-k (`scripts/diag/fa_oracle_refit.py`, `fa_oracle_refit_g*.json`, same
+    protocol as oracle_q): median 0.143, equal to the old oracle (0.143; FA's wins over it were ≤ 0.004), FA point 0.006
+    above it (max 0.009). FA closes (0.208 − 0.148)/(0.208 − 0.143) ≈ 92% of polon's median gap to the oracle.
     Open: the same with polon's estimator (sketch, EMA, warm start) instead of exact truth eigenpairs.
 
 ## Damping (current handling)

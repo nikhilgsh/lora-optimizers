@@ -1,0 +1,7 @@
+{"layer": 11, "module": "q_proj", "side": "A", "d": 2048, "fa_top": 0.2247, "oracle_fa": 0.2166, "oracle_fa_it": 575, "oracle_old": 0.2167, "polon": 0.2409, "dense_floor": 0.0341, "sec": 354.8331}
+{"layer": 11, "module": "q_proj", "side": "B", "d": 2048, "fa_top": 0.115, "oracle_fa": 0.1113, "oracle_fa_it": 600, "oracle_old": 0.1132, "polon": 0.1747, "dense_floor": 0.0322, "sec": 333.6246}
+{"layer": 11, "module": "k_proj", "side": "A", "d": 2048, "fa_top": 0.2285, "oracle_fa": 0.2198, "oracle_fa_it": 575, "oracle_old": 0.2201, "polon": 0.241, "dense_floor": 0.0345, "sec": 333.1022}
+{"layer": 11, "module": "k_proj", "side": "B", "d": 512, "fa_top": 0.0135, "oracle_fa": 0.0116, "oracle_fa_it": 600, "oracle_old": 0.0159, "polon": 0.1218, "dense_floor": 0.0074, "sec": 297.9746}
+{"layer": 11, "module": "v_proj", "side": "A", "d": 2048, "fa_top": 0.1486, "oracle_fa": 0.1412, "oracle_fa_it": 525, "oracle_old": 0.1418, "polon": 0.199, "dense_floor": 0.0159, "sec": 333.3445}
+{"layer": 11, "module": "v_proj", "side": "B", "d": 512, "fa_top": 0.012, "oracle_fa": 0.0116, "oracle_fa_it": 600, "oracle_old": 0.0117, "polon": 0.0273, "dense_floor": 0.0072, "sec": 162.5341}
+FA_ORACLE_REFIT_OK rows 6

@@ -1,0 +1,6 @@
+{"layer": 11, "module": "o_proj", "side": "A", "d": 2048, "fa_top": 0.2069, "oracle_fa": 0.1979, "oracle_fa_it": 600, "oracle_old": 0.1989, "polon": 0.2352, "dense_floor": 0.0257, "sec": 355.4465}
+{"layer": 11, "module": "o_proj", "side": "B", "d": 2048, "fa_top": 0.147, "oracle_fa": 0.1441, "oracle_fa_it": 600, "oracle_old": 0.1441, "polon": 0.1503, "dense_floor": 0.0373, "sec": 333.6049}
+{"layer": 11, "module": "gate_proj", "side": "A", "d": 2048, "fa_top": 0.2061, "oracle_fa": 0.1988, "oracle_fa_it": 600, "oracle_old": 0.1988, "polon": 0.2171, "dense_floor": 0.022, "sec": 332.959}
+{"layer": 11, "module": "up_proj", "side": "A", "d": 2048, "fa_top": 0.2054, "oracle_fa": 0.198, "oracle_fa_it": 550, "oracle_old": 0.1981, "polon": 0.2175, "dense_floor": 0.0201, "sec": 330.7957}
+{"layer": 11, "module": "down_proj", "side": "B", "d": 2048, "fa_top": 0.1199, "oracle_fa": 0.1179, "oracle_fa_it": 600, "oracle_old": 0.1179, "polon": 0.1242, "dense_floor": 0.0227, "sec": 333.0222}
+FA_ORACLE_REFIT_OK rows 5
