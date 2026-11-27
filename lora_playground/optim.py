@@ -6665,6 +6665,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for tag, Y in (("P", y_low(UP, KP, Dih)), ("M", y_low(UM, KM, Dih * mlt.rsqrt())),
                        ("diag", y_low(None, KP, Dih))):
             rec["cosT_" + tag] = ((Y * YTC).sum() / (((Y @ C) * Y).sum() * nT).sqrt()).item()
+        shard = os.environ.get("LORA_SHADOW_SHARD")       # "j/N": the level / idea scores of pairs with i % N == j only
+        if shard and i % int(shard.split("/")[1]) != int(shard.split("/")[0]):
+            self._shadow_next.pop((id(s), j), None)
+            return rec
         if pre is not None and j in pre["js"]:
             self._shadow_levels(rec, s, sm, j, pre)
             if "Y" in pre["P"]:
