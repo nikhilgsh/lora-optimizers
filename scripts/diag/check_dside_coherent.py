@@ -289,6 +289,45 @@ def main():
         check(f"{name}: cross-fitted scale = 1 + 2k/((n'-2)d) + level term: |mean - pred| <= 4 s.e. + 2e-4", abs(scale_cf.mean().item() - cf_pred) - 4 * se(scale_cf) - 2e-4, 0.0)
         print(f"       held-out scale: in-sample {1 + m / d:.4f}, cross-fitted {scale_cf.mean().item():.4f} (prediction {cf_pred:.4f}); mean excess of in-sample scalars {sum(exc_in) / trials:.4f}")
 
+    # heavy tails: multivariate-t rows with the same covariance (elliptical; fourth moments (ν-2)/(ν-4) times Gaussian)
+    nu, n, trials = 5.0, 4000, 1500
+    lam = torch.cat([torch.ones(d - k), torch.tensor([3.0, 4.0, 5.0, 7.0, 9.0, 12.0])])
+    pred = 2.0 / n * (k + k * (k - 1) / 2 + 1 + k * (d - k))
+    gaps = []
+    for _ in range(trials):
+        chi = torch.distributions.Chi2(nu).sample((n, 1))
+        Zs = torch.randn(n, d, generator=gen) * lam.sqrt() * ((nu - 2.0) / chi).sqrt()
+        Ch = Zs.T @ Zs / n
+        lh, Vh = torch.linalg.eigh(Ch)
+        Rh = core(Vh[:, d - k:], lh[d - k:], 1.0 / lh[:d - k].mean())
+        gaps.append((Rh.diagonal() * lam).sum().item() - d)
+    gaps = torch.tensor(gaps)
+    ratio = gaps.mean().item() / pred
+    print(f"       multivariate-t rows, ν = 5: mean gap / (5) = {ratio:.2f} ± {se(gaps) / pred:.2f} (Gaussian rows give 1; (ν-2)/(ν-4) = 3)")
+    check("multivariate-t rows: the Gaussian formula (5) underestimates the gap (4 s.e. above 1.5x; 1.5 - ratio + 4 s.e.)", 1.5 - ratio + 4 * se(gaps) / pred, 0.0)
+
+    # dependence within a block: each independent row repeated c times (c effective-row deficit); the general form of
+    # (5) in the block-level variances v_ij of C - C0 then predicts c times the independent-row value
+    c_rep, n, trials = 4, 4000, 1500
+    v_emp = torch.zeros(d, d)
+    gaps = []
+    for _ in range(trials):
+        Zs = (torch.randn(n // c_rep, d, generator=gen) * lam.sqrt()).repeat_interleave(c_rep, 0)
+        Ch = Zs.T @ Zs / n
+        v_emp += (Ch - torch.diag(lam)).square() / trials
+        lh, Vh = torch.linalg.eigh(Ch)
+        Rh = core(Vh[:, d - k:], lh[d - k:], 1.0 / lh[:d - k].mean())
+        gaps.append((Rh.diagonal() * lam).sum().item() - d)
+    gaps = torch.tensor(gaps)
+    ti, tb = lam[d - k:], lam[:d - k].mean()
+    vr = v_emp[d - k:, d - k:]
+    gen_pred = ((vr.diagonal() / ti.square()).sum() + ((vr / (ti[:, None] * ti[None, :])).sum() - (vr.diagonal() / ti.square()).sum())
+                + (2.0 * v_emp[d - k:, :d - k] * ((ti - tb) / (ti * tb))[:, None] / (ti[:, None] - lam[None, :d - k])).sum()
+                + c_rep * 2.0 / n).item()
+    print(f"       rows repeated {c_rep} times: mean gap {gaps.mean().item():.4f} ± {se(gaps):.4f}; (5) from measured v_ij {gen_pred:.4f}; independent-row value {pred:.4f}")
+    check("dependent rows: |mean gap - (5) with measured block-level variances| <= 4 s.e. + 8%", abs(gaps.mean().item() - gen_pred) - 4 * se(gaps) - 0.08 * gen_pred, 0.0)
+    check("dependent rows: the independent-row value is rejected (4 s.e. / |difference|)", 4 * se(gaps) / abs(gaps.mean().item() - pred), 1.0)
+
     print("[6] equivariance: the hypothesis and a witness of its failure when D is estimated")
     lam = spectra(d, k, gen)["generic"]
     V = orth(d, d, gen)
