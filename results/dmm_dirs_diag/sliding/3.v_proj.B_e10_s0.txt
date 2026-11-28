@@ -1,0 +1,44 @@
+[2s] step 100 polon 0.2373 fam 0.2208 dep 0.2210 θ +0.00 adopted True | refit(0) 0.2210 θ* -0.50 J* 0.2196 dep-J* +0.0014 dep-polon -0.0163
+[2s] step 110 polon 0.2367 fam 0.2167 dep 0.2184 θ +0.55 adopted True | refit(0) 0.2159 θ* -0.50 J* 0.2151 dep-J* +0.0033 dep-polon -0.0183
+[3s] step 120 polon 0.2190 fam 0.2028 dep 0.2023 θ -1.39 adopted True | refit(0) 0.2039 θ* -1.00 J* 0.2017 dep-J* +0.0007 dep-polon -0.0167
+[3s] step 130 polon 0.1967 fam 0.1860 dep 0.1825 θ -0.95 adopted True | refit(0) 0.1851 θ* -1.00 J* 0.1825 dep-J* -0.0000 dep-polon -0.0142
+[3s] step 140 polon 0.1812 fam 0.1832 dep 0.1832 θ +0.00 adopted False | refit(0) 0.1978 θ* -0.50 J* 0.1969 dep-J* -0.0137 dep-polon +0.0020
+[3s] step 150 polon 0.1803 fam 0.1740 dep 0.1740 θ +0.00 adopted False | refit(0) 0.2004 θ* -0.50 J* 0.1999 dep-J* -0.0259 dep-polon -0.0063
+[4s] step 160 polon 0.1690 fam 0.1608 dep 0.1798 θ -0.97 adopted True | refit(0) 0.1804 θ* -0.50 J* 0.1795 dep-J* +0.0004 dep-polon +0.0109
+[4s] step 170 polon 0.1761 fam 0.1681 dep 0.1699 θ -0.97 adopted True | refit(0) 0.1709 θ* -0.50 J* 0.1698 dep-J* +0.0001 dep-polon -0.0062
+[4s] step 180 polon 0.1822 fam 0.1726 dep 0.1769 θ -1.59 adopted True | refit(0) 0.1753 θ* -0.50 J* 0.1745 dep-J* +0.0025 dep-polon -0.0052
+[5s] step 190 polon 0.1868 fam 0.1766 dep 0.1826 θ -1.58 adopted True | refit(0) 0.1801 θ* -0.50 J* 0.1797 dep-J* +0.0029 dep-polon -0.0042
+[5s] step 200 polon 0.1859 fam 0.1770 dep 0.1812 θ -1.58 adopted True | refit(0) 0.1796 θ* -0.50 J* 0.1789 dep-J* +0.0023 dep-polon -0.0047
+[5s] step 210 polon 0.1816 fam 0.1746 dep 0.1796 θ -1.58 adopted True | refit(0) 0.1783 θ* -0.50 J* 0.1776 dep-J* +0.0020 dep-polon -0.0020
+[5s] step 220 polon 0.1776 fam 0.1731 dep 0.1771 θ -1.58 adopted True | refit(0) 0.1763 θ* -0.50 J* 0.1755 dep-J* +0.0016 dep-polon -0.0005
+[6s] step 230 polon 0.1760 fam 0.1698 dep 0.1698 θ +0.00 adopted False | refit(0) 0.1815 θ* +0.00 J* 0.1815 dep-J* -0.0117 dep-polon -0.0062
+[6s] step 240 polon 0.1871 fam 0.1812 dep 0.1812 θ +0.00 adopted False | refit(0) 0.1893 θ* -0.50 J* 0.1891 dep-J* -0.0079 dep-polon -0.0059
+[6s] step 250 polon 0.1797 fam 0.1736 dep 0.1736 θ +0.00 adopted False | refit(0) 0.1853 θ* +0.00 J* 0.1853 dep-J* -0.0117 dep-polon -0.0060
+[7s] step 260 polon 0.1839 fam 0.1763 dep 0.1739 θ -0.38 adopted True | refit(0) 0.1735 θ* +0.00 J* 0.1735 dep-J* +0.0004 dep-polon -0.0100
+[7s] step 270 polon 0.1715 fam 0.1654 dep 0.1592 θ -0.38 adopted True | refit(0) 0.1590 θ* +0.00 J* 0.1590 dep-J* +0.0002 dep-polon -0.0123
+[7s] step 280 polon 0.1710 fam 0.1655 dep 0.1597 θ +0.52 adopted True | refit(0) 0.1596 θ* +0.00 J* 0.1596 dep-J* +0.0001 dep-polon -0.0113
+[7s] step 290 polon 0.1693 fam 0.1643 dep 0.1643 θ +0.00 adopted False | refit(0) 0.1791 θ* +0.00 J* 0.1791 dep-J* -0.0148 dep-polon -0.0050
+[8s] step 300 polon 0.1708 fam 0.1661 dep 0.1661 θ +0.00 adopted False | refit(0) 0.1802 θ* +0.00 J* 0.1802 dep-J* -0.0141 dep-polon -0.0048
+EV {'step': 90, 'snapshot': 40, 'n_upd': 25, 'frm': 'own', 'to': 0.0, 'drop': 0.006, 'check': 0.0005, 'accept': True, 'n_refits': 12}
+EV {'step': 100, 'snapshot': 50, 'n_upd': 24, 'frm': 0.0, 'to': 0.1406, 'drop': 0.0, 'check': -0.0004, 'accept': False, 'n_refits': 9}
+EV {'step': 110, 'snapshot': 60, 'n_upd': 26, 'frm': 0.0, 'to': 0.5469, 'drop': 0.0034, 'check': 0.006, 'accept': True, 'n_refits': 11}
+EV {'step': 120, 'snapshot': 70, 'n_upd': 25, 'frm': 0.5469, 'to': -1.3906, 'drop': 0.013, 'check': 0.0051, 'accept': True, 'n_refits': 16}
+EV {'step': 130, 'snapshot': 80, 'n_upd': 24, 'frm': -1.3906, 'to': -0.9531, 'drop': 0.0025, 'check': 0.0005, 'accept': True, 'n_refits': 10}
+EV {'step': 140, 'snapshot': 90, 'n_upd': 26, 'frm': -0.9531, 'to': 'own', 'drop': 0.0238, 'check': 0.0125, 'accept': True, 'n_refits': 15}
+EV {'step': 150, 'snapshot': 100, 'n_upd': 25, 'frm': 'own', 'to': -1.8438, 'drop': 0.023, 'check': -0.0232, 'accept': False, 'n_refits': 13}
+EV {'step': 160, 'snapshot': 110, 'n_upd': 24, 'frm': 'own', 'to': -0.9688, 'drop': 0.0121, 'check': 0.0184, 'accept': True, 'n_refits': 14}
+EV {'step': 170, 'snapshot': 120, 'n_upd': 26, 'frm': -0.9688, 'to': -0.3438, 'drop': 0.0011, 'check': -0.0021, 'accept': False, 'n_refits': 11}
+EV {'step': 180, 'snapshot': 130, 'n_upd': 25, 'frm': -0.9688, 'to': -1.5938, 'drop': 0.0018, 'check': 0.0019, 'accept': True, 'n_refits': 11}
+EV {'step': 190, 'snapshot': 140, 'n_upd': 24, 'frm': -1.5938, 'to': -1.5781, 'drop': 0.0, 'check': 0.0002, 'accept': True, 'n_refits': 12}
+EV {'step': 200, 'snapshot': 150, 'n_upd': 26, 'frm': -1.5781, 'to': -0.2188, 'drop': 0.0103, 'check': -0.0133, 'accept': False, 'n_refits': 12}
+EV {'step': 210, 'snapshot': 160, 'n_upd': 25, 'frm': -1.5781, 'to': -1.6719, 'drop': 0.0, 'check': -0.0013, 'accept': False, 'n_refits': 9}
+EV {'step': 220, 'snapshot': 170, 'n_upd': 24, 'frm': -1.5781, 'to': -2.1406, 'drop': 0.0012, 'check': -0.0059, 'accept': False, 'n_refits': 11}
+EV {'step': 230, 'snapshot': 180, 'n_upd': 26, 'frm': -1.5781, 'to': 'own', 'drop': 0.0141, 'check': 0.0436, 'accept': True, 'n_refits': 12}
+EV {'step': 240, 'snapshot': 190, 'n_upd': 25, 'frm': 'own', 'to': 0.8906, 'drop': 0.0087, 'check': -0.0606, 'accept': False, 'n_refits': 12}
+EV {'step': 250, 'snapshot': 200, 'n_upd': 24, 'frm': 'own', 'to': 'own', 'drop': 0.0, 'check': 0.0, 'accept': False, 'n_refits': 11}
+EV {'step': 260, 'snapshot': 210, 'n_upd': 26, 'frm': 'own', 'to': -0.375, 'drop': 0.0036, 'check': 0.0005, 'accept': True, 'n_refits': 12}
+EV {'step': 270, 'snapshot': 220, 'n_upd': 25, 'frm': -0.375, 'to': -0.5625, 'drop': 0.0005, 'check': -0.0013, 'accept': False, 'n_refits': 9}
+EV {'step': 280, 'snapshot': 230, 'n_upd': 24, 'frm': -0.375, 'to': 0.5156, 'drop': 0.0031, 'check': 0.0009, 'accept': True, 'n_refits': 12}
+EV {'step': 290, 'snapshot': 240, 'n_upd': 26, 'frm': 0.5156, 'to': 'own', 'drop': 0.0283, 'check': 0.0103, 'accept': True, 'n_refits': 10}
+EV {'step': 300, 'snapshot': 250, 'n_upd': 25, 'frm': 'own', 'to': 1.1875, 'drop': 0.0301, 'check': -0.0227, 'accept': False, 'n_refits': 11}
+DMM_DIRS_SLIDING_OK 3.v_proj.B every 10 seed 0 rows 21 wall 8s
