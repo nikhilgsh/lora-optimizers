@@ -84,6 +84,32 @@ No spread exists for this pair at these steps. Dense is NOT a ceiling: it uses t
 and polon's learning rate. Current-recipe $k=256$ runs that differ in minor settings end between 0.3438 and 0.3450.
 The only $k=512$ runs on disk are in an older recipe (lr 0.01): 0.3561 against 0.3584 for $k=256$.
 
+## 3b. Full Φ algorithm at the settled configuration (δ = 1e-8, stride 1, one seed)
+
+Full Φ = tracker + moment-matching D-step (`--lowrank_track_diag`, commit cbf7ce48: raw running diagonal `oim`,
+first nonzero block whitened by its own diagonal). Logs `results/dmm_short/<tag>.out`, `results/phi_b128/`.
+
+| B16 eval loss | 200 | 600 | 1000 |
+|---|---|---|---|
+| polon `set_polon` | 0.5125 | 0.4687 | 0.4474 |
+| candidate `pq_cand` (tracker, polon's D, rebase) | 0.5115 | 0.4644 | 0.4442 |
+| candidate without rebase `cand_noreb` | 0.5095 | 0.4643 | 0.4447 |
+| full Φ `pq_phi` | 0.5113 | 0.4661 | 0.4456 |
+
+- Same-seed rerun spread (pq_* vs set_*) is 0.0001–0.0004 per step; the D-step costs 0.0012–0.0018 from step 400.
+- U storage: bf16 and int8 match fp32 (`set_phi32`, `set_phi_i8`); 4-bit stochastic rounding +0.006 (`set_phi_i4`).
+- Orthonormalization: G = XᵀX has median κ 8.5, worst 9654 (`results/orth_ns1/dump`); one-step NS variants
+  (ns1, ns1n, ns1r, ns1p) lose orthonormality (‖UᵀU − I‖ ≈ 1); Cholesky-QR and `gramns` hold.
+- Cross-scored on identical blocks (`--lowrank_track_shadow`, `xs_cand`, `xs_phi`): Φ's metric scores better on the
+  prequential Φ criterion on 69–100% of sides at step 1000 on both trajectories, while training worse. The criterion
+  does not rank training loss; overfitting is not the explanation.
+- Prequential descent cosine (`--lowrank_track_descent`, `xd_*`): every rule ≈ −5e-4 (overshoot); Φ − candidate
+  ≈ +1e-4 at d ≤ 2048, candidate better at d = 8192 late. Does not rank training loss either.
+- B128 (1125 steps, lr bracket 0.14/0.2/0.28, best 0.2): Φ − polon −0.0074 at step 125, +0.0016 at 1125; crossover
+  near step 500. Asymmetry: polon ran δ = 1e-4 and fp32 momentum, Φ δ = 1e-8 and bf16 momentum.
+- Optimizer step profile (`results/opt_profile/`): 204 ms (12.8% of the B16 step, 38% at B4); 58% is the eigh QR
+  refresh, apparently dead under one-sided (fix in progress).
+
 ## 4. What the studies established
 
 | finding | where |
@@ -132,8 +158,9 @@ The only $k=512$ runs on disk are in an older recipe (lr 0.01): 0.3561 against 0
 ## 7. In progress at handoff
 
 - Two 1000-step arms at the settled configuration (guard $10^{-8}$, stride 1): `set_polon` (job 7559955) and
-  `set_cand` (job 7559954, the candidate of Section 2). They end by themselves; logs `results/dmm_short/set_*.out`.
-  Step 100: 0.5375 and 0.5389.
+  `set_cand` (job 7559954, the candidate of Section 2), both finished; logs `results/dmm_short/set_*.out`.
+  Eval loss polon / candidate: step 200 0.5125 / 0.5116, 600 0.4687 / 0.4648, 1000 0.4474 / 0.4442 (candidate
+  reaches polon's step-1000 loss at about step 914). No spread exists at this configuration.
 - Implementation audit, stopped early: `results/impl_audit/findings.txt` (its scratch scripts beside it). The
   per-update rule is implemented exactly (model covariance within $6.3\times10^{-7}$ of a transcription of the note).
   Differences found, most severe first: (1) every arm but `set_*` at damping $10^{-4}$, stride 2; (2) `coh_t5`,
