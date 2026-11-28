@@ -1400,6 +1400,14 @@ def make_parser():
                              "shadow_dense_cos / raw_dense_cos (Frobenius cosine of each direction with the dense "
                              "metric's) and the same in the Td-weighted inner product (dense_cosT ...). Read-only; "
                              "not resumable. Default off.")
+    parser.add_argument("--lowrank_track_energy", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_descent with a "
+                             "--lowrank_track_shadow: log per side, for the main / shadow / raw d-side directions, "
+                             "the energy fraction in the tracked span (energy_span, energy_span_shU, energy_span_w), "
+                             "the curvature-weighted cost against the main model (energy_costN) and, with "
+                             "--lowrank_track_dense_cos, the dense average (energy_costT), and the energy in the "
+                             "top 1%% / 10%% coordinates by the main rule's kappa (energy_top1 / energy_top10). "
+                             "Read-only. Default off.")
     parser.add_argument("--lowrank_track_start", choices=["sketch", "first"], default="sketch",
                         help="kl-lowrank-polar-lora --lowrank_track oi: 'sketch' (default) = hand over from polon's "
                              "first refresh at a step >= 64; 'first' = start at the first sketch update from the "
@@ -2622,6 +2630,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_shadow=getattr(args, "lowrank_track_shadow", "off"),
         lowrank_track_descent=bool(getattr(args, "lowrank_track_descent", False)),  # forwarded both ways
         lowrank_track_dense_cos=bool(getattr(args, "lowrank_track_dense_cos", False)),  # forwarded both ways
+        lowrank_track_energy=bool(getattr(args, "lowrank_track_energy", False)),  # forwarded both ways
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2914,6 +2923,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                              getattr(args, "lowrank_track_descent", False)),
             "lowrank_track_dense_cos": getattr(optimizer, "lowrank_track_dense_cos",
                                                getattr(args, "lowrank_track_dense_cos", False)),
+            "lowrank_track_energy": getattr(optimizer, "lowrank_track_energy",
+                                            getattr(args, "lowrank_track_energy", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",

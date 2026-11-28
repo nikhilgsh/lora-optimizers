@@ -249,6 +249,10 @@ class OptimizerConfig:
     # main / shadow / raw direction with its direction, Frobenius (dense_cos ...) and Td-weighted (dense_cosT ...);
     # read-only.
     lowrank_track_dense_cos: bool = False
+    # lowrank_track="oi" with lowrank_track_descent and a lowrank_track_shadow: log per side where the main / shadow /
+    # raw d-side directions put their energy (tracked span, model- and Td-weighted cost, top-kappa coordinates);
+    # read-only.
+    lowrank_track_energy: bool = False
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
