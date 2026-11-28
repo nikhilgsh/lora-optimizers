@@ -1,0 +1,40 @@
+  step 200 c/polon        fit 0.0732 -> -0.0372 | score 0.1446 -> 0.1357 (path best 0.1348 at chunk 1 of 5; 127 evals, 10s)
+  step 200 c/mm           fit 0.0720 -> -0.0374 | score 0.1439 -> 0.1358 (path best 0.1349 at chunk 1 of 7; 191 evals, 5s)
+  step 200 c/fp           fit 0.0582 -> -0.0372 | score 0.1530 -> 0.1355 (path best 0.1347 at chunk 1 of 6; 163 evals, 4s)
+  step 200 c/plain        fit 0.3217 -> -0.0364 | score 0.3909 -> 0.1392 (path best 0.1392 at chunk 4 of 5; 172 evals, 4s)
+  step 200 c/rand         fit 0.3073 -> -0.0374 | score 0.2930 -> 0.1360 (path best 0.1358 at chunk 1 of 7; 216 evals, 5s)
+  step 200 a/fixed-diag   fit 0.0732 -> -0.0345 | score 0.1446 -> 0.1347 (path best 0.1341 at chunk 1 of 6; 199 evals, 3s)
+  step 200 b/fixed-basis  fit 0.0732 -> 0.0499 | score 0.1446 -> 0.1532 (path best 0.1446)
+  step 200 c/split16      fit 0.0777 -> -0.0495 | score 0.1688 -> 0.1528 (path best 0.1462 at chunk 3 of 16; 449 evals, 11s)
+  step 200 biased/polon   fit 0.2534 -> 0.2524 | score 0.1446 -> 0.1439 (path best 0.1439 at chunk 1 of 2; 83 evals, 1s)
+  step 200 biased/mm      fit 0.2525 -> 0.2525 | score 0.1439 -> 0.1439 (path best 0.1439 at chunk 1 of 1; 22 evals, 0s)
+  step 200 cv_c: validation 0.1596 -> best 0.1536 at chunk 2 of 30 (last 0.1635); refit score 0.1314
+  step 200 cv_a: validation 0.1596 -> best 0.1494 at chunk 2 of 30 (last 0.1575); refit score 0.1320
+  step 200 cv_ac: validation 0.1494 -> best 0.1494 at chunk 0 of 30 (last 0.1635); refit score 0.1320
+## 3.gate_proj.B step 200 J× on streams 4,5: diag 0.292 | polon sketch p3 0.150 p4 0.144 | exact top-256 lvl1 0.143 own 0.145 best 0.142 | mm 0.144 fp 0.153 | dense4 0.211 | opt_a 0.135 opt_b 0.153 cv_a 0.132 cv_c 0.131 cv_ac 0.132 | opt_c 0.136 (start rand, fit -0.037, path best 0.136) | biased 0.144 (its fit 0.252) | heavy []  [108s]
+transfer 200->250 polon3       frozen 0.144 live 0.144
+transfer 200->250 polon4       frozen 0.138 live 0.138
+transfer 200->250 topz         frozen 0.138 live 0.137
+transfer 200->250 fp           frozen 0.146 live 0.146
+transfer 200->250 opt_c        frozen 0.132 live 0.133
+transfer 200->250 opt_b        frozen 0.146 live 0.146
+transfer 200->250 biased       frozen 0.137 live 0.137
+transfer 200->250 cv_c         frozen 0.128 live 0.128
+transfer 200->250 cv_a         frozen 0.128 live 0.128
+transfer 200->250 cv_ac        frozen 0.128 live 0.128
+transfer 200->250 polon3_sim   frozen     - live 0.144
+transfer 200->250 polon4_sim   frozen     - live 0.138
+transfer 200->300 polon3       frozen 0.144 live 0.147
+transfer 200->300 polon4       frozen 0.138 live 0.141
+transfer 200->300 topz         frozen 0.134 live 0.136
+transfer 200->300 fp           frozen 0.142 live 0.146
+transfer 200->300 opt_c        frozen 0.138 live 0.143
+transfer 200->300 opt_b        frozen 0.143 live 0.147
+transfer 200->300 biased       frozen 0.133 live 0.136
+transfer 200->300 cv_c         frozen 0.134 live 0.138
+transfer 200->300 cv_a         frozen 0.133 live 0.136
+transfer 200->300 cv_ac        frozen 0.133 live 0.136
+transfer 200->300 polon3_sim   frozen     - live 0.148
+transfer 200->300 polon4_sim   frozen     - live 0.141
+FAMILY_CROSS_OK 3.gate_proj.B rows 1 of 1 total 122s
+EXIT rc=0
