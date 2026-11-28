@@ -1,0 +1,99 @@
+  step 64 k 256 start polon  J0 0.2531 -> 0.2510  (65 evals, 0.4s, last chunk gain 0.0e+00)
+  step 64 k 256 start mm     J0 0.2511 -> 0.2511  (14 evals, 0.1s, last chunk gain 1.2e-07)
+  step 64 k 256 start fa     J0 0.2925 -> 0.2516  (71 evals, 0.4s, last chunk gain 0.0e+00)
+  step 64 k 256 start plain  J0 0.2630 -> 0.2510  (64 evals, 0.3s, last chunk gain 0.0e+00)
+  step 64 k 256 start fac    J0 0.2820 -> 0.2514  (45 evals, 0.2s, last chunk gain 1.2e-07)
+  step 64 k 256 start rand   J0 0.7090 -> 0.2520  (71 evals, 0.4s, last chunk gain 0.0e+00)
+  step 64 k 256 round 0: joint 0.2510, exact top-k at its diagonal 0.2510, re-optimized 0.2510 (13 evals)
+  step 64 k 512 start polon  J0 0.1581 -> 0.1563  (39 evals, 0.4s, last chunk gain -6.0e-08)
+  step 64 k 512 start mm     J0 0.1565 -> 0.1565  (9 evals, 0.1s, last chunk gain 6.0e-08)
+  step 64 k 512 start k256   J0 0.1579 -> 0.1563  (60 evals, 0.4s, last chunk gain 1.2e-07)
+  step 64 k 512 start fa     J0 0.2107 -> 0.1585  (100 evals, 0.7s, last chunk gain 0.0e+00)
+  step 64 k 512 round 0: joint 0.1563, exact top-k at its diagonal 0.1563, re-optimized 0.1563 (10 evals)
+  step 64 k 1024 start polon  J0 0.0587 -> 0.0567  (37 evals, 0.8s, last chunk gain 0.0e+00)
+  step 64 k 1024 start mm     J0 0.0573 -> 0.0573  (21 evals, 0.4s, last chunk gain 1.8e-07)
+  step 64 k 1024 start k256   J0 0.0591 -> 0.0567  (50 evals, 0.9s, last chunk gain 6.0e-08)
+  step 64 k 1024 start fa     J0 0.1564 -> 0.0597  (70 evals, 1.1s, last chunk gain 0.0e+00)
+  step 64 k 1024 round 0: joint 0.0567, exact top-k at its diagonal 0.0567, re-optimized 0.0567 (13 evals)
+## 3.o_proj.B step 64: J_diag1 0.709 diag_opt 0.676 | k256: polon1 0.269 polonz 0.253 mm 0.251 joint 0.251 (polon, spread 0.001) topk@jointdiag 0.251 | k512: polon1 0.258 polonz 0.158 mm 0.156 joint 0.156 (k256, spread 0.002) topk@jointdiag 0.156 | k1024: polon1 0.258 polonz 0.059 mm 0.057 joint 0.057 (polon, spread 0.003) topk@jointdiag 0.057  [12s, fp32-fp64 1.2e-07]
+  step 200 k 256 start polon  J0 0.2066 -> 0.2051  (53 evals, 0.3s, last chunk gain 6.0e-08)
+  step 200 k 256 start mm     J0 0.2051 -> 0.2051  (14 evals, 0.1s, last chunk gain 6.0e-08)
+  step 200 k 256 start fa     J0 0.2435 -> 0.2057  (74 evals, 0.4s, last chunk gain 6.0e-08)
+  step 200 k 256 start plain  J0 0.2195 -> 0.2052  (40 evals, 0.2s, last chunk gain 0.0e+00)
+  step 200 k 256 start fac    J0 0.2293 -> 0.2051  (41 evals, 0.2s, last chunk gain 6.0e-08)
+  step 200 k 256 start rand   J0 0.5774 -> 0.2057  (61 evals, 0.3s, last chunk gain 2.4e-07)
+  step 200 k 256 round 0: joint 0.2051, exact top-k at its diagonal 0.2051, re-optimized 0.2051 (6 evals)
+  step 200 k 512 start polon  J0 0.1230 -> 0.1215  (41 evals, 0.4s, last chunk gain 1.2e-07)
+  step 200 k 512 start mm     J0 0.1216 -> 0.1216  (9 evals, 0.1s, last chunk gain 6.0e-08)
+  step 200 k 512 start k256   J0 0.1229 -> 0.1215  (54 evals, 0.4s, last chunk gain 1.2e-07)
+  step 200 k 512 start fa     J0 0.1682 -> 0.1255  (47 evals, 0.4s, last chunk gain 6.0e-08)
+  step 200 k 512 round 0: joint 0.1215, exact top-k at its diagonal 0.1215, re-optimized 0.1215 (13 evals)
+  step 200 k 1024 start polon  J0 0.0425 -> 0.0405  (40 evals, 0.9s, last chunk gain 6.0e-08)
+  step 200 k 1024 start mm     J0 0.0411 -> 0.0411  (33 evals, 0.4s, last chunk gain 4.2e-07)
+  step 200 k 1024 start k256   J0 0.0431 -> 0.0405  (40 evals, 0.9s, last chunk gain 0.0e+00)
+  step 200 k 1024 start fa     J0 0.1308 -> 0.0414  (84 evals, 1.2s, last chunk gain 1.8e-07)
+  step 200 k 1024 round 0: joint 0.0405, exact top-k at its diagonal 0.0405, re-optimized 0.0405 (12 evals)
+## 3.o_proj.B step 200: J_diag1 0.576 diag_opt 0.551 | k256: polon1 0.211 polonz 0.207 mm 0.205 joint 0.205 (polon, spread 0.001) topk@jointdiag 0.205 | k512: polon1 0.182 polonz 0.123 mm 0.122 joint 0.122 (k256, spread 0.004) topk@jointdiag 0.122 | k1024: polon1 0.182 polonz 0.043 mm 0.041 joint 0.040 (polon, spread 0.001) topk@jointdiag 0.040  [9s, fp32-fp64 1.2e-07]
+  step 300 k 256 start polon  J0 0.1961 -> 0.1946  (42 evals, 0.2s, last chunk gain 0.0e+00)
+  step 300 k 256 start mm     J0 0.1947 -> 0.1947  (22 evals, 0.1s, last chunk gain 1.2e-07)
+  step 300 k 256 start fa     J0 0.2325 -> 0.1950  (100 evals, 0.5s, last chunk gain 6.0e-08)
+  step 300 k 256 start plain  J0 0.2088 -> 0.1947  (40 evals, 0.3s, last chunk gain 0.0e+00)
+  step 300 k 256 start fac    J0 0.2177 -> 0.1947  (40 evals, 0.2s, last chunk gain 0.0e+00)
+  step 300 k 256 start rand   J0 0.5381 -> 0.1951  (37 evals, 0.3s, last chunk gain 0.0e+00)
+  step 300 k 256 round 0: joint 0.1946, exact top-k at its diagonal 0.1946, re-optimized 0.1946 (12 evals)
+  step 300 k 512 start polon  J0 0.1161 -> 0.1147  (40 evals, 0.4s, last chunk gain 6.0e-08)
+  step 300 k 512 start mm     J0 0.1148 -> 0.1148  (5 evals, 0.1s, last chunk gain 0.0e+00)
+  step 300 k 512 start k256   J0 0.1161 -> 0.1147  (41 evals, 0.4s, last chunk gain 0.0e+00)
+  step 300 k 512 start fa     J0 0.1599 -> 0.1175  (67 evals, 0.5s, last chunk gain 0.0e+00)
+  step 300 k 512 round 0: joint 0.1147, exact top-k at its diagonal 0.1147, re-optimized 0.1147 (12 evals)
+  step 300 k 1024 start polon  J0 0.0402 -> 0.0380  (37 evals, 0.9s, last chunk gain 0.0e+00)
+  step 300 k 1024 start mm     J0 0.0386 -> 0.0386  (31 evals, 0.4s, last chunk gain 3.0e-07)
+  step 300 k 1024 start k256   J0 0.0407 -> 0.0380  (67 evals, 1.1s, last chunk gain 1.2e-07)
+  step 300 k 1024 start fa     J0 0.1271 -> 0.0388  (72 evals, 1.2s, last chunk gain 1.2e-07)
+  step 300 k 1024 round 0: joint 0.0380, exact top-k at its diagonal 0.0380, re-optimized 0.0380 (17 evals)
+## 3.o_proj.B step 300: J_diag1 0.537 diag_opt 0.515 | k256: polon1 0.198 polonz 0.196 mm 0.195 joint 0.195 (polon, spread 0.000) topk@jointdiag 0.195 | k512: polon1 0.163 polonz 0.116 mm 0.115 joint 0.115 (polon, spread 0.003) topk@jointdiag 0.115 | k1024: polon1 0.163 polonz 0.040 mm 0.039 joint 0.038 (k256, spread 0.001) topk@jointdiag 0.038  [10s, fp32-fp64 8.6e-08]
+surrogate_jt check: fits max |ΔJ| 1.0e-14; frozen transfer 200->300 canon 0.3624 vs 0.3624
+transfer 200->210 k0 diag_opt frozen 0.548 live 0.548
+transfer 200->210 k256 polon1   frozen 0.265 live 0.264
+transfer 200->210 k256 polonz   frozen 0.264 live 0.263
+transfer 200->210 k256 mm       frozen 0.263 live 0.262
+transfer 200->210 k256 joint    frozen 0.263 live 0.262
+transfer 200->210 k512 polon1   frozen 0.243 live 0.243
+transfer 200->210 k512 polonz   frozen 0.216 live 0.215
+transfer 200->210 k512 mm       frozen 0.215 live 0.214
+transfer 200->210 k512 joint    frozen 0.215 live 0.214
+transfer 200->210 k1024 polon1   frozen 0.243 live 0.243
+transfer 200->210 k1024 polonz   frozen 0.183 live 0.182
+transfer 200->210 k1024 mm       frozen 0.183 live 0.181
+transfer 200->210 k1024 joint    frozen 0.183 live 0.182
+transfer 200->210 k2048 dense    frozen 0.172 live -
+transfer 200->250 k0 diag_opt frozen 0.533 live 0.532
+transfer 200->250 k256 polon1   frozen 0.331 live 0.329
+transfer 200->250 k256 polonz   frozen 0.332 live 0.331
+transfer 200->250 k256 mm       frozen 0.331 live 0.330
+transfer 200->250 k256 joint    frozen 0.331 live 0.330
+transfer 200->250 k512 polon1   frozen 0.316 live 0.315
+transfer 200->250 k512 polonz   frozen 0.307 live 0.306
+transfer 200->250 k512 mm       frozen 0.307 live 0.305
+transfer 200->250 k512 joint    frozen 0.307 live 0.305
+transfer 200->250 k1024 polon1   frozen 0.316 live 0.315
+transfer 200->250 k1024 polonz   frozen 0.294 live 0.293
+transfer 200->250 k1024 mm       frozen 0.294 live 0.292
+transfer 200->250 k1024 joint    frozen 0.294 live 0.293
+transfer 200->250 k2048 dense    frozen 0.295 live -
+transfer 200->300 k0 diag_opt frozen 0.524 live 0.523
+transfer 200->300 k256 polon1   frozen 0.362 live 0.361
+transfer 200->300 k256 polonz   frozen 0.363 live 0.362
+transfer 200->300 k256 mm       frozen 0.362 live 0.361
+transfer 200->300 k256 joint    frozen 0.362 live 0.361
+transfer 200->300 k512 polon1   frozen 0.351 live 0.349
+transfer 200->300 k512 polonz   frozen 0.345 live 0.343
+transfer 200->300 k512 mm       frozen 0.344 live 0.343
+transfer 200->300 k512 joint    frozen 0.344 live 0.342
+transfer 200->300 k1024 polon1   frozen 0.351 live 0.349
+transfer 200->300 k1024 polonz   frozen 0.335 live 0.334
+transfer 200->300 k1024 mm       frozen 0.335 live 0.333
+transfer 200->300 k1024 joint    frozen 0.335 live 0.333
+transfer 200->300 k2048 dense    frozen 0.337 live -
+JOINT_CEILING_OK 3.o_proj.B rows 3 of 3 total 36s
+EXIT rc=0
