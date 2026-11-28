@@ -1,0 +1,13 @@
+# PURPOSE: arm T1 of the coherent-rule training test: the per-update tracker (--lowrank_track oi, as kl_k3) rerun with the track_oi event every 100 steps (deployed level, held-out scale tr(Y_pre S)/d and the Theorem 2(c) selection scan per side; the scan is arm T4, logged only), llama32 openmath r256 b16 to step 600, same seed and launcher as the on-disk arms
+# REUSE_CHECK: results/dmm_short/kl_k3.out is this arm without the per-100-step event (started before the logging existed), so its levels and held-out scale between refresh ticks are not on disk; polon / level-fit / diag-fit / K1 / K1f / K3 are not rerun; derivation considered: the held-out scale of the tracker is not derived (Proposition 7 covers cross-fitted scalars on a fixed basis, not a basis that moves every update) and the replay measured it on six sides of one layer only
+# PREDICTION: eval loss equals kl_k3 (0.5374/0.5109/0.4948/0.4824/0.4733/0.4655) within the same-seed rerun range 0.0002-0.0004 per step (the event changes no state: bitwise on CPU); held-out scale within 0.8-1.2 by module kind; scan_swaps > 0 on most sides (one block's complement eigenvalues are sampling-inflated)
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=references on disk, not rerun; one_run=T1 logging and the T4 scan from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_t1
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t1 600 --lowrank_forward_est --lowrank_track oi --lowrank_track_log_every 100

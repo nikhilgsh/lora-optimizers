@@ -1,0 +1,13 @@
+# PURPOSE: arm T3 of the coherent-rule training test: the per-update tracker started at the first sketch update from the flat prior (--lowrank_track oi --lowrank_track_start first: U, K, level = exact minimizer on beta I + rho block; no polon sketch, no refresh at any step), llama32 openmath r256 b16 to step 600, same seed and launcher as the on-disk arms; tests whether the sketch can be removed entirely
+# REUSE_CHECK: results/dmm_short/kl_k3.out is the tracker handed over from polon's sketch at step 64 (the constant inherited from the replay), dgf_polon.out the sketch throughout; no on-disk run has the tracker before step 64; derivation considered: Proposition 8 gives the fixed points and their stability, not the transient from a flat prior, so the loss over the first 100 steps cannot be derived
+# PREDICTION: eval loss at step 100 above kl_k3's 0.5374 by 0.001-0.004 (the prior keeps weight 0.98^n, so the metric is near diagonal for the first ~70 steps where polon's warmup refreshes already deploy a rank part), and within 0.001 of kl_k3 at steps 400-600 (0.4824/0.4733/0.4655); no NaN; if step 100 is at or below kl_k3 the sketch warmup buys nothing
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=references on disk, not rerun; one_run=evals, track_oi levels / held-out scale / scan and forward estimates from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_t3
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t3 600 --lowrank_forward_est --lowrank_track oi --lowrank_track_start first --lowrank_track_log_every 100
