@@ -5529,7 +5529,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
-                 lowrank_level_rule="r1p", lowrank_diag_fit=False, **kwargs):
+                 lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5925,6 +5925,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._fwd_init(lowrank_forward_est, model, kwargs.get("adapter_name"))
         self._lvl_init(lowrank_level_fit, lowrank_select, lowrank_level_rule, cw_fold_apply=cw_fold_apply)
         self._dgf_init(lowrank_diag_fit, model, kwargs.get("adapter_name"))
+        self._oi_init(lowrank_track, cw_fold_apply=cw_fold_apply)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -6799,6 +6800,26 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # tensor ops with no host branch.
     # lowrank_select: "kl" (polon: the k Ritz pairs of largest KL mass λ - 1 - log λ) or "top" (largest λ, the
     # selection the lowrank_diag_mm refresh already uses).
+    # lowrank_level_rule "kl" / "klf": the level of the LINEAR criterion K(Y) = tr(Y C) - log det Y in the same family
+    # (results/online_linear/derivation.md of the linear-criterion study; checked by `selftest` of its
+    # scripts/diag/online_linear.py:242-250, :273-296). At any basis the minimizer over (K, ℓ) is
+    #     K_i = u_iᵀ C u_i   (polon's Ritz values),      ℓ = tr(P C) / (d - k)   (the mean of the complement),
+    # and the retained set is the k Ritz pairs of largest KL mass f(λ / ℓ) at the level's OWN value, which is the
+    # scan over contiguous complements of the sorted spectrum (retain the j smallest and the k - j largest, j = 0..p,
+    # minimizing (d - k) log ℓ_j - Σ_complement log λ): `_kl_scan`.
+    #   "kl"   in-sample, at the refresh, from what the refresh already holds: tr C = d in polon's coordinates (unit
+    #          diagonal), ℓ = (d - Σ_retained λ) / (d - k). Deployed with the basis it was computed for (no transfer).
+    #   "klf"  starts at "kl"'s value and, from the first sketch update after the refresh on, is the same formula on
+    #          the updates that arrived after the refresh (independent of the basis): ℓ = EMA_u[(‖Z̃_u‖² - ‖Z̃_u U‖²)] /
+    #          (d - k) + tr(P E) / (d - k), the EMA restarted at the refresh with the sketch's decay and normalized by
+    #          its weight, Z̃_u = Z_u (τ D0 / s0)^-1/2 in the CURRENT D0 = q / τ + δ (s0 = 1 - cb^t debiases the
+    #          zero-start average, so E[Z̃ᵀZ̃] + E has unit diagonal as the K it is compared with), E = δ / D0
+    #          (online_linear.py:387 "fresh_a", :537 "fresh_level_polonK": the fresh level with polon's K).
+    # No constant enters. The r1p accumulators keep running under both (the forward_est event then reports the
+    # quadratic rule's ratio for the same basis as level_next beside the deployed KL level).
+    KLF_STATE = ("kfn", "kfd")
+    _lvl_kl = False
+    _kl_stash = None
     LVL_ACC = ("lfa", "lff", "lfxb", "lfxe", "lfxg", "lfs1", "lfb", "lfe", "lfg", "lfc2", "lfnp")
     LVL_STATE = ("lvl", "lvw", "lvk") + LVL_ACC + ("lfw", "lfev", "lfs0")
     _lvl_on = False
@@ -6806,12 +6827,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _lvl_init(self, on, select, rule, *, cw_fold_apply):
         if select not in ("kl", "top"):
             raise ValueError(f"lowrank_select must be 'kl' or 'top', got {select!r}")
-        if rule not in ("r1p", "ls"):
-            raise ValueError(f"lowrank_level_rule must be 'r1p' or 'ls', got {rule!r}")
+        if rule not in ("r1p", "ls", "kl", "klf"):
+            raise ValueError(f"lowrank_level_rule must be 'r1p', 'ls', 'kl' or 'klf', got {rule!r}")
         self.lowrank_level_rule = str(rule)
         self.lowrank_select = str(select)
         self.lowrank_level_fit = bool(on)
         self._lvl_on = self.lowrank_level_fit
+        self._lvl_kl = self._lvl_on and rule in ("kl", "klf")
+        if rule in ("kl", "klf") and not on:
+            raise ValueError(f"lowrank_level_rule={rule!r} requires lowrank_level_fit")
+        if self._lvl_kl and select != "kl":
+            raise ValueError("lowrank_level_rule='kl' / 'klf' selects by KL mass at the level's own value: it "
+                             "requires lowrank_select='kl'")
         if self.lowrank_select == "top" and self._core_mat:
             raise ValueError("lowrank_select='top' requires lowrank_refresh_core='eigh'")
         if not self._lvl_on:
@@ -6852,8 +6879,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 st[x] = z(n)
             st["lfw"], st["lfev"] = z(n, d), z(n, d)
             st["lfZ"], st["lfP"], st["lfF"], st["lfF2"] = z(n, r, d), z(n, r, k), z(n, k, k), z(n, k)
+            if self.lowrank_level_rule == "klf":    # the fresh level's running numerator and weight (KLF_STATE)
+                st["kfn"], st["kfd"] = z(n), z(n)
             for j, i in enumerate(idxs):
-                for x in self.LVL_STATE:
+                for x in self.LVL_STATE + (self.KLF_STATE if self.lowrank_level_rule == "klf" else ()):
                     self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
 
     def _lvl_after_load(self):
@@ -6933,11 +6962,62 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return dict(a=a, f=f, b=b, e=e, g=g, w=w, kappa=kappa, ok=ok, level=kappa / w)
 
     @torch.no_grad()
+    @staticmethod
+    def _kl_scan(lam, d, k):
+        """Selection and level of the linear criterion from the refresh's Ritz values lam (n, l) ASCENDING, tr C = d:
+        retain the j smallest and the k - j largest, j = 0..l - k, minimizing (d - k) log ℓ_j - Σ log λ over the Ritz
+        values left in the complement (the unsketched directions are in every complement), ℓ_j = (d - Σ_retained λ) /
+        (d - k). Returns (sel (n, k) column indices, ℓ (n,), j (n,)); the k largest and level 1 where no ℓ_j > 0."""
+        n, ell = lam.shape
+        z = lam.new_zeros(n, 1)
+        c1, c2 = torch.cat([z, lam.cumsum(1)], 1), torch.cat([z, lam.log().cumsum(1)], 1)
+        js = torch.arange(ell - k + 1, device=lam.device)
+        lev = (d - (c1[:, js] + c1[:, ell:ell + 1] - c1[:, js + ell - k])) / (d - k)
+        val = (d - k) * lev.clamp_min(1e-30).log() - (c2[:, js + ell - k] - c2[:, js])
+        val = torch.where(lev > 0, val, torch.full_like(val, float("inf")))
+        jb = val.argmin(1)
+        okb = torch.isfinite(torch.gather(val, 1, jb.unsqueeze(1))[:, 0])
+        pos = torch.arange(k, device=lam.device).unsqueeze(0)
+        sel = torch.where(pos < jb.unsqueeze(1), pos, pos + (ell - k))
+        return sel, torch.where(okb, torch.gather(lev, 1, jb.unsqueeze(1))[:, 0], torch.ones_like(okb, dtype=lam.dtype)), jb
+
+    @torch.no_grad()
+    def _klf_observe(self, st, idxs, dkey, Z, U, cb):
+        """lowrank_level_rule="klf": fold one sketch update's rows Z (n, r, d) into the fresh level of the deployed
+        basis U and deploy it (members with a fitted basis; see the section comment)."""
+        d, k = U.shape[1], U.shape[2]
+        q = torch.stack([self.pair_state[i][dkey].float() for i in idxs])
+        tau = q.amax(-1, keepdim=True).clamp_min(1e-30)
+        # pair_state's diagonal here is the one BEFORE this step's update (step - 1 updates; the block's own row
+        # norms are not in its whitening, as in the replay)
+        s0 = 1.0 - self.curvature_beta ** max(int(self.pair_state[idxs[0]]["step"]) - 1, 1)
+        Dih = self._rdinv(q)
+        Zt = Z * (Dih * (s0 / tau).sqrt()).unsqueeze(1)
+        e = self._dense_delta() * Dih.square()
+        x = Zt.square().sum((1, 2)) - (Zt @ U).square().sum((1, 2))
+        st["kfn"].mul_(cb).add_(x, alpha=1.0 - cb)
+        st["kfd"].mul_(cb).add_(1.0 - cb)
+        lev = (st["kfn"] / st["kfd"] + e.sum(-1) - (U.square() * e.unsqueeze(-1)).sum((1, 2))) / (d - k)
+        st["lvl"].copy_(torch.where((st["nref"] > 0) & (lev > 0), lev, st["lvl"]))
+
+    @torch.no_grad()
     def _lvl_deploy(self, st, idxs, side, dkey, js, fit, step):
         """After polon's refresh of members js: deploy the ratio `fit` measured over the closing interval (taken
-        before the refit) with the new (U, K), and open the next interval on the new basis."""
+        before the refit) with the new (U, K), and open the next interval on the new basis. Under the rules "kl" /
+        "klf" the level is the in-sample one the refresh just computed for the new basis (`_kl_scan`)."""
         jt = torch.tensor(js, device=st["Dw"].device)
-        ok = (fit["ok"] & (st["nref"] > 1)).index_select(0, jt)     # the closing basis was a fitted one
+        if self._lvl_kl:
+            lev, jb = self._kl_stash
+            self._kl_stash = None
+            full = lambda v: torch.ones_like(st["lvl"]).index_copy_(0, jt, v.to(st["lvl"].dtype))
+            fit = {"level": full(lev), "w": full(lev.reciprocal()), "kappa": torch.ones_like(st["lvl"]),
+                   "ok": torch.ones_like(st["lvl"], dtype=torch.bool)}
+            st["nbot"] = full(jb)       # diagnostic: Ritz pairs retained from the bottom (store only)
+            if "kfn" in st:
+                st["kfn"].index_fill_(0, jt, 0.0); st["kfd"].index_fill_(0, jt, 0.0)
+            ok = fit["ok"].index_select(0, jt)
+        else:
+            ok = (fit["ok"] & (st["nref"] > 1)).index_select(0, jt)     # the closing basis was a fitted one
         one = torch.ones_like(ok, dtype=torch.float32)
         for x, v in (("lvl", fit["level"]), ("lvw", fit["w"]), ("lvk", fit["kappa"])):
             st[x].index_copy_(0, jt, torch.where(ok, v.index_select(0, jt), one))
@@ -7069,13 +7149,157 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lr_cache = {}
 
     def _dep_U(self, st):
-        """The basis the step applies on this store (fp32): lowrank_diag_fit's deployed U, else the store's own."""
-        return st["dgU"] if "dgU" in st else self._U(st).float()
+        """The basis the step applies on this store (fp32): lowrank_diag_fit's / lowrank_track's deployed U, else
+        the store's own."""
+        return st["dgU"] if "dgU" in st else st["oiU"] if "oiU" in st else self._U(st).float()
 
     @staticmethod
     def _dep_K(st):
         """The weights deployed with `_dep_U` (before the level)."""
-        return st["dgK"] if "dgK" in st else st["K"]
+        return st["dgK"] if "dgK" in st else st["oiK"] if "oiK" in st else st["K"]
+
+    # ── lowrank_track="oi": the linear criterion's per-update rule (no sketch, no probes, no refresh) ──────────────
+    # Variant "adfd_noD" of the linear-criterion study (scripts/diag/online_linear.py:53 = blocks "UKld", order
+    # "jacobi", U step "orth"; `adf_step` :64-119). Model covariance in the coordinates of D: ℓ P + U K Uᵀ (K diagonal,
+    # P = I - UUᵀ); one update with whitened block Z̃ (r x d) takes the exact block minimizers of
+    # K(.; β model + (1 - β) Z̃ᵀZ̃), β the running average's own decay per sketch update (cb^stride), every statistic
+    # at the basis BEFORE the block (V = Z̃ U, ρ = 1 - β):
+    #     U <- Q of QR(U diag(K) + (ρ / β) Z̃ᵀ V)       one orthogonal-iteration step on β model + ρ block  (:82-85)
+    #     K_i <- β K_i + ρ ‖V_i‖²                                                                       (:90, :108-109)
+    #     ℓ <- (β ((d - k) ℓ + Σ K) + ρ ‖Z̃‖² - Σ K_new) / (d - k)       the trace-conserving complement mean   (:81, :111)
+    # deployed as K / ℓ through `_lowrank_group` (the level, not fixed at 1). No rate other than β, no acceptance.
+    # D is polon's own diagonal, as now (the variant's D is the raw-diagonal running average, :80, :117):
+    # Z̃ = Z (τ D0 / s0)^-1/2 with the current D0 = q / τ + δ and s0 = 1 - cb^t (the debiased scale the replay starts
+    # on, :753).
+    # QR: the column scaling by K does not change Q (QR of X diag(1/K) has the same Q), so the orthonormalized matrix
+    # is U + (ρ / β) Z̃ᵀ (V / K), a perturbation of an orthonormal U; CholeskyQR2 in full fp32 (TF32 off), whose
+    # positive-diagonal R is the replay's sign convention (:85). `tests/test_track_oi.py` bounds ‖UᵀU - I‖.
+    # Start, as the replay (:750-754, --start 64 at :665): polon runs unchanged (sketch, warmup refreshes) until its
+    # first refresh at a step >= OI_START = 64; that refresh's (U, K) with ℓ = 1 is the initial state, and from then on
+    # the member takes no sketch update and no refresh. The refresh cadence survives only as the tick at which
+    # lowrank_forward_est closes and reopens its interval on the tracked metric as it stands.
+    # The update is formed during the step's statistics pass and committed after the step (`_oi_commit`), so one step
+    # reads one metric. State per member in pair_state (checkpointed): OI_STATE = U (fp32, unquantized), K, ℓ, on.
+    OI_STATE = ("oiU", "oiK", "oil", "oion")
+    OI_START = 64
+    _oi_on = False
+
+    def _oi_init(self, track, *, cw_fold_apply):
+        if track not in ("off", "oi"):
+            raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
+        self.lowrank_track = str(track)
+        self._oi_on = track == "oi"
+        self._oi_pending = {}
+        if not self._oi_on:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided'"),
+            (not self.cw_merged_fro or self.cw_merged_keep_split,
+             "cw_merged_fro without cw_merged_keep_split (a side's overall metric scale is then immaterial)"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off"),
+            (self._lvl_on or self._dgf_on, "lowrank_level_fit / lowrank_diag_fit off (the rule carries its own level)"),
+            (self._dmm, "lowrank_diag_mm off"),
+            (self._dense, "lowrank_dense_ref off"),
+            (self._core_mat, "lowrank_refresh_core='eigh'"),
+            (self._lf_on, "lowrank_floor_ref='diag_max'"),
+            (self._hb_on, "head_block_base='off'"),
+            (bool(cw_fold_apply), "cw_fold_apply off"),
+            (self._sk_batched or self._sk_fused, "cw_lowp_gemms without sketch_batched / sketch_fused"),
+            (bool(self._lowp_parts), "cw_lowp_gemms=''"),
+            (any("Uh" in st for st in self._lr_store.values()), "cw_step_fuse=''"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
+            (self.lowrank_stagger != 1, "lowrank_stagger=1"),
+            (getattr(self, "_rsw_on", False), "cw_rside_whiten='msign'"),
+            (float(self.lowrank_dside_power) != 1.0, "lowrank_dside_power=1"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_track='oi' requires " + ", ".join(bad))
+        for (gkey, side), st in self._lr_store.items():
+            idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
+            n, dev = len(idxs), st["Dw"].device
+            st["oiU"] = self._U(st).float().clone()
+            st["oiK"] = st["K"].clone()
+            st["oil"] = torch.ones((n,), dtype=torch.float32, device=dev)
+            st["oion"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+            for j, i in enumerate(idxs):
+                for x in self.OI_STATE:
+                    self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
+        self._lr_cache = {}
+
+    def _oi_after_load(self):
+        if not self._oi_on:
+            found = sorted({k for st in self.pair_state.values() for k in st
+                            if k.startswith(tuple(f"lr{x}_" for x in self.OI_STATE))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_track='oi' state ({', '.join(found[:4])}...); resume "
+                                 "with --lowrank_track oi")
+            return
+        self._oi_pending = {}
+        for st in self._lr_store.values():      # not tracking yet (also a flag-off checkpoint): polon's own pair
+            off = st["oion"] == 0
+            st["oiU"].copy_(torch.where(off.view(-1, 1, 1), self._U(st).float(), st["oiU"]))
+            st["oiK"].copy_(torch.where(off.view(-1, 1), st["K"], st["oiK"]))
+        self._lr_cache = {}
+
+    @staticmethod
+    def _cholqr2(X):
+        """Q of the QR of X (n, d, k) with positive-diagonal R, by two Cholesky-QR passes."""
+        for _ in range(2):
+            G = X.transpose(-2, -1) @ X
+            L, info = torch.linalg.cholesky_ex(0.5 * (G + G.transpose(-2, -1)))
+            if bool((info != 0).any()):
+                raise torch.linalg.LinAlgError("lowrank_track='oi': Gram of the orthogonal-iteration step not PD")
+            X = torch.linalg.solve_triangular(L, X.transpose(-2, -1), upper=False).transpose(-2, -1)
+        return X
+
+    @torch.no_grad()
+    def _oi_observe(self, s, idxs, side, Z, cb):
+        """One sketch update's rows Z (n, r, d) into the tracked (U, K, ℓ) of the members that are tracking (formed
+        here, committed by `_oi_commit` after the step). Returns True when every member tracks (no sketch update)."""
+        on = s["oion"] > 0
+        if not bool(on.any()):
+            return False
+        U, K, l = s["oiU"], s["oiK"], s["oil"]
+        d, k = U.shape[1], U.shape[2]
+        q = torch.stack([self.pair_state[i]["Q" if side == "A" else "P"].float() for i in idxs])
+        tau = q.amax(-1, keepdim=True).clamp_min(1e-30)
+        # pair_state's diagonal here is the one BEFORE this step's update (step - 1 updates; the block's own row
+        # norms are not in its whitening, as in the replay)
+        s0 = 1.0 - self.curvature_beta ** max(int(self.pair_state[idxs[0]]["step"]) - 1, 1)
+        rho = 1.0 - cb
+        with self._dgf_fp32():
+            Zt = Z * (self._rdinv(q) * (s0 / tau).sqrt()).unsqueeze(1)
+            V = Zt @ U
+            Un = self._cholqr2(U + (rho / cb) * (Zt.transpose(-2, -1) @ (V / K.unsqueeze(1))))
+            Kn = cb * K + rho * V.square().sum(1)
+            ln = (cb * ((d - k) * l + K.sum(-1)) + rho * Zt.square().sum((1, 2)) - Kn.sum(-1)) / (d - k)
+        self._oi_pending[(self._lr_groups[tuple(idxs)], side)] = (
+            torch.where(on.view(-1, 1, 1), Un, U), torch.where(on.view(-1, 1), Kn, K), torch.where(on, ln, l))
+        return bool(on.all())
+
+    def _oi_commit(self):
+        """The updates `_oi_observe` formed during this step become the metric of the next one."""
+        for key, (Un, Kn, ln) in self._oi_pending.items():
+            st = self._lr_store[key]
+            st["oiU"].copy_(Un); st["oiK"].copy_(Kn); st["oil"].copy_(ln)
+        self._oi_pending = {}
+
+    @torch.no_grad()
+    def _oi_seed(self, s, js, step):
+        """After polon's refresh of members js: its pair at level 1 is the deployed / initial state; a refresh at a
+        step >= OI_START hands the member over to the per-update rule."""
+        jt = torch.tensor(js, device=s["Dw"].device)
+        s["oiU"].index_copy_(0, jt, self._U(s).index_select(0, jt).float())
+        s["oiK"].index_copy_(0, jt, s["K"].index_select(0, jt))
+        s["oil"].index_fill_(0, jt, 1.0)
+        if int(step) >= self.OI_START:
+            s["oion"].index_fill_(0, jt, 1.0)
+        self._lr_cache = {}
 
     @staticmethod
     @contextlib.contextmanager
@@ -7402,7 +7626,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     Dx = Dih if mlt is None else Dih * mlt.rsqrt()
                     e = delta * Dx.square()
                     U = self._dep_U(st)
-                    w0, g = self._fwd_variants(self._dep_K(st), st.get("lvl") if self._lvl_on else None)
+                    w0, g = self._fwd_variants(self._dep_K(st), st.get("lvl") if self._lvl_on else st.get("oil"))
                     F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
                     f1, f2 = F.diagonal(dim1=-2, dim2=-1), (U.square() * e.square().unsqueeze(-1)).sum(1)
                     se, se2 = e.sum(-1, keepdim=True), e.square().sum(-1, keepdim=True)
@@ -7526,6 +7750,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for idxs, gkey in self._lr_groups.items():      # statistics give for the next one (before the refit)
                 for side in ("A", "B"):
                     st = self._lr_store[(gkey, side)]
+                    if "nbot" in st:    # rules "kl" / "klf": Ritz pairs the closing basis kept from the bottom
+                        for t, i in enumerate(idxs):
+                            if (i, side) in recs:
+                                recs[(i, side)]["kl_nbot"] = st["nbot"][t].item()
                     fit = {x: v.float().cpu() for x, v in self._lvl_fit(st, self.lowrank_level_rule).items()}
                     alt = "ls" if self.lowrank_level_rule == "r1p" else "r1p"        # the other rule, logged only
                     fit2 = self._lvl_fit(st, alt)
@@ -8406,6 +8634,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dense_after_load()                # after the cache clear: the seed reads the loaded U
         self._fwd = {}                          # lowrank_forward_est: the open interval is dropped (not checkpointed)
         self._dgf_after_load()                  # before the level's: its frame reads the deployed U
+        self._oi_after_load()
         self._lvl_after_load()
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
@@ -8856,6 +9085,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 K = (self._store(list(idxs), side)["FK" if self._lf_on else "K"][j])
                 if self._dgf_on:      # lowrank_diag_fit: the deployed weights
                     K = self._store(list(idxs), side)["dgK"][j]
+                if self._oi_on:       # lowrank_track="oi": the tracked weights at their level
+                    K = self._store(list(idxs), side)["oiK"][j] / self._store(list(idxs), side)["oil"][j]
                 if self._lvl_on:      # lowrank_level_fit: the deployed weights (the metric up to its overall scale)
                     K = K / self._store(list(idxs), side)["lvl"][j]
                 return D.square().reciprocal().cpu(), U.float().cpu(), K.float().cpu()
@@ -9201,6 +9432,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
 
     def enable_step_compile(self, *a, **kw):
+        if self._oi_on:
+            raise ValueError("lowrank_track='oi' is eager-only: the compiled optimizer step is not supported (the "
+                             "model's --compile is unaffected).")
         if self._dgf_on:
             raise ValueError("lowrank_diag_fit is eager-only: the compiled optimizer step is not supported (the "
                              "model's --compile is unaffected).")
@@ -9629,6 +9863,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 continue
             else:
                 U, lam = self._U(s), s["K"]
+                if self._oi_on:       # lowrank_track="oi": the tracked pair at its own level
+                    U, lam = s["oiU"], s["oiK"] / s["oil"].unsqueeze(-1)
                 if self._dgf_on:      # lowrank_diag_fit: the pair deployed in the coordinates D0 ∘ dgm
                     if not torch.equal(s["dgm"], s["dgmU"]):
                         raise RuntimeError("lowrank_diag_fit: the diagonal multiplier moved without a refit of the "
@@ -9812,10 +10048,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._dgf_observe(idxs, side, Z)
             else:
                 Ud = U
+            if self._oi_on:     # lowrank_track="oi": tracking members take the per-update rule, not the sketch
+                if self._oi_observe(s, idxs, side, Z, cb):
+                    continue
+                U = self._U(s)  # members still on polon's chain: its own probe
             G = self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             if self._lvl_on:    # lowrank_level_fit: this update against the previous one, off the deployed basis
                 self._lvl_observe(s, Z, Ud, cb)
+                if self.lowrank_level_rule == "klf":
+                    self._klf_observe(s, idxs, "Q" if side == "A" else "P", Z, Ud, cb)
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
             if self._ny_resid:
@@ -10041,6 +10283,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
                 s, js = self._refresh_due(idxs, gkey, side, dkey, step, force)
+                if js and self._oi_on:      # lowrank_track="oi": tracking members are never refit
+                    on = s["oion"].tolist()
+                    js = [j for j in js if not on[j]]
                 if js:
                     if self._pq_on:     # lowrank_floor_ref="prequential": choose c on the closing window first
                         self._pq_select(s, js, step)
@@ -10053,6 +10298,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     self._refresh_members(idxs, js, side, dkey, s, step)
                     if self._dgf_on:    # ... then the new direction d1, D = D0 exp(θ d1) and the rank part in it
                         self._dgf_open(s, idxs, gkey, side, js, step)
+                    if self._oi_on:     # lowrank_track="oi": the refreshed pair is the (initial) tracked state
+                        self._oi_seed(s, js, step)
                     if self._lvl_on:    # ... deployed with the new fit; the next interval opens on the new basis
                         self._lvl_deploy(s, idxs, side, dkey, js, lvl_fit, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
@@ -10304,7 +10551,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
         top = dmm is not None or self.lowrank_select == "top"       # largest λ (lowrank_diag_mm, lowrank_select)
-        sel = torch.argsort(lam if top else lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+        if self._lvl_kl:    # lowrank_level_rule "kl" / "klf": KL mass at the level's own value, and that level
+            sel, lev, jb = self._kl_scan(lam, d, k)
+            self._kl_stash = (lev, jb)
+        else:
+            sel = torch.argsort(lam if top else lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
         lam_k = torch.gather(lam, 1, sel)
         U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
         if over:
@@ -10500,6 +10751,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if gate_log:
             ny0 = [self._ny_get(s).clone() for s in self._lr_store.values()]
         loss = super().step(closure)
+        if self._oi_on:
+            self._oi_commit()
         if getattr(self, "_sk_batched", False) and self._sk_on:
             self._sk_pending += 1
             if self._sk_pending == self.SKETCH_BATCH_M:
@@ -20502,6 +20755,7 @@ def build_optimizer(
     lowrank_select: str = "kl",
     lowrank_level_rule: str = "r1p",
     lowrank_diag_fit: bool = False,
+    lowrank_track: str = "off",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -20584,10 +20838,10 @@ def build_optimizer(
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
-                      "lowrank_level_rule", "lowrank_diag_fit"} - CONFIG_FIELDS
+                      "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
-                           or lowrank_level_rule != "r1p" or lowrank_diag_fit):
+                           or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
