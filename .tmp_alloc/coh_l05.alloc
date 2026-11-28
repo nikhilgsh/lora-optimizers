@@ -1,0 +1,13 @@
+# PURPOSE: diagnostic level ladder, arm c = 0.5 (not a proposed rule): polon + --lowrank_level_fit --lowrank_level_rule kl with the deployed level multiplied by 0.5 (--lowrank_level_scale 0.5), llama32 openmath r256 b16 to step 600, same seed and launcher; tests whether training loss is monotone in the level
+# REUSE_CHECK: results/dmm_short/kl_k1.out is c = 1 on the same code path (not rerun), dgf_lvl.out the quadratic rule's level, dgf_polon.out level 1; no on-disk run scales a level; derivation considered: both criteria put their optimum at their own level, so neither predicts a loss that keeps falling below the KL level; the hypothesis is about the polar step after preconditioning and has no derivation yet
+# PREDICTION: under the hypothesis eval loss is monotone in c: c = 0.5 below kl_k1 (0.5096/0.4940/0.4823 at 200/300/400) by more than the rerun range 0.0004, c = 2 above it and near the quadratic arm (0.5116/0.4963/0.4845); if c = 0.5 is above kl_k1 the hypothesis is refuted and the KL level is at or below the loss optimum
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=c = 1 and the other levels on disk, not rerun; one_run=evals, deployed levels and forward estimates from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_l05
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_l05 600 --lowrank_forward_est --lowrank_level_fit --lowrank_level_rule kl --lowrank_level_scale 0.5

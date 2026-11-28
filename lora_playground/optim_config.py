@@ -221,6 +221,20 @@ class OptimizerConfig:
     # by the linear criterion's per-update rule: one orthogonal-iteration step of U on β model + (1 - β) block, K by
     # its running average at the pre-block basis, and the trace-conserving level of the complement (K / level deployed).
     lowrank_track: str = "off"
+    # lowrank_track="oi" options (optim.py, the section above `_oi_init`): the criterion's per-update diagonal in the
+    # curvature-scaled form with its derived stability guard; start at the first sketch update from the flat prior
+    # (no sketch, no refresh) instead of polon's refresh at step >= 64; a "track_oi" event every N steps (level,
+    # held-out scale, selection scan; 0 = off).
+    lowrank_track_diag: bool = False
+    lowrank_track_start: str = "sketch"
+    lowrank_track_log_every: int = 0
+    # DIAGNOSTIC: the level deployed by lowrank_level_rule="kl" times this constant (1 = the rule).
+    lowrank_level_scale: float = 1.0
+    # lowrank_track="oi": the constrained family K_i >= level (weights below the level are pooled into it, per update).
+    lowrank_track_floor: bool = False
+    # lowrank_track="oi": re-express (U, K, level) in each block's diagonal before the update (polon's diagonal moves
+    # every step; without this the state stays in the coordinates it was accumulated in).
+    lowrank_track_rebase: bool = False
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

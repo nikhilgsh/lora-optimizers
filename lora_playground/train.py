@@ -1360,6 +1360,28 @@ def make_parser():
                              "sketch and its refreshes by the linear criterion's per-update rule (one "
                              "orthogonal-iteration step of U, running-average K at the pre-update basis, "
                              "trace-conserving level of the complement). Eager optimizer step only. Default off.")
+    parser.add_argument("--lowrank_track_diag", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: also move the d-side diagonal per update by "
+                             "the criterion's condition (Y M)_jj = 1, step in log D divided by the diagonal of its "
+                             "curvature, with the derived stability guard. Default off.")
+    parser.add_argument("--lowrank_track_floor", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: the constrained family K_i >= level: after "
+                             "each update the weights below the level are pooled into it (the criterion's exact "
+                             "constrained minimizer at the tracked basis). Default off.")
+    parser.add_argument("--lowrank_track_rebase", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: re-express the tracked (U, K, level) in each "
+                             "block's diagonal before the update (U <- orth(S U), Rayleigh quotients and the trace "
+                             "identity on S N S, s = (D_old / D_new)^1/2). Default off.")
+    parser.add_argument("--lowrank_track_start", choices=["sketch", "first"], default="sketch",
+                        help="kl-lowrank-polar-lora --lowrank_track oi: 'sketch' (default) = hand over from polon's "
+                             "first refresh at a step >= 64; 'first' = start at the first sketch update from the "
+                             "flat prior (no sketch, no refresh at all).")
+    parser.add_argument("--lowrank_track_log_every", type=int, default=0,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: emit a 'track_oi' event every N steps "
+                             "(level, held-out scale, selection scan per side). 0 = off.")
+    parser.add_argument("--lowrank_level_scale", type=float, default=1.0,
+                        help="DIAGNOSTIC (not a rule): multiply the level deployed by --lowrank_level_rule kl by "
+                             "this constant. Default 1.")
     parser.add_argument("--lowrank_select", choices=["kl", "top"], default="kl",
                         help="kl-lowrank-polar-lora: which k Ritz pairs a refresh keeps: 'kl' (largest KL mass "
                              "λ - 1 - log λ; default) or 'top' (largest λ).")
@@ -2561,6 +2583,12 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_level_rule=getattr(args, "lowrank_level_rule", "r1p"),
         lowrank_diag_fit=bool(getattr(args, "lowrank_diag_fit", False)),    # forwarded both ways (True and False)
         lowrank_track=getattr(args, "lowrank_track", "off"),
+        lowrank_track_diag=bool(getattr(args, "lowrank_track_diag", False)),      # forwarded both ways
+        lowrank_track_start=getattr(args, "lowrank_track_start", "sketch"),
+        lowrank_track_floor=bool(getattr(args, "lowrank_track_floor", False)),    # forwarded both ways
+        lowrank_track_rebase=bool(getattr(args, "lowrank_track_rebase", False)),  # forwarded both ways
+        lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
+        lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
         lowrank_probe=getattr(args, "lowrank_probe", "gauss"),
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
@@ -2836,6 +2864,16 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_level_rule": getattr(optimizer, "lowrank_level_rule", getattr(args, "lowrank_level_rule", "r1p")),
             "lowrank_diag_fit": getattr(optimizer, "lowrank_diag_fit", getattr(args, "lowrank_diag_fit", False)),
             "lowrank_track": getattr(optimizer, "lowrank_track", getattr(args, "lowrank_track", "off")),
+            "lowrank_track_diag": getattr(optimizer, "lowrank_track_diag", getattr(args, "lowrank_track_diag", False)),
+            "lowrank_track_floor": getattr(optimizer, "lowrank_track_floor",
+                                           getattr(args, "lowrank_track_floor", False)),
+            "lowrank_track_rebase": getattr(optimizer, "lowrank_track_rebase",
+                                            getattr(args, "lowrank_track_rebase", False)),
+            "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
+                                           getattr(args, "lowrank_track_start", "sketch")),
+            "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",
+                                               getattr(args, "lowrank_track_log_every", 0)),
+            "lowrank_level_scale": getattr(optimizer, "lowrank_level_scale", getattr(args, "lowrank_level_scale", 1.0)),
             "lowrank_probe": getattr(optimizer, "lowrank_probe", getattr(args, "lowrank_probe", "gauss")),
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
             "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),
