@@ -1,0 +1,270 @@
+## 3.down_proj.A d=8192 step 100 target full: polon 0.903 | c=0 0.903 c=1 (diag T*) 0.902 c=4 0.899 c=16 0.893 c=64 0.887 c=inf (diag M) 0.882 | best c [inf, inf] -> 0.882 | J-optimal diagonal 0.738
+   causal alone: xa0.9 0.915 xa0.99 0.914 xb 0.949 xc16 0.953 xc64 0.948 | q+c (4/16/64): xa0.9 0.902/0.901/0.900 xa0.99 0.902/0.900/0.896 xb 0.903/0.903/0.903 xc16 0.903/0.903/0.905 xc64 0.903/0.903/0.903
+## 3.down_proj.A d=8192 step 100 target var: polon 0.894 | c=0 0.894 c=1 (diag T*) 0.893 c=4 0.890 c=16 0.884 c=64 0.878 c=inf (diag M) 0.872 | best c [inf, inf] -> 0.872 | J-optimal diagonal 0.731
+   causal alone: xa0.9 0.907 xa0.99 0.906 xb 0.945 xc16 0.948 xc64 0.944 | q+c (4/16/64): xa0.9 0.893/0.892/0.891 xa0.99 0.893/0.891/0.887 xb 0.894/0.894/0.894 xc16 0.894/0.894/0.896 xc64 0.894/0.894/0.894
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.59/82.89 M 0.81/91.09 V 0.57/81.25 | ρ(Dopt/diagT, diagM/diagT) 0.89
+   xa0.9   vs M ρ 0.40 slope 0.77 | vs cov ρ 0.40 slope 1.08 | negative: 0.22 of coordinates, 0.15 of the top-10% diag(M) ones, 0.08 of |mass|
+   xa0.99  vs M ρ 0.72 slope 0.89 | vs cov ρ 0.69 slope 1.16 | negative: 0.05 of coordinates, 0.02 of the top-10% diag(M) ones, 0.01 of |mass|
+   xb      vs M ρ -0.62 slope 0.78 | vs cov ρ -0.58 slope 1.02 | negative: 0.90 of coordinates, 0.95 of the top-10% diag(M) ones, 0.96 of |mass|
+   xc16    vs M ρ -0.34 slope 0.67 | vs cov ρ -0.31 slope 1.00 | negative: 0.70 of coordinates, 0.80 of the top-10% diag(M) ones, 0.81 of |mass|
+   xc64    vs M ρ -0.59 slope 0.63 | vs cov ρ -0.64 slope 0.99 | negative: 0.95 of coordinates, 0.95 of the top-10% diag(M) ones, 0.99 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 1.00 | diag + exact top-256 (own level): polon 0.430 c1 0.429 c16 0.432 cinf 0.443
+## 3.down_proj.A d=8192 step 200 target full: polon 0.899 | c=0 0.899 c=1 (diag T*) 0.898 c=4 0.895 c=16 0.890 c=64 0.883 c=inf (diag M) 0.877 | best c [inf, inf] -> 0.877 | J-optimal diagonal 0.735
+   causal alone: xa0.9 0.913 xa0.99 0.911 xb 0.947 xc16 0.952 xc64 0.946 | q+c (4/16/64): xa0.9 0.897/0.895/0.892 xa0.99 0.897/0.895/0.890 xb 0.899/0.899/0.899 xc16 0.899/0.899/0.900 xc64 0.899/0.899/0.899
+## 3.down_proj.A d=8192 step 200 target var: polon 0.891 | c=0 0.890 c=1 (diag T*) 0.889 c=4 0.887 c=16 0.881 c=64 0.874 c=inf (diag M) 0.868 | best c [inf, inf] -> 0.868 | J-optimal diagonal 0.729
+   causal alone: xa0.9 0.906 xa0.99 0.904 xb 0.943 xc16 0.949 xc64 0.942 | q+c (4/16/64): xa0.9 0.889/0.887/0.884 xa0.99 0.889/0.887/0.882 xb 0.891/0.891/0.891 xc16 0.891/0.891/0.892 xc64 0.891/0.891/0.891
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.58/81.27 M 0.81/90.19 V 0.56/79.75 | ρ(Dopt/diagT, diagM/diagT) 0.90
+   xa0.9   vs M ρ 0.52 slope 0.84 | vs cov ρ 0.48 slope 1.12 | negative: 0.17 of coordinates, 0.09 of the top-10% diag(M) ones, 0.06 of |mass|
+   xa0.99  vs M ρ 0.80 slope 0.94 | vs cov ρ 0.74 slope 1.19 | negative: 0.03 of coordinates, 0.01 of the top-10% diag(M) ones, 0.00 of |mass|
+   xb      vs M ρ -0.80 slope 0.84 | vs cov ρ -0.75 slope 1.01 | negative: 0.96 of coordinates, 0.99 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ -0.39 slope 0.63 | vs cov ρ -0.36 slope 0.94 | negative: 0.72 of coordinates, 0.83 of the top-10% diag(M) ones, 0.86 of |mass|
+   xc64    vs M ρ -0.83 slope 0.94 | vs cov ρ -0.82 slope 1.18 | negative: 0.98 of coordinates, 1.00 of the top-10% diag(M) ones, 1.00 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 1.00 | diag + exact top-256 (own level): polon 0.418 c1 0.417 c16 0.421 cinf 0.432
+## 3.down_proj.A d=8192 step 300 target full: polon 0.898 | c=0 0.897 c=1 (diag T*) 0.897 c=4 0.895 c=16 0.891 c=64 0.884 c=inf (diag M) 0.878 | best c [inf, inf] -> 0.878 | J-optimal diagonal 0.733
+   causal alone: xa0.9 0.912 xa0.99 0.909 xb 0.945 xc16 0.950 xc64 0.945 | q+c (4/16/64): xa0.9 0.898/0.897/0.895 xa0.99 0.898/0.896/0.893 xb 0.898/0.898/0.899 xc16 0.899/0.899/0.900 xc64 0.898/0.898/0.899
+## 3.down_proj.A d=8192 step 300 target var: polon 0.893 | c=0 0.892 c=1 (diag T*) 0.891 c=4 0.889 c=16 0.885 c=64 0.878 c=inf (diag M) 0.872 | best c [inf, inf] -> 0.872 | J-optimal diagonal 0.729
+   causal alone: xa0.9 0.907 xa0.99 0.904 xb 0.942 xc16 0.947 xc64 0.942 | q+c (4/16/64): xa0.9 0.892/0.891/0.890 xa0.99 0.892/0.891/0.887 xb 0.893/0.893/0.893 xc16 0.893/0.893/0.894 xc64 0.893/0.893/0.893
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.57/79.99 M 0.79/89.76 V 0.56/78.97 | ρ(Dopt/diagT, diagM/diagT) 0.90
+   xa0.9   vs M ρ 0.34 slope 0.80 | vs cov ρ 0.31 slope 1.07 | negative: 0.30 of coordinates, 0.20 of the top-10% diag(M) ones, 0.15 of |mass|
+   xa0.99  vs M ρ 0.70 slope 0.91 | vs cov ρ 0.67 slope 1.16 | negative: 0.07 of coordinates, 0.02 of the top-10% diag(M) ones, 0.01 of |mass|
+   xb      vs M ρ -0.83 slope 0.93 | vs cov ρ -0.77 slope 1.07 | negative: 0.97 of coordinates, 0.99 of the top-10% diag(M) ones, 1.00 of |mass|
+   xc16    vs M ρ -0.37 slope 0.68 | vs cov ρ -0.33 slope 0.96 | negative: 0.71 of coordinates, 0.82 of the top-10% diag(M) ones, 0.83 of |mass|
+   xc64    vs M ρ -0.82 slope 0.70 | vs cov ρ -0.81 slope 0.96 | negative: 0.98 of coordinates, 0.99 of the top-10% diag(M) ones, 1.00 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 1.00 | diag + exact top-256 (own level): polon 0.421 c1 0.419 c16 0.422 cinf 0.434
+## 3.down_proj.A d=8192 step 400 target full: polon 0.897 | c=0 0.897 c=1 (diag T*) 0.896 c=4 0.893 c=16 0.888 c=64 0.881 c=inf (diag M) 0.874 | best c [inf, inf] -> 0.874 | J-optimal diagonal 0.730
+   causal alone: xa0.9 0.908 xa0.99 0.908 xb 0.945 xc16 0.952 xc64 0.945 | q+c (4/16/64): xa0.9 0.895/0.893/0.889 xa0.99 0.896/0.894/0.889 xb 0.897/0.897/0.897 xc16 0.897/0.897/0.899 xc64 0.897/0.897/0.897
+## 3.down_proj.A d=8192 step 400 target var: polon 0.889 | c=0 0.889 c=1 (diag T*) 0.888 c=4 0.886 c=16 0.880 c=64 0.873 c=inf (diag M) 0.866 | best c [inf, inf] -> 0.866 | J-optimal diagonal 0.724
+   causal alone: xa0.9 0.902 xa0.99 0.901 xb 0.941 xc16 0.949 xc64 0.941 | q+c (4/16/64): xa0.9 0.888/0.885/0.881 xa0.99 0.888/0.886/0.881 xb 0.889/0.889/0.889 xc16 0.889/0.890/0.892 xc64 0.889/0.889/0.889
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.56/79.77 M 0.81/89.74 V 0.55/78.32 | ρ(Dopt/diagT, diagM/diagT) 0.90
+   xa0.9   vs M ρ 0.49 slope 0.83 | vs cov ρ 0.44 slope 1.14 | negative: 0.21 of coordinates, 0.11 of the top-10% diag(M) ones, 0.08 of |mass|
+   xa0.99  vs M ρ 0.76 slope 0.90 | vs cov ρ 0.72 slope 1.19 | negative: 0.04 of coordinates, 0.01 of the top-10% diag(M) ones, 0.01 of |mass|
+   xb      vs M ρ -0.84 slope 0.69 | vs cov ρ -0.77 slope 0.96 | negative: 0.97 of coordinates, 1.00 of the top-10% diag(M) ones, 1.00 of |mass|
+   xc16    vs M ρ -0.41 slope 0.67 | vs cov ρ -0.34 slope 0.98 | negative: 0.69 of coordinates, 0.85 of the top-10% diag(M) ones, 0.85 of |mass|
+   xc64    vs M ρ -0.83 slope 0.39 | vs cov ρ -0.83 slope 0.73 | negative: 0.98 of coordinates, 1.00 of the top-10% diag(M) ones, 1.00 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 1.00 | diag + exact top-256 (own level): polon 0.404 c1 0.403 c16 0.407 cinf 0.421
+MEANDIAG_OK 3.down_proj.A
+## 3.gate_proj.B d=8192 step 100 target full: polon 0.421 | c=0 0.419 c=1 (diag T*) 0.411 c=4 0.392 c=16 0.360 c=64 0.334 c=inf (diag M) 0.331 | best c [464.15887451171875, 146.77992248535156] -> 0.327 | J-optimal diagonal 0.272
+   causal alone: xa0.9 0.708 xa0.99 0.676 xb 0.749 xc16 0.737 xc64 0.755 | q+c (4/16/64): xa0.9 0.423/0.436/0.475 xa0.99 0.421/0.426/0.449 xb 0.422/0.425/0.434 xc16 0.423/0.430/0.452 xc64 0.422/0.425/0.435
+## 3.gate_proj.B d=8192 step 100 target var: polon 0.268 | c=0 0.264 c=1 (diag T*) 0.262 c=4 0.258 c=16 0.254 c=64 0.258 c=inf (diag M) 0.283 | best c [31.62277603149414, 14.677992820739746] -> 0.254 | J-optimal diagonal 0.207
+   causal alone: xa0.9 0.674 xa0.99 0.634 xb 0.727 xc16 0.714 xc64 0.735 | q+c (4/16/64): xa0.9 0.271/0.292/0.351 xa0.99 0.269/0.278/0.317 xb 0.269/0.272/0.283 xc16 0.271/0.280/0.309 xc64 0.269/0.272/0.283
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.88/10.62 M 0.94/13.03 V 0.88/10.20 | ρ(Dopt/diagT, diagM/diagT) 0.67
+   xa0.9   vs M ρ 0.12 slope 0.81 | vs cov ρ 0.13 slope 1.07 | negative: 0.42 of coordinates, 0.41 of the top-10% diag(M) ones, 0.34 of |mass|
+   xa0.99  vs M ρ 0.29 slope 0.80 | vs cov ρ 0.29 slope 1.04 | negative: 0.31 of coordinates, 0.30 of the top-10% diag(M) ones, 0.19 of |mass|
+   xb      vs M ρ -0.50 slope 0.74 | vs cov ρ -0.53 slope 0.94 | negative: 0.75 of coordinates, 0.85 of the top-10% diag(M) ones, 0.79 of |mass|
+   xc16    vs M ρ -0.35 slope 0.77 | vs cov ρ -0.37 slope 1.03 | negative: 0.70 of coordinates, 0.74 of the top-10% diag(M) ones, 0.64 of |mass|
+   xc64    vs M ρ -0.69 slope 0.72 | vs cov ρ -0.74 slope 0.98 | negative: 0.88 of coordinates, 0.94 of the top-10% diag(M) ones, 0.89 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.296 c1 0.288 c16 0.258 cinf 0.256
+## 3.gate_proj.B d=8192 step 200 target full: polon 0.422 | c=0 0.423 c=1 (diag T*) 0.411 c=4 0.388 c=16 0.349 c=64 0.316 c=inf (diag M) 0.313 | best c [215.44346618652344, 215.44346618652344] -> 0.308 | J-optimal diagonal 0.255
+   causal alone: xa0.9 0.867 xa0.99 0.785 xb 0.777 xc16 0.825 xc64 0.767 | q+c (4/16/64): xa0.9 0.415/0.411/0.422 xa0.99 0.419/0.416/0.423 xb 0.422/0.423/0.428 xc16 0.421/0.421/0.424 xc64 0.422/0.423/0.427
+## 3.gate_proj.B d=8192 step 200 target var: polon 0.247 | c=0 0.245 c=1 (diag T*) 0.243 c=4 0.238 c=16 0.232 c=64 0.236 c=inf (diag M) 0.267 | best c [21.544347763061523, 21.544347763061523] -> 0.232 | J-optimal diagonal 0.193
+   causal alone: xa0.9 0.860 xa0.99 0.769 xb 0.748 xc16 0.812 xc64 0.736 | q+c (4/16/64): xa0.9 0.244/0.251/0.288 xa0.99 0.245/0.246/0.268 xb 0.247/0.248/0.253 xc16 0.247/0.249/0.259 xc64 0.247/0.248/0.253
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.89/12.66 M 0.95/15.25 V 0.88/12.09 | ρ(Dopt/diagT, diagM/diagT) 0.72
+   xa0.9   vs M ρ 0.16 slope 0.77 | vs cov ρ 0.16 slope 1.10 | negative: 0.41 of coordinates, 0.38 of the top-10% diag(M) ones, 0.43 of |mass|
+   xa0.99  vs M ρ 0.36 slope 0.75 | vs cov ρ 0.37 slope 1.05 | negative: 0.28 of coordinates, 0.25 of the top-10% diag(M) ones, 0.17 of |mass|
+   xb      vs M ρ -0.63 slope 0.73 | vs cov ρ -0.67 slope 0.98 | negative: 0.83 of coordinates, 0.91 of the top-10% diag(M) ones, 0.91 of |mass|
+   xc16    vs M ρ -0.31 slope 0.74 | vs cov ρ -0.34 slope 1.05 | negative: 0.68 of coordinates, 0.70 of the top-10% diag(M) ones, 0.69 of |mass|
+   xc64    vs M ρ -0.66 slope 0.73 | vs cov ρ -0.72 slope 1.04 | negative: 0.87 of coordinates, 0.91 of the top-10% diag(M) ones, 0.90 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.238 c1 0.233 c16 0.217 cinf 0.239
+## 3.gate_proj.B d=8192 step 300 target full: polon 0.317 | c=0 0.308 c=1 (diag T*) 0.305 c=4 0.298 c=16 0.283 c=64 0.270 c=inf (diag M) 0.279 | best c [146.77992248535156, 100.0] -> 0.269 | J-optimal diagonal 0.230
+   causal alone: xa0.9 0.704 xa0.99 0.764 xb 0.800 xc16 0.811 xc64 0.798 | q+c (4/16/64): xa0.9 0.318/0.328/0.366 xa0.99 0.316/0.316/0.329 xb 0.317/0.317/0.318 xc16 0.317/0.317/0.323 xc64 0.317/0.317/0.318
+## 3.gate_proj.B d=8192 step 300 target var: polon 0.253 | c=0 0.242 c=1 (diag T*) 0.241 c=4 0.238 c=16 0.234 c=64 0.235 c=inf (diag M) 0.259 | best c [31.62277603149414, 31.62277603149414] -> 0.233 | J-optimal diagonal 0.195
+   causal alone: xa0.9 0.695 xa0.99 0.759 xb 0.796 xc16 0.808 xc64 0.795 | q+c (4/16/64): xa0.9 0.255/0.268/0.312 xa0.99 0.253/0.254/0.271 xb 0.253/0.254/0.254 xc16 0.253/0.254/0.262 xc64 0.253/0.253/0.254
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.89/6.02 M 0.90/6.30 V 0.89/5.92 | ρ(Dopt/diagT, diagM/diagT) 0.52
+   xa0.9   vs M ρ 0.11 slope 0.81 | vs cov ρ 0.11 slope 1.08 | negative: 0.44 of coordinates, 0.41 of the top-10% diag(M) ones, 0.37 of |mass|
+   xa0.99  vs M ρ 0.35 slope 0.82 | vs cov ρ 0.36 slope 1.09 | negative: 0.29 of coordinates, 0.27 of the top-10% diag(M) ones, 0.20 of |mass|
+   xb      vs M ρ -0.64 slope 0.70 | vs cov ρ -0.67 slope 0.93 | negative: 0.83 of coordinates, 0.91 of the top-10% diag(M) ones, 0.96 of |mass|
+   xc16    vs M ρ -0.28 slope 0.75 | vs cov ρ -0.30 slope 1.01 | negative: 0.65 of coordinates, 0.68 of the top-10% diag(M) ones, 0.64 of |mass|
+   xc64    vs M ρ -0.64 slope 0.70 | vs cov ρ -0.68 slope 0.93 | negative: 0.85 of coordinates, 0.91 of the top-10% diag(M) ones, 0.93 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.187 c1 0.179 c16 0.172 cinf 0.204
+## 3.gate_proj.B d=8192 step 400 target full: polon 0.287 | c=0 0.288 c=1 (diag T*) 0.284 c=4 0.276 c=16 0.262 c=64 0.252 c=inf (diag M) 0.274 | best c [68.12920379638672, 68.12920379638672] -> 0.252 | J-optimal diagonal 0.208
+   causal alone: xa0.9 0.760 xa0.99 0.770 xb 0.812 xc16 0.832 xc64 0.754 | q+c (4/16/64): xa0.9 0.286/0.291/0.322 xa0.99 0.286/0.286/0.300 xb 0.287/0.288/0.289 xc16 0.287/0.288/0.296 xc64 0.288/0.288/0.290
+## 3.gate_proj.B d=8192 step 400 target var: polon 0.212 | c=0 0.210 c=1 (diag T*) 0.210 c=4 0.208 c=16 0.206 c=64 0.213 c=inf (diag M) 0.251 | best c [14.677992820739746, 10.0] -> 0.206 | J-optimal diagonal 0.170
+   causal alone: xa0.9 0.754 xa0.99 0.764 xb 0.807 xc16 0.827 xc64 0.745 | q+c (4/16/64): xa0.9 0.212/0.221/0.260 xa0.99 0.211/0.213/0.233 xb 0.212/0.212/0.213 xc16 0.212/0.214/0.225 xc64 0.212/0.212/0.214
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.93/5.65 M 0.94/5.74 V 0.93/5.53 | ρ(Dopt/diagT, diagM/diagT) 0.57
+   xa0.9   vs M ρ 0.14 slope 0.79 | vs cov ρ 0.14 slope 1.08 | negative: 0.43 of coordinates, 0.39 of the top-10% diag(M) ones, 0.35 of |mass|
+   xa0.99  vs M ρ 0.37 slope 0.81 | vs cov ρ 0.38 slope 1.10 | negative: 0.29 of coordinates, 0.25 of the top-10% diag(M) ones, 0.16 of |mass|
+   xb      vs M ρ -0.63 slope 0.72 | vs cov ρ -0.66 slope 0.98 | negative: 0.83 of coordinates, 0.91 of the top-10% diag(M) ones, 0.95 of |mass|
+   xc16    vs M ρ -0.25 slope 0.77 | vs cov ρ -0.27 slope 1.04 | negative: 0.64 of coordinates, 0.67 of the top-10% diag(M) ones, 0.63 of |mass|
+   xc64    vs M ρ -0.66 slope 0.72 | vs cov ρ -0.70 slope 0.98 | negative: 0.85 of coordinates, 0.90 of the top-10% diag(M) ones, 0.92 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.158 c1 0.154 c16 0.151 cinf 0.196
+MEANDIAG_OK 3.gate_proj.B
+## 3.q_proj.A d=2048 step 100 target full: polon 0.870 | c=0 0.864 c=1 (diag T*) 0.864 c=4 0.861 c=16 0.855 c=64 0.845 c=inf (diag M) 0.831 | best c [inf, inf] -> 0.831 | J-optimal diagonal 0.697
+   causal alone: xa0.9 0.941 xa0.99 0.911 xb 0.938 xc16 0.942 xc64 0.936 | q+c (4/16/64): xa0.9 0.872/0.875/0.881 xa0.99 0.870/0.870/0.869 xb 0.870/0.870/0.871 xc16 0.871/0.872/0.874 xc64 0.870/0.870/0.870
+## 3.q_proj.A d=2048 step 100 target var: polon 0.867 | c=0 0.861 c=1 (diag T*) 0.860 c=4 0.858 c=16 0.852 c=64 0.841 c=inf (diag M) 0.827 | best c [inf, inf] -> 0.827 | J-optimal diagonal 0.694
+   causal alone: xa0.9 0.940 xa0.99 0.909 xb 0.936 xc16 0.941 xc64 0.935 | q+c (4/16/64): xa0.9 0.869/0.872/0.878 xa0.99 0.867/0.867/0.866 xb 0.867/0.867/0.867 xc16 0.867/0.868/0.871 xc64 0.867/0.867/0.867
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.75/89.95 M 0.85/81.94 V 0.75/89.92 | ρ(Dopt/diagT, diagM/diagT) 0.80
+   xa0.9   vs M ρ -0.06 slope 0.62 | vs cov ρ -0.04 slope 0.84 | negative: 0.41 of coordinates, 0.55 of the top-10% diag(M) ones, 0.47 of |mass|
+   xa0.99  vs M ρ 0.29 slope 0.71 | vs cov ρ 0.29 slope 0.93 | negative: 0.22 of coordinates, 0.20 of the top-10% diag(M) ones, 0.13 of |mass|
+   xb      vs M ρ -0.65 slope 0.72 | vs cov ρ -0.64 slope 1.29 | negative: 0.89 of coordinates, 0.99 of the top-10% diag(M) ones, 0.98 of |mass|
+   xc16    vs M ρ -0.45 slope 0.60 | vs cov ρ -0.44 slope 0.81 | negative: 0.75 of coordinates, 0.90 of the top-10% diag(M) ones, 0.91 of |mass|
+   xc64    vs M ρ -0.69 slope 0.75 | vs cov ρ -0.70 slope 1.00 | negative: 0.96 of coordinates, 0.98 of the top-10% diag(M) ones, 0.99 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.99 | diag + exact top-256 (own level): polon 0.289 c1 0.291 c16 0.294 cinf 0.306
+## 3.q_proj.A d=2048 step 200 target full: polon 0.863 | c=0 0.862 c=1 (diag T*) 0.861 c=4 0.859 c=16 0.854 c=64 0.843 c=inf (diag M) 0.828 | best c [inf, inf] -> 0.828 | J-optimal diagonal 0.695
+   causal alone: xa0.9 0.848 xa0.99 0.830 xb 0.936 xc16 0.928 xc64 0.936 | q+c (4/16/64): xa0.9 0.859/0.852/0.839 xa0.99 0.861/0.856/0.845 xb 0.863/0.863/0.863 xc16 0.863/0.863/0.863 xc64 0.863/0.863/0.863
+## 3.q_proj.A d=2048 step 200 target var: polon 0.860 | c=0 0.859 c=1 (diag T*) 0.858 c=4 0.856 c=16 0.851 c=64 0.840 c=inf (diag M) 0.825 | best c [inf, inf] -> 0.825 | J-optimal diagonal 0.692
+   causal alone: xa0.9 0.845 xa0.99 0.827 xb 0.935 xc16 0.927 xc64 0.935 | q+c (4/16/64): xa0.9 0.856/0.849/0.835 xa0.99 0.858/0.853/0.841 xb 0.860/0.860/0.860 xc16 0.860/0.860/0.860 xc64 0.860/0.860/0.860
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.74/91.77 M 0.84/81.20 V 0.74/91.81 | ρ(Dopt/diagT, diagM/diagT) 0.81
+   xa0.9   vs M ρ 0.50 slope 0.95 | vs cov ρ 0.50 slope 1.23 | negative: 0.21 of coordinates, 0.03 of the top-10% diag(M) ones, 0.05 of |mass|
+   xa0.99  vs M ρ 0.64 slope 1.02 | vs cov ρ 0.63 slope 1.32 | negative: 0.10 of coordinates, 0.01 of the top-10% diag(M) ones, 0.01 of |mass|
+   xb      vs M ρ -0.63 slope 0.53 | vs cov ρ -0.65 slope 0.84 | negative: 0.93 of coordinates, 1.00 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ -0.12 slope 0.63 | vs cov ρ -0.13 slope 0.86 | negative: 0.64 of coordinates, 0.60 of the top-10% diag(M) ones, 0.66 of |mass|
+   xc64    vs M ρ -0.67 slope 0.39 | vs cov ρ -0.69 slope 1.10 | negative: 0.95 of coordinates, 1.00 of the top-10% diag(M) ones, 0.99 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.275 c1 0.275 c16 0.278 cinf 0.291
+## 3.q_proj.A d=2048 step 300 target full: polon 0.863 | c=0 0.861 c=1 (diag T*) 0.861 c=4 0.860 c=16 0.856 c=64 0.848 c=inf (diag M) 0.833 | best c [inf, inf] -> 0.833 | J-optimal diagonal 0.697
+   causal alone: xa0.9 0.904 xa0.99 0.878 xb 0.937 xc16 0.919 xc64 0.937 | q+c (4/16/64): xa0.9 0.863/0.862/0.861 xa0.99 0.862/0.862/0.859 xb 0.863/0.863/0.863 xc16 0.863/0.862/0.862 xc64 0.863/0.863/0.863
+## 3.q_proj.A d=2048 step 300 target var: polon 0.861 | c=0 0.859 c=1 (diag T*) 0.859 c=4 0.858 c=16 0.854 c=64 0.846 c=inf (diag M) 0.831 | best c [inf, inf] -> 0.831 | J-optimal diagonal 0.695
+   causal alone: xa0.9 0.903 xa0.99 0.876 xb 0.937 xc16 0.918 xc64 0.936 | q+c (4/16/64): xa0.9 0.861/0.860/0.859 xa0.99 0.860/0.860/0.857 xb 0.861/0.861/0.861 xc16 0.861/0.860/0.860 xc64 0.861/0.861/0.861
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.75/92.56 M 0.83/81.83 V 0.75/92.63 | ρ(Dopt/diagT, diagM/diagT) 0.79
+   xa0.9   vs M ρ 0.24 slope 0.71 | vs cov ρ 0.25 slope 0.95 | negative: 0.31 of coordinates, 0.26 of the top-10% diag(M) ones, 0.16 of |mass|
+   xa0.99  vs M ρ 0.46 slope 0.82 | vs cov ρ 0.48 slope 1.07 | negative: 0.14 of coordinates, 0.05 of the top-10% diag(M) ones, 0.04 of |mass|
+   xb      vs M ρ -0.63 slope 0.72 | vs cov ρ -0.63 slope 1.01 | negative: 0.90 of coordinates, 0.97 of the top-10% diag(M) ones, 0.98 of |mass|
+   xc16    vs M ρ 0.03 slope 0.70 | vs cov ρ 0.03 slope 0.92 | negative: 0.51 of coordinates, 0.40 of the top-10% diag(M) ones, 0.43 of |mass|
+   xc64    vs M ρ -0.57 slope 0.57 | vs cov ρ -0.60 slope 0.83 | negative: 0.91 of coordinates, 0.95 of the top-10% diag(M) ones, 0.98 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.297 c1 0.298 c16 0.299 cinf 0.311
+## 3.q_proj.A d=2048 step 400 target full: polon 0.861 | c=0 0.861 c=1 (diag T*) 0.861 c=4 0.859 c=16 0.853 c=64 0.842 c=inf (diag M) 0.825 | best c [inf, inf] -> 0.825 | J-optimal diagonal 0.692
+   causal alone: xa0.9 0.856 xa0.99 0.826 xb 0.938 xc16 0.934 xc64 0.937 | q+c (4/16/64): xa0.9 0.859/0.852/0.839 xa0.99 0.860/0.856/0.846 xb 0.861/0.861/0.862 xc16 0.861/0.862/0.862 xc64 0.861/0.861/0.862
+## 3.q_proj.A d=2048 step 400 target var: polon 0.858 | c=0 0.858 c=1 (diag T*) 0.858 c=4 0.856 c=16 0.850 c=64 0.839 c=inf (diag M) 0.821 | best c [inf, inf] -> 0.821 | J-optimal diagonal 0.689
+   causal alone: xa0.9 0.853 xa0.99 0.822 xb 0.937 xc16 0.933 xc64 0.936 | q+c (4/16/64): xa0.9 0.856/0.849/0.836 xa0.99 0.857/0.853/0.843 xb 0.858/0.859/0.859 xc16 0.859/0.859/0.859 xc64 0.858/0.859/0.859
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.75/92.01 M 0.83/79.69 V 0.74/92.05 | ρ(Dopt/diagT, diagM/diagT) 0.78
+   xa0.9   vs M ρ 0.40 slope 0.88 | vs cov ρ 0.39 slope 1.19 | negative: 0.29 of coordinates, 0.10 of the top-10% diag(M) ones, 0.10 of |mass|
+   xa0.99  vs M ρ 0.63 slope 0.96 | vs cov ρ 0.64 slope 1.27 | negative: 0.08 of coordinates, 0.01 of the top-10% diag(M) ones, 0.01 of |mass|
+   xb      vs M ρ -0.63 slope 0.40 | vs cov ρ -0.63 slope 0.77 | negative: 0.88 of coordinates, 0.99 of the top-10% diag(M) ones, 0.98 of |mass|
+   xc16    vs M ρ -0.06 slope 0.63 | vs cov ρ -0.06 slope 0.90 | negative: 0.56 of coordinates, 0.57 of the top-10% diag(M) ones, 0.62 of |mass|
+   xc64    vs M ρ -0.64 slope 0.55 | vs cov ρ -0.64 slope 0.98 | negative: 0.92 of coordinates, 0.99 of the top-10% diag(M) ones, 0.99 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.267 c1 0.267 c16 0.269 cinf 0.286
+MEANDIAG_OK 3.q_proj.A
+## 3.q_proj.B d=2048 step 100 target full: polon 0.743 | c=0 0.745 c=1 (diag T*) 0.742 c=4 0.737 c=16 0.731 c=64 0.729 c=inf (diag M) 0.729 | best c [inf, 31.62277603149414] -> 0.728 | J-optimal diagonal 0.507
+   causal alone: xa0.9 0.930 xa0.99 0.934 xb 0.922 xc16 0.917 xc64 0.911 | q+c (4/16/64): xa0.9 0.746/0.757/0.783 xa0.99 0.744/0.747/0.761 xb 0.743/0.744/0.746 xc16 0.743/0.745/0.755 xc64 0.744/0.745/0.747
+## 3.q_proj.B d=2048 step 100 target var: polon 0.730 | c=0 0.732 c=1 (diag T*) 0.730 c=4 0.728 c=16 0.725 c=64 0.725 c=inf (diag M) 0.726 | best c [inf, 21.544347763061523] -> 0.724 | J-optimal diagonal 0.491
+   causal alone: xa0.9 0.930 xa0.99 0.933 xb 0.922 xc16 0.917 xc64 0.911 | q+c (4/16/64): xa0.9 0.733/0.745/0.774 xa0.99 0.731/0.735/0.751 xb 0.731/0.732/0.735 xc16 0.730/0.734/0.745 xc64 0.731/0.732/0.734
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.74/24.05 M 0.78/22.10 V 0.73/23.73 | ρ(Dopt/diagT, diagM/diagT) 0.43
+   xa0.9   vs M ρ 0.06 slope 0.75 | vs cov ρ 0.09 slope 1.02 | negative: 0.48 of coordinates, 0.47 of the top-10% diag(M) ones, 0.47 of |mass|
+   xa0.99  vs M ρ 0.16 slope 0.72 | vs cov ρ 0.16 slope 0.93 | negative: 0.39 of coordinates, 0.42 of the top-10% diag(M) ones, 0.36 of |mass|
+   xb      vs M ρ -0.41 slope 0.67 | vs cov ρ -0.47 slope 0.82 | negative: 0.72 of coordinates, 0.78 of the top-10% diag(M) ones, 0.88 of |mass|
+   xc16    vs M ρ -0.27 slope 0.72 | vs cov ρ -0.34 slope 1.02 | negative: 0.70 of coordinates, 0.61 of the top-10% diag(M) ones, 0.67 of |mass|
+   xc64    vs M ρ -0.69 slope 0.57 | vs cov ρ -0.74 slope 0.75 | negative: 0.86 of coordinates, 0.92 of the top-10% diag(M) ones, 0.96 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.319 c1 0.318 c16 0.322 cinf 0.353
+## 3.q_proj.B d=2048 step 200 target full: polon 0.733 | c=0 0.736 c=1 (diag T*) 0.734 c=4 0.730 c=16 0.723 c=64 0.718 c=inf (diag M) 0.714 | best c [inf, inf] -> 0.714 | J-optimal diagonal 0.497
+   causal alone: xa0.9 0.930 xa0.99 0.929 xb 0.918 xc16 0.921 xc64 0.916 | q+c (4/16/64): xa0.9 0.731/0.737/0.759 xa0.99 0.731/0.732/0.746 xb 0.733/0.734/0.736 xc16 0.734/0.739/0.751 xc64 0.733/0.734/0.735
+## 3.q_proj.B d=2048 step 200 target var: polon 0.725 | c=0 0.729 c=1 (diag T*) 0.727 c=4 0.724 c=16 0.718 c=64 0.715 c=inf (diag M) 0.712 | best c [inf, inf] -> 0.712 | J-optimal diagonal 0.485
+   causal alone: xa0.9 0.929 xa0.99 0.927 xb 0.917 xc16 0.920 xc64 0.915 | q+c (4/16/64): xa0.9 0.724/0.730/0.753 xa0.99 0.723/0.724/0.739 xb 0.725/0.726/0.728 xc16 0.726/0.731/0.744 xc64 0.725/0.726/0.727
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.74/23.88 M 0.79/19.84 V 0.73/23.79 | ρ(Dopt/diagT, diagM/diagT) 0.50
+   xa0.9   vs M ρ 0.25 slope 0.80 | vs cov ρ 0.27 slope 1.07 | negative: 0.42 of coordinates, 0.33 of the top-10% diag(M) ones, 0.23 of |mass|
+   xa0.99  vs M ρ 0.36 slope 0.84 | vs cov ρ 0.40 slope 1.08 | negative: 0.33 of coordinates, 0.29 of the top-10% diag(M) ones, 0.09 of |mass|
+   xb      vs M ρ -0.59 slope 0.70 | vs cov ρ -0.59 slope 0.95 | negative: 0.78 of coordinates, 0.93 of the top-10% diag(M) ones, 0.94 of |mass|
+   xc16    vs M ρ -0.40 slope 0.70 | vs cov ρ -0.42 slope 1.07 | negative: 0.72 of coordinates, 0.77 of the top-10% diag(M) ones, 0.76 of |mass|
+   xc64    vs M ρ -0.67 slope 0.67 | vs cov ρ -0.73 slope 0.96 | negative: 0.85 of coordinates, 0.96 of the top-10% diag(M) ones, 0.96 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.296 c1 0.295 c16 0.301 cinf 0.341
+## 3.q_proj.B d=2048 step 300 target full: polon 0.758 | c=0 0.742 c=1 (diag T*) 0.740 c=4 0.736 c=16 0.728 c=64 0.722 c=inf (diag M) 0.716 | best c [inf, inf] -> 0.716 | J-optimal diagonal 0.500
+   causal alone: xa0.9 0.905 xa0.99 0.926 xb 0.910 xc16 0.899 xc64 0.902 | q+c (4/16/64): xa0.9 0.756/0.756/0.767 xa0.99 0.755/0.753/0.759 xb 0.758/0.759/0.761 xc16 0.760/0.767/0.784 xc64 0.758/0.759/0.761
+## 3.q_proj.B d=2048 step 300 target var: polon 0.751 | c=0 0.734 c=1 (diag T*) 0.733 c=4 0.730 c=16 0.723 c=64 0.719 c=inf (diag M) 0.715 | best c [inf, inf] -> 0.715 | J-optimal diagonal 0.491
+   causal alone: xa0.9 0.905 xa0.99 0.926 xb 0.910 xc16 0.898 xc64 0.902 | q+c (4/16/64): xa0.9 0.749/0.749/0.760 xa0.99 0.748/0.746/0.753 xb 0.751/0.752/0.754 xc16 0.754/0.761/0.778 xc64 0.751/0.752/0.754
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.74/23.69 M 0.79/19.76 V 0.74/23.59 | ρ(Dopt/diagT, diagM/diagT) 0.49
+   xa0.9   vs M ρ 0.11 slope 0.72 | vs cov ρ 0.11 slope 0.99 | negative: 0.43 of coordinates, 0.33 of the top-10% diag(M) ones, 0.37 of |mass|
+   xa0.99  vs M ρ 0.35 slope 0.79 | vs cov ρ 0.34 slope 1.07 | negative: 0.35 of coordinates, 0.25 of the top-10% diag(M) ones, 0.15 of |mass|
+   xb      vs M ρ -0.65 slope 0.66 | vs cov ρ -0.68 slope 1.01 | negative: 0.82 of coordinates, 0.95 of the top-10% diag(M) ones, 0.97 of |mass|
+   xc16    vs M ρ -0.25 slope 0.73 | vs cov ρ -0.27 slope 1.01 | negative: 0.64 of coordinates, 0.56 of the top-10% diag(M) ones, 0.30 of |mass|
+   xc64    vs M ρ -0.55 slope 0.58 | vs cov ρ -0.61 slope 0.86 | negative: 0.81 of coordinates, 0.83 of the top-10% diag(M) ones, 0.89 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.332 c1 0.317 c16 0.323 cinf 0.355
+## 3.q_proj.B d=2048 step 400 target full: polon 0.737 | c=0 0.738 c=1 (diag T*) 0.736 c=4 0.732 c=16 0.726 c=64 0.723 c=inf (diag M) 0.727 | best c [46.415889739990234, 146.77992248535156] -> 0.722 | J-optimal diagonal 0.497
+   causal alone: xa0.9 0.927 xa0.99 0.929 xb 0.917 xc16 0.917 xc64 0.916 | q+c (4/16/64): xa0.9 0.738/0.745/0.766 xa0.99 0.736/0.735/0.741 xb 0.737/0.737/0.741 xc16 0.738/0.740/0.749 xc64 0.737/0.738/0.745
+## 3.q_proj.B d=2048 step 400 target var: polon 0.728 | c=0 0.729 c=1 (diag T*) 0.727 c=4 0.725 c=16 0.720 c=64 0.719 c=inf (diag M) 0.726 | best c [31.62277603149414, 68.12920379638672] -> 0.719 | J-optimal diagonal 0.483
+   causal alone: xa0.9 0.926 xa0.99 0.929 xb 0.916 xc16 0.917 xc64 0.915 | q+c (4/16/64): xa0.9 0.729/0.736/0.759 xa0.99 0.727/0.726/0.732 xb 0.728/0.728/0.732 xc16 0.729/0.731/0.740 xc64 0.728/0.729/0.736
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.73/23.06 M 0.76/18.91 V 0.72/22.93 | ρ(Dopt/diagT, diagM/diagT) 0.44
+   xa0.9   vs M ρ 0.02 slope 0.70 | vs cov ρ 0.02 slope 0.98 | negative: 0.47 of coordinates, 0.58 of the top-10% diag(M) ones, 0.57 of |mass|
+   xa0.99  vs M ρ 0.45 slope 0.75 | vs cov ρ 0.50 slope 1.04 | negative: 0.29 of coordinates, 0.16 of the top-10% diag(M) ones, 0.10 of |mass|
+   xb      vs M ρ -0.54 slope 0.72 | vs cov ρ -0.52 slope 1.04 | negative: 0.78 of coordinates, 0.90 of the top-10% diag(M) ones, 0.86 of |mass|
+   xc16    vs M ρ -0.36 slope 0.68 | vs cov ρ -0.40 slope 1.00 | negative: 0.68 of coordinates, 0.81 of the top-10% diag(M) ones, 0.74 of |mass|
+   xc64    vs M ρ -0.62 slope 0.81 | vs cov ρ -0.65 slope 1.14 | negative: 0.83 of coordinates, 0.92 of the top-10% diag(M) ones, 0.74 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.288 c1 0.287 c16 0.295 cinf 0.338
+MEANDIAG_OK 3.q_proj.B
+## 3.up_proj.B d=8192 step 100 target full: polon 0.747 | c=0 0.749 c=1 (diag T*) 0.742 c=4 0.729 c=16 0.706 c=64 0.685 c=inf (diag M) 0.669 | best c [inf, inf] -> 0.669 | J-optimal diagonal 0.544
+   causal alone: xa0.9 0.804 xa0.99 0.825 xb 0.818 xc16 0.812 xc64 0.814 | q+c (4/16/64): xa0.9 0.746/0.745/0.748 xa0.99 0.747/0.748/0.751 xb 0.747/0.747/0.748 xc16 0.747/0.747/0.747 xc64 0.747/0.747/0.748
+## 3.up_proj.B d=8192 step 100 target var: polon 0.660 | c=0 0.662 c=1 (diag T*) 0.661 c=4 0.657 c=16 0.651 c=64 0.645 c=inf (diag M) 0.641 | best c [inf, inf] -> 0.641 | J-optimal diagonal 0.500
+   causal alone: xa0.9 0.765 xa0.99 0.793 xb 0.783 xc16 0.778 xc64 0.777 | q+c (4/16/64): xa0.9 0.659/0.660/0.667 xa0.99 0.660/0.660/0.665 xb 0.660/0.660/0.661 xc16 0.660/0.661/0.664 xc64 0.660/0.660/0.661
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.66/38.66 M 0.87/48.30 V 0.63/34.78 | ρ(Dopt/diagT, diagM/diagT) 0.70
+   xa0.9   vs M ρ 0.10 slope 0.61 | vs cov ρ 0.12 slope 1.13 | negative: 0.41 of coordinates, 0.40 of the top-10% diag(M) ones, 0.36 of |mass|
+   xa0.99  vs M ρ 0.17 slope 0.61 | vs cov ρ 0.22 slope 1.11 | negative: 0.32 of coordinates, 0.35 of the top-10% diag(M) ones, 0.24 of |mass|
+   xb      vs M ρ -0.50 slope 0.60 | vs cov ρ -0.61 slope 1.06 | negative: 0.86 of coordinates, 0.89 of the top-10% diag(M) ones, 0.92 of |mass|
+   xc16    vs M ρ -0.33 slope 0.56 | vs cov ρ -0.43 slope 1.08 | negative: 0.76 of coordinates, 0.74 of the top-10% diag(M) ones, 0.76 of |mass|
+   xc64    vs M ρ -0.64 slope 0.46 | vs cov ρ -0.79 slope 0.97 | negative: 0.94 of coordinates, 0.95 of the top-10% diag(M) ones, 0.97 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.559 c1 0.557 c16 0.531 cinf 0.505
+## 3.up_proj.B d=8192 step 200 target full: polon 0.744 | c=0 0.746 c=1 (diag T*) 0.738 c=4 0.723 c=16 0.697 c=64 0.672 c=inf (diag M) 0.653 | best c [inf, inf] -> 0.653 | J-optimal diagonal 0.533
+   causal alone: xa0.9 0.833 xa0.99 0.824 xb 0.822 xc16 0.827 xc64 0.815 | q+c (4/16/64): xa0.9 0.742/0.739/0.740 xa0.99 0.743/0.742/0.742 xb 0.744/0.744/0.745 xc16 0.744/0.744/0.745 xc64 0.744/0.744/0.744
+## 3.up_proj.B d=8192 step 200 target var: polon 0.650 | c=0 0.652 c=1 (diag T*) 0.650 c=4 0.646 c=16 0.639 c=64 0.631 c=inf (diag M) 0.626 | best c [inf, inf] -> 0.626 | J-optimal diagonal 0.493
+   causal alone: xa0.9 0.798 xa0.99 0.787 xb 0.775 xc16 0.786 xc64 0.764 | q+c (4/16/64): xa0.9 0.648/0.648/0.654 xa0.99 0.649/0.648/0.650 xb 0.650/0.650/0.651 xc16 0.650/0.651/0.653 xc64 0.650/0.650/0.650
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.67/42.46 M 0.88/50.22 V 0.64/38.05 | ρ(Dopt/diagT, diagM/diagT) 0.74
+   xa0.9   vs M ρ 0.16 slope 0.61 | vs cov ρ 0.17 slope 1.18 | negative: 0.37 of coordinates, 0.36 of the top-10% diag(M) ones, 0.31 of |mass|
+   xa0.99  vs M ρ 0.29 slope 0.56 | vs cov ρ 0.35 slope 1.11 | negative: 0.25 of coordinates, 0.23 of the top-10% diag(M) ones, 0.15 of |mass|
+   xb      vs M ρ -0.62 slope 0.64 | vs cov ρ -0.74 slope 1.12 | negative: 0.94 of coordinates, 0.96 of the top-10% diag(M) ones, 0.98 of |mass|
+   xc16    vs M ρ -0.30 slope 0.54 | vs cov ρ -0.38 slope 1.11 | negative: 0.73 of coordinates, 0.74 of the top-10% diag(M) ones, 0.73 of |mass|
+   xc64    vs M ρ -0.60 slope 0.55 | vs cov ρ -0.75 slope 1.09 | negative: 0.93 of coordinates, 0.93 of the top-10% diag(M) ones, 0.97 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.98 | diag + exact top-256 (own level): polon 0.486 c1 0.485 c16 0.471 cinf 0.464
+## 3.up_proj.B d=8192 step 300 target full: polon 0.681 | c=0 0.680 c=1 (diag T*) 0.678 c=4 0.672 c=16 0.661 c=64 0.648 c=inf (diag M) 0.635 | best c [inf, inf] -> 0.635 | J-optimal diagonal 0.512
+   causal alone: xa0.9 0.759 xa0.99 0.758 xb 0.791 xc16 0.792 xc64 0.789 | q+c (4/16/64): xa0.9 0.680/0.679/0.683 xa0.99 0.680/0.679/0.679 xb 0.681/0.681/0.681 xc16 0.681/0.681/0.682 xc64 0.681/0.681/0.681
+## 3.up_proj.B d=8192 step 300 target var: polon 0.647 | c=0 0.647 c=1 (diag T*) 0.646 c=4 0.644 c=16 0.639 c=64 0.632 c=inf (diag M) 0.625 | best c [inf, inf] -> 0.625 | J-optimal diagonal 0.488
+   causal alone: xa0.9 0.743 xa0.99 0.743 xb 0.780 xc16 0.783 xc64 0.778 | q+c (4/16/64): xa0.9 0.646/0.646/0.651 xa0.99 0.646/0.645/0.646 xb 0.647/0.647/0.647 xc16 0.647/0.648/0.650 xc64 0.647/0.647/0.647
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.73/28.49 M 0.84/29.84 V 0.72/27.36 | ρ(Dopt/diagT, diagM/diagT) 0.57
+   xa0.9   vs M ρ 0.10 slope 0.62 | vs cov ρ 0.12 slope 1.10 | negative: 0.42 of coordinates, 0.40 of the top-10% diag(M) ones, 0.36 of |mass|
+   xa0.99  vs M ρ 0.32 slope 0.63 | vs cov ρ 0.37 slope 1.13 | negative: 0.25 of coordinates, 0.22 of the top-10% diag(M) ones, 0.15 of |mass|
+   xb      vs M ρ -0.66 slope 0.52 | vs cov ρ -0.78 slope 1.02 | negative: 0.96 of coordinates, 0.97 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ -0.28 slope 0.58 | vs cov ρ -0.36 slope 1.03 | negative: 0.71 of coordinates, 0.70 of the top-10% diag(M) ones, 0.70 of |mass|
+   xc64    vs M ρ -0.63 slope 0.54 | vs cov ρ -0.76 slope 0.98 | negative: 0.94 of coordinates, 0.95 of the top-10% diag(M) ones, 0.97 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.97 | diag + exact top-256 (own level): polon 0.454 c1 0.451 c16 0.439 cinf 0.430
+## 3.up_proj.B d=8192 step 400 target full: polon 0.683 | c=0 0.683 c=1 (diag T*) 0.681 c=4 0.674 c=16 0.662 c=64 0.648 c=inf (diag M) 0.635 | best c [inf, inf] -> 0.635 | J-optimal diagonal 0.507
+   causal alone: xa0.9 0.825 xa0.99 0.836 xb 0.788 xc16 0.800 xc64 0.787 | q+c (4/16/64): xa0.9 0.682/0.681/0.684 xa0.99 0.682/0.681/0.679 xb 0.683/0.684/0.684 xc16 0.683/0.683/0.684 xc64 0.683/0.684/0.684
+## 3.up_proj.B d=8192 step 400 target var: polon 0.644 | c=0 0.643 c=1 (diag T*) 0.642 c=4 0.640 c=16 0.636 c=64 0.630 c=inf (diag M) 0.625 | best c [inf, inf] -> 0.625 | J-optimal diagonal 0.481
+   causal alone: xa0.9 0.819 xa0.99 0.832 xb 0.775 xc16 0.790 xc64 0.774 | q+c (4/16/64): xa0.9 0.642/0.642/0.646 xa0.99 0.643/0.641/0.640 xb 0.644/0.644/0.644 xc16 0.644/0.644/0.647 xc64 0.644/0.644/0.644
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.73/29.32 M 0.85/30.67 V 0.72/28.02 | ρ(Dopt/diagT, diagM/diagT) 0.60
+   xa0.9   vs M ρ 0.13 slope 0.61 | vs cov ρ 0.14 slope 1.14 | negative: 0.40 of coordinates, 0.37 of the top-10% diag(M) ones, 0.33 of |mass|
+   xa0.99  vs M ρ 0.34 slope 0.62 | vs cov ρ 0.41 slope 1.15 | negative: 0.21 of coordinates, 0.20 of the top-10% diag(M) ones, 0.12 of |mass|
+   xb      vs M ρ -0.63 slope 0.55 | vs cov ρ -0.76 slope 1.06 | negative: 0.94 of coordinates, 0.96 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ -0.27 slope 0.56 | vs cov ρ -0.34 slope 1.00 | negative: 0.70 of coordinates, 0.70 of the top-10% diag(M) ones, 0.70 of |mass|
+   xc64    vs M ρ -0.61 slope 0.53 | vs cov ρ -0.75 slope 0.97 | negative: 0.93 of coordinates, 0.96 of the top-10% diag(M) ones, 0.97 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.97 | diag + exact top-256 (own level): polon 0.431 c1 0.430 c16 0.420 cinf 0.421
+MEANDIAG_OK 3.up_proj.B
+## 3.v_proj.B d=512 step 100 target full: polon 0.455 | c=0 0.463 c=1 (diag T*) 0.435 c=4 0.394 c=16 0.353 c=64 0.354 c=inf (diag M) 0.476 | best c [31.62277603149414, 31.62277603149414] -> 0.347 | J-optimal diagonal 0.322
+   causal alone: xa0.9 0.561 xa0.99 0.546 xb 0.484 xc16 0.503 xc64 0.484 | q+c (4/16/64): xa0.9 0.463/0.478/0.500 xa0.99 0.456/0.461/0.478 xb 0.455/0.455/0.453 xc16 0.455/0.458/0.463 xc64 0.455/0.454/0.453
+## 3.v_proj.B d=512 step 100 target var: polon 0.245 | c=0 0.246 c=1 (diag T*) 0.245 c=4 0.248 c=16 0.271 c=64 0.321 c=inf (diag M) 0.475 | best c [1.0, 1.0] -> 0.245 | J-optimal diagonal 0.229
+   causal alone: xa0.9 0.433 xa0.99 0.453 xb 0.287 xc16 0.321 xc64 0.274 | q+c (4/16/64): xa0.9 0.260/0.299/0.354 xa0.99 0.249/0.268/0.321 xb 0.245/0.245/0.246 xc16 0.247/0.253/0.267 xc64 0.244/0.244/0.244
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.71/40.79 M 0.84/13.93 V 0.51/16.69 | ρ(Dopt/diagT, diagM/diagT) 0.87
+   xa0.9   vs M ρ 0.03 slope 0.12 | vs cov ρ -0.07 slope 0.73 | negative: 0.46 of coordinates, 0.50 of the top-10% diag(M) ones, 0.45 of |mass|
+   xa0.99  vs M ρ 0.08 slope 0.15 | vs cov ρ 0.10 slope 1.19 | negative: 0.39 of coordinates, 0.27 of the top-10% diag(M) ones, 0.35 of |mass|
+   xb      vs M ρ -0.10 slope 0.35 | vs cov ρ -0.39 slope 2.34 | negative: 0.93 of coordinates, 0.90 of the top-10% diag(M) ones, 0.98 of |mass|
+   xc16    vs M ρ -0.04 slope 0.07 | vs cov ρ -0.25 slope 0.66 | negative: 0.80 of coordinates, 0.79 of the top-10% diag(M) ones, 0.77 of |mass|
+   xc64    vs M ρ -0.17 slope 0.48 | vs cov ρ -0.60 slope 3.57 | negative: 0.97 of coordinates, 0.98 of the top-10% diag(M) ones, 0.98 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.94 | diag + exact top-256 (own level): polon 0.427 c1 0.416 c16 0.380 cinf 0.372
+## 3.v_proj.B d=512 step 200 target full: polon 0.525 | c=0 0.526 c=1 (diag T*) 0.495 c=4 0.447 c=16 0.392 c=64 0.385 c=inf (diag M) 0.562 | best c [31.62277603149414, 46.415889739990234] -> 0.380 | J-optimal diagonal 0.347
+   causal alone: xa0.9 0.586 xa0.99 0.629 xb 0.539 xc16 0.550 xc64 0.541 | q+c (4/16/64): xa0.9 0.524/0.530/0.545 xa0.99 0.527/0.535/0.556 xb 0.525/0.525/0.525 xc16 0.523/0.523/0.526 xc64 0.525/0.525/0.525
+## 3.v_proj.B d=512 step 200 target var: polon 0.240 | c=0 0.241 c=1 (diag T*) 0.241 c=4 0.247 c=16 0.278 c=64 0.339 c=inf (diag M) 0.564 | best c [0.46415889263153076, 0.6812920570373535] -> 0.240 | J-optimal diagonal 0.224
+   causal alone: xa0.9 0.448 xa0.99 0.496 xb 0.274 xc16 0.336 xc64 0.274 | q+c (4/16/64): xa0.9 0.250/0.283/0.346 xa0.99 0.244/0.262/0.320 xb 0.240/0.240/0.241 xc16 0.242/0.250/0.268 xc64 0.240/0.240/0.240
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.67/65.90 M 0.88/21.30 V 0.43/20.28 | ρ(Dopt/diagT, diagM/diagT) 0.90
+   xa0.9   vs M ρ 0.07 slope 0.09 | vs cov ρ 0.07 slope 1.32 | negative: 0.40 of coordinates, 0.42 of the top-10% diag(M) ones, 0.37 of |mass|
+   xa0.99  vs M ρ 0.04 slope 0.09 | vs cov ρ 0.16 slope 1.63 | negative: 0.31 of coordinates, 0.46 of the top-10% diag(M) ones, 0.19 of |mass|
+   xb      vs M ρ -0.08 slope 0.12 | vs cov ρ -0.44 slope 0.69 | negative: 0.97 of coordinates, 0.96 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ 0.01 slope 0.35 | vs cov ρ -0.17 slope 2.32 | negative: 0.72 of coordinates, 0.73 of the top-10% diag(M) ones, 0.63 of |mass|
+   xc64    vs M ρ -0.04 slope -0.10 | vs cov ρ -0.50 slope -0.56 | negative: 0.96 of coordinates, 0.96 of the top-10% diag(M) ones, 0.98 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.95 | diag + exact top-256 (own level): polon 0.382 c1 0.380 c16 0.376 cinf 0.379
+## 3.v_proj.B d=512 step 300 target full: polon 0.370 | c=0 0.371 c=1 (diag T*) 0.354 c=4 0.331 c=16 0.314 c=64 0.334 c=inf (diag M) 0.809 | best c [21.544347763061523, 14.677992820739746] -> 0.314 | J-optimal diagonal 0.293
+   causal alone: xa0.9 0.477 xa0.99 0.540 xb 0.394 xc16 0.414 xc64 0.397 | q+c (4/16/64): xa0.9 0.368/0.381/0.413 xa0.99 0.367/0.369/0.394 xb 0.370/0.370/0.371 xc16 0.368/0.367/0.372 xc64 0.370/0.370/0.371
+## 3.v_proj.B d=512 step 300 target var: polon 0.239 | c=0 0.239 c=1 (diag T*) 0.240 c=4 0.245 c=16 0.266 c=64 0.316 c=inf (diag M) 0.810 | best c [0.2154434621334076, 0.2154434621334076] -> 0.239 | J-optimal diagonal 0.223
+   causal alone: xa0.9 0.420 xa0.99 0.509 xb 0.275 xc16 0.330 xc64 0.278 | q+c (4/16/64): xa0.9 0.247/0.277/0.330 xa0.99 0.240/0.253/0.306 xb 0.239/0.239/0.239 xc16 0.240/0.247/0.264 xc64 0.239/0.239/0.239
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.74/21.81 M 0.71/2.92 V 0.60/6.58 | ρ(Dopt/diagT, diagM/diagT) 0.73
+   xa0.9   vs M ρ 0.03 slope 0.12 | vs cov ρ 0.05 slope 1.03 | negative: 0.44 of coordinates, 0.38 of the top-10% diag(M) ones, 0.37 of |mass|
+   xa0.99  vs M ρ 0.07 slope 0.09 | vs cov ρ 0.15 slope 0.98 | negative: 0.28 of coordinates, 0.25 of the top-10% diag(M) ones, 0.19 of |mass|
+   xb      vs M ρ -0.09 slope 0.21 | vs cov ρ -0.49 slope 0.86 | negative: 0.96 of coordinates, 0.94 of the top-10% diag(M) ones, 0.99 of |mass|
+   xc16    vs M ρ -0.06 slope 0.20 | vs cov ρ -0.23 slope 2.07 | negative: 0.72 of coordinates, 0.65 of the top-10% diag(M) ones, 0.68 of |mass|
+   xc64    vs M ρ -0.07 slope 0.12 | vs cov ρ -0.48 slope 1.63 | negative: 0.92 of coordinates, 0.88 of the top-10% diag(M) ones, 0.97 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.90 | diag + exact top-256 (own level): polon 0.327 c1 0.322 c16 0.306 cinf 0.311
+## 3.v_proj.B d=512 step 400 target full: polon 0.506 | c=0 0.509 c=1 (diag T*) 0.476 c=4 0.428 c=16 0.377 c=64 0.374 c=inf (diag M) 0.886 | best c [46.415889739990234, 31.62277603149414] -> 0.367 | J-optimal diagonal 0.337
+   causal alone: xa0.9 0.558 xa0.99 0.602 xb 0.505 xc16 0.533 xc64 0.509 | q+c (4/16/64): xa0.9 0.504/0.508/0.525 xa0.99 0.504/0.506/0.518 xb 0.506/0.505/0.503 xc16 0.504/0.504/0.508 xc64 0.506/0.505/0.504
+## 3.v_proj.B d=512 step 400 target var: polon 0.232 | c=0 0.234 c=1 (diag T*) 0.234 c=4 0.242 c=16 0.270 c=64 0.329 c=inf (diag M) 0.887 | best c [0.3162277638912201, 0.3162277638912201] -> 0.234 | J-optimal diagonal 0.216
+   causal alone: xa0.9 0.431 xa0.99 0.531 xb 0.275 xc16 0.322 xc64 0.268 | q+c (4/16/64): xa0.9 0.237/0.267/0.332 xa0.99 0.234/0.250/0.311 xb 0.232/0.233/0.233 xc16 0.234/0.242/0.259 xc64 0.232/0.232/0.233
+   J-optimal diagonal vs diag T / M / cov (ρ, slope): T 0.64/47.38 M 0.86/9.80 V 0.39/0.19 | ρ(Dopt/diagT, diagM/diagT) 0.89
+   xa0.9   vs M ρ 0.11 slope 0.10 | vs cov ρ 0.08 slope 1.56 | negative: 0.40 of coordinates, 0.35 of the top-10% diag(M) ones, 0.32 of |mass|
+   xa0.99  vs M ρ 0.07 slope 0.04 | vs cov ρ 0.20 slope 1.17 | negative: 0.25 of coordinates, 0.17 of the top-10% diag(M) ones, 0.15 of |mass|
+   xb      vs M ρ -0.11 slope -0.02 | vs cov ρ -0.34 slope 2.50 | negative: 0.92 of coordinates, 0.85 of the top-10% diag(M) ones, 0.96 of |mass|
+   xc16    vs M ρ -0.04 slope 0.29 | vs cov ρ -0.15 slope 1.85 | negative: 0.72 of coordinates, 0.73 of the top-10% diag(M) ones, 0.64 of |mass|
+   xc64    vs M ρ -0.07 slope 0.40 | vs cov ρ -0.54 slope 1.40 | negative: 0.95 of coordinates, 0.94 of the top-10% diag(M) ones, 0.98 of |mass|
+   truth diag(M) pass 1 vs pass 2 ρ 0.94 | diag + exact top-256 (own level): polon 0.384 c1 0.380 c16 0.359 cinf 0.346
+MEANDIAG_OK 3.v_proj.B
