@@ -1189,6 +1189,8 @@ def make_parser():
     parser.add_argument("--optim_diagnostics_every", type=int, default=20,
                         help="Cadence (in optimizer steps) for both --log_basic_diagnostics and "
                              "--log_heavy_diagnostics.")
+    parser.add_argument("--lowrank_track_dsharp", type=int, default=0,
+                        help="Every N steps: directional sharpness of the APPLIED update Delta (all trainable params) on the next step's microbatches, lam_dir = 2[f(th+eps u) - f(th) - eps g.u]/eps^2, u = Delta/|Delta|, eps = |Delta| (and eps/2, and the central difference, as linearity checks); event 'dsharp' with eta_eff = |Delta| and eta_eff*lam_dir (lora_playground/dsharp.py). One forward+backward and four forwards (+eps, +eps/2, -eps, and a 1e-3 eps rounding-floor point, lam_floor) per measurement. Read-only (params, RNG, grads restored; data order unchanged). Default 0 = off.")
     parser.add_argument("--sharpness_every", type=int, default=0,
                         help="Diagnostic (lora_playground/precond_sharpness.py; DiMuon / PoLoRA / Nystrom PoLoRA): "
                              "every N steps log a precond_sharpness event: top eigenvalues of the step-scaled "
@@ -3809,7 +3811,19 @@ def main():
         if world_size > 1:
             raise ValueError("--sharpness_every is single-process only")
         precond_sharpness.optimizer_kind(optimizer)          # fail fast on an unsupported optimizer
+    dsharp_params = None
+    if args.lowrank_track_dsharp < 0:
+        raise ValueError("--lowrank_track_dsharp must be >= 0")
+    if args.lowrank_track_dsharp > 0:
+        if torch.distributed.is_available() and torch.distributed.is_initialized() \
+                and torch.distributed.get_world_size() > 1:
+            raise ValueError("--lowrank_track_dsharp is single-process only (its extra backward bypasses DDP)")
+        from lora_playground import dsharp as _dsharp
+        dsharp_params = [p for p in bare_model.parameters() if p.requires_grad]
     for step in range(start_step, args.max_steps + 1):
+        dsharp_theta0 = None
+        if dsharp_params is not None and step % args.lowrank_track_dsharp == 0:
+            dsharp_theta0 = [p.detach().clone() for p in dsharp_params]     # theta_t, before the step
         # Diagnostic snapshot: flip the optimizer's stash flag before the step
         # so it captures A_pre, B_pre, u_A_pre, u_B_pre into pair_state for
         # the in-flight step. snapshot_label names the output subdir:
@@ -4086,6 +4100,13 @@ def main():
                 "second_order_mean": quad.mean().item(),
             })
             loss_probe_pre = loss_probe_factors = post = None
+        if dsharp_theta0 is not None:
+            # theta_{t+1} as applied; measured on the next step's microbatches, which the iterator then serves again
+            train_iter, _dsb = _dsharp.peek_batches(train_iter, args.grad_accum_steps)
+            _dsr = None if _dsb is None else _dsharp.directional_sharpness(
+                model, dsharp_params, dsharp_theta0, _dsb, args.grad_accum_steps, device)
+            log_event({"event": "dsharp", "step": step, **(_dsr if _dsr is not None else {"skipped": True})})
+            dsharp_theta0 = _dsb = _dsr = None
         scheduler.step()
         if sf_probe is not None:
             sf_probe.update()
