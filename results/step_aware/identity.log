@@ -1,0 +1,16 @@
+  ρ  0.031 10% at 0.1                         J_det 0.04050161  resolvent form 0.04050161
+  ρ  0.125 10% at 0.1                         J_det 0.04106096  resolvent form 0.04106096
+  ρ  0.500 10% at 0.1                         J_det 0.04335964  resolvent form 0.04335964
+  ρ  0.031 10% at 10                          J_det 0.41150259  resolvent form 0.41150259
+  ρ  0.125 10% at 10                          J_det 0.36618566  resolvent form 0.36618566
+  ρ  0.500 10% at 10                          J_det 0.21896618  resolvent form 0.21896618
+  ρ  0.031 50% at 0.25                        J_det 0.14139852  resolvent form 0.14139852
+  ρ  0.125 50% at 0.25                        J_det 0.13749663  resolvent form 0.13749663
+  ρ  0.500 50% at 0.25                        J_det 0.11159991  resolvent form 0.11159991
+  ρ  0.031 lognormal(0.7)                     J_det 0.19622769  resolvent form 0.19622769
+  ρ  0.125 lognormal(0.7)                     J_det 0.17158743  resolvent form 0.17158743
+  ρ  0.500 lognormal(0.7)                     J_det 0.11141552  resolvent form 0.11141552
+  ρ  0.031 family: 1/8 at 1, rest 2 i^-0.6    J_det 0.34223982  resolvent form 0.34223982
+  ρ  0.125 family: 1/8 at 1, rest 2 i^-0.6    J_det 0.31631696  resolvent form 0.31631696
+  ρ  0.500 family: 1/8 at 1, rest 2 i^-0.6    J_det 0.21498193  resolvent form 0.21498193
+STEP_AWARE_IDENTITY_OK max |diff| 6.55e-15
