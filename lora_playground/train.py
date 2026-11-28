@@ -1393,6 +1393,13 @@ def make_parser():
                              "direction of the main rule (the applied one), of the shadow rule (the same function of "
                              "its state) and of the raw momentum (descent_cos_raw), G_next the next update's gradient. "
                              "Read-only. Default off.")
+    parser.add_argument("--lowrank_track_dense_cos", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_descent with a "
+                             "--lowrank_track_shadow: keep lowrank_dense_ref's dense d-side metric on the same rows "
+                             "(--lowrank_dense_damping sets its delta, default polon's) and log per side dense_cos / "
+                             "shadow_dense_cos / raw_dense_cos (Frobenius cosine of each direction with the dense "
+                             "metric's) and the same in the Td-weighted inner product (dense_cosT ...). Read-only; "
+                             "not resumable. Default off.")
     parser.add_argument("--lowrank_track_start", choices=["sketch", "first"], default="sketch",
                         help="kl-lowrank-polar-lora --lowrank_track oi: 'sketch' (default) = hand over from polon's "
                              "first refresh at a step >= 64; 'first' = start at the first sketch update from the "
@@ -2487,8 +2494,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
     if getattr(args, "lowrank_dense_ref", False) and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dense_ref is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dense_damping", None) is not None and not (
-            effective_optimizer == "kl-lowrank-polar-lora" and getattr(args, "lowrank_dense_ref", False)):
-        raise ValueError("--lowrank_dense_damping is a kl-lowrank-polar-lora --lowrank_dense_ref option")
+            effective_optimizer == "kl-lowrank-polar-lora" and (getattr(args, "lowrank_dense_ref", False)
+                                                                or getattr(args, "lowrank_track_dense_cos", False))):
+        raise ValueError("--lowrank_dense_damping is a kl-lowrank-polar-lora --lowrank_dense_ref / "
+                         "--lowrank_track_dense_cos option")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2612,6 +2621,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_orth=getattr(args, "lowrank_track_orth", "cholqr2"),
         lowrank_track_shadow=getattr(args, "lowrank_track_shadow", "off"),
         lowrank_track_descent=bool(getattr(args, "lowrank_track_descent", False)),  # forwarded both ways
+        lowrank_track_dense_cos=bool(getattr(args, "lowrank_track_dense_cos", False)),  # forwarded both ways
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2902,6 +2912,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                             getattr(args, "lowrank_track_shadow", "off")),
             "lowrank_track_descent": getattr(optimizer, "lowrank_track_descent",
                                              getattr(args, "lowrank_track_descent", False)),
+            "lowrank_track_dense_cos": getattr(optimizer, "lowrank_track_dense_cos",
+                                               getattr(args, "lowrank_track_dense_cos", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",

@@ -320,7 +320,7 @@ def test_dense_ref_refuses_unsupported_configurations(kw, match):
 
 
 def test_dense_ref_refuses_damping_without_the_flag_and_the_compiled_step():
-    with pytest.raises(ValueError, match="lowrank_dense_damping is a lowrank_dense_ref option"):
+    with pytest.raises(ValueError, match="lowrank_dense_damping is a lowrank_dense_ref"):
         _opt(dense=False, lowrank_dense_damping=1e-3)
     _, o = _opt()
     with pytest.raises(ValueError, match="eager-only"):
