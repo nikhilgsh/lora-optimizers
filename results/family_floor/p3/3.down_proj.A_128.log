@@ -1,0 +1,21 @@
+  step 128: polon4 0.4797 top-256 own level 0.4690 F0 0.4533 θ -1.52 [10s]
+  step 128 start polon  round 0: validation 0.4832 score 0.4690 (n_g 0, n_a 1, diag log-std 0.000) [12s]
+  step 128 start polon  round 1: validation 0.4777 score 0.4627 (n_g 0, n_a 7, diag log-std 0.161) [12s]
+  step 128 start polon  round 2: validation 0.4750 score 0.4599 (n_g 0, n_a 0, diag log-std 0.325) [9s]
+  step 128 start theta  round 0: validation 0.4897 score 0.4771 (n_g 0, n_a 12, diag log-std 0.493) [12s]
+  step 128 start theta  round 1: validation 0.4800 score 0.4657 (n_g 0, n_a 11, diag log-std 0.443) [11s]
+  step 128 start theta  round 2: validation 0.4764 score 0.4618 (n_g 0, n_a 0, diag log-std 0.481) [10s]
+  step 128 start Dstar  round 0: validation 0.4719 score 0.4578 (n_g 0, n_a 0, diag log-std 0.523) [10s]
+  step 128 sketch p  16 passes 1: overlap with exact top-256 0.886  score 0.4799 (its own weights and level 0.4853)
+  step 128 sketch p  16 passes 2: overlap with exact top-256 0.919  score 0.4780 (its own weights and level 0.4791)
+  step 128 sketch p  16 passes 3: overlap with exact top-256 0.940  score 0.4773 (its own weights and level 0.4780)
+  step 128 sketch p  64 passes 1: overlap with exact top-256 0.889  score 0.4796 (its own weights and level 0.4849)
+  step 128 sketch p  64 passes 2: overlap with exact top-256 0.937  score 0.4773 (its own weights and level 0.4783)
+  step 128 sketch p  64 passes 3: overlap with exact top-256 0.964  score 0.4767 (its own weights and level 0.4773)
+  step 128 sketch p 256 passes 1: overlap with exact top-256 0.903  score 0.4786 (its own weights and level 0.4833)
+  step 128 sketch p 256 passes 2: overlap with exact top-256 0.976  score 0.4765 (its own weights and level 0.4772)
+  step 128 sketch p 256 passes 3: overlap with exact top-256 0.995  score 0.4766 (its own weights and level 0.4770)
+  step 128 polon's sketch state: at D0 own K 0.4797; under the one-direction diagonal, own K 0.5427, weights refit 0.5390; overlap with exact top-256: at D0 0.840, at D_alg 0.668
+## 3.down_proj.A step 128: polon (0-2) 0.480 polon4 0.480 | polon+level 0.482 | algorithm d1_nm 0.481 (its member here 0.477) | F1 0.458 (start Dstar, round 0, spread over starts 0.004) | F0 0.453 | alg - F1 +0.023 | F1 - F0 +0.005 | F1 vs alg diagonal log-std 0.684, R² on (log h, loading, raw) 0.65 | pairs for R²=1/2 of the multiplier 21 (leftover part 34) [93s]
+FAMILY_FLOOR_OK 3.down_proj.A rows 1 of 1 total 95s
+EXIT rc=0

@@ -1,0 +1,17 @@
+  step 200: polon4 0.2139 top-256 own level 0.2098 F0 0.1945 θ +0.00 [5s]
+  step 200 start polon  round 0: validation 0.1927 score 0.1775 (n_g 4, n_a 0, diag log-std 0.000) [1s]
+  step 200 start theta  round 0: validation 0.1927 score 0.1775 (n_g 4, n_a 0, diag log-std 0.000) [1s]
+  step 200 start Dstar  round 0: validation 0.2462 score 0.2179 (n_g 4, n_a 0, diag log-std 0.523) [1s]
+  step 200 sketch p  16 passes 1: overlap with exact top-256 0.878  score 0.1748 (its own weights and level 0.2305)
+  step 200 sketch p  16 passes 2: overlap with exact top-256 0.934  score 0.1773 (its own weights and level 0.1889)
+  step 200 sketch p  16 passes 3: overlap with exact top-256 0.958  score 0.1775 (its own weights and level 0.2015)
+  step 200 sketch p  64 passes 1: overlap with exact top-256 0.926  score 0.1735 (its own weights and level 0.2038)
+  step 200 sketch p  64 passes 2: overlap with exact top-256 0.973  score 0.1765 (its own weights and level 0.1988)
+  step 200 sketch p  64 passes 3: overlap with exact top-256 0.991  score 0.1772 (its own weights and level 0.2078)
+  step 200 sketch p 256 passes 1: overlap with exact top-256 1.000  score 0.1775 (its own weights and level 0.2098)
+  step 200 sketch p 256 passes 2: overlap with exact top-256 1.000  score 0.1775 (its own weights and level 0.2098)
+  step 200 sketch p 256 passes 3: overlap with exact top-256 1.000  score 0.1775 (its own weights and level 0.2098)
+  step 200 polon's sketch state: at D0 own K 0.2139; under the one-direction diagonal, own K 0.2139, weights refit 0.1756; overlap with exact top-256: at D0 0.746, at D_alg 0.746
+## 3.v_proj.B step 200: polon (0-2) 0.206 polon4 0.214 | polon+level 0.169 | algorithm d1_nm 0.169 (its member here 0.177) | F1 0.177 (start polon, round 0, spread over starts 0.040) | F0 0.194 | alg - F1 -0.008 | F1 - F0 -0.017 | F1 vs alg diagonal log-std 0.000, R² on (log h, loading, raw) 1.00 | pairs for R²=1/2 of the multiplier 181924 (leftover part 395138) [12s]
+FAMILY_FLOOR_OK 3.v_proj.B rows 1 of 1 total 14s
+EXIT rc=0

@@ -1,0 +1,13 @@
+  step 250: polon4 0.4771 top-256 own level 0.4515 F0 0.4407 θ -1.22 [9s]
+  step 250 start polon  round 0: validation 0.4628 score 0.4515 (n_g 0, n_a 8, diag log-std 0.000) [12s]
+  step 250 start polon  round 1: validation 0.4561 score 0.4444 (n_g 0, n_a 13, diag log-std 0.189) [12s]
+  step 250 start polon  round 2: validation 0.4536 score 0.4417 (n_g 0, n_a 12, diag log-std 0.356) [12s]
+  step 250 start polon  round 3: validation 0.4525 score 0.4417 (n_g 0, n_a 0, diag log-std 0.356) [11s]
+  step 250 start theta  round 0: validation 0.4661 score 0.4555 (n_g 0, n_a 8, diag log-std 0.387) [13s]
+  step 250 start theta  round 1: validation 0.4574 score 0.4459 (n_g 0, n_a 13, diag log-std 0.357) [13s]
+  step 250 start theta  round 2: validation 0.4544 score 0.4425 (n_g 0, n_a 6, diag log-std 0.411) [11s]
+  step 250 start theta  round 3: validation 0.4531 score 0.4411 (n_g 0, n_a 0, diag log-std 0.474) [11s]
+  step 250 start Dstar  round 0: validation 0.4507 score 0.4397 (n_g 0, n_a 0, diag log-std 0.535) [10s]
+## 3.down_proj.A step 250: polon (0-2) 0.481 polon4 0.477 | polon+level 0.481 | algorithm d1_nm 0.475 (its member here 0.455) | F1 0.440 (start Dstar, round 0, spread over starts 0.002) | F0 0.441 | alg - F1 +0.035 | F1 - F0 -0.001 | F1 vs alg diagonal log-std 0.620, R² on (log h, loading, raw) 0.56 | pairs for R²=1/2 of the multiplier 767 (leftover part 1237) [115s]
+FAMILY_FLOOR_OK 3.down_proj.A rows 1 of 1 total 117s
+EXIT rc=0

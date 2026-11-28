@@ -1,0 +1,23 @@
+  step 250: polon4 0.4808 top-256 own level 0.4558 F0 0.4410 θ -1.22 [9s]
+  step 250 start polon  round 0: validation 0.4628 score 0.4558 (n_g 0, n_a 7, diag log-std 0.000) [12s]
+  step 250 start polon  round 1: validation 0.4561 score 0.4488 (n_g 0, n_a 13, diag log-std 0.195) [13s]
+  step 250 start polon  round 2: validation 0.4536 score 0.4461 (n_g 0, n_a 16, diag log-std 0.368) [13s]
+  step 250 start polon  round 3: validation 0.4525 score 0.4451 (n_g 0, n_a 0, diag log-std 0.508) [10s]
+  step 250 start theta  round 0: validation 0.4661 score 0.4598 (n_g 0, n_a 10, diag log-std 0.387) [12s]
+  step 250 start theta  round 1: validation 0.4574 score 0.4503 (n_g 0, n_a 7, diag log-std 0.361) [12s]
+  step 250 start theta  round 2: validation 0.4544 score 0.4470 (n_g 0, n_a 8, diag log-std 0.421) [12s]
+  step 250 start theta  round 3: validation 0.4531 score 0.4457 (n_g 0, n_a 0, diag log-std 0.504) [11s]
+  step 250 start Dstar  round 0: validation 0.4508 score 0.4442 (n_g 0, n_a 0, diag log-std 0.519) [10s]
+  step 250 sketch p  16 passes 1: overlap with exact top-256 0.890  score 0.4627 (its own weights and level 0.4670)
+  step 250 sketch p  16 passes 2: overlap with exact top-256 0.923  score 0.4608 (its own weights and level 0.4616)
+  step 250 sketch p  16 passes 3: overlap with exact top-256 0.944  score 0.4602 (its own weights and level 0.4607)
+  step 250 sketch p  64 passes 1: overlap with exact top-256 0.894  score 0.4624 (its own weights and level 0.4666)
+  step 250 sketch p  64 passes 2: overlap with exact top-256 0.939  score 0.4601 (its own weights and level 0.4609)
+  step 250 sketch p  64 passes 3: overlap with exact top-256 0.965  score 0.4596 (its own weights and level 0.4600)
+  step 250 sketch p 256 passes 1: overlap with exact top-256 0.906  score 0.4613 (its own weights and level 0.4651)
+  step 250 sketch p 256 passes 2: overlap with exact top-256 0.977  score 0.4592 (its own weights and level 0.4598)
+  step 250 sketch p 256 passes 3: overlap with exact top-256 0.996  score 0.4594 (its own weights and level 0.4597)
+  step 250 polon's sketch state: at D0 own K 0.4808; under the one-direction diagonal, own K 0.5128, weights refit 0.5095; overlap with exact top-256: at D0 0.817, at D_alg 0.711
+## 3.down_proj.A step 250: polon (0-2) 0.481 polon4 0.481 | polon+level 0.481 | algorithm d1_nm 0.475 (its member here 0.460) | F1 0.444 (start Dstar, round 0, spread over starts 0.002) | F0 0.441 | alg - F1 +0.031 | F1 - F0 +0.003 | F1 vs alg diagonal log-std 0.602, R² on (log h, loading, raw) 0.57 | pairs for R²=1/2 of the multiplier 30 (leftover part 46) [120s]
+FAMILY_FLOOR_OK 3.down_proj.A rows 1 of 1 total 122s
+EXIT rc=0

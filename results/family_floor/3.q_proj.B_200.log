@@ -1,0 +1,7 @@
+  step 200: polon4 0.3415 top-256 own level 0.3222 F0 0.2470 θ +0.97 [5s]
+  step 200 start polon  round 0: validation 0.3198 score 0.3222 (n_g 0, n_a 0, diag log-std 0.000) [1s]
+  step 200 start theta  round 0: validation 0.2759 score 0.2785 (n_g 0, n_a 0, diag log-std 0.931) [2s]
+  step 200 start Dstar  round 0: validation 0.2675 score 0.2699 (n_g 0, n_a 0, diag log-std 1.110) [2s]
+## 3.q_proj.B step 200: polon (0-2) 0.348 polon4 0.341 | polon+level 0.335 | algorithm d1_nm 0.300 (its member here 0.278) | F1 0.270 (start Dstar, round 0, spread over starts 0.052) | F0 0.247 | alg - F1 +0.030 | F1 - F0 +0.023 | F1 vs alg diagonal log-std 0.425, R² on (log h, loading, raw) 0.22 | pairs for R²=1/2 of the multiplier 166715 (leftover part 262154) [10s]
+FAMILY_FLOOR_OK 3.q_proj.B rows 1 of 1 total 12s
+EXIT rc=0

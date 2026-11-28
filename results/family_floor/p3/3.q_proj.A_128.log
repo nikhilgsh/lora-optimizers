@@ -1,0 +1,20 @@
+  step 128: polon4 0.3234 top-256 own level 0.2602 F0 0.2445 θ +1.03 [3s]
+  step 128 start polon  round 0: validation 0.2760 score 0.2602 (n_g 0, n_a 5, diag log-std 0.000) [2s]
+  step 128 start polon  round 1: validation 0.2728 score 0.2567 (n_g 0, n_a 1, diag log-std 0.085) [2s]
+  step 128 start polon  round 2: validation 0.2710 score 0.2547 (n_g 0, n_a 3, diag log-std 0.148) [2s]
+  step 128 start polon  round 3: validation 0.2699 score 0.2536 (n_g 0, n_a 0, diag log-std 0.195) [2s]
+  step 128 start theta  round 0: validation 0.2683 score 0.2519 (n_g 0, n_a 0, diag log-std 0.328) [2s]
+  step 128 start Dstar  round 0: validation 0.2669 score 0.2510 (n_g 0, n_a 0, diag log-std 0.373) [2s]
+  step 128 sketch p  16 passes 1: overlap with exact top-256 0.861  score 0.2722 (its own weights and level 0.3082)
+  step 128 sketch p  16 passes 2: overlap with exact top-256 0.915  score 0.2613 (its own weights and level 0.2627)
+  step 128 sketch p  16 passes 3: overlap with exact top-256 0.941  score 0.2572 (its own weights and level 0.2576)
+  step 128 sketch p  64 passes 1: overlap with exact top-256 0.875  score 0.2692 (its own weights and level 0.3033)
+  step 128 sketch p  64 passes 2: overlap with exact top-256 0.941  score 0.2571 (its own weights and level 0.2582)
+  step 128 sketch p  64 passes 3: overlap with exact top-256 0.969  score 0.2539 (its own weights and level 0.2541)
+  step 128 sketch p 256 passes 1: overlap with exact top-256 0.922  score 0.2603 (its own weights and level 0.2842)
+  step 128 sketch p 256 passes 2: overlap with exact top-256 0.990  score 0.2526 (its own weights and level 0.2529)
+  step 128 sketch p 256 passes 3: overlap with exact top-256 0.999  score 0.2520 (its own weights and level 0.2520)
+  step 128 polon's sketch state: at D0 own K 0.3234; under the one-direction diagonal, own K 0.6392, weights refit 0.6331; overlap with exact top-256: at D0 0.728, at D_alg 0.696
+## 3.q_proj.A step 128: polon (0-2) 0.322 polon4 0.323 | polon+level 0.314 | algorithm d1_nm 0.273 (its member here 0.252) | F1 0.251 (start Dstar, round 0, spread over starts 0.003) | F0 0.244 | alg - F1 +0.022 | F1 - F0 +0.006 | F1 vs alg diagonal log-std 0.131, R² on (log h, loading, raw) 0.36 | pairs for R²=1/2 of the multiplier 220 (leftover part 347) [15s]
+FAMILY_FLOOR_OK 3.q_proj.A rows 1 of 1 total 16s
+EXIT rc=0

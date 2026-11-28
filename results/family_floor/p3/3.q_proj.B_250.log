@@ -1,0 +1,18 @@
+  step 250: polon4 0.3492 top-256 own level 0.3115 F0 0.2343 θ +0.91 [7s]
+  step 250 start polon  round 0: validation 0.3197 score 0.3115 (n_g 0, n_a 3, diag log-std 0.000) [2s]
+  step 250 start polon  round 1: validation 0.3067 score 0.2967 (n_g 0, n_a 0, diag log-std 0.176) [2s]
+  step 250 start theta  round 0: validation 0.2761 score 0.2683 (n_g 0, n_a 0, diag log-std 0.867) [2s]
+  step 250 start Dstar  round 0: validation 0.2625 score 0.2569 (n_g 0, n_a 0, diag log-std 1.174) [2s]
+  step 250 sketch p  16 passes 1: overlap with exact top-256 0.869  score 0.2969 (its own weights and level 0.5835)
+  step 250 sketch p  16 passes 2: overlap with exact top-256 0.925  score 0.2817 (its own weights and level 0.2811)
+  step 250 sketch p  16 passes 3: overlap with exact top-256 0.951  score 0.2759 (its own weights and level 0.2736)
+  step 250 sketch p  64 passes 1: overlap with exact top-256 0.887  score 0.2913 (its own weights and level 0.5762)
+  step 250 sketch p  64 passes 2: overlap with exact top-256 0.955  score 0.2771 (its own weights and level 0.2755)
+  step 250 sketch p  64 passes 3: overlap with exact top-256 0.979  score 0.2735 (its own weights and level 0.2711)
+  step 250 sketch p 256 passes 1: overlap with exact top-256 0.936  score 0.2821 (its own weights and level 0.5355)
+  step 250 sketch p 256 passes 2: overlap with exact top-256 0.993  score 0.2717 (its own weights and level 0.2694)
+  step 250 sketch p 256 passes 3: overlap with exact top-256 0.999  score 0.2710 (its own weights and level 0.2685)
+  step 250 polon's sketch state: at D0 own K 0.3492; under the one-direction diagonal, own K 0.7884, weights refit 0.7573; overlap with exact top-256: at D0 0.768, at D_alg 0.589
+## 3.q_proj.B step 250: polon (0-2) 0.348 polon4 0.349 | polon+level 0.338 | algorithm d1_nm 0.300 (its member here 0.268) | F1 0.257 (start Dstar, round 0, spread over starts 0.040) | F0 0.234 | alg - F1 +0.043 | F1 - F0 +0.023 | F1 vs alg diagonal log-std 0.457, R² on (log h, loading, raw) 0.38 | pairs for R²=1/2 of the multiplier 5641 (leftover part 7889) [15s]
+FAMILY_FLOOR_OK 3.q_proj.B rows 1 of 1 total 17s
+EXIT rc=0

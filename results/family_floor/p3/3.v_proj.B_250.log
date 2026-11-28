@@ -1,0 +1,17 @@
+  step 250: polon4 0.2173 top-256 own level 0.2073 F0 0.1976 θ +0.00 [4s]
+  step 250 start polon  round 0: validation 0.1816 score 0.1730 (n_g 1, n_a 0, diag log-std 0.000) [1s]
+  step 250 start theta  round 0: validation 0.1816 score 0.1730 (n_g 1, n_a 0, diag log-std 0.000) [1s]
+  step 250 start Dstar  round 0: validation 0.2315 score 0.2148 (n_g 2, n_a 0, diag log-std 0.514) [1s]
+  step 250 sketch p  16 passes 1: overlap with exact top-256 0.872  score 0.1702 (its own weights and level 0.2658)
+  step 250 sketch p  16 passes 2: overlap with exact top-256 0.929  score 0.1727 (its own weights and level 0.1868)
+  step 250 sketch p  16 passes 3: overlap with exact top-256 0.955  score 0.1737 (its own weights and level 0.1983)
+  step 250 sketch p  64 passes 1: overlap with exact top-256 0.921  score 0.1704 (its own weights and level 0.2314)
+  step 250 sketch p  64 passes 2: overlap with exact top-256 0.971  score 0.1728 (its own weights and level 0.1948)
+  step 250 sketch p  64 passes 3: overlap with exact top-256 0.987  score 0.1734 (its own weights and level 0.2045)
+  step 250 sketch p 256 passes 1: overlap with exact top-256 1.000  score 0.1737 (its own weights and level 0.2073)
+  step 250 sketch p 256 passes 2: overlap with exact top-256 1.000  score 0.1737 (its own weights and level 0.2073)
+  step 250 sketch p 256 passes 3: overlap with exact top-256 1.000  score 0.1737 (its own weights and level 0.2073)
+  step 250 polon's sketch state: at D0 own K 0.2173; under the one-direction diagonal, own K 0.2173, weights refit 0.1798; overlap with exact top-256: at D0 0.714, at D_alg 0.714
+## 3.v_proj.B step 250: polon (0-2) 0.207 polon4 0.217 | polon+level 0.169 | algorithm d1_nm 0.169 (its member here 0.173) | F1 0.173 (start polon, round 0, spread over starts 0.042) | F0 0.198 | alg - F1 -0.004 | F1 - F0 -0.025 | F1 vs alg diagonal log-std 0.000, R² on (log h, loading, raw) 1.00 | pairs for R²=1/2 of the multiplier 52992 (leftover part 113832) [10s]
+FAMILY_FLOOR_OK 3.v_proj.B rows 1 of 1 total 12s
+EXIT rc=0

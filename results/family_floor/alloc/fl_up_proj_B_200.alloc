@@ -1,0 +1,13 @@
+# PURPOSE: the batch-16-feasible floor F1 of the diagonal + rank-256 d-side family (directions = top-256 of the pooled sample average at the member's own diagonal, re-extracted as the diagonal moves; diagonal, weights and level free, fitted by the unbiased cross objective with a validation stop inside the fit streams), scored on streams 4,5 next to polon, polon + level, the derived one-direction algorithm and the unrestricted optimum F0, at steps 128, 200, 250; parameters saved for follow-up diagnostics
+# REUSE_CHECK: results/family_cross_optimum has (b) with the subspace frozen at polon's diagonal and the unrestricted F0, results/dmm_dirs has the one-direction diagonal; derivation considered: F1 needs the subspace re-extracted at every diagonal inside the fit, a fixed point of an alternation that neither stored result contains (their optimum parameters were not saved), so it cannot be derived from them
+# PREDICTION: F1 lies between the derived algorithm and F0: within .005 of the algorithm on gate_proj.B, down_proj.A, q_proj.A and v_proj.B, and .01-.03 below it on up_proj.B and q_proj.B; the three starts agree within .005
+# COST_CUTS: seeds=1; steps=3 (128, 200, 250) from one replay pass; amortize=one replay, one F0 fit and one set of pooled matrices per step shared by three starts; one_run=alternation, validation folds, characterization, noise measurement and parameter save in one process per side; downscale=none (the floor depends on width and k/d)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=fl_up_proj_B_200
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fl_cell.sh 3.up_proj.B 200

@@ -1,0 +1,18 @@
+  step 200: polon4 0.3997 top-256 own level 0.3984 F0 0.3529 θ -1.53 [14s]
+  step 200 start polon  round 0: validation 0.4037 score 0.3984 (n_g 0, n_a 12, diag log-std 0.000) [11s]
+  step 200 start polon  round 1: validation 0.3844 score 0.3745 (n_g 0, n_a 0, diag log-std 0.450) [10s]
+  step 200 start theta  round 0: validation 0.3824 score 0.3767 (n_g 0, n_a 0, diag log-std 0.410) [10s]
+  step 200 start Dstar  round 0: validation 0.3821 score 0.3747 (n_g 0, n_a 0, diag log-std 0.399) [9s]
+  step 200 sketch p  16 passes 1: overlap with exact top-256 0.837  score 0.3838 (its own weights and level 0.3843)
+  step 200 sketch p  16 passes 2: overlap with exact top-256 0.890  score 0.3839 (its own weights and level 0.3781)
+  step 200 sketch p  16 passes 3: overlap with exact top-256 0.921  score 0.3836 (its own weights and level 0.3774)
+  step 200 sketch p  64 passes 1: overlap with exact top-256 0.842  score 0.3836 (its own weights and level 0.3840)
+  step 200 sketch p  64 passes 2: overlap with exact top-256 0.911  score 0.3831 (its own weights and level 0.3774)
+  step 200 sketch p  64 passes 3: overlap with exact top-256 0.948  score 0.3828 (its own weights and level 0.3767)
+  step 200 sketch p 256 passes 1: overlap with exact top-256 0.862  score 0.3830 (its own weights and level 0.3827)
+  step 200 sketch p 256 passes 2: overlap with exact top-256 0.958  score 0.3827 (its own weights and level 0.3768)
+  step 200 sketch p 256 passes 3: overlap with exact top-256 0.989  score 0.3829 (its own weights and level 0.3768)
+  step 200 polon's sketch state: at D0 own K 0.3997; under the one-direction diagonal, own K 0.3704, weights refit 0.3812; overlap with exact top-256: at D0 0.758, at D_alg 0.626
+## 3.up_proj.B step 200: polon (0-2) 0.399 polon4 0.400 | polon+level 0.398 | algorithm d1_nm 0.371 (its member here 0.377) | F1 0.375 (start Dstar, round 0, spread over starts 0.002) | F0 0.353 | alg - F1 -0.003 | F1 - F0 +0.022 | F1 vs alg diagonal log-std 0.361, R² on (log h, loading, raw) 0.31 | pairs for R²=1/2 of the multiplier 223 (leftover part 240) [60s]
+FAMILY_FLOOR_OK 3.up_proj.B rows 1 of 1 total 63s
+EXIT rc=0

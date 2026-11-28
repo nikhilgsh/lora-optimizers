@@ -1,0 +1,12 @@
+  step 250: polon4 0.2977 top-256 own level 0.2351 F0 0.2264 θ +0.91 [3s]
+  step 250 start polon  round 0: validation 0.2584 score 0.2351 (n_g 0, n_a 4, diag log-std 0.000) [2s]
+  step 250 start polon  round 1: validation 0.2550 score 0.2314 (n_g 0, n_a 4, diag log-std 0.084) [2s]
+  step 250 start polon  round 2: validation 0.2530 score 0.2292 (n_g 0, n_a 2, diag log-std 0.148) [2s]
+  step 250 start polon  round 3: validation 0.2519 score 0.2280 (n_g 0, n_a 2, diag log-std 0.194) [2s]
+  step 250 start polon  round 4: validation 0.2512 score 0.2272 (n_g 0, n_a 0, diag log-std 0.229) [2s]
+  step 250 start theta  round 0: validation 0.2508 score 0.2272 (n_g 0, n_a 2, diag log-std 0.289) [1s]
+  step 250 start theta  round 1: validation 0.2501 score 0.2264 (n_g 0, n_a 0, diag log-std 0.310) [2s]
+  step 250 start Dstar  round 0: validation 0.2488 score 0.2256 (n_g 0, n_a 0, diag log-std 0.374) [1s]
+## 3.q_proj.A step 250: polon (0-2) 0.302 polon4 0.298 | polon+level 0.289 | algorithm d1_nm 0.262 (its member here 0.227) | F1 0.226 (start Dstar, round 0, spread over starts 0.002) | F0 0.226 | alg - F1 +0.036 | F1 - F0 -0.001 | F1 vs alg diagonal log-std 0.141, R² on (log h, loading, raw) 0.53 | pairs for R²=1/2 of the multiplier 258 (leftover part 734) [17s]
+FAMILY_FLOOR_OK 3.q_proj.A rows 1 of 1 total 19s
+EXIT rc=0

@@ -1,0 +1,7 @@
+  step 250: polon4 0.1382 top-256 own level 0.1360 F0 0.1234 θ -0.72 [12s]
+  step 250 start polon  round 0: validation 0.1448 score 0.1360 (n_g 0, n_a 0, diag log-std 0.000) [11s]
+  step 250 start theta  round 0: validation 0.1437 score 0.1361 (n_g 0, n_a 0, diag log-std 0.078) [11s]
+  step 250 start Dstar  round 0: validation 0.1478 score 0.1375 (n_g 0, n_a 0, diag log-std 0.086) [11s]
+## 3.gate_proj.B step 250: polon (0-2) 0.144 polon4 0.138 | polon+level 0.142 | algorithm d1_nm 0.139 (its member here 0.136) | F1 0.136 (start theta, round 0, spread over starts 0.002) | F0 0.123 | alg - F1 +0.003 | F1 - F0 +0.013 | F1 vs alg diagonal log-std 0.000, R² on (log h, loading, raw) 1.00 | pairs for R²=1/2 of the multiplier 97 (leftover part 284) [46s]
+FAMILY_FLOOR_OK 3.gate_proj.B rows 1 of 1 total 49s
+EXIT rc=0

@@ -1,0 +1,9 @@
+  step 128: polon4 0.2272 top-256 own level 0.2345 F0 0.2274 θ +0.00 [5s]
+  step 128 start polon  round 0: validation 0.1993 score 0.1899 (n_g 3, n_a 0, diag log-std 0.000) [1s]
+  step 128 start theta  round 0: validation 0.1993 score 0.1899 (n_g 3, n_a 0, diag log-std 0.000) [1s]
+  step 128 start Dstar  round 0: validation 0.2644 score 0.2450 (n_g 3, n_a 5, diag log-std 0.575) [1s]
+  step 128 start Dstar  round 1: validation 0.2641 score 0.2463 (n_g 3, n_a 5, diag log-std 0.578) [1s]
+  step 128 start Dstar  round 2: validation 0.2642 score 0.2473 (n_g 3, n_a None, diag log-std 0.583) [0s]
+## 3.v_proj.B step 128: polon (0-2) 0.226 polon4 0.227 | polon+level 0.191 | algorithm d1_nm 0.191 (its member here 0.190) | F1 0.190 (start polon, round 0, spread over starts 0.056) | F0 0.227 | alg - F1 +0.001 | F1 - F0 -0.037 | F1 vs alg diagonal log-std 0.000, R² on (log h, loading, raw) 1.00 | pairs for R²=1/2 of the multiplier 1013 (leftover part 9644) [10s]
+FAMILY_FLOOR_OK 3.v_proj.B rows 1 of 1 total 12s
+EXIT rc=0

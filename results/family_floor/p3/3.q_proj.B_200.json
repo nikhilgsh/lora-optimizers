@@ -1,0 +1,237 @@
+{
+ "side": "3.q_proj.B",
+ "d": 2048,
+ "k": 256,
+ "r": 256,
+ "steps": [
+  200
+ ],
+ "rows": [
+  {
+   "step": 200,
+   "dirs": {
+    "polon3": 0.34752874049476057,
+    "polon_level": 0.33493326129673395,
+    "d1_nm": 0.299847534373601,
+    "d1_ceil": 0.2993928780172307,
+    "theta_nm": 0.96875
+   },
+   "polon4": 0.35017911569657,
+   "topz": 0.3248231919132676,
+   "F0": 0.2459088614230759,
+   "starts": {
+    "polon": {
+     "traj": [
+      {
+       "round": 0,
+       "val": 0.32004213333129883,
+       "score": 0.3248231919132676,
+       "n_g": 0,
+       "diag_logstd": 0.0,
+       "level_z": 0.5419119065338254,
+       "n_a": 4,
+       "val_after_diag": 0.32002943754196167
+      },
+      {
+       "round": 1,
+       "val": 0.30811670422554016,
+       "score": 0.31079085490697234,
+       "n_g": 0,
+       "diag_logstd": 0.17528831958770752,
+       "level_z": 0.4863997712341497,
+       "n_a": 0,
+       "val_after_diag": 0.30811670422554016
+      }
+     ],
+     "val": 0.30811670422554016,
+     "score": 0.31079085490697234,
+     "round": 1
+    },
+    "theta": {
+     "traj": [
+      {
+       "round": 0,
+       "val": 0.2759987711906433,
+       "score": 0.2810664435348992,
+       "n_g": 0,
+       "diag_logstd": 0.9319106936454773,
+       "level_z": 0.31403016767626046,
+       "n_a": 0,
+       "val_after_diag": 0.2759987711906433
+      }
+     ],
+     "val": 0.2759987711906433,
+     "score": 0.2810664435348992,
+     "round": 0
+    },
+    "Dstar": {
+     "traj": [
+      {
+       "round": 0,
+       "val": 0.2668434977531433,
+       "score": 0.2708420423307729,
+       "n_g": 0,
+       "diag_logstd": 1.1446613073349,
+       "level_z": 0.3016238612760076,
+       "n_a": 0,
+       "val_after_diag": 0.2668434977531433
+      }
+     ],
+     "val": 0.2668434977531433,
+     "score": 0.2708420423307729,
+     "round": 0
+    }
+   },
+   "F1": 0.2708420423307729,
+   "F1_start": "Dstar",
+   "F1_val": 0.2668434977531433,
+   "F1_round": 0,
+   "F1_start_spread": 0.03994881257619942,
+   "F1_best_score_any_start": 0.2708420423307729,
+   "alg_member": 0.2810664435348992,
+   "diag": {
+    "logstd_F1_vs_polon": 1.1446613073349,
+    "logstd_alg_vs_polon": 0.9319106936454773,
+    "logstd_F1_vs_alg": 0.41999533772468567,
+    "r2_logh": [
+     0.11494503857189986,
+     [
+      0.1480222516852486
+     ]
+    ],
+    "r2_loading": [
+     0.22258627536413234,
+     [
+      -2.8101614561009822
+     ]
+    ],
+    "r2_rawdiag": [
+     0.00895783467273048,
+     [
+      -0.024345277035040826
+     ]
+    ],
+    "r2_all3": [
+     0.25164506043189205,
+     [
+      0.04438439973158581,
+      -3.0122673833534717,
+      0.05820298216263152
+     ]
+    ],
+    "r2_F1_vs_polon_on_logh": 0.8808469297190098,
+    "overlap_F1_basis_with_polon_topk": 0.7204247713088989,
+    "overlap_F1_basis_with_F0": 0.7875279188156128,
+    "F1_vs_polon_coef_logh_loading_raw": [
+     1.0131344060903267,
+     -3.0122673262274566,
+     0.058202981905231134
+    ],
+    "F1_vs_polon_r2_all3": 0.899250562792854,
+    "F1_vs_polon_slope_logh": 1.1167722551004091
+   },
+   "noise": {
+    "pairs": 24,
+    "S2": 0.02231680895080914,
+    "S2_leftover": 0.01808821963864982,
+    "N_mean": 245.79002941414356,
+    "N_median": 1.8993580547364315,
+    "pairs_for_R2_half": 11013.67269648253,
+    "pairs_for_R2_half_median_noise": 85.10885489601176,
+    "pairs_for_R2_half_leftover": 13588.403630888813,
+    "corr_est_exact": 0.23744544237238674,
+    "corr_est_exact_leftover": 0.182182096839157,
+    "corr_exact_with_F1_minus_alg": 0.3548847324592087,
+    "negative_b_share": 0.0283203125
+   },
+   "alg_exact_solved_weights": 0.28459505173197397,
+   "sketch": [
+    {
+     "p": 16,
+     "passes": 1,
+     "overlap_exact": 0.8747842311859131,
+     "score_fit_weights": 0.30839870967527694,
+     "score_cv_weights": 0.617218718187361,
+     "score_own_weights": 0.617218718187361
+    },
+    {
+     "p": 16,
+     "passes": 2,
+     "overlap_exact": 0.9268157482147217,
+     "score_fit_weights": 0.2945920093209137,
+     "score_cv_weights": 0.2923687622251957,
+     "score_own_weights": 0.2923687622251957
+    },
+    {
+     "p": 16,
+     "passes": 3,
+     "overlap_exact": 0.9514111280441284,
+     "score_fit_weights": 0.29048105967328175,
+     "score_cv_weights": 0.28715943253130405,
+     "score_own_weights": 0.28715943253130405
+    },
+    {
+     "p": 64,
+     "passes": 1,
+     "overlap_exact": 0.8908097743988037,
+     "score_fit_weights": 0.304026648614127,
+     "score_cv_weights": 0.6101592036943382,
+     "score_own_weights": 0.6101592036943382
+    },
+    {
+     "p": 64,
+     "passes": 2,
+     "overlap_exact": 0.9527125358581543,
+     "score_fit_weights": 0.28961491508891246,
+     "score_cv_weights": 0.2870400407417659,
+     "score_own_weights": 0.2870400407417659
+    },
+    {
+     "p": 64,
+     "passes": 3,
+     "overlap_exact": 0.9781183004379272,
+     "score_fit_weights": 0.28625964585745656,
+     "score_cv_weights": 0.2828748170190526,
+     "score_own_weights": 0.2828748170190526
+    },
+    {
+     "p": 256,
+     "passes": 1,
+     "overlap_exact": 0.9350365400314331,
+     "score_fit_weights": 0.2947507955388342,
+     "score_cv_weights": 0.5762717153758428,
+     "score_own_weights": 0.5762717153758428
+    },
+    {
+     "p": 256,
+     "passes": 2,
+     "overlap_exact": 0.9917571544647217,
+     "score_fit_weights": 0.2856238792956687,
+     "score_cv_weights": 0.2823159474646122,
+     "score_own_weights": 0.2823159474646122
+    },
+    {
+     "p": 256,
+     "passes": 3,
+     "overlap_exact": 0.9993754029273987,
+     "score_fit_weights": 0.2848138430323922,
+     "score_cv_weights": 0.28130938583954257,
+     "score_own_weights": 0.28130938583954257
+    }
+   ],
+   "sketch_polon_overlap_exact_at_D0": 0.8095052242279053,
+   "polon_sketch_state": {
+    "at_D0_own_K": 0.35017911569657,
+    "at_Dalg_own_K": 0.8172078670731514,
+    "at_Dalg_fit_weights": 0.7778574953527709,
+    "at_Dalg_cv_weights": 0.8172078670731514,
+    "at_Dalg_requantized": 0.7582847059935807,
+    "at_D0_fit_weights": 0.35017911729615125,
+    "overlap_exact_at_Dalg": 0.5970032215118408,
+    "overlap_exact_at_D0": 0.8095052242279053
+   },
+   "s": 13.458835363388062
+  }
+ ],
+ "total_s": 14.908297300338745
+}
