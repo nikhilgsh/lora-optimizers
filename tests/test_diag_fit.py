@@ -14,7 +14,7 @@ from tests.test_lowrank_refresh_cholqr import PROD, Lora, Tiny
 from tests.test_lowrank_sketch_stride import _state_tensors
 
 D, R, K = 64, 16, 6
-SNAP = ("dgp", "dgok", "dgUf", "dgMf", "dgDw", "dgraw")       # the open interval (store only, not checkpointed)
+SNAP = ("dgp", "dgok", "dgUf", "dgMf", "dgDw", "dgraw", "dgmU")       # store only, not checkpointed
 
 
 def _dg(**kw):
@@ -188,6 +188,47 @@ def test_fit_recovers_a_planted_diagonal_mismatch_and_lowers_the_exact_j(capsys)
         assert torch.equal(U, st["dgU"][0])
 
 
+def test_the_deployed_basis_always_belongs_to_the_current_diagonal(capsys):
+    """After every refresh the deployed pair is the refit of that refresh's Nyström factor in the coordinates of the
+    multiplier the step applies (never a basis from another diagonal), and a multiplier that moves without a refit
+    stops the step. The event carries the held-out estimates at the previous θ, the chosen θ and θ = 0."""
+    T, half = _planted(seed=2)
+    m, o = _one(True, every=45)
+    seen = 0
+    for t1 in (45, 90, 135, 180):
+        capsys.readouterr()
+        _feed(m, o, half, t1 - 44, t1)
+        ev = [json.loads(l) for l in capsys.readouterr().out.splitlines() if '"diag_fit"' in l][-1]
+        assert ev["step"] == t1 and ev["fit_sec"] >= 0 and ev["rows_gb"] >= 0
+        for side in ("A", "B"):
+            st = o._lr_store[((D, D), side)]
+            name = f"l1[default].{side}"
+            th = st["dgth"][0].item()
+            assert torch.equal(st["dgm"], st["dgmU"])
+            torch.testing.assert_close(st["dgm"][0], torch.exp(th * st["dgp"][0]))
+            if th == 0:
+                assert torch.equal(st["dgU"], o._U(st)) and torch.equal(st["dgK"], st["K"])
+            else:
+                seen += 1
+                Ut, Kt = LR._dgf_top(*o._dgf_refit(*(st[x] for x in ("dgUf", "dgMf", "dgDw", "dgraw")), st["dgm"], 0,
+                                                   side)[:3], K)
+                torch.testing.assert_close(st["dgK"], Kt, rtol=1e-4, atol=0)
+                torch.testing.assert_close(st["dgU"] @ st["dgU"].mT @ Ut, Ut, rtol=0, atol=1e-3)     # the same span
+            if ev["fitted"][name]:
+                jp, jn = ev["Jhat_prev"][name], ev["Jhat_new"][name]
+                assert (jn < jp) if ev["accept"][name] else (jn == jp)
+                if ev["accept"][name]:
+                    assert ev["check"][name] == pytest.approx(jp - jn, abs=1e-6)
+                if ev["theta_prev"][name] == 0:
+                    assert ev["Jhat_zero"][name] == jp
+    assert seen >= 4
+    st = o._lr_store[((D, D), "A")]
+    st["dgm"].mul_(1.5)                                                 # a diagonal moved without re-extraction
+    o._lr_cache = {}
+    with pytest.raises(RuntimeError, match="multiplier moved without a refit"):
+        _feed(m, o, half, 181, 181)
+
+
 def test_fit_is_deterministic():
     T, half = _planted(seed=1)
     runs = []
@@ -212,7 +253,7 @@ def test_state_shapes_dtypes_and_views():
         n, d, k = len(idxs), st["Dw"].shape[1], st["K"].shape[1]
         ell = o._ny_dims(st)[2]
         shapes = {"dgth": (n,), "dgm": (n, d), "dgU": (n, d, k), "dgK": (n, k), "dgp": (n, d), "dgok": (n,),
-                  "dgUf": (n, d, ell), "dgMf": (n, ell, ell), "dgDw": (n, d), "dgraw": (n, d)}
+                  "dgUf": (n, d, ell), "dgMf": (n, ell, ell), "dgDw": (n, d), "dgraw": (n, d), "dgmU": (n, d)}
         for x, shape in shapes.items():
             assert tuple(st[x].shape) == shape, x
             assert st[x].dtype == (torch.bool if x == "dgok" else torch.float32), x

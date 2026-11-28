@@ -3,6 +3,7 @@ import json
 import math
 import os
 import statistics
+import time
 
 import torch
 from torch.optim import AdamW, Optimizer, SGD
@@ -6995,6 +6996,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #   4 decimals          trial θ are cached at 4 decimals (dmm_dirs.py:160)
     # State per member in pair_state (checkpointed): DGF_STATE = θ, m, the deployed U, K. Not checkpointed: the open
     # interval (rows, d1, the Nyström factor); a load drops it and the next refresh fits no θ (as lowrank_forward_est).
+    # A basis extracted under one diagonal must never be applied under another (in the replay polon's basis under a
+    # moved diagonal scores far worse than polon): m, U, K are written together by `_dgf_open` only, which records
+    # the multiplier the pair was extracted in (dgmU), and `_lowrank_group` raises when the step's m differs from it.
+    # The choice of Δθ is `_dgf_choose` alone (given the score function): the place to swap the rule.
     DGF_STATE = ("dgth", "dgm", "dgU", "dgK")
     DGF_MIN_UPD = 8
     DGF_NM = {"step": 0.5, "xatol": 0.02, "fatol": 1e-5, "maxfev": 40}
@@ -7005,6 +7010,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_diag_fit = bool(on)
         self._dgf_on = self.lowrank_diag_fit
         self._dgf_rows, self._dgf_recs, self._dgf_stash = {}, [], None
+        self._dgf_cost = {"fit_sec": 0.0, "rows_gb": 0.0}
         self.last_diag_fit = None
         if not self._dgf_on:
             return
@@ -7037,6 +7043,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["dgMf"] = torch.zeros((n, ell, ell), dtype=torch.float32, device=dev)
             st["dgDw"] = torch.ones((n, d), dtype=torch.float32, device=dev)
             st["dgraw"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+            st["dgmU"] = st["dgm"].clone()  # the multiplier dgU, dgK were extracted in (see `_lowrank_group`)
             for j, i in enumerate(idxs):
                 for x in self.DGF_STATE:
                     self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
@@ -7056,6 +7063,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             z = st["dgth"] == 0             # θ = 0: polon's own pair is the deployed one (also a flag-off checkpoint)
             st["dgU"].copy_(torch.where(z.view(-1, 1, 1), self._U(st).float(), st["dgU"]))
             st["dgK"].copy_(torch.where(z.view(-1, 1), st["K"], st["dgK"]))
+            if bool((z & (st["dgm"] != 1).any(-1)).any()):
+                raise ValueError("lowrank_diag_fit checkpoint: a side with θ = 0 carries a multiplier m != 1")
+            st["dgmU"].copy_(st["dgm"])     # the checkpoint's m, U, K were written together
         self._lr_cache = {}
 
     def _dep_U(self, st):
@@ -7134,8 +7144,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if bool(moved.any()):
                 Ut, Kt = self._dgf_top(*self._dgf_refit(Uf, Mf, Dw, rawc, m, step, side)[:3], k)
                 Ud, Kd = torch.where(moved.view(-1, 1, 1), Ut, Ud), torch.where(moved.view(-1, 1), Kt, Kd)
-        for x, v in (("dgp", p), ("dgm", m), ("dgU", Ud), ("dgK", Kd), ("dgUf", Uf), ("dgMf", Mf), ("dgDw", Dw),
-                     ("dgraw", rawc)):
+        for x, v in (("dgp", p), ("dgm", m), ("dgmU", m), ("dgU", Ud), ("dgK", Kd), ("dgUf", Uf), ("dgMf", Mf),
+                     ("dgDw", Dw), ("dgraw", rawc)):
             s[x].index_copy_(0, jt, v)
         s["dgok"].index_fill_(0, jt, True)
         self._dgf_rows[(gkey, side)] = []       # the window restarts (lowrank_stagger=1: the whole group refreshes)
@@ -7176,6 +7186,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         rows = self._dgf_rows.get((gkey, side)) or []
         n = len(rows)
         ok = s["dgok"].tolist()
+        t_fit = time.perf_counter()
+        self._dgf_cost["rows_gb"] += sum(blk.numel() for blk in rows) * 4 / 2 ** 30
         for j in js:
             rec = self._dgf_rec(idxs[j], side, s)
             rec.update(n_upd=float(n), fitted=0.0)
@@ -7183,10 +7195,28 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 continue
             with self._dgf_fp32():
                 rec.update(self._dgf_fit_member(s, idxs[j], j, side, dkey, rows, lvl_fit, step), fitted=1.0)
+        if s["Dw"].is_cuda:
+            torch.cuda.synchronize(s["Dw"].device)
+        self._dgf_cost["fit_sec"] += time.perf_counter() - t_fit
+
+    def _dgf_choose(self, score, th0):
+        """The rule for Δθ given score(θ, part) = Ĵ on part 1 (selection) or 2 (held out) of the refit at θ:
+        Nelder-Mead on part 1 from Δθ = 0, kept only if part 2 is strictly lower than at the current θ
+        (dmm_dirs.py:57-63, :183-187). Returns (Δθ, drop on part 1, check on part 2, accept)."""
+        from scipy.optimize import minimize
+        nm = self.DGF_NM
+        f0 = score(th0, 1)
+        res = minimize(lambda x: score(th0 + float(x[0]), 1), [0.0], method="Nelder-Mead",
+                       options=dict(initial_simplex=[[0.0], [nm["step"]]], xatol=nm["xatol"], fatol=nm["fatol"],
+                                    maxfev=nm["maxfev"]))
+        dth, drop = (float(res.x[0]), f0 - float(res.fun)) if res.fun < f0 else (0.0, 0.0)
+        chk = score(th0, 2) - score(th0 + dth, 2) if drop > 0 else 0.0
+        return dth, drop, chk, bool(chk > 0)
 
     def _dgf_fit_member(self, s, i, j, side, dkey, rows, lvl_fit, step):
-        """One member's Δθ (see the section comment); returns its record for the "diag_fit" event."""
-        from scipy.optimize import minimize
+        """One member's Δθ (see the section comment); returns its record for the "diag_fit" event: θ before, Δθ,
+        drop, check, accept, the number of refits, and the held-out (part 2) forward estimate at the previous θ, at
+        the chosen θ and at θ = 0 (Jhat_prev, Jhat_new, Jhat_zero)."""
         from . import metric_conditions as mc
         dev = s["Dw"].device
         n, d, k = len(rows), s["Dw"].shape[1], s["K"].shape[1]
@@ -7241,16 +7271,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             je = mc.frame_j(frame(c, 2), *sts[best], d).item()
             return je if je == je else float("inf")
 
-        nm = self.DGF_NM
-        f0 = score(th0, 1)
-        res = minimize(lambda x: score(th0 + float(x[0]), 1), [0.0], method="Nelder-Mead",
-                       options=dict(initial_simplex=[[0.0], [nm["step"]]], xatol=nm["xatol"], fatol=nm["fatol"],
-                                    maxfev=nm["maxfev"]))
-        dth, drop = (float(res.x[0]), f0 - float(res.fun)) if res.fun < f0 else (0.0, 0.0)
-        chk = score(th0, 2) - score(th0 + dth, 2) if drop > 0 else 0.0
-        accept = bool(chk > 0)
+        dth, drop, chk, accept = self._dgf_choose(score, th0)
         out = {"theta_prev": th0, "dtheta": dth, "drop": drop, "check": chk, "accept": float(accept),
-               "n_refits": float(len(cache)), "Jhat_fit": f0}
+               "n_refits": float(len(cache)), "Jhat_prev": score(th0, 2),
+               "Jhat_new": score(th0 + (dth if accept else 0.0), 2), "Jhat_zero": score(0.0, 2)}
         if accept:
             mv, Uc, Kc, _ = cand(th0 + dth)
             s["dgth"][j] = th0 + dth
@@ -7275,10 +7299,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """One "diag_fit" JSON line per refresh round: per side θ (after the round), Δθ, the fit's drop of Ĵ, the
         held-out check, accept, the number of refits and updates, and the spread of d1."""
         recs, self._dgf_recs = self._dgf_recs, []
-        if recs:
+        cost, self._dgf_cost = self._dgf_cost, {"fit_sec": 0.0, "rows_gb": 0.0}
+        if recs:        # fit_sec: wall time of this round's θ fits; rows_gb: host memory the closing windows held
             self.last_diag_fit = self._emit_side_event(
-                "diag_fit", recs, step, {"delta": self._dense_delta(), "min_upd": self.DGF_MIN_UPD},
-                lambda key: key in ("theta", "dtheta", "accept", "d1_std", "check", "drop"))
+                "diag_fit", recs, step, {"delta": self._dense_delta(), "min_upd": self.DGF_MIN_UPD, **cost},
+                lambda key: key in ("theta", "dtheta", "accept", "d1_std", "check", "drop", "Jhat_prev", "Jhat_new",
+                                    "Jhat_zero"))
 
     # ── lowrank_forward_est: unbiased forward estimate of the deployed d-side metric's step error ───────────────────
     # A metric fitted from updates <= t is independent of later updates, so its T-weighted step error against the
@@ -9604,6 +9630,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             else:
                 U, lam = self._U(s), s["K"]
                 if self._dgf_on:      # lowrank_diag_fit: the pair deployed in the coordinates D0 ∘ dgm
+                    if not torch.equal(s["dgm"], s["dgmU"]):
+                        raise RuntimeError("lowrank_diag_fit: the diagonal multiplier moved without a refit of the "
+                                           f"rank part (side {side}): the basis belongs to another diagonal")
                     U, lam = s["dgU"], s["dgK"]
                 if self._lvl_on:      # lowrank_level_fit: the complement at level ℓ, as K / ℓ (overall scale immaterial)
                     lam = lam / s["lvl"].unsqueeze(-1)
