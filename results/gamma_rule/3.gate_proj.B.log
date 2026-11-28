@@ -1,0 +1,5 @@
+## 3.gate_proj.B step 128: γ(0) exact 1.22 (R² 0.81) binned 1.18 est 1.21 | D0 0.1717 | one-shot γ-1: exact θ +0.22 -> 0.1728, est θ +0.21 -> 0.1728 | root γ=1: exact θ +0.41 -> 0.1745, binned θ +0.32 -> 0.1728, est θ +0.33 -> 0.1728 | fitted θ +0.25 -> 0.1728 | oracle θ -0.50 -> 0.1710 [4s]
+## 3.gate_proj.B step 200: γ(0) exact 1.12 (R² 0.81) binned 1.10 est 1.09 | D0 0.1554 | one-shot γ-1: exact θ +0.12 -> 0.1554, est θ +0.09 -> 0.1554 | root γ=1: exact θ +0.19 -> 0.1563, binned θ +0.15 -> 0.1563, est θ +0.13 -> 0.1563 | fitted θ +0.25 -> 0.1563 | oracle θ -0.50 -> 0.1547 [2s]
+## 3.gate_proj.B step 250: γ(0) exact 1.06 (R² 0.80) binned 1.05 est 1.11 | D0 0.1448 | one-shot γ-1: exact θ +0.06 -> 0.1448, est θ +0.11 -> 0.1448 | root γ=1: exact θ +0.09 -> 0.1448, binned θ +0.06 -> 0.1448, est θ +0.18 -> 0.1457 | fitted θ +0.00 -> 0.1448 | oracle θ -0.50 -> 0.1442 [2s]
+GAMMA_RULE_OK 3.gate_proj.B rows 3 of 3 total 9s
+EXIT rc=0

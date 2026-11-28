@@ -1,0 +1,13 @@
+# PURPOSE: which direction the d-side diagonal should move along: the exact total derivative of the cross objective with respect to log D with the refit of the rank part inside (Daleckii-Krein), its partial / refit split and regression on log h, basis loading and raw diagonal, and fitted steps along one to three linear directions, the quadratic fixed-point multiplier (exact and cross-step estimate), the total-derivative direction and its log-linear predictor, with exact and forward statistics, steps 128, 200, 250
+# REUSE_CHECK: results/family_floor/p3 has the one-direction member at an inherited theta and the free-diagonal floor only, results/dmm_dirs has fitted steps along three linear directions without the gradient; derivation considered: the sign of the fitted theta is not predicted by the partial derivative at an invariant basis (h = w q), so the total derivative with the refit term has to be evaluated on the dense matrices, which no stored result holds
+# PREDICTION: the refit term is small against the partial term on the fit pair (below a third of its norm); the slope of the total derivative on log h has the sign of the fitted theta on all six sides; the best theta for the same average removes about half of the down_proj.A residual and the two- and three-direction fits most of the rest; nothing is worse than the one-direction member by more than .002 on the four sides at the floor
+# COST_CUTS: seeds=1; steps=3 scored steps plus one preparatory state from one replay pass; amortize=one replay and one full eigendecomposition per step shared by ten direction sets, warm subspace iteration inside the fits; one_run=gradient analysis, exact fits and forward fits in one process per side; downscale=none (sign and size of theta differ by width)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=dd_up_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fw_run.sh diag_directions diag_directions 3.up_proj.B

@@ -1,0 +1,13 @@
+# PURPOSE: test of a derived step along log h for the d-side diagonal: under q_j = c h_j^gamma the partial derivative points along (gamma - 1) log h, so move D until the slope of log q on log h is 1; gamma from exact statistics, from binned means and from a deployable cross-step estimate (48 updates, binning variable from the other half), the roots theta_gamma and their J-cross against the fitted theta, steps 128, 200, 250
+# REUSE_CHECK: results/diag_directions has gamma at D0 only (exact, per coordinate) and fitted theta on a grid; derivation considered: the root of gamma(theta) = 1 and the attenuation of a noisy estimate need the leftover statistics at every theta of the grid, which were not stored, and the power law is an empirical assumption with no closed form for the root
+# PREDICTION: the root of gamma = 1 has the sign of the fitted theta on up_proj.B, q_proj.A and q_proj.B and scores within .003 of the fitted theta there; the deployable binned estimate of gamma(0) is within 0.15 of the exact binned value on those sides; the power law is poor (R2 below 0.5) on gate_proj.B and v_proj.B
+# COST_CUTS: seeds=1; steps=3 from one replay pass; amortize=one replay and one eigendecomposition per step, warm subspace iteration across the 25 grid points; one_run=all three gamma estimators, roots and scores per side in one process; downscale=none (gamma differs by width)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:40:00
+--job-name=gr_v_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fw_run.sh gamma_rule gamma_rule 3.v_proj.B

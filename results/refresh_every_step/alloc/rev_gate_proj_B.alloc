@@ -1,0 +1,13 @@
+# PURPOSE: remedies for the re-seed limit (retained Ritz pairs, complement re-seeded at its level, fixed test matrix without re-seed) in the replay of the directions extraction with the sketch warm-started and refreshed at every update (stride 1, one pass per update, 16 probes) under the one-direction diagonal, against the exact top-256 of the same dense 0-2 average (overlap and J-cross, one weights rule), next to the production refresh schedule and a dense one-pass-per-update tracker, steps 128, 200, 250
+# REUSE_CHECK: results/family_floor/p3 has one to three subspace-iteration passes on the FINAL average only (one-pass cost .015 on q_proj.A, .023 on q_proj.B); derivation considered: with a refresh at every update the passes act on a moving average through a rank-k re-seed, an accumulation effect that the static passes cannot give and that has no closed form
+# PREDICTION: the one-pass cost on q_proj.A and q_proj.B falls from .015 / .023 to at most .005 with a refresh at every update; the dense one-pass tracker is within .002 of exact
+# COST_CUTS: seeds=1; steps=250 replayed once per side with all six trackers (two probe counts x three kinds) in one pass; amortize=one replay and one set of streams per side; one_run=all trackers and all three scoring steps in one process; downscale=none (the one-pass cost was measured at d=2048 and d=8192)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:40:00
+--job-name=rev_gate_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fw_run.sh refresh_every_step refresh_every_step/variants 3.gate_proj.B --variants

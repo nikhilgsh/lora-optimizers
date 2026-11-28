@@ -1,0 +1,44 @@
+  step 128 h          θ [-1.0] fit 0.3007 score 0.4021 (25 evals)
+  step 128 h+l        θ [-1.0, 1.0] fit 0.3007 score 0.4024 (91 evals)
+  step 128 h+l+raw    θ [-0.88, 0.27, 0.11] fit 0.3004 score 0.4011 (101 evals)
+  step 128 vq         θ [1.0] fit 0.2951 score 0.3995 (25 evals)
+  step 128 vq_est     θ [1.0] fit 0.2989 score 0.4028 (25 evals)
+  step 128 h+vq       θ [0.12, 1.24] fit 0.2950 score 0.3987 (91 evals)
+  step 128 h+vq_est   θ [-0.5, 0.75] fit 0.2982 score 0.3993 (80 evals)
+  step 128 vtot       θ [1.0] fit 0.2961 score 0.4013 (25 evals)
+  step 128 pred       θ [0.75] fit 0.3002 score 0.4040 (25 evals)
+  step 128 pred_est   θ [0.75] fit 0.3001 score 0.4041 (25 evals)
+  step 128 fwd h         θ [-1.25] Ĵ 0.4250 (at 0: 0.4353) score 0.4006
+  step 128 fwd h+l       θ [-1.0, 0.5] Ĵ 0.4213 (at 0: 0.4350) score 0.4023
+  step 128 fwd pred_est  θ [1.0] Ĵ 0.4202 (at 0: 0.4332) score 0.4014
+## 3.up_proj.B step 128: D0 0.4213 | h 0.4021 | h+l 0.4024 | h+l+raw 0.4011 | vq 0.3995 | vq_est 0.4028 | h+vq 0.3987 | h+vq_est 0.3993 | vtot 0.4013 | pred 0.4040 | pred_est 0.4041 || slope on log h: partial -0.599 refit +0.163 total -0.436 (R² 0.49, 3 directions 0.60); fitted θ -1.00; γ 0.47; FD +275.960 vs analytic +275.906 [37s]
+  step 200 h          θ [-1.0] fit 0.3024 score 0.3837 (25 evals)
+  step 200 h+l        θ [-1.12, 0.81] fit 0.3025 score 0.3828 (90 evals)
+  step 200 h+l+raw    θ [-0.91, 0.14, 0.13] fit 0.3022 score 0.3822 (101 evals)
+  step 200 vq         θ [1.25] fit 0.2981 score 0.3793 (25 evals)
+  step 200 vq_est     θ [1.0] fit 0.3015 score 0.3846 (25 evals)
+  step 200 h+vq       θ [-0.04, 1.12] fit 0.2980 score 0.3798 (85 evals)
+  step 200 h+vq_est   θ [-0.88, 0.44] fit 0.3010 score 0.3805 (77 evals)
+  step 200 vtot       θ [1.0] fit 0.2983 score 0.3815 (25 evals)
+  step 200 pred       θ [1.0] fit 0.3022 score 0.3832 (25 evals)
+  step 200 pred_est   θ [1.0] fit 0.3022 score 0.3833 (25 evals)
+  step 200 fwd h         θ [-1.0] Ĵ 0.4069 (at 0: 0.4182) score 0.3837
+  step 200 fwd h+l       θ [-1.0, 0.5] Ĵ 0.4018 (at 0: 0.4178) score 0.3838
+  step 200 fwd pred_est  θ [1.0] Ĵ 0.4023 (at 0: 0.4154) score 0.3833
+## 3.up_proj.B step 200: D0 0.4032 | h 0.3837 | h+l 0.3828 | h+l+raw 0.3822 | vq 0.3793 | vq_est 0.3846 | h+vq 0.3798 | h+vq_est 0.3805 | vtot 0.3815 | pred 0.3832 | pred_est 0.3833 || slope on log h: partial -0.638 refit +0.148 total -0.489 (R² 0.63, 3 directions 0.73); fitted θ -1.00; γ 0.40; FD +287.927 vs analytic +287.891 [36s]
+  step 250 h          θ [-1.0] fit 0.3022 score 0.3723 (25 evals)
+  step 250 h+l        θ [-1.14, 0.77] fit 0.3022 score 0.3714 (79 evals)
+  step 250 h+l+raw    θ [-0.91, 0.14, 0.13] fit 0.3019 score 0.3708 (101 evals)
+  step 250 vq         θ [1.25] fit 0.2981 score 0.3682 (25 evals)
+  step 250 vq_est     θ [1.0] fit 0.3015 score 0.3733 (25 evals)
+  step 250 h+vq       θ [0.06, 1.28] fit 0.2980 score 0.3684 (96 evals)
+  step 250 h+vq_est   θ [-0.65, 0.64] fit 0.3004 score 0.3697 (81 evals)
+  step 250 vtot       θ [1.0] fit 0.2983 score 0.3700 (25 evals)
+  step 250 pred       θ [1.0] fit 0.3020 score 0.3717 (25 evals)
+  step 250 pred_est   θ [1.0] fit 0.3020 score 0.3718 (25 evals)
+  step 250 fwd h         θ [-1.25] Ĵ 0.3737 (at 0: 0.3884) score 0.3707
+  step 250 fwd h+l       θ [-1.25, 0.5] Ĵ 0.3674 (at 0: 0.3876) score 0.3708
+  step 250 fwd pred_est  θ [1.0] Ĵ 0.3700 (at 0: 0.3854) score 0.3718
+## 3.up_proj.B step 250: D0 0.3909 | h 0.3723 | h+l 0.3714 | h+l+raw 0.3708 | vq 0.3682 | vq_est 0.3733 | h+vq 0.3684 | h+vq_est 0.3697 | vtot 0.3700 | pred 0.3717 | pred_est 0.3718 || slope on log h: partial -0.654 refit +0.152 total -0.502 (R² 0.65, 3 directions 0.77); fitted θ -1.00; γ 0.38; FD +284.010 vs analytic +283.994 [36s]
+DIAG_DIRECTIONS_OK 3.up_proj.B rows 3 of 3 total 119s
+EXIT rc=0

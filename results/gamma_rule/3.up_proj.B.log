@@ -1,0 +1,5 @@
+## 3.up_proj.B step 128: γ(0) exact 0.45 (R² 0.46) binned 0.43 est 0.51 | D0 0.4223 | one-shot γ-1: exact θ -0.55 -> 0.4104, est θ -0.49 -> 0.4104 | root γ=1: exact θ -1.15 -> 0.4017, binned θ -1.18 -> 0.4017, est θ -1.04 -> 0.4034 | fitted θ -1.00 -> 0.4034 | oracle θ -1.50 -> 0.4013 [3s]
+## 3.up_proj.B step 200: γ(0) exact 0.38 (R² 0.41) binned 0.36 est 0.45 | D0 0.4043 | one-shot γ-1: exact θ -0.62 -> 0.3920, est θ -0.55 -> 0.3920 | root γ=1: exact θ -1.26 -> 0.3828, binned θ -1.28 -> 0.3828, est θ -1.17 -> 0.3828 | fitted θ -1.00 -> 0.3846 | oracle θ -1.50 -> 0.3823 [2s]
+## 3.up_proj.B step 250: γ(0) exact 0.36 (R² 0.39) binned 0.34 est 0.43 | D0 0.3920 | one-shot γ-1: exact θ -0.64 -> 0.3760, est θ -0.57 -> 0.3801 | root γ=1: exact θ -1.30 -> 0.3715, binned θ -1.32 -> 0.3715, est θ -1.19 -> 0.3715 | fitted θ -1.00 -> 0.3731 | oracle θ -1.50 -> 0.3712 [2s]
+GAMMA_RULE_OK 3.up_proj.B rows 3 of 3 total 9s
+EXIT rc=0
