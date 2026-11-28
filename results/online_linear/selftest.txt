@@ -1,0 +1,25 @@
+  ok  d K^/d log D  = 1 - a_j: 2.11e-16 (< 1e-10)
+  ok  d K^/d U (tangent) = 2 Z̃ᵀV (η - w): 2.62e-16 (< 1e-10)
+  ok  d K^/d η_i = s_i - 1/η_i: 3.87e-16 (< 1e-10)
+  ok  d K^/d w = a - (d-k)/w: 0.00e+00 (< 1e-10)
+  ok  mean over blocks of the one-block gradient = exact gradient at the mean (log D): 2.53e-16 (< 1e-10)
+  ok  mean over blocks of the one-block gradient = exact gradient at the mean (U): 4.10e-16 (< 1e-10)
+  ok  mean over blocks of the one-block gradient = exact gradient at the mean (η): 3.53e-16 (< 1e-10)
+  ok  mean over blocks of the one-block gradient = exact gradient at the mean (w): 0.00e+00 (< 1e-10)
+  ok  weights K_i = u_iᵀCu_i and level ℓ = tr(PC)/(d-k) zero the η, w gradients at a non-invariant basis: 5.16e-14 (< 1e-10)
+  ok  invariant basis: tangent gradient for U vanishes: 1.36e-14 (< 1e-09)
+  ok  K - d - log det T = (d-k) [log AM - mean log] of the complement eigenvalues: 1.14e-13 (< 1e-09)
+     level: KL 1/w = S1/(d-k) = 4.4782; quadratic objective 1/w = S2/S1 = 9.9607 (>= by Cauchy-Schwarz)
+  ok  in-span gradient = (UᵀCU)_ij (η_j - η_i) (skew part): 2.09e-14 (< 1e-09)
+  ok  selection: brute-force optimum = scan over contiguous complements: 0.00e+00 (< 1e-12)
+  ok  selection: optimum = the k largest KL masses f(λ/ℓ*) at its own level ℓ*: 0.00e+00 (< 1e-12)
+     over 300 random spectra (d = 10, k = 3): optimum equals polon's rule (KL mass at level 1) in 133, the k largest eigenvalues in 75
+  ok  diagonal fixed point D <- D diag(YC): max |(YC)_jj - 1| after 200 sweeps: 4.44e-16 (< 1e-08)
+     K along the sweeps: 122.1684 -> 103.6028, increases in 0 of 199 sweeps; min eig of Y∘C (convexity of K in D^-1/2): 9.81e-01; entries of Y∘C below zero: 0.49
+     one-step target Σ_s = β Σ_model + ρ S (200 random states, β = 0.9): K(.; Σ_s) raised by the (M, ℓ) step in 0, the U power step in 0, the D step in 191
+     Monte Carlo, d = 40, k = 6, r = 5, β = 0.98, 6000 updates (last 3000 averaged), rows ~ N(0, Σ / r):
+       jacobi         tr(M) / tr(UᵀCU) 0.9577   ℓ / [tr(PC)/(d-k)] 0.9976   tr(XΣ)/d 1.0108   (K - K_dense)/d 0.0345
+       gs             tr(M) / tr(UᵀCU) 0.9739   ℓ / [tr(PC)/(d-k)] 0.9639   tr(XΣ)/d 1.0360   (K - K_dense)/d 0.0409
+       jacobi newton  tr(M) / tr(UᵀCU) 0.9616   ℓ / [tr(PC)/(d-k)] 0.9949   tr(XΣ)/d 1.0116   (K - K_dense)/d 0.0342
+       batch optimum of the family on Σ: (K - K_dense)/d 0.0000 (at D = diag Σ: 0.3166), bottom directions retained 1
+ONLINE_LINEAR_SELFTEST_OK
