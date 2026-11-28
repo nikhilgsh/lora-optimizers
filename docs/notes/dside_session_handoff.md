@@ -64,6 +64,11 @@ Tags: `dgf_polon`, `dgf_lvl`, `dgf_fit`, `kl_k1`, `kl_k3`, `coh_t3`, `coh_t5`, `
 - Tracker with the criterion's own per-step diagonal (`coh_t2`): non-finite at step 334 (Section 5).
 - Fresh-gradient linear level (`kl_k1f`) ends 0.0010 above the in-sample one. Unexplained beyond "its level is higher".
 - Cost: the tracker runs at polon's wall time; the fitted diagonal step costs about 30% more.
+- `coh_t5` (weights ≥ level) and `coh_t6` (converted $D$) started from the sketch at step 64, not from the first
+  block: each is the tracker plus one option, not the candidate minus one. Runs that start from the first block:
+  `coh_t3`, `set_cand`.
+- With the tracker, the `Jhat_*` values logged by `--lowrank_forward_est` mix the live directions with weights,
+  level and diagonal frozen at the last refresh tick; they are not the score of any applied metric.
 
 Full length (9000 steps), dense d-side metric against polon, configuration-matched except the dense flag
 (`logs/dmm0_dense_full_…`, `logs/b16r8_polon_…`):
@@ -123,8 +128,19 @@ The only $k=512$ runs on disk are in an older recipe (lr 0.01): 0.3561 against 0
 - Two 1000-step arms at the settled configuration (guard $10^{-8}$, stride 1): `set_polon` (job 7559955) and
   `set_cand` (job 7559954, the candidate of Section 2). They end by themselves; logs `results/dmm_short/set_*.out`.
   Step 100: 0.5375 and 0.5389.
-- Implementation audit (align code and launcher with the note), stopped early; partial findings under
-  `results/impl_audit/` if committed.
+- Implementation audit, stopped early: `results/impl_audit/findings.txt` (its scratch scripts beside it). The
+  per-update rule is implemented exactly (model covariance within $6.3\times10^{-7}$ of a transcription of the note).
+  Differences found, most severe first: (1) every arm but `set_*` at damping $10^{-4}$, stride 2; (2) `coh_t5`,
+  `coh_t6` started from the sketch; (3) the note's tracker table describes the sketch start, no constraint and no
+  conversion, not the candidate; (4) the first-block start uses an identity prior and an unspecified whitening
+  scalar; on A sides with $B=0$ at initialization the second block is whitened by an initialization constant;
+  (5) the forward estimate logs a hybrid; (6) the conversion lags one update when applied; (7) at stride 2 the tracker
+  silently drops every other block while the diagonal reads all, and no error is raised; (8) the first block never
+  enters the low-rank part; (9) unused sketch storage is still allocated and an unused 8-bit $U$ is dequantized each
+  step; (10) gradient clipping at 1.0 sits before the estimator (it did not bind at any logged step). Not done: the
+  clean launchers `.tmp_launch/dside_clean/`, an error for tracker with stride above 1 (four existing tests pass
+  stride 2 and need editing), and a test from the note's equations in `tests/`. Flags verified dead on the
+  candidate's path are listed in the findings file.
 - Oracle floor under $\Phi$ (`scripts/diag/phi_floor.py`, `results/phi_floor/`), stopped early; the floors on disk
   (`results/family_floor/`) are for the quadratic objective only.
 
