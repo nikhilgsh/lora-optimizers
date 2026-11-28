@@ -1,0 +1,9 @@
+Prop 4  trial 0: Eckart-Young value 3.438992   best of 20 L-BFGS starts over F 3.452646   difference +1.4e-02
+Prop 4  trial 1: Eckart-Young value 0.910017   best of 20 L-BFGS starts over F 0.910017   difference -6.4e-08
+Prop 4  trial 2: Eckart-Young value 1.920087   best of 20 L-BFGS starts over F 1.920087   difference +5.9e-08
+Prop 1  trial 0: window formula 9.625898 (best window j = 0, bottom = 3)   best of 20 L-BFGS starts over F 9.625898   difference +1.3e-07
+Prop 1  trial 1: window formula 15.546103 (best window j = 2, bottom = 3)   best of 20 L-BFGS starts over F 15.546103   difference +7.4e-08
+Prop 1  trial 2: window formula 12.183308 (best window j = 0, bottom = 3)   best of 20 L-BFGS starts over F 12.183308   difference +3.4e-07
+Prop 5  y* numeric -0.19092628  formula 1 + (a - a2)/a^2 = -0.19092628  DGJ-form -0.19092628   gain 30.01134216  formula (a2 - a)^2/a^2 = 30.01134216
+Prop 8  Monte-Carlo mean of the M-only unbiased estimate 2.0835 +- 0.0043   true L 2.0762
+Prop 8  minimiser of the M-only unbiased estimate over F: value 0.662376, commutator ||[Y, M]|| / (||Y|| ||M||) = 9.5e-04
