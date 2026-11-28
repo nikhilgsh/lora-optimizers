@@ -3131,14 +3131,26 @@ class CurvatureWhitenLoRA(Optimizer):
     _mfro_reuse = False
     _mfro_s_ready = False
 
+    def _pair_group_key(self, i):
+        """The stacked step group of pair i: its shape (d_in, d_out). LowRankCurvatureWhitenLoRA splits a shape
+        by rule under lowrank_track_diag_modules (DIAGNOSTIC ONLY)."""
+        A, B = self.pairs[i]
+        return (A.shape[1], B.shape[0])
+
+    def _pair_groups(self):
+        """Pair indices per stacked step group, in first-member order: the one grouping every stacked path uses
+        (the step, the merged-rule buffers, cw_stacked_state, the low-rank stores)."""
+        groups = {}
+        for i in range(len(self.pairs)):
+            groups.setdefault(self._pair_group_key(i), []).append(i)
+        return groups
+
     def _mfro_s_alloc(self):
         """Host-side: per shape group, the fixed s / lr and floor-flag buffers (allocated once)."""
         if self._mfro_s:
             return
         dev = self.pairs[0][0].device
-        groups = {}
-        for i, (A, B) in enumerate(self.pairs):
-            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        groups = self._pair_groups()
         for idxs in groups.values():
             self._mfro_s[tuple(idxs)] = {"s": torch.zeros(len(idxs), device=dev),
                                          "hit": torch.zeros(len(idxs), dtype=torch.bool, device=dev)}
@@ -3230,9 +3242,7 @@ class CurvatureWhitenLoRA(Optimizer):
         t = int(self.pair_state[0]['step'])
         if self._mfro_grams and t % self.cw_mfro_gram_resync != 0:
             return
-        groups = {}
-        for i, (A, B) in enumerate(self.pairs):
-            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        groups = self._pair_groups()
         for idxs in groups.values():
             A = torch.stack([self.pairs[i][0].detach().float() for i in idxs])
             B = torch.stack([self.pairs[i][1].detach().float() for i in idxs])
@@ -4070,15 +4080,12 @@ class CurvatureWhitenLoRA(Optimizer):
         a pair's update must be bit-identical alone and beside a
         shape-identical companion, which is the property a stray reduction
         across the batch axis actually breaks."""
-        from collections import defaultdict
         from .spectral import sigma_max_power_iter_batched as _smax_b
         beta2 = self.beta2
         S, pairs = self.pair_state, self.pairs
         timer = getattr(self, "_step_timer", None)
         mm_rescale = os.environ.get("LORA_MULTIMOMENT_RESCALE", "0") == "1"
-        groups = defaultdict(list)
-        for i, (A, B) in enumerate(pairs):
-            groups[(A.shape[1], B.shape[0])].append(i)
+        groups = self._pair_groups()
         for idxs in groups.values():
             t = S[idxs[0]]['step'] if self._graph_step is None else self._graph_step
             bc1 = 1.0 - b1 ** t
@@ -5549,7 +5556,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_level_scale=1.0, lowrank_track_floor=False, lowrank_track_rebase=False,
                  lowrank_track_u_dtype="fp32", lowrank_track_orth="cholqr2", lowrank_track_shadow="off",
                  lowrank_track_descent=False, lowrank_track_dense_cos=False, lowrank_track_energy=False,
-                 lowrank_track_diag_widths="", lowrank_track_diag_widths_except="", **kwargs):
+                 lowrank_track_diag_widths="", lowrank_track_diag_widths_except="",
+                 lowrank_track_diag_modules="", lowrank_track_diag_modules_except="", lowrank_track_cand_u_dtype="",
+                 **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5813,12 +5822,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # probe Om = [U | G] (storing all of Om duplicated U). Before a pair's first
         # refresh U is a random orthonormal basis and K = 1: R̂ = I + U (K - I) Uᵀ = I, so
         # the step is the diagonal one, and [U | G] is already a full-rank probe.
-        groups = {}
-        for i, (A, B) in enumerate(self.pairs):
-            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        self._oi_mod_split(model, kwargs.get("adapter_name"), lowrank_track_diag_modules,
+                           lowrank_track_diag_modules_except)
+        groups = self._pair_groups()
         self._lr_groups = {tuple(idxs): key for key, idxs in groups.items()}
         self._lr_store = {}
-        for (d_in, d_out), idxs in (groups.items() if self.lowrank_rank > 0 else ()):
+        for gk, idxs in (groups.items() if self.lowrank_rank > 0 else ()):
+            d_in, d_out = gk[:2]
             dev = self.pairs[idxs[0]][0].device
             n = len(idxs)
             for side, d in (("A", d_in), ("B", d_out)):
@@ -5875,7 +5885,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["Th"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
                     store["tdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = names + self.DENSE_STATE
-                self._lr_store[((d_in, d_out), side)] = store
+                self._lr_store[(gk, side)] = store
                 if self._shadow:       # lowrank_dense_shadow: the polon + MM shadow's own sketch store (not in
                     if ell <= k:       # pair_state: never read by the step, never checkpointed)
                         raise ValueError(f"lowrank_dense_shadow requires fresh probe columns on every side (l > k); "
@@ -5958,7 +5968,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                       shadow=lowrank_track_shadow, descent=lowrank_track_descent,
                       dense_cos=lowrank_track_dense_cos, energy=lowrank_track_energy, model=model,
                       adapter_name=kwargs.get("adapter_name"), diag_widths=lowrank_track_diag_widths,
-                      diag_widths_except=lowrank_track_diag_widths_except)
+                      diag_widths_except=lowrank_track_diag_widths_except, cand_u_dtype=lowrank_track_cand_u_dtype)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -7332,7 +7342,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #       log; state keys share the "" prefix), so a store's update is the one its rule's pure run forms from the
     #       same rows. The two sides of a pair still couple through cw_merged_fro's per-pair magnitude, so a mixed
     #       run's trajectory is neither pure run's. Not with a lowrank_track_shadow.
+    #   lowrank_track_diag_modules / lowrank_track_diag_modules_except  DIAGNOSTIC ONLY (as above): a comma list of
+    #       leaf module names (q_proj, ..., down_proj). The phi rule runs on BOTH sides of every pair whose module is
+    #       listed (resp. not listed), the cand rule on both sides of every other pair, so no pair mixes rules (the
+    #       width split cuts pairs). Stores stack the members of a shape group, and one shape can hold modules of
+    #       both rules (q_proj / o_proj are both 2048 x 2048), so `_pair_group_key` splits such a shape into one
+    #       stacked group per rule (the step, merged-rule buffers and stores all group by it); each store then has
+    #       one rule and takes the width code path's `_oi_rule_of` mapping. A split group batches fewer members than
+    #       the pure run's, which is bitwise per member (the stacked step has no cross-member reduction). Not with
+    #       lowrank_track_diag_widths[_except] or a lowrank_track_shadow.
+    #   lowrank_track_cand_u_dtype ("" = lowrank_track_u_dtype; fp32 / bf16): the cand stores' tracked-U storage
+    #       under either selection, so each rule's stores match its pure reference run's U dtype.
     _oi_rule_of = {}
+    _oi_mod_cand = frozenset()     # pairs on the cand rule
+    _oi_mod_tag = frozenset()      # those of them whose shape also holds phi pairs (keyed apart)
+    _oi_cand_udt = None
 
     class _OIRule:
         """One d-side rule of lowrank_track="oi": its options, the prefix of its state keys ("" for the rule the
@@ -7350,7 +7374,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, floor=False, rebase=False,
                  u_dtype="fp32", orth="cholqr2", shadow="off", descent=False, dense_cos=False, energy=False,
-                 model=None, adapter_name=None, diag_widths="", diag_widths_except=""):
+                 model=None, adapter_name=None, diag_widths="", diag_widths_except="", cand_u_dtype=""):
         if track not in ("off", "oi"):
             raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
         if start not in ("sketch", "first"):
@@ -7391,15 +7415,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_track_energy = bool(energy)
         self.lowrank_track_diag_widths = str(diag_widths or "")
         self.lowrank_track_diag_widths_except = str(diag_widths_except or "")
+        self.lowrank_track_cand_u_dtype = str(cand_u_dtype or "")
         self._oi_rule_of = {}
         self._en_on = False
         self._en_acc = {}       # lowrank_track_energy: (column, store key) -> {"s": sum (n,), "n": count (n,)}
         if not self._oi_on:
             if (diag or start != "sketch" or int(log_every) != 0 or floor or rebase or u_dtype != "fp32"
                     or orth != "cholqr2" or shadow != "off" or descent or dense_cos or energy
-                    or self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except):
-                raise ValueError("lowrank_track_diag / lowrank_track_diag_widths[_except] / lowrank_track_start / "
-                                 "lowrank_track_log_every / "
+                    or self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except
+                    or self.lowrank_track_diag_modules or self.lowrank_track_diag_modules_except
+                    or self.lowrank_track_cand_u_dtype):
+                raise ValueError("lowrank_track_diag / lowrank_track_diag_widths[_except] / "
+                                 "lowrank_track_diag_modules[_except] / lowrank_track_cand_u_dtype / "
+                                 "lowrank_track_start / lowrank_track_log_every / "
                                  "lowrank_track_floor / lowrank_track_rebase / lowrank_track_u_dtype / "
                                  "lowrank_track_orth / lowrank_track_shadow / lowrank_track_descent / "
                                  "lowrank_track_dense_cos / lowrank_track_energy require lowrank_track='oi'")
@@ -7412,22 +7440,47 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self._oi_rebase and self._oi_diag:
             raise ValueError("lowrank_track_rebase is for the tracker at polon's diagonal: not with lowrank_track_diag")
         wl, we = self.lowrank_track_diag_widths.strip(), self.lowrank_track_diag_widths_except.strip()
-        if wl or we:        # DIAGNOSTIC ONLY: per-width rule selection (see the section comment)
-            if wl and we:
-                raise ValueError("lowrank_track_diag_widths and lowrank_track_diag_widths_except are exclusive")
+        ml, me = self.lowrank_track_diag_modules.strip(), self.lowrank_track_diag_modules_except.strip()
+        if wl and we:
+            raise ValueError("lowrank_track_diag_widths and lowrank_track_diag_widths_except are exclusive")
+        if (wl or we) and (ml or me):
+            raise ValueError("lowrank_track_diag_widths[_except] and lowrank_track_diag_modules[_except] are exclusive")
+        for flag, on in (("widths", wl or we), ("modules", ml or me)):
+            if not on:
+                continue
             if not self._oi_diag:
-                raise ValueError("lowrank_track_diag_widths[_except] requires lowrank_track_diag (the cand stores "
+                raise ValueError(f"lowrank_track_diag_{flag}[_except] requires lowrank_track_diag (the cand stores "
                                  "take rebase themselves; do not pass lowrank_track_rebase)")
             if shadow != "off":
-                raise ValueError("lowrank_track_diag_widths[_except] is not with a lowrank_track_shadow")
+                raise ValueError(f"lowrank_track_diag_{flag}[_except] is not with a lowrank_track_shadow")
+        self._oi_cand_udt = None    # lowrank_track_cand_u_dtype: the cand stores' U storage (None = the main rule's)
+        if self.lowrank_track_cand_u_dtype:
+            if self.lowrank_track_cand_u_dtype not in ("fp32", "bf16"):
+                raise ValueError(f"lowrank_track_cand_u_dtype must be '', 'fp32' or 'bf16', "
+                                 f"got {self.lowrank_track_cand_u_dtype!r}")
+            if not (wl or we or ml or me):
+                raise ValueError("lowrank_track_cand_u_dtype requires lowrank_track_diag_widths[_except] or "
+                                 "lowrank_track_diag_modules[_except]")
+            if self._oi_q:
+                raise ValueError("lowrank_track_cand_u_dtype requires lowrank_track_u_dtype 'fp32' or 'bf16'")
+            self._oi_cand_udt = torch.bfloat16 if self.lowrank_track_cand_u_dtype == "bf16" else torch.float32
+        if ml or me:        # DIAGNOSTIC ONLY: per-module rule selection; `_oi_mod_split` split the groups by rule
+            cand = self._oi_cand_rule(floor)
+            for idxs, gkey in self._lr_groups.items():
+                on = {i in self._oi_mod_cand for i in idxs}
+                assert len(on) == 1, f"group {gkey} mixes rules"     # _pair_group_key splits a shape by rule
+                if on == {True}:
+                    for side in ("A", "B"):
+                        self._oi_rule_of[(gkey, side)] = cand
+            self._oi_rebase = bool(self._oi_rule_of)
+        if wl or we:        # DIAGNOSTIC ONLY: per-width rule selection (see the section comment)
             try:
                 ws = {int(x) for x in (wl or we).split(",") if x.strip()}
             except ValueError:
                 raise ValueError(f"lowrank_track_diag_widths[_except] must be a comma list of ints, got {wl or we!r}")
             if not ws or min(ws) <= 0:
                 raise ValueError(f"lowrank_track_diag_widths[_except] must list positive widths, got {wl or we!r}")
-            cand = self._OIRule("", diag=False, rebase=True, floor=floor)
-            cand.pending, cand.acc, cand.ds = self._oi_main.pending, self._oi_main.acc, self._oi_main.ds
+            cand = self._oi_cand_rule(floor)
             for key, st in self._lr_store.items():
                 if (st["Dw"].shape[1] in ws) != bool(wl):
                     self._oi_rule_of[key] = cand
@@ -7511,7 +7564,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._oi_q:
                 st["oiUc"], st["oiUs"] = self._oi_encode(self._U(st).float(), (gkey, side), 0)
             else:
-                st["oiU"] = self._U(st).float().to(self._oi_udt).clone()
+                udt = self._oi_udt if Rm is self._oi_main or self._oi_cand_udt is None else self._oi_cand_udt
+                st["oiU"] = self._U(st).float().to(udt).clone()
             st["oiK"] = st["K"].clone()
             st["oil"] = torch.ones((n,), dtype=torch.float32, device=dev)
             st["oion"] = torch.zeros((n,), dtype=torch.float32, device=dev)
@@ -7540,6 +7594,47 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for x in self._oi_keys(R):
                         self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
         self._lr_cache = {}
+
+    def _oi_cand_rule(self, floor):
+        """The cand rule of lowrank_track_diag_widths / _modules: its own options, the main rule's pending / acc / ds
+        dicts and "" prefix (one commit, one log)."""
+        cand = self._OIRule("", diag=False, rebase=True, floor=floor)
+        cand.pending, cand.acc, cand.ds = self._oi_main.pending, self._oi_main.acc, self._oi_main.ds
+        return cand
+
+    def _oi_mod_split(self, model, adapter_name, mods, mods_except):
+        """lowrank_track_diag_modules[_except] (DIAGNOSTIC ONLY), before the stores exist: the pairs on the cand rule
+        (`_oi_mod_cand`), by the leaf module name of each pair ("...self_attn.q_proj[default]" -> "q_proj"), which
+        `_pair_group_key` keys apart so every stacked group holds one rule. Validated in `_oi_init`."""
+        self.lowrank_track_diag_modules = str(mods or "")
+        self.lowrank_track_diag_modules_except = str(mods_except or "")
+        self._oi_mod_cand = self._oi_mod_tag = frozenset()
+        ml, me = self.lowrank_track_diag_modules.strip(), self.lowrank_track_diag_modules_except.strip()
+        if not (ml or me):
+            return
+        if ml and me:
+            raise ValueError("lowrank_track_diag_modules and lowrank_track_diag_modules_except are exclusive")
+        want = {x.strip() for x in (ml or me).split(",") if x.strip()}
+        if not want:
+            raise ValueError(f"lowrank_track_diag_modules[_except] must list module names, got {ml or me!r}")
+        trip = collect_lora_pairs_named(model, adapter_name) if model is not None else []
+        if len(trip) != len(self.pairs) or any(a.shape != A.shape or b.shape != B.shape
+                                               for (a, b, _), (A, B) in zip(trip, self.pairs)):
+            raise ValueError("lowrank_track_diag_modules[_except] needs the model's named LoRA pairs, one per pair")
+        leaf = [nm.split("[", 1)[0].rsplit(".", 1)[-1] for _, _, nm in trip]
+        self._oi_mod_cand = frozenset(i for i, x in enumerate(leaf) if (x in want) != bool(ml))
+        shape = [CurvatureWhitenLoRA._pair_group_key(self, i) for i in range(len(self.pairs))]
+        mixed = {shape[i] for i in self._oi_mod_cand} & {shape[i] for i in range(len(self.pairs))
+                                                          if i not in self._oi_mod_cand}
+        self._oi_mod_tag = frozenset(i for i in self._oi_mod_cand if shape[i] in mixed)
+
+    def _pair_group_key(self, i):
+        """The shape, tagged "cand" for a cand-rule pair under lowrank_track_diag_modules[_except] whose shape also
+        holds phi-rule pairs (q_proj / o_proj, gate_proj / up_proj): such a shape is two stacked groups, one per
+        rule. Single-rule shapes keep their key, so a run with every (or no) module listed has the pure run's groups
+        and store keys."""
+        k = super()._pair_group_key(i)
+        return k + ("cand",) if i in self._oi_mod_tag else k
 
     def _oi_diag_at(self, idxs, side):
         """Whether the step reads the tracker's own diagonal on this store (lowrank_track_diag; per store under
@@ -8015,6 +8110,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except:
             head["diag_widths"] = self.lowrank_track_diag_widths
             head["diag_widths_except"] = self.lowrank_track_diag_widths_except
+        if self.lowrank_track_diag_modules or self.lowrank_track_diag_modules_except:
+            head["diag_modules"] = self.lowrank_track_diag_modules
+            head["diag_modules_except"] = self.lowrank_track_diag_modules_except
+        if self.lowrank_track_cand_u_dtype:
+            head["cand_u_dtype"] = self.lowrank_track_cand_u_dtype
         if sh is not None:
             sh.acc.clear()
             head["shadow"] = self.lowrank_track_shadow
@@ -8790,9 +8890,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         ) if cond]
         if bad:
             raise ValueError("cw_stacked_state requires " + ", ".join(bad))
-        groups = {}
-        for i, (A, B) in enumerate(self.pairs):
-            groups.setdefault((A.shape[1], B.shape[0]), []).append(i)
+        groups = self._pair_groups()
         S = self.pair_state
         self.grad_scale_buf = torch.ones((), dtype=torch.float32, device=self.pairs[0][0].device)
         with torch.no_grad():
@@ -21798,6 +21896,9 @@ def build_optimizer(
     lowrank_track_energy: bool = False,
     lowrank_track_diag_widths: str = "",
     lowrank_track_diag_widths_except: str = "",
+    lowrank_track_diag_modules: str = "",
+    lowrank_track_diag_modules_except: str = "",
+    lowrank_track_cand_u_dtype: str = "",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -21885,7 +21986,8 @@ def build_optimizer(
                       "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_u_dtype",
                       "lowrank_track_orth", "lowrank_track_shadow", "lowrank_track_descent",
                       "lowrank_track_dense_cos", "lowrank_track_energy", "lowrank_track_diag_widths",
-                      "lowrank_track_diag_widths_except"} - CONFIG_FIELDS
+                      "lowrank_track_diag_widths_except", "lowrank_track_diag_modules",
+                      "lowrank_track_diag_modules_except", "lowrank_track_cand_u_dtype"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
@@ -21894,7 +21996,9 @@ def build_optimizer(
                            or lowrank_track_rebase or lowrank_track_u_dtype != "fp32"
                            or lowrank_track_orth != "cholqr2" or lowrank_track_shadow != "off"
                            or lowrank_track_descent or lowrank_track_dense_cos or lowrank_track_energy
-                           or lowrank_track_diag_widths or lowrank_track_diag_widths_except):
+                           or lowrank_track_diag_widths or lowrank_track_diag_widths_except
+                           or lowrank_track_diag_modules or lowrank_track_diag_modules_except
+                           or lowrank_track_cand_u_dtype):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")

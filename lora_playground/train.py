@@ -1394,6 +1394,20 @@ def make_parser():
     parser.add_argument("--lowrank_track_diag_widths_except", default="",
                         help="DIAGNOSTIC ONLY (see --lowrank_track_diag_widths): the complement, phi on every side "
                              "except those of the listed widths, which run the cand rule. Default '' (off).")
+    parser.add_argument("--lowrank_track_diag_modules", default="",
+                        help="DIAGNOSTIC ONLY (a per-module rule is banned as a design; this attributes an effect "
+                             "to a module family). kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_diag: comma "
+                             "list of leaf module names (e.g. q_proj,k_proj,v_proj,o_proj); the phi rule runs on both "
+                             "sides of every pair of those modules, the cand rule (polon's diagonal with rebase) on "
+                             "both sides of every other pair. Not with --lowrank_track_diag_widths[_except] or "
+                             "--lowrank_track_shadow. Default '' (off).")
+    parser.add_argument("--lowrank_track_diag_modules_except", default="",
+                        help="DIAGNOSTIC ONLY (see --lowrank_track_diag_modules): the complement, phi on every pair "
+                             "except those of the listed modules, which run the cand rule. Default '' (off).")
+    parser.add_argument("--lowrank_track_cand_u_dtype", choices=("", "fp32", "bf16"), default="",
+                        help="DIAGNOSTIC ONLY, with --lowrank_track_diag_widths[_except] / _modules[_except]: the "
+                             "cand stores' tracked-U storage dtype ('' = --lowrank_track_u_dtype), so each rule's "
+                             "stores match its pure reference run. Default ''.")
     parser.add_argument("--lowrank_track_shadow", choices=("off", "cand", "phi"), default="off",
                         help="kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_start first: a second tracker "
                              "state per side updated from the same blocks by another d-side rule (cand = floor + "
@@ -2645,6 +2659,9 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_energy=bool(getattr(args, "lowrank_track_energy", False)),  # forwarded both ways
         lowrank_track_diag_widths=getattr(args, "lowrank_track_diag_widths", ""),
         lowrank_track_diag_widths_except=getattr(args, "lowrank_track_diag_widths_except", ""),
+        lowrank_track_diag_modules=getattr(args, "lowrank_track_diag_modules", ""),
+        lowrank_track_diag_modules_except=getattr(args, "lowrank_track_diag_modules_except", ""),
+        lowrank_track_cand_u_dtype=getattr(args, "lowrank_track_cand_u_dtype", ""),
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2943,6 +2960,12 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                                  getattr(args, "lowrank_track_diag_widths", "")),
             "lowrank_track_diag_widths_except": getattr(optimizer, "lowrank_track_diag_widths_except",
                                                         getattr(args, "lowrank_track_diag_widths_except", "")),
+            "lowrank_track_diag_modules": getattr(optimizer, "lowrank_track_diag_modules",
+                                                  getattr(args, "lowrank_track_diag_modules", "")),
+            "lowrank_track_diag_modules_except": getattr(optimizer, "lowrank_track_diag_modules_except",
+                                                         getattr(args, "lowrank_track_diag_modules_except", "")),
+            "lowrank_track_cand_u_dtype": getattr(optimizer, "lowrank_track_cand_u_dtype",
+                                                  getattr(args, "lowrank_track_cand_u_dtype", "")),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",
