@@ -2829,7 +2829,7 @@ class CurvatureWhitenLoRA(Optimizer):
         # `precond_refresh_every` has no effect (ditto "higham"). A stale
         # preconditioner exists ONLY on the "eigh" path. ──────────────────────
         step_count = self.pair_state[0]['step']
-        if self.precond_method == "eigh" and (
+        if self.precond_method == "eigh" and not self._u_basis_unread() and (
                 (not self._q_initialized) or (step_count % self.precond_refresh_every == 0)):
             if _timer: _timer.start("cw_refresh")
             PA_stack = torch.stack([self.pair_state[i]['P_A'] for i in range(n)])
@@ -3471,6 +3471,18 @@ class CurvatureWhitenLoRA(Optimizer):
               f"(switch_step={self.cw_rside_switch_step} kind={self.cw_rside_switch_kind} "
               f"R={self.cw_rside_ramp_steps} est_flag={self.cw_rside_estimator} dir_flag={self.cw_rside_direction})",
               flush=True)
+
+    def _u_basis_unread(self) -> bool:
+        """True when no reader of pair_state U_A/U_B can run, so the eigh-path basis refresh in step() and the
+        stacking in _cw_apply_grouped are dead work. U_A/U_B are read only by (i) the `elif _eigh` whitening in
+        _cw_apply_grouped, which follows `if self.rr_identity:` and so is never reached on the static one-sided branch
+        (precond="one-sided", no decoupled r-side: rr_identity is True on every step), and (ii) the SOAP v̂ arm
+        (`if self.soap_v`). The keys stay in pair_state (checkpoints still carry and load them); they just keep their
+        initial value. `_force_u_refresh` (tests only) restores the old always-refresh path."""
+        if getattr(self, "_force_u_refresh", False):
+            return False
+        return (self.precond == "one-sided" and not getattr(self, "_rside_decoupled", False)
+                and not self.soap_v)
 
     @property
     def rr_est_identity(self) -> bool:
@@ -4128,7 +4140,7 @@ class CurvatureWhitenLoRA(Optimizer):
             P = torch.stack([S[i]['P'] for i in idxs])
             if timer: timer.stop()
             _eigh = (self.precond_method == "eigh")
-            if _eigh:
+            if _eigh and not self._u_basis_unread():
                 UA = torch.stack([S[i]['U_A'] for i in idxs])
                 UB = torch.stack([S[i]['U_B'] for i in idxs])
                 UAt = UA.transpose(-2, -1); UBt = UB.transpose(-2, -1)
