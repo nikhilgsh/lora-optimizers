@@ -7766,6 +7766,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                                         f"level_next_{alt}": fit2["level"][t].item(),
                                         "lvl_pairs": st["lfnp"][t].item(),
                                         **{f"lvl_{x}": fit[x][t].item() for x in ("a", "f", "b", "e", "g")}})
+        if self._oi_on:         # lowrank_track="oi": the tracked level and weights as they stand at this tick
+            for idxs, gkey in self._lr_groups.items():
+                for side in ("A", "B"):
+                    st = self._lr_store[(gkey, side)]
+                    for t, i in enumerate(idxs):
+                        if (i, side) in recs:
+                            recs[(i, side)].update({"level": st["oil"][t].item(), "oi_on": st["oion"][t].item(),
+                                                    "oi_K_min_over_level": (st["oiK"][t].min() / st["oil"][t]).item()})
         self._fwd = {}
         if recs:
             self.last_forward_est = self._emit_side_event(
