@@ -5531,7 +5531,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
-                 lowrank_level_scale=1.0, **kwargs):
+                 lowrank_level_scale=1.0, lowrank_track_floor=False, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5935,7 +5935,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_level_scale != 1 requires lowrank_level_fit with lowrank_level_rule='kl'")
         self._dgf_init(lowrank_diag_fit, model, kwargs.get("adapter_name"))
         self._oi_init(lowrank_track, cw_fold_apply=cw_fold_apply, diag=lowrank_track_diag,
-                      start=lowrank_track_start, log_every=lowrank_track_log_every, model=model,
+                      start=lowrank_track_start, log_every=lowrank_track_log_every, floor=lowrank_track_floor,
+                      model=model,
                       adapter_name=kwargs.get("adapter_name"))
         self._warm_linalg()
 
@@ -7226,11 +7227,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #       eigenvalues of P Z̃ᵀZ̃ P from this block), `_kl_scan` picks the retained set on it, scan_swaps = how many
     #       of its picks are complement directions, scan_nbot = how many picks come from the bottom. One block's μ
     #       is inflated by sampling (r rows), so scan_swaps is an upper estimate of what a running average would give.
+    #   lowrank_track_floor  the constrained family K_i >= ℓ (the note's top-k result holds there): after each update
+    #       (K, ℓ) is replaced by the minimizer of the criterion over {K_i >= ℓ} at the same U and one-step target.
+    #       With c_i the unconstrained weights and a = (d - k) ℓ the complement's trace, the KKT conditions are: a
+    #       clipped set S with K_i = ℓ for i in S, K_i = c_i >= ℓ off S, ℓ = (a + Σ_S c_i) / (d - k + |S|) (the
+    #       clipped directions join the complement's mean), and c_i <= ℓ on S. S is the m smallest c_i for the first m
+    #       with c_(m+1) >= ℓ_m (pooling a c below the mean lowers the mean, so the scan is monotone: `_oi_clip`).
+    #       The model's trace is conserved. Event "track_oi": n_clipped (last update), n_clipped_mean (interval).
     _oi_diag = False
     _oi_first = False
+    _oi_floor = False
     _oi_log = 0
 
-    def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, model=None,
+    def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, floor=False, model=None,
                  adapter_name=None):
         if track not in ("off", "oi"):
             raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
@@ -7240,17 +7249,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_track_diag = bool(diag)
         self.lowrank_track_start = str(start)
         self.lowrank_track_log_every = int(log_every)
+        self.lowrank_track_floor = bool(floor)
         self._oi_on = track == "oi"
         self._oi_pending = {}
         self._oi_acc = {}
         if not self._oi_on:
-            if diag or start != "sketch" or int(log_every) != 0:
-                raise ValueError("lowrank_track_diag / lowrank_track_start / lowrank_track_log_every require "
-                                 "lowrank_track='oi'")
+            if diag or start != "sketch" or int(log_every) != 0 or floor:
+                raise ValueError("lowrank_track_diag / lowrank_track_start / lowrank_track_log_every / "
+                                 "lowrank_track_floor require lowrank_track='oi'")
             return
         if int(log_every) < 0:
             raise ValueError(f"lowrank_track_log_every must be >= 0, got {log_every!r}")
         self._oi_diag, self._oi_first, self._oi_log = bool(diag), start == "first", int(log_every)
+        self._oi_floor = bool(floor)
         self.last_track_oi = None
         bad = [why for cond, why in (
             (self.lowrank_rank <= 0, "lowrank_rank > 0"),
@@ -7344,6 +7355,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         K = cb + rho * (Zt @ U).square().sum(1)
         return U, K, (cb * d + rho * Zt.square().sum((1, 2)) - K.sum(-1)) / (d - k)
 
+    @staticmethod
+    def _oi_clip(K, l, d):
+        """lowrank_track_floor: the minimizer over {K_i >= ℓ} given the unconstrained weights K (n, k) and level l
+        (n,) (see the section comment). Returns (K, ℓ, number clipped)."""
+        n, k = K.shape
+        c = K.sort(-1).values
+        cs = torch.cat([K.new_zeros(n, 1), c.cumsum(-1)], -1)
+        m = torch.arange(k + 1, device=K.device, dtype=K.dtype)
+        lev = (((d - k) * l).unsqueeze(-1) + cs) / (d - k + m)              # ℓ_m: the m smallest pooled
+        nxt = torch.cat([c, c.new_full((n, 1), float("inf"))], -1)          # c_(m+1)
+        ms = (nxt >= lev).float().argmax(-1, keepdim=True)                  # the first m that needs no more pooling
+        ls = torch.where(ms == 0, l.unsqueeze(-1), lev.gather(1, ms))       # nothing below: bitwise unchanged
+        return torch.maximum(K, ls), ls[:, 0], ms[:, 0].to(K.dtype)
+
     @torch.no_grad()
     def _oi_scan(self, Zt, V, l, Kn, ln, cb):
         """Theorem 2(c) on the one-step target's spectrum with the U-complement coupling dropped (logged only):
@@ -7394,6 +7419,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             z2 = Zt.square().sum((1, 2))
             if start_now:
                 Un, Kn, ln = self._oi_first_state(Zt, k, cb)
+                if self._oi_floor:
+                    Kn, ln, _ = self._oi_clip(Kn, ln, d)
                 upd = torch.ones_like(on)
             else:
                 V = Zt @ U
@@ -7401,12 +7428,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 Un = self._cholqr2(U + (rho / cb) * (Zt.transpose(-2, -1) @ (V / K.unsqueeze(1))))
                 Kn = cb * K + rho * v2
                 ln = (cb * ((d - k) * l + K.sum(-1)) + rho * z2 - Kn.sum(-1)) / (d - k)
+                if self._oi_floor:
+                    Kn, ln, nclip = self._oi_clip(Kn, ln, d)
                 upd = on
                 w = l.reciprocal()
                 if self._oi_log:        # the block against the metric before it: tr(Y Z̃ᵀZ̃) / d
                     a = self._oi_acc.setdefault(key, {"sc": torch.zeros_like(l), "n": torch.zeros_like(l)})
                     a["sc"] += on * (w * (z2 - v2.sum(-1)) + (v2 / K).sum(-1)) / d
                     a["n"] += on
+                    if self._oi_floor:
+                        a["nclip"] = nclip
+                        a.setdefault("nclipsum", torch.zeros_like(l)).add_(on * nclip)
                     if step % self._oi_log == 0:
                         a["swaps"], a["nbot"] = self._oi_scan(Zt, V, l, Kn, ln, cb)
                 if self._oi_diag:
@@ -7468,6 +7500,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if a:
                     cols["heldout_scale"] = a["sc"] / a["n"].clamp_min(1.0)
                     cols["n_updates"] = a["n"]
+                    if "nclip" in a:
+                        cols["n_clipped"] = a["nclip"]
+                        cols["n_clipped_mean"] = a["nclipsum"] / a["n"].clamp_min(1.0)
                     for x, nm in (("swaps", "scan_swaps"), ("nbot", "scan_nbot")):
                         if x in a:
                             cols[nm] = a[x]
@@ -20971,6 +21006,7 @@ def build_optimizer(
     lowrank_track_start: str = "sketch",
     lowrank_track_log_every: int = 0,
     lowrank_level_scale: float = 1.0,
+    lowrank_track_floor: bool = False,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -21054,12 +21090,13 @@ def build_optimizer(
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
-                      "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale"} - CONFIG_FIELDS
+                      "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
+                      "lowrank_track_floor"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every
-                           or lowrank_level_scale != 1.0):
+                           or lowrank_level_scale != 1.0 or lowrank_track_floor):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")

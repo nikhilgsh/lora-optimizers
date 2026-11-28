@@ -1364,6 +1364,10 @@ def make_parser():
                         help="kl-lowrank-polar-lora --lowrank_track oi: also move the d-side diagonal per update by "
                              "the criterion's condition (Y M)_jj = 1, step in log D divided by the diagonal of its "
                              "curvature, with the derived stability guard. Default off.")
+    parser.add_argument("--lowrank_track_floor", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: the constrained family K_i >= level: after "
+                             "each update the weights below the level are pooled into it (the criterion's exact "
+                             "constrained minimizer at the tracked basis). Default off.")
     parser.add_argument("--lowrank_track_start", choices=["sketch", "first"], default="sketch",
                         help="kl-lowrank-polar-lora --lowrank_track oi: 'sketch' (default) = hand over from polon's "
                              "first refresh at a step >= 64; 'first' = start at the first sketch update from the "
@@ -2577,6 +2581,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track=getattr(args, "lowrank_track", "off"),
         lowrank_track_diag=bool(getattr(args, "lowrank_track_diag", False)),      # forwarded both ways
         lowrank_track_start=getattr(args, "lowrank_track_start", "sketch"),
+        lowrank_track_floor=bool(getattr(args, "lowrank_track_floor", False)),    # forwarded both ways
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2855,6 +2860,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_diag_fit": getattr(optimizer, "lowrank_diag_fit", getattr(args, "lowrank_diag_fit", False)),
             "lowrank_track": getattr(optimizer, "lowrank_track", getattr(args, "lowrank_track", "off")),
             "lowrank_track_diag": getattr(optimizer, "lowrank_track_diag", getattr(args, "lowrank_track_diag", False)),
+            "lowrank_track_floor": getattr(optimizer, "lowrank_track_floor",
+                                           getattr(args, "lowrank_track_floor", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",
