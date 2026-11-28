@@ -258,8 +258,11 @@ rule reads $m^+$, a running average over blocks, rather than a statistic of bloc
 $(Y\tilde Z^\top\tilde Z)_{jj}$, because the per-block statistic is heavy-tailed (rows within a block are dependent,
 Table 4), and an exponentiated per-block step on it overflowed.
 
-**Start.** Before the first tracked block the state is the $k=0$ member $N=I$ at $D=m+\delta\max_jm_j$, with $m$ the
-running diagonal before that block. That block replaces (6a)–(6c) by the exact minimizer of Theorem 6(f) on
+**Start.** The first tracked block of a side is its first block with nonzero rows (an $A$ side waits while $B=0$ at
+initialization, where $Z_s=0$). Before it the state is the $k=0$ member $N=I$ at $D_0=\operatorname{diag}(Z_s^\top
+Z_s)+\delta\max_j(Z_s^\top Z_s)_{jj}$, the block's own diagonal, and $m$ starts at that prior's own diagonal,
+$m=D_0$. The running diagonal $m$ is never debiased: $N$ carries the prior's weight $\beta^t$, and $m$ describes the
+same weighted average, so that (6d)–(6e) compare like with like. That block replaces (6a)–(6c) by the exact minimizer of Theorem 6(f) on
 $\hat C=\beta I+\rho\tilde Z^\top\tilde Z$: $U$ the top $k$ right singular vectors of $\tilde Z$, completed by random
 orthonormal columns where $\operatorname{rank}\tilde Z<k$ (they tie with the complement in $\hat C$), $K_i$ the
 Rayleigh quotients of $\hat C$ and $\ell$ from the trace. The clip and (6d)–(6e) follow as in every update. The prior
@@ -348,7 +351,7 @@ What the proposition does not establish:
 | diagonal (6d)–(6e) | derived as the condition of Theorem 6(g) | equals Theorem 6(d) at an eigenbasis (Proposition 8(vii)); convergence of the alternation open |
 | averaging form of the diagonal step | choice | heavy-tailed per-block statistic |
 | damping $\delta=10^{-8}$ | numerical guard | |
-| start: prior $N=I$ at $D=m+\delta\max m$ | choice | the first block's state is derived (Theorem 6(f)) |
+| start: first nonzero block, prior $N=I$ at its own diagonal $D_0$, $m=D_0$, no debiasing | choice | the first block's state is derived (Theorem 6(f)) |
 | block read at the pre-block state | derived | the measurability Lemma 1 requires |
 | application (7) | derived | exact rewriting of $\operatorname{step}(\bar G,Y)$; no damping by Proposition 8(vi) |
 | overall scale of $Y$ | derived for an exact $\operatorname{msign}$ | removed by the merged Frobenius normalization (Lemma 2, Theorem 6(e)); the polar iteration's own input normalization was not traced |

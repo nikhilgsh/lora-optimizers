@@ -7204,12 +7204,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #       and M the running ZᵀZ, is diag(M) = diag(D^1/2 N D^1/2) for the model N = R^-1 = ℓ P + U K Uᵀ), solved
     #       as moment matching after this update's (U, K, ℓ) step of rule (6), at FIXED R (block-coordinate step;
     #       (U, K, ℓ) are not re-expressed, which would cancel it):
-    #           m+ = polon's Q / P after this block / (1 - cb^t),   N+_jj = ℓ+ (1 - Σ_i U+_ji²) + Σ_i K+_i U+_ji²,
+    #           m+ = cb m + (1 - cb) diag(ZᵀZ),   N+_jj = ℓ+ (1 - Σ_i U+_ji²) + Σ_i K+_i U+_ji²,
     #           D+_j = m+_j / N+_jj,   D+_j >= δ max_i D+_i (δ = precond_delta, a numerical guard only).
-    #       m+ is exactly the running diagonal of ZᵀZ at cb with this block in: one-sided rows are Z = g / √r and
-    #       stride 1 is required. D stays in raw units (cw_merged_fro removes a side's scale; `_rdinv_side` applies
-    #       D+^-1/2). The first tracked block is whitened by m + δ max m (polon's debiased damped diagonal, prior
-    #       N = I); state "oiD". Event "track_oi": calibration = mean_j D_j N_jj / m+_j before the update (~1).
+    #       m (state "oim") is the RAW running diagonal of the same average the model describes, prior included: it
+    #       starts at the pre-block model's own diagonal D0 N0_jj and is never debiased (N carries the prior's
+    #       weight cb^t, so must m). Start "first": the first block with nonzero rows (an A side waits while B = 0)
+    #       is whitened by its own diagonal, D0 = diag(ZᵀZ) + δ max, prior N0 = I, so no initial fill (cw_metric_init)
+    #       enters. D stays in raw units (cw_merged_fro removes a side's scale; `_rdinv_side` applies D+^-1/2).
+    #       State "oiD", "oim". Event "track_oi": calibration = mean_j D_j N_jj / m+_j before the update (~1).
     #   lowrank_track_start="first"  no sketch and no refresh at all: the tracker starts at the first sketch update
     #       whose pre-block diagonal exists, from the k = 0 member of the family (level 1 at polon's diagonal:
     #       Corollary 4) as the prior model N0 = I. The first block's one-step target is Ĉ = β I + ρ Z̃ᵀZ̃; U = its
@@ -7316,7 +7318,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_track='oi' requires " + ", ".join(bad))
         names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)] if model is not None else []
         self._oi_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
-        state = self.OI_STATE + (("oiD",) if self._oi_diag else ()) + (("oiW",) if self._oi_rebase else ())
+        state = self.OI_STATE + (("oiD", "oim") if self._oi_diag else ()) + (("oiW",) if self._oi_rebase else ())
         for (gkey, side), st in self._lr_store.items():
             idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
             n, dev = len(idxs), st["Dw"].device
@@ -7326,6 +7328,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["oion"] = torch.zeros((n,), dtype=torch.float32, device=dev)
             if self._oi_diag:       # all-zero = not set yet (polon's diagonal is applied until the first tracked block)
                 st["oiD"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
+                # the raw running diagonal m of the same average the model N describes (prior included), no debiasing
+                st["oim"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
             if self._oi_rebase:     # D^-1/2 of the previous tracked block; all-zero = none yet
                 st["oiW"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
             for j, i in enumerate(idxs):
@@ -7336,7 +7340,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _oi_after_load(self):
         if not self._oi_on:
             found = sorted({k for st in self.pair_state.values() for k in st
-                            if k.startswith(tuple(f"lr{x}_" for x in self.OI_STATE + ("oiD", "oiW")))})
+                            if k.startswith(tuple(f"lr{x}_" for x in self.OI_STATE + ("oiD", "oim", "oiW")))})
             if found:
                 raise ValueError(f"checkpoint carries lowrank_track='oi' state ({', '.join(found[:4])}...); resume "
                                  "with --lowrank_track oi")
@@ -7439,7 +7443,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if start_now:
             if bool(on.any()):
                 raise RuntimeError("lowrank_track_start='first': the members of a side do not start together")
-            if step - 1 < 1:        # no pre-block diagonal yet: nothing to whiten by; the block is not used
+            if self._oi_diag:       # the block whitens itself; a side whose block is zero (B = 0 at init) waits
+                if not bool((Z.square().sum((1, 2)) > 0).all()):
+                    return True
+            elif step - 1 < 1:      # no pre-block diagonal yet: nothing to whiten by; the block is not used
                 return True
         elif not bool(on.any()):
             return False
@@ -7454,9 +7461,19 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         key = (self._lr_groups[tuple(idxs)], side)
         with self._dgf_fp32():
             wh = self._rdinv(q) * (s0 / tau).sqrt()
-            if self._oi_diag:       # the tracker's own diagonal; polon's debiased damped one at its first block
-                Dc = torch.where(s["oiD"].amax(-1, keepdim=True) > 0, s["oiD"], wh.square().reciprocal())
+            if self._oi_diag:
+                # the tracker's own diagonal once set. Start "first": the block's own diagonal plus the guard,
+                # D0 = diag(ZᵀZ) + δ max, with prior N0 = I. Start "sketch": polon's debiased damped diagonal.
+                bd = Z.square().sum(1)                                              # diag(ZᵀZ), raw units
+                set_ = s["oiD"].amax(-1, keepdim=True) > 0
+                D0 = (bd + self.delta * bd.amax(-1, keepdim=True)) if start_now else wh.square().reciprocal()
+                Dc = torch.where(set_, s["oiD"], D0)
                 wh = Dc.rsqrt()
+                # m before this block: the stored running diagonal, or at the start the pre-block model's own
+                # diagonal D0 N0_jj (N0 = I for start "first"), so that m and the model describe one weighted average
+                N0 = torch.ones_like(Dc) if start_now else self._oi_model_diag(U, K, l)
+                m_prev = torch.where(set_, s["oim"], Dc * N0)
+                m_new = cb * m_prev + (1.0 - cb) * bd
             Zt = Z * wh.unsqueeze(1)
             z2 = Zt.square().sum((1, 2))
             if start_now:
@@ -7502,7 +7519,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 f"{[self._oi_names[i] for i in idxs]}: finite={fin}, K_min={new[1].min().item():.3e}, "
                 f"level_min={new[2].min().item():.3e}")
         # lowrank_track_diag: the D-step needs m+ = polon's Q / P after this block, so it is taken in `_oi_commit`
-        Dn = (Dc, upd, tuple(idxs)) if self._oi_diag else None
+        Dn = (Dc, upd, tuple(idxs), m_new) if self._oi_diag else None
         Wn = torch.where(upd.view(-1, 1), wh, s["oiW"]) if self._oi_rebase else None
         self._oi_pending[key] = new + (Dn, upd.float() if start_now else None, Wn)
         return bool(upd.all())
@@ -7521,14 +7538,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return torch.maximum(Dn, delta * Dn.amax(-1, keepdim=True))
 
     def _oi_dcommit(self, st, key, Un, Kn, ln, Dinfo):
-        """The D-step of `_oi_observe`'s update (lowrank_track_diag; see the section comment), at FIXED R: m+ is
-        polon's diagonal now that the step has folded this block in (pair_state Q / P after super().step()), debiased
-        by 1 - cb^t as the tracker's whitening; N+ from the updated (U, K, ℓ). Members not updating keep their D."""
-        Dc, upd, idxs = Dinfo
+        """The D-step of `_oi_observe`'s update (lowrank_track_diag; see the section comment), at FIXED R: m+ is the
+        tracker's raw running diagonal including this block (m+ = β m + ρ diag(ZᵀZ), started at the prior model's own
+        diagonal, not debiased: the model N carries the prior's weight β^t); N+ from the updated (U, K, ℓ).
+        Members not updating keep their D and m."""
+        Dc, upd, idxs, mp = Dinfo
         side = key[1]
         step = int(self.pair_state[idxs[0]]["step"])
-        q = torch.stack([self.pair_state[i]["Q" if side == "A" else "P"].float() for i in idxs])
-        mp = q / (1.0 - self.curvature_beta ** step)
         Dn = self._oi_dstep(mp, Un, Kn, ln, self.delta)
         if self._oi_log:        # calibration before the update: mean_j D_j N_jj / m+_j (~1 when D tracks)
             pos = mp > 0
@@ -7537,6 +7553,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             a.setdefault("cal", torch.zeros_like(ln)).add_(upd * cal.sum(-1) / pos.sum(-1).clamp_min(1))
             a.setdefault("ncal", torch.zeros_like(ln)).add_(upd.float())
         Dn = torch.where(upd.view(-1, 1), Dn, st["oiD"])
+        st["oim"].copy_(torch.where(upd.view(-1, 1), mp, st["oim"]))
         if not bool(torch.isfinite(Dn).all()) or not bool((Dn >= 0).all()):     # an all-zero row stays "not set"
             raise FloatingPointError(
                 f"lowrank_track_diag: nonfinite or nonpositive diagonal at step {step}, side {side}, pairs "

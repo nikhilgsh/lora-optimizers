@@ -31,13 +31,14 @@ def test_one_update_matches_the_running_diagonal_and_the_next_block_is_whitened_
     assert bool((st["oion"] == 1).all()) and bool((st["oiD"] == 0).all())
     for t in (65, 66):
         q0 = o.pair_state[0]["Q"].double().clone()
-        U0, K0, l0, D0 = (st[x][0].double().clone() for x in ("oiU", "oiK", "oil", "oiD"))
-        if t == 65:     # the first tracked block: polon's debiased damped diagonal, prior N = I
-            D0 = (q0 + DELTA * q0.max()) / (1 - CB ** (t - 1))
+        U0, K0, l0, D0, m0 = (st[x][0].double().clone() for x in ("oiU", "oiK", "oil", "oiD", "oim"))
+        if t == 65:     # the first tracked block (start "sketch"): polon's debiased damped diagonal; m starts at
+            D0 = (q0 + DELTA * q0.max()) / (1 - CB ** (t - 1))      # the pre-block model's own diagonal D0 N0_jj
+            m0 = D0 * _ndiag(U0, K0, l0)
         Z = _block(t, half)
         _feed(m, o, half, t, t)
-        mp = (CB * q0 + (1 - CB) * Z.square().sum(0)) / (1 - CB ** t)
-        torch.testing.assert_close(o.pair_state[0]["Q"].double() / (1 - CB ** t), mp, rtol=1e-5, atol=0)
+        mp = CB * m0 + (1 - CB) * Z.square().sum(0)                 # raw running diagonal, never debiased
+        torch.testing.assert_close(st["oim"][0].double(), mp, rtol=1e-5, atol=0)
         Un, Kn, ln = _ref_step(U0, K0, l0.item(), Z * D0.rsqrt(), CB)
         torch.testing.assert_close(st["oiK"][0].double(), Kn, rtol=2e-5, atol=0)
         assert st["oil"][0].item() == pytest.approx(ln.item(), rel=2e-5)
@@ -174,3 +175,28 @@ def test_bf16_storage_of_u_tracks_the_fp32_run():
 def test_u_dtype_requires_the_tracker():
     with pytest.raises(ValueError, match="lowrank_track_u_dtype"):
         _one(track="off", lowrank_track_u_dtype="bf16")
+
+
+def test_first_start_whitens_by_the_block_and_waits_on_a_zero_side():
+    """Start "first" with the D-step: a side whose block is zero (B = 0 at init gives g_A = 0) does not start; the
+    first nonzero block is whitened by its own diagonal D0 = diag(ZᵀZ) + δ max with prior N0 = I, m starts at D0,
+    and after the update D+ N+_jj = m+ = β D0 + ρ diag(ZᵀZ) (raw, not debiased)."""
+    m, o = _one(lowrank_track_diag=True, lowrank_track_start="first")
+    T, half = _spiked()
+    g = torch.Generator().manual_seed(1001)
+    m.l1.lora_A["default"].weight.grad = torch.zeros(R, D)
+    Bg = (torch.randn(R, D, generator=g) @ half).T.contiguous()
+    m.l1.lora_B["default"].weight.grad = Bg.clone()          # the step may consume the grad buffer
+    o.step()
+    sa, sb = o._lr_store[((D, D), "A")], o._lr_store[((D, D), "B")]
+    assert bool((sa["oion"] == 0).all()) and bool((sa["oiD"] == 0).all())
+    assert bool((sb["oion"] == 1).all())
+    Z = Bg.T.double() / R ** 0.5
+    bd = Z.square().sum(0)
+    D0 = bd + DELTA * bd.max()
+    mp = CB * D0 + (1 - CB) * bd
+    torch.testing.assert_close(sb["oim"][0].double(), mp, rtol=1e-5, atol=0)
+    N = _ndiag(sb["oiU"][0].double(), sb["oiK"][0].double(), sb["oil"][0].double())
+    Dn = sb["oiD"][0].double()
+    free = Dn > DELTA * Dn.max() * (1 + 1e-6)
+    torch.testing.assert_close((Dn * N)[free], mp[free], rtol=1e-4, atol=0)
