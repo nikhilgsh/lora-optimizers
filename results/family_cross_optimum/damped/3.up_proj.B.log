@@ -1,0 +1,16 @@
+  step 200 c/polon        fit 0.2990 -> 0.1900 | score 0.3928 -> 0.3507 (path best 0.3507 at chunk 6 of 6; 169 evals, 11s)
+  step 200 c/mm           fit 0.2809 -> 0.1900 | score 0.3663 -> 0.3506 (path best 0.3506 at chunk 6 of 6; 187 evals, 4s)
+  step 200 c/fp           fit 0.2734 -> 0.1903 | score 0.3785 -> 0.3506 (path best 0.3506 at chunk 4 of 5; 141 evals, 3s)
+  step 200 c/plain        fit 0.4109 -> 0.1901 | score 0.4949 -> 0.3513 (path best 0.3513 at chunk 4 of 4; 105 evals, 2s)
+  step 200 c/rand         fit 0.6742 -> 0.1899 | score 0.6663 -> 0.3507 (path best 0.3507 at chunk 4 of 5; 132 evals, 3s)
+  step 200 a/fixed-diag   fit 0.2990 -> 0.2067 | score 0.3928 -> 0.3726 (path best 0.3726 at chunk 3 of 4; 100 evals, 2s)
+  step 200 b/fixed-basis  fit 0.2990 -> 0.2718 | score 0.3928 -> 0.3775 (path best 0.3775)
+  step 200 c/split16      fit 0.3076 -> 0.1814 | score 0.4024 -> 0.3606 (path best 0.3605 at chunk 11 of 16; 453 evals, 10s)
+  step 200 biased/polon   fit 0.4008 -> 0.3860 | score 0.3928 -> 0.3648 (path best 0.3648 at chunk 2 of 2; 83 evals, 1s)
+  step 200 biased/mm      fit 0.3864 -> 0.3864 | score 0.3663 -> 0.3663 (path best 0.3663 at chunk 1 of 1; 21 evals, 0s)
+  step 200 cv_c: validation 0.4011 -> best 0.3699 at chunk 15 of 30 (last 0.3705); refit score 0.3508
+  step 200 cv_a: validation 0.4011 -> best 0.3873 at chunk 3 of 30 (last 0.3893); refit score 0.3730
+  step 200 cv_ac: validation 0.3873 -> best 0.3698 at chunk 16 of 30 (last 0.3705); refit score 0.3507
+## 3.up_proj.B step 200 J× on streams 4,5: diag 0.666 | polon sketch p3 0.397 p4 0.390 | exact top-256 lvl1 0.390 own 0.393 best 0.390 | mm 0.366 fp 0.378 | dense4 0.206 | opt_a 0.373 opt_b 0.377 cv_a 0.373 cv_c 0.351 cv_ac 0.351 | opt_c 0.351 (start rand, fit 0.190, path best 0.351) | biased 0.365 (its fit 0.386) | heavy []  [106s]
+FAMILY_CROSS_OK 3.up_proj.B rows 1 of 1 total 109s
+EXIT rc=0

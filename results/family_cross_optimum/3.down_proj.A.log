@@ -1,0 +1,40 @@
+  step 200 c/polon        fit 0.4271 -> 0.4080 | score 0.4556 -> 0.4451 (path best 0.4451 at chunk 3 of 3; 74 evals, 11s)
+  step 200 c/mm           fit 0.4157 -> 0.4082 | score 0.4452 -> 0.4455 (path best 0.4452 at chunk 0 of 2; 59 evals, 1s)
+  step 200 c/fp           fit 0.4176 -> 0.4080 | score 0.4477 -> 0.4451 (path best 0.4451 at chunk 2 of 3; 68 evals, 2s)
+  step 200 c/plain        fit 0.4826 -> 0.4086 | score 0.5082 -> 0.4459 (path best 0.4459 at chunk 4 of 4; 132 evals, 3s)
+  step 200 c/rand         fit 0.9051 -> 0.4084 | score 0.9054 -> 0.4457 (path best 0.4457 at chunk 4 of 5; 128 evals, 3s)
+  step 200 a/fixed-diag   fit 0.4271 -> 0.4208 | score 0.4556 -> 0.4571 (path best 0.4556 at chunk 0 of 2; 49 evals, 1s)
+  step 200 b/fixed-basis  fit 0.4271 -> 0.4219 | score 0.4556 -> 0.4506 (path best 0.4506)
+  step 200 c/split16      fit 0.4347 -> 0.4178 | score 0.4748 -> 0.4684 (path best 0.4684 at chunk 16 of 16; 444 evals, 10s)
+  step 200 biased/polon   fit 0.4770 -> 0.4674 | score 0.4556 -> 0.4443 (path best 0.4443 at chunk 2 of 2; 73 evals, 1s)
+  step 200 biased/mm      fit 0.4683 -> 0.4683 | score 0.4452 -> 0.4452 (path best 0.4452 at chunk 0 of 1; 14 evals, 0s)
+  step 200 cv_c: validation 0.4704 -> best 0.4611 at chunk 10 of 30 (last 0.4615); refit score 0.4451
+  step 200 cv_a: validation 0.4704 -> best 0.4701 at chunk 1 of 30 (last 0.4728); refit score 0.4555
+  step 200 cv_ac: validation 0.4701 -> best 0.4610 at chunk 10 of 30 (last 0.4616); refit score 0.4451
+## 3.down_proj.A step 200 J× on streams 4,5: diag 0.906 | polon sketch p3 0.470 p4 0.466 | exact top-256 lvl1 0.456 own 0.456 best 0.455 | mm 0.445 fp 0.448 | dense4 0.222 | opt_a 0.457 opt_b 0.451 cv_a 0.455 cv_c 0.445 cv_ac 0.445 | opt_c 0.445 (start fp, fit 0.408, path best 0.445) | biased 0.444 (its fit 0.467) | heavy []  [100s]
+transfer 200->250 polon3       frozen 0.484 live 0.481
+transfer 200->250 polon4       frozen 0.480 live 0.477
+transfer 200->250 topz         frozen 0.471 live 0.468
+transfer 200->250 fp           frozen 0.462 live 0.459
+transfer 200->250 opt_c        frozen 0.459 live 0.456
+transfer 200->250 opt_b        frozen 0.466 live 0.463
+transfer 200->250 biased       frozen 0.457 live 0.454
+transfer 200->250 cv_c         frozen 0.459 live 0.456
+transfer 200->250 cv_a         frozen 0.472 live 0.469
+transfer 200->250 cv_ac        frozen 0.459 live 0.456
+transfer 200->250 polon3_sim   frozen     - live 0.481
+transfer 200->250 polon4_sim   frozen     - live 0.477
+transfer 200->300 polon3       frozen 0.504 live 0.498
+transfer 200->300 polon4       frozen 0.500 live 0.495
+transfer 200->300 topz         frozen 0.493 live 0.488
+transfer 200->300 fp           frozen 0.482 live 0.477
+transfer 200->300 opt_c        frozen 0.478 live 0.473
+transfer 200->300 opt_b        frozen 0.488 live 0.483
+transfer 200->300 biased       frozen 0.476 live 0.471
+transfer 200->300 cv_c         frozen 0.478 live 0.473
+transfer 200->300 cv_a         frozen 0.494 live 0.489
+transfer 200->300 cv_ac        frozen 0.478 live 0.473
+transfer 200->300 polon3_sim   frozen     - live 0.499
+transfer 200->300 polon4_sim   frozen     - live 0.495
+FAMILY_CROSS_OK 3.down_proj.A rows 1 of 1 total 116s
+EXIT rc=0

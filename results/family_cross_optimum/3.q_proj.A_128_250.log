@@ -1,0 +1,30 @@
+  step 128 c/polon        fit 0.1959 -> 0.1746 | score 0.2533 -> 0.2445 (path best 0.2444 at chunk 2 of 4; 105 evals, 1s)
+  step 128 c/mm           fit 0.1857 -> 0.1746 | score 0.2447 -> 0.2443 (path best 0.2443 at chunk 3 of 3; 77 evals, 0s)
+  step 128 c/fp           fit 0.1879 -> 0.1745 | score 0.2458 -> 0.2445 (path best 0.2443 at chunk 2 of 4; 104 evals, 0s)
+  step 128 c/plain        fit 0.2093 -> 0.1749 | score 0.2660 -> 0.2449 (path best 0.2449 at chunk 5 of 6; 168 evals, 1s)
+  step 128 c/rand         fit 0.8651 -> 0.1750 | score 0.8659 -> 0.2450 (path best 0.2450 at chunk 3 of 4; 95 evals, 0s)
+  step 128 a/fixed-diag   fit 0.1959 -> 0.1858 | score 0.2533 -> 0.2536 (path best 0.2533 at chunk 0 of 2; 43 evals, 0s)
+  step 128 b/fixed-basis  fit 0.1959 -> 0.1934 | score 0.2533 -> 0.2511 (path best 0.2511)
+  step 128 c/split16      fit 0.2012 -> 0.1811 | score 0.2597 -> 0.2550 (path best 0.2550 at chunk 16 of 16; 441 evals, 2s)
+  step 128 biased/polon   fit 0.2578 -> 0.2492 | score 0.2533 -> 0.2444 (path best 0.2444 at chunk 2 of 3; 73 evals, 0s)
+  step 128 biased/mm      fit 0.2497 -> 0.2492 | score 0.2447 -> 0.2443 (path best 0.2443 at chunk 2 of 2; 53 evals, 0s)
+  step 128 cv_c: validation 0.2760 -> best 0.2719 at chunk 9 of 30 (last 0.2723); refit score 0.2447
+  step 128 cv_a: validation 0.2760 -> best 0.2757 at chunk 1 of 30 (last 0.2810); refit score 0.2522
+  step 128 cv_ac: validation 0.2757 -> best 0.2717 at chunk 9 of 30 (last 0.2723); refit score 0.2446
+## 3.q_proj.A step 128 J× on streams 4,5: diag 0.866 | polon sketch p3 0.323 p4 0.317 | exact top-256 lvl1 0.279 own 0.253 best 0.253 | mm 0.245 fp 0.246 | dense4 0.113 | opt_a 0.254 opt_b 0.251 cv_a 0.252 cv_c 0.245 cv_ac 0.245 | opt_c 0.244 (start fp, fit 0.175, path best 0.244) | biased 0.244 (its fit 0.249) | heavy []  [16s]
+  step 250 c/polon        fit 0.2052 -> 0.1900 | score 0.2351 -> 0.2264 (path best 0.2264 at chunk 2 of 3; 70 evals, 0s)
+  step 250 c/mm           fit 0.1952 -> 0.1900 | score 0.2259 -> 0.2264 (path best 0.2259 at chunk 0 of 2; 37 evals, 0s)
+  step 250 c/fp           fit 0.1974 -> 0.1899 | score 0.2273 -> 0.2263 (path best 0.2263 at chunk 2 of 3; 70 evals, 0s)
+  step 250 c/plain        fit 0.2187 -> 0.1902 | score 0.2495 -> 0.2268 (path best 0.2268 at chunk 3 of 5; 132 evals, 1s)
+  step 250 c/rand         fit 0.8625 -> 0.1901 | score 0.8586 -> 0.2267 (path best 0.2267 at chunk 4 of 5; 136 evals, 1s)
+  step 250 a/fixed-diag   fit 0.2052 -> 0.2006 | score 0.2351 -> 0.2361 (path best 0.2351 at chunk 0 of 2; 44 evals, 0s)
+  step 250 b/fixed-basis  fit 0.2052 -> 0.2028 | score 0.2351 -> 0.2331 (path best 0.2331)
+  step 250 c/split16      fit 0.2101 -> 0.1975 | score 0.2397 -> 0.2356 (path best 0.2355 at chunk 15 of 16; 436 evals, 2s)
+  step 250 biased/polon   fit 0.2447 -> 0.2357 | score 0.2351 -> 0.2257 (path best 0.2257 at chunk 4 of 4; 100 evals, 0s)
+  step 250 biased/mm      fit 0.2362 -> 0.2357 | score 0.2259 -> 0.2256 (path best 0.2256 at chunk 1 of 2; 47 evals, 0s)
+  step 250 cv_c: validation 0.2584 -> best 0.2494 at chunk 30 of 30 (last 0.2494); refit score 0.2265
+  step 250 cv_a: validation 0.2584 -> best 0.2570 at chunk 1 of 30 (last 0.2587); refit score 0.2355
+  step 250 cv_ac: validation 0.2570 -> best 0.2494 at chunk 30 of 30 (last 0.2494); refit score 0.2265
+## 3.q_proj.A step 250 J× on streams 4,5: diag 0.858 | polon sketch p3 0.303 p4 0.298 | exact top-256 lvl1 0.263 own 0.235 best 0.235 | mm 0.226 fp 0.227 | dense4 0.070 | opt_a 0.236 opt_b 0.233 cv_a 0.236 cv_c 0.226 cv_ac 0.226 | opt_c 0.226 (start fp, fit 0.190, path best 0.226) | biased 0.226 (its fit 0.236) | heavy [(221, 3.4, 5)]  [15s]
+FAMILY_CROSS_OK 3.q_proj.A rows 2 of 2 total 32s
+EXIT rc=0
