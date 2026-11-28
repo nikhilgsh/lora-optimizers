@@ -1,0 +1,38 @@
+step 128 done at 11s
+step 200 done at 16s
+step 250 done at 22s
+step 300 done at 27s
+## 3.down_proj.A d=8192 k=256 seed=0 δ=1e-08  J× on streams 4, 5
+target T / τ + 1e-8 I: step |          kl         top        scan         fam        full   diag_only  hind_level hind_shrink       warm1       warm2       warm3         kl4      top100       top50      top256       floor | families (fam, full)
+  128f    |       0.480       0.480       0.480       0.482       0.483       0.480       0.480       0.480       0.470       0.469       0.468       0.474       0.478       0.478       0.467           - | shrink, shrink
+  200f    |       0.470       0.471       0.471       0.472       0.472       0.471       0.470       0.470       0.463       0.462       0.461       0.466       0.470       0.469       0.460           - | shrink, shrink
+  250     |       0.481       0.481       0.481       0.481       0.478       0.479       0.481       0.480       0.460       0.458       0.457       0.477       0.481       0.464       0.456           - | shrink, shrink
+  300     |       0.498       0.499       0.499       0.497       0.488       0.491       0.499       0.497       0.460       0.457       0.456       0.495       0.464       0.463       0.455           - | shrink, shrink
+target T / τ + 1e-4 I: step |          kl         top        scan         fam        full   diag_only  hind_level hind_shrink       warm1       warm2       warm3         kl4      top100       top50      top256       floor | families (fam, full)
+  128f    |       0.393       0.393       0.393       0.395       0.395       0.393           -           -           -           -           -       0.386       0.391       0.391       0.379       0.356 | shrink, shrink
+  200f    |       0.381       0.382       0.382       0.383       0.383       0.382           -           -           -           -           -       0.376       0.381       0.380       0.370       0.356 | shrink, shrink
+  250     |       0.395       0.395       0.395       0.395       0.393       0.394           -           -           -           -           -       0.390       0.394       0.377       0.368       0.354 | shrink, shrink
+  300     |       0.415       0.415       0.415       0.414       0.406       0.408           -           -           -           -           -       0.411       0.379       0.378       0.369       0.357 | shrink, shrink
+  event   32 closing  fam  n=  9 sel=shrink Ĵ polon=0.648 level=0.639 shrink=0.638
+  event   32 closing  full n=  9 sel=shrink Ĵ polon=0.648 level=0.639 shrink=0.638 | prev v kept=False (0.664 vs 0.664)
+  event   64 closing  fam  n= 15 sel=shrink Ĵ polon=0.599 level=0.597 shrink=0.596
+  event   64 closing  full n= 15 sel=shrink Ĵ polon=0.599 level=0.597 shrink=0.596 | prev v kept=False (0.607 vs 0.607)
+  event  128 closing  fam  n= 33 sel=shrink Ĵ polon=0.572 level=0.572 shrink=0.570
+  event  128 closing  full n= 33 sel=shrink Ĵ polon=0.572 level=0.572 shrink=0.570 | t* 0.03 0.04 0.14 0.06 drop 0.00 0.00 0.01 0.00 acc YYYY a<=0 0.000 b<=0 0.074 v_logstd 0.077 | prev v kept=False (0.575 vs 0.575)
+  event  200 closing  fam  n= 36 sel=shrink Ĵ polon=0.540 level=0.540 shrink=0.537
+  event  200 closing  full n= 36 sel=shrink Ĵ polon=0.540 level=0.540 shrink=0.537 | t* 0.04 0.04 0.03 0.05 drop 0.00 0.00 0.00 0.00 acc YYYY a<=0 0.000 b<=0 0.048 v_logstd 0.052 | prev v kept=False (0.553 vs 0.539)
+  event  250 forward  fam  n= 24 sel=shrink Ĵ polon=0.523 level=0.523 shrink=0.520
+  event  250 forward  full n= 24 sel=shrink Ĵ polon=0.523 level=0.523 shrink=0.520 | t* 0.03 0.05 0.05 0.05 drop 0.00 0.00 0.00 0.00 acc YYYY a<=0 0.000 b<=0 0.059 v_logstd 0.050 | prev v kept=False (0.526 vs 0.519)
+  event  300 forward  fam  n= 49 sel=shrink Ĵ polon=0.471 level=0.471 shrink=0.468
+  event  300 forward  full n= 49 sel=shrink Ĵ polon=0.468 level=0.468 shrink=0.465 | t* 0.07 0.02 0.08 0.09 drop 0.00 0.00 0.00 0.00 acc YYYY a<=0 0.001 b<=0 0.029 v_logstd 0.072
+  event  400 closing  fam  n= 99 sel=shrink Ĵ polon=0.503 level=0.503 shrink=0.500
+  event  400 closing  full n= 99 sel=shrink Ĵ polon=0.500 level=0.500 shrink=0.496 | t* 0.03 0.09 0.10 0.08 drop 0.00 0.00 0.00 0.00 acc YYYY a<=0 0.000 b<=0 0.047 v_logstd 0.089
+  scan    4: drop_top 0 z_rem 52.82 λ_k 1.86 λ_k+1 1.86 λ_last 1.72
+  scan    8: drop_top 0 z_rem 10.80 λ_k 2.42 λ_k+1 1.85 λ_last 1.77
+  scan   16: drop_top 0 z_rem 4.85 λ_k 2.41 λ_k+1 1.79 λ_last 1.54
+  scan   32: drop_top 0 z_rem 2.91 λ_k 2.28 λ_k+1 2.22 λ_last 1.61
+  scan   64: drop_top 0 z_rem 2.24 λ_k 2.75 λ_k+1 2.19 λ_last 1.59
+  scan  128: drop_top 0 z_rem 1.89 λ_k 3.37 λ_k+1 2.27 λ_last 1.60
+  scan  200: drop_top 0 z_rem 1.78 λ_k 3.74 λ_k+1 1.92 λ_last 1.44
+  scan  400: drop_top 0 z_rem 1.70 λ_k 3.79 λ_k+1 2.86 λ_last 1.63
+DMM_DERIVED_OK 3.down_proj.A wall 34s
