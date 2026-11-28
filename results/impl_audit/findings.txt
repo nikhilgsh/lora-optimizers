@@ -1,0 +1,196 @@
+IMPLEMENTATION AUDIT OF THE d-SIDE TRACKER (--lowrank_track oi) AGAINST docs/notes/dside_metric_coherent.md
+Interrupted before completion. Parts 1 and 2 are mostly done; part 3 (clean launcher) and the code raise + tests are NOT written.
+
+Audited against: the note at branch tip claude/loss-sens-iclr = 346ef757 (note last touched by 958ea7fe, "round 3").
+That version of the note still describes the OLD start (sketch-based optimizer to its first refresh at update >= 64, l = 1),
+says "K_i >= l is not enforced" and "(U, K, l) is carried across changes of D_q without re-basing" (Table 3). The brief's
+algorithm (start first, floor, rebase) is therefore ahead of the note on the branch: three coded options have no row in it.
+
+Method (CPU, tiny LoRA module, optimizer built through train_lora.py's parser + build_optimizer_from_args):
+  - live/dead per key: each key changed alone on the candidate (delta 1e-8, stride 1, first + floor + rebase), 24 steps,
+    parameters compared bitwise. DEAD = bitwise identical.
+  - code vs note: a float64 transcription of Section 6 written from the note's equations (rule (6), D_q = q/q_max + delta,
+    block read before the state is committed), compared to the stored (oiU, oiK, oil) and to applied_dside_factors
+    every step for 14 steps.
+  Scratch scripts (not committed, session scratchpad .../scratchpad/af885_audit/): h.py (harness), perturb.py, ref.py,
+  extra.py, cfg.py, gn.py. Logs there: perturb_clean.log, ref.log.
+
+======================================================================================================================
+0. WHAT THE RUNS ACTUALLY WERE (one config line each, results/dmm_short/*.out)
+======================================================================================================================
+  run          commit    delta  stride  track/start   floor  rebase  last eval step
+  coh_t1       1d643303  1e-4   2       oi/sketch     -      -       600
+  coh_t2       1d643303  1e-4   2       oi/sketch +track_diag        300 (aborted: FloatingPointError step 334, side B)
+  coh_t3       1d643303  1e-4   2       oi/first      -      -       600
+  coh_t5       3e6543fb  1e-4   2       oi/SKETCH     yes    -       600
+  coh_t6       df00c774  1e-4   2       oi/SKETCH     no     yes     600
+  coh_clean    df00c774  1e-4   2       oi/first      yes    yes     100 (only one eval in the file)
+  kl_k3        16dfd1c5  1e-4   2       oi (old)      -      -       600
+  clean_polon  b6255eca  1e-4   2       off                          600
+  set_cand     df00c774  1e-8   1       oi/first      yes    yes     100 (in the file when read)
+  set_polon    df00c774  1e-8   1       off                          100 (in the file when read)
+  Every other file in results/dmm_short (w_*, dgf_*, kl_k1*, coh_l*, nw_*, rows_polon) is delta 1e-4 and stride 2,
+  except w_polon_d1e2 / d1e6 / d1e8 (delta sweep, still stride 2).
+  NOTE: coh_t5 and coh_t6 did NOT use --lowrank_track_start first. Only coh_t3 and coh_clean (and set_cand) did.
+  All runs: git_dirty True (docs note modified / untracked .tmp_alloc files), execution_source_dirty not recorded (None).
+
+======================================================================================================================
+1. CONFIG AUDIT (candidate = coh_clean flags; "live/dead" is on the tracker path with start=first)
+======================================================================================================================
+key | value in run | what the code does | live? | note | verdict
+----+--------------+--------------------+-------+------+--------
+precond_delta | 1e-4 | self.delta; only reader on this path is _rdinv (optim.py:2631-2641): D_q = q/q_max + delta, used by
+    the step's D^-1/2 (4140-4141) and by the tracker's whitening (7453). | LIVE | D_q := q/q_max + delta (Sec. 6) |
+    DIFFERS: 1e-4, agreed value 1e-8.
+precond_delta_relative | False | not read on this path | DEAD (bitwise) | - | dead flag
+rdinv_delta | None | would override delta inside _rdinv (2631) | live if set | - | not in the note (unset: fine)
+rdinv_variant | A | required by forward_est; "A" is q/q_max + delta | fixed | matches D_q | matches
+lowrank_floor_ref | diag_max | tracker refuses anything else (7297) | fixed | - | matches (nothing to configure)
+lowrank_floor_pq_every | 1 | prequential only | refused otherwise | - | dead
+curvature_beta | 0.99 | decay of q (4888-4889) and, to the power of the stride, beta of rule (6) (10309-10310) | LIVE |
+    "beta (curvature decay to the power of the update stride)" free choice | matches
+debias scalar | s0 = 1 - cb^(t-1) | tracker whitens by D_q * q_max / s0 (7444-7453); the step applies D_q with no scalar |
+    LIVE: replacing the scalar by 1 in the reference changes the applied R by 7% (tiny case) | "rows are whitened by D_q
+    times a scalar" - the scalar is not specified | NOT IN THE NOTE (which scalar; it sets the weight of the first
+    block's identity prior, see 2c)
+lowrank_sketch_stride | 2 | step(): _sk_on only on steps t % 2 == 0 (11047-11048); _lowrank_observe returns before the
+    tracker on other steps (10307); beta = cb^2. The diagonal q reads every step. Confirmed against the reference:
+    the tracker sees blocks 2, 4, 6, ...; odd blocks never enter (U, K, l). | LIVE | note: stride enters only as the
+    power of the decay; its target T sums every block | DIFFERS: agreed value 1; at 2 half the blocks are dropped.
+lowrank_refresh_every | 200 | start=first: no member is ever refit (10588-10590); only the forward_est tick | DEAD
+    (bitwise) | not part of the documented algorithm | dead flag. (start=sketch: LIVE, decides the hand-over step.)
+lowrank_refresh_warmup | True | same | DEAD (bitwise) with start=first | - | dead flag. (start=sketch: LIVE - with it
+    the hand-over is at step 64, without it at step 200: coh_t1/t2/t5/t6, kl_k3.)
+lowrank_oversample | 16 | k = max(min(rank, d - oversample), 1) (5807) and the dead sketch's width | DEAD at d >= 272
+    (bitwise at 16 vs 8; LIVE at 64 on the tiny module only because it caps k there) | - | dead flag at this model
+lowrank_probe | rademacher | sketch probes only | DEAD (bitwise) | - | dead flag
+lowrank_ny_store | resid8 | sketch storage only | DEAD (bitwise) | - | dead flag
+lowrank_u_bits | 8 | sketch U storage only | DEAD (bitwise) | - | dead flag
+lowrank_state | compact | sketch storage; the tracker's oiU is fp32 regardless (7319) | dead on the update | - | dead
+    (could not flip alone: resid8 requires compact)
+tracker U dtype | - | oiU, oiK, oil fp32 (7319-7322); products under _dgf_fp32 (TF32 off) | - | "two Cholesky-QR passes in
+    float32" | matches. Nothing 8-bit is read with start=first: oiU is initialised from the dequantised int8 random U0
+    but K = l = 1 there, so it multiplies zero. With start=SKETCH the initial U IS the int8-dequantised refresh U
+    (_oi_seed 7586): coh_t1/t2/t5/t6.
+cw_momentum_dtype | bf16 | storage dtype of m_A/m_B (5893-5902) | LIVE (4e-4 on params, tiny case) | not in the note |
+    not in the note (step detail)
+cw_merged_fro | True | required by the tracker (7289); merged_fro_step sets the magnitude (4744) | fixed | Table 3: "relies
+    on the step rule ignoring a side's scale, not verified here" | not verified by me either (check was running when
+    stopped)
+MERGED_FRO_FLOOR_FRAC | 1e-2 constant (1543) | denominator floor of the merged rule | live constant, no flag | - |
+    not in the note
+max_grad_norm | 1.0 | training_kernel.py:453-462 clips the global grad norm BEFORE the optimizer, so the tracker's and
+    q's rows are clipped rows | live in principle | not in the note | NOT IN THE NOTE. Logged grad_l2 (every 10 steps)
+    peaks at 0.32-0.38 in every file of results/dmm_short, so the clip did not bind at any logged step.
+precond (r-side) | one-sided | C_B = C_A = I in direction and estimator; rows Z = g / sqrt(r) (10322) | fixed (required
+    7288) | rows Z_s | matches
+precond_method | None -> eigh | r x r slots are identity | DEAD (bitwise vs gram_ns, higham) | - | dead
+higham_iters, precond_refresh_every, beta2, weight_decay, precond_ema_beta, precond_gamma, polar_sigma_power,
+    picard_alpha, soap_beta, anderson_m, dms_w, ssc_nsteps, cw_factor_a/b, lowrank_core_only | defaults | not read |
+    DEAD (bitwise each) | - | dead
+lowrank_dside_power | 1.0 | tracker requires 1 (7309) | fixed | "half before the polar step and half after" | matches
+lowrank_select | kl | sketch refresh only | DEAD (bitwise vs top) | - | dead flag
+lowrank_level_fit / level_rule / level_scale / diag_fit / diag_mm / dense_ref | off | refused with the tracker | - | - | ok
+lowrank_forward_est | True | logging only | DEAD on the update (bitwise with and without) | - | matches, BUT the logged
+    number is a hybrid (defect D5)
+lowrank_track_log_every | 100 | logging only | DEAD (bitwise at 0, 3, 100) | - | ok
+log_basic_diagnostics / optim_diagnostics_every | on / 100 | logging | DEAD (bitwise) | - | ok
+lowrank_rank | 256 | k | LIVE; equals the default (k = r) at r = 256 | k = 256 | matches
+polar_method / muon_ns_steps | polar_express / 6 | the msign | LIVE | not in the note | step detail
+beta1, cw_nesterov(True by default), lora_plus_multiplier, lr, lora_alpha | | | LIVE | not in the note | step details
+cw_metric_init | 1e-12 | q_0 = 1e-12 (not zero) | LIVE (3e-4 on params at 1e-10) | not in the note | NOT IN THE NOTE; it
+    is the whitening diagonal of the first tracked block on every A side (see 2c)
+cw_center_stats | False | would centre the rows the tracker and q read | live if set | "rows treated as mean zero" | ok
+cw_mfro_s_every (1), cw_mfro_gram_resync (0), msign (full), msign_precision (fp32) | defaults | live if changed | - | ok
+tf32 | True | on GPU the step's applies (z @ U etc.) run under TF32; the tracker's own update turns TF32 off | - |
+    not in the note | numerical detail, not examined on GPU
+compile / step_compile | True / False | model compile only; the tracker refuses the compiled step (9736) | - | - | ok
+
+"DIFFERS / NOT IN THE NOTE" rows in one list: precond_delta (1e-4 vs 1e-8); lowrank_sketch_stride (2 vs 1); the whitening
+scalar q_max / s0; cw_metric_init as the first block's diagonal on A sides; max_grad_norm (clipped rows; not binding
+at logged steps); start=first's identity prior, the floor and the rebase (coded, absent from the tip note);
+the unused block 1; cw_momentum_dtype / merged-rule floor / TF32 (step details outside the note).
+
+======================================================================================================================
+2. CODE AUDIT OF THE TRACKER
+======================================================================================================================
+2a. Rule (6) is implemented exactly.  Stored (U, K, l) vs the float64 transcription, 14 steps, all 6 sides of the tiny
+    module, relative Frobenius error of N = l(I - UU') + UKU':
+        clean (first+floor+rebase, 1e-8, stride 1)  5.4e-7      as run (1e-4, stride 2)  6.1e-7
+        no floor 6.3e-7      no rebase 3.4e-7      neither 3.4e-7
+    The applied rank part (applied_dside_factors) vs the reference: <= 4.4e-7. |U'U - I| <= 5.4e-7.
+    Lines: K+ 7478; l+ 7479 (trace-conserving form, equal to (6) by Prop. 9(i)); U+ 7477 (QR of U + (rho/beta) Z~'(V/K),
+    Table 3 row 3); read-before-commit 7510-7521 and _oi_commit 7524-7534 after super().step() (11055-11057).
+2b. Which diagonal.  Block t is whitened by D_q(q_{t-1}) * q_max/s0, q_{t-1} = the diagonal BEFORE block t's own
+    squares are added (7444-7453; confirmed by the reference). Step t applies D_q(q_{t-1}) (4126-4141): the same
+    object at the same time, up to the scalar. Matches Table 3 ("read before block s"; "the step applies the current D_q").
+2c. Start (--lowrank_track_start first; _oi_first_state 7364-7381). Coded, absent from the tip note:
+    - block 1 is never used by the tracker (7438: no diagonal exists before it); the first tracked block is step 2
+      (stride 1 or 2).
+    - before it: K = l = 1, so R = I and the step is the diagonal one (steps 1 and 2).
+    - initial state = exact minimizer on beta*I + rho*Z~'Z~: an identity prior at weight beta in the whitened
+      coordinates. When the block's rank <= k (always at r = k = 256) this gives l = beta exactly and
+      K_i = beta + rho*lambda_i, so the initial K/l is set by the whitening scalar, not by data.
+    - On A sides with B = 0 at init (lora_init_b = zero in these runs) g_A = 0 at step 1, so q_1 = 0.99e-12 uniform
+      and block 2 is whitened by the INIT CONSTANT (cw_metric_init) times 1/s0 = 100: the first A-side state is
+      in arbitrary units. Size of the resulting transient on the real model: NOT measured.
+    - rank < k: seeded random completion (7375-7378). Not in the note.
+2d. --lowrank_track_floor (_oi_clip 7398-7409) equals the constrained minimizer over K_i >= l of Theorem 2(a)'s
+    objective at the same U and one-step target (my reference enumerates the pooled set and takes the feasible
+    minimum; agreement 5e-7, K_min/l = 1.0 with the floor, 0.77 without). The tip note says "not enforced".
+2e. --lowrank_track_rebase (_oi_reexpress 7383-7395) equals U' = qr(SU), K' = Rayleigh quotients of S N S, l' from the
+    trace, S = (D_old/D_new)^1/2 with the scalar included (agreement 5e-7). TWO caveats:
+    (i) it is applied when the NEXT block is read, not when the state is used: step t applies D_q(q_{t-1}) with
+        (U, K, l) still expressed in block t-1's diagonal D_q(q_{t-2})*c_{t-1}. One-update coordinate lag; size not
+        measured (check was running when stopped; coh_clean logs rebase_rms_log_s ~ 0.02-0.04 per update at stride 2).
+    (ii) S N S is projected back to the family (the code comment says so): approximate, error vanishes with log S.
+    The tip note says "without re-basing".
+2f. Stride 2: see the config row. Coded behaviour, the note only mentions the decay's power.
+2g. Sketch-path code with start=first: the sketch stores (Nyq/Nys/Nyc, Uq/Us, K, Dw, gstep, nref) are still allocated
+    (5811-5836) and never written; per step _lowrank_group dequantises the dead int8 U (10167 before the override at
+    10169) and _lowrank_observe forms the dead Zw (10330); _refresh_due runs at every tick and finds nothing. Costs
+    memory and a d x k dequantisation per group side per step; not timed. No sketch update, probe or refresh runs.
+2h. Abort conditions: FloatingPointError on a non-finite or non-positive K or l (7512-7517; this is what stopped coh_t2);
+    LinAlgError when a Cholesky-QR Gram is not PD (7359-7360); RuntimeError when members of a side would start at
+    different times (7436-7437); eager-only (9736-9737). l+ is computed by the subtraction form (7479), which
+    cancels in fp32 when sum K >> (d-k) l (coh_clean logs K_max/l up to ~540 on down_proj.A): not examined further.
+2i. Note statements with no code counterpart: none found for rule (6). The note's start row (sketch to update 64,
+    l = 1) is --lowrank_track_start sketch, not the candidate's start.
+
+======================================================================================================================
+3. DEFECTS / DIFFERENCES, MOST SEVERE FIRST
+======================================================================================================================
+D1. Recipe drift (known): delta 1e-4 and stride 2 in every run except set_cand / set_polon. Code does what the flags
+    say. Touches every file listed in section 0. Differently configured, not corrupted; but none of them is the
+    documented algorithm, and arm-vs-arm gaps at 1e-4 / stride 2 need not carry over.
+D2. coh_t5 (floor) and coh_t6 (rebase) ran with start=SKETCH, not first: sketch + int8 U + warm-up refreshes until
+    the hand-over at step 64. They are not "candidate minus one option"; the only like-for-like pair with start=first
+    is coh_t3 vs coh_clean (which differ by floor AND rebase together, and coh_clean had one eval when read).
+D3. The note on the branch tip (346ef757) does not describe the candidate: start=first with its identity prior, the
+    floor and the rebase are coded and tested but its Table 3 states the opposite for all three.
+D4. First-block state on A sides is whitened by the init constant 1e-12 * 100, and the initial K/l everywhere is
+    set by the unspecified scalar q_max/s0. Touches coh_t3, coh_clean, set_cand. Transient size unmeasured.
+D5. forward_est with the tracker logs a hybrid: _fwd_blocks reads the LIVE oiU (7954, 7975) while the weights, level
+    and diagonal are frozen at the last refresh tick (_fwd_begin 7909-7929). Jhat_* in coh_t1..t6, coh_clean, kl_k3,
+    set_cand is not the score of any metric that was applied. Logging only; the update is bitwise unaffected.
+D6. Rebase lags one update at application (2e-i). Touches coh_t6, coh_clean, set_cand. Size unmeasured.
+D7. With stride > 1 the tracker silently drops blocks (2f). All tracker runs except set_cand.
+D8. Block 1 never enters the low-rank part (2c). All start=first runs. Small.
+D9. Dead sketch state and per-step dequantisation under start=first (2g). Cost only.
+D10. Gradient clipping at 1.0 sits in front of the estimator; did not bind at any logged step (max 0.38).
+
+======================================================================================================================
+4. NOT DONE
+======================================================================================================================
+- .tmp_launch/dside_clean/arm.sh and polon_ref.sh: not written. Live flags for the clean arm, from the bitwise
+  table: --optimizer kl-lowrank-polar-lora --precond one-sided --cw_merged_fro --precond_delta 1e-8
+  --polar_method polar_express --muon_ns_steps 6 --lowrank_rank 256 --cw_momentum_dtype bf16 --lowrank_track oi
+  --lowrank_track_start first --lowrank_track_floor --lowrank_track_rebase (--lowrank_sketch_stride 1 is the default).
+  Dead and droppable: --lowrank_oversample, --lowrank_refresh_every, --lowrank_refresh_warmup, --lowrank_probe,
+  --lowrank_ny_store (each bitwise). This list was verified on the tiny module only, not through a launcher.
+- No change to lora_playground/. Intended and not made: raise on lowrank_track='oi' with lowrank_sketch_stride != 1
+  (four existing tests pass stride 2 with the tracker and would need editing: tests/test_track_oi.py:141,
+  test_track_oi_coherent.py:248, test_track_oi_rebase.py:102/135, test_track_oi_floor.py:93).
+- The float64 transcription is a scratch script, not a test in tests/.
+- Unverified: scale invariance of the merged rule (Table 3 "l Y"), size of the rebase lag, GPU/TF32 behaviour,
+  the cost of 2g, the real-model size of the start transient, config equality of a clean launcher vs the candidate.
