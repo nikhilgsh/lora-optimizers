@@ -236,6 +236,7 @@ class OptimizerConfig:
     # every step; without this the state stays in the coordinates it was accumulated in).
     lowrank_track_rebase: bool = False
     lowrank_track_u_dtype: str = "fp32"
+    lowrank_track_orth: str = "cholqr2"
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

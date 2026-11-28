@@ -1368,9 +1368,16 @@ def make_parser():
                         help="kl-lowrank-polar-lora --lowrank_track oi: the constrained family K_i >= level: after "
                              "each update the weights below the level are pooled into it (the criterion's exact "
                              "constrained minimizer at the tracked basis). Default off.")
-    parser.add_argument("--lowrank_track_u_dtype", choices=("fp32", "bf16"), default="fp32",
+    parser.add_argument("--lowrank_track_u_dtype", choices=("fp32", "bf16", "int8", "int4sr"), default="fp32",
                         help="kl-lowrank-polar-lora --lowrank_track oi: storage dtype of the tracked directions U "
-                             "(reads promote to fp32; the update is computed in fp32 and rounded once). Default fp32.")
+                             "(reads dequantize to fp32; the update is computed in fp32 and rounded once). int8: "
+                             "per-64-row-block absmax scales, round to nearest; int4sr: 4-bit (2 per int8), "
+                             "per-64-row-block scales, stochastic rounding seeded by (step, store). Default fp32.")
+    parser.add_argument("--lowrank_track_orth", choices=("cholqr2", "ns1", "gramns"), default="cholqr2",
+                        help="kl-lowrank-polar-lora --lowrank_track oi: orthonormalization of the per-update "
+                             "directions X: cholqr2 (Q of QR, two Cholesky-QR passes, host syncs), ns1 (one "
+                             "Newton-Schulz step X (3I - XᵀX) / 2, fp32, no sync) or gramns (polar factor "
+                             "X (XᵀX)^-1/2 by iterated Gram Newton-Schulz, fp32, no sync). Default cholqr2.")
     parser.add_argument("--lowrank_track_rebase", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora --lowrank_track oi: re-express the tracked (U, K, level) in each "
                              "block's diagonal before the update (U <- orth(S U), Rayleigh quotients and the trace "
@@ -2591,6 +2598,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_floor=bool(getattr(args, "lowrank_track_floor", False)),    # forwarded both ways
         lowrank_track_rebase=bool(getattr(args, "lowrank_track_rebase", False)),  # forwarded both ways
         lowrank_track_u_dtype=getattr(args, "lowrank_track_u_dtype", "fp32"),
+        lowrank_track_orth=getattr(args, "lowrank_track_orth", "cholqr2"),
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2873,6 +2881,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                            getattr(args, "lowrank_track_floor", False)),
             "lowrank_track_u_dtype": getattr(optimizer, "lowrank_track_u_dtype",
                                              getattr(args, "lowrank_track_u_dtype", "fp32")),
+            "lowrank_track_orth": getattr(optimizer, "lowrank_track_orth",
+                                          getattr(args, "lowrank_track_orth", "cholqr2")),
             "lowrank_track_rebase": getattr(optimizer, "lowrank_track_rebase",
                                             getattr(args, "lowrank_track_rebase", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",

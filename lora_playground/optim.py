@@ -5533,7 +5533,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
                  lowrank_level_scale=1.0, lowrank_track_floor=False, lowrank_track_rebase=False,
-                 lowrank_track_u_dtype="fp32", **kwargs):
+                 lowrank_track_u_dtype="fp32", lowrank_track_orth="cholqr2", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5938,7 +5938,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dgf_init(lowrank_diag_fit, model, kwargs.get("adapter_name"))
         self._oi_init(lowrank_track, cw_fold_apply=cw_fold_apply, diag=lowrank_track_diag,
                       start=lowrank_track_start, log_every=lowrank_track_log_every, floor=lowrank_track_floor,
-                      rebase=lowrank_track_rebase, u_dtype=lowrank_track_u_dtype,
+                      rebase=lowrank_track_rebase, u_dtype=lowrank_track_u_dtype, orth=lowrank_track_orth,
                       model=model,
                       adapter_name=kwargs.get("adapter_name"))
         self._warm_linalg()
@@ -7167,7 +7167,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _dep_U(self, st):
         """The basis the step applies on this store (fp32): lowrank_diag_fit's / lowrank_track's deployed U, else
         the store's own."""
-        return st["dgU"] if "dgU" in st else st["oiU"].float() if "oiU" in st else self._U(st).float()
+        return (st["dgU"] if "dgU" in st else self._oi_U(st) if ("oiU" in st or "oiUc" in st)
+                else self._U(st).float())
 
     @staticmethod
     def _dep_K(st):
@@ -7190,12 +7191,40 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # QR: the column scaling by K does not change Q (QR of X diag(1/K) has the same Q), so the orthonormalized matrix
     # is U + (ρ / β) Z̃ᵀ (V / K), a perturbation of an orthonormal U; CholeskyQR2 in full fp32 (TF32 off), whose
     # positive-diagonal R is the replay's sign convention (:85). `tests/test_track_oi.py` bounds ‖UᵀU - I‖.
+    # lowrank_track_orth="ns1" / "gramns" replace the QR, with no host sync: "gramns" by the polar factor
+    # X (XᵀX)^-1/2 (the orthonormal matrix closest to X, independent of column order; `_gram_ns_orth`), "ns1" by ONE
+    # Newton-Schulz step toward it in closed form, X (3I - G) / 2 with G = XᵀX (`_ns1_orth`: a Gram, one GEMM and
+    # elementwise work). ns1 is not exactly orthonormal: with E = G - I its Gram is I - (3/4)E² + O(E³), and the
+    # next update starts from that U, so the error is a fixed point of the recursion, not a sum, as long as the
+    # block keeps ‖E‖ well below the step's basin (eigenvalues of G in (0, 3)). Measured on the spiked toy of
+    # tests/test_track_oi.py (d 64, k 6, start "first" + floor + diag, 520 updates): ‖UᵀU - I‖_max ~2e-3 in the
+    # steady state (cholqr2 / gramns <= 8e-7), no growth; one block at 10x / 30x the running second moment lifts it
+    # to 0.20 / 0.63 for that update, then it returns to ~2e-3; at 100x the next update's level goes negative and
+    # the tracker raises (cholqr2 and gramns survive it). The polar factor spans the same space
+    # as QR's Q and
+    # differs from it by a rotation within the span of size O(ρ), so the column-wise attached K_i is, as for QR, the
+    # Rayleigh quotient u+_iᵀ Ĉ u+_i up to O(ρ²) (Ĉ = β model + ρ Z̃ᵀZ̃; the first-order term vanishes because
+    # u_iᵀ Ĉ u_i = K+_i exactly at the pre-block basis). Measured on a float64 toy (d 512, k 64, columns in random
+    # K order): max_i |u+_iᵀ Ĉ u+_i / K+_i - 1| = 5.1e-3 (QR) vs 2.1e-3 (polar) at ρ = 0.01, both falling 4x per
+    # halving of ρ. The first state (`_oi_first_state`) keeps CholeskyQR2: its leading columns are the block's exact
+    # eigenvectors and QR leaves them in place, while the polar factor would mix them into the random completion.
     # Start, as the replay (:750-754, --start 64 at :665): polon runs unchanged (sketch, warmup refreshes) until its
     # first refresh at a step >= OI_START = 64; that refresh's (U, K) with ℓ = 1 is the initial state, and from then on
     # the member takes no sketch update and no refresh. The refresh cadence survives only as the tick at which
     # lowrank_forward_est closes and reopens its interval on the tracked metric as it stands.
     # The update is formed during the step's statistics pass and committed after the step (`_oi_commit`), so one step
-    # reads one metric. State per member in pair_state (checkpointed): OI_STATE = U (fp32, unquantized), K, ℓ, on.
+    # reads one metric. State per member in pair_state (checkpointed): OI_STATE = U, K, ℓ, on. U is stored per
+    # lowrank_track_u_dtype: fp32 / bf16 as "oiU"; int8 / int4sr as codes "oiUc" plus fp32 scales "oiUs" (one per
+    # 64-row block of each column: the compact store's `_q8` blocks). Every read dequantizes to fp32 (`_oi_U`), the
+    # update is computed in fp32, and the result is rounded once on store (`_oi_write_U`). int8: absmax / 127,
+    # round to nearest (deterministic). int4sr: absmax / 7, 15 levels, stochastic rounding floor(x / s + u),
+    # u ~ U[0, 1) from a device generator seeded by (step, store), so a resumed run redraws the same noise; two
+    # codes per int8 (rows 2i / 2i+1 in the low / high nibble, offset 8). Predicted failure modes: one update moves
+    # an entry by ~ρ of its size (ρ = 0.01), while half an int8 step is absmax / 254, about the same size for a
+    # typical entry (~absmax / 3): round to nearest swallows most per-update increments and the basis stalls.
+    # Stochastic rounding is unbiased (E[q s] = x) but adds fresh noise of variance ~s² / 6 per entry per update,
+    # which accumulates as a random walk held back only by the rule's own pull (rate ~ρ), so the stationary error is
+    # ~1/√ρ times one rounding's.
     OI_STATE = ("oiU", "oiK", "oil", "oion")
     OI_START = 64
     _oi_on = False
@@ -7255,7 +7284,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     _oi_log = 0
 
     def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, floor=False, rebase=False,
-                 u_dtype="fp32",
+                 u_dtype="fp32", orth="cholqr2",
                  model=None, adapter_name=None):
         if track not in ("off", "oi"):
             raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
@@ -7267,18 +7296,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_track_log_every = int(log_every)
         self.lowrank_track_floor = bool(floor)
         self.lowrank_track_rebase = bool(rebase)
-        if u_dtype not in ("fp32", "bf16"):
-            raise ValueError(f"lowrank_track_u_dtype must be 'fp32' or 'bf16', got {u_dtype!r}")
+        if u_dtype not in ("fp32", "bf16") + self._OI_QMODES:
+            raise ValueError(f"lowrank_track_u_dtype must be 'fp32', 'bf16', 'int8' or 'int4sr', got {u_dtype!r}")
+        if orth not in ("cholqr2", "ns1", "gramns"):
+            raise ValueError(f"lowrank_track_orth must be 'cholqr2', 'ns1' or 'gramns', got {orth!r}")
         self.lowrank_track_u_dtype = str(u_dtype)
-        # storage dtype of the tracked U; every read promotes to fp32, the update is computed in fp32 and rounded once
+        self.lowrank_track_orth = str(orth)
+        self._oi_orth = {"cholqr2": self._cholqr2, "ns1": self._ns1_orth, "gramns": self._gram_ns_orth}[orth]
+        # storage of the tracked U (see the section comment); every read is fp32, the update is rounded once on store
         self._oi_udt = torch.bfloat16 if u_dtype == "bf16" else torch.float32
+        self._oi_q = u_dtype if u_dtype in self._OI_QMODES else None
         self._oi_on = track == "oi"
         self._oi_pending = {}
         self._oi_acc = {}
         if not self._oi_on:
-            if diag or start != "sketch" or int(log_every) != 0 or floor or rebase or u_dtype != "fp32":
+            if (diag or start != "sketch" or int(log_every) != 0 or floor or rebase or u_dtype != "fp32"
+                    or orth != "cholqr2"):
                 raise ValueError("lowrank_track_diag / lowrank_track_start / lowrank_track_log_every / "
-                                 "lowrank_track_floor / lowrank_track_rebase / lowrank_track_u_dtype require lowrank_track='oi'")
+                                 "lowrank_track_floor / lowrank_track_rebase / lowrank_track_u_dtype / "
+                                 "lowrank_track_orth require lowrank_track='oi'")
             return
         if int(log_every) < 0:
             raise ValueError(f"lowrank_track_log_every must be >= 0, got {log_every!r}")
@@ -7318,20 +7354,26 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_track='oi' requires " + ", ".join(bad))
         names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)] if model is not None else []
         self._oi_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
-        state = self.OI_STATE + (("oiD", "oim") if self._oi_diag else ()) + (("oiW",) if self._oi_rebase else ())
+        ustate = ("oiUc", "oiUs") if self._oi_q else ("oiU",)
+        state = (ustate + self.OI_STATE[1:] + (("oiD", "oim") if self._oi_diag else ())
+                 + (("oiW",) if self._oi_rebase else ()))
+        self._oi_sid = {key: t for t, key in enumerate(self._lr_store)}     # the int4sr noise stream per store
         for (gkey, side), st in self._lr_store.items():
             idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
             n, dev = len(idxs), st["Dw"].device
-            st["oiU"] = self._U(st).float().to(self._oi_udt).clone()
+            if self._oi_q:
+                st["oiUc"], st["oiUs"] = self._oi_encode(self._U(st).float(), (gkey, side), 0)
+            else:
+                st["oiU"] = self._U(st).float().to(self._oi_udt).clone()
             st["oiK"] = st["K"].clone()
             st["oil"] = torch.ones((n,), dtype=torch.float32, device=dev)
             st["oion"] = torch.zeros((n,), dtype=torch.float32, device=dev)
             if self._oi_diag:       # all-zero = not set yet (polon's diagonal is applied until the first tracked block)
-                st["oiD"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
+                st["oiD"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
                 # the raw running diagonal m of the same average the model N describes (prior included), no debiasing
-                st["oim"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
+                st["oim"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
             if self._oi_rebase:     # D^-1/2 of the previous tracked block; all-zero = none yet
-                st["oiW"] = torch.zeros((n, st["oiU"].shape[1]), dtype=torch.float32, device=dev)
+                st["oiW"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
             for j, i in enumerate(idxs):
                 for x in state:
                     self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
@@ -7340,7 +7382,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     def _oi_after_load(self):
         if not self._oi_on:
             found = sorted({k for st in self.pair_state.values() for k in st
-                            if k.startswith(tuple(f"lr{x}_" for x in self.OI_STATE + ("oiD", "oim", "oiW")))})
+                            if k.startswith(tuple(f"lr{x}_" for x in self.OI_STATE
+                                                  + ("oiD", "oim", "oiW", "oiUc", "oiUs")))})
             if found:
                 raise ValueError(f"checkpoint carries lowrank_track='oi' state ({', '.join(found[:4])}...); resume "
                                  "with --lowrank_track oi")
@@ -7350,11 +7393,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if not self._oi_rebase and any(k.startswith("lroiW_") for st in self.pair_state.values() for k in st):
             raise ValueError("checkpoint carries lowrank_track_rebase state (lroiW_*); resume with "
                              "--lowrank_track_rebase")
+        other = "lroiU_" if self._oi_q else "lroiUc_"
+        if any(k.startswith(other) for st in self.pair_state.values() for k in st):
+            raise ValueError(f"checkpoint stores the tracked U as {'fp32 / bf16' if self._oi_q else 'int8 / int4sr'} "
+                             f"codes ({other}*); resume with the lowrank_track_u_dtype it was written with")
         self._oi_pending = {}
         self._oi_acc = {}
-        for st in self._lr_store.values():      # not tracking yet (also a flag-off checkpoint): polon's own pair
+        step = int(self.pair_state[0].get("step", 0)) if self.pair_state else 0
+        for key, st in self._lr_store.items():      # not tracking yet (also a flag-off checkpoint): polon's own pair
             off = st["oion"] == 0
-            st["oiU"].copy_(torch.where(off.view(-1, 1, 1), self._U(st).float(), st["oiU"]))
+            self._oi_write_U(st, key, self._U(st).float(), step, off)
             st["oiK"].copy_(torch.where(off.view(-1, 1), st["K"], st["oiK"]))
         self._lr_cache = {}
 
@@ -7368,6 +7416,91 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise torch.linalg.LinAlgError("lowrank_track='oi': Gram of the orthogonal-iteration step not PD")
             X = torch.linalg.solve_triangular(L, X.transpose(-2, -1), upper=False).transpose(-2, -1)
         return X
+
+    # Gram Newton-Schulz steps of `_gram_ns_orth`. Measured (fp32, CPU, one tracker update at d 512 / 2048 / 8192,
+    # k = r = 256, ρ = 0.01, power-law whitened spectra with ‖XᵀX - I‖_max 0.03-0.39, eigenvalues of XᵀX in
+    # [0.47, 21.6]): `gram_ns_inv_sqrt` alone reaches its fp32 floor ‖U+ᵀU+ - I‖_max ≈ 0.7-1.1e-5 at 7 steps (6:
+    # 0.8-3.2e-3) and stays there for 8-15; with one Newton-Schulz refinement of S against the same G below, 7 steps
+    # give 1.9-3.5e-6 in every case (6 steps: up to 7.4e-6). CholeskyQR2 on the same X: <= 4.8e-7.
+    OI_GRAM_NS_STEPS = 7
+
+    @staticmethod
+    def _ns1_orth(X):
+        """lowrank_track_orth="ns1": one Newton-Schulz step X (3I - G) / 2, G = XᵀX accumulated in fp32 (a bf16 X is
+        promoted). Orthonormal to second order in G - I (see the section comment). No host sync."""
+        X = X.float()
+        G = X.transpose(-2, -1) @ X
+        return 1.5 * X - 0.5 * (X @ G)
+
+    @classmethod
+    def _gram_ns_orth(cls, X):
+        """Polar factor X (XᵀX)^-1/2 of X (n, d, k): G = XᵀX accumulated in fp32 (a bf16 X is promoted), S = G^-1/2
+        by `gram_ns_inv_sqrt` (fp32; eps 1e-8 relative to λ_max(G) is a guard, not damping), then one Newton-Schulz
+        refinement S <- S (3I - SᵀGS) / 2 that takes the k x k iteration's fp32 floor from ~1e-5 to ~3e-6
+        (OI_GRAM_NS_STEPS). No host sync. Same span as `_cholqr2`, a different basis of it (see the section
+        comment)."""
+        X = X.float()
+        G = X.transpose(-2, -1) @ X
+        G = 0.5 * (G + G.transpose(-2, -1))
+        S = gram_ns_inv_sqrt(G, nsteps=cls.OI_GRAM_NS_STEPS, eps=1e-8, eps_relative=True)
+        H = S.transpose(-2, -1) @ G @ S
+        S = 1.5 * S - 0.5 * (S @ H)
+        return X @ S
+
+    # ── lowrank_track_u_dtype int8 / int4sr: quantized storage of the tracked U (see the section comment) ──
+    _OI_QMODES = ("int8", "int4sr")
+
+    @classmethod
+    def _q4sr(cls, U, gen):
+        """U (n, d, k) fp32 -> (int8 (n, nb*32, k): 4-bit codes q + 8 of rows 2i / 2i+1 in the low / high nibble;
+        fp32 scales (n, nb, k) = 64-row-block absmax / 7). q = floor(U / s + u), u ~ U[0, 1) from `gen`: unbiased."""
+        n, d, k = U.shape
+        nb = -(-d // cls._QB)
+        V = torch.zeros((n, nb * cls._QB, k), dtype=torch.float32, device=U.device)
+        V[:, :d] = U
+        V = V.view(n, nb, cls._QB, k)
+        sc = V.abs().amax(2).clamp_min(1e-30) / 7
+        y = V / sc.unsqueeze(2)
+        u = torch.rand(y.shape, generator=gen, device=y.device, dtype=torch.float32)
+        q = (y + u).floor_().clamp_(-7, 7).add_(8).to(torch.uint8).view(n, nb * cls._QB // 2, 2, k)
+        return (q[:, :, 0] | (q[:, :, 1] << 4)).view(torch.int8), sc
+
+    @classmethod
+    def _dq4sr(cls, q, sc, d):
+        q = q.view(torch.uint8)
+        n, dh, k = q.shape
+        x = torch.stack([q & 15, q >> 4], 2).view(n, 2 * dh, k).float() - 8.0
+        return (x.view(n, 2 * dh // cls._QB, cls._QB, k) * sc.unsqueeze(2)).view(n, 2 * dh, k)[:, :d]
+
+    def _oi_encode(self, U, key, step):
+        """(codes, scales) of U (n, d, k) under lowrank_track_u_dtype int8 / int4sr. int4sr draws its noise from a
+        generator on U's device seeded by (step, store), so the same step re-encodes identically after a resume."""
+        if self._oi_q == "int8":
+            return self._q8(U.float())
+        gen = torch.Generator(device=U.device)
+        gen.manual_seed(1_000_003 * int(step) + 7919 * self._oi_sid[key] + 17)
+        return self._q4sr(U.float(), gen)
+
+    def _oi_U(self, st):
+        """The tracked U (n, d, k) in fp32: the stored fp32 / bf16 tensor promoted, or the dequantized codes."""
+        if "oiUc" not in st:
+            return st["oiU"].float()
+        dq = self._dq8 if self._oi_q == "int8" else self._dq4sr
+        return dq(st["oiUc"], st["oiUs"], st["Dw"].shape[1])
+
+    def _oi_write_U(self, st, key, U, step, mask=None):
+        """Store U (n, d, k) fp32 as the tracked U of the members with mask (n,) True (all when None), rounded once
+        to the storage format; the other members keep their stored values bitwise."""
+        if "oiUc" not in st:
+            new = U.to(st["oiU"].dtype)
+            st["oiU"].copy_(new if mask is None else torch.where(mask.view(-1, 1, 1), new, st["oiU"]))
+            return
+        c, sc = self._oi_encode(U, key, step)
+        if mask is not None:
+            c = torch.where(mask.view(-1, 1, 1), c, st["oiUc"])
+            sc = torch.where(mask.view(-1, 1, 1), sc, st["oiUs"])
+        st["oiUc"].copy_(c)
+        st["oiUs"].copy_(sc)
 
     def _oi_first_state(self, Zt, k, cb):
         """lowrank_track_start="first": (U, K, ℓ) of the exact (U, K, ℓ) minimizer on Ĉ = β I + ρ Z̃ᵀZ̃ (see the
@@ -7450,7 +7583,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 return True
         elif not bool(on.any()):
             return False
-        U, K, l = s["oiU"].float(), s["oiK"], s["oil"]
+        U, K, l = self._oi_U(s), s["oiK"], s["oil"]
         d, k = U.shape[1], U.shape[2]
         q = torch.stack([self.pair_state[i]["Q" if side == "A" else "P"].float() for i in idxs])
         tau = q.amax(-1, keepdim=True).clamp_min(1e-30)
@@ -7494,7 +7627,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                             on * (ls_ - ls_.mean(-1, keepdim=True)).square().mean(-1).sqrt())
                 V = Zt @ U
                 v2 = V.square().sum(1)
-                Un = self._cholqr2(U + (rho / cb) * (Zt.transpose(-2, -1) @ (V / K.unsqueeze(1))))
+                Un = self._oi_orth(U + (rho / cb) * (Zt.transpose(-2, -1) @ (V / K.unsqueeze(1))))
                 Kn = cb * K + rho * v2
                 ln = (cb * ((d - k) * l + K.sum(-1)) + rho * z2 - Kn.sum(-1)) / (d - k)
                 if self._oi_floor:
@@ -7510,7 +7643,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         a.setdefault("nclipsum", torch.zeros_like(l)).add_(on * nclip)
                     if step % self._oi_log == 0:
                         a["swaps"], a["nbot"] = self._oi_scan(Zt, V, l, Kn, ln, cb)
-        U, K, l = s["oiU"].float(), s["oiK"], s["oil"]      # the stored state (lowrank_track_rebase rebinds the names above)
+        U, K, l = self._oi_U(s), s["oiK"], s["oil"]      # the stored state (lowrank_track_rebase rebinds the names above)
         new = (torch.where(upd.view(-1, 1, 1), Un, U), torch.where(upd.view(-1, 1), Kn, K), torch.where(upd, ln, l))
         fin = all(bool(torch.isfinite(x).all()) for x in new)
         if not fin or not bool((new[1] > 0).all()) or not bool((new[2] > 0).all()):
@@ -7521,7 +7654,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         # lowrank_track_diag: the D-step needs m+ = polon's Q / P after this block, so it is taken in `_oi_commit`
         Dn = (Dc, upd, tuple(idxs), m_new) if self._oi_diag else None
         Wn = torch.where(upd.view(-1, 1), wh, s["oiW"]) if self._oi_rebase else None
-        self._oi_pending[key] = new + (Dn, upd.float() if start_now else None, Wn)
+        self._oi_pending[key] = new + (Dn, upd.float() if start_now else None, Wn, upd)
         return bool(upd.all())
 
     @staticmethod
@@ -7548,7 +7681,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Dn = self._oi_dstep(mp, Un, Kn, ln, self.delta)
         if self._oi_log:        # calibration before the update: mean_j D_j N_jj / m+_j (~1 when D tracks)
             pos = mp > 0
-            cal = torch.where(pos, Dc * self._oi_model_diag(st["oiU"].float(), st["oiK"], st["oil"]) / mp.clamp_min(1e-30), 0.0)
+            cal = torch.where(pos, Dc * self._oi_model_diag(self._oi_U(st), st["oiK"], st["oil"]) / mp.clamp_min(1e-30), 0.0)
             a = self._oi_acc.setdefault(key, {"sc": torch.zeros_like(ln), "n": torch.zeros_like(ln)})
             a.setdefault("cal", torch.zeros_like(ln)).add_(upd * cal.sum(-1) / pos.sum(-1).clamp_min(1))
             a.setdefault("ncal", torch.zeros_like(ln)).add_(upd.float())
@@ -7562,11 +7695,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _oi_commit(self):
         """The updates `_oi_observe` formed during this step become the metric of the next one."""
-        for key, (Un, Kn, ln, Dn, on, Wn) in self._oi_pending.items():
+        step = int(self.pair_state[0]["step"]) if self._oi_pending else 0
+        for key, (Un, Kn, ln, Dn, on, Wn, upd) in self._oi_pending.items():
             st = self._lr_store[key]
             if Dn is not None:      # lowrank_track_diag: formed here, reading the pre-update state for its log
                 Dn = self._oi_dcommit(st, key, Un, Kn, ln, Dn)
-            st["oiU"].copy_(Un); st["oiK"].copy_(Kn); st["oil"].copy_(ln)
+            # fp32 / bf16: Un already holds the stored U for members not updating (`_oi_observe`), as before;
+            # int8 / int4sr: those members keep their codes bitwise (no re-rounding of a dequantized U)
+            self._oi_write_U(st, key, Un, step, upd if "oiUc" in st else None)
+            st["oiK"].copy_(Kn); st["oil"].copy_(ln)
             if Dn is not None:
                 st["oiD"].copy_(Dn)
             if on is not None:
@@ -7612,7 +7749,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     cols["oi_diag_set"] = (st["oiD"].amax(-1) > 0).float()
                 cols = {x: v.float().cpu() for x, v in cols.items()}
                 for t, i in enumerate(idxs):
-                    recs.append({"name": f"{self._oi_names[i]}.{side}", "d": st["oiU"].shape[1],
+                    recs.append({"name": f"{self._oi_names[i]}.{side}", "d": st["Dw"].shape[1],
                                  **{x: v[t].item() for x, v in cols.items()}})
         self._oi_acc = {}
         self.last_track_oi = self._emit_side_event(
@@ -7624,7 +7761,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """After polon's refresh of members js: its pair at level 1 is the deployed / initial state; a refresh at a
         step >= OI_START hands the member over to the per-update rule."""
         jt = torch.tensor(js, device=s["Dw"].device)
-        s["oiU"].index_copy_(0, jt, self._U(s).index_select(0, jt).float().to(s["oiU"].dtype))
+        mask = torch.zeros(s["oion"].shape, dtype=torch.bool, device=jt.device).index_fill_(0, jt, True)
+        key = next(k for k, v in self._lr_store.items() if v is s)
+        self._oi_write_U(s, key, self._U(s).float(), step, mask)
         s["oiK"].index_copy_(0, jt, s["K"].index_select(0, jt))
         s["oil"].index_fill_(0, jt, 1.0)
         if int(step) >= self.OI_START:
@@ -10209,7 +10348,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             else:
                 U, lam = self._U(s), s["K"]
                 if self._oi_on:       # lowrank_track="oi": the tracked pair at its own level
-                    U, lam = s["oiU"].float(), s["oiK"] / s["oil"].unsqueeze(-1)
+                    U, lam = self._oi_U(s), s["oiK"] / s["oil"].unsqueeze(-1)
                 if self._dgf_on:      # lowrank_diag_fit: the pair deployed in the coordinates D0 ∘ dgm
                     if not torch.equal(s["dgm"], s["dgmU"]):
                         raise RuntimeError("lowrank_diag_fit: the diagonal multiplier moved without a refit of the "
@@ -21108,6 +21247,7 @@ def build_optimizer(
     lowrank_track_floor: bool = False,
     lowrank_track_rebase: bool = False,
     lowrank_track_u_dtype: str = "fp32",
+    lowrank_track_orth: str = "cholqr2",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -21192,13 +21332,15 @@ def build_optimizer(
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
-                      "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_u_dtype"} - CONFIG_FIELDS
+                      "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_u_dtype",
+                      "lowrank_track_orth"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every
                            or lowrank_level_scale != 1.0 or lowrank_track_floor
-                           or lowrank_track_rebase or lowrank_track_u_dtype != "fp32"):
+                           or lowrank_track_rebase or lowrank_track_u_dtype != "fp32"
+                           or lowrank_track_orth != "cholqr2"):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
