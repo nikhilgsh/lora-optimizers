@@ -120,6 +120,56 @@ class WindowStats:
                     zeta=(U * (A2 @ U)).sum(0), H=s0 * s0 * SS + 2.0 * s0 * Sh * Se + Se * Se)
 
 
+def window_gram(Z, om):
+    """Ĉ = Σ ω_u Z_uᵀ Z_u (d x d) for the weights ω normalized to sum 1 (one update at a time, as `WindowStats`)."""
+    om = om / om.sum()
+    C = torch.zeros(Z.shape[2], Z.shape[2], dtype=Z.dtype, device=Z.device)
+    for u in range(Z.shape[0]):
+        C.addmm_(Z[u].T, Z[u], alpha=float(om[u]))
+    return C
+
+
+def frame_scaled(Z, om, s0, e, U, C, v):
+    """`WindowStats(Z * v, om, s0, e).frame(U)` without a d x d x d product: Z (m, r, d) the rows before the
+    elementwise rescale v (d,), C = `window_gram(Z, om)` (reused across v), e the damping in the rescaled
+    coordinates. With Z' = Z v, Ĉ' = v Ĉ v, P_u = Z'_u U, G_u = Z'_u Z'_uᵀ, S_u = P_uᵀ P_u:
+        t1 = s0 Σ_j v_j² Ĉ_jj + Σ e,
+        t2 = s0² (v²ᵀ (Ĉ ∘ Ĉ) v² - Σ ω_u² ‖G_u‖²) / c2 + 2 s0 Σ_j Ĉ'_jj e_j + Σ e²,
+        s = s0 diag(Uᵀ Ĉ' U) + diag(Uᵀ E U),
+        zeta = s0² (‖Ĉ' u_i‖² - Σ ω_u² (P_uᵀ G_u P_u)_ii) / c2 + 2 s0 (Uᵀ Ĉ' E U)_ii + (Uᵀ E² U)_ii,
+        H = s0² (S ∘ S - Σ ω_u² S_u ∘ S_u) / c2 + 2 s0 S ∘ (UᵀEU) + (UᵀEU) ∘ (UᵀEU),   S = Uᵀ Ĉ' U
+    (the same unbiased forms as `WindowStats.frame`: products of different updates only). Cost m r d k + d² k."""
+    om = om / om.sum()
+    c2 = 1.0 - om.square().sum()
+    v2 = v * v
+    Zs = Z * v
+    P = Zs @ U                                                        # (m, r, k)
+    G = Zs @ Zs.mT                                                    # (m, r, r)
+    om2 = om.square()
+    CU = v.unsqueeze(1) * (C @ (v.unsqueeze(1) * U))                  # Ĉ' U
+    Sh = U.T @ CU
+    Su = P.mT @ P                                                     # (m, k, k)
+    cd = C.diagonal() * v2                                            # diag Ĉ'
+    g2 = (om2 * G.square().sum((1, 2))).sum()
+    zs = torch.einsum("u,uk->k", om2, ((G @ P) * P).sum(1))
+    Se = U.T @ (e.unsqueeze(1) * U)
+    SS = (Sh * Sh - torch.einsum("u,uij->ij", om2, Su * Su)) / c2
+    eU = e.unsqueeze(1) * U
+    return dict(t1=s0 * cd.sum() + e.sum(),
+                t2=s0 * s0 * (((C * C) @ v2) @ v2 - g2) / c2 + 2.0 * s0 * (cd * e).sum() + e.square().sum(),
+                s=s0 * Sh.diagonal() + (U * eU).sum(0),
+                zeta=s0 * s0 * (CU.square().sum(0) - zs) / c2 + 2.0 * s0 * (CU * eU).sum(0) + eU.square().sum(0),
+                H=s0 * s0 * SS + 2.0 * s0 * Sh * Se + Se * Se)
+
+
+def frame_j(fr, w0, w, d):
+    """Ĵ = 1 - f / sqrt(d q) of Y = w0 I + U diag(w) Uᵀ from a frame (`WindowStats.frame`, `frame_scaled`,
+    `exact_frame`): f = tr(Y A) = w0 t1 + w·s, q = tr(Y A Y A) = w0² t2 + 2 w0 w·zeta + wᵀ H w."""
+    f = w0 * fr["t1"] + w @ fr["s"]
+    q = w0 * w0 * fr["t2"] + 2.0 * w0 * (w @ fr["zeta"]) + w @ fr["H"] @ w
+    return 1.0 - f / (d * q).sqrt()
+
+
 def exact_frame(A, U):
     S = U.T @ A @ U
     return dict(t1=A.diagonal().sum(), t2=(A * A).sum(), s=S.diagonal(), zeta=(U * (A @ (A @ U))).sum(0), H=S * S)

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import os
@@ -5527,7 +5528,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
-                 lowrank_level_rule="r1p", **kwargs):
+                 lowrank_level_rule="r1p", lowrank_diag_fit=False, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5922,6 +5923,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise ValueError("cw_mfro_s_every requires " + ", ".join(bad))
         self._fwd_init(lowrank_forward_est, model, kwargs.get("adapter_name"))
         self._lvl_init(lowrank_level_fit, lowrank_select, lowrank_level_rule, cw_fold_apply=cw_fold_apply)
+        self._dgf_init(lowrank_diag_fit, model, kwargs.get("adapter_name"))
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -6867,7 +6869,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _lvl_frame(self, st, jt=None):
         """F = UᵀEU and diag(UᵀE²U) of the store's current U and the interval's frozen ε (all members, or rows jt)."""
-        U, e = self._U(st).float(), st["lfev"]
+        U, e = self._dep_U(st), st["lfev"]
         if jt is not None:
             U, e = U.index_select(0, jt), e.index_select(0, jt)
         F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
@@ -6884,7 +6886,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Zt = Z * st["lfw"].unsqueeze(1)
         P = Zt @ U
         Pe = (Zt * e.unsqueeze(1)) @ U
-        Pk = P / st["K"].clamp_min(1e-8).unsqueeze(1)
+        Pk = P / LowRankCurvatureWhitenLoRA._dep_K(st).clamp_min(1e-8).unsqueeze(1)
         PF = P @ F
         G = Zt @ st["lfZ"].transpose(-2, -1) - P @ st["lfP"].transpose(-2, -1)
         tot = lambda x: x.sum((1, 2))
@@ -6910,7 +6912,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         f, b, e, g of the target C = s0 M + E, the coefficients w, kappa, ok, and level = κ / w (1 where not ok)."""
         s1, c2 = st["lfs1"].clamp_min(1e-30), st["lfc2"].clamp_min(1e-30)
         s0, ev, F, F2 = st["lfs0"], st["lfev"], st["lfF"], st["lfF2"]
-        ki = st["K"].clamp_min(1e-8).reciprocal()
+        ki = LowRankCurvatureWhitenLoRA._dep_K(st).clamp_min(1e-8).reciprocal()
         Fd = F.diagonal(dim1=-2, dim2=-1)
         a = s0 * st["lfa"] / s1 + ev.sum(-1) - Fd.sum(-1)
         f = s0 * st["lff"] / s1 + (Fd * ki).sum(-1)
@@ -6948,6 +6950,335 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st[x].index_fill_(0, jt, 0.0)
         self._lr_cache = {}
         self._lvl_frame(st, jt)
+
+    # ── lowrank_diag_fit: one fitted scalar per side on the diagonal, D = D0 ∘ exp(θ d1) ───────────────────────────
+    # The deployed metric is Q̂ = D^1/2 (ℓ (I - UUᵀ) + U K Uᵀ) D^1/2 with D0 = polon's damped diagonal q / τ + δ and
+    #     D = D0 ∘ m,   m = exp(θ d1),   d1 = log h - mean(log h),   h = diag(P R P),  P = I - U0 U0ᵀ,
+    # h the leftover variance of polon's own fit at the refresh: R the running average in the coordinates of D0 and
+    # U0 polon's new basis there (scripts/diag/dmm_dirs.py:7, :262-266; `leftover_h`, scripts/diag/dmm_residual.py:
+    # 74-77, mirrored term by term in `_dgf_d1`). The optimizer holds R only through its sketch, so R is taken as the
+    # refresh's own model of it, Nyström part plus diagonal-residual fill R̃ = Qg core Qgᵀ + Diag(res) (exact
+    # diagonal; the off-diagonal error enters h only through U0, which lies in the sketch's range).
+    # θ (one scalar per side, pipeline d1_nm of scripts/diag/dmm_dirs.py:22-27, :151-195, :250-257, :296-299) is a
+    # state like the level: a new basis inherits it, applied to its own direction d1. At a refresh (`_dgf_open`):
+    #   - polon's refresh runs unchanged and keeps its own chain (sketch, probe U0, K0, Dw = raw): nothing in the
+    #     estimator sees θ, as nothing sees the level;
+    #   - the Nyström factor of the sketch AS IT STOOD AT THE REFRESH is kept (Uf, Mf: R ≈ Uf Mf Ufᵀ in the old
+    #     coordinates Dw): the refit at any θ is the elementwise rescale sc = (Dw / (raw m))^1/2 of Uf and the same
+    #     Rayleigh-Ritz solve with diag R = 1 / m and the k largest λ (`_dgf_refit`; θ = 0 is polon's refresh);
+    #   - deployed: (U, K) = the refit at the inherited θ, or polon's own stored pair when θ = 0 (dmm_dirs.py:298).
+    # Over the interval the row blocks Z_u (r x d) of every sketch update are kept (host memory). At the next
+    # refresh, before anything is refit (`_dgf_close`), with n updates since the refresh, split in three by index
+    # mod 3 (dmm_dirs.py:156), rows whitened by the CURRENT D0 (dmm_dirs.py:138, :144), ω_u ∝ b^age, s0 = 1 - cb^t,
+    # ε = δ / D0, target C = s0 E[Z̃ᵀZ̃] + Diag(ε / m) in the coordinates D0 m:
+    #   score(θ, part) = Ĵ on `part` of the refit at θ (independent of the interval's rows: Ĵ is honest), with the
+    #     family -- polon's Y or the level cone w P + κ U K^-1 Uᵀ -- fitted on part 0 and chosen by Ĵ on part 1;
+    #   Δθ minimizes score(θ + Δθ, part 1) by Nelder-Mead from Δθ = 0; it is kept only if score on part 2 is strictly
+    #     lower than at the current θ (held-out acceptance).
+    # Ĵ and the level's normal equations are `metric_conditions.WindowStats`' unbiased forms (products of different
+    # updates only), evaluated without a d³ product by `metric_conditions.frame_scaled` / `frame_j`.
+    # The level is fitted as without the flag (`_lvl_fit` on the closing interval's accumulators, which describe the
+    # metric that was deployed); when a move is accepted the same estimator is replayed over the kept rows for the
+    # accepted refit, so the ratio deployed with the next basis belongs to the θ it is deployed with
+    # (dmm_dirs.py:190-191).
+    # Differences from the replay, all forced by what an optimizer holds: (1) R̃ for R in h (above); (2) the refit
+    # rescales the stored Nyström factor instead of re-sketching the dense R with a warm probe (dmm_dirs.py:253-257;
+    # its docstring :22-24 names this form); (3) the family is {polon's Y, level}: the optimizer deploys a level
+    # only, the replay also offered "shrink"; (4) δ is the run's damping (`_dense_delta`), the replay's was 1e-8.
+    # Constants (none tuned here):
+    #   DGF_MIN_UPD = 8     updates each third must hold before θ is fitted (dmm_dirs.py:71 --min_upd, :155; the
+    #                       replay's default, stated there without derivation)
+    #   DGF_NM              the replay's 1-D Nelder-Mead (dmm_dirs.py:57-63): first step 0.5, xatol 0.02, fatol 1e-5,
+    #                       at most 40 evaluations; solver tolerances (θ is resolved to 0.02, Ĵ to 1e-5), stated
+    #                       there without derivation
+    #   DGF_H_FLOOR = 1e-6  h >= 1e-6 mean|h| before the log (dmm_residual.py:77)
+    #   4 decimals          trial θ are cached at 4 decimals (dmm_dirs.py:160)
+    # State per member in pair_state (checkpointed): DGF_STATE = θ, m, the deployed U, K. Not checkpointed: the open
+    # interval (rows, d1, the Nyström factor); a load drops it and the next refresh fits no θ (as lowrank_forward_est).
+    DGF_STATE = ("dgth", "dgm", "dgU", "dgK")
+    DGF_MIN_UPD = 8
+    DGF_NM = {"step": 0.5, "xatol": 0.02, "fatol": 1e-5, "maxfev": 40}
+    DGF_H_FLOOR = 1e-6
+    _dgf_on = False
+
+    def _dgf_init(self, on, model, adapter_name):
+        self.lowrank_diag_fit = bool(on)
+        self._dgf_on = self.lowrank_diag_fit
+        self._dgf_rows, self._dgf_recs, self._dgf_stash = {}, [], None
+        self.last_diag_fit = None
+        if not self._dgf_on:
+            return
+        bad = [why for cond, why in (
+            (not self._lvl_on, "lowrank_level_fit (and its prerequisites)"),
+            (self.lowrank_level_rule != "r1p", "lowrank_level_rule='r1p'"),
+            (self.lowrank_select != "top", "lowrank_select='top' (the refit keeps the k largest λ)"),
+            (self.lowrank_stagger != 1, "lowrank_stagger=1 (one interval per shape group)"),
+            (self.lowrank_core_only, "lowrank_core_only off"),
+            (bool(self._lowp_parts), "cw_lowp_gemms=''"),
+            (any("Uh" in st for st in self._lr_store.values()), "cw_step_fuse=''"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_diag_fit requires " + ", ".join(bad))
+        names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)]
+        self._dgf_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
+        for (gkey, side), st in self._lr_store.items():
+            idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
+            n, d = len(idxs), st["Dw"].shape[1]
+            ell = self._ny_dims(st)[2]
+            dev = st["Dw"].device
+            st["dgth"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+            st["dgm"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+            st["dgU"] = self._U(st).float().clone()
+            st["dgK"] = st["K"].clone()
+            # the open interval (not checkpointed): d1, "a refresh opened it", the Nyström factor at that refresh
+            st["dgp"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
+            st["dgok"] = torch.zeros((n,), dtype=torch.bool, device=dev)
+            st["dgUf"] = torch.zeros((n, d, ell), dtype=torch.float32, device=dev)
+            st["dgMf"] = torch.zeros((n, ell, ell), dtype=torch.float32, device=dev)
+            st["dgDw"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+            st["dgraw"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+            for j, i in enumerate(idxs):
+                for x in self.DGF_STATE:
+                    self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
+        self._lr_cache = {}
+
+    def _dgf_after_load(self):
+        if not self._dgf_on:
+            found = sorted({k for st in self.pair_state.values() for k in st
+                            if k.startswith(tuple(f"lr{x}_" for x in self.DGF_STATE))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_diag_fit state ({', '.join(found[:4])}...); resume "
+                                 "with --lowrank_diag_fit")
+            return
+        self._dgf_rows, self._dgf_stash = {}, None
+        for st in self._lr_store.values():
+            st["dgok"].zero_()              # the open interval is not checkpointed: no θ fit at the next refresh
+            z = st["dgth"] == 0             # θ = 0: polon's own pair is the deployed one (also a flag-off checkpoint)
+            st["dgU"].copy_(torch.where(z.view(-1, 1, 1), self._U(st).float(), st["dgU"]))
+            st["dgK"].copy_(torch.where(z.view(-1, 1), st["K"], st["dgK"]))
+        self._lr_cache = {}
+
+    def _dep_U(self, st):
+        """The basis the step applies on this store (fp32): lowrank_diag_fit's deployed U, else the store's own."""
+        return st["dgU"] if "dgU" in st else self._U(st).float()
+
+    @staticmethod
+    def _dep_K(st):
+        """The weights deployed with `_dep_U` (before the level)."""
+        return st["dgK"] if "dgK" in st else st["K"]
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _dgf_fp32():
+        """Full-fp32 products for the fit (the replay runs with TF32 off, dmm_dirs.py:78; as `_ns_core`)."""
+        prev = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            yield
+        finally:
+            torch.set_float32_matmul_precision(prev[1])
+            torch.backends.cuda.matmul.allow_tf32 = prev[0]
+
+    @torch.no_grad()
+    def _dgf_observe(self, idxs, side, Z):
+        """Keep one sketch update's rows Z (n, r, d) for the open interval (host memory)."""
+        rows = self._dgf_rows.get((self._lr_groups[tuple(idxs)], side))
+        if rows is not None:
+            rows.append(Z.detach().to("cpu", torch.float32))
+
+    def _dgf_refit(self, Uf, Mf, Dw, rawc, m, step, side):
+        """The refresh's Rayleigh-Ritz solve in the coordinates raw ∘ m from the stored Nyström factor (n x d x l
+        basis Uf, l x l core Mf, in the coordinates Dw): G = (Dw / (raw m))^1/2 ∘ Uf, diag R = 1 / m. Returns
+        (Qg, λ (n, l) ascending, V, core, res); `_dgf_top` picks the pair. m = 1 is polon's refresh with
+        lowrank_select='top'."""
+        eye = torch.eye(Uf.shape[-1], dtype=Uf.dtype, device=Uf.device)
+        G = (Dw / (rawc * m)).sqrt().unsqueeze(-1) * Uf
+        Qg, Kfull, core, res = self._refresh_rr(G, Mf, None, 1.0 / m, eye, step, side)
+        lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
+        return Qg, lam.clamp_min(1e-8), V, core, res
+
+    @staticmethod
+    def _dgf_top(Qg, lam, V, k):
+        """(U, K): the k Ritz pairs of largest λ (`_refresh_write` with lowrank_select='top')."""
+        sel = torch.argsort(lam, dim=-1, descending=True)[:, :k]
+        return Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1)), torch.gather(lam, 1, sel)
+
+    @classmethod
+    def _dgf_d1(cls, U, Qg, core, res):
+        """d1 = log h - mean(log h), h = diag(P R̃ P) for P = I - UUᵀ and R̃ = Qg core Qgᵀ + Diag(res): `leftover_h`
+        (scripts/diag/dmm_residual.py:74-77) with R̃ U in place of R U. Batched; returns (n, d)."""
+        RU = Qg @ (core @ (Qg.transpose(-2, -1) @ U)) + res.unsqueeze(-1) * U
+        rd = ((Qg @ core) * Qg).sum(-1) + res
+        h = rd - 2.0 * (U * RU).sum(-1) + ((U @ (U.transpose(-2, -1) @ RU)) * U).sum(-1)
+        h = h.clamp_min(cls.DGF_H_FLOOR * h.abs().mean(-1, keepdim=True))
+        p = h.log()
+        p = p - p.mean(-1, keepdim=True)
+        return torch.where(torch.isfinite(p).all(-1, keepdim=True), p, torch.zeros_like(p))   # h = 0: no direction
+
+    @torch.no_grad()
+    def _dgf_open(self, s, idxs, gkey, side, js, step):
+        """After polon's refresh of members js: keep the Nyström factor it solved, form d1 from its fit, and deploy
+        D = D0 exp(θ d1) with the rank part refit in those coordinates (polon's own pair where θ = 0)."""
+        Uf, Mf, Dw, rawc = self._dgf_stash
+        self._dgf_stash = None
+        jt = torch.tensor(js, device=s["Dw"].device)
+        k = s["K"].shape[1]
+        th = s["dgth"].index_select(0, jt)
+        Ud, Kd = self._U(s).index_select(0, jt).float(), s["K"].index_select(0, jt)     # what polon just wrote
+        with self._dgf_fp32():
+            Qg, lam, V, core, res = self._dgf_refit(Uf, Mf, Dw, rawc, torch.ones_like(rawc), step, side)
+            p = self._dgf_d1(self._dgf_top(Qg, lam, V, k)[0], Qg, core, res)
+            moved = th != 0
+            m = torch.where(moved.unsqueeze(-1), torch.exp(th.unsqueeze(-1) * p), torch.ones_like(p))
+            if bool(moved.any()):
+                Ut, Kt = self._dgf_top(*self._dgf_refit(Uf, Mf, Dw, rawc, m, step, side)[:3], k)
+                Ud, Kd = torch.where(moved.view(-1, 1, 1), Ut, Ud), torch.where(moved.view(-1, 1), Kt, Kd)
+        for x, v in (("dgp", p), ("dgm", m), ("dgU", Ud), ("dgK", Kd), ("dgUf", Uf), ("dgMf", Mf), ("dgDw", Dw),
+                     ("dgraw", rawc)):
+            s[x].index_copy_(0, jt, v)
+        s["dgok"].index_fill_(0, jt, True)
+        self._dgf_rows[(gkey, side)] = []       # the window restarts (lowrank_stagger=1: the whole group refreshes)
+        self._lr_cache = {}
+        pstd = p.std(-1).tolist()
+        for t, j in enumerate(js):
+            self._dgf_rec(idxs[j], side, s).update(theta=s["dgth"][j].item(), d1_std=pstd[t])
+
+    def _dgf_rec(self, i, side, s):
+        """This refresh round's record of member i's side (one per side in the "diag_fit" event)."""
+        name = f"{self._dgf_names[i]}.{side}"
+        for rec in self._dgf_recs:
+            if rec["name"] == name:
+                return rec
+        self._dgf_recs.append({"name": name, "d": s["Dw"].shape[1]})
+        return self._dgf_recs[-1]
+
+    @staticmethod
+    def _dgf_level(fr, K):
+        """The level cone on a frame (`metric_conditions.nested_families(K)["level"]`: the 2 x 2 normal equations
+        and the positivity rule of `_lvl_fit`'s "r1p"): (w0, w) of Y = w0 I + U diag(w) Uᵀ = w P + κ U K^-1 Uᵀ, or
+        None where the solution is not positive."""
+        ki = K.clamp_min(1e-8).reciprocal()
+        one = torch.ones_like(ki)
+        a, f = fr["t1"] - fr["s"].sum(), ki @ fr["s"]
+        b = fr["t2"] - 2.0 * fr["zeta"].sum() + one @ fr["H"] @ one
+        e = ki @ fr["zeta"] - one @ fr["H"] @ ki
+        g = ki @ fr["H"] @ ki
+        det, wn, kn = b * g - e * e, a * g - e * f, b * f - e * a
+        if not (bool(det > 0) and bool(wn > 0) and bool(kn > 0)):
+            return None
+        return wn / det, (kn / det) * ki - wn / det
+
+    @torch.no_grad()
+    def _dgf_close(self, s, idxs, gkey, side, dkey, js, lvl_fit, step):
+        """Before the refresh of members js: fit Δθ on the closing interval's rows (see the section comment) and,
+        where a move is accepted, replace that member's row of `lvl_fit` by the level of the accepted refit."""
+        rows = self._dgf_rows.get((gkey, side)) or []
+        n = len(rows)
+        ok = s["dgok"].tolist()
+        for j in js:
+            rec = self._dgf_rec(idxs[j], side, s)
+            rec.update(n_upd=float(n), fitted=0.0)
+            if not ok[j] or n < 3 * self.DGF_MIN_UPD:
+                continue
+            with self._dgf_fp32():
+                rec.update(self._dgf_fit_member(s, idxs[j], j, side, dkey, rows, lvl_fit, step), fitted=1.0)
+
+    def _dgf_fit_member(self, s, i, j, side, dkey, rows, lvl_fit, step):
+        """One member's Δθ (see the section comment); returns its record for the "diag_fit" event."""
+        from scipy.optimize import minimize
+        from . import metric_conditions as mc
+        dev = s["Dw"].device
+        n, d, k = len(rows), s["Dw"].shape[1], s["K"].shape[1]
+        q = self.pair_state[i][dkey].float().unsqueeze(0)
+        tau = q.amax().clamp_min(1e-30)
+        Dih = self._rdinv(q)[0]                                         # D0^-1/2 now (no multiplier)
+        e0 = self._dense_delta() * Dih.square()                         # ε = δ / D0
+        s0 = 1.0 - self.curvature_beta ** max(int(step), 1)
+        b = self.curvature_beta ** self.lowrank_sketch_stride
+        wz = Dih / tau.sqrt()
+        Zr = torch.stack([blk[j] for blk in rows]).to(dev) * wz         # (n, r, d), whitened by D0
+        om = b ** torch.arange(n - 1, -1, -1, dtype=torch.float32, device=dev)
+        parts = [torch.arange(c, n, 3, device=dev) for c in range(3)]
+        Zp = [Zr.index_select(0, ix) for ix in parts]
+        Cp = [mc.window_gram(Z, om.index_select(0, ix)) for Z, ix in zip(Zp, parts)]
+        del Zr
+        p, snap = s["dgp"][j], tuple(s[x][j:j + 1] for x in ("dgUf", "dgMf", "dgDw", "dgraw"))
+        th0 = s["dgth"][j].item()
+        cache = {}
+
+        def cand(th):       # the refit at θ from the sketch as it stood at the refresh (None: no PD solve there)
+            key = round(float(th), 4)
+            if key not in cache:
+                mv = torch.exp(key * p)
+                try:
+                    Uc, Kc = self._dgf_top(*self._dgf_refit(*snap, mv.unsqueeze(0), step, side)[:3], k)
+                    cache[key] = (mv, Uc[0], Kc[0], {})
+                except torch.linalg.LinAlgError:
+                    cache[key] = None
+            return cache[key]
+
+        def frame(c, pi):
+            if pi not in c[3]:
+                c[3][pi] = mc.frame_scaled(Zp[pi], om.index_select(0, parts[pi]), s0, e0 / c[0], c[1], Cp[pi],
+                                           c[0].rsqrt())
+            return c[3][pi]
+
+        def score(th, pe):
+            """Ĵ on part pe of the refit at θ, the family fitted on part 0 and chosen on part 1."""
+            c = cand(th)
+            if c is None:
+                return float("inf")
+            sts = [(torch.ones((), device=dev), c[2].clamp_min(1e-8).reciprocal() - 1.0)]      # polon's Y
+            lv = self._dgf_level(frame(c, 0), c[2])
+            if lv is not None:
+                sts.append(lv)
+            jb = [mc.frame_j(frame(c, 1), w0, w, d).item() for w0, w in sts]
+            jb = [x if x == x else float("inf") for x in jb]
+            best = min(range(len(sts)), key=jb.__getitem__)
+            if pe == 1:
+                return jb[best]
+            je = mc.frame_j(frame(c, 2), *sts[best], d).item()
+            return je if je == je else float("inf")
+
+        nm = self.DGF_NM
+        f0 = score(th0, 1)
+        res = minimize(lambda x: score(th0 + float(x[0]), 1), [0.0], method="Nelder-Mead",
+                       options=dict(initial_simplex=[[0.0], [nm["step"]]], xatol=nm["xatol"], fatol=nm["fatol"],
+                                    maxfev=nm["maxfev"]))
+        dth, drop = (float(res.x[0]), f0 - float(res.fun)) if res.fun < f0 else (0.0, 0.0)
+        chk = score(th0, 2) - score(th0 + dth, 2) if drop > 0 else 0.0
+        accept = bool(chk > 0)
+        out = {"theta_prev": th0, "dtheta": dth, "drop": drop, "check": chk, "accept": float(accept),
+               "n_refits": float(len(cache)), "Jhat_fit": f0}
+        if accept:
+            mv, Uc, Kc, _ = cand(th0 + dth)
+            s["dgth"][j] = th0 + dth
+            # the level of the accepted refit: `_lvl_observe` / `_lvl_fit` replayed over the interval's rows
+            z = lambda *shape: torch.zeros(shape, dtype=torch.float32, device=dev)
+            e = e0 / mv
+            tmp = {"K": Kc.unsqueeze(0), "lfw": (wz * mv.rsqrt()).unsqueeze(0), "lfev": e.unsqueeze(0),
+                   "lfs0": torch.full((1,), s0, dtype=torch.float32, device=dev), "lfh": z(1),
+                   "lfZ": z(1, rows[0].shape[1], d), "lfP": z(1, rows[0].shape[1], k),
+                   "lfF": (Uc.T @ (e.unsqueeze(-1) * Uc)).unsqueeze(0),
+                   "lfF2": (Uc.square() * e.square().unsqueeze(-1)).sum(0).unsqueeze(0),
+                   **{x: z(1) for x in self.LVL_ACC}}
+            for blk in rows:
+                self._lvl_observe(tmp, blk[j:j + 1].to(dev), Uc.unsqueeze(0), b)
+            fit = self._lvl_fit(tmp, self.lowrank_level_rule)
+            for x, v in fit.items():
+                lvl_fit[x][j] = v[0]
+            out["level_next"] = fit["level"][0].item()
+        return out
+
+    def _dgf_emit(self, step):
+        """One "diag_fit" JSON line per refresh round: per side θ (after the round), Δθ, the fit's drop of Ĵ, the
+        held-out check, accept, the number of refits and updates, and the spread of d1."""
+        recs, self._dgf_recs = self._dgf_recs, []
+        if recs:
+            self.last_diag_fit = self._emit_side_event(
+                "diag_fit", recs, step, {"delta": self._dense_delta(), "min_upd": self.DGF_MIN_UPD},
+                lambda key: key in ("theta", "dtheta", "accept", "d1_std", "check", "drop"))
 
     # ── lowrank_forward_est: unbiased forward estimate of the deployed d-side metric's step error ───────────────────
     # A metric fitted from updates <= t is independent of later updates, so its T-weighted step error against the
@@ -7044,8 +7375,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 for pre, st, mlt in tags:
                     Dx = Dih if mlt is None else Dih * mlt.rsqrt()
                     e = delta * Dx.square()
-                    U = self._U(st).float()
-                    w0, g = self._fwd_variants(st["K"], st.get("lvl") if self._lvl_on else None)
+                    U = self._dep_U(st)
+                    w0, g = self._fwd_variants(self._dep_K(st), st.get("lvl") if self._lvl_on else None)
                     F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
                     f1, f2 = F.diagonal(dim1=-2, dim2=-1), (U.square() * e.square().unsqueeze(-1)).sum(1)
                     se, se2 = e.sum(-1, keepdim=True), e.square().sum(-1, keepdim=True)
@@ -7081,7 +7412,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         or None on the interval's first update); a["prev"] = (Z̃_{u-1}, P_{u-1}) until the caller replaces it. The
         one place the cross-update blocks are formed (the optimality-condition residuals would read them here)."""
         Zt = Z * a["wz"].unsqueeze(1)
-        P = Zt @ self._U(a["store"]).float()
+        P = Zt @ self._dep_U(a["store"])
         G = None if a["prev"] is None else Zt @ a["prev"][0].transpose(-2, -1)
         return Zt, P, G
 
@@ -7102,7 +7433,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 a["x"].append(T.square().sum((2, 3)))
             if a["cnt"] % self.FWD_L_EVERY == 0:
                 e = a["e"]
-                Pe = (Zt * e.unsqueeze(1)) @ self._U(a["store"]).float()
+                Pe = (Zt * e.unsqueeze(1)) @ self._dep_U(a["store"])
                 a["l"].append(w0 * w0 * (Zt.square() * e.unsqueeze(1)).sum((1, 2)).unsqueeze(-1)
                               + 2.0 * w0 * (g * (P * Pe).sum(1).unsqueeze(1)).sum(-1)
                               + torch.einsum("nvi,nij,nvj->nv", g, (P.transpose(-2, -1) @ P) * a["F"], g))
@@ -8048,6 +8379,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._u16_sync(s)
         self._dense_after_load()                # after the cache clear: the seed reads the loaded U
         self._fwd = {}                          # lowrank_forward_est: the open interval is dropped (not checkpointed)
+        self._dgf_after_load()                  # before the level's: its frame reads the deployed U
         self._lvl_after_load()
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
@@ -8103,6 +8435,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             out = self._rdinv(x, partner_trace=partner_trace)
             if self._dmm:     # lowrank_diag_mm: D = (damped diagonal) ∘ mlt, the multiplier outside the damping
                 out = out * self._store(idxs, side)["mlt"].rsqrt()
+            if self._dgf_on:  # lowrank_diag_fit: D = D0 ∘ exp(θ d1), the multiplier outside the damping
+                out = out * self._store(idxs, side)["dgm"].rsqrt()
             return out
         c = self._lf_c(self._store(idxs, side)).unsqueeze(-1)
         xmax = x.amax(dim=-1, keepdim=True)
@@ -8487,13 +8821,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 j = list(idxs).index(i)
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
-                D = D[j if self._dmm else 0]      # lowrank_diag_mm: one row per member (its own multiplier)
+                D = D[j if (self._dmm or self._dgf_on) else 0]    # one row per member (its own multiplier)
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
                 if g is None:
                     break
                 U = g[side][0][j]
                 K = (self._store(list(idxs), side)["FK" if self._lf_on else "K"][j])
+                if self._dgf_on:      # lowrank_diag_fit: the deployed weights
+                    K = self._store(list(idxs), side)["dgK"][j]
                 if self._lvl_on:      # lowrank_level_fit: the deployed weights (the metric up to its overall scale)
                     K = K / self._store(list(idxs), side)["lvl"][j]
                 return D.square().reciprocal().cpu(), U.float().cpu(), K.float().cpu()
@@ -8839,6 +9175,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
 
     def enable_step_compile(self, *a, **kw):
+        if self._dgf_on:
+            raise ValueError("lowrank_diag_fit is eager-only: the compiled optimizer step is not supported (the "
+                             "model's --compile is unaffected).")
         if self._fwd_on:
             raise ValueError("lowrank_forward_est is eager-only: the compiled optimizer step is not supported (the "
                              "model's --compile is unaffected).")
@@ -8983,10 +9322,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and (self._lf_on or self._dmm or self._dense):   # "lambda_max": the floored diagonal;
-                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # lowrank_diag_mm: times member i's mlt
-                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
-                D = D[list(idxs).index(i) if self._dmm else 0].square().reciprocal()
+            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on):   # "lambda_max": the
+                D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
+                                     partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
+                D = D[list(idxs).index(i) if (self._dmm or self._dgf_on) else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
                 if g is not None and self._dense:      # lowrank_dense_ref: C = (I + Th)^-2
@@ -9264,6 +9603,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 continue
             else:
                 U, lam = self._U(s), s["K"]
+                if self._dgf_on:      # lowrank_diag_fit: the pair deployed in the coordinates D0 ∘ dgm
+                    U, lam = s["dgU"], s["dgK"]
                 if self._lvl_on:      # lowrank_level_fit: the complement at level ℓ, as K / ℓ (overall scale immaterial)
                     lam = lam / s["lvl"].unsqueeze(-1)
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
@@ -9437,10 +9778,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
             # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
             U = lr[side][0] if (lr is not None and not self._lf_on) else self._U(s)
+            if self._dgf_on:    # lowrank_diag_fit: the sketch keeps polon's own probe U (coordinates Dw = raw); the
+                Ud, U = s["dgU"], self._U(s)       # level statistics read the deployed basis; the rows are kept
+                self._dgf_observe(idxs, side, Z)
+            else:
+                Ud = U
             G = self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
             if self._lvl_on:    # lowrank_level_fit: this update against the previous one, off the deployed basis
-                self._lvl_observe(s, Z, U, cb)
+                self._lvl_observe(s, Z, Ud, cb)
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
             if self._ny_resid:
@@ -9673,7 +10019,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         pre = {"js": list(js), "P": self._shadow_pre(s, js, idxs, side)}
                     if self._lvl_on:    # lowrank_level_fit: the closing interval's ratio, from its own U, K
                         lvl_fit = self._lvl_fit(s, self.lowrank_level_rule)
+                    if self._dgf_on:    # lowrank_diag_fit: θ from the closing interval's rows (and the level of an
+                        self._dgf_close(s, idxs, gkey, side, dkey, js, lvl_fit, step)       # accepted candidate)
                     self._refresh_members(idxs, js, side, dkey, s, step)
+                    if self._dgf_on:    # ... then the new direction d1, D = D0 exp(θ d1) and the rank part in it
+                        self._dgf_open(s, idxs, gkey, side, js, step)
                     if self._lvl_on:    # ... deployed with the new fit; the next interval opens on the new basis
                         self._lvl_deploy(s, idxs, side, dkey, js, lvl_fit, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
@@ -9688,6 +10038,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         self._dense_refresh(s, js, shadow)
         if self._shadow:
             self._shadow_emit(step)
+        if self._dgf_on:
+            self._dgf_emit(step)
         if fwd_due:             # ... and open the next one on the metric this round deployed
             self._fwd_begin(step)
         if getattr(self, "_off", None):
@@ -9862,29 +10214,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._hb_refresh_printed = step
                 _, lam, _ = head_block_damped_isqrt(Hn[:1], raw[hb_t[:1]], self._hb_delta())
                 self._hb_marker(f"refresh@{step}", idxs[js[hb_t[0]]], side, lam[0], Hn[0])
-        Gg = G.transpose(-2, -1) @ G
-        Gg = 0.5 * (Gg + Gg.transpose(-2, -1))
-        gmean = Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1)
-        # fp32 rounding can leave the rebased sketch Gram just below PD (seen at B16 lr 0.19, EMA momentum, step
-        # 4800: leading minor 258 of 272); escalate the relative jitter only for the batch elements that fail
-        Lg, ginfo = torch.linalg.cholesky_ex(Gg + 1e-7 * gmean * eye)
-        for jit in (1e-5, 1e-3, 1e-1):
-            bad = ginfo != 0
-            if not bool(bad.any()):
-                break
-            Lb, ginfo_b = torch.linalg.cholesky_ex(Gg[bad] + jit * gmean[bad] * eye)
-            Lg, ginfo = Lg.clone(), ginfo.clone()
-            Lg[bad], ginfo[bad] = Lb, ginfo_b
-        if bool((ginfo != 0).any()):
-            raise torch.linalg.LinAlgError(f"refresh sketch Gram not PD after jitter 1e-1 (step {step}, side {side})")
-        Rg = Lg.transpose(-2, -1)                                                  # G = Qg Rg
-        Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
-        core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
-        if dmm is None:
-            res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                  # diag(R) = 1 now
-        else:             # lowrank_diag_mm: diag(R) = raw / D_new in the learned coordinates
-            res = (raw / dmm[0] - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)
-        Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
+        if self._dgf_on:      # lowrank_diag_fit: the Nyström factor as it stands at this refresh (`_dgf_open`)
+            self._dgf_stash = (Uf, Mf if lamf is None else torch.diag_embed(lamf), Dw, raw.clamp_min(floor))
+        Qg, Kfull, _, _ = self._refresh_rr(G, Mf, lamf, None if dmm is None else raw / dmm[0], eye, step, side)
         if self._core_mat:     # lowrank_refresh_core="ns": no eigendecomposition
             # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
             Uw = sc.unsqueeze(-1) * U_all.index_select(0, jt).float()
@@ -9905,6 +10237,36 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if dmm is not None:
             return jt, Qg, Kfull, raw, floor, d, k, ell, dmm
         return jt, Qg, Kfull, raw, floor, d, k, ell
+
+    def _refresh_rr(self, G, Mf, lamf, cdiag, eye, step, side):
+        """The re-based Rayleigh-Ritz matrix of a refresh: G = sc ∘ Uf (the Nyström basis in the new coordinates,
+        n x d x l), Mf (l x l) or lamf (l,) its core. Returns (Qg, Kfull, core, res): G = Qg Rg, the Nyström part
+        Qg core Qgᵀ, the diagonal-residual fill res = (cdiag - diag(Qg core Qgᵀ))₊ (cdiag = the diagonal of the
+        target in the new coordinates; None = 1) and Kfull = core + Qgᵀ Diag(res) Qg."""
+        Gg = G.transpose(-2, -1) @ G
+        Gg = 0.5 * (Gg + Gg.transpose(-2, -1))
+        gmean = Gg.diagonal(dim1=-2, dim2=-1).mean(-1).view(-1, 1, 1)
+        # fp32 rounding can leave the rebased sketch Gram just below PD (seen at B16 lr 0.19, EMA momentum, step
+        # 4800: leading minor 258 of 272); escalate the relative jitter only for the batch elements that fail
+        Lg, ginfo = torch.linalg.cholesky_ex(Gg + 1e-7 * gmean * eye)
+        for jit in (1e-5, 1e-3, 1e-1):
+            bad = ginfo != 0
+            if not bool(bad.any()):
+                break
+            Lb, ginfo_b = torch.linalg.cholesky_ex(Gg[bad] + jit * gmean[bad] * eye)
+            Lg, ginfo = Lg.clone(), ginfo.clone()
+            Lg[bad], ginfo[bad] = Lb, ginfo_b
+        if bool((ginfo != 0).any()):
+            raise torch.linalg.LinAlgError(f"refresh sketch Gram not PD after jitter 1e-1 (step {step}, side {side})")
+        Rg = Lg.transpose(-2, -1)                                                  # G = Qg Rg
+        Qg = torch.linalg.solve_triangular(Rg, G, upper=True, left=False)
+        core = ((Rg @ Mf) if lamf is None else (Rg * lamf.unsqueeze(1))) @ Rg.transpose(-2, -1)  # R_low = Qg core Qgᵀ
+        if cdiag is None:
+            res = (1.0 - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)                  # diag(R) = 1 now
+        else:             # lowrank_diag_mm / lowrank_diag_fit: diag(R) = raw / D_new in the learned coordinates
+            res = (cdiag - ((Qg @ core) * Qg).sum(-1)).clamp_min(0)
+        Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
+        return Qg, Kfull, core, res
 
     def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, dmm=None, over=None):
         """The eigh core's selection and the state writes. over: {member row t: (U (d, k), K (k,))} replacing the
@@ -20110,6 +20472,7 @@ def build_optimizer(
     lowrank_level_fit: bool = False,
     lowrank_select: str = "kl",
     lowrank_level_rule: str = "r1p",
+    lowrank_diag_fit: bool = False,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -20192,10 +20555,10 @@ def build_optimizer(
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
-                      "lowrank_level_rule"} - CONFIG_FIELDS
+                      "lowrank_level_rule", "lowrank_diag_fit"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
-                           or lowrank_level_rule != "r1p"):
+                           or lowrank_level_rule != "r1p" or lowrank_diag_fit):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
