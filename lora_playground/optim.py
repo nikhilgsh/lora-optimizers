@@ -5526,7 +5526,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
-                 lowrank_forward_est=False, **kwargs):
+                 lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
+                 lowrank_level_rule="r1p", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5920,6 +5921,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if bad:
                 raise ValueError("cw_mfro_s_every requires " + ", ".join(bad))
         self._fwd_init(lowrank_forward_est, model, kwargs.get("adapter_name"))
+        self._lvl_init(lowrank_level_fit, lowrank_select, lowrank_level_rule, cw_fold_apply=cw_fold_apply)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -6747,6 +6749,206 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             print(json.dumps(payload, sort_keys=True), flush=True)
         return payload
 
+    # ── lowrank_level_fit / lowrank_select: one derived scalar per side (the complement's level) ───────────────────
+    # polon deploys Q̂ = D^1/2 (P + U K Uᵀ) D^1/2 (P = I - UUᵀ): the complement of its basis at level 1. In the
+    # coordinates whitened by D the inverse is taken in the two-atom cone
+    #     Y = w P + κ U K^-1 Uᵀ      (w, κ > 0;  polon: w = κ = 1),
+    # which is closed under rescaling, so the least-squares fit of Y to the target C (‖I - C^1/2 Y C^1/2‖_F) and the
+    # minimizer of the scale-free step error J select the same metric up to its scale
+    # (lora_playground/metric_conditions.py, module docstring and `nested_families()["level"]` with `solve_atoms`;
+    # the replay's rule R1p, scripts/diag/dmm_debiased.py:49-56, `family_fit` :156-169). Normal equations:
+    #     [b e] [w]   [a]      a = tr(P C),               f = tr(K^-1 Uᵀ C U),
+    #     [e g] [κ] = [f],     b = tr((P C P)²),          e = tr(K^-1 Uᵀ C P C U),      g = tr(K^-1 S K^-1 S), S = UᵀCU.
+    # What is deployed is the ratio: the complement's level ℓ = κ / w (polon: 1), as K <- K / ℓ.
+    # (lowrank_level_rule="ls" keeps the one-parameter fit with K frozen, w = (a - e) / b, κ = 1. It is not scale
+    # closed: with K mis-scaled by a common factor it does not move while the J-optimal level does
+    # (tests/test_level_fit.py). Kept for comparison; "r1p", the cone, is the default.)
+    # Target and estimators (conventions of `_fwd_*` below / scripts/diag/dmm_prequential.py): frozen at the refresh
+    # that deployed the basis (step t), D_t = q / τ + δ, Z̃_u = Z_u (τ D_t)^-1/2 for a later sketch update u,
+    # E = diag(ε), ε = δ / D_t, s0 = 1 - cb^t, and C = s0 M + E with M = E[Z̃ᵀZ̃]. With P_u = Z̃_u U (r x k),
+    # P̃_u = P_u K^-1, Pe_u = (Z̃_u E) U, F = UᵀEU, and for CONSECUTIVE updates u, v = u - 1 (one stored block)
+    # G_uv = Z̃_u Z̃_vᵀ - P_u P_vᵀ = Z̃_u P Z̃_vᵀ (r x r):
+    #   linear in M (weights ω_u = (1 - b) b^age, the EMA's own restarted at the refresh, b = cb^stride; normalizer
+    #   s1 = Σ ω_u):
+    #     a_M = ‖Z̃_u‖² - ‖P_u‖²,                         f_M = <P̃_u, P_u>,
+    #     xb = tr(P M P E) = Σ_j ε_j ‖Z̃_u[:, j]‖² - 2 <Pe_u, P_u> + <P_u F, P_u>,
+    #     xe = tr(K^-1 Uᵀ M P E U) = <P̃_u, Pe_u - P_u F>,        xg = tr(K^-1 S_M K^-1 F) = <P̃_u F, P̃_u>
+    #   quadratic in M, products of different updates only (weights ω_u ω_v; normalizer c2 = Σ_u ω_u ω_{u-1}, the
+    #   sum over the CONSECUTIVE pairs used, not 1 - Σ ω_u²):
+    #     b_M = ‖G_uv‖²,       e_M = <P̃_u, G_uv P_v>,       g_M = ‖P̃_u P_vᵀ‖²
+    #   and with the damping (cross terms linear in M, constants exact):
+    #     a = s0 a_M + tr E - tr F,                           f = s0 f_M + Σ_i F_ii / K_i,
+    #     b = s0² b_M + 2 s0 xb + (Σ ε² - 2 tr(UᵀE²U) + ‖F‖²),
+    #     e = s0² e_M + 2 s0 xe + Σ_i ((UᵀE²U)_ii - (F²)_ii) / K_i,
+    #     g = s0² g_M + 2 s0 xg + Σ_ij F_ij² / (K_i K_j).
+    # K is the CLOSING interval's K (the K deployed with that basis).
+    # Rule at a refresh: polon's NEW (U, K) is deployed with the ratio ℓ = κ / w measured for the basis deployed over
+    # the closing interval (that it transfers to the new basis is the replay's empirical finding, not a derived
+    # fact). Fallback ℓ = 1: fewer than 2 pairs, b g - e² <= 0, w <= 0 or κ <= 0, or the closing interval's basis was
+    # the pre-first-refresh one. No other clamp.
+    # How the level enters the step: an overall scale of a side's metric does not change the step (msign is scale
+    # invariant and the merged Frobenius rule normalizes each factor's direction: required below), so the level is
+    # K <- K / ℓ in `_lowrank_group` only. The stored K, the sketch, the residual fill and the re-seed keep polon's
+    # own units: nothing in the estimator sees ℓ.
+    # State per member, in pair_state (checkpointed): LVL_STATE = the level, the coefficients, the accumulators and
+    # the interval's frozen whitening / damping / s0. Store only: the previous block lfZ (r x d), lfP (r x k), its
+    # flag lfh, and F, diag(UᵀE²U) (re-formed after a load; the load starts a new pair). All updates are in-place
+    # tensor ops with no host branch.
+    # lowrank_select: "kl" (polon: the k Ritz pairs of largest KL mass λ - 1 - log λ) or "top" (largest λ, the
+    # selection the lowrank_diag_mm refresh already uses).
+    LVL_ACC = ("lfa", "lff", "lfxb", "lfxe", "lfxg", "lfs1", "lfb", "lfe", "lfg", "lfc2", "lfnp")
+    LVL_STATE = ("lvl", "lvw", "lvk") + LVL_ACC + ("lfw", "lfev", "lfs0")
+    _lvl_on = False
+
+    def _lvl_init(self, on, select, rule, *, cw_fold_apply):
+        if select not in ("kl", "top"):
+            raise ValueError(f"lowrank_select must be 'kl' or 'top', got {select!r}")
+        if rule not in ("r1p", "ls"):
+            raise ValueError(f"lowrank_level_rule must be 'r1p' or 'ls', got {rule!r}")
+        self.lowrank_level_rule = str(rule)
+        self.lowrank_select = str(select)
+        self.lowrank_level_fit = bool(on)
+        self._lvl_on = self.lowrank_level_fit
+        if self.lowrank_select == "top" and self._core_mat:
+            raise ValueError("lowrank_select='top' requires lowrank_refresh_core='eigh'")
+        if not self._lvl_on:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided'"),
+            (not self.cw_merged_fro or self.cw_merged_keep_split,
+             "cw_merged_fro without cw_merged_keep_split (each factor's direction normalized: a side's overall metric "
+             "scale is then immaterial)"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off"),
+            (self._dmm, "lowrank_diag_mm off"),
+            (self._dense, "lowrank_dense_ref off (its step does not read K)"),
+            (self._core_mat, "lowrank_refresh_core='eigh'"),
+            (self._lf_on, "lowrank_floor_ref='diag_max'"),
+            (self._hb_on, "head_block_base='off'"),
+            (bool(cw_fold_apply), "cw_fold_apply off (its cores read the stored K)"),
+            (self._sk_batched or self._sk_fused, "cw_lowp_gemms without sketch_batched / sketch_fused"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
+            (getattr(self, "_rsw_on", False), "cw_rside_whiten='msign'"),
+            (float(self.lowrank_dside_power) != 1.0, "lowrank_dside_power=1"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_level_fit requires " + ", ".join(bad))
+        for (gkey, side), st in self._lr_store.items():
+            idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
+            n, d, k = len(idxs), st["Dw"].shape[1], st["K"].shape[1]
+            r = self.pairs[idxs[0]][0].shape[0]
+            dev = st["Dw"].device
+            z = lambda *shape: torch.zeros(shape, dtype=torch.float32, device=dev)
+            for x in ("lvl", "lvw", "lvk"):
+                st[x] = torch.ones((n,), dtype=torch.float32, device=dev)
+            for x in self.LVL_ACC + ("lfs0", "lfh"):
+                st[x] = z(n)
+            st["lfw"], st["lfev"] = z(n, d), z(n, d)
+            st["lfZ"], st["lfP"], st["lfF"], st["lfF2"] = z(n, r, d), z(n, r, k), z(n, k, k), z(n, k)
+            for j, i in enumerate(idxs):
+                for x in self.LVL_STATE:
+                    self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
+
+    def _lvl_after_load(self):
+        if not self._lvl_on:
+            found = sorted({k for st in self.pair_state.values() for k in st
+                            if k.startswith(tuple(f"lr{x}_" for x in self.LVL_STATE))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_level_fit state ({', '.join(found[:4])}...); resume "
+                                 "with --lowrank_level_fit")
+            return
+        for st in self._lr_store.values():
+            st["lfh"].zero_()               # the previous block is not checkpointed: the next update starts a pair
+            self._lvl_frame(st)
+
+    def _lvl_frame(self, st, jt=None):
+        """F = UᵀEU and diag(UᵀE²U) of the store's current U and the interval's frozen ε (all members, or rows jt)."""
+        U, e = self._U(st).float(), st["lfev"]
+        if jt is not None:
+            U, e = U.index_select(0, jt), e.index_select(0, jt)
+        F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
+        F2 = (U.square() * e.square().unsqueeze(-1)).sum(1)
+        if jt is None:
+            st["lfF"].copy_(F); st["lfF2"].copy_(F2)
+        else:
+            st["lfF"].index_copy_(0, jt, F); st["lfF2"].index_copy_(0, jt, F2)
+
+    def _lvl_observe(self, st, Z, U, cb):
+        """One sketch update's rows Z (n, r, d; U the deployed basis) into the level statistics."""
+        w = 1.0 - cb
+        hp, e, F = st["lfh"], st["lfev"], st["lfF"]
+        Zt = Z * st["lfw"].unsqueeze(1)
+        P = Zt @ U
+        Pe = (Zt * e.unsqueeze(1)) @ U
+        Pk = P / st["K"].clamp_min(1e-8).unsqueeze(1)
+        PF = P @ F
+        G = Zt @ st["lfZ"].transpose(-2, -1) - P @ st["lfP"].transpose(-2, -1)
+        tot = lambda x: x.sum((1, 2))
+        st["lfa"].mul_(cb).add_(tot(Zt.square()) - tot(P.square()), alpha=w)
+        st["lff"].mul_(cb).add_(tot(Pk * P), alpha=w)
+        st["lfxb"].mul_(cb).add_(tot(Zt.square() * e.unsqueeze(1)) - 2.0 * tot(Pe * P) + tot(PF * P), alpha=w)
+        st["lfxe"].mul_(cb).add_(tot(Pk * (Pe - PF)), alpha=w)
+        st["lfxg"].mul_(cb).add_(tot((Pk @ F) * Pk), alpha=w)
+        st["lfs1"].mul_(cb).add_(w)
+        ww = w * w * cb
+        st["lfb"].mul_(cb * cb).add_(hp * tot(G.square()), alpha=ww)
+        st["lfe"].mul_(cb * cb).add_(hp * tot(Pk * (G @ st["lfP"])), alpha=ww)
+        st["lfg"].mul_(cb * cb).add_(hp * tot((Pk @ st["lfP"].transpose(-2, -1)).square()), alpha=ww)
+        st["lfc2"].mul_(cb * cb).add_(hp, alpha=ww)
+        st["lfnp"].add_(hp)
+        st["lfZ"].copy_(Zt)
+        st["lfP"].copy_(P)
+        st["lfh"].fill_(1.0)
+
+    @staticmethod
+    def _lvl_fit(st, rule="r1p"):
+        """From a store's accumulators and its CURRENT (closing) K, F: dict of (n,) tensors -- the five statistics a,
+        f, b, e, g of the target C = s0 M + E, the coefficients w, kappa, ok, and level = κ / w (1 where not ok)."""
+        s1, c2 = st["lfs1"].clamp_min(1e-30), st["lfc2"].clamp_min(1e-30)
+        s0, ev, F, F2 = st["lfs0"], st["lfev"], st["lfF"], st["lfF2"]
+        ki = st["K"].clamp_min(1e-8).reciprocal()
+        Fd = F.diagonal(dim1=-2, dim2=-1)
+        a = s0 * st["lfa"] / s1 + ev.sum(-1) - Fd.sum(-1)
+        f = s0 * st["lff"] / s1 + (Fd * ki).sum(-1)
+        b = s0 * s0 * st["lfb"] / c2 + 2.0 * s0 * st["lfxb"] / s1 \
+            + ev.square().sum(-1) - 2.0 * F2.sum(-1) + F.square().sum((1, 2))
+        e = s0 * s0 * st["lfe"] / c2 + 2.0 * s0 * st["lfxe"] / s1 + ((F2 - F.square().sum(-1)) * ki).sum(-1)
+        g = s0 * s0 * st["lfg"] / c2 + 2.0 * s0 * st["lfxg"] / s1 \
+            + (F.square() * ki.unsqueeze(1) * ki.unsqueeze(2)).sum((1, 2))
+        if rule == "ls":
+            det, wn, kn = b, a - e, b
+        else:
+            det, wn, kn = b * g - e * e, a * g - e * f, b * f - e * a
+        ok = (st["lfnp"] >= 2) & (det > 0) & (wn > 0) & (kn > 0)
+        one = torch.ones_like(b)
+        dsafe = torch.where(ok, det, one)
+        w, kappa = torch.where(ok, wn / dsafe, one), torch.where(ok, kn / dsafe, one)
+        return dict(a=a, f=f, b=b, e=e, g=g, w=w, kappa=kappa, ok=ok, level=kappa / w)
+
+    @torch.no_grad()
+    def _lvl_deploy(self, st, idxs, side, dkey, js, fit, step):
+        """After polon's refresh of members js: deploy the ratio `fit` measured over the closing interval (taken
+        before the refit) with the new (U, K), and open the next interval on the new basis."""
+        jt = torch.tensor(js, device=st["Dw"].device)
+        ok = (fit["ok"] & (st["nref"] > 1)).index_select(0, jt)     # the closing basis was a fitted one
+        one = torch.ones_like(ok, dtype=torch.float32)
+        for x, v in (("lvl", fit["level"]), ("lvw", fit["w"]), ("lvk", fit["kappa"])):
+            st[x].index_copy_(0, jt, torch.where(ok, v.index_select(0, jt), one))
+        q = torch.stack([self.pair_state[idxs[j]][dkey].float() for j in js])
+        tau = q.amax(-1, keepdim=True).clamp_min(1e-30)
+        Dih = self._rdinv_side(list(idxs), side, q)
+        st["lfw"].index_copy_(0, jt, Dih / tau.sqrt())
+        st["lfev"].index_copy_(0, jt, self._dense_delta() * Dih.square())
+        st["lfs0"].index_fill_(0, jt, 1.0 - self.curvature_beta ** max(int(step), 1))
+        for x in self.LVL_ACC + ("lfh",):
+            st[x].index_fill_(0, jt, 0.0)
+        self._lr_cache = {}
+        self._lvl_frame(st, jt)
+
     # ── lowrank_forward_est: unbiased forward estimate of the deployed d-side metric's step error ───────────────────
     # A metric fitted from updates <= t is independent of later updates, so its T-weighted step error against the
     # POPULATION metric can be estimated without any dense matrix. Conventions of scripts/diag/dmm_prequential.py
@@ -6770,6 +6972,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #     shrink_half g = K^-1/2 - 1         (K halfway to the level, geometrically)
     #     rank_half   polon's g on the k/2 directions of largest KL mass, 0 on the rest
     #     diag        g = 0
+    #     deployed    g = ℓ/K - 1            (the metric as deployed: lowrank_level_fit's level; = polon without it)
     # (largest-λ instead of KL-mass selection needs the dropped Ritz directions, a different basis: not available.)
     # Stored per side: Z̃_{u-1} and P_{u-1} (r (d + k) floats), the frozen whitening and e (2 d), UᵀEU (k²), and per
     # update a (variants,) row of n, cross, l; jackknife = delete one update (its n, l and the pairs touching it).
@@ -6778,7 +6981,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # (key Jhat_dense; r d² per update, d³ once per refresh).
     # One JSON line per refresh round, before the refit: event "forward_est". Nothing here is read by the step, and
     # nothing is checkpointed (a load drops the open interval).
-    FWD_VARIANTS = ("polon", "lvl0.5", "lvl2", "shrink_half", "rank_half", "diag")
+    FWD_VARIANTS = ("polon", "lvl0.5", "lvl2", "shrink_half", "rank_half", "diag", "deployed")
     FWD_L_EVERY = 4
     _fwd_on = False
 
@@ -6808,15 +7011,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)]
         self._fwd_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
 
-    def _fwd_variants(self, K):
+    def _fwd_variants(self, K, lvl=None):
         """(w0 (V,), g (n, V, k)) of FWD_VARIANTS for the stores' K (n, k): X = w0 I + U diag(g) Uᵀ."""
         K = K.clamp_min(1e-8)
+        lvl = torch.ones_like(K[:, :1]) if lvl is None else lvl.unsqueeze(-1)
         ki = K.reciprocal()
         kl = K - 1.0 - K.log()
         keep = torch.zeros_like(K).scatter_(1, torch.argsort(kl, dim=1, descending=True)[:, : max(K.shape[1] // 2, 1)],
                                             1.0)
         g = torch.stack([ki - 1.0, 0.5 * ki - 1.0, 2.0 * ki - 1.0, K.rsqrt() - 1.0, (ki - 1.0) * keep,
-                         torch.zeros_like(K)], 1)
+                         torch.zeros_like(K), lvl * ki - 1.0], 1)
         return torch.ones(len(self.FWD_VARIANTS), dtype=K.dtype, device=K.device), g
 
     @torch.no_grad()
@@ -6841,7 +7045,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     Dx = Dih if mlt is None else Dih * mlt.rsqrt()
                     e = delta * Dx.square()
                     U = self._U(st).float()
-                    w0, g = self._fwd_variants(st["K"])
+                    w0, g = self._fwd_variants(st["K"], st.get("lvl") if self._lvl_on else None)
                     F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
                     f1, f2 = F.diagonal(dim1=-2, dim2=-1), (U.square() * e.square().unsqueeze(-1)).sum(1)
                     se, se2 = e.sum(-1, keepdim=True), e.square().sum(-1, keepdim=True)
@@ -6961,12 +7165,29 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 for v, vn in enumerate(a["vnames"]):
                     rec[f"Jhat_{a['pre']}{vn}"] = J[t, v].item()
                     rec[f"Jhat_se_{a['pre']}{vn}"] = se[t, v].item()
+        if self._lvl_on:        # lowrank_level_fit: the level deployed over the closing interval, and what its
+            for idxs, gkey in self._lr_groups.items():      # statistics give for the next one (before the refit)
+                for side in ("A", "B"):
+                    st = self._lr_store[(gkey, side)]
+                    fit = {x: v.float().cpu() for x, v in self._lvl_fit(st, self.lowrank_level_rule).items()}
+                    alt = "ls" if self.lowrank_level_rule == "r1p" else "r1p"        # the other rule, logged only
+                    fit2 = self._lvl_fit(st, alt)
+                    for t, i in enumerate(idxs):
+                        rec = recs.get((i, side))
+                        if rec is not None:
+                            rec.update({"level": st["lvl"][t].item(), "lvl_w": st["lvw"][t].item(),
+                                        "lvl_kappa": st["lvk"][t].item(), "level_next": fit["level"][t].item(),
+                                        "level_ok": fit["ok"][t].item(), "lvl_w_next": fit["w"][t].item(),
+                                        "lvl_kappa_next": fit["kappa"][t].item(),
+                                        f"level_next_{alt}": fit2["level"][t].item(),
+                                        "lvl_pairs": st["lfnp"][t].item(),
+                                        **{f"lvl_{x}": fit[x][t].item() for x in ("a", "f", "b", "e", "g")}})
         self._fwd = {}
         if recs:
             self.last_forward_est = self._emit_side_event(
                 "forward_est", list(recs.values()), step,
                 {"delta": self._dense_delta(), "fit_step": fit_step, "l_every": self.FWD_L_EVERY},
-                lambda key: key.startswith("Jhat_"))
+                lambda key: key.startswith(("Jhat_", "level", "lvl_")))
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
@@ -7827,6 +8048,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._u16_sync(s)
         self._dense_after_load()                # after the cache clear: the seed reads the loaded U
         self._fwd = {}                          # lowrank_forward_est: the open interval is dropped (not checkpointed)
+        self._lvl_after_load()
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
         if self._lf_on:
@@ -8272,6 +8494,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     break
                 U = g[side][0][j]
                 K = (self._store(list(idxs), side)["FK" if self._lf_on else "K"][j])
+                if self._lvl_on:      # lowrank_level_fit: the deployed weights (the metric up to its overall scale)
+                    K = K / self._store(list(idxs), side)["lvl"][j]
                 return D.square().reciprocal().cpu(), U.float().cpu(), K.float().cpu()
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True))
         return D.square().reciprocal().cpu(), None, None
@@ -9040,6 +9264,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 continue
             else:
                 U, lam = self._U(s), s["K"]
+                if self._lvl_on:      # lowrank_level_fit: the complement at level ℓ, as K / ℓ (overall scale immaterial)
+                    lam = lam / s["lvl"].unsqueeze(-1)
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
             if self._dense:           # lowrank_dense_ref: `_lowrank_isqrt` applies I + Th (= C^-1/2) instead
                 out[side + "_dn"] = s["Th"]
@@ -9213,6 +9439,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             U = lr[side][0] if (lr is not None and not self._lf_on) else self._U(s)
             G = self._G(s, idxs, side)
             legacy = [j for j, i in enumerate(idxs) if f"lrOm_{side}" in self.pair_state[i]]
+            if self._lvl_on:    # lowrank_level_fit: this update against the previous one, off the deployed basis
+                self._lvl_observe(s, Z, U, cb)
             # compact: Ny is stored bf16; each update is formed in fp32 and rounded once
             # (offline, bf16 round-to-nearest matched fp32: scripts/diag/sketch_stride.py)
             if self._ny_resid:
@@ -9443,7 +9671,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         self._pq_select(s, js, step)
                     if self._shadow:    # lowrank_dense_shadow: the pre-refresh U, Dw the level diagnostics need
                         pre = {"js": list(js), "P": self._shadow_pre(s, js, idxs, side)}
+                    if self._lvl_on:    # lowrank_level_fit: the closing interval's ratio, from its own U, K
+                        lvl_fit = self._lvl_fit(s, self.lowrank_level_rule)
                     self._refresh_members(idxs, js, side, dkey, s, step)
+                    if self._lvl_on:    # ... deployed with the new fit; the next interval opens on the new basis
+                        self._lvl_deploy(s, idxs, side, dkey, js, lvl_fit, step)
                     if self._dense:     # lowrank_dense_ref: C^-1/2 of the same members, at the same cadence
                         shadow = None
                         if self._shadow:    # the MM shadow first, then the scores against the new C
@@ -9680,7 +9912,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         lowrank_diag_mm (the k largest λ are kept then, and Dw <- D_new)."""
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
-        sel = torch.argsort(lam if dmm is not None else lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
+        top = dmm is not None or self.lowrank_select == "top"       # largest λ (lowrank_diag_mm, lowrank_select)
+        sel = torch.argsort(lam if top else lam - 1 - lam.log(), dim=-1, descending=True)[:, :k]
         lam_k = torch.gather(lam, 1, sel)
         U = Qg @ torch.gather(V, 2, sel.unsqueeze(1).expand(-1, V.shape[1], -1))
         if over:
@@ -19874,6 +20107,9 @@ def build_optimizer(
     lowrank_dense_damping: float | None = None,
     lowrank_dense_shadow: bool = False,
     lowrank_forward_est: bool = False,
+    lowrank_level_fit: bool = False,
+    lowrank_select: str = "kl",
+    lowrank_level_rule: str = "r1p",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -19955,9 +20191,11 @@ def build_optimizer(
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
-                      "lowrank_forward_est"} - CONFIG_FIELDS
+                      "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
+                      "lowrank_level_rule"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
-                           or lowrank_forward_est):
+                           or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
+                           or lowrank_level_rule != "r1p"):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")

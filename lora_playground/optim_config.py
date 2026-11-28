@@ -204,6 +204,13 @@ class OptimizerConfig:
     # kl-lowrank-polar-lora diagnostic: unbiased forward estimate (later sketch updates' rows, consecutive pairs) of
     # the deployed d-side metric's T-weighted step error and of re-weightings on its basis; one event per refresh.
     lowrank_forward_est: bool = False
+    # kl-lowrank-polar-lora: deploy each refresh's (U, K) with the complement's level fitted on the closing interval
+    # (w0 = (a - e) / b from consecutive sketch updates; K <- K / level); and the Ritz-pair selection (kl | top).
+    lowrank_level_fit: bool = False
+    lowrank_select: str = "kl"
+    # lowrank_level_fit's rule: "r1p" (the two-atom cone w P + κ U K^-1 Uᵀ, ratio κ / w from its 2 x 2 normal
+    # equations) or "ls" (one parameter with K frozen, w = (a - e) / b: not scale closed, for comparison).
+    lowrank_level_rule: str = "r1p"
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
