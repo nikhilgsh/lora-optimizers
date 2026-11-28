@@ -1,0 +1,7 @@
+  step 200 k 256 start polon  J0 0.2453 -> 0.2364  (75 evals, 0.3s, last chunk gain 6.0e-08)
+  step 200 k 256 start mm     J0 0.2368 -> 0.2368  (23 evals, 0.1s, last chunk gain 3.0e-07)
+  step 200 k 256 round 0: joint 0.2364, exact top-k at its diagonal 0.2363, re-optimized 0.2363 (15 evals)
+  step 200 k 256 fp64 polish of the best start (polon): 0.23634 -> 0.23629 (263 evals, 9 chunks of 25, last chunk gain 3.4e-08, 5s)
+## 3.q_proj.A step 200: J_diag1 0.863 diag_opt 0.699 | k256: polon1 0.272 polonz 0.245 mm 0.237 joint 0.236 (polon, spread 0.000) topk@jointdiag 0.236  [8s, fp32-fp64 4.6e-08]
+JOINT_CEILING_OK 3.q_proj.A rows 1 of 1 total 10s
+EXIT rc=0
