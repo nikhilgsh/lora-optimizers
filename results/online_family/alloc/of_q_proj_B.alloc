@@ -1,0 +1,13 @@
+# PURPOSE: replay test of ONLINE stochastic minimization of the unbiased different-updates objective over the diagonal + rank-256 d-side family (every block, directions included, takes a Newton-scaled step with the running average's own gain at every update; consecutive-pair and all-lags-buffer partners), scored by J-cross on streams 4,5 at steps 128/200/250/300 next to polon, the d1_nm algorithm, F1 and F0, plus the per-update signal-to-noise of the directions gradient, lag dependence, and the all-pairs batch limit (3.q_proj.B; interactive debugging of the replay script on this side first)
+# REUSE_CHECK: results/consistent_alt has one line-searched direction step per refresh from 16-24 disjoint pairs (rejected) and the pooled 30-sweep ceiling; results/family_floor has F1/F0; derivation considered: whether per-update small steps averaged over the ~100-update memory extract the directions signal depends on the per-pair variance of the directions gradient versus its squared norm, which no stored result measures (gradients were not saved), so it cannot be derived
+# PREDICTION: the consecutive-pair rule moves the subspace by noise more than signal and scores at or above top-256 at the same diagonal; the all-lags buffer rule lowers the score below top-256 on up_proj.B and q_proj.B by less than half the F1-F0 gap; pairs needed for SNR 1 of the directions gradient exceed the 50 fit updates in memory for consecutive pairs
+# COST_CUTS: seeds=1; steps=one replay to step 300 with 4 score steps; amortize=one replay, one sketch and one buffer shared by 10 variants; one_run=all variants, references and the three diagnostics in one process per side; downscale=formulas checked on CPU at d=40 float64 first, widths not reduced (the gap depends on d and k/d)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:58:00
+--job-name=of_q_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/hold_alloc.sh
