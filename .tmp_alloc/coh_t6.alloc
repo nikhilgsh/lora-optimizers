@@ -1,0 +1,13 @@
+# PURPOSE: arm T6 of the coherent-rule training test: the per-update tracker that re-expresses its (U, K, level) in each block's diagonal before the update (--lowrank_track oi --lowrank_track_rebase: U <- orth(S U), Rayleigh quotients and the trace identity on S N S, s = (D_old / D_new)^1/2), llama32 openmath r256 b16 to step 600, same seed and launcher as the on-disk arms; an audit found the tracker whitens by the current diagonal while its state stays in earlier ones
+# REUSE_CHECK: results/dmm_short/kl_k3.out is the tracker without re-basing (not rerun); no on-disk log holds the per-update change of the diagonal, so the size of the mismatch is not known; derivation considered: the error of the un-rebased state is first order in log s per update and accumulates over 1 / (1 - beta) updates, but log s itself is a measurement (logged here as rebase_rms_log_s)
+# PREDICTION: rebase_rms_log_s_centred below 0.01 per update after step 200 (the diagonal is a 100-step average), so eval loss within 0.001 of kl_k3 (0.5374/0.5109/0.4948/0.4824/0.4733/0.4655), sign not predicted; a larger difference means the coordinate mismatch matters early, where the diagonal moves fastest
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=references on disk, not rerun; one_run=evals, the diagonal's per-update change, levels, held-out scale and forward estimates from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_t6
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t6 600 --lowrank_forward_est --lowrank_track oi --lowrank_track_rebase --lowrank_track_log_every 100
