@@ -307,6 +307,7 @@ def run_one_train_step(
     pre_step_callback: Callable[[], None] | None = None,
     capture_factor_microbatch_grads: bool = False,
     step_fn: Callable[[], None] | None = None,
+    grad_probe: Callable[..., None] | None = None,
 ) -> tuple[float, int, Iterator, dict]:
     """One macro-step of training (train.py only).
 
@@ -324,6 +325,11 @@ def run_one_train_step(
     Caller is responsible for: scheduler.step(), profiler.step(),
     eval cadence, JSONL logging, wandb. Bench does NOT use this helper —
     its specialized timing harness is in scripts/bench/bench_optimizer_step.py.
+
+    grad_probe (diagnostic, --grad_proj_dump): called immediately before optimizer.step() with
+    clip_coef (the global-norm clip coefficient, 1.0 without clipping), grad_l2 (pre-clip global norm) and
+    grad_scale (the fused-clip tensor the optimizer multiplies into p.grad where it reads it, else None, in which
+    case p.grad already holds the consumed gradient). Read-only; it does not change the fused-clip decision.
     """
     with prof_range("zero_grad"):
         optimizer.zero_grad(set_to_none=True)
@@ -465,6 +471,10 @@ def run_one_train_step(
     if hasattr(optimizer, "set_step_loss"):
         # Polyak-step wrappers (schedule_free.ScheduleFreeWrapper) need F_t, the loss whose gradient is in p.grad.
         optimizer.set_step_loss(grad_loss_sum / grad_accum_steps)
+    if grad_probe is not None and not overlap:
+        _g_l2 = norm_stats.get("grad_l2", float("nan"))
+        _coef = (min(1.0, max_grad_norm / (_g_l2 + 1e-6)) if (max_grad_norm and max_grad_norm > 0) else 1.0)
+        grad_probe(clip_coef=_coef, grad_l2=_g_l2, grad_scale=optimizer.grad_scale_buf if fused else None)
     try:
         # step_fn: opt-in timing wrapper (lora_playground/optim_step_timing.py); None = production.
         if overlap:          # already ran, overlapped with backward; keep the timer's ranges and syncs

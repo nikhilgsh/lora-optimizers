@@ -1,6 +1,7 @@
 import argparse
 import json
 import contextlib
+import functools
 import math
 import os
 import shlex
@@ -1092,6 +1093,19 @@ def make_parser():
     parser.add_argument("--save_adapter_dir", type=str, default=None,
                         help="Directory for --save_adapter_steps (put it on ceph, outside --checkpoint_dir, which "
                              "a clean finish deletes).")
+    parser.add_argument("--grad_proj_dump", type=str, default=None,
+                        help="Diagnostic (lora_playground/grad_proj.py): directory for per-step projections P = G Q of "
+                             "the optimizer-consumed (post-clip, pre-momentum) gradient of each side listed in "
+                             "--grad_proj_basis, with ||G||_F^2 and the residual ||G - G Q Q^T||_F^2. Read-only: "
+                             "parameters are bitwise those of the run without it.")
+    parser.add_argument("--grad_proj_basis", type=str, default=None,
+                        help="Torch file {'bases': {'<module>:<A|B>': Q (d x m, orthonormal, fp32)}} "
+                             "(scripts/diag/make_grad_proj_basis.py). Rows as the optimizer orients them: A side "
+                             "G = A.grad (r x d_in), B side G = B.grad^T (r x d_out).")
+    parser.add_argument("--grad_proj_every", type=int, default=1,
+                        help="Dump every K-th optimizer step (with --grad_proj_dump).")
+    parser.add_argument("--grad_proj_flush_every", type=int, default=100,
+                        help="Buffered steps per dump file (also flushed at every checkpoint save and at exit).")
     parser.add_argument("--activation_step_out", type=str, default=None,
                         help="JSON path for the per-pair --activation_step_batches results.")
     parser.add_argument("--update_noise_out", type=str, default=None,
@@ -3830,6 +3844,16 @@ def main():
         if not args.save_adapter_dir:
             raise ValueError("--save_adapter_steps needs --save_adapter_dir")
         adapter_steps = {int(x) for x in args.save_adapter_steps.split(",") if x.strip()}
+    grad_proj = None
+    if args.grad_proj_dump:
+        if not args.grad_proj_basis:
+            raise ValueError("--grad_proj_dump needs --grad_proj_basis")
+        if is_main():
+            from lora_playground.grad_proj import GradProjDumper
+            grad_proj = GradProjDumper(collect_lora_pairs_named(model), args.grad_proj_basis, args.grad_proj_dump,
+                                       every=args.grad_proj_every, flush_every=args.grad_proj_flush_every)
+            log_event({"event": "grad_proj_start", "step": start_step, "out": args.grad_proj_dump,
+                       "basis": args.grad_proj_basis, "sides": grad_proj.meta_sides})
     merged_pairs = None
     gauge_rec = gauge_pairs = None
     if args.gauge_log_out:
@@ -3956,6 +3980,8 @@ def main():
                 and heldout_batch is not None
             ),
             step_fn=None if step_timer is None else step_timer.step_fn(step),
+            grad_probe=(None if grad_proj is None or not grad_proj.due(step)
+                        else functools.partial(grad_proj.record, step)),
         )
         if persist_probe is not None:
             persist_probe.post()
@@ -4343,6 +4369,8 @@ def main():
             and (step % ckpt_every == 0 or step == args.max_steps or yield_now
                  or step in ckpt_extra)
         ):
+            if grad_proj is not None:
+                grad_proj.flush()          # the dump never lags the resume point
             try:
                 save_checkpoint(
                     ckpt_dir_for_step(args.checkpoint_dir, step),
@@ -4398,6 +4426,8 @@ def main():
             run_completed_cleanly = False          # retain checkpoints
             break
 
+    if grad_proj is not None:
+        grad_proj.flush()
     if profiler is not None:
         profiler.stop()
     if wandb_run is not None:
