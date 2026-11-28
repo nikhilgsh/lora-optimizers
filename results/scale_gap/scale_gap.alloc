@@ -1,0 +1,13 @@
+# PURPOSE: find why the replay's held-out scale tr(YT)/d is 1.05-2.39 in-sample and 0.82-1.16 cross-fitted when docs/notes/dside_metric_coherent.md predicts 1.02 and 1.000: per-block variance of second moments, row fourth moments, block/row/chunk bootstraps with refit, drift of the fresh window, D from a disjoint stream, sketch vs exact basis, on the captured rows of six layer-3 sides (scripts/diag/scale_gap.py)
+# REUSE_CHECK: results/online_linear/*.json hold only the point values of the scale (no standard error, no variance of block statistics, no bootstrap); results/jx_noise holds lag dependence of the quadratic score only; derivation considered: Proposition 6 with an effective sample size cannot be evaluated without the measured block-to-block variance of s_ij, which no file on disk has, and the d = 512 CPU run of this script shows that variance is 80x the Gaussian value, so it must be measured per side
+# PREDICTION: variance of block second moments is 10-100x the Gaussian-row value on every side (n_eff of a few to a few tens of rows per block), mostly from dependence between the rows of one block and not from one row's fourth moment; the flat formula with that variance lands within its bootstrap spread of the observed in-sample scale; the fresh scale against held-out blocks of the same window is within 2 s.e. of 1 and its deviation against the running average is drift (below 1 on A sides, above 1 on B sides)
+# COST_CUTS: seeds=1 (the captured run); steps=300 of the 400 captured, three read-out steps; amortize=six sides as six processes on one card, one replay pass per side feeding all read-outs; one_run=observed scales, variances, bootstraps and fresh windows from the same pass; downscale=bootstrap replicates 3 at d=8192 (eigh-bound), 40-200 at d<=2048
+-p gpu
+-N1
+-G1
+--mem=96G
+-c12
+-C rtxblackwell
+--time=00:56:00
+--job-name=scale_gap
+# WORKER: bash /mnt/home/nghosh/.tmp_scripts/hold_alloc.sh
