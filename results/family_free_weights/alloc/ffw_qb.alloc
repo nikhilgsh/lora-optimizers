@@ -1,0 +1,13 @@
+# PURPOSE: test whether the joint-subspace gain of the within-family optimum (results/family_cross_optimum: .353 vs .383 top-256 at D* on 3.up_proj.B, .247 vs .276 on 3.q_proj.B) is an artifact of the one-sided weight parametrization: refit with a sign-free positive-definite core, same streams, undamped target, cross-validated stop
+# REUSE_CHECK: results/family_cross_optimum holds only the one-sided fit and its residuals (weights residual .08-.15 unexplained); derivation considered: the sign-free optimum is a different nonconvex minimum over (diagonal, basis, full k x k core) and cannot be derived from the stored one-sided optimum or its residuals
+# PREDICTION: the sign-free optimum scores within .005 of the one-sided one; fewer than 30 of 256 directions sit at the old boundary; top-256 with a refitted core at D* stays > .02 worse than the optimum on both sides (the subspace effect is real)
+# COST_CUTS: seeds=1; steps=1 (step 200); amortize=one replay pass and one eigendecomposition per side shared by all starts; one_run=one-sided fit, sign-free fit, validation folds, refits and residuals in one process; downscale=none (the effect was measured at d=8192 and d=2048 only)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:40:00
+--job-name=ffw_qb
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fw_run.sh family_free_weights family_free_weights 3.q_proj.B

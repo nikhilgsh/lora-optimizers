@@ -1,0 +1,13 @@
+# PURPOSE: replay test of a consistent alternating scheme for the diagonal + rank-256 d-side metric in which every block (directions from the cross-step gradient Z_s^T (M_st P_t), level and weights by normal equations, diagonal by line search along log h) follows the unbiased different-updates objective; deployable statistics (consecutive pairs since the last refresh) against the pooled-statistics ceiling, polon, polon + level and the joint optimum, at steps 200, 250, 300
+# REUSE_CHECK: results/dmm_conditions holds level, weights and diagonal blocks on polon's own basis only (the basis block there is polon's refresh) and results/family_cross_optimum holds the L-BFGS joint optimum; derivation considered: whether block-wise steps with forward line searches reach that optimum, and how much the directions block contributes, depends on the noise of pair statistics from 16-24 pairs and cannot be derived from either result
+# PREDICTION: with pooled statistics ten sweeps reach within .005 of the joint optimum on both sides; with deployable statistics the directions step is accepted with a small step and closes less than a third of the polon-to-optimum gap after three refreshes; no scheme is worse than polon by more than .002
+# COST_CUTS: seeds=1; steps=3 refreshes (200, 250, 300) from one replay pass; amortize=one replay and one polon sketch shared by 17 schemes; one_run=all schemes, both statistics backends and all references in one process per side; downscale=none (gap measured at d=8192 and d=2048), formulas checked by a CPU self-test at d=40 first
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=calt_gate_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/fw_run.sh consistent_alt consistent_alt 3.gate_proj.B
