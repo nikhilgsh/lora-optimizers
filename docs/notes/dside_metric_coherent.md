@@ -2,7 +2,8 @@
 
 One side of an adapter has width $d$ and receives, at update $s$, a block of gradient rows $Z_s\in\mathbb R^{r\times d}$
 with $S_s:=Z_s^\top Z_s$. The optimizer multiplies the gradient by a $d\times d$ inverse metric $Y$. We state one
-estimation problem for $Y$, solve it, and mark every piece of the deployed rule as derived from it or as open.
+estimation problem for $Y$, solve it, derive a per-update rule from it, and give the status of every detail of the
+code that implements that rule.
 
 ## 1. Model, family and criterion
 
@@ -24,6 +25,11 @@ We call $\ell$ the level and $C:=D^{-1/2}MD^{-1/2}$ the whitened estimate, with 
 $\lambda_1\le\dots\le\lambda_d$ and eigenvectors $v_i$. The optimizer applies $Y$ in total, half before the polar step
 and half after, so the unrestricted ideal is $Y=T^{-1}$.
 
+**Constraint.** The constrained family adds $K_i\ge\ell$ for every $i$ to (1). Then
+$Y^{-1}=D^{1/2}\bigl(\ell I+U(K-\ell I)U^\top\bigr)D^{1/2}$ is a diagonal matrix plus a positive semidefinite matrix of
+rank $k$, which for fixed $D$ is the covariance of probabilistic PCA in $D$-scaled coordinates. The constraint is a
+modelling choice, and Section 4 states what depends on it.
+
 **Criterion.** For a positive definite matrix $A$,
 
 $$\Phi(Y;A):=\operatorname{tr}(YA)-\log\det Y,\qquad \Phi(Y;T)-d-\log\det T=2\,\mathrm{KL}\bigl(N(0,T)\,\|\,N(0,Y^{-1})\bigr). \tag{2}$$
@@ -35,26 +41,28 @@ Donoho, Gavish and Johnstone (arXiv 1311.0851, their Section 3), (2) is the entr
 We choose (2) for two properties: its unrestricted minimizer is the matrix the optimizer should apply, and it is
 linear in $A$. The linearity carries the unbiasedness lemma, the gap identity (4) and the online rule (6).
 
-**The problem.** Minimize $\Phi(Y;T)$ over the family (1). The estimator minimizes $\Phi(Y;M)$ over (1).
+**The problem.** Minimize $\Phi(Y;T)$ over the constrained family. The estimator minimizes $\Phi(Y;M)$ over it.
 
 **Assumptions**, each used only where cited.
 
 - **(A1)** $M\succ0$. If $M$ is singular and $k$ is positive, $\Phi(\,\cdot\,;M)$ is unbounded below on (1), since
   a column $u_i$ in the null space with $K_i\to0$ sends $\Phi\to-\infty$. *Violated* when the running average holds
-  fewer than $d$ effective rows, and the deployed damping acts on $D$ only. *Untested.*
-- **(A2)** $D$ does not depend on the data. *Violated:* the deployed $D$ is the damped diagonal of $M$.
+  fewer than $d$ effective rows. *Untested.*
+- **(A2)** $D$ is fixed before the data. *Violated:* the code whitens with a damped running diagonal of the
+  same rows (Table 4), so the family itself moves with the data.
 - **(A3)** $M$ is the average of $n$ independent $N(0,T)$ rows. *Violated:* rows of one block share a batch, $T_s$
   drifts, and no bound on fourth moments is known. *Untested.*
 
 ## 2. Unbiasedness
 
 **Lemma 1 (unbiasedness).** If $Y_s$ is $\mathcal F_{s-1}$-measurable, then
-$\mathbb E[\Phi(Y_s;S_s)\mid\mathcal F_{s-1}]=\Phi(Y_s;T_s)$. For a fixed $Y$, $\mathbb E\,\Phi(Y;M)=\mathbb E\,\Phi(Y;T)$.
+$\mathbb E[\Phi(Y_s;S_s)\mid\mathcal F_{s-1}]=\Phi(Y_s;T_s)$. For a $Y$ fixed before the data, $D$ included, $\mathbb E\,\Phi(Y;M)=\mathbb E\,\Phi(Y;T)$.
 
 *Proof.* $\Phi(Y_s;S_s)-\Phi(Y_s;T_s)=\operatorname{tr}\bigl(Y_s(S_s-T_s)\bigr)$ has conditional mean zero, and the
 second claim sums the first with weights $\rho\beta^{t-s}$. ∎
 
-The lemma requires second moments only: no independence across updates and no product of two updates.
+The lemma requires second moments only: no independence across updates and no product of two updates. It does
+not cover a member whose $D$ is computed from $M$.
 
 **Remark (the quadratic objective).** A second criterion with the same unrestricted minimizer is
 
@@ -69,7 +77,7 @@ primary criterion because the lemma holds without that assumption.
 
 Let $c_i:=u_i^\top Cu_i$ and $f(x):=x-\log x-1$, which is convex and vanishes only at its minimizer $x=1$.
 
-**Theorem 2 (minimizer).** Assume (A1).
+**Theorem 2 (minimizer).** Assume (A1). Parts (a)–(e) concern family (1) without the constraint.
 
 - **(a) Weights and level, at any $U$ and $D$.** The unique minimizer of $\Phi(Y;M)$ over $(K,w)$ is
   $K_i=c_i$ and $\ell=\operatorname{tr}(PC)/(d-k)$, and there $\operatorname{tr}(YM)=d$.
@@ -81,6 +89,8 @@ Let $c_i:=u_i^\top Cu_i$ and $f(x):=x-\log x-1$, which is convex and vanishes on
 - **(d) Diagonal, at any $R$.** With $g_j:=D_j^{-1/2}$, $\Phi=g^\top(R\circ M)g-\sum_j\log g_j^2$ is strictly convex
   and coercive. Its unique minimizer is characterized by $(YM)_{jj}=1$ for every $j$.
 - **(e) Gauge.** $(D,w,K)$ and $(D/w,\,1,\,wK)$ give the same $Y$, so the level is the scale of $D$.
+- **(f) Constrained family, at any $D$.** A minimizer over $(U,K,w)$ subject to $K_i\ge\ell$ is the eigenvectors of the
+  $k$ largest eigenvalues with $K_i=\lambda_i$ and $\ell$ the mean of the others.
 
 $$G(j):=(d-k)\log\ell_j-\sum_{i=j+1}^{j+d-k}\log\lambda_i=\Phi-d-\log\det M\ \ge 0,\qquad \ell_j:=\frac1{d-k}\sum_{i=j+1}^{j+d-k}\lambda_i. \tag{3}$$
 
@@ -103,7 +113,10 @@ complement, where the $d-k$ smallest eigenvalues are equal and $G(0)=0$.
 - (d) $\operatorname{tr}(YM)=g^\top(R\circ M)g$. The Schur product theorem applied to $(R-\lambda_{\min}(R)I)\circ M$
   gives $R\circ M\succeq\lambda_{\min}(R)\operatorname{diag}(M)\succ0$. The gradient in $\log g_j$ is twice $(YM)_{jj}$
   minus two.
-- (e) Substitute in (1). ∎
+- (e) Substitute in (1).
+- (f) The constraint makes the $1/K_i$ the $k$ smallest eigenvalues of $R$, so the permutation of (b) pairs them with
+  the $k$ largest $\lambda_i$. At that alignment $\Phi$ is convex in $(w,\eta)$, and its minimizer (a) satisfies the
+  constraint, because each of the $k$ largest eigenvalues is at least the mean of the others. ∎
 
 Condition (d) equates the covariance between coordinate $j$ of a row and coordinate $j$ of the preconditioned row
 with its value under the model $N(0,Y^{-1})$. Its sum over $j$ is the trace identity of (a).
@@ -111,7 +124,8 @@ with its value under the model $N(0,Y^{-1})$. Its sum over $j$ is the trace iden
 **Scope of the theorem.**
 
 - Proved: (a) and (d) are unique blockwise minimizers, and alternating (c) with (d) never raises $\Phi$.
-- Proved: (b) and (c) give a global minimizer at fixed $D$, unique up to repeated $\lambda_i$ and ties in $f$.
+- Proved: (b), (c) and (f) give global minimizers at a given $D$, unique up to repeated $\lambda_i$ and ties.
+- Every part is algebra on the given $M$ and $D$. Reading a minimizer as the M-estimator of (2) requires (A2).
 - Open: existence of a joint minimizer over $(D,U,K,w)$, since (1) is not closed ($D_j\to\infty$ is not excluded).
 - Open: convergence of the alternation to a joint minimizer, since $\Phi$ is not jointly convex.
 
@@ -120,7 +134,7 @@ $(U,K)$ is the eigenvectors of $C$ with the $k$ largest $|1-w\lambda_i|$ and $K_
 
 *Proof.* With $G_U:=U(K^{-1}-wI)U^\top$, $L=\lVert(I-wC)-C^{1/2}G_UC^{1/2}\rVert_F^2$. By the Eckart–Young theorem the best
 symmetric approximant of $I-wC$ of rank $k$ is its part on the $k$ eigenvalues of largest modulus. The approximant equals
-$C^{1/2}G_UC^{1/2}$ with $U$ the corresponding eigenvectors and $K_i=\lambda_i$, which (1) admits. ∎
+$C^{1/2}G_UC^{1/2}$ with $U$ the corresponding eigenvectors and $K_i=\lambda_i$, which (1) admits and which need not satisfy the constraint. ∎
 
 Both criteria therefore return eigenvectors of $C$ with $K_i=\lambda_i$, and differ in the four rows of Table 1.
 
@@ -133,34 +147,31 @@ Both criteria therefore return eigenvectors of $C$ with $K_i=\lambda_i$, and dif
 | diagonal condition | $(YM)_{jj}=1$ | $(YM)_{jj}=(YMYM)_{jj}$ |
 | weights at a basis that is not an eigenbasis | $K_i=c_i$ | $\sum_m(u_i^\top Cu_m)^2(K_m^{-1}-w)=c_i-w\,u_i^\top C^2u_i$ |
 
-**Remark (related models).** With $D$ fixed and the added constraint $K_i\ge\ell$, $Y^{-1}$ is the covariance of
-probabilistic PCA in $D$-scaled coordinates. Family (1) also admits $K_i<\ell$, which is why (c) can retain bottom
-eigenvalues. The published solution of probabilistic PCA was not checked against its source and is not used.
+## 4. Selection: unit level, fitted level and the constraint
 
-## 4. The deployed rule as a partial solution
+**Corollary 4 (exact eigenpairs of $C$ at one $D$).**
 
-**Corollary 4.** At unit level and fixed $D$, the minimizer of $\Phi(Y;M)$ over $(U,K)$ is the eigenvectors of $C$ with
-the $k$ largest $f(\lambda_i)$ and $K_i=\lambda_i$. For $k=0$ the minimizer over $D$ is $D/w=\operatorname{diag}M$.
+- (i) *Unit level, no constraint.* The minimizer over $(U,K)$ is the $k$ largest $f(\lambda_i)$ with $K_i=\lambda_i$. It
+  retains an eigenvalue below one whenever that eigenvalue's $f$ is among the $k$ largest.
+- (ii) *Fitted level, no constraint.* The minimizer is the scan of Theorem 2(c). It is the $k$ largest eigenvalues
+  if and only if $j=0$ minimizes $G$.
+- (iii) *Constrained family.* The minimizer is the $k$ largest eigenvalues at the fitted level, by Theorem 2(f).
 
-The retained eigenvectors of the whitened running average are thus the exact minimizer of an unbiased estimate of the
-population criterion, that is, the M-estimator of (2). The deployed rule solves the $(U,K)$ block and holds the
-diagonal block, whose scale is the level by part (e), at its solution for $k=0$.
+The three items restate parts (b), (c) and (f) of Theorem 2 for the eigenpairs of $C$.
 
-**Table 2. Status of each piece of the deployed rule.**
+The function $f$ grows without bound as its argument approaches zero, so (i) favours small eigenvalues of a noisy $C$.
+Table 2 reports a simulation of the three rules with $D=\operatorname{diag}M$, which violates (A2).
 
-| piece | status |
-|---|---|
-| directions are eigenvectors of $C$ | derived, Theorem 2(b), under (A1) |
-| weights $K_i$ are the Ritz values | derived, Theorem 2(a) |
-| retained set is the $k$ largest $f(\lambda_i)$ | derived at unit level (Corollary 4); not the joint optimum (c) |
-| unit level and $D=\operatorname{diag}M$ | derived for $k=0$ only; with $k>0$ they satisfy neither (a) nor (d) |
-| relative damping of $D$ | open |
-| randomized sketch in place of exact eigenpairs | open: no bound on $\Phi$ at the sketch's basis and Ritz values |
-| refresh interval of $(U,K)$ while $D$ moves every update | open |
-| rank $k$ and decay $\beta$ | problem parameters, not derived |
+**Table 2. Selection in simulation** (Gaussian rows, small $d$, sizes in the check script; the last three columns
+are the mean of $\Phi(\hat Y;T)$ above its unrestricted minimum).
 
-When $C$ has a unit diagonal, the mean of all $\lambda_i$ is one. Unit level is then the mean of the whole spectrum,
-where (a) requires the mean of the complement.
+| population spectrum of $C_0$ | rows | (i) retains an eigenvalue below one | (ii) retains bottom eigenvalues | (i) | (ii) | (iii) |
+|---|---|---|---|---|---|---|
+| flat complement, six eigenvalues from 3 to 12 | 1000 | all trials | no trial | 5.10 | 1.18 | 1.18 |
+| identity | 125 | all trials | all trials | 7.34 | 7.97 | 2.16 |
+
+Neither unconstrained rule returns the $k$ largest eigenvalues in general. The rule that always does is the
+constrained minimizer (iii), and Section 6 derives the per-update rule against it.
 
 ## 5. Finite samples
 
@@ -214,8 +225,8 @@ independent).
 | diagonal, if solved by (d) with $T^{-1}$ in the family | $d-1$ | 0.040 | 0.16 | 0.64 |
 | held-out scale, one plus gap$/d$, without the diagonal | | 1.015 | 1.019 | 1.020 |
 
-The directions carry almost all of the gap and the scalars almost none. The gap of the deployed
-$D=\operatorname{diag}M$ with $k>0$ and the gap of the selection are not derived.
+The directions carry almost all of the gap and the scalars almost none. The gap of a $D$ computed from the data and the
+gap of the selection are not derived.
 
 **Proposition 7 (cross-fitted scalars).** Let $\hat U$ be any basis and $C'$ a whitened second moment with
 $\mathbb E[C'\mid\hat U]=C_0$. Set $\tilde K_i:=\hat u_i^\top C'\hat u_i$ and $\tilde\ell:=\operatorname{tr}(\hat PC')/(d-k)$.
@@ -248,7 +259,7 @@ scalars. It leaves the excess of $\hat U$ over the population eigenvectors, and 
   Blocks arrive one by one, so dependence through $C$ only is a restriction. Without (A3) a block-level estimator such
   as the cross-fitted one can carry information that $M$ lacks.
 
-## 6. One online rule
+## 6. The per-update rule
 
 The state $(D,U,K,\ell)$ models the whitened running average by $N:=R^{-1}=\ell P+UKU^\top$. With
 $\tilde Z:=Z_sD^{-1/2}$, the rule replaces the unstored average in $M_s=\beta M_{s-1}+\rho S_s$ by $N$, which defines
@@ -278,17 +289,54 @@ with an error bound.
 - **One power step** replaces the eigendecomposition of Theorem 2(b).
 - **$\beta N$ replaces $\beta M_{s-1}$.** The discarded $M_{s-1}-N$ is the complement's deviation from $\ell P$, the
   coupling $PCU$ and the off-diagonal of $U^\top CU$.
-- **Selection.** By (iv) the rule holds only the top set. It cannot hold bottom directions that Theorem 2(c) may
-  select, and it never evaluates $G$.
+- **Selection.** By (iv) the rule holds only the top set, the constrained minimizer of Theorem 2(f). It does not
+  enforce $K_i\ge\ell$ away from that fixed point.
 - **Weights at the moved basis.** $K^+$ is exact at $U$ and is attached to $U^+$. Its distance from the Rayleigh
   quotients at $U^+$ is of order $\rho^2$. Reading block $s$ at $U^+$ would break the measurability the lemma requires.
 - **Convergence** of the stochastic recursion at constant $\rho$ is not proved.
 - **The diagonal** is not updated by (6).
 
-## 7. Open gaps
+Table 4 gives the status of every detail of the code that runs (6). Its diagonal is $D_q:=q/q_{\max}+\delta$, where
+$q$ is the running average of the squared entries of the rows and $\delta$ a damping constant.
+
+**Table 4. Status of each detail of the per-update rule as coded.**
+
+| detail | status |
+|---|---|
+| $K^+$ and $\ell^+$ of (6) | follows from the criterion: Proposition 8(i) |
+| block $s$ is read at the state before it and committed after the step | follows: the measurability Lemma 1 requires |
+| $U^+$ computed as the QR factor of $U+\tfrac\rho\beta\tilde Z^\top\tilde ZUK^{-1}$ | exact: a positive column scaling keeps the QR factor |
+| one power step per block | approximation, no error bound |
+| $\beta N$ in place of $\beta M_{s-1}$ | approximation, no error bound |
+| $K^+$ attached to $U^+$ | approximation of order $\rho^2$ |
+| the $k$ largest eigenvalues | follows for the constrained family: Theorem 2(f), Proposition 8(iv); $K_i\ge\ell$ is not enforced |
+| the step applies $K_i/\ell$ at unit level, that is $\ell Y$ | open: relies on the step rule ignoring a side's scale, not verified here |
+| rows are whitened by $D_q$ times a scalar, read before block $s$ | modelling choice; violates (A2); not Theorem 2(d) for $k>0$; open |
+| the step applies the current $D_q$, also read before its own block | same diagonal as the whitening of that block; the state mixes blocks whitened by earlier $D_q$: open |
+| $\beta$ (curvature decay to the power of the update stride), $k$, $\delta$ | free modelling choices |
+| start: the sketch-based optimizer runs to its first refresh at update 64 or later, whose $(U,K)$ with $\ell=1$ is the initial state | free choice; the initial state is in another diagonal (Section 7); transient not bounded: open |
+| two Cholesky-QR passes in float32 | numerical choice; orthonormality is bounded by a unit test only |
+| $Z_s$ is the factor gradient divided by $\sqrt r$, with no $r$-side preconditioner | definition of $S_s$ |
+
+## 7. Relation to the sketch-based optimizer
+
+The default optimizer keeps a randomized sketch and refreshes $(U,K)$ periodically. It differs from the exact
+unit-level rule of Corollary 4 in five ways, and no result above covers any of them.
+
+- (a) At each refresh the sketch is reset to the rank-$k$ model with an identity complement applied to new probes.
+  After the first refresh the sketched matrix is a running average of that model and the later blocks, not $C$.
+- (b) Rows are whitened by the raw running diagonal frozen at the last refresh, while the step applies $D_q$.
+- (c) The weights are Ritz values of a Nyström reconstruction on the sketch's span, floored, not $u_i^\top Cu_i$.
+- (d) The $k$ largest $f$ are selected among the Ritz values of the sketch's span, not among the $d$
+  eigenvalues of $C$. A range finder favours directions of large eigenvalue, so the small eigenvalues that the exact
+  unit-level rule retains in Table 2 need not appear among its Ritz values. That effect was not measured here.
+- (e) $U$ is stored in 8-bit integers with per-block scales, and the sketch in 16-bit floats.
+
+
+## 8. Open gaps
 
 - **The diagonal.** The two diagonal conditions of Table 1 are different equations, and no result here orders their
-  solutions. The deployed $D$ satisfies neither when $k>0$.
+  solutions. The coded $D_q$ satisfies neither when $k>0$.
 - **The criterion.** $\Phi$ is the Kullback–Leibler divergence from the row distribution to the model and penalizes
   the scale of $Y$. At its best scale, $L$ is a decreasing function of the cosine between $T^{1/2}YT^{1/2}$ and $I$.
   Each is a proxy for training loss, and only a training run that changes a row of Table 1 discriminates between them.
@@ -296,18 +344,19 @@ with an error bound.
 - **Drift.** $T$ is defined through $\beta$. No result relates $T$ to the second moment that the next update meets.
 - **Fourth moments.** Lemma 1 requires second moments. The variance of $\Phi(Y;M)$ and (5) require
   fourth moments, and (5) is stated for Gaussian rows only.
-- **Existence of a joint minimizer, the damping, the sketch, the refresh interval**, as listed in Sections 3 and 4.
+- **The constraint.** $K_i\ge\ell$ is a modelling choice. Table 2 reports its effect in one simulation only.
+- **Existence of a joint minimizer**, and every row of Table 4 marked open.
 
-## 8. Checks
+## 9. Checks
 
-Table 4 reports one replay with one seed on six sides of the third layer, read at update 250.
+Table 5 reports one replay with one seed on six sides of the third layer, read at update 250.
 
 - *In-sample* is the exact solution of Theorem 2(a,b) on the running average, retaining the top eigenvalues.
-- *Cross-fitted* takes the deployed basis with scalars from the blocks after its refresh.
-- $\Delta J_\times$ is the held-out quadratic score of rule (6) minus that of the deployed rule, with the paired
+- *Cross-fitted* takes the sketch-based basis with scalars from the blocks after its refresh.
+- $\Delta J_\times$ is the held-out quadratic score of rule (6) minus that of the sketch-based optimizer, with the paired
   2 s.e. of the side. No standard error was measured for the held-out scale.
 
-**Table 4. Held-out scale $\operatorname{tr}(YT)/d$, predicted and measured, and $\Delta J_\times$.**
+**Table 5. Held-out scale $\operatorname{tr}(YT)/d$, predicted and measured, and $\Delta J_\times$.**
 
 | side | $d$ | in-sample, (5) flat | in-sample, measured | cross-fitted, Prop. 7 | cross-fitted, measured | $\Delta J_\times$ (2 s.e.) |
 |---|---|---|---|---|---|---|
@@ -330,7 +379,7 @@ condition of $\Phi$ and −.87 for that of $L$. The other five sides are in Tabl
 
 - Identities, (5) against Monte Carlo, and the fixed points of (6): `python scripts/diag/check_dside_coherent.py`
   (float64; last line `DSIDE_COHERENT_OK`).
-- What the optimizer applies and selects: `LowRankCurvatureWhitenLoRA` in `lora_playground/optim.py`, defaults
-  `lowrank_dside_power=1.0`, `lowrank_select="kl"`, `lowrank_level_fit=False`.
-- Table 4: `results/online_linear/summary.txt`, members `batch_top_D0`, `fresh_a`, `adfd_noD`, with its 2 s.e. column.
+- Table 4: `_oi_init`, `_oi_observe`, `_oi_commit`, `_oi_seed` of `LowRankCurvatureWhitenLoRA` in
+  `lora_playground/optim.py` (`--lowrank_track oi`). Section 7: `_refresh_members` and the class docstring there.
+- Table 5: `results/online_linear/summary.txt`, members `batch_top_D0`, `fresh_a`, `adfd_noD`, with its 2 s.e. column.
 - Sources read: arXiv 1311.0851 (Section 3); arXiv 1207.5322 (Section 3.1); arXiv 1611.00798 (equations (9)–(10)).

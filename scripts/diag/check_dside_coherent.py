@@ -184,7 +184,7 @@ def main():
         if name == "flat_bulk":
             check("flat_bulk: the scan retains the k largest eigenvalues", float(j), 0.5)
     gen2 = torch.Generator().manual_seed(1)
-    for dd, kk, tag in ((10, 3, "k <= d/2"), (10, 5, "k = d/2"), (10, 7, "k > d/2, outside the theorem")):
+    for dd, kk, tag in ((10, 3, "k <= d/2"), (10, 5, "k = d/2"), (10, 7, "k > d/2")):
         gap_enum, gap_opt, gap_w1 = 0.0, math.inf, math.inf
         for trial in range(6):
             lam = torch.sort(torch.exp(1.5 * torch.randn(dd, generator=gen2))).values
@@ -414,6 +414,60 @@ def main():
     y1 = (w + (a - w * a2) / a.square()).clone().requires_grad_(True)
     gy1, = torch.autograd.grad(quad(U, y1, w, C), [y1])
     check("... and the one-direction formula w + (a - w a2)/a² does NOT (1 - |gradient| must be < 1)", 1.0 - min(1.0, gy1.abs().max().item()), 1.0)
+
+    print("[9] selection: unit level against the fitted level, and the constraint K_i >= ℓ (Gaussian rows, D = diag M)")
+
+    def pop_excess(V, ret, Kr, ell, C0w):
+        Rr = core(V[:, ret], Kr, 1.0 / ell)
+        return ((Rr * C0w).sum() - torch.linalg.slogdet(Rr)[1] - C0w.shape[0] - torch.linalg.slogdet(C0w)[1]).item()
+
+    gen4 = torch.Generator().manual_seed(4)
+    for name, tau, n in (("flat complement, six large eigenvalues", torch.cat([torch.ones(d - k), torch.tensor([3.0, 4.0, 5.0, 7.0, 9.0, 12.0])]), 1000),
+                         ("identity covariance", torch.ones(d), 125)):
+        trials, b_unit, b_scan, e_unit, e_scan, e_top = 200, 0, 0, 0.0, 0.0, 0.0
+        for _ in range(trials):
+            Qr = orth(d, d, gen4)
+            C0 = (Qr * tau) @ Qr.T
+            Zs = torch.randn(n, d, generator=gen4) @ torch.linalg.cholesky(C0).T
+            Ms = Zs.T @ Zs / n
+            g = Ms.diagonal().rsqrt()
+            lam, V = torch.linalg.eigh(Ms * g[:, None] * g[None, :])
+            C0w = C0 * g[:, None] * g[None, :]
+            idx = torch.argsort(f(lam), descending=True)[:k]
+            b_unit += bool((idx < d - k).any() and (lam[idx] < 1.0).any())
+            e_unit += pop_excess(V, idx, lam[idx], 1.0, C0w)
+            j, _ = scan(lam, k)
+            b_scan += j > 0
+            ret = list(range(j)) + list(range(j + d - k, d))
+            e_scan += pop_excess(V, ret, lam[ret], lam[j:j + d - k].mean(), C0w)
+            top = list(range(d - k, d))
+            e_top += pop_excess(V, top, lam[top], lam[:d - k].mean(), C0w)
+        print(f"       {name}, n = {n}: bottom eigenvalues retained at unit level in {b_unit}/{trials}, by the scan in {b_scan}/{trials};"
+              f" population Φ above its minimum: unit level {e_unit / trials:.2f}, scan {e_scan / trials:.2f}, top-k at the fitted level {e_top / trials:.2f}")
+        check(f"{name}: the unit-level minimizer retains eigenvalues below 1 (1 - fraction of trials)", 1.0 - b_unit / trials, 0.05)
+        if name.startswith("flat"):
+            check("flat complement: the scan at the fitted level returns the k largest (fraction of trials with bottom retained)", b_scan / trials, 0.05)
+            check("flat complement: unit level is worse than top-k at the fitted level on the population criterion", (e_top - e_unit) / trials, 0.0)
+        else:
+            check("identity covariance: the unconstrained scan retains bottom eigenvalues (1 - fraction)", 1.0 - b_scan / trials, 0.05)
+            check("identity covariance: top-k at the fitted level beats the unconstrained scan on the population criterion", (e_top - e_scan) / trials, 0.0)
+    dd, kk, worst_c, n_feas = 10, 3, math.inf, 0
+    for trial in range(40):
+        lam = torch.sort(torch.exp(1.5 * torch.randn(dd, generator=gen4))).values
+        V = orth(dd, dd, gen4)
+        C = (V * lam) @ V.T
+        top = list(range(dd - kk, dd))
+        v_top = phi(torch.ones(dd), V[:, top], lam[top], 1.0 / lam[:dd - kk].mean().item(), C).item()
+        for _ in range(200):                                       # random feasible members: K_i >= ℓ
+            ell = math.exp(torch.randn(1, generator=gen4).item())
+            Kc = ell * (1.0 + torch.exp(torch.randn(kk, generator=gen4)))
+            worst_c = min(worst_c, phi(torch.ones(dd), orth(dd, kk, gen4), Kc, 1.0 / ell, C).item() - v_top)
+        for r_ in itertools.combinations(range(dd), kk):           # eigenvector subsets feasible at their own scalars
+            comp = [i for i in range(dd) if i not in r_]
+            if (lam[list(r_)] >= lam[comp].mean()).all():
+                n_feas += 1
+                worst_c = min(worst_c, phi(torch.ones(dd), V[:, list(r_)], lam[list(r_)], 1.0 / lam[comp].mean().item(), C).item() - v_top)
+    check(f"with K_i >= ℓ, top-k with the Theorem 2(a) scalars is not beaten by 8000 random feasible members or {n_feas} feasible subsets", -worst_c, 1e-10)
 
     print("DSIDE_COHERENT_OK" if OK else "DSIDE_COHERENT_FAILED", flush=True)
     return OK
