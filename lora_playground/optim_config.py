@@ -209,12 +209,18 @@ class OptimizerConfig:
     lowrank_level_fit: bool = False
     lowrank_select: str = "kl"
     # lowrank_level_fit's rule: "r1p" (the two-atom cone w P + κ U K^-1 Uᵀ, ratio κ / w from its 2 x 2 normal
-    # equations) or "ls" (one parameter with K frozen, w = (a - e) / b: not scale closed, for comparison).
+    # equations) or "ls" (one parameter with K frozen, w = (a - e) / b: not scale closed, for comparison); "kl" (the
+    # linear criterion's level, the mean of the complement tr(P C) / (d - k), in-sample at the refresh, with selection
+    # by KL mass at that level) or "klf" (the same, the level then re-estimated from the updates after the refresh).
     lowrank_level_rule: str = "r1p"
     # kl-lowrank-polar-lora with lowrank_level_fit and lowrank_select="top": the d-side diagonal is D0 exp(θ d1), d1 the
     # centred log leftover variance of the refresh's fit and θ one scalar per side fitted from the closing interval's
     # rows by the forward estimate of the refit at θ (held-out acceptance); the rank part is refit in those coordinates.
     lowrank_diag_fit: bool = False
+    # kl-lowrank-polar-lora: "oi" replaces the sketch and its refreshes (after polon's first refresh at a step >= 64)
+    # by the linear criterion's per-update rule: one orthogonal-iteration step of U on β model + (1 - β) block, K by
+    # its running average at the pre-block basis, and the trace-conserving level of the complement (K / level deployed).
+    lowrank_track: str = "off"
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

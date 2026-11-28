@@ -1347,10 +1347,19 @@ def make_parser():
                              "interval's rows, kept in host memory) of the rank part refit at theta from the sketch "
                              "as it stood at the previous refresh, with held-out acceptance. Eager optimizer step "
                              "only. Default off.")
-    parser.add_argument("--lowrank_level_rule", choices=["r1p", "ls"], default="r1p",
+    parser.add_argument("--lowrank_level_rule", choices=["r1p", "ls", "kl", "klf"], default="r1p",
                         help="kl-lowrank-polar-lora --lowrank_level_fit: 'r1p' (default) = the two-atom cone "
                              "w P + kappa U K^-1 U^T fitted jointly (2 x 2 normal equations), level kappa / w; "
-                             "'ls' = one parameter with K frozen, w = (a - e) / b (not scale closed; comparison).")
+                             "'ls' = one parameter with K frozen, w = (a - e) / b (not scale closed; comparison); "
+                             "'kl' = the linear (KL) criterion's level, the mean of the complement "
+                             "tr(P C) / (d - k), in-sample at each refresh, with the Ritz pairs selected by KL mass "
+                             "at that level (needs --lowrank_select kl); 'klf' = the same, the level then "
+                             "re-estimated from the sketch updates after the refresh.")
+    parser.add_argument("--lowrank_track", choices=["off", "oi"], default="off",
+                        help="kl-lowrank-polar-lora: 'oi' = after polon's first refresh at a step >= 64, replace the "
+                             "sketch and its refreshes by the linear criterion's per-update rule (one "
+                             "orthogonal-iteration step of U, running-average K at the pre-update basis, "
+                             "trace-conserving level of the complement). Eager optimizer step only. Default off.")
     parser.add_argument("--lowrank_select", choices=["kl", "top"], default="kl",
                         help="kl-lowrank-polar-lora: which k Ritz pairs a refresh keeps: 'kl' (largest KL mass "
                              "λ - 1 - log λ; default) or 'top' (largest λ).")
@@ -2423,9 +2432,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError("--lowrank_diag_mm_gamma is a kl-lowrank-polar-lora --lowrank_diag_mm (or "
                          "--lowrank_dense_shadow) option")
     if (getattr(args, "lowrank_level_fit", False) or getattr(args, "lowrank_select", "kl") != "kl"
-            or getattr(args, "lowrank_diag_fit", False)) and effective_optimizer != "kl-lowrank-polar-lora":
-        raise ValueError("--lowrank_level_fit / --lowrank_select / --lowrank_diag_fit are kl-lowrank-polar-lora "
-                         f"options, not {effective_optimizer}'s")
+            or getattr(args, "lowrank_diag_fit", False) or getattr(args, "lowrank_track", "off") != "off") \
+            and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError("--lowrank_level_fit / --lowrank_select / --lowrank_diag_fit / --lowrank_track are "
+                         f"kl-lowrank-polar-lora options, not {effective_optimizer}'s")
     if getattr(args, "lowrank_forward_est", False) and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_forward_est is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dense_shadow", False) and not (
@@ -2550,6 +2560,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_select=getattr(args, "lowrank_select", "kl"),
         lowrank_level_rule=getattr(args, "lowrank_level_rule", "r1p"),
         lowrank_diag_fit=bool(getattr(args, "lowrank_diag_fit", False)),    # forwarded both ways (True and False)
+        lowrank_track=getattr(args, "lowrank_track", "off"),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
         lowrank_probe=getattr(args, "lowrank_probe", "gauss"),
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
@@ -2824,6 +2835,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_select": getattr(optimizer, "lowrank_select", getattr(args, "lowrank_select", "kl")),
             "lowrank_level_rule": getattr(optimizer, "lowrank_level_rule", getattr(args, "lowrank_level_rule", "r1p")),
             "lowrank_diag_fit": getattr(optimizer, "lowrank_diag_fit", getattr(args, "lowrank_diag_fit", False)),
+            "lowrank_track": getattr(optimizer, "lowrank_track", getattr(args, "lowrank_track", "off")),
             "lowrank_probe": getattr(optimizer, "lowrank_probe", getattr(args, "lowrank_probe", "gauss")),
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
             "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),
