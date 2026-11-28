@@ -120,8 +120,14 @@ The only $k=512$ runs on disk are in an older recipe (lr 0.01): 0.3561 against 0
 
 - `dside_metric_derivation.md`: two audits; proofs correct, most "derived" labels unearned. Superseded.
 - `dside_metric_coherent.md`: two audits (first version; after three revision rounds). No wrong proof or number;
-  labels honest. Does not yet meet the standard, for gaps 1–3 above. A fourth revision round was in progress at
-  handoff; see the last commits on the branch for its state.
+  labels honest. Does not yet meet the standard, for gaps 1–3 above. The note on the branch is the round-3 version.
+  A fourth round (the second audit's findings) was stopped half-applied and is NOT merged: its uncommitted diff is
+  saved as `results/impl_audit/note_round4_wip.patch` (unreviewed; its check script was not run). The second
+  audit's findings to apply: state the symmetry group in the characterization of $\Phi$ and name the alternative
+  criterion under the smaller group; report all three variants of the finite-sample prediction, not only the one
+  that matches; bring the tracker's status table in line with the code (Section 7); replace "derive" by "state" for
+  the directions step; derive the constraint $K_i\ge\ell$ from well-posedness; state that a minimizer exists on the
+  closure.
 
 ## 7. In progress at handoff
 
