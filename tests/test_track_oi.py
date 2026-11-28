@@ -138,7 +138,7 @@ def test_before_the_hand_over_the_run_is_polon_bitwise_and_flag_off_carries_no_s
 def test_track_is_deterministic_with_expected_shapes_dtypes_and_views():
     runs = []
     for _ in range(2):
-        m, o = _oi(state="compact", ny="resid8", lowrank_sketch_stride=2)
+        m, o = _oi(state="compact", ny="resid8", lowrank_sketch_stride=1)
         _run(m, o, 1, 90)
         runs.append((m, o))
     (ma, oa), (mb, ob) = runs

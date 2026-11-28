@@ -90,7 +90,7 @@ def test_floor_is_deterministic_round_trips_and_its_flag_is_plumbed(tmp_path):
     from lora_playground.optim_config import CONFIG_FIELDS
     from lora_playground.train import make_parser
     from tests.test_checkpoint import _equal_state, _PeftLikeWrapper
-    kw = dict(state="compact", ny="resid8", lowrank_sketch_stride=2, lowrank_track_floor=True)
+    kw = dict(state="compact", ny="resid8", lowrank_sketch_stride=1, lowrank_track_floor=True)
     (ma, oa), (mb, ob) = _oi(**kw), _oi(**kw)
     _run(ma, oa, 1, 90); _run(mb, ob, 1, 90)
     assert _same_params(ma, mb)

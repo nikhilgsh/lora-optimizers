@@ -1,6 +1,6 @@
 """Options of lowrank_track="oi" (the linear criterion's per-update rule on the d side of LowRankCurvatureWhitenLoRA;
-docs/notes/dside_metric_coherent.md): lowrank_track_diag (the criterion's diagonal, per update, the replay's "adf_fD"
-step with the derived guard), lowrank_track_start="first" (no sketch at all), lowrank_track_log_every (held-out scale
+docs/notes/dside_metric_coherent.md): lowrank_track_diag (the criterion's diagonal, per update, by moment matching;
+its own tests: tests/test_lowrank_track_phi.py), lowrank_track_start="first" (no sketch at all), lowrank_track_log_every (held-out scale
 and the selection scan, logged only), and the diagnostic lowrank_level_scale. CPU, tiny tensors; float64 only as
 reference (the replay's own `adf_step`)."""
 import importlib.util
@@ -36,34 +36,6 @@ def _same_params(ma, mb):
 
 
 # ── lowrank_track_diag ──────────────────────────────────────────────────────────────────────────────────────────────
-def test_diag_update_is_the_replays_adf_step_with_the_curvature_scaled_diagonal():
-    """Two consecutive updates against `adf_step` (online_linear.py:64-119) with blocks U, K, ℓ, D, F (the step in
-    log D divided by the diagonal of H) and diagonal K, order "jacobi", U step "orth", in float64. The guard does not
-    bind on this stream, so the step is the replay's exactly."""
-    m, o = _one(lowrank_track_diag=True, lowrank_track_log_every=1)
-    T, half = _spiked()
-    _feed(m, o, half, 1, 64)
-    st = o._lr_store[((D, D), "A")]
-    assert bool((st["oion"] == 1).all()) and bool((st["oiD"] == 0).all())      # handed over; the diagonal not set yet
-    q = o.pair_state[0]["Q"].double().clone()
-    ref = dict(D=(q + 1e-4 * q.max()) / (1 - CB ** 64), U=st["oiU"][0].double().clone(),
-               M=torch.diag(st["oiK"][0].double()), ell=st["oil"][0].item(), n=0, step_sq=0.0)
-    for t in (65, 66):
-        _feed(m, o, half, t, t)
-        online_linear.adf_step(ref, _block(t, half), CB, "UKlDFd", "jacobi", "orth")
-        torch.testing.assert_close(st["oiD"][0].double(), ref["D"], rtol=2e-5, atol=0)
-        torch.testing.assert_close(st["oiK"][0].double(), ref["M"].diagonal(), rtol=2e-5, atol=0)
-        assert st["oil"][0].item() == pytest.approx(ref["ell"], rel=2e-5)
-        torch.testing.assert_close(st["oiU"][0].double(), ref["U"], rtol=0, atol=5e-6)
-        assert o.last_track_oi["guard_frac"][_nm(o, "A")] == 0.0
-    # the step applies the tracker's diagonal (up to the immaterial scale) with the tracked pair at its level
-    o._lr_cache = {}
-    Dm, U, Kd = o.applied_dside_factors(0, "A")
-    torch.testing.assert_close(Dm / Dm.max(), st["oiD"][0] / st["oiD"][0].max(), rtol=1e-5, atol=0)
-    torch.testing.assert_close(Kd, st["oiK"][0] / st["oil"][0])
-    assert not torch.allclose(Dm / Dm.max(), (q / q.max() + 1e-4).float() / (1 + 1e-4), rtol=1e-3)
-
-
 def test_diag_stationary_stream_satisfies_the_theorems_conditions():
     """Fixed point on a stationary stream, Theorem 2: (Y C)_jj = 1 for every j (d), K_i = u_iᵀ C u_i and
     ℓ = tr(P C) / (d - k) (a), with C = D^-1/2 T D^-1/2 at the tracker's own diagonal; hence tr(Y C) = d."""
@@ -94,47 +66,6 @@ def test_diag_stationary_stream_satisfies_the_theorems_conditions():
     U, Kt, l = st["oiU"][0].double(), st["oiK"][0].double(), st["oil"][0].double()
     a0 = ((torch.eye(D, dtype=torch.float64) - U @ U.T) / l + (U / Kt) @ U.T) @ C0
     assert (a0.diagonal() - 1).abs().mean() > 2 * (a - 1).abs().mean()
-
-
-def test_diag_guard_bounds_the_scaled_curvature_and_binds_only_past_the_bound():
-    """g_j = max(H_j, ρ h_j) with h_j >= Σ_i |H_ji| gives ρ λ_max(diag(g)^-1 H) <= 1 for the dense curvature
-    H = ½ (I + R∘N) of the model (float64 reference), at a state whose diagonal curvature alone would not."""
-    torch.manual_seed(0)
-    d, k, rho = 24, 4, 0.5
-    U = torch.linalg.qr(torch.randn(d, k, dtype=torch.float64)).Q
-    Kd, l = torch.tensor([400.0, 90.0, 30.0, 0.05], dtype=torch.float64), 1.0
-    P = torch.eye(d, dtype=torch.float64) - U @ U.T
-    Rm, N = P / l + (U / Kd) @ U.T, l * P + (U * Kd) @ U.T
-    Hf = 0.5 * (torch.eye(d, dtype=torch.float64) + Rm * N)
-    Hd = Hf.diagonal()
-    h = 0.5 * (1 + ((Rm @ Rm).diagonal() * (N @ N).diagonal()).sqrt())
-    assert bool((h >= Hf.abs().sum(1) - 1e-12).all())
-    lam = lambda g: torch.linalg.eigvals(Hf / g[:, None]).real.max().item()
-    g = torch.maximum(Hd, rho * h)
-    assert rho * lam(g) <= 1 + 1e-9 and bool((rho * h > Hd).any())
-    # and the optimizer forms the same H_j, h_j: one update at this state, compared through the applied step
-    m, o = _one(lowrank_track_diag=True, lowrank_track_log_every=1)
-    T, half = _spiked()
-    _feed(m, o, half, 1, 66)
-    st = o._lr_store[((D, D), "A")]
-    U0, K0, l0, D0 = (st[x][0].double().clone() for x in ("oiU", "oiK", "oil", "oiD"))
-    K0[-1] = 1e-6 * l0                       # a retained direction far below the level: R_jj N_jj large off its axis
-    st["oiK"][0].copy_(K0.float())
-    K0 = st["oiK"][0].double().clone()
-    _feed(m, o, half, 67, 67)
-    Zt = _block(67, half) * D0.rsqrt()
-    V = Zt @ U0
-    w = 1 / l0
-    a = ((w * Zt + (V * (1 / K0 - w)) @ U0.T) * Zt).sum(0)
-    lj = (U0 ** 2).sum(1)
-    H = 0.5 * (1 + (w * (1 - lj) + (U0 ** 2 / K0).sum(1)) * (l0 * (1 - lj) + (U0 ** 2 * K0).sum(1)))
-    hh = 0.5 * (1 + ((w ** 2 * (1 - lj) + (U0 ** 2 / K0 ** 2).sum(1)) * (l0 ** 2 * (1 - lj) + (U0 ** 2 * K0 ** 2).sum(1))).sqrt())
-    rho = 1 - CB
-    bind = rho * hh > H
-    assert bool(bind.any()) and not bool(bind.all())
-    Dn = D0 * torch.exp(rho * (a - 1) / torch.maximum(H, rho * hh))
-    torch.testing.assert_close(st["oiD"][0].double(), Dn.clamp_min(1e-8 * Dn.max()), rtol=5e-5, atol=0)
-    assert o.last_track_oi["guard_frac"][_nm(o, "A")] == pytest.approx(bind.double().mean().item(), abs=1e-6)
 
 
 def test_nonfinite_tracked_state_stops_the_run():
@@ -245,7 +176,7 @@ def test_scan_counts_complement_directions_that_outweigh_retained_ones():
 def test_options_are_deterministic_with_expected_shapes_and_views(kw):
     runs = []
     for _ in range(2):
-        m, o = _oi(state="compact", ny="resid8", lowrank_sketch_stride=2, **kw)
+        m, o = _oi(state="compact", ny="resid8", lowrank_sketch_stride=1, **kw)
         _run(m, o, 1, 90)
         runs.append((m, o))
     (ma, oa), (mb, ob) = runs

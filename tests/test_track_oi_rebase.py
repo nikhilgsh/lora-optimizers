@@ -99,7 +99,7 @@ def test_rebase_is_deterministic_round_trips_and_its_flag_is_plumbed(tmp_path):
     from lora_playground.optim_config import CONFIG_FIELDS
     from lora_playground.train import make_parser
     from tests.test_checkpoint import _equal_state, _PeftLikeWrapper
-    kw = dict(state="compact", ny="resid8", lowrank_sketch_stride=2, lowrank_track_rebase=True)
+    kw = dict(state="compact", ny="resid8", lowrank_sketch_stride=1, lowrank_track_rebase=True)
     (ma, oa), (mb, ob) = _oi(**kw), _oi(**kw)
     _run(ma, oa, 1, 90); _run(mb, ob, 1, 90)
     assert _same_params(ma, mb)
@@ -132,7 +132,7 @@ def test_rebase_is_deterministic_round_trips_and_its_flag_is_plumbed(tmp_path):
     with pytest.raises(ValueError, match="not with lowrank_track_diag"):
         _oi(lowrank_track_rebase=True, lowrank_track_diag=True)
     (mc, oc), (md, od) = _oi(**{**kw, "lowrank_track_rebase": False}), _oi(state="compact", ny="resid8",
-                                                                             lowrank_sketch_stride=2)
+                                                                             lowrank_sketch_stride=1)
     _run(mc, oc, 1, 90); _run(md, od, 1, 90)
     assert _same_params(mc, md) and not any("oiW" in x for x in _state_tensors(oc))
     P = make_parser()
