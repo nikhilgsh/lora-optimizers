@@ -10,7 +10,7 @@ Sub-commands
            blocks.  Losses: J of the note (least-squares form L) and the KL loss tr(YC) - log det(YC) - d.
   fit      Small-d test of Proposition 8: directions fitted by the unbiased cross-step objective against the
            sample eigenvectors, for Gaussian blocks and for blocks with a common random scale.
-  check    Float64 checks of Propositions 1, 6 and 8 at d = 12.
+  check    Float64 checks of Propositions 1, 4, 5 and 8 at d = 12.
 
 Usage
   python scripts/diag/eigvec_justification.py check
@@ -46,7 +46,8 @@ def bulk_power(kmin, k, d):
         lam = kmin * j ** (-al)
         return float((lam ** 2).sum() / lam.sum())
 
-    lo, hi = 0.0, 2.0  # the ratio rises again for steep bulks; the shallow root is the one used
+    # the ratio falls and then rises again for steep bulks; the shallow root is the one used
+    lo, hi = 0.0, min((0.05 * i for i in range(1, 80)), key=ratio)
     assert ratio(lo) > 1 > ratio(hi), (ratio(lo), ratio(hi))
     for _ in range(80):
         mid = 0.5 * (lo + hi)
@@ -205,7 +206,7 @@ def run_spiked(a):
     P = out.append
     P(f"### {a.side} bulk={a.bulk} d={d} k={k} r={r} | top weights {info['kmax']:.1f}..{info['kmin']:.2f}, bulk exponent {info['alpha']:.3f}, "
       f"bulk range {float(lam[k]):.2f}..{float(lam[-1]):.3f} | measured J×: F1 {info['F1']:.3f}  F0 {info['F0']:.3f}")
-    P(f"    selection check of Prop. 1: w (lam_k + lam_d) = {wpop * float(lam[k - 1] + lam[-1]):.2f} (>= 2 needed for the top-k set)")
+    P(f"    selection check of Prop. 4: w (lam_k + lam_d) = {wpop * float(lam[k - 1] + lam[-1]):.2f} (>= 2 needed for the top-k set)")
     P("    J columns: pop = population eigenvectors, optimal scalars (unreachable); full = sample eigenvectors, any eigenvalue map (d weights);")
     P("    F* = top-k sample eigenvectors, oracle k weights + level; 2at* = weights frozen at the sample eigenvalues, oracle (w, kappa);")
     P("    plug = sample eigenvalues and the sample level S1/S2, no correction; x24 / xall = (w, kappa) fitted by the cross-step estimators from")
@@ -371,7 +372,9 @@ def run_fit(a):
             U0 = Uh[:, :k].contiguous()
             mem = Member(U0, lam)
             y0, w0 = mem.oracle_full()
-            line = f"{n:5d}  {seed}   | {mem.J(y0, w0):.4f}  |"
+            Mn = torch.einsum("s,sri,srj->ij", om / (Z * Z).sum((1, 2)), Z, Z)  # each block divided by its trace
+            memn = Member(torch.linalg.eigh(Mn)[1].flip(1)[:, :k].contiguous(), lam)
+            line = f"{n:5d}  {seed}   | {mem.J(y0, w0):.4f}  | trace-normalised blocks, top-k, oracle scalars: {memn.J(*memn.oracle_full()):.4f} |"
             for mode in a.modes:
                 h = fit_dirs(Z, om, U0, y0.clamp_min(1e-3), w0, mode, a.iters, lam, n * r)
                 line += f" {mode:5s} " + " ".join(f"{it}: {v[0]:.4f} {v[1]:.4f} {v[2]:.3f} {v[3]:.1e} |" for it, v in h.items())
@@ -404,22 +407,37 @@ def run_check(a):
     def x0():
         return np.concatenate([rng.standard_normal(d * k), rng.standard_normal(k), [rng.standard_normal()]])
 
-    for trial in range(3):  # Proposition 1
+    for trial in range(3):  # Proposition 4
         lam = np.sort(rng.gamma(1.0, 1.0, d))[::-1] + 0.05
         Q = np.linalg.qr(rng.standard_normal((d, d)))[0]
         C = Q * lam @ Q.T
         ws = np.linspace(1e-3, 50, 50001)
         bound = np.sort((1 - ws[:, None] * lam[None, :]) ** 2, axis=1)[:, : d - k].sum(1).min()
         best = min(so.minimize(lambda x: Lsq(unpack(x), C), x0(), method="L-BFGS-B", options=dict(maxiter=2000)).fun for _ in range(20))
-        lines.append(f"Prop 1  trial {trial}: Eckart-Young value {bound:.6f}   best of 20 L-BFGS starts over F {best:.6f}   difference {best - bound:+.1e}")
-    ell, c2 = 7.0, 0.6  # Proposition 6
+        lines.append(f"Prop 4  trial {trial}: Eckart-Young value {bound:.6f}   best of 20 L-BFGS starts over F {best:.6f}   difference {best - bound:+.1e}")
+    for trial in range(3):  # Proposition 1: linear criterion, weights free, best consecutive window
+        al = np.sort(rng.gamma(1.0, 1.0, d))[::-1] + 0.05
+        Qm = np.linalg.qr(rng.standard_normal((d, d)))[0]
+        A = Qm * al @ Qm.T
+        E = [np.log(al[j:j + d - k].mean()) - np.log(al[j:j + d - k]).mean() for j in range(k + 1)]
+        val = d + np.log(al).sum() + (d - k) * min(E)
+
+        def kl(x):
+            U = np.linalg.qr(x[: d * k].reshape(d, k))[0]
+            w, y = np.exp(x[-1]), np.exp(x[d * k: d * k + k])
+            Y = w * np.eye(d) + U * (y - w) @ U.T
+            return np.trace(Y @ A) - np.linalg.slogdet(Y)[1]
+
+        best = min(so.minimize(kl, x0(), method="L-BFGS-B", options=dict(maxiter=3000)).fun for _ in range(20))
+        lines.append(f"Prop 1  trial {trial}: window formula {val:.6f} (best window j = {int(np.argmin(E))}, bottom = {k})   best of 20 L-BFGS starts over F {best:.6f}   difference {best - val:+.1e}")
+    ell, c2 = 7.0, 0.6  # Proposition 5
     u = np.eye(d)[0]
     v = np.sqrt(c2) * np.eye(d)[0] + np.sqrt(1 - c2) * np.eye(d)[1]
     C = np.eye(d) + (ell - 1) * np.outer(u, u)
     aa, aa2 = v @ C @ v, v @ C @ C @ v
     g = lambda y: Lsq(np.eye(d) + (y - 1) * np.outer(v, v), C)
     rr = so.minimize_scalar(g, bounds=(-3, 3), method="bounded", options=dict(xatol=1e-12))
-    lines.append(f"Prop 6  y* numeric {rr.x:.8f}  formula 1 + (a - a2)/a^2 = {1 + (aa - aa2) / aa ** 2:.8f}  DGJ-form {1 - ell * (ell - 1) * c2 / (ell * c2 + 1 - c2) ** 2:.8f}"
+    lines.append(f"Prop 5  y* numeric {rr.x:.8f}  formula 1 + (a - a2)/a^2 = {1 + (aa - aa2) / aa ** 2:.8f}  DGJ-form {1 - ell * (ell - 1) * c2 / (ell * c2 + 1 - c2) ** 2:.8f}"
                  f"   gain {g(1) - rr.fun:.8f}  formula (a2 - a)^2/a^2 = {(aa2 - aa) ** 2 / aa ** 2:.8f}")
     N = 40  # Proposition 8
     lam = np.sort(rng.gamma(1.0, 1.0, d))[::-1] + 0.05

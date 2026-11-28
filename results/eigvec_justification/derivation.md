@@ -35,10 +35,14 @@ compared with ours), **simulated** or **measured**.
    block-level unbiased objective then equals, after conditioning on $\bar M$, an objective whose minimizer is again
    the sample eigenvectors. A fit of the directions from individual blocks can gain only from structure that
    $\bar M$ does not carry.
-4. That structure is present in the captured rows. One block of 256 rows carries the information of 4 to 131
+4. The captured rows are not of that kind. By a fourth-moment measure, one block of 256 rows is worth 4 to 131
    independent Gaussian rows per direction, depending on the side (Table 5). The three sides on which the batch fit
    of the directions gains about 0.016 are the three with 10 to 19 effective rows per block, and the two sides with
-   84 and 131 show a gain of at most 0.006.
+   84 and 131 show a gain of at most 0.006. In simulation a block-level fit gains nothing on Gaussian blocks and
+   gains 0.007 to 0.012 when each block carries a random scale (Table 4). Which structure the layers have is open.
+5. In the Gaussian simulation at the nominal shapes the sample directions cost 0.009 to 0.010 in $J$ against the
+   unreachable population eigenvectors, proportionally to $d/(n\,r)$, and the plug-in scalars cost at most 0.0014
+   more (Tables 1, 3). Both costs grow by an order of magnitude at the measured effective rows.
 
 ## 1. The linear criterion: probabilistic PCA
 
@@ -210,8 +214,9 @@ $a_{2,i}=u_i^\top C^2u_i$,
 
 $$y_i=w+\frac{a_i-w\,a_{2,i}}{a_i^2}. \tag{W}$$
 
-In the one-spike model with level $w=1$ this is $y=1-\ell(\ell-1)c^2/(\ell c^2+s^2)^2$, which equals the reciprocal of
-the DGJ $L^{F,6}$ shrinker (their Table 2, $1+(\ell-1)c^2/(c^2+\ell s^2)^2$) evaluated at $1/\ell$, and for
+In the one-spike model with level $w=1$ this is $y=1-\ell(\ell-1)c^2/(\ell c^2+s^2)^2$, which is the
+DGJ $L^{F,6}$ shrinker (their Table 2, $1+(\ell-1)c^2/(c^2+\ell s^2)^2$) with $\ell$ replaced by $1/\ell$, as the
+exchange of covariance and precision requires, and for
 $\ell\le1+\sqrt\gamma$ it gives $y=w$.
 
 *Proof.* The system is the normal equation of a quadratic. With vanishing cross terms the equation for $y_i$ is
@@ -266,8 +271,8 @@ on $C$ with $OCO^\top\overset d=C$ for all $O$ (no information on orientation).
 
 1. *$\mathcal K$, inside the family.* The estimator that minimizes the posterior expected $\mathcal K$ over
    $\bar{\mathcal F}_D$ has $U$ equal to $k$ sample eigenvectors, at every $d$ and every sample size. Its retained
-   weights are $\mathbb E[a_i\mid\bar M]$ and its level variance is the mean of $\mathbb E[a_i\mid\bar M]$ over a
-   consecutive window of the discarded directions.
+   weights are $\mathbb E[a_i\mid\bar M]$, and its level variance is the mean of $\mathbb E[a_i\mid\bar M]$ over the
+   discarded directions, which form a consecutive window in the order of these posterior means.
 2. *$L$, unconstrained.* The symmetric $Y$ minimizing the posterior expected $L$ is diagonal in the sample
    eigenbasis, with diagonal $y$ solving $\bar\Psi y=\bar\psi$, $\bar\Psi_{ij}=\mathbb E[(\hat u_i^\top C\hat u_j)^2\mid\bar M]$,
    $\bar\psi_i=\mathbb E[a_i\mid\bar M]$.
@@ -323,7 +328,7 @@ sample eigenvectors and the best member on the population eigenvectors, tabulate
 ## 4. What the class discards, and when leaving it can pay
 
 **Proposition 8 (Gaussian blocks carry nothing beyond $\bar M$; proved).** Let the rows be i.i.d. $N(0,C)$, the
-weights uniform and $N$ the number of rows.
+weights uniform and $N>d$ the number of rows.
 
 1. $\bar M$ is a complete sufficient statistic. Every estimator built from the individual blocks has the same risk as
    a randomized estimator built from $\bar M$.
@@ -339,7 +344,7 @@ $\mathbb E\operatorname{tr}(Y\bar MY\bar M)=(1+\tfrac1N)Q+\tfrac1NN_1^2$ and
 $\mathbb E\operatorname{tr}(Y\bar M)^2=N_1^2+\tfrac2NQ$ with $N_1=\operatorname{tr}(YC)$, $Q=\operatorname{tr}(YCYC)$;
 solving gives $\alpha,\beta$, and Lehmann–Scheffé gives uniqueness and the conditional expectation. Item 3: with
 $n_1=\operatorname{tr}(Y\bar M)$ and $q=\operatorname{tr}(Y\bar MY\bar M)$,
-$\min_c\tilde L(cY)=d-n_1^2/(\alpha q-\beta n_1^2)$ and $\min_cL(cY;\bar M)=d-n_1^2/q$, both decreasing in $n_1^2/q$. ∎
+$\min_c\tilde L(cY)=d-n_1^2/(\alpha q-\beta n_1^2)$ and $\min_cL(cY;\bar M)=d-n_1^2/q$, both decreasing in $n_1^2/q$ (the first denominator is positive because $q\ge n_1^2/d$ and $\alpha/\beta=N>d$). ∎
 
 So for Gaussian blocks the unbiased block-level fit of the directions is the plug-in eigenvector solution plus
 noise that is independent of $C$ given $\bar M$. The gain measured on three sides at 100 blocks is therefore not a
@@ -368,4 +373,246 @@ Section 5.
 
 ## 5. Numbers
 
-*(filled in below from the files of this directory; commands in `run.sh`)*
+All simulations draw Gaussian rows $z=C^{1/2}x$ with $C$ diagonal, which is without loss by rotation invariance.
+The spectrum is not the layer's: its top 256 values are the fitted weights $K$ of the saved F1 member of the named
+side at step 250 (units in which the fitted level is 1), and its bulk is $\lambda_j=K_{\min}(j/k)^{-\alpha}$ with
+$\alpha$ solved from $S_2/S_1=1$, so no parameter is tuned (`make_spectrum`). Blocks have $r$ rows and
+$\gamma:=d/(n\,r)$. Files and commands: `run.sh`.
+
+**Table 1. Price of the directions (simulated; `sim_2048.txt`, `sim_8192.txt`).** "pop" is the member on the
+population eigenvectors with optimal scalars, which no estimator reaches. "F\*" is the member on the top-$k$ sample
+eigenvectors with oracle weights and level (Proposition 5). The price is their difference in $J$. "ovl" is
+$\lVert U_{\text{pop}}^\top\hat U\rVert_F^2/k$. Where two seeds were run they agree to 0.001 in every cell shown.
+
+| spectrum | $d$ | $r$ | $n$ | $\gamma$ | $J$ pop | $J$ F\* | price | ovl |
+|---|---|---|---|---|---|---|---|---|
+| `q_proj.B` | 2048 | 256 | 25 | 0.32 | 0.162 | 0.197 | 0.034 | 0.91 |
+| `q_proj.B` | 2048 | 256 | 50 | 0.16 | 0.162 | 0.180 | 0.018 | 0.94 |
+| `q_proj.B` | 2048 | 256 | 100 | 0.08 | 0.162 | 0.171 | 0.009 | 0.97 |
+| `q_proj.B` | 2048 | 256 | 200 | 0.04 | 0.162 | 0.167 | 0.005 | 0.98 |
+| `q_proj.B` | 2048 | 256 | 400 | 0.02 | 0.162 | 0.165 | 0.002 | 0.99 |
+| `q_proj.B` | 2048 | 10 | 100 | 2.05 | 0.162 | 0.321 | 0.159 | 0.71 |
+| `q_proj.B` | 2048 | 10 | 400 | 0.51 | 0.162 | 0.215 | 0.052 | 0.87 |
+| `q_proj.A` | 2048 | 256 | 100 | 0.08 | 0.127 | 0.137 | 0.010 | 0.95 |
+| `q_proj.A` | 2048 | 84 | 100 | 0.24 | 0.127 | 0.155 | 0.028 | 0.89 |
+| `up_proj.B` | 8192 | 256 | 100 | 0.32 | 0.147 | 0.157 | 0.010 | 0.90 |
+| `up_proj.B` | 8192 | 16 | 100 | 5.12 | 0.147 | 0.249 | 0.103 | 0.47 |
+
+- For $\gamma\le0.32$ the price is proportional to $\gamma$ (0.034, 0.018, 0.009, 0.005, 0.002 as $n$ doubles), about
+  $0.11\,\gamma$ on the `q_proj.B` spectrum. Exponential weights with the same $1/\sum_s\omega_s^2$ give the same
+  values to 0.001.
+- With the nominal 256 independent rows per block and $n=100$, the price is 0.009 to 0.010 on all three spectra.
+  That is about half of the measured F1 − F0 on the sides where it is nonzero (0.013 to 0.021), although F0 is a
+  fitted subspace and cannot beat the population eigenvectors. So 256 independent Gaussian rows per block, on this
+  spectrum model, do not describe those sides.
+- With $r$ set to the measured effective rows (Table 5) the price is 0.10 to 0.16 on the two low-$r_{\text{eff}}$
+  spectra and 0.03 on `q_proj.A`. It bounds any gain from the directions from above, and the measured gains are a
+  tenth to a fifth of it. The simulated $J$ of F\* does not match the measured F1 (0.32 against 0.25 on `q_proj.B`,
+  0.16 against 0.23 on `q_proj.A`, 0.25 against 0.36 on `up_proj.B`), so this model orders the sides and does not
+  calibrate them.
+- The necessary condition of Proposition 4 for the top-$k$ set, $w(\lambda_k+\lambda_d)\ge2$, holds on all three
+  spectra (2.66 to 3.39).
+- With all $d$ weights free on the sample eigenvectors, $J$ is 0.033 at $r=256$, $n=100$ on the `q_proj.B` spectrum,
+  against 0.171 for rank $k$ plus level. On this spectrum the rank restriction costs far more than the directions.
+
+**Table 2. Spiked-model formulas (simulated, flat bulk; `sim_2048.txt`, first block).** $d=2048$, $k=256$, $r=256$,
+$n=100$, $\gamma=0.08$, top weights of `q_proj.B`, bulk equal to 1. Predictions are (1.3), (1.6) and (S); $c^2$ is
+measured as the share of $\hat u_i$ inside the population top-$k$ span because neighbouring weights are not separated.
+
+| $\ell$ | $\hat\lambda$ | (1.3) | $c^2$ | (1.6) | $a$ | (S) | $K^\star/\ell$ under $L$ |
+|---|---|---|---|---|---|---|---|
+| 54.83 | 54.62 | 54.91 | 0.999 | 0.998 | 54.76 | 54.75 | 1.088 |
+| 14.69 | 14.67 | 14.77 | 0.994 | 0.994 | 14.55 | 14.60 | 1.078 |
+| 6.25 | 6.39 | 6.34 | 0.984 | 0.982 | 6.21 | 6.15 | 1.078 |
+| 3.72 | 3.81 | 3.83 | 0.965 | 0.961 | 3.67 | 3.61 | 1.069 |
+| 2.46 | 2.48 | 2.59 | 0.911 | 0.912 | 2.43 | 2.33 | 1.084 |
+
+The optimal weight under $\mathcal K$ is $a<\ell<\hat\lambda$, within 4% of (S). Under $L$ the oracle weight is
+$K^\star\approx\ell/(1-\gamma)=1.087\,\ell$, above the sample eigenvalue. The two criteria correct the sample
+eigenvalue in opposite directions. With the power-law bulk the same qualitative picture holds and the flat-bulk
+formulas are off by up to 20% at the bottom of the retained set (`sim_2048.txt`, detail blocks).
+
+**Table 3. Optimism of the plug-in scalars and the cross-fitted correction (simulated).** All columns use the top-$k$
+sample eigenvectors. "plug" has $K=\hat\lambda$ and the sample level; "oracle" has the scalars of Proposition 2
+(for $\mathcal K$) or 5 (for $L$); "x-fit" estimates them from 48 fresh blocks: linear statistics for $\mathcal K$,
+and for $L$ the two coefficients $(w,\kappa)$ of the note from 24 disjoint pairs. $\mathcal K/d$ is
+$(\operatorname{tr}(YC)-\log\det(YC)-d)/d$.
+
+| spectrum, $r$, $n$ | $\gamma$ | median $\hat\lambda_i/a_i$ | level variance plug / oracle / x-fit | $\mathcal K/d$ plug / oracle / x-fit | $J$ plug / oracle / x-fit | $J$, $k{+}1$ scalars from 24 pairs |
+|---|---|---|---|---|---|---|
+| `q_proj.B`, 256, 100 | 0.08 | 1.015 | 0.650 / 0.668 / 0.668 | 0.1841 / 0.1837 / 0.1837 | 0.1715 / 0.1714 / 0.1714 | 0.1715 |
+| `q_proj.B`, 256, 25 | 0.32 | 1.06 | 0.624 / 0.693 / 0.694 | 0.2189 / 0.2136 / 0.2136 | 0.1979 / 0.1966 / 0.1967 | 0.1967 |
+| `q_proj.B`, 10, 400 | 0.51 | 1.09 | 0.603 / 0.712 / 0.713 | 0.2488 / 0.2354 / 0.2357 | 0.2176 / 0.2147 / 0.2150 | 0.2576 |
+| `q_proj.B`, 10, 100 | 2.05 | 1.38 | 0.450 / 0.842 / 0.843 | 0.5892 / 0.3694 / 0.3696 | 0.3397 / 0.3215 / 0.3236 | 0.3582 |
+| `up_proj.B`, 256, 100 | 0.32 | 1.10 | 0.710 / 0.728 / 0.728 | 0.1379 / 0.1374 / 0.1374 | 0.1582 / 0.1568 / 0.1569 | 0.1569 |
+| `up_proj.B`, 16, 100 | 5.12 | 3.03 | 0.576 / 0.799 / 0.798 | 0.2840 / 0.2140 / 0.2141 | 0.3011 / 0.2494 / 0.2511 | 0.2655 |
+
+- The signs are those of (B): the plug-in weights are too large and the plug-in level variance too small.
+- The bias is small at the nominal shapes ($\gamma\le0.32$: at most 0.005 in $\mathcal K/d$ and 0.0014 in $J$) and
+  large when the effective rows are few ($\gamma\ge2$: the plug-in level variance is 53% to 72% of the optimum and
+  $\mathcal K/d$ rises by 0.07 to 0.22).
+- The cross-fitted scalars recover the oracle to 0.0003 in $\mathcal K/d$ in every row. For $L$ the two fitted
+  coefficients come within 0.002 of the oracle with all $k$ weights. Refitting all $k$ weights of $L$ from 24 pairs
+  is worse than the plug-in at $\gamma\ge0.5$ on the `q_proj.B` spectrum, as in Table 4 of the note; from all 1128
+  pairs it matches the oracle (0.3234 against 0.3215).
+- At $\gamma=5.12$ the oracle solution for $L$ is not positive definite (189 of 256 oracle weights are negative and
+  $\kappa=-1.2$), whereas the fitted $K$ of the layer are positive. This is a second sign that Gaussian rows at the
+  measured $r_{\text{eff}}$ overstate the noise of the layer's eigenvectors.
+- The unconstrained window of Proposition 1 on the sample spectrum is the bottom one for $\gamma\le0.32$, starts to
+  move at $\gamma\approx0.5$ to $1$, and is the top one for $\gamma\ge2$, where the smallest sample eigenvalues
+  collapse. The constraint $K_i\ge1/w$ is what keeps the plug-in selection at top-$k$ there.
+
+**Table 4. Directions fitted from the blocks against sample eigenvectors (simulated, $d=256$, $k=32$;
+`fit_256.txt`).** The `q_proj.B` spectrum shrunk eightfold. Start: top-$k$ sample eigenvectors. "cross": L-BFGS on
+the unbiased cross-step objective over the member $w(I+HH^\top)^{-1}$, read after 10 and 300 iterations. "plug":
+the same on the plug-in objective. "normalized": top-$k$ eigenvectors of the average of blocks each divided by its
+trace. Every entry is the true $J$ of the directions with oracle scalars, averaged over seeds, so only the
+directions differ.
+
+| blocks | $r$ | $n$ | seeds | start | cross, 10 it. | cross, 300 it. | plug, 300 it. | normalized |
+|---|---|---|---|---|---|---|---|---|
+| Gaussian | 32 | 25 | 2 | 0.2019 | 0.2023 | 0.2022 | 0.2019 | 0.2022 |
+| Gaussian | 32 | 100 | 2 | 0.1772 | 0.1772 | 0.1772 | 0.1772 | 0.1774 |
+| Gaussian | 2 | 50 | 2 | 0.3490 | 0.3552 | 0.3560 | 0.3604 | 0.3594 |
+| Gaussian | 2 | 100 | 2 | 0.2795 | 0.2834 | 0.2862 | 0.2794 | 0.2932 |
+| Gaussian | 2 | 200 | 2 | 0.2314 | 0.2328 | 0.2321 | 0.2314 | 0.2408 |
+| Gaussian | 2 | 400 | 2 | 0.2044 | 0.2045 | 0.2044 | 0.2044 | 0.2097 |
+| Gaussian × block scale | 2 | 50 | 4 | 0.3826 | 0.3760 | 0.3753 | 0.3930 | 0.3613 |
+| Gaussian × block scale | 2 | 100 | 4 | 0.3213 | 0.3094 | 0.3231 | 0.3219 | 0.2962 |
+| Gaussian × block scale | 2 | 200 | 4 | 0.2562 | 0.2455 | 0.2539 | 0.2562 | 0.2386 |
+| Gaussian × block scale | 2 | 400 | 4 | 0.2215 | 0.2142 | 0.2143 | 0.2215 | 0.2089 |
+
+The block scale is one log-normal factor per block with log-standard deviation 0.75 and mean 1, so $\mathbb EM_s=C$
+and Assumption R hold, and $\bar M$ is no longer sufficient.
+
+- *Gaussian blocks.* The cross-step fit does not lower $J$ in any of the 16 runs (mean change 0.000 to +0.006), at
+  2 or at 32 rows per block, as Proposition 8 predicts. The plug-in fit stays at the sample eigenvectors except at
+  $n=50$ with $r=2$, where $N<d$, the sample average is singular and the optimizer drifts.
+- *Blocks with a common random scale.* The cross-step fit lowers $J$ after 10 iterations in all 16 runs, by 0.003 to
+  0.019 and by 0.007 to 0.012 on average, and loses most of the gain by 300 iterations for $n\le200$. So leaving the
+  class pays here, by about the size measured on the layers, and needs early stopping.
+- *Normalized blocks.* Eigenvectors of the trace-normalized average lower $J$ by 0.013 to 0.025 on average under the
+  block scale, about twice the cross-step fit, with no fit. Under Gaussian blocks with 2 rows they raise it by up to
+  0.014. This is a simulation of one noise model and not a result about the layers.
+
+**Table 5. Effective rows per block (measured; `block_noise.txt`, `scripts/diag/eigvec_block_noise.py`).** For a
+direction $u_i$ of the algorithm's member of step 128 and the 271 blocks of later steps,
+$x_{s,i}=\lVert\tilde Z_su_i\rVert^2$ is one block's estimate of $u_i^\top Cu_i$. For $r$ independent Gaussian rows
+$\operatorname{Var}(x_{s,i})/\mathbb E[x_{s,i}]^2=2/r$, and $r_{\text{eff},i}:=2\,\mathbb E^2/\operatorname{Var}$ with the
+variance taken from differences of consecutive steps. The second column first divides each block by its trace. The
+last two columns are copied from `results/family_floor/summary.txt` (step 250) and the in-memory table of
+`results/online_family/summary.txt` (gain = $J_\times$ of the top-256 start minus $J_\times$ after 30 scaled sweeps).
+
+| side ($d$) | median $r_{\text{eff}}$, raw | median $r_{\text{eff}}$, trace-normalized (10%–90%) | variation coefficient of the block trace | $d/(100\,r_{\text{eff}})$ | F1 − F0 | batch-fit gain at 25 / 50 / 100 blocks |
+|---|---|---|---|---|---|---|
+| `q_proj.B` (2048) | 4.1 | 9.7 (7.2–12.7) | 0.89 | 2.1 | +0.020 | −0.008 / +0.008 / +0.016 |
+| `up_proj.B` (8192) | 12.7 | 16.0 (10.3–22.3) | 0.34 | 5.1 | +0.017 | −0.004 / +0.008 / +0.017 |
+| `gate_proj.B` (8192) | 12.9 | 18.6 (10.2–27.3) | 0.43 | 4.4 | +0.013 | −0.009 / +0.005 / +0.016 |
+| `q_proj.A` (2048) | 18.5 | 84.3 (54.9–104.1) | 0.38 | 0.24 | −0.001 | −0.031 / −0.014 / +0.006 |
+| `down_proj.A` (8192) | 73.4 | 130.6 (104.6–155.5) | 0.26 | 0.63 | −0.001 | −0.015 / −0.004 / +0.004 |
+| `v_proj.B` (512) | 3.1 | 3.7 (2.6–4.5) | 0.23 | 1.4 | −0.032 | −0.035 / −0.021 / −0.018 |
+
+- No side has blocks that behave as 256 independent Gaussian rows. For such rows the variation coefficient of the
+  block trace would be 0.001 to 0.006.
+- The three sides with $d/(100\,r_{\text{eff}})\ge2$ are the three with a positive F1 − F0 and with a batch-fit gain of
+  0.016 to 0.017 at 100 blocks. The two sides below 1 have F1 − F0 of zero and a gain of at most 0.006. `v_proj.B`
+  has $k=d/2$, where the note already records that the fit objective over-fits, and does not follow the ordering.
+- This is an ordering of six sides, not a law. The statistic is a marginal fourth moment along 256 fixed directions
+  and includes any change of the second moment between consecutive steps. It does not separate few effective rows
+  from heterogeneity across blocks, and Table 4 shows that the two have different consequences: Gaussian blocks with
+  few rows give no gain from a block-level fit, heterogeneous blocks do.
+
+**Crossover against the measurements.** Three comparisons with (N), none of them a validation.
+
+1. *Measured crossover.* The batch fit changes sign between 25 and 50 blocks on `up_proj.B`, `gate_proj.B` and
+   `q_proj.B`, between 50 and 100 on `q_proj.A` and `down_proj.A`, and not below 100 on `v_proj.B`.
+2. *Raw signal-to-noise table.* The summary's $n^\star$ from the raw gradient norm is 192, 212, 585 on the first three
+   sides and 99, 18 on the next two. It is too large by a factor of 4 to 23 on the first group and orders the two
+   groups the wrong way round. The raw norm is not the $H^{-1}$-weighted ratio $\mathsf S/\mathsf V_n$ of the model;
+   that ratio was not measured, and the sweeps are preconditioned and stopped at 30, which is not a full step.
+3. *Shape.* With $\mathsf V_n\propto1/n^2$, as the summary's variance column shows between 11 and 43 updates, the
+   full-step gain is $G_\infty(1-(n^\star/n)^2)$. Fitting the two parameters to the gains at 50 and 100 blocks on
+   `up_proj.B` gives $G_\infty=0.020$, $n^\star=39$, and predicts −0.028 at 25 blocks against −0.004 measured. The
+   asymptote agrees with F1 − F0 (0.017 to 0.021); the fall-off below the crossover is gentler than the model's,
+   as expected of a line-searched, early-stopped fit.
+
+## 6. Statement for the note
+
+**Assumption E (orientation).** After whitening by $D$, nothing is known in advance about the orientation of the
+eigenvectors of $C$, and the law of the whitened blocks is closed under rotations (Assumption R).
+
+Under E, and for an estimator that depends on the data through the running average $\bar M$:
+
+- the directions are sample eigenvectors (Proposition 6), and for the linear criterion they are the Bayes choice
+  inside the family at every sample size (Proposition 7);
+- the sample size enters through the weights and the level, whose optimum is $\hat u_i^\top C\hat u_i$ and its mean
+  over the discarded directions, estimated without bias from steps that did not form $U$ (Proposition 2);
+- if the blocks are independent Gaussian rows, no estimator built from the individual blocks does better than one
+  built from $\bar M$ (Proposition 8).
+
+**Where it fails.**
+
+1. *Flat bulk, or directions below the detection threshold.* A sample eigenvector whose population eigenvalue is
+   below $1+\sqrt\gamma$ times the level (flat-bulk model) has no overlap with its population eigenvector, and its
+   optimal weight equals the level (Proposition 3). Retaining it gains nothing; with plug-in weights it costs.
+2. *Structure aligned with the coordinates.* If the eigenvectors of $C$ are localized on few coordinates after
+   whitening, E is false and a coordinate-aware estimator can win. The family uses coordinates only through $D$.
+3. *Blocks that are not exchangeable Gaussian rows.* Then $\bar M$ is not sufficient, and a fit that reads the
+   individual blocks can win once $\mathsf S/\mathsf V_n>1$ in the model of Section 4. Table 5 shows that the layers'
+   blocks are of this kind.
+4. *Few effective rows.* The rule stays optimal in its class and its price grows, as $0.11\,\gamma$ for small
+   $\gamma$ on the simulated spectrum (Table 1), with $\gamma$ computed from effective rows.
+
+**How the algorithm can tell, without a constant.**
+
+- *Scalars.* Compare the forward estimate on held-out steps at the plug-in scalars and at the cross-fitted ones,
+  and keep the lower; the difference estimates (X). This is the acceptance rule the note already uses for the level.
+- *Number of directions.* A retained direction whose cross-fitted weight is within its standard error of the
+  cross-fitted level is below threshold. The standard error is that of $\hat a_i$ across the held-out blocks, which
+  also absorbs the non-Gaussian block noise.
+- *Directions.* The block-level fit pays when the held-out decrease of the forward estimate exceeds its own
+  standard error across held-out pairs, which estimates $\mathsf S/\mathsf V_n>1$ directly. The batch table of
+  `results/online_family/summary.txt` applies this rule; it moves at most 1.2% of the subspace up to step 250.
+- *Regime.* $r_{\text{eff}}$ of Table 5 is computed from the same linear statistics as the cross-fitted weights. A value
+  far below $r$ says that $\gamma$ must be computed with $r_{\text{eff}}$ and that failure 3 is in play.
+- *Orientation.* E predicts leverage scores $(UU^\top)_{jj}$ spread as for a random subspace (mean $k/d$). A
+  concentrated profile is evidence against E. Not computed here.
+
+## 7. Open
+
+- **$L$ inside the family.** Item 3 of Proposition 7 needs uniqueness. No proof and no counterexample.
+- **Which non-Gaussian structure the layers have.** Table 5 measures a fourth moment. Whether the gain of the batch
+  fit comes from heterogeneity across blocks (as in Table 4), from drift, or from within-block dependence is not
+  separated. The top-$k$ eigenvectors of a trace-normalized average, scored by $J_\times$ on the captured rows, would
+  test the first; it was not run.
+- **Calibration.** The simulated $J$ does not reproduce the measured F1 at the measured $r_{\text{eff}}$, and the bulk
+  of the spectrum is a model. The prices of Table 1 at $r=r_{\text{eff}}$ come from a model that orders the sides and
+  are not predictions for them.
+- **The ratio $\mathsf S/\mathsf V_n$** in the metric of the Hessian was not measured; the comparison with the raw
+  table fails.
+- **General bulk.** Proposition 3 is for a flat bulk. The Ledoit–Péché function for a general bulk is quoted and
+  not checked against the simulation.
+- **$D$.** Everything is at fixed $D$. The joint problem over $D$ and $U$ has only the diagonal symmetry, and no
+  optimality of the sample eigenvectors is claimed for it.
+- **Non-uniform weights and drift.** Proposition 8 is for uniform weights and a common $C$.
+- **Seeds and sizes.** Table 4 is one small shape with 2 to 4 seeds. The $d=8192$ rows of Tables 1 and 3 are one
+  seed each.
+
+## Sources
+
+Read in the cited sections: Tipping and Bishop 1999 (Sec. 3, App. A); Donoho, Gavish and Johnstone,
+arXiv:1311.0851 (Sec. 1–6, 8); Ledoit and Wolf, arXiv:1207.5322 (Sec. 3); Ledoit and Wolf, Bernoulli 24 (2018)
+3791–3832 (Def. 2.1, Sec. 3.3.2, Lemma 7.1); Ledoit and Wolf, JMVA 186 (2021) 104796 (Sec. 2, Tables 1–3); Bun,
+Bouchaud and Potters, arXiv:1610.08104 (Sec. 5.4, 6.1); Bartz, arXiv:1611.00798 (Sec. 3–4). Search-result summary of
+the abstract only: Lam, Ann. Statist. 44 (2016) 928–953. Not read, named for attribution only: Abadir, Distaso and
+Žikeš 2014; Perlman 2007; Stein 1975, 1986; Ledoit and Péché 2011. Fetched and not used: Benaych-Georges and
+Nadakuditi, arXiv:0910.2120. The DGJ supplement, which holds the proofs of their Table 2 and Lemma 4, was not read;
+the two entries of Table 2 used here (entropy loss and $L^{F,6}$) were re-derived (Propositions 2 and 5).
+
+## Provenance
+
+- `python scripts/diag/eigvec_justification.py check` → `check.txt`: Proposition 1 (window formula against L-BFGS
+  over the family, three spectra, differences below $4\cdot10^{-7}$, and the best window is not the bottom one in
+  any of the three), Proposition 4 (the Eckart–Young value is attained in two of three trials and is 0.014 below
+  the best of 20 starts in the third; never exceeded), (W), and items 2–3 of Proposition 8.
+- `bash results/eigvec_justification/run.sh` regenerates every table file. Seeds are fixed in the script.

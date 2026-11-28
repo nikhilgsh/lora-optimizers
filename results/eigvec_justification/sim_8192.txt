@@ -1,0 +1,58 @@
+### 3.up_proj.B bulk=power d=8192 k=256 r=256 | top weights 59.8..3.02, bulk exponent 0.608, bulk range 3.02..0.368 | measured J×: F1 0.359  F0 0.342
+    selection check of Prop. 4: w (lam_k + lam_d) = 3.39 (>= 2 needed for the top-k set)
+    J columns: pop = population eigenvectors, optimal scalars (unreachable); full = sample eigenvectors, any eigenvalue map (d weights);
+    F* = top-k sample eigenvectors, oracle k weights + level; 2at* = weights frozen at the sample eigenvalues, oracle (w, kappa);
+    plug = sample eigenvalues and the sample level S1/S2, no correction; x24 / xall = (w, kappa) fitted by the cross-step estimators from
+    48 fresh blocks (24 disjoint pairs / all pairs); k+1 x = all k weights + level from the same fresh blocks; ovl = ||U_pop^T U_hat||^2 / k
+    KL/d = (tr(YC) - log det(YC) - d)/d on top-k sample eigenvectors: oracle scalars 1/a_i and mean discarded a; x-fit = the same from fresh blocks (linear statistics only);
+    plug = sample eigenvalues and mean discarded sample eigenvalue (the PPCA maximum-likelihood member); optimism = tr(Y_plug (C - Mbar));
+    best window = index j of the consecutive window of d-k discarded eigenvalues minimising log-mean minus mean-log (0 = discard the top, k = discard the bottom)
+  n  wts  n_eff gamma seed |  J: pop   full    F*    2at*   plug   x24    xall  k+1 x24 k+1 xall | price F*-pop  2at*-F*  xall-2at* |  ovl  | neg y(full) | KL/d: pop  F*(oracle a_i)  x-fit   plug  optimism/d  level var plug/oracle/x-fit  med lam_hat/a  best window sample/pop | (w,kappa): oracle  x24  xall | sec
+ 100 uni  100.0 0.320  0   | 0.1468 nan 0.1568 0.1569 0.1582 0.1569 0.1569  0.1569  0.1568  |   +0.0100    +0.0000   +0.0000   | 0.895 |    -1       | 0.1269  0.1374  0.1374  0.1379  0.0223  0.7096/0.7281/0.7278  1.098  256/256 | (0.973,0.869) (0.975,0.869) (0.974,0.869) | 100
+### per-direction detail, last run (n=100, uniform, gamma = d / (n_eff r) = 0.320); predictions are the spiked-model limits (bulk level 1, separated spikes)
+    ell = population weight; lam_hat = sample eigenvalue [pred. ell + gamma ell/(ell-1)]; c2 = share of u_hat_i inside the population top-k span
+    [pred. (1-gamma/(ell-1)^2)/(1+gamma/(ell-1))]; a = u_hat^T C u_hat [pred. ell^2 / lam(ell)], the KL-optimal weight; K* = oracle weight under L
+   i      ell   lam_hat    pred     c2     pred       a      pred       K*   K*/lam_hat  K*/ell  [1/(1-gamma) = 1.471]
+    0     59.78     60.31     60.10  0.996  0.994      59.43     59.46     77.05   1.278     1.289
+    1     47.04     47.56     47.37  0.995  0.993      46.67     46.72     60.10   1.264     1.278
+    3     37.48     38.06     37.81  0.994  0.991      37.22     37.16     48.00   1.261     1.281
+    7     27.00     27.42     27.33  0.991  0.987      26.54     26.67     34.34   1.252     1.272
+   15     20.19     20.39     20.53  0.988  0.983      19.89     19.86     25.56   1.253     1.266
+   31     14.67     14.93     15.01  0.982  0.975      14.63     14.33     19.06   1.276     1.299
+   63      9.39      9.74      9.75  0.970  0.959       9.05      9.05     11.60   1.191     1.235
+  127      5.69      5.90      6.08  0.940  0.922       5.42      5.32      6.87   1.165     1.208
+  191      3.98      4.24      4.40  0.865  0.870       3.67      3.59      4.63   1.093     1.165
+  223      3.42      3.73      3.87  0.750  0.835       3.10      3.02      3.84   1.030     1.123
+  247      3.11      3.43      3.58  0.399  0.806       2.82      2.70      3.49   1.015     1.121
+  255      3.02      3.38      3.50  0.542  0.796       2.79      2.61      3.45   1.022     1.140
+    oracle level w = 0.9729; population level S1/S2 = 1.0000; negative oracle weights: 0 of 256
+
+### 3.up_proj.B bulk=power d=8192 k=256 r=16 | top weights 59.8..3.02, bulk exponent 0.608, bulk range 3.02..0.368 | measured J×: F1 0.359  F0 0.342
+    selection check of Prop. 4: w (lam_k + lam_d) = 3.39 (>= 2 needed for the top-k set)
+    J columns: pop = population eigenvectors, optimal scalars (unreachable); full = sample eigenvectors, any eigenvalue map (d weights);
+    F* = top-k sample eigenvectors, oracle k weights + level; 2at* = weights frozen at the sample eigenvalues, oracle (w, kappa);
+    plug = sample eigenvalues and the sample level S1/S2, no correction; x24 / xall = (w, kappa) fitted by the cross-step estimators from
+    48 fresh blocks (24 disjoint pairs / all pairs); k+1 x = all k weights + level from the same fresh blocks; ovl = ||U_pop^T U_hat||^2 / k
+    KL/d = (tr(YC) - log det(YC) - d)/d on top-k sample eigenvectors: oracle scalars 1/a_i and mean discarded a; x-fit = the same from fresh blocks (linear statistics only);
+    plug = sample eigenvalues and mean discarded sample eigenvalue (the PPCA maximum-likelihood member); optimism = tr(Y_plug (C - Mbar));
+    best window = index j of the consecutive window of d-k discarded eigenvalues minimising log-mean minus mean-log (0 = discard the top, k = discard the bottom)
+  n  wts  n_eff gamma seed |  J: pop   full    F*    2at*   plug   x24    xall  k+1 x24 k+1 xall | price F*-pop  2at*-F*  xall-2at* |  ovl  | neg y(full) | KL/d: pop  F*(oracle a_i)  x-fit   plug  optimism/d  level var plug/oracle/x-fit  med lam_hat/a  best window sample/pop | (w,kappa): oracle  x24  xall | sec
+ 100 uni  100.0 5.120  0   | 0.1468 nan 0.2494 0.2511 0.3011 0.2511 0.2511  0.2655  0.2499  |   +0.1026    +0.0017   +0.0000   | 0.470 |    -1       | 0.1269  0.2140  0.2141  0.2840  0.3543  0.5764/0.7987/0.7982  3.027  0/256 | (0.743,-1.175) (0.770,-1.317) (0.747,-1.196) | 73
+### per-direction detail, last run (n=100, uniform, gamma = d / (n_eff r) = 5.120); predictions are the spiked-model limits (bulk level 1, separated spikes)
+    ell = population weight; lam_hat = sample eigenvalue [pred. ell + gamma ell/(ell-1)]; c2 = share of u_hat_i inside the population top-k span
+    [pred. (1-gamma/(ell-1)^2)/(1+gamma/(ell-1))]; a = u_hat^T C u_hat [pred. ell^2 / lam(ell)], the KL-optimal weight; K* = oracle weight under L
+   i      ell   lam_hat    pred     c2     pred       a      pred       K*   K*/lam_hat  K*/ell  [1/(1-gamma) = -0.243]
+    0     59.78     63.00     64.99  0.941  0.919      53.79     54.99    -33.00   -0.524     -0.552
+    1     47.04     55.60     52.27  0.935  0.898      42.81     42.33    -32.26   -0.580     -0.686
+    3     37.48     39.85     42.74  0.905  0.874      31.79     32.87    -20.59   -0.517     -0.549
+    7     27.00     32.94     32.32  0.883  0.829      22.06     22.56    -19.12   -0.580     -0.708
+   15     20.19     25.18     25.58  0.845  0.778      16.85     15.94    -14.03   -0.557     -0.695
+   31     14.67     19.25     20.16  0.782  0.708      10.51     10.67    -11.27   -0.585     -0.768
+   63      9.39     13.98     15.12  0.672  0.576       6.41      5.83     -9.25   -0.662     -0.985
+  127      5.69      9.91     11.90  0.472  0.367       3.49      2.72    -10.68   -1.078     -1.878
+  191      3.98      8.15     10.82  0.258  0.155       2.27      1.46    -30.02   -3.682     -7.549
+  223      3.42      7.58     10.66  0.207  0.041       1.99      1.10     16.20   2.136     4.733
+  247      3.11      7.23     10.65  0.140  0.000       1.75      0.91      8.86   1.226     2.851
+  255      3.02      7.12     10.65  0.138  0.000       1.76      0.86     10.87   1.526     3.594
+    oracle level w = 0.7430; population level S1/S2 = 1.0000; negative oracle weights: 189 of 256
+
