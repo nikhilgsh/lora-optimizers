@@ -253,6 +253,11 @@ class OptimizerConfig:
     # raw d-side directions put their energy (tracked span, model- and Td-weighted cost, top-kappa coordinates);
     # read-only.
     lowrank_track_energy: bool = False
+    # DIAGNOSTIC ONLY (per-module rules are banned as a design): lowrank_track="oi" with lowrank_track_diag, a comma
+    # list of side widths d; the phi rule (diag D-step, no rebase) runs only on the stores of those widths (resp. on
+    # all but those, for _except), every other store runs the cand rule (polon's diagonal with rebase). "" = off.
+    lowrank_track_diag_widths: str = ""
+    lowrank_track_diag_widths_except: str = ""
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

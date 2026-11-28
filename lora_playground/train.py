@@ -1384,6 +1384,16 @@ def make_parser():
                         help="kl-lowrank-polar-lora --lowrank_track oi: re-express the tracked (U, K, level) in each "
                              "block's diagonal before the update (U <- orth(S U), Rayleigh quotients and the trace "
                              "identity on S N S, s = (D_old / D_new)^1/2). Default off.")
+    parser.add_argument("--lowrank_track_diag_widths", default="",
+                        help="DIAGNOSTIC ONLY (a per-module rule is banned as a design; this attributes an effect "
+                             "to a side width). kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_diag: comma "
+                             "list of d-side widths d; the phi rule (diagonal D-step, no rebase) runs only on sides "
+                             "of those widths, every other side runs the cand rule (polon's diagonal with rebase), "
+                             "as in a pure --lowrank_track_rebase run. Not with --lowrank_track_shadow. Default '' "
+                             "(off).")
+    parser.add_argument("--lowrank_track_diag_widths_except", default="",
+                        help="DIAGNOSTIC ONLY (see --lowrank_track_diag_widths): the complement, phi on every side "
+                             "except those of the listed widths, which run the cand rule. Default '' (off).")
     parser.add_argument("--lowrank_track_shadow", choices=("off", "cand", "phi"), default="off",
                         help="kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_start first: a second tracker "
                              "state per side updated from the same blocks by another d-side rule (cand = floor + "
@@ -2633,6 +2643,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_descent=bool(getattr(args, "lowrank_track_descent", False)),  # forwarded both ways
         lowrank_track_dense_cos=bool(getattr(args, "lowrank_track_dense_cos", False)),  # forwarded both ways
         lowrank_track_energy=bool(getattr(args, "lowrank_track_energy", False)),  # forwarded both ways
+        lowrank_track_diag_widths=getattr(args, "lowrank_track_diag_widths", ""),
+        lowrank_track_diag_widths_except=getattr(args, "lowrank_track_diag_widths_except", ""),
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2927,6 +2939,10 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                                getattr(args, "lowrank_track_dense_cos", False)),
             "lowrank_track_energy": getattr(optimizer, "lowrank_track_energy",
                                             getattr(args, "lowrank_track_energy", False)),
+            "lowrank_track_diag_widths": getattr(optimizer, "lowrank_track_diag_widths",
+                                                 getattr(args, "lowrank_track_diag_widths", "")),
+            "lowrank_track_diag_widths_except": getattr(optimizer, "lowrank_track_diag_widths_except",
+                                                        getattr(args, "lowrank_track_diag_widths_except", "")),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",

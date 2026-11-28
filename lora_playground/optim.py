@@ -5548,7 +5548,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
                  lowrank_level_scale=1.0, lowrank_track_floor=False, lowrank_track_rebase=False,
                  lowrank_track_u_dtype="fp32", lowrank_track_orth="cholqr2", lowrank_track_shadow="off",
-                 lowrank_track_descent=False, lowrank_track_dense_cos=False, lowrank_track_energy=False, **kwargs):
+                 lowrank_track_descent=False, lowrank_track_dense_cos=False, lowrank_track_energy=False,
+                 lowrank_track_diag_widths="", lowrank_track_diag_widths_except="", **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5956,7 +5957,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                       rebase=lowrank_track_rebase, u_dtype=lowrank_track_u_dtype, orth=lowrank_track_orth,
                       shadow=lowrank_track_shadow, descent=lowrank_track_descent,
                       dense_cos=lowrank_track_dense_cos, energy=lowrank_track_energy, model=model,
-                      adapter_name=kwargs.get("adapter_name"))
+                      adapter_name=kwargs.get("adapter_name"), diag_widths=lowrank_track_diag_widths,
+                      diag_widths_except=lowrank_track_diag_widths_except)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -7320,6 +7322,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     _oi_sh = None
     OI_SHADOW_RULES = {"cand": dict(diag=False, rebase=True, floor=True),
                        "phi": dict(diag=True, rebase=False, floor=True)}
+    #   lowrank_track_diag_widths / lowrank_track_diag_widths_except  DIAGNOSTIC ONLY (a per-module rule is banned as
+    #       a design: optimizer extensions are one rule for every layer; this exists only to attribute an effect to a
+    #       side width): with lowrank_track_diag, a comma list of side widths d. The phi rule (diag D-step, no
+    #       rebase) runs only on the stores whose width is listed (resp. not listed); every other store runs the cand
+    #       rule (polon's diagonal with rebase, floor as given), as in a run with --no-lowrank_track_diag
+    #       --lowrank_track_rebase. Stores are per (shape group, side), so a store has one width. `_oi_rule_of` maps
+    #       such a cand store's key to an `_OIRule` whose pending / acc / ds dicts are the main rule's (one commit, one
+    #       log; state keys share the "" prefix), so a store's update is the one its rule's pure run forms from the
+    #       same rows. The two sides of a pair still couple through cw_merged_fro's per-pair magnitude, so a mixed
+    #       run's trajectory is neither pure run's. Not with a lowrank_track_shadow.
+    _oi_rule_of = {}
 
     class _OIRule:
         """One d-side rule of lowrank_track="oi": its options, the prefix of its state keys ("" for the rule the
@@ -7337,7 +7350,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, floor=False, rebase=False,
                  u_dtype="fp32", orth="cholqr2", shadow="off", descent=False, dense_cos=False, energy=False,
-                 model=None, adapter_name=None):
+                 model=None, adapter_name=None, diag_widths="", diag_widths_except=""):
         if track not in ("off", "oi"):
             raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
         if start not in ("sketch", "first"):
@@ -7376,12 +7389,17 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dc_on = False
         self._dc_acc = {}       # lowrank_track_dense_cos: (column, store key) -> {"s": sum (n,), "n": count (n,)}
         self.lowrank_track_energy = bool(energy)
+        self.lowrank_track_diag_widths = str(diag_widths or "")
+        self.lowrank_track_diag_widths_except = str(diag_widths_except or "")
+        self._oi_rule_of = {}
         self._en_on = False
         self._en_acc = {}       # lowrank_track_energy: (column, store key) -> {"s": sum (n,), "n": count (n,)}
         if not self._oi_on:
             if (diag or start != "sketch" or int(log_every) != 0 or floor or rebase or u_dtype != "fp32"
-                    or orth != "cholqr2" or shadow != "off" or descent or dense_cos or energy):
-                raise ValueError("lowrank_track_diag / lowrank_track_start / lowrank_track_log_every / "
+                    or orth != "cholqr2" or shadow != "off" or descent or dense_cos or energy
+                    or self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except):
+                raise ValueError("lowrank_track_diag / lowrank_track_diag_widths[_except] / lowrank_track_start / "
+                                 "lowrank_track_log_every / "
                                  "lowrank_track_floor / lowrank_track_rebase / lowrank_track_u_dtype / "
                                  "lowrank_track_orth / lowrank_track_shadow / lowrank_track_descent / "
                                  "lowrank_track_dense_cos / lowrank_track_energy require lowrank_track='oi'")
@@ -7393,6 +7411,27 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._oi_rebase = bool(rebase)
         if self._oi_rebase and self._oi_diag:
             raise ValueError("lowrank_track_rebase is for the tracker at polon's diagonal: not with lowrank_track_diag")
+        wl, we = self.lowrank_track_diag_widths.strip(), self.lowrank_track_diag_widths_except.strip()
+        if wl or we:        # DIAGNOSTIC ONLY: per-width rule selection (see the section comment)
+            if wl and we:
+                raise ValueError("lowrank_track_diag_widths and lowrank_track_diag_widths_except are exclusive")
+            if not self._oi_diag:
+                raise ValueError("lowrank_track_diag_widths[_except] requires lowrank_track_diag (the cand stores "
+                                 "take rebase themselves; do not pass lowrank_track_rebase)")
+            if shadow != "off":
+                raise ValueError("lowrank_track_diag_widths[_except] is not with a lowrank_track_shadow")
+            try:
+                ws = {int(x) for x in (wl or we).split(",") if x.strip()}
+            except ValueError:
+                raise ValueError(f"lowrank_track_diag_widths[_except] must be a comma list of ints, got {wl or we!r}")
+            if not ws or min(ws) <= 0:
+                raise ValueError(f"lowrank_track_diag_widths[_except] must list positive widths, got {wl or we!r}")
+            cand = self._OIRule("", diag=False, rebase=True, floor=floor)
+            cand.pending, cand.acc, cand.ds = self._oi_main.pending, self._oi_main.acc, self._oi_main.ds
+            for key, st in self._lr_store.items():
+                if (st["Dw"].shape[1] in ws) != bool(wl):
+                    self._oi_rule_of[key] = cand
+            self._oi_rebase = bool(self._oi_rule_of)
         if shadow != "off":
             sh = self._OIRule("sh", **self.OI_SHADOW_RULES[shadow])
             if sh.opts() == self._oi_main.opts():
@@ -7462,10 +7501,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)] if model is not None else []
         self._oi_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
         ustate = ("oiUc", "oiUs") if self._oi_q else ("oiU",)
-        state = (ustate + self.OI_STATE[1:] + (("oiD", "oim") if self._oi_diag else ())
-                 + (("oiW",) if self._oi_rebase else ()))
         self._oi_sid = {key: t for t, key in enumerate(self._lr_store)}     # the int4sr noise stream per store
         for (gkey, side), st in self._lr_store.items():
+            Rm = self._oi_rule_of.get((gkey, side), self._oi_main)
+            state = (ustate + self.OI_STATE[1:] + (("oiD", "oim") if Rm.diag else ())
+                     + (("oiW",) if Rm.rebase else ()))
             idxs = next(ix for ix, gk in self._lr_groups.items() if gk == gkey)
             n, dev = len(idxs), st["Dw"].device
             if self._oi_q:
@@ -7479,11 +7519,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 dd = st["Dw"].shape[1]
                 st["dcTd"] = torch.zeros((n, dd, dd), dtype=torch.float32, device=dev)
                 st["dcTh"] = torch.zeros((n, dd, dd), dtype=torch.float32, device=dev)
-            if self._oi_diag:       # all-zero = not set yet (polon's diagonal is applied until the first tracked block)
+            if Rm.diag:             # all-zero = not set yet (polon's diagonal is applied until the first tracked block)
                 st["oiD"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
                 # the raw running diagonal m of the same average the model N describes (prior included), no debiasing
                 st["oim"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
-            if self._oi_rebase:     # D^-1/2 of the previous tracked block; all-zero = none yet
+            if Rm.rebase:           # D^-1/2 of the previous tracked block; all-zero = none yet
                 st["oiW"] = torch.zeros((n, st["Dw"].shape[1]), dtype=torch.float32, device=dev)
             for j, i in enumerate(idxs):
                 for x in state:
@@ -7500,6 +7540,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     for x in self._oi_keys(R):
                         self.pair_state[i][f"lr{x}_{side}"] = st[x][j]
         self._lr_cache = {}
+
+    def _oi_diag_at(self, idxs, side):
+        """Whether the step reads the tracker's own diagonal on this store (lowrank_track_diag; per store under
+        lowrank_track_diag_widths[_except])."""
+        if not self._oi_rule_of:
+            return self._oi_diag
+        return self._oi_rule_of.get((self._lr_groups[tuple(idxs)], side), self._oi_main).diag
 
     def _oi_keys(self, R):
         """The store keys of rule R's state (the main rule's quantized U keys are not listed: the shadow is fp32 /
@@ -7726,10 +7773,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """One sketch update's rows Z (n, r, d) into the tracked (U, K, ℓ) (and D under lowrank_track_diag) of the
         members that are tracking (formed here, committed by `_oi_commit` after the step). Returns True when every
         member tracks (no sketch update). R: the rule (`_OIRule`; None = the main rule the step reads)."""
-        R = self._oi_main if R is None else R
+        key = (self._lr_groups[tuple(idxs)], side)
+        R = self._oi_rule_of.get(key, self._oi_main) if R is None else R
         on = s[R.k("oion")] > 0
         step = int(self.pair_state[idxs[0]]["step"])
-        key = (self._lr_groups[tuple(idxs)], side)
         hkey = (R.k("oion"), key)
         known_on = self._oi_first and hkey in self._oi_all_on and not self._force_oi_sync     # host: no device read
         start_now = self._oi_first and not known_on and not bool(on.all())
@@ -7928,7 +7975,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
                 st = self._lr_store[(gkey, side)]
-                cols = self._oi_cols(st, self._oi_acc.get((gkey, side), {}), idxs, dkey, self._oi_main)
+                cols = self._oi_cols(st, self._oi_acc.get((gkey, side), {}), idxs, dkey,
+                                     self._oi_rule_of.get((gkey, side), self._oi_main))
                 if sh is not None:      # lowrank_track_shadow: the same columns of the shadow state, prefixed
                     cols.update({f"shadow_{x}": v for x, v in
                                  self._oi_cols(st, sh.acc.get((gkey, side), {}), idxs, dkey, sh).items()})
@@ -7964,6 +8012,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dc_acc.clear()
         self._en_acc.clear()
         head = {"log_every": self._oi_log, "diag": self._oi_diag, "start": self.lowrank_track_start}
+        if self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except:
+            head["diag_widths"] = self.lowrank_track_diag_widths
+            head["diag_widths_except"] = self.lowrank_track_diag_widths_except
         if sh is not None:
             sh.acc.clear()
             head["shadow"] = self.lowrank_track_shadow
@@ -9637,6 +9688,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 out = out * self._store(idxs, side)["dgm"].rsqrt()
             # lowrank_track_diag: the tracker's own D^-1/2, in raw units, once it is set (a side's overall scale is
             # immaterial under cw_merged_fro, which the tracker requires; the guard already floors D at δ max D)
+            if oi_rule is None and self._oi_rule_of:    # lowrank_track_diag_widths: the store's own rule
+                oi_rule = self._oi_rule_of.get((self._lr_groups[tuple(idxs)], side), self._oi_main)
             if self._oi_diag if oi_rule is None else oi_rule.diag:
                 Do = self._store(idxs, side)["oiD" if oi_rule is None else oi_rule.k("oiD")]
                 dmax = Do.amax(-1, keepdim=True)
@@ -10026,7 +10079,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 j = list(idxs).index(i)
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
-                D = D[j if (self._dmm or self._dgf_on or self._oi_diag) else 0]    # one row per member
+                D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)) else 0]    # one row per member
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
                 if g is None:
@@ -10532,10 +10585,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on or self._oi_diag):   # the
+            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on
+                              or self._oi_diag_at(idxs, side)):      # the
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
-                D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag)
+                D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side))
                       else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
@@ -21742,6 +21796,8 @@ def build_optimizer(
     lowrank_track_descent: bool = False,
     lowrank_track_dense_cos: bool = False,
     lowrank_track_energy: bool = False,
+    lowrank_track_diag_widths: str = "",
+    lowrank_track_diag_widths_except: str = "",
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -21828,7 +21884,8 @@ def build_optimizer(
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
                       "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_u_dtype",
                       "lowrank_track_orth", "lowrank_track_shadow", "lowrank_track_descent",
-                      "lowrank_track_dense_cos", "lowrank_track_energy"} - CONFIG_FIELDS
+                      "lowrank_track_dense_cos", "lowrank_track_energy", "lowrank_track_diag_widths",
+                      "lowrank_track_diag_widths_except"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
@@ -21836,7 +21893,8 @@ def build_optimizer(
                            or lowrank_level_scale != 1.0 or lowrank_track_floor
                            or lowrank_track_rebase or lowrank_track_u_dtype != "fp32"
                            or lowrank_track_orth != "cholqr2" or lowrank_track_shadow != "off"
-                           or lowrank_track_descent or lowrank_track_dense_cos or lowrank_track_energy):
+                           or lowrank_track_descent or lowrank_track_dense_cos or lowrank_track_energy
+                           or lowrank_track_diag_widths or lowrank_track_diag_widths_except):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
