@@ -1,0 +1,13 @@
+# PURPOSE: replay of the online rule derived from the linear (KL / log-det) criterion tr(XT) - log det X for the diagonal + rank-256 d-side family on layer-3 side gate_proj_B, from polon's state at step 64, one update per fit-stream step to 300, scored by J-cross on held-out streams 4,5 at 128/200/250/300; plus the batch optimum of the same criterion from the dense running average and the criterion's held-out value on the saved polon / F1 / F0 parameters
+# REUSE_CHECK: results/dmm_dirs has polon and polon + level, results/family_floor has F1 / F0 scores and saved parameters, results/refresh_every_step has the re-seed limit of the sketch; derivation considered: the KL stationarity conditions (level = mean complement eigenvalue, weights = Rayleigh quotients, diagonal diag(YC) = 1) are closed form, but their J-cross score on held-out streams and the trajectory of the per-update rule depend on the captured rows and are in no stored result
+# PREDICTION: the KL level and honest (prequential) weights lower J-cross against polon on the q_proj sides and v_proj.B; the KL diagonal condition moves D along +log h, which is the sign of the J-optimal step on q_proj.A/B and the opposite sign on up_proj.B / gate_proj.B / down_proj.A, so the full rule is expected worse than polon on J-cross on at least up_proj.B
+# COST_CUTS: seeds=1; steps=4 score points from one replay pass; amortize=one row load and one set of dense held-out matrices per score step shared by all variants; one_run=all rule variants, batch optimum and saved-parameter evaluation in one process per side; downscale=none (d/r and k/d set the noise of the rule)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=ol_gate_proj_B
+# WORKER: bash /mnt/home/nghosh/.tmp_scripts/hold_alloc.sh
