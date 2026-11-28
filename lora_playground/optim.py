@@ -6805,7 +6805,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # scripts/diag/online_linear.py:242-250, :273-296). At any basis the minimizer over (K, ℓ) is
     #     K_i = u_iᵀ C u_i   (polon's Ritz values),      ℓ = tr(P C) / (d - k)   (the mean of the complement),
     # and the retained set is the k Ritz pairs of largest KL mass f(λ / ℓ) at the level's OWN value, which is the
-    # scan over contiguous complements of the sorted spectrum (retain the j smallest and the k - j largest, j = 0..p,
+    # scan over contiguous complements of the sorted spectrum (retain the j smallest and the k - j largest, j = 0..k,
     # minimizing (d - k) log ℓ_j - Σ_complement log λ): `_kl_scan`.
     #   "kl"   in-sample, at the refresh, from what the refresh already holds: tr C = d in polon's coordinates (unit
     #          diagonal), ℓ = (d - Σ_retained λ) / (d - k). Deployed with the basis it was computed for (no transfer).
@@ -6961,17 +6961,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         w, kappa = torch.where(ok, wn / dsafe, one), torch.where(ok, kn / dsafe, one)
         return dict(a=a, f=f, b=b, e=e, g=g, w=w, kappa=kappa, ok=ok, level=kappa / w)
 
-    @torch.no_grad()
     @staticmethod
     def _kl_scan(lam, d, k):
         """Selection and level of the linear criterion from the refresh's Ritz values lam (n, l) ASCENDING, tr C = d:
-        retain the j smallest and the k - j largest, j = 0..l - k, minimizing (d - k) log ℓ_j - Σ log λ over the Ritz
+        retain the j smallest and the k - j largest, j = 0..k, minimizing (d - k) log ℓ_j - Σ log λ over the Ritz
         values left in the complement (the unsketched directions are in every complement), ℓ_j = (d - Σ_retained λ) /
         (d - k). Returns (sel (n, k) column indices, ℓ (n,), j (n,)); the k largest and level 1 where no ℓ_j > 0."""
         n, ell = lam.shape
         z = lam.new_zeros(n, 1)
         c1, c2 = torch.cat([z, lam.cumsum(1)], 1), torch.cat([z, lam.log().cumsum(1)], 1)
-        js = torch.arange(ell - k + 1, device=lam.device)
+        js = torch.arange(k + 1, device=lam.device)
         lev = (d - (c1[:, js] + c1[:, ell:ell + 1] - c1[:, js + ell - k])) / (d - k)
         val = (d - k) * lev.clamp_min(1e-30).log() - (c2[:, js + ell - k] - c2[:, js])
         val = torch.where(lev > 0, val, torch.full_like(val, float("inf")))
