@@ -214,3 +214,47 @@ def test_resume_refuses_a_checkpoint_of_the_other_u_storage(tmp_path):
     _, dst = _oi(model=dst_model.inner, lowrank_track_start="first", lowrank_track_u_dtype="int8")
     with pytest.raises(ValueError, match="lowrank_track_u_dtype it was written with"):
         load_checkpoint(ckpt, bare_model=dst_model, optimizer=dst, scheduler=None)
+
+
+def _ns1_errs(orth, scale, t1=564, out=(200, 350)):
+    """‖UᵀU - I‖_max after every tracked update (side A), production tracker flags; the blocks at steps `out` carry
+    `scale` times the running second moment (a dependent-row outlier)."""
+    from tests.test_track_oi import R
+    m, o = _one(lowrank_track_diag=True, lowrank_track_floor=True, lowrank_track_start="first",
+                lowrank_track_orth=orth)
+    _, half = _spiked()
+    errs = {}
+    for t in range(1, t1 + 1):
+        g = torch.Generator().manual_seed(1000 + t)
+        a = scale ** 0.5 if t in out else 1.0
+        m.l1.lora_A["default"].weight.grad = a * (torch.randn(R, D, generator=g) @ half)
+        m.l1.lora_B["default"].weight.grad = a * (torch.randn(R, D, generator=g) @ half).T.contiguous()
+        o.step()
+        st = o._lr_store[((D, D), "A")]
+        if bool((st["oion"] == 1).all()):
+            U = st["oiU"][0]
+            errs[t] = (U.mT @ U - torch.eye(U.shape[1])).abs().max().item()
+    return errs, o
+
+
+@pytest.mark.parametrize("scale", [1.0, 10.0])
+def test_ns1_orthogonality_error_stays_bounded_over_500_updates(scale):
+    """ns1's error is a fixed point of the recursion (no growth over 500+ updates) and returns to it after an
+    outlier block; cholqr2 stays at rounding. Measured: ns1 steady ~2e-3, 0.20 at a 10x block."""
+    e1, o1 = _ns1_errs("ns1", scale)
+    e0, o0 = _ns1_errs("cholqr2", scale)
+    assert len(e1) >= 500 and max(e0.values()) < 2e-6
+    late = [e1[t] for t in e1 if t > 400]
+    mid = [e1[t] for t in e1 if 120 < t < 200]
+    assert max(late) < 5e-3 and max(late) < 2 * max(mid)                       # bounded, no growth
+    if scale > 1:
+        assert max(e1[t] for t in (200, 201, 202)) > 1e-2                      # the outlier is felt ...
+        assert max(e1[t] for t in range(260, 350)) < 5e-3                      # ... and recovered from
+    for side in ("A", "B"):
+        assert _min_cos(o1._lr_store[((D, D), side)]["oiU"][0], o0._lr_store[((D, D), side)]["oiU"][0]) > 0.97
+
+
+def test_ns1_fails_loudly_at_a_100x_block_where_cholqr2_survives():
+    _ns1_errs("cholqr2", 100.0, t1=220)
+    with pytest.raises(FloatingPointError, match="nonpositive tracked state"):
+        _ns1_errs("ns1", 100.0, t1=220)
