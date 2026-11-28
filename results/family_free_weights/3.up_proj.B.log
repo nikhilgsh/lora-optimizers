@@ -1,0 +1,17 @@
+  con/polon    fit 0.3019 -> 0.1911 | score 0.3954 -> 0.3530 (187 evals)
+  con/mm       fit 0.2834 -> 0.1910 | score 0.3687 -> 0.3531 (272 evals)
+  free/polon      fit 0.3019 -> 0.2389 | score 0.3954 -> 0.3833 (204 evals)
+  free/mm         fit 0.2834 -> 0.2322 | score 0.3687 -> 0.3614 (149 evals)
+  free/con        fit 0.1910 -> 0.1904 | score 0.3531 -> 0.3532 (83 evals)
+  free/bottom16   fit 0.3104 -> 0.2716 | score 0.4083 -> 0.4058 (194 evals)
+  free/rand       fit 0.6755 -> 0.4743 | score 0.6676 -> 0.5280 (108 evals)
+  cv_free: validation 0.4036 -> 0.4016 at chunk 7 (last 0.4016); score 0.3863
+  free/refit@free fit 0.2840 -> 0.2592 | score 0.3719 -> 0.3778 (44 evals)
+  free/refit@cv_free fit 0.3012 -> 0.2778 | score 0.3946 -> 0.4009 (48 evals)
+  free/refit@con  fit 0.2841 -> 0.2592 | score 0.3719 -> 0.3778 (55 evals)
+## 3.up_proj.B step 200 con      score 0.3531 | overlap with top-256 at its D* 0.625 | top-256 + core/level refit at D* 0.3778 | directions above level 0 (>1e-2: 0), at level 0 | weights residual fit 0.122 score 0.924 | basis residual fit 0.006
+## 3.up_proj.B step 200 free     score 0.3532 | overlap with top-256 at its D* 0.616 | top-256 + core/level refit at D* 0.3778 | directions above level 0 (>1e-2: 0), at level 0 | weights residual fit 0.109 score 0.815 | basis residual fit 0.009
+## 3.up_proj.B step 200 cv_free  score 0.3863 | overlap with top-256 at its D* 0.953 | top-256 + core/level refit at D* 0.4009 | directions above level 0 (>1e-2: 0), at level 0 | weights residual fit 0.296 score 0.722 | basis residual fit 0.202
+   one-sided optimum: 0 of 256 directions at the boundary (s² < 1e-3), 0 with s² < 1e-2; top-256 own level 0.3954
+FREE_WEIGHTS_OK 3.up_proj.B total 74s
+EXIT rc=0
