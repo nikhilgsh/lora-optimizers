@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--rows", default=P.ROWS)
     ap.add_argument("--truth", default=P.TRUTH)
     ap.add_argument("--ckpts", default=P.CKPTS)
+    ap.add_argument("--est", default="/mnt/ceph/users/nghosh/dside_kl_fit/early_est_b16")
     ap.add_argument("--steps", default="100,200,300,400")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", required=True)
@@ -123,6 +124,15 @@ def main():
         for w in (4, 8, 16):
             src[f"avg{w}"] = rows[t - w:t].to(P.DT).mean(0)
         src["new"] = rows[t - 1].to(P.DT)
+        # zero-lag references (not deployable): the mean of 16 / 128 batches all drawn AT θ_t (estimator-test batches,
+        # independent of the truth passes): avg16's noise without its lag, and the mean part nearly noise-free
+        est = os.path.join(a.est, f"step{t}", "batch_rows.pt")
+        if os.path.exists(est):
+            Gz = torch.load(est, map_location="cpu", weights_only=False, mmap=True)
+            if a.side in Gz:
+                src["zl16"] = Gz[a.side][:16].to(dev, P.DT).mean(0)
+                src["zl128"] = Gz[a.side].to(dev, P.DT).mean(0)
+            del Gz
         Us = torch.linalg.qr(Us.to(P.DT)).Q
         Ks = Ks.to(P.DT)
         order = torch.argsort(kl_score(Ks), descending=True)
