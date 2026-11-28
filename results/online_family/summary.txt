@@ -1,0 +1,153 @@
+### J× on streams 4, 5 (undamped target); fits on streams 0-2. Online variants start at step 128 from the algorithm's member
+    (D = D0 exp(θ p1), U = exact top-256 of the sample average there) unless marked @64 (polon's state at step 64).
+    top = exact top-256 of the sample average at the algorithm's D re-extracted at the score step (the fallback), dense-solved scalars;
+    frozen = U of step 128 kept, online scalars; L = 1/L direction step at gain γ; S = per-column direction at gain γ / 64;
+    best = lowest over the whole gain ladder and both partners at that step (hindsight, [variant]); all = every block online.
+side          step | polon   alg    F1'    F1  |  top  frozen | buf: L     S   | lag1: L     S   | best online U [variant]          | all@64 buf  lag1  S/64 | all@128 |   F0
+3.up_proj.B    128 | 0.425 0.390 0.395 0.390 | 0.407 0.407 | 0.407 0.407 | 0.407 0.407 |    -  [-                     ] | 0.426 0.528 0.428 | 0.425   | 0.376
+3.up_proj.B    200 | 0.399 0.371 0.375 0.374 | 0.388 0.400 | 0.401 0.398 | 0.472 0.404 | 0.395 [dirsS_lag1_g0.00098   ] | 0.401 0.520 0.407 | 0.395   | 0.353
+3.up_proj.B    250 | 0.394 0.366 0.363 0.359 | 0.376 0.390 | 0.390 0.388 | 0.466 0.393 | 0.384 [dirsS_lag1_g0.00098   ] | 0.389 0.506 0.395 | 0.381   | 0.342
+3.up_proj.B    300 | 0.402 0.373    -     -  | 0.376 0.389 | 0.388 0.386 | 0.480 0.396 | 0.383 [dirsS_lag1_g0.00098   ] | 0.401 0.513 0.405 | 0.388   |    - 
+3.q_proj.B     128 | 0.362 0.312 0.276 0.274 | 0.291 0.291 | 0.291 0.291 | 0.291 0.291 |    -  [-                     ] | 0.379 0.559 0.379 | 0.362   | 0.256
+3.q_proj.B     200 | 0.348 0.300 0.271 0.270 | 0.287 0.297 | 0.299 0.296 | 0.417 0.305 | 0.295 [UonlyS_buf_g0.062     ] | 0.377 0.560 0.373 | 0.358   | 0.247
+3.q_proj.B     250 | 0.348 0.300 0.257 0.253 | 0.271 0.288 | 0.290 0.287 | 0.418 0.302 | 0.285 [dirsS_buf_g0.062      ] | 0.374 0.558 0.375 | 0.355   | 0.234
+3.q_proj.B     300 | 0.367 0.320    -     -  | 0.286 0.306 | 0.327 0.304 | 0.737 0.321 | 0.303 [dirsS_buf_g0.062      ] | 0.401 0.583 0.402 | 0.380   |    - 
+3.gate_proj.B  128 | 0.170 0.162 0.164 0.158 | 0.176 0.176 | 0.176 0.176 | 0.176 0.176 |    -  [-                     ] | 0.182 0.242 0.184 | 0.170   | 0.155
+3.gate_proj.B  200 | 0.150 0.146 0.148 0.145 | 0.159 0.169 | 0.168 0.168 | 0.205 0.169 | 0.160 [dirsS_lag1_g0.00098   ] | 0.167 0.232 0.173 | 0.157   | 0.136
+3.gate_proj.B  250 | 0.144 0.139 0.138 0.136 | 0.148 0.160 | 0.156 0.157 | 0.189 0.161 | 0.150 [dirsS_lag1_g0.00098   ] | 0.161 0.221 0.168 | 0.147   | 0.123
+3.gate_proj.B  300 | 0.148 0.138    -     -  | 0.147 0.157 | 0.158 0.155 | 0.191 0.168 | 0.149 [dirsS_lag1_g0.00098   ] | 0.179 0.237 0.183 | 0.157   |    - 
+3.down_proj.A  128 | 0.480 0.481 0.458 0.451 | 0.477 0.477 | 0.477 0.477 | 0.477 0.477 |    -  [-                     ] | 0.512 0.533 0.523 | 0.480   | 0.453
+3.down_proj.A  200 | 0.471 0.469 0.449 0.444 | 0.469 0.498 | 0.483 0.492 | 0.497 0.486 | 0.474 [dirsS_buf_g1          ] | 0.509 0.527 0.521 | 0.488   | 0.445
+3.down_proj.A  250 | 0.481 0.475 0.444 0.440 | 0.464 0.505 | 0.482 0.494 | 0.494 0.487 | 0.471 [dirsS_buf_g1          ] | 0.506 0.521 0.519 | 0.485   | 0.441
+3.down_proj.A  300 | 0.499 0.487    -     -  | 0.463 0.515 | 0.482 0.496 | 0.497 0.489 | 0.473 [dirsS_buf_g0.25       ] | 0.504 0.520 0.518 | 0.484   |    - 
+3.q_proj.A     128 | 0.322 0.273 0.251 0.244 | 0.252 0.252 | 0.252 0.252 | 0.252 0.252 |    -  [-                     ] | 0.369 0.372 0.374 | 0.322   | 0.244
+3.q_proj.A     200 | 0.300 0.261 0.246 0.240 | 0.247 0.271 | 0.267 0.270 | 0.271 0.269 | 0.255 [dirsS_buf_g1          ] | 0.369 0.371 0.374 | 0.322   | 0.239
+3.q_proj.A     250 | 0.302 0.262 0.232 0.226 | 0.234 0.276 | 0.269 0.273 | 0.272 0.272 | 0.245 [dirsS_buf_g1          ] | 0.377 0.380 0.382 | 0.322   | 0.226
+3.q_proj.A     300 | 0.328 0.281    -     -  | 0.246 0.288 | 0.277 0.282 | 0.460 0.283 | 0.273 [dirsS_buf_g0.25       ] | 0.396 0.469 0.402 | 0.329   |    - 
+3.v_proj.B     128 | 0.227 0.191 0.200 0.190 | 0.195 0.195 | 0.195 0.195 | 0.195 0.195 |    -  [-                     ] | 0.220 0.352 0.230 | 0.227   | 0.227
+3.v_proj.B     200 | 0.211 0.169 0.177 0.168 | 0.176 0.196 | 0.191 0.194 | 0.327 0.240 | 0.185 [UonlyS_buf_g0.062     ] | 0.211 0.459 0.223 | 0.192   | 0.194
+3.v_proj.B     250 | 0.209 0.169 0.173 0.166 | 0.174 0.194 | 0.190 0.191 | 0.328 0.278 | 0.182 [UonlyS_buf_g0.062     ] | 0.207 0.453 0.215 | 0.193   | 0.197
+3.v_proj.B     300 | 0.212 0.175    -     -  | 0.163 0.197 | 0.194 0.193 | 0.341 0.305 | 0.188 [dirsS_buf_g0.062      ] | 0.211 0.474 0.214 | 0.195   |    - 
+
+### Gain ladder of the direction step (multiplier of γ), J× at 200 / 250 / 300; partner buf | lag1. S = per-column direction, L = 1/L direction, N = per-column Newton
+    Uonly: scalars frozen at their dense-solved start; dirs: scalars online
+3.up_proj.B: frozen U 0.400 / 0.390 / 0.389; re-extracted top-256 0.388 / 0.376 / 0.376
+   dirsS  buf  g1: 0.409/0.401/0.402  g0.25: 0.398/0.388/0.387  g0.062: 0.397/0.386/0.384  g0.016: 0.398/0.388/0.386  g0.0039: 0.399/0.390/0.388  g0.00098: 0.400/0.390/0.388
+   dirsS  lag1 g1: 0.483/0.482/0.492  g0.25: 0.452/0.454/0.470  g0.062: 0.430/0.425/0.441  g0.016: 0.404/0.393/0.396  g0.0039: 0.395/0.384/0.384  g0.00098: 0.395/0.384/0.383
+   UonlyS buf  g1: 0.409/0.404/0.406  g0.25: 0.397/0.390/0.390  g0.062: 0.397/0.388/0.390  g0.016: 0.399/0.391/0.393  g0.0039: 0.400/0.393/0.396  g0.00098: 0.400/0.394/0.397
+   UonlyS lag1 g1: 0.487/0.488/0.500  g0.25: 0.454/0.460/0.472  g0.062: 0.431/0.433/0.446  g0.016: 0.409/0.404/0.410  g0.0039: 0.401/0.394/0.397  g0.00098: 0.400/0.394/0.397
+   dirs   buf  g16: 0.472/0.468/0.492  g1: 0.401/0.390/0.388  g0.0625: 0.399/0.389/0.387
+   dirs   lag1 g16: 0.491/0.482/0.482  g1: 0.472/0.466/0.480  g0.0625: 0.417/0.403/0.405
+   Newton      dirs_buf_newton_g1: 0.448/0.438/0.442  dirs_buf_newton_g0.0039: 0.399/0.389/0.387  dirs_lag1_newton_g1: 0.505/0.497/0.503
+3.q_proj.B: frozen U 0.297 / 0.288 / 0.306; re-extracted top-256 0.287 / 0.271 / 0.286
+   dirsS  buf  g1: 0.339/0.339/0.401  g0.25: 0.300/0.290/0.317  g0.062: 0.295/0.285/0.303  g0.016: 0.296/0.287/0.304  g0.0039: 0.297/0.288/0.305  g0.00098: 0.297/0.288/0.305
+   dirsS  lag1 g1: 0.669/0.708/0.769  g0.25: 0.485/0.483/0.537  g0.062: 0.336/0.349/0.389  g0.016: 0.305/0.302/0.321  g0.0039: 0.303/0.299/0.315  g0.00098: 0.303/0.299/0.314
+   UonlyS buf  g1: 0.345/0.359/0.442  g0.25: 0.300/0.292/0.322  g0.062: 0.295/0.286/0.307  g0.016: 0.296/0.288/0.308  g0.0039: 0.297/0.290/0.310  g0.00098: 0.297/0.290/0.310
+   UonlyS lag1 g1: 0.698/0.713/0.813  g0.25: 0.503/0.488/0.556  g0.062: 0.336/0.350/0.390  g0.016: 0.300/0.295/0.319  g0.0039: 0.297/0.290/0.310  g0.00098: 0.297/0.290/0.310
+   dirs   buf  g16: 0.615/0.734/0.848  g1: 0.299/0.290/0.327  g0.0625: 0.297/0.288/0.305
+   dirs   lag1 g16: 0.741/0.737/0.859  g1: 0.417/0.418/0.737  g0.0625: 0.305/0.301/0.319
+   Newton      dirs_buf_newton_g1: 0.793/0.763/0.831  dirs_buf_newton_g0.0039: 0.303/0.310/0.325  dirs_lag1_newton_g1: 0.786/0.791/0.849
+3.gate_proj.B: frozen U 0.169 / 0.160 / 0.157; re-extracted top-256 0.159 / 0.148 / 0.147
+   dirsS  buf  g1: 0.173/0.161/0.166  g0.25: 0.166/0.155/0.155  g0.062: 0.166/0.155/0.153  g0.016: 0.168/0.157/0.155  g0.0039: 0.169/0.159/0.157  g0.00098: 0.169/0.159/0.157
+   dirsS  lag1 g1: 0.226/0.215/0.225  g0.25: 0.204/0.196/0.201  g0.062: 0.185/0.178/0.183  g0.016: 0.169/0.161/0.168  g0.0039: 0.160/0.150/0.151  g0.00098: 0.160/0.150/0.149
+   UonlyS buf  g1: 0.171/0.159/0.162  g0.25: 0.164/0.154/0.153  g0.062: 0.165/0.155/0.153  g0.016: 0.167/0.158/0.156  g0.0039: 0.168/0.159/0.159  g0.00098: 0.168/0.160/0.159
+   UonlyS lag1 g1: 0.228/0.219/0.228  g0.25: 0.203/0.198/0.203  g0.062: 0.186/0.182/0.185  g0.016: 0.176/0.169/0.172  g0.0039: 0.168/0.160/0.160  g0.00098: 0.168/0.159/0.159
+   dirs   buf  g16: 0.206/0.196/0.207  g1: 0.168/0.156/0.158  g0.0625: 0.168/0.158/0.156
+   dirs   lag1 g16: 0.219/0.202/0.207  g1: 0.205/0.189/0.191  g0.0625: 0.170/0.161/0.170
+   Newton      dirs_buf_newton_g1: 0.199/0.189/0.191  dirs_buf_newton_g0.0039: 0.169/0.159/0.156  dirs_lag1_newton_g1: 0.238/0.226/0.234
+3.down_proj.A: frozen U 0.498 / 0.505 / 0.515; re-extracted top-256 0.469 / 0.464 / 0.463
+   dirsS  buf  g1: 0.474/0.471/0.473  g0.25: 0.476/0.474/0.473  g0.062: 0.484/0.482/0.482  g0.016: 0.492/0.494/0.496  g0.0039: 0.496/0.501/0.508  g0.00098: 0.497/0.504/0.513
+   dirsS  lag1 g1: 0.498/0.499/0.507  g0.25: 0.480/0.480/0.483  g0.062: 0.480/0.481/0.483  g0.016: 0.486/0.487/0.489  g0.0039: 0.494/0.498/0.504  g0.00098: 0.497/0.503/0.512
+   UonlyS buf  g1: 0.476/0.473/0.476  g0.25: 0.478/0.476/0.476  g0.062: 0.485/0.485/0.486  g0.016: 0.495/0.497/0.500  g0.0039: 0.499/0.505/0.513  g0.00098: 0.501/0.508/0.518
+   UonlyS lag1 g1: 0.505/0.507/0.515  g0.25: 0.483/0.482/0.485  g0.062: 0.483/0.484/0.487  g0.016: 0.489/0.490/0.492  g0.0039: 0.497/0.502/0.508  g0.00098: 0.500/0.507/0.517
+   dirs   buf  g16: 0.659/0.661/0.819  g1: 0.483/0.482/0.482  g0.0625: 0.489/0.490/0.492
+   dirs   lag1 g16: 0.555/0.728/0.587  g1: 0.497/0.494/0.497  g0.0625: 0.484/0.485/0.486
+   Newton      dirs_buf_newton_g1: 0.704/0.731/0.656  dirs_buf_newton_g0.0039: 0.498/0.495/0.494  dirs_lag1_newton_g1: 0.739/0.742/0.773
+3.q_proj.A: frozen U 0.271 / 0.276 / 0.288; re-extracted top-256 0.247 / 0.234 / 0.246
+   dirsS  buf  g1: 0.255/0.245/0.287  g0.25: 0.259/0.255/0.273  g0.062: 0.267/0.267/0.274  g0.016: 0.270/0.273/0.282  g0.0039: 0.271/0.275/0.286  g0.00098: 0.271/0.275/0.288
+   dirsS  lag1 g1: 0.292/0.299/0.371  g0.25: 0.265/0.265/0.310  g0.062: 0.266/0.267/0.283  g0.016: 0.269/0.272/0.283  g0.0039: 0.271/0.275/0.287  g0.00098: 0.271/0.275/0.289
+   UonlyS buf  g1: 0.255/0.246/0.292  g0.25: 0.260/0.254/0.273  g0.062: 0.267/0.267/0.275  g0.016: 0.271/0.275/0.285  g0.0039: 0.273/0.277/0.290  g0.00098: 0.273/0.278/0.292
+   UonlyS lag1 g1: 0.297/0.305/0.382  g0.25: 0.266/0.266/0.308  g0.062: 0.266/0.267/0.281  g0.016: 0.270/0.273/0.284  g0.0039: 0.272/0.277/0.289  g0.00098: 0.273/0.278/0.292
+   dirs   buf  g16: 0.321/0.310/0.632  g1: 0.267/0.269/0.277  g0.0625: 0.270/0.273/0.282
+   dirs   lag1 g16: 0.292/0.304/0.600  g1: 0.271/0.272/0.460  g0.0625: 0.268/0.271/0.281
+   Newton      dirs_buf_newton_g1: 0.513/0.609/0.823  dirs_buf_newton_g0.0039: 0.314/0.294/0.304  dirs_lag1_newton_g1: 0.835/0.601/0.723
+3.v_proj.B: frozen U 0.196 / 0.194 / 0.197; re-extracted top-256 0.176 / 0.174 / 0.163
+   dirsS  buf  g1: 0.202/0.201/0.217  g0.25: 0.190/0.186/0.190  g0.062: 0.191/0.186/0.188  g0.016: 0.194/0.191/0.193  g0.0039: 0.196/0.193/0.196  g0.00098: 0.196/0.194/0.196
+   dirsS  lag1 g1: 0.368/0.357/0.365  g0.25: 0.295/0.335/0.342  g0.062: 0.253/0.273/0.299  g0.016: 0.240/0.278/0.305  g0.0039: 0.241/0.283/0.309  g0.00098: 0.242/0.285/0.309
+   UonlyS buf  g1: 0.209/0.213/0.237  g0.25: 0.189/0.189/0.198  g0.062: 0.185/0.182/0.188  g0.016: 0.187/0.186/0.193  g0.0039: 0.189/0.188/0.196  g0.00098: 0.190/0.189/0.198
+   UonlyS lag1 g1: 0.273/0.289/0.291  g0.25: 0.238/0.254/0.272  g0.062: 0.216/0.229/0.252  g0.016: 0.190/0.197/0.210  g0.0039: 0.188/0.189/0.198  g0.00098: 0.189/0.189/0.198
+   dirs   buf  g16: 0.290/0.293/0.282  g1: 0.191/0.190/0.194  g0.0625: 0.195/0.193/0.194
+   dirs   lag1 g16: 0.329/0.329/0.329  g1: 0.327/0.328/0.341  g0.0625: 0.243/0.284/0.313
+   Newton      dirs_buf_newton_g1: 0.304/0.297/0.281  dirs_buf_newton_g0.0039: 0.196/0.194/0.196  dirs_lag1_newton_g1: 0.319/0.319/0.327
+
+### Subspace overlap ‖U1ᵀ U2‖² / k at step 250 (300 for the first two columns): online U with the exact top-256 of the dense sample average at the same D | with F0's subspace
+side          | frozen: top(300) | L buf: top(300) | S/64 buf: top(300) | at 250, with F0: top  frozen  L buf  S/64 buf  all@64 | polon vs exact top-256 at D0 (250)
+3.up_proj.B   | 0.525            | 0.560           | 0.536              | 0.546 0.471 0.486 0.476 0.435 | 0.699
+3.q_proj.B    | 0.719            | 0.720           | 0.723              | 0.718 0.668 0.669 0.670 0.576 | 0.777
+3.gate_proj.B | 0.396            | 0.434           | 0.408              | 0.502 0.398 0.415 0.403 0.347 | 0.514
+3.down_proj.A | 0.742            | 0.747           | 0.746              | 0.750 0.661 0.663 0.663 0.581 | 0.816
+3.q_proj.A    | 0.796            | 0.796           | 0.798              | 0.942 0.825 0.825 0.827 0.568 | 0.774
+3.v_proj.B    | 0.710            | 0.708           | 0.712              | 0.811 0.714 0.715 0.716 0.625 | 0.791
+
+### Directions gradient at the algorithm's member of step 128, from later updates only (independent of the member). Out-of-span part, raw.
+    signal = ‖g‖² from inner products of independent estimates; var = variance of one estimate built from all pairs of n updates;
+    n* = updates whose all-pairs estimate has SNR 1, from var ≈ B / (n (n - 1) / 2) fitted at n = 43 and the signal of the halves (held-out norm² in brackets);
+    one update's Newton displacement and the gain that keeps its accumulated noise below 1% of a column over one memory (50 updates): γ_max = sqrt(.01 / (50 σ²))
+side          | signal (halves) | var: n=43   n=22    n=11   one pair | SNR(43)  cos(held-out) | pairs for SNR 1  n* | per-update Newton ‖·‖²/col: buf  lag1 | γ_max buf  lag1 (γ ≈ .02)
+3.up_proj.B   |  1.980e+04      | 4.06e+05 1.30e+06 5.96e+06 2.39e+08 |  0.0488  +0.094         |      18521      192 | 6.24e+02 1.09e+04 | 5.7e-04 1.4e-04
+3.q_proj.B    |  1.406e+03      | 2.67e+05 1.98e+06 1.49e+07 2.34e+08 |  0.0053  +0.034         |     171163      585 | 1.54e+03 1.92e+04 | 3.6e-04 1.0e-04
+3.gate_proj.B |  8.977e+03      | 2.24e+05 9.46e+05 5.05e+06 8.06e+07 |  0.0402  +0.082         |      22490      212 | 1.21e+03 1.64e+04 | 4.1e-04 1.1e-04
+3.down_proj.A |  1.531e+07      | 2.74e+06 7.67e+06 3.46e+07 4.76e+08 |  5.5841  +0.918         |        162       18 | 1.14e+03 1.12e+03 | 4.2e-04 4.2e-04
+3.q_proj.A    |  2.627e+05      | 1.41e+06 6.32e+06 4.92e+07 2.61e+07 |  0.1860  +0.474         |       4854       99 | 5.55e+03 1.61e+04 | 1.9e-04 1.1e-04
+3.v_proj.B    |  7.775e+01      | 2.05e+03 6.03e+03 2.34e+04 1.09e+06 |  0.0379  +0.069         |      23831      218 | 1.09e+04 5.52e+05 | 1.4e-04 1.9e-05
+
+### Lag dependence of the cross statistic Q^ = ‖Z_s Y Z_s+lᵀ‖² at the same member: mean ± s.e., relative to lag 1
+3.up_proj.B   | l=1(≈2 steps): 1.00±0.06  l=2(≈4 steps): 1.03±0.06  l=3(≈6 steps): 1.02±0.07  l=6(≈12 steps): 0.99±0.06  l=12(≈24 steps): 0.99±0.07  l=24(≈48 steps): 0.89±0.05  l=48(≈96 steps): 0.93±0.11
+3.q_proj.B    | l=1(≈2 steps): 1.00±0.13  l=2(≈4 steps): 0.98±0.12  l=3(≈6 steps): 0.97±0.11  l=6(≈12 steps): 0.95±0.10  l=12(≈24 steps): 1.02±0.17  l=24(≈48 steps): 0.89±0.09  l=48(≈96 steps): 0.92±0.16
+3.gate_proj.B | l=1(≈2 steps): 1.00±0.07  l=2(≈4 steps): 0.99±0.07  l=3(≈6 steps): 1.01±0.08  l=6(≈12 steps): 0.98±0.07  l=12(≈24 steps): 0.98±0.09  l=24(≈48 steps): 0.89±0.07  l=48(≈96 steps): 0.91±0.10
+3.down_proj.A | l=1(≈2 steps): 1.00±0.07  l=2(≈4 steps): 0.97±0.06  l=3(≈6 steps): 0.96±0.06  l=6(≈12 steps): 0.88±0.06  l=12(≈24 steps): 0.78±0.07  l=24(≈48 steps): 0.65±0.04  l=48(≈96 steps): 0.62±0.05
+3.q_proj.A    | l=1(≈2 steps): 1.00±0.13  l=2(≈4 steps): 0.99±0.13  l=3(≈6 steps): 0.97±0.12  l=6(≈12 steps): 0.96±0.13  l=12(≈24 steps): 0.98±0.18  l=24(≈48 steps): 0.79±0.11  l=48(≈96 steps): 0.83±0.18
+3.v_proj.B    | l=1(≈2 steps): 1.00±0.08  l=2(≈4 steps): 0.90±0.06  l=3(≈6 steps): 0.97±0.07  l=6(≈12 steps): 0.93±0.08  l=12(≈24 steps): 0.89±0.07  l=24(≈48 steps): 0.76±0.06  l=48(≈96 steps): 0.76±0.09
+
+### In-memory limit (erm): from the exact top-256 at step 300 (algorithm's D), line-searched sweeps on the all-pairs objective of the last n fit updates.
+    J× with the sweep's own scalars after sweep 0 / 1 / 3 / 10 / 30 (overlap with the starting top-256 after the last sweep); S = per-column direction, L = 1/L direction
+3.up_proj.B   n= 50 ( 1225 pairs) scaled | 0.376 / 0.383 / 0.380 / 0.372 / 0.368 | last sweep 30: J× 0.368 (dense scalars 0.369), in-sample J^ 0.275 -> 0.191, overlap 0.794
+3.up_proj.B   n= 50 ( 1225 pairs) L      | 0.376 / 0.376 / 0.375 / 0.375 / 0.374 | last sweep 30: J× 0.374 (dense scalars 0.373), in-sample J^ 0.275 -> 0.245, overlap 0.995
+3.up_proj.B   n= 25 (  300 pairs) scaled | 0.376 / 0.388 / 0.388 / 0.385 / 0.380 | last sweep 30: J× 0.380 (dense scalars 0.382), in-sample J^ 0.260 -> 0.112, overlap 0.811
+3.up_proj.B   n=100 ( 4950 pairs) scaled | 0.376 / 0.368 / 0.366 / 0.363 / 0.359 | last sweep 30: J× 0.359 (dense scalars 0.361), in-sample J^ 0.284 -> 0.237, overlap 0.836
+3.q_proj.B    n= 50 ( 1225 pairs) scaled | 0.286 / 0.293 / 0.284 / 0.280 / 0.278 | last sweep 30: J× 0.278 (dense scalars 0.280), in-sample J^ 0.160 -> 0.012, overlap 0.854
+3.q_proj.B    n= 50 ( 1225 pairs) L      | 0.286 / 0.288 / 0.288 / 0.288 / 0.288 | last sweep 30: J× 0.288 (dense scalars 0.287), in-sample J^ 0.160 -> 0.130, overlap 0.999
+3.q_proj.B    n= 25 (  300 pairs) scaled | 0.286 / 0.297 / 0.296 / 0.293 / 0.294 | last sweep 30: J× 0.294 (dense scalars 0.296), in-sample J^ 0.151 -> -0.073, overlap 0.879
+3.q_proj.B    n=100 ( 4950 pairs) scaled | 0.286 / 0.279 / 0.275 / 0.271 / 0.270 | last sweep 30: J× 0.270 (dense scalars 0.270), in-sample J^ 0.168 -> 0.082, overlap 0.856
+3.gate_proj.B n= 50 ( 1225 pairs) scaled | 0.147 / 0.149 / 0.148 / 0.145 / 0.142 | last sweep 30: J× 0.142 (dense scalars 0.144), in-sample J^ 0.030 -> -0.059, overlap 0.779
+3.gate_proj.B n= 50 ( 1225 pairs) L      | 0.147 / 0.148 / 0.147 / 0.147 / 0.146 | last sweep 30: J× 0.146 (dense scalars 0.145), in-sample J^ 0.030 -> -0.009, overlap 0.994
+3.gate_proj.B n= 25 (  300 pairs) scaled | 0.147 / 0.165 / 0.163 / 0.159 / 0.156 | last sweep 30: J× 0.156 (dense scalars 0.157), in-sample J^ -0.002 -> -0.146, overlap 0.808
+3.gate_proj.B n=100 ( 4950 pairs) scaled | 0.147 / 0.139 / 0.138 / 0.134 / 0.131 | last sweep 30: J× 0.131 (dense scalars 0.133), in-sample J^ 0.052 -> -0.001, overlap 0.781
+3.down_proj.A n= 50 ( 1225 pairs) scaled | 0.463 / 0.465 / 0.466 / 0.467 / 0.467 | last sweep 30: J× 0.467 (dense scalars 0.467), in-sample J^ 0.431 -> 0.399, overlap 0.956
+3.down_proj.A n= 50 ( 1225 pairs) L      | 0.463 / 0.463 / 0.463 / 0.464 / 0.463 | last sweep 30: J× 0.463 (dense scalars 0.463), in-sample J^ 0.431 -> 0.411, overlap 0.998
+3.down_proj.A n= 25 (  300 pairs) scaled | 0.463 / 0.472 / 0.475 / 0.477 / 0.478 | last sweep 30: J× 0.478 (dense scalars 0.477), in-sample J^ 0.424 -> 0.360, overlap 0.919
+3.down_proj.A n=100 ( 4950 pairs) scaled | 0.463 / 0.461 / 0.460 / 0.459 / 0.459 | last sweep 30: J× 0.459 (dense scalars 0.459), in-sample J^ 0.441 -> 0.417, overlap 0.952
+3.q_proj.A    n= 50 ( 1225 pairs) scaled | 0.246 / 0.250 / 0.255 / 0.256 / 0.260 | last sweep 30: J× 0.260 (dense scalars 0.260), in-sample J^ 0.187 -> 0.108, overlap 0.964
+3.q_proj.A    n= 50 ( 1225 pairs) L      | 0.246 / 0.246 / 0.247 / 0.247 / 0.247 | last sweep 30: J× 0.247 (dense scalars 0.247), in-sample J^ 0.187 -> 0.162, overlap 0.999
+3.q_proj.A    n= 25 (  300 pairs) scaled | 0.246 / 0.258 / 0.267 / 0.269 / 0.277 | last sweep 30: J× 0.277 (dense scalars 0.276), in-sample J^ 0.174 -> 0.050, overlap 0.942
+3.q_proj.A    n=100 ( 4950 pairs) scaled | 0.246 / 0.243 / 0.241 / 0.241 / 0.240 | last sweep 30: J× 0.240 (dense scalars 0.240), in-sample J^ 0.203 -> 0.164, overlap 0.968
+3.v_proj.B    n= 50 ( 1225 pairs) scaled | 0.163 / 0.155 / 0.165 / 0.176 / 0.184 | last sweep 30: J× 0.184 (dense scalars 0.155), in-sample J^ -0.273 -> -0.536, overlap 0.828
+3.v_proj.B    n= 50 ( 1225 pairs) L      | 0.163 / 0.154 / 0.154 / 0.154 / 0.155 | last sweep 30: J× 0.155 (dense scalars 0.154), in-sample J^ -0.273 -> -0.413, overlap 0.989
+3.v_proj.B    n= 25 (  300 pairs) scaled | 0.163 / 0.154 / 0.170 / 0.189 / 0.198 | last sweep 30: J× 0.198 (dense scalars 0.154), in-sample J^ -0.288 -> -0.744, overlap 0.878
+3.v_proj.B    n=100 ( 4950 pairs) scaled | 0.163 / 0.163 / 0.168 / 0.177 / 0.181 | last sweep 30: J× 0.181 (dense scalars 0.159), in-sample J^ -0.245 -> -0.360, overlap 0.838
+
+### Batch with held-out acceptance (drop must exceed its s.e.): share of the subspace moved from the member of step 128 using all later updates to 200 / 250 / 300
+3.up_proj.B   | 0.0031 (8 sweeps) / 0.0053 (7 sweeps) / 0.0753 (40 sweeps)
+3.q_proj.B    | 0.0000 (4 sweeps) / 0.0000 (3 sweeps) / 0.0000 (1 sweeps)
+3.gate_proj.B | 0.0063 (7 sweeps) / 0.0116 (11 sweeps) / 0.0109 (7 sweeps)
+3.down_proj.A | 0.0104 (40 sweeps) / 0.0111 (40 sweeps) / 0.0049 (40 sweeps)
+3.q_proj.A    | 0.0000 (7 sweeps) / 0.0001 (21 sweeps) / 0.0003 (13 sweeps)
+3.v_proj.B    | 0.0000 (1 sweeps) / 0.0014 (5 sweeps) / 0.0063 (15 sweeps)
+
+### Guards hit by step 300 (counts over all updates): κ clamps / level clamps / diagonal clips, and seconds per update
+3.up_proj.B   | scal_buf: 0/0/0 0.013s  dirs_buf_g1: 0/0/0 0.017s  dirs_lag1_g1: 1859/0/0 0.004s  all_buf_64: 18/0/2075 0.022s  all_lag1_64: 4404/0/56272 0.005s
+3.q_proj.B    | scal_buf: 0/0/0 0.004s  dirs_buf_g1: 0/0/0 0.006s  dirs_lag1_g1: 1650/0/0 0.002s  all_buf_64: 4/0/12114 0.007s  all_lag1_64: 1481/0/16271 0.003s
+3.gate_proj.B | scal_buf: 0/0/0 0.013s  dirs_buf_g1: 0/0/0 0.017s  dirs_lag1_g1: 1155/0/0 0.004s  all_buf_64: 0/0/3254 0.022s  all_lag1_64: 2257/0/66879 0.004s
+3.down_proj.A | scal_buf: 256/0/0 0.013s  dirs_buf_g1: 34/0/0 0.016s  dirs_lag1_g1: 580/0/0 0.004s  all_buf_64: 3427/0/1100 0.021s  all_lag1_64: 6505/0/6676 0.004s
+3.q_proj.A    | scal_buf: 95/0/0 0.004s  dirs_buf_g1: 0/0/0 0.006s  dirs_lag1_g1: 239/0/0 0.003s  all_buf_64: 21/0/2262 0.008s  all_lag1_64: 534/0/3393 0.003s
+3.v_proj.B    | scal_buf: 62/0/0 0.002s  dirs_buf_g1: 31/0/0 0.004s  dirs_lag1_g1: 1602/0/0 0.002s  all_buf_64: 5/0/879 0.004s  all_lag1_64: 2154/0/14944 0.003s
