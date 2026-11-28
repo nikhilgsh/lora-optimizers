@@ -237,6 +237,9 @@ class OptimizerConfig:
     lowrank_track_rebase: bool = False
     lowrank_track_u_dtype: str = "fp32"
     lowrank_track_orth: str = "cholqr2"
+    # lowrank_track="oi": a second tracker state updated by another d-side rule from the same blocks, scored by the
+    # same prequential criterion and never read by the step ("cand" = floor + rebase, "phi" = floor + diag; "off").
+    lowrank_track_shadow: str = "off"
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").
