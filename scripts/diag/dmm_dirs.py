@@ -74,6 +74,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--pipes", default="", help="comma list: run only these pipelines (a pipeline's result does not depend "
+                    "on the others: the sketch and the nm refit have their own generators)")
+    ap.add_argument("--dump_dir", default="", help="save (tau, D, per pipeline m, U, K as scored) at the report steps")
     a = ap.parse_args()
     torch.backends.cuda.matmul.allow_tf32 = False
     t0 = time.time()
@@ -103,6 +106,8 @@ def main():
     pipes["d1_keep_fwd"] = dict(dirs=("d1",), stat="fwd", refit=False)
     pipes["d1_ceil"] = dict(dirs=("d1",), stat="ceil", refit=True)
     pipes["d1_nm"] = dict(dirs=("d1",), stat="nm", refit=True)
+    if a.pipes:
+        pipes = {key: pipes[key] for key in a.pipes.split(",")}
     snap = {}
     for pp in pipes.values():
         pp.update(theta=np.zeros(len(pp["dirs"])), state=None, m=one.clone(), U=None, K=None, P=None)
@@ -333,12 +338,24 @@ def main():
             row["J"][name] = jx_low(scale(C4, ms), scale(C5, ms), pp["U"], apply_c(pp["state"], pp["K"])[2])
             row["theta"][name] = pp["theta"].tolist()
             row["family"][name] = None if pp["state"] is None else pp["state"][0]
+        if a.dump_dir:
+            os.makedirs(a.dump_dir, exist_ok=True)
+            cands = {"polon": dict(m=one.cpu(), U=sk.U.cpu(), K=sk.K.cpu(), J=row["J"]["polon"])}
+            for name, pp in pipes.items():
+                cands[name] = dict(m=pp["m"].cpu(), U=pp["U"].cpu(), K=apply_c(pp["state"], pp["K"])[2].cpu(), J=row["J"][name],
+                                   theta=pp["theta"].tolist(), family=row["family"][name])
+            torch.save(dict(side=a.side, step=t, tau=tau.item(), D=Dp.cpu(), delta_t=a.delta_t, cands=cands,
+                            note="X = (D m)^-1/2 (I + U diag(1/K - 1) Uᵀ) (D m)^-1/2 in units of T / tau; streams 0-2 only"),
+                       os.path.join(a.dump_dir, f"{a.side}_step{t}.pt"))
         out["rows"].append(row)
         print(f"step {t} done at {time.time() - t0:.0f}s", flush=True)
         del C4, C5
     out["wall_s"] = time.time() - t0
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     json.dump(out, open(a.out, "w"), indent=1)
+    if a.pipes:
+        print(f"DMM_DIRS_OK {a.side} wall {out['wall_s']:.0f}s (pipes {a.pipes})", flush=True)
+        return
     F = lambda v: "    -" if v is None else f"{v:5.3f}"
     names = ["polon"] + list(pipes)
     print(f"## {a.side} d={d} k={k} seed={a.seed}")
