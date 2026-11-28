@@ -1328,6 +1328,13 @@ def make_parser():
                              "T-cosine on the stored momentum) of polon / polon+MM / diagonal against the run's "
                              "dense metric, per side and as per-width medians. Does not change the trajectory; the "
                              "shadow is not checkpointed. Default off.")
+    parser.add_argument("--lowrank_forward_est", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora diagnostic (plain, --lowrank_diag_mm, or --lowrank_dense_ref): "
+                             "between refreshes accumulate, from each sketch update's rows and the previous update's, "
+                             "the unbiased forward estimate of the deployed d-side metric's T-weighted step error "
+                             "against the population metric, and of re-weightings on its basis (level x1/2, x2, K "
+                             "shrunk, half rank, diagonal); one 'forward_est' event per refresh round. Does not "
+                             "change the trajectory; eager optimizer step only. Default off.")
     parser.add_argument("--lowrank_dense_damping", type=float, default=None,
                         help="kl-lowrank-polar-lora --lowrank_dense_ref: relative damping δ of the dense metric "
                              "(Td / max diag + δ I). Default: --precond_delta, as the low-rank path.")
@@ -2396,6 +2403,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
             and (getattr(args, "lowrank_diag_mm", False) or getattr(args, "lowrank_dense_shadow", False))):
         raise ValueError("--lowrank_diag_mm_gamma is a kl-lowrank-polar-lora --lowrank_diag_mm (or "
                          "--lowrank_dense_shadow) option")
+    if getattr(args, "lowrank_forward_est", False) and effective_optimizer != "kl-lowrank-polar-lora":
+        raise ValueError(f"--lowrank_forward_est is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dense_shadow", False) and not (
             effective_optimizer == "kl-lowrank-polar-lora" and getattr(args, "lowrank_dense_ref", False)):
         raise ValueError("--lowrank_dense_shadow is a kl-lowrank-polar-lora --lowrank_dense_ref option")
@@ -2513,6 +2522,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_dense_ref=bool(getattr(args, "lowrank_dense_ref", False)),  # forwarded both ways (True and False)
         lowrank_dense_damping=getattr(args, "lowrank_dense_damping", None),
         lowrank_dense_shadow=bool(getattr(args, "lowrank_dense_shadow", False)),
+        lowrank_forward_est=bool(getattr(args, "lowrank_forward_est", False)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
         lowrank_probe=getattr(args, "lowrank_probe", "gauss"),
         lowrank_u_bits=getattr(args, "lowrank_u_bits", 8),
@@ -2781,6 +2791,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                              getattr(args, "lowrank_dense_damping", None)),
             "lowrank_dense_shadow": getattr(optimizer, "lowrank_dense_shadow",
                                             getattr(args, "lowrank_dense_shadow", False)),
+            "lowrank_forward_est": getattr(optimizer, "lowrank_forward_est",
+                                           getattr(args, "lowrank_forward_est", False)),
             "lowrank_probe": getattr(optimizer, "lowrank_probe", getattr(args, "lowrank_probe", "gauss")),
             "lowrank_u_bits": getattr(optimizer, "lowrank_u_bits", getattr(args, "lowrank_u_bits", 8)),
             "lowrank_ny_store": getattr(optimizer, "lowrank_ny_store", getattr(args, "lowrank_ny_store", "dense")),

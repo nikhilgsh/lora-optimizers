@@ -5525,7 +5525,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_sketch_stride=1, lowrank_core_only=False, lowrank_probe="gauss",
                  lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
-                 lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False, **kwargs):
+                 lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
+                 lowrank_forward_est=False, **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
         # refresh equals accumulating only the k x k core Uᵀ Σ_w U.
@@ -5918,6 +5919,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             ) if cond]
             if bad:
                 raise ValueError("cw_mfro_s_every requires " + ", ".join(bad))
+        self._fwd_init(lowrank_forward_est, model, kwargs.get("adapter_name"))
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -6437,7 +6439,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
           (1 if an eigenvalue is below IDEA_POS_FLOOR of the largest) and J_A_<src>_<rk>_pos (eigenvalues of X
           clamped there); J_A_new_ex, J_B_new_ex (unrestricted A / B on orth of the U this refresh wrote, exact
           statistics); J_topk_ex (the TOP-k reference, not a rank limit: exact top-k eigenvectors of C, K = λ,
-          level 1); J_bestk_ex / bestk_nbottom (the best eigen-subset reference); (top-k with the idea-B weights and level
+          level 1); J_bestk_ex / bestk_nbottom (the best eigen-subset reference); (top-k with idea B's weights, level
           it is L_P = J_topk_opt_ex); t2_ratio = t2_sk / tr C²; w0_A_sk / w0_A_ex = the level w0 of A_<src>_m
           (polon's level is 1 in these coordinates).
           Retrospective (computed at this refresh for the interval that ends here, from this refresh's dense C):
@@ -6714,10 +6716,18 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         recs, self._shadow_recs = self._shadow_recs, []
         if not recs:
             return
+        self.last_dense_shadow = self._emit_side_event(
+            "dense_shadow", recs, step, {"gamma": self.lowrank_diag_mm_gamma, "delta": self._dense_delta()},
+            lambda key: key in self.SHADOW_SIDE_MEDIANS or key.startswith(("J_", "A_w0_", "w0_")))
+
+    @staticmethod
+    def _emit_side_event(event, recs, step, head, side_medians):
+        """Print one JSON line of per-side records (dicts with "name" = <pair>.<A|B>, "d" and float statistics): per
+        statistic a {side name: value} dict, its median per width (<stat>_med_d<width>) and, where
+        side_medians(stat), per module side type (<stat>_med_<module>.<A|B>). Returns the payload."""
         fin = lambda v: v if v == v and abs(v) != float("inf") else None
         kind = lambda r: r["name"].rsplit(".", 2)[-2].split("[")[0] + "." + r["name"].rsplit(".", 1)[-1]
-        payload = {"event": "dense_shadow", "step": int(step), "n_sides": len(recs),
-                   "gamma": self.lowrank_diag_mm_gamma, "delta": self._dense_delta(),
+        payload = {"event": event, "step": int(step), "n_sides": len(recs), **head,
                    "width": {r["name"]: r["d"] for r in recs}}
         for key in sorted({x for r in recs for x in r} - {"name", "d"}):
             payload[key] = {r["name"]: fin(r[key]) for r in recs if key in r}
@@ -6729,13 +6739,234 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if key.startswith("A_clamp_"):      # the fraction of sides where the positivity clamp binds
                 vals = [r[key] for r in recs if key in r]
                 payload[f"{key}_frac"] = sum(vals) / len(vals) if vals else None
-            if key in self.SHADOW_SIDE_MEDIANS or key.startswith(("J_", "A_w0_", "w0_")):
+            if side_medians(key):
                 for kd in sorted({kind(r) for r in recs}):
                     vals = [r[key] for r in recs if kind(r) == kd and key in r and fin(r[key]) is not None]
                     payload[f"{key}_med_{kd}"] = statistics.median(vals) if vals else None
-        self.last_dense_shadow = payload
         if _is_main_process():
             print(json.dumps(payload, sort_keys=True), flush=True)
+        return payload
+
+    # ── lowrank_forward_est: unbiased forward estimate of the deployed d-side metric's step error ───────────────────
+    # A metric fitted from updates <= t is independent of later updates, so its T-weighted step error against the
+    # POPULATION metric can be estimated without any dense matrix. Conventions of scripts/diag/dmm_prequential.py
+    # (docstring :3-13, `Forward.parts` :67-75, `Forward.jhat` :77-86, its "adj" consecutive-pair form :79-82):
+    # frozen at the refresh that deployed the metric (step t, q = the Q / P EMA there, τ = max q, δ the damping),
+    #     D_t = q / τ + δ (times mlt under lowrank_diag_mm),  Z̃_u = Z_u (τ D_t)^-1/2 for a later sketch update u
+    #     (Z_u the r x d rows the sketch consumes),  e = δ / D_t,  s0 = 1 - cb^t  (the zero-start EMA's weight),
+    # reference C = s0 E[Z̃ᵀZ̃] + diag(e), candidate X (the inverse metric in these coordinates):
+    #     N̂ = s0 mean_u tr(Z̃_u X Z̃_uᵀ) + tr(X E)
+    #     Q̂ = s0² mean_{(u, u-1)} ‖Z̃_u X Z̃_{u-1}ᵀ‖_F² + 2 s0 mean_u tr(Z̃_u X E X Z̃_uᵀ) + tr(X E X E)
+    #     Ĵ = 1 - N̂ / sqrt(d Q̂)
+    # (pairs of CONSECUTIVE updates only: one stored block). For X = w0 I + U diag(g) Uᵀ on the deployed U all of it
+    # comes from the blocks `_fwd_blocks` returns in one place -- Z̃_u, P_u = Z̃_u U (r x k), and with the previous
+    # update's (Z̃_{u-1}, P_{u-1}) the r x r cross-Gram G = Z̃_u Z̃_{u-1}ᵀ:
+    #     tr(Z̃ X Z̃ᵀ) = w0 ‖Z̃‖² + Σ_i g_i ‖P_i‖²,       Z̃_u X Z̃_{u-1}ᵀ = w0 G + P_u diag(g) P_{u-1}ᵀ,
+    #     tr(Z̃ X E X Z̃ᵀ) = w0² Σ_j e_j ‖Z̃_j‖² + 2 w0 Σ_i g_i (P ∘ (Z̃ E U))_i + gᵀ((PᵀP) ∘ (UᵀEU)) g
+    # (the damping cross term costs one more r d k product and is taken on every FWD_L_EVERY-th update only: it is a
+    # mean over updates). Variants, all on the deployed (U, K) with no extra d-sized product (FWD_VARIANTS):
+    #     polon       g = 1/K - 1            (the deployed metric)
+    #     lvl0.5/lvl2 g = z/K - 1            (dmm_prequential's polon_lvl<z>: K / z, complement at 1)
+    #     shrink_half g = K^-1/2 - 1         (K halfway to the level, geometrically)
+    #     rank_half   polon's g on the k/2 directions of largest KL mass, 0 on the rest
+    #     diag        g = 0
+    # (largest-λ instead of KL-mass selection needs the dropped Ritz directions, a different basis: not available.)
+    # Stored per side: Z̃_{u-1} and P_{u-1} (r (d + k) floats), the frozen whitening and e (2 d), UᵀEU (k²), and per
+    # update a (variants,) row of n, cross, l; jackknife = delete one update (its n, l and the pairs touching it).
+    # Dense mode: tag M = the MM shadow's metric (own whitening D_t mlt, own U, K: keys Jhat_M_*); with
+    # LORA_FORWARD_EST_DENSE=1 also the dense metric X = (I + Th)² on the members LORA_SHADOW_SHARD selects
+    # (key Jhat_dense; r d² per update, d³ once per refresh).
+    # One JSON line per refresh round, before the refit: event "forward_est". Nothing here is read by the step, and
+    # nothing is checkpointed (a load drops the open interval).
+    FWD_VARIANTS = ("polon", "lvl0.5", "lvl2", "shrink_half", "rank_half", "diag")
+    FWD_L_EVERY = 4
+    _fwd_on = False
+
+    def _fwd_init(self, on, model, adapter_name):
+        self.lowrank_forward_est = bool(on)
+        self._fwd_on = self.lowrank_forward_est
+        self._fwd = {}
+        self.last_forward_est = None
+        if not self._fwd_on:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided' (the rows are Z = g / √r)"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off"),
+            (self._sk_batched or self._sk_fused,
+             "cw_lowp_gemms without sketch_batched / sketch_fused (their kernels never form the rows)"),
+            (self._hb_on, "head_block_base='off'"),
+            (self._lf_on, "lowrank_floor_ref='diag_max'"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (self._core_mat, "lowrank_refresh_core='eigh' (a diagonal K)"),
+            (self.lowrank_stagger != 1, "lowrank_stagger=1 (one interval per shape group)"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False (K fixed over the interval)"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_forward_est requires " + ", ".join(bad))
+        names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)]
+        self._fwd_names = names if len(names) == len(self.pairs) else [f"pair_{i}" for i in range(len(self.pairs))]
+
+    def _fwd_variants(self, K):
+        """(w0 (V,), g (n, V, k)) of FWD_VARIANTS for the stores' K (n, k): X = w0 I + U diag(g) Uᵀ."""
+        K = K.clamp_min(1e-8)
+        ki = K.reciprocal()
+        kl = K - 1.0 - K.log()
+        keep = torch.zeros_like(K).scatter_(1, torch.argsort(kl, dim=1, descending=True)[:, : max(K.shape[1] // 2, 1)],
+                                            1.0)
+        g = torch.stack([ki - 1.0, 0.5 * ki - 1.0, 2.0 * ki - 1.0, K.rsqrt() - 1.0, (ki - 1.0) * keep,
+                         torch.zeros_like(K)], 1)
+        return torch.ones(len(self.FWD_VARIANTS), dtype=K.dtype, device=K.device), g
+
+    @torch.no_grad()
+    def _fwd_begin(self, step):
+        """Open the interval of the metric the refresh at `step` deployed, on every (group, side)."""
+        self._fwd = {}
+        delta = self._dense_delta()
+        s0 = 1.0 - self.curvature_beta ** max(int(step), 1)
+        shard = os.environ.get("LORA_SHADOW_SHARD")
+        for idxs, gkey in self._lr_groups.items():
+            for side, dkey in (("A", "Q"), ("B", "P")):
+                q = torch.stack([self.pair_state[i][dkey].float() for i in idxs])
+                if not bool(q.amax() > 0):
+                    continue
+                tau = q.amax(-1, keepdim=True).clamp_min(1e-30)
+                Dih = self._rdinv_side(list(idxs), side, q)               # D_t^-1/2 (times mlt^-1/2 under diag_mm)
+                tags = [("", self._lr_store[(gkey, side)], None)]
+                if self._shadow:
+                    sm = self._lr_store_m[(gkey, side)]
+                    tags.append(("M_", sm, sm["mlt"]))
+                for pre, st, mlt in tags:
+                    Dx = Dih if mlt is None else Dih * mlt.rsqrt()
+                    e = delta * Dx.square()
+                    U = self._U(st).float()
+                    w0, g = self._fwd_variants(st["K"])
+                    F = U.transpose(-2, -1) @ (e.unsqueeze(-1) * U)
+                    f1, f2 = F.diagonal(dim1=-2, dim2=-1), (U.square() * e.square().unsqueeze(-1)).sum(1)
+                    se, se2 = e.sum(-1, keepdim=True), e.square().sum(-1, keepdim=True)
+                    self._fwd[(gkey, side, pre)] = {
+                        "idxs": list(idxs), "side": side, "pre": pre, "store": st, "s0": s0, "step": int(step),
+                        "cnt": 0, "prev": None,
+                        "wz": Dx / tau.sqrt(), "e": e, "w0": w0, "g": g, "F": F,
+                        "xe": w0 * se + (g * f1.unsqueeze(1)).sum(-1),
+                        "xexe": w0 * w0 * se2 + 2.0 * w0 * (g * f2.unsqueeze(1)).sum(-1)
+                        + torch.einsum("nvi,nij,nvj->nv", g, F.square(), g),
+                        "vnames": self.FWD_VARIANTS, "n": [], "x": [], "l": []}
+                if self._dense and os.environ.get("LORA_FORWARD_EST_DENSE") == "1":
+                    sel = [j for j, i in enumerate(idxs)
+                           if not shard or i % int(shard.split("/")[1]) == int(shard.split("/")[0])]
+                    if sel:
+                        jt = torch.tensor(sel, device=q.device)
+                        e = (delta * Dih.square()).index_select(0, jt)
+                        R = self._lr_store[(gkey, side)]["Th"].index_select(0, jt).clone()      # I + Th = C^-1/2
+                        R.diagonal(dim1=-2, dim2=-1).add_(1.0)
+                        X = R @ R
+                        self._fwd[(gkey, side, "dense")] = {
+                            "idxs": [idxs[j] for j in sel], "side": side, "pre": "", "jt": jt, "R": R, "s0": s0,
+                            "step": int(step),
+                            "cnt": 0, "prev": None, "wz": (Dih / tau.sqrt()).index_select(0, jt), "e": e,
+                            "xe": (X.diagonal(dim1=-2, dim2=-1) * e).sum(-1, keepdim=True),
+                            "xexe": torch.einsum("ni,nij,nj->n", e, X.square(), e).unsqueeze(-1),
+                            "vnames": ("dense",), "n": [], "x": [], "l": []}
+                        del X
+        self._lr_cache = {}
+
+    def _fwd_blocks(self, a, Z):
+        """This update's blocks for accumulator a: (Z̃_u (n, r, d), P_u = Z̃_u U (n, r, k), G = Z̃_u Z̃_{u-1}ᵀ (n, r, r)
+        or None on the interval's first update); a["prev"] = (Z̃_{u-1}, P_{u-1}) until the caller replaces it. The
+        one place the cross-update blocks are formed (the optimality-condition residuals would read them here)."""
+        Zt = Z * a["wz"].unsqueeze(1)
+        P = Zt @ self._U(a["store"]).float()
+        G = None if a["prev"] is None else Zt @ a["prev"][0].transpose(-2, -1)
+        return Zt, P, G
+
+    @torch.no_grad()
+    def _fwd_observe(self, idxs, side, Z):
+        """Fold one sketch update's rows Z (n, r, d) into the open interval's statistics."""
+        gkey = self._lr_groups[tuple(idxs)]
+        for pre in ("", "M_"):
+            a = self._fwd.get((gkey, side, pre))
+            if a is None:
+                continue
+            w0, g = a["w0"], a["g"]
+            Zt, P, G = self._fwd_blocks(a, Z)
+            a["n"].append(w0 * Zt.square().sum((1, 2)).unsqueeze(-1) + (g * P.square().sum(1).unsqueeze(1)).sum(-1))
+            if G is not None:
+                T = w0.view(1, -1, 1, 1) * G.unsqueeze(1) \
+                    + (P.unsqueeze(1) * g.unsqueeze(2)) @ a["prev"][1].transpose(-2, -1).unsqueeze(1)
+                a["x"].append(T.square().sum((2, 3)))
+            if a["cnt"] % self.FWD_L_EVERY == 0:
+                e = a["e"]
+                Pe = (Zt * e.unsqueeze(1)) @ self._U(a["store"]).float()
+                a["l"].append(w0 * w0 * (Zt.square() * e.unsqueeze(1)).sum((1, 2)).unsqueeze(-1)
+                              + 2.0 * w0 * (g * (P * Pe).sum(1).unsqueeze(1)).sum(-1)
+                              + torch.einsum("nvi,nij,nvj->nv", g, (P.transpose(-2, -1) @ P) * a["F"], g))
+            a["prev"], a["cnt"] = (Zt, P), a["cnt"] + 1
+        a = self._fwd.get((gkey, side, "dense"))
+        if a is not None:       # X = R², R = I + Th symmetric: Z̃ X Z̃ᵀ = (Z̃ R)(Z̃ R)ᵀ
+            A = (Z.index_select(0, a["jt"]) * a["wz"].unsqueeze(1)) @ a["R"]
+            a["n"].append(A.square().sum((1, 2)).unsqueeze(-1))
+            if a["prev"] is not None:
+                a["x"].append((A @ a["prev"].transpose(-2, -1)).square().sum((1, 2)).unsqueeze(-1))
+            if a["cnt"] % self.FWD_L_EVERY == 0:
+                a["l"].append(((A @ a["R"]).square() * a["e"].unsqueeze(1)).sum((1, 2)).unsqueeze(-1))
+            a["prev"], a["cnt"] = A, a["cnt"] + 1
+
+    @staticmethod
+    def _fwd_jhat(n, x, l, xe, xexe, s0, d):
+        """Ĵ (members, V) from per-update n (m, ·, V), consecutive-pair x (m - 1, ·, V), l (ml, ·, V), and its
+        delete-one-update jackknife standard error (dmm_prequential.py:88-97; deleting update i drops n_i, the
+        pairs (i - 1, i), (i, i + 1) and l_i if it was sampled, every FWD_L_EVERY-th update)."""
+        def jh(ns, nc, xs, xc, ls, lc):
+            N = s0 * ns / nc + xe
+            Q = s0 * s0 * xs / xc + 2.0 * s0 * ls / lc + xexe
+            J = 1.0 - N / (d * Q).sqrt()
+            return torch.where(Q > 0, J, torch.full_like(J, float("nan")))
+        m = n.shape[0]
+        nan = torch.full_like(xe, float("nan"))
+        if x.shape[0] < 1 or l.shape[0] < 1:
+            return nan, nan
+        ns, xs, ls = n.sum(0), x.sum(0), l.sum(0)
+        J = jh(ns, m, xs, x.shape[0], ls, l.shape[0])
+        if x.shape[0] < 3:
+            return J, nan
+        loo = []
+        every = LowRankCurvatureWhitenLoRA.FWD_L_EVERY
+        for i in range(m):
+            xr = (x[i - 1] if i > 0 else 0.0) + (x[i] if i < m - 1 else 0.0)
+            li = l[i // every] if (i % every == 0 and l.shape[0] > 1) else None     # the only l sample is kept
+            loo.append(jh(ns - n[i], m - 1, xs - xr, x.shape[0] - (i > 0) - (i < m - 1),
+                          ls - (li if li is not None else 0.0), l.shape[0] - (li is not None)))
+        loo = torch.stack(loo)
+        return J, ((m - 1) / m * (loo - loo.mean(0)).square().sum(0)).sqrt()
+
+    @torch.no_grad()
+    def _fwd_emit(self, step):
+        """One "forward_est" JSON line for the intervals that end at this refresh round (before the refit): per side
+        Jhat_<variant>, Jhat_se_<variant> (jackknife), n_updates, n_pairs, with per-width and per-(module, A|B)
+        medians (`_emit_side_event`)."""
+        recs, fit_step = {}, None
+        for (gkey, side, tag), a in self._fwd.items():
+            fit_step = a["step"]
+            if not a["n"]:
+                continue
+            n, x, l = (torch.stack(a[key]).float().cpu() if a[key] else torch.zeros(0, *a["xe"].shape)
+                       for key in ("n", "x", "l"))
+            d = a["wz"].shape[-1]
+            J, se = self._fwd_jhat(n, x, l, a["xe"].float().cpu(), a["xexe"].float().cpu(), a["s0"], d)
+            for t, i in enumerate(a["idxs"]):
+                rec = recs.setdefault((i, side), {"name": f"{self._fwd_names[i]}.{side}", "d": d,
+                                                  "n_updates": float(n.shape[0]), "n_pairs": float(x.shape[0])})
+                for v, vn in enumerate(a["vnames"]):
+                    rec[f"Jhat_{a['pre']}{vn}"] = J[t, v].item()
+                    rec[f"Jhat_se_{a['pre']}{vn}"] = se[t, v].item()
+        self._fwd = {}
+        if recs:
+            self.last_forward_est = self._emit_side_event(
+                "forward_est", list(recs.values()), step,
+                {"delta": self._dense_delta(), "fit_step": fit_step, "l_every": self.FWD_L_EVERY},
+                lambda key: key.startswith("Jhat_"))
 
     SKETCH_FP16_PRESCALE = 2.0 ** -4        # LORA_ZW_STATS reference only (the old constant prescale)
     SKETCH_FP16_TARGET_LOG2 = -2            # sketch_fp16c: per-pair scale maps last step's max|Zw| to <= 2^-2
@@ -7595,6 +7826,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._fold_refresh_utu(s)
             self._u16_sync(s)
         self._dense_after_load()                # after the cache clear: the seed reads the loaded U
+        self._fwd = {}                          # lowrank_forward_est: the open interval is dropped (not checkpointed)
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
         if self._lf_on:
@@ -8383,6 +8615,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             st["hb_seeded"] = torch.zeros((), dtype=torch.float32, device=A.device)
 
     def enable_step_compile(self, *a, **kw):
+        if self._fwd_on:
+            raise ValueError("lowrank_forward_est is eager-only: the compiled optimizer step is not supported (the "
+                             "model's --compile is unaffected).")
         if self._dense:
             raise ValueError("lowrank_dense_ref is eager-only: the compiled optimizer step is not supported.")
         if self._rsw_on:
@@ -8970,6 +9205,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["tdok"].fill_(1)
                 if self._shadow:    # lowrank_dense_shadow: the polon + MM shadow's sketch, from the same rows
                     self._shadow_observe(idxs, side, Z, cb)
+            if self._fwd_on:    # lowrank_forward_est: this update's rows against the metric deployed at the last refresh
+                self._fwd_observe(idxs, side, Z)
             # U: the group's raw U as `_lowrank_group` already formed it this step (the caller passes it in), so a
             # traced step dequantizes the compact int8 U once, not once per reader. Under lowrank_floor_ref=
             # "lambda_max" the group's U is the refit U' = E^1/2 U T, not the sketch's U: read the store then.
@@ -9195,6 +9432,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._sketch_flush_pending()        # the refresh reads Ny: fold the staged steps in first
         if self._share:
             return self._refresh_shared(step, force)
+        fwd_due = self._fwd_on and (force or any(self._due(i, step) for i in range(len(self.pairs))))
+        if fwd_due:             # lowrank_forward_est: close the deployed metric's interval before anything is refit
+            self._fwd_emit(step)
         for idxs, gkey in self._lr_groups.items():
             for side, dkey in (("A", "Q"), ("B", "P")):
                 s, js = self._refresh_due(idxs, gkey, side, dkey, step, force)
@@ -9216,6 +9456,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         self._dense_refresh(s, js, shadow)
         if self._shadow:
             self._shadow_emit(step)
+        if fwd_due:             # ... and open the next one on the metric this round deployed
+            self._fwd_begin(step)
         if getattr(self, "_off", None):
             self._off_apply()
 
@@ -19631,6 +19873,7 @@ def build_optimizer(
     lowrank_dense_ref: bool = False,
     lowrank_dense_damping: float | None = None,
     lowrank_dense_shadow: bool = False,
+    lowrank_forward_est: bool = False,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",
@@ -19711,8 +19954,10 @@ def build_optimizer(
         raise ValueError(f"build_optimizer cannot forward {sorted(_dmm_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
-    _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow"} - CONFIG_FIELDS
-    if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow):
+    _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
+                      "lowrank_forward_est"} - CONFIG_FIELDS
+    if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
+                           or lowrank_forward_est):
         raise ValueError(f"build_optimizer cannot forward {sorted(_dense_missing)}: add the field(s) to "
                          "lora_playground.optim_config.OptimizerConfig (lowrank_dense_ref: bool = False, "
                          "lowrank_dense_damping: float | None = None)")
