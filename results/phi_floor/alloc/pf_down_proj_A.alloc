@@ -1,0 +1,13 @@
+# PURPOSE: oracle floor under the linear criterion Phi(Y;T) = tr(YT) - log det Y for the diagonal + rank-256 d-side family on layer-3 side down_proj_A: replay polon and the per-update rule (plain; first-block start + K>=level + re-basing), fit Floor A (exact top-256 at polon's diagonal, cross-fitted scalars), Floor B (diagonal free, alternation of top-256 with the diagonal condition of Theorem 2(d)), Floor C (hindsight scalars, streams 0-3), and score all plus the saved F1 / F0 on held-out streams 4,5 at steps 128/200/250/300 with per-block statistics for a paired block bootstrap
+# REUSE_CHECK: results/online_linear has held-out Phi at best scale for polon / adfd_noD / F1 / F0 without standard errors and with batch optima fitted in-sample only (no cross-fitted scalars, no constraint, no validated stop); results/family_floor floors are for the quadratic objective; derivation considered: Theorem 2 gives each block minimizer in closed form, but the held-out value of the alternated optimum, its Heywood behaviour and the candidates' distance to it depend on the captured rows and are in no stored result
+# PREDICTION: polon - rule is positive on the q_proj sides and v_proj.B (0.05-0.1 per coordinate at best scale) and below 0.03 on the three MLP sides; rule - Floor A is positive and of the size of polon - rule or larger on up_proj.B / gate_proj.B (in-sample gap 0.23-0.28 there); Floor A - Floor B is positive where the diagonal condition moves D (q_proj) but the in-sample diagonal fit may overfit and lose on v_proj.B (3 effective rows per block)
+# COST_CUTS: seeds=1 (standard errors by block bootstrap of saved per-held-out-block statistics on CPU); steps=4 score points from one replay pass; amortize=one row load and one set of dense running averages per side shared by all candidates and floors; one_run=all candidates, three floors and saved-parameter members in one process per side; downscale=none (d/r and k/d set the noise the floor is about)
+-p gpu
+-N1
+-G1
+--mem=128G
+-c8
+-C rtxblackwell
+--time=02:00:00
+--job-name=pf_down_proj_A
+# WORKER: bash /mnt/home/nghosh/.tmp_scripts/hold_alloc.sh
