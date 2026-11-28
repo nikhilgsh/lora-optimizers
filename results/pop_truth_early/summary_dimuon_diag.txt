@@ -1,0 +1,438 @@
+## 3.down_proj.A d=8192 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.903 / 0.894 / 0.892
+  mom_ckpt       0.902 / 0.893 / 0.891
+  mom_ckpt_sqrt  0.917 / 0.909 / 0.919
+  mom0.9         0.902 / 0.893 / 0.891
+  mom0.99        0.900 / 0.891 / 0.889
+  mom0.99_sqrt   0.916 / 0.908 / 0.918
+  mom0           0.902 / 0.893 / 0.891
+  mom0_sqrt      0.917 / 0.909 / 0.919
+  popT           0.902 / 0.893 / 0.890
+  popM           0.882 / 0.872 / 0.866
+  popV           0.903 / 0.894 / 0.892
+  corr mom_ckpt  T: ρ 0.98 slope 0.99 M: ρ 0.90 slope 0.70 V: ρ 0.98 slope 1.00
+  corr mom0      T: ρ 0.98 slope 0.99 M: ρ 0.89 slope 0.70 V: ρ 0.98 slope 1.00
+  corr mom0.99   T: ρ 0.98 slope 1.00 M: ρ 0.91 slope 0.71 V: ρ 0.98 slope 1.01
+  corr polon     T: ρ 0.99 slope 0.97 M: ρ 0.91 slope 0.68 V: ρ 0.99 slope 0.98
+  persist mom_lag1 0.995 polon_lag1 1.000 mom_lag5 0.983 polon_lag5 1.000 mom_lag20 0.970 polon_lag20 0.998
+  rank256 (level 1 / own level) polon 0.427 / 0.431 | mom_ckpt 0.427 / 0.431 | mom_ckpt_sqrt 0.757 / 0.453
+## 3.down_proj.A d=8192 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.899 / 0.891 / 0.875
+  mom_ckpt       0.898 / 0.890 / 0.875
+  mom_ckpt_sqrt  0.913 / 0.907 / 0.907
+  mom0.9         0.898 / 0.890 / 0.875
+  mom0.99        0.898 / 0.890 / 0.875
+  mom0.99_sqrt   0.913 / 0.906 / 0.907
+  mom0           0.896 / 0.887 / 0.872
+  mom0_sqrt      0.912 / 0.905 / 0.906
+  popT           0.898 / 0.889 / 0.873
+  popM           0.877 / 0.868 / 0.845
+  popV           0.899 / 0.890 / 0.875
+  corr mom_ckpt  T: ρ 0.98 slope 0.99 M: ρ 0.89 slope 0.69 V: ρ 0.98 slope 1.00
+  corr mom0      T: ρ 0.97 slope 1.01 M: ρ 0.90 slope 0.72 V: ρ 0.97 slope 1.02
+  corr mom0.99   T: ρ 0.98 slope 0.98 M: ρ 0.90 slope 0.69 V: ρ 0.98 slope 0.99
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.91 slope 0.69 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.995 polon_lag1 1.000 mom_lag5 0.981 polon_lag5 1.000 mom_lag20 0.970 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.417 / 0.420 | mom_ckpt 0.418 / 0.420 | mom_ckpt_sqrt 0.758 / 0.443
+## 3.down_proj.A d=8192 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.898 / 0.893 / 0.841
+  mom_ckpt       0.898 / 0.892 / 0.840
+  mom_ckpt_sqrt  0.912 / 0.908 / 0.882
+  mom0.9         0.898 / 0.892 / 0.840
+  mom0.99        0.900 / 0.894 / 0.844
+  mom0.99_sqrt   0.913 / 0.909 / 0.884
+  mom0           0.899 / 0.894 / 0.843
+  mom0_sqrt      0.913 / 0.909 / 0.884
+  popT           0.897 / 0.891 / 0.837
+  popM           0.878 / 0.872 / 0.805
+  popV           0.897 / 0.892 / 0.839
+  corr mom_ckpt  T: ρ 0.98 slope 0.98 M: ρ 0.90 slope 0.70 V: ρ 0.98 slope 0.99
+  corr mom0      T: ρ 0.97 slope 0.97 M: ρ 0.89 slope 0.69 V: ρ 0.97 slope 0.97
+  corr mom0.99   T: ρ 0.98 slope 0.96 M: ρ 0.88 slope 0.68 V: ρ 0.98 slope 0.97
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.91 slope 0.70 V: ρ 0.99 slope 0.99
+  persist mom_lag1 0.995 polon_lag1 1.000 mom_lag5 0.983 polon_lag5 1.000 mom_lag20 0.969 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.419 / 0.422 | mom_ckpt 0.419 / 0.422 | mom_ckpt_sqrt 0.754 / 0.446
+## 3.down_proj.A d=8192 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.897 / 0.889 / 0.864
+  mom_ckpt       0.898 / 0.891 / 0.866
+  mom_ckpt_sqrt  0.912 / 0.906 / 0.901
+  mom0.9         0.898 / 0.891 / 0.866
+  mom0.99        0.900 / 0.893 / 0.870
+  mom0.99_sqrt   0.913 / 0.907 / 0.902
+  mom0           0.894 / 0.886 / 0.861
+  mom0_sqrt      0.910 / 0.903 / 0.898
+  popT           0.896 / 0.888 / 0.862
+  popM           0.874 / 0.866 / 0.832
+  popV           0.897 / 0.889 / 0.864
+  corr mom_ckpt  T: ρ 0.98 slope 0.97 M: ρ 0.87 slope 0.65 V: ρ 0.98 slope 0.98
+  corr mom0      T: ρ 0.98 slope 1.00 M: ρ 0.89 slope 0.69 V: ρ 0.98 slope 1.01
+  corr mom0.99   T: ρ 0.98 slope 0.95 M: ρ 0.86 slope 0.62 V: ρ 0.98 slope 0.96
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.89 slope 0.67 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.995 polon_lag1 1.000 mom_lag5 0.983 polon_lag5 1.000 mom_lag20 0.972 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.400 / 0.403 | mom_ckpt 0.404 / 0.403 | mom_ckpt_sqrt 0.758 / 0.427
+DIMUON_DIAG_OK 3.down_proj.A
+## 3.gate_proj.B d=8192 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.422 / 0.270 / 0.884
+  mom_ckpt       0.433 / 0.284 / 0.884
+  mom_ckpt_sqrt  0.558 / 0.455 / 0.935
+  mom0.9         0.433 / 0.284 / 0.884
+  mom0.99        0.461 / 0.318 / 0.906
+  mom0.99_sqrt   0.570 / 0.473 / 0.940
+  mom0           0.439 / 0.290 / 0.890
+  mom0_sqrt      0.558 / 0.454 / 0.936
+  popT           0.411 / 0.263 / 0.875
+  popM           0.323 / 0.276 / 0.778
+  popV           0.420 / 0.265 / 0.880
+  corr mom_ckpt  T: ρ 0.97 slope 0.98 M: ρ 0.88 slope 0.72 V: ρ 0.97 slope 0.98
+  corr mom0      T: ρ 0.96 slope 0.99 M: ρ 0.87 slope 0.73 V: ρ 0.96 slope 0.99
+  corr mom0.99   T: ρ 0.97 slope 0.93 M: ρ 0.88 slope 0.69 V: ρ 0.97 slope 0.94
+  corr polon     T: ρ 0.99 slope 0.95 M: ρ 0.91 slope 0.71 V: ρ 0.99 slope 0.95
+  persist mom_lag1 0.989 polon_lag1 1.000 mom_lag5 0.966 polon_lag5 1.000 mom_lag20 0.952 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.289 / 0.293 | mom_ckpt 0.299 / 0.303 | mom_ckpt_sqrt 0.630 / 0.385
+## 3.gate_proj.B d=8192 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.425 / 0.255 / 0.886
+  mom_ckpt       0.432 / 0.268 / 0.888
+  mom_ckpt_sqrt  0.573 / 0.447 / 0.942
+  mom0.9         0.432 / 0.268 / 0.888
+  mom0.99        0.474 / 0.303 / 0.914
+  mom0.99_sqrt   0.590 / 0.468 / 0.947
+  mom0           0.438 / 0.270 / 0.891
+  mom0_sqrt      0.572 / 0.441 / 0.942
+  popT           0.414 / 0.248 / 0.881
+  popM           0.312 / 0.269 / 0.773
+  popV           0.425 / 0.251 / 0.885
+  corr mom_ckpt  T: ρ 0.97 slope 1.00 M: ρ 0.88 slope 0.70 V: ρ 0.97 slope 1.01
+  corr mom0      T: ρ 0.96 slope 1.01 M: ρ 0.87 slope 0.71 V: ρ 0.96 slope 1.02
+  corr mom0.99   T: ρ 0.98 slope 0.94 M: ρ 0.88 slope 0.66 V: ρ 0.98 slope 0.95
+  corr polon     T: ρ 1.00 slope 0.98 M: ρ 0.90 slope 0.69 V: ρ 1.00 slope 0.98
+  persist mom_lag1 0.992 polon_lag1 1.000 mom_lag5 0.973 polon_lag5 1.000 mom_lag20 0.962 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.241 / 0.245 | mom_ckpt 0.247 / 0.253 | mom_ckpt_sqrt 0.610 / 0.343
+## 3.gate_proj.B d=8192 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.345 / 0.289 / 0.803
+  mom_ckpt       0.350 / 0.296 / 0.795
+  mom_ckpt_sqrt  0.497 / 0.458 / 0.897
+  mom0.9         0.350 / 0.296 / 0.795
+  mom0.99        0.366 / 0.308 / 0.831
+  mom0.99_sqrt   0.504 / 0.464 / 0.905
+  mom0           0.368 / 0.316 / 0.808
+  mom0_sqrt      0.500 / 0.460 / 0.900
+  popT           0.324 / 0.265 / 0.798
+  popM           0.296 / 0.278 / 0.667
+  popV           0.327 / 0.266 / 0.801
+  corr mom_ckpt  T: ρ 0.98 slope 0.99 M: ρ 0.90 slope 0.73 V: ρ 0.98 slope 0.99
+  corr mom0      T: ρ 0.97 slope 0.98 M: ρ 0.89 slope 0.72 V: ρ 0.97 slope 0.99
+  corr mom0.99   T: ρ 0.97 slope 0.94 M: ρ 0.89 slope 0.69 V: ρ 0.97 slope 0.94
+  corr polon     T: ρ 0.99 slope 0.98 M: ρ 0.91 slope 0.73 V: ρ 0.99 slope 0.99
+  persist mom_lag1 0.993 polon_lag1 1.000 mom_lag5 0.976 polon_lag5 1.000 mom_lag20 0.965 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.214 / 0.217 | mom_ckpt 0.224 / 0.223 | mom_ckpt_sqrt 0.612 / 0.300
+## 3.gate_proj.B d=8192 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.287 / 0.211 / 0.797
+  mom_ckpt       0.296 / 0.221 / 0.797
+  mom_ckpt_sqrt  0.477 / 0.424 / 0.900
+  mom0.9         0.296 / 0.221 / 0.797
+  mom0.99        0.320 / 0.242 / 0.829
+  mom0.99_sqrt   0.487 / 0.434 / 0.907
+  mom0           0.293 / 0.221 / 0.796
+  mom0_sqrt      0.465 / 0.410 / 0.898
+  popT           0.283 / 0.209 / 0.794
+  popM           0.268 / 0.247 / 0.692
+  popV           0.287 / 0.210 / 0.798
+  corr mom_ckpt  T: ρ 0.98 slope 0.99 M: ρ 0.89 slope 0.71 V: ρ 0.98 slope 0.99
+  corr mom0      T: ρ 0.97 slope 1.02 M: ρ 0.89 slope 0.74 V: ρ 0.97 slope 1.02
+  corr mom0.99   T: ρ 0.98 slope 0.95 M: ρ 0.89 slope 0.68 V: ρ 0.98 slope 0.95
+  corr polon     T: ρ 1.00 slope 0.99 M: ρ 0.91 slope 0.71 V: ρ 1.00 slope 0.99
+  persist mom_lag1 0.994 polon_lag1 1.000 mom_lag5 0.980 polon_lag5 1.000 mom_lag20 0.968 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.154 / 0.156 | mom_ckpt 0.163 / 0.164 | mom_ckpt_sqrt 0.596 / 0.255
+DIMUON_DIAG_OK 3.gate_proj.B
+## 3.q_proj.A d=2048 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.870 / 0.867 / 0.915
+  mom_ckpt       0.867 / 0.864 / 0.913
+  mom_ckpt_sqrt  0.901 / 0.898 / 0.934
+  mom0.9         0.867 / 0.864 / 0.913
+  mom0.99        0.866 / 0.863 / 0.912
+  mom0.99_sqrt   0.900 / 0.898 / 0.933
+  mom0           0.862 / 0.859 / 0.909
+  mom0_sqrt      0.899 / 0.896 / 0.932
+  popT           0.864 / 0.860 / 0.910
+  popM           0.831 / 0.827 / 0.889
+  popV           0.864 / 0.861 / 0.911
+  corr mom_ckpt  T: ρ 0.94 slope 0.98 M: ρ 0.87 slope 0.74 V: ρ 0.94 slope 0.98
+  corr mom0      T: ρ 0.95 slope 1.01 M: ρ 0.88 slope 0.77 V: ρ 0.95 slope 1.02
+  corr mom0.99   T: ρ 0.94 slope 0.97 M: ρ 0.87 slope 0.73 V: ρ 0.94 slope 0.98
+  corr polon     T: ρ 0.99 slope 0.89 M: ρ 0.92 slope 0.67 V: ρ 0.99 slope 0.89
+  persist mom_lag1 0.994 polon_lag1 1.000 mom_lag5 0.978 polon_lag5 1.000 mom_lag20 0.968 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.337 / 0.294 | mom_ckpt 0.317 / 0.297 | mom_ckpt_sqrt 0.587 / 0.293
+## 3.q_proj.A d=2048 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.863 / 0.860 / 0.911
+  mom_ckpt       0.859 / 0.856 / 0.908
+  mom_ckpt_sqrt  0.897 / 0.895 / 0.932
+  mom0.9         0.859 / 0.856 / 0.908
+  mom0.99        0.864 / 0.861 / 0.911
+  mom0.99_sqrt   0.899 / 0.897 / 0.934
+  mom0           0.863 / 0.860 / 0.910
+  mom0_sqrt      0.899 / 0.897 / 0.933
+  popT           0.861 / 0.858 / 0.909
+  popM           0.828 / 0.825 / 0.886
+  popV           0.862 / 0.859 / 0.910
+  corr mom_ckpt  T: ρ 0.95 slope 1.01 M: ρ 0.89 slope 0.76 V: ρ 0.95 slope 1.02
+  corr mom0      T: ρ 0.92 slope 0.99 M: ρ 0.87 slope 0.74 V: ρ 0.92 slope 1.00
+  corr mom0.99   T: ρ 0.94 slope 0.97 M: ρ 0.88 slope 0.72 V: ρ 0.94 slope 0.97
+  corr polon     T: ρ 0.99 slope 0.97 M: ρ 0.92 slope 0.72 V: ρ 0.99 slope 0.98
+  persist mom_lag1 0.994 polon_lag1 1.000 mom_lag5 0.982 polon_lag5 1.000 mom_lag20 0.973 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.315 / 0.283 | mom_ckpt 0.306 / 0.286 | mom_ckpt_sqrt 0.582 / 0.281
+## 3.q_proj.A d=2048 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.863 / 0.861 / 0.892
+  mom_ckpt       0.864 / 0.862 / 0.892
+  mom_ckpt_sqrt  0.899 / 0.897 / 0.919
+  mom0.9         0.864 / 0.862 / 0.892
+  mom0.99        0.864 / 0.862 / 0.892
+  mom0.99_sqrt   0.899 / 0.897 / 0.919
+  mom0           0.866 / 0.864 / 0.894
+  mom0_sqrt      0.900 / 0.898 / 0.920
+  popT           0.862 / 0.860 / 0.890
+  popM           0.834 / 0.832 / 0.867
+  popV           0.862 / 0.860 / 0.890
+  corr mom_ckpt  T: ρ 0.94 slope 0.98 M: ρ 0.87 slope 0.74 V: ρ 0.94 slope 0.98
+  corr mom0      T: ρ 0.94 slope 0.96 M: ρ 0.86 slope 0.72 V: ρ 0.94 slope 0.96
+  corr mom0.99   T: ρ 0.93 slope 0.97 M: ρ 0.85 slope 0.74 V: ρ 0.93 slope 0.98
+  corr polon     T: ρ 0.98 slope 0.98 M: ρ 0.90 slope 0.74 V: ρ 0.98 slope 0.98
+  persist mom_lag1 0.996 polon_lag1 1.000 mom_lag5 0.984 polon_lag5 1.000 mom_lag20 0.973 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.333 / 0.304 | mom_ckpt 0.334 / 0.305 | mom_ckpt_sqrt 0.591 / 0.302
+## 3.q_proj.A d=2048 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.861 / 0.858 / 0.911
+  mom_ckpt       0.863 / 0.860 / 0.912
+  mom_ckpt_sqrt  0.899 / 0.897 / 0.933
+  mom0.9         0.863 / 0.860 / 0.912
+  mom0.99        0.866 / 0.863 / 0.914
+  mom0.99_sqrt   0.900 / 0.898 / 0.934
+  mom0           0.857 / 0.854 / 0.909
+  mom0_sqrt      0.896 / 0.894 / 0.932
+  popT           0.861 / 0.858 / 0.911
+  popM           0.825 / 0.821 / 0.886
+  popV           0.861 / 0.858 / 0.911
+  corr mom_ckpt  T: ρ 0.95 slope 0.98 M: ρ 0.86 slope 0.70 V: ρ 0.95 slope 0.99
+  corr mom0      T: ρ 0.95 slope 1.03 M: ρ 0.87 slope 0.74 V: ρ 0.95 slope 1.03
+  corr mom0.99   T: ρ 0.95 slope 0.95 M: ρ 0.85 slope 0.68 V: ρ 0.95 slope 0.96
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.90 slope 0.71 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.995 polon_lag1 1.000 mom_lag5 0.983 polon_lag5 1.000 mom_lag20 0.974 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.291 / 0.264 | mom_ckpt 0.294 / 0.265 | mom_ckpt_sqrt 0.579 / 0.261
+DIMUON_DIAG_OK 3.q_proj.A
+## 3.q_proj.B d=2048 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.743 / 0.731 / 0.897
+  mom_ckpt       0.756 / 0.743 / 0.899
+  mom_ckpt_sqrt  0.844 / 0.840 / 0.943
+  mom0.9         0.756 / 0.743 / 0.899
+  mom0.99        0.769 / 0.758 / 0.910
+  mom0.99_sqrt   0.850 / 0.846 / 0.946
+  mom0           0.764 / 0.751 / 0.909
+  mom0_sqrt      0.848 / 0.844 / 0.946
+  popT           0.742 / 0.730 / 0.882
+  popM           0.726 / 0.724 / 0.801
+  popV           0.745 / 0.732 / 0.890
+  corr mom_ckpt  T: ρ 0.96 slope 1.00 M: ρ 0.85 slope 0.75 V: ρ 0.96 slope 1.01
+  corr mom0      T: ρ 0.96 slope 1.00 M: ρ 0.84 slope 0.74 V: ρ 0.96 slope 1.01
+  corr mom0.99   T: ρ 0.94 slope 0.92 M: ρ 0.85 slope 0.69 V: ρ 0.94 slope 0.92
+  corr polon     T: ρ 0.99 slope 0.94 M: ρ 0.89 slope 0.71 V: ρ 0.99 slope 0.94
+  persist mom_lag1 0.989 polon_lag1 1.000 mom_lag5 0.960 polon_lag5 1.000 mom_lag20 0.942 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.360 / 0.321 | mom_ckpt 0.346 / 0.328 | mom_ckpt_sqrt 0.665 / 0.324
+## 3.q_proj.B d=2048 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.735 / 0.727 / 0.864
+  mom_ckpt       0.747 / 0.740 / 0.862
+  mom_ckpt_sqrt  0.844 / 0.841 / 0.935
+  mom0.9         0.747 / 0.740 / 0.862
+  mom0.99        0.763 / 0.757 / 0.885
+  mom0.99_sqrt   0.849 / 0.846 / 0.939
+  mom0           0.752 / 0.746 / 0.874
+  mom0_sqrt      0.840 / 0.836 / 0.936
+  popT           0.735 / 0.728 / 0.856
+  popM           0.714 / 0.712 / 0.766
+  popV           0.737 / 0.729 / 0.860
+  corr mom_ckpt  T: ρ 0.97 slope 1.00 M: ρ 0.86 slope 0.51 V: ρ 0.97 slope 1.01
+  corr mom0      T: ρ 0.95 slope 1.04 M: ρ 0.85 slope 0.53 V: ρ 0.95 slope 1.05
+  corr mom0.99   T: ρ 0.96 slope 0.95 M: ρ 0.84 slope 0.47 V: ρ 0.96 slope 0.95
+  corr polon     T: ρ 1.00 slope 0.98 M: ρ 0.89 slope 0.50 V: ρ 1.00 slope 0.99
+  persist mom_lag1 0.988 polon_lag1 1.000 mom_lag5 0.964 polon_lag5 1.000 mom_lag20 0.954 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.333 / 0.304 | mom_ckpt 0.331 / 0.309 | mom_ckpt_sqrt 0.659 / 0.305
+## 3.q_proj.B d=2048 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.766 / 0.759 / 0.863
+  mom_ckpt       0.787 / 0.782 / 0.880
+  mom_ckpt_sqrt  0.853 / 0.852 / 0.932
+  mom0.9         0.787 / 0.782 / 0.880
+  mom0.99        0.777 / 0.771 / 0.883
+  mom0.99_sqrt   0.850 / 0.848 / 0.933
+  mom0           0.829 / 0.825 / 0.883
+  mom0_sqrt      0.864 / 0.863 / 0.933
+  popT           0.741 / 0.734 / 0.847
+  popM           0.716 / 0.715 / 0.725
+  popV           0.743 / 0.735 / 0.852
+  corr mom_ckpt  T: ρ 0.96 slope 0.96 M: ρ 0.84 slope 0.68 V: ρ 0.96 slope 0.96
+  corr mom0      T: ρ 0.95 slope 0.91 M: ρ 0.83 slope 0.64 V: ρ 0.95 slope 0.91
+  corr mom0.99   T: ρ 0.96 slope 0.94 M: ρ 0.84 slope 0.67 V: ρ 0.96 slope 0.94
+  corr polon     T: ρ 0.99 slope 0.96 M: ρ 0.88 slope 0.69 V: ρ 0.99 slope 0.96
+  persist mom_lag1 0.991 polon_lag1 1.000 mom_lag5 0.972 polon_lag5 1.000 mom_lag20 0.946 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.339 / 0.324 | mom_ckpt 0.337 / 0.339 | mom_ckpt_sqrt 0.641 / 0.334
+## 3.q_proj.B d=2048 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.737 / 0.728 / 0.864
+  mom_ckpt       0.744 / 0.735 / 0.867
+  mom_ckpt_sqrt  0.846 / 0.843 / 0.929
+  mom0.9         0.744 / 0.735 / 0.867
+  mom0.99        0.764 / 0.755 / 0.890
+  mom0.99_sqrt   0.846 / 0.843 / 0.934
+  mom0           0.745 / 0.735 / 0.875
+  mom0_sqrt      0.840 / 0.837 / 0.930
+  popT           0.736 / 0.727 / 0.858
+  popM           0.726 / 0.725 / 0.757
+  popV           0.738 / 0.728 / 0.862
+  corr mom_ckpt  T: ρ 0.97 slope 0.98 M: ρ 0.85 slope 0.49 V: ρ 0.97 slope 0.98
+  corr mom0      T: ρ 0.96 slope 1.00 M: ρ 0.84 slope 0.50 V: ρ 0.96 slope 1.00
+  corr mom0.99   T: ρ 0.97 slope 0.96 M: ρ 0.84 slope 0.47 V: ρ 0.97 slope 0.96
+  corr polon     T: ρ 1.00 slope 0.99 M: ρ 0.88 slope 0.50 V: ρ 1.00 slope 0.99
+  persist mom_lag1 0.988 polon_lag1 1.000 mom_lag5 0.967 polon_lag5 1.000 mom_lag20 0.958 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.308 / 0.287 | mom_ckpt 0.320 / 0.292 | mom_ckpt_sqrt 0.650 / 0.286
+DIMUON_DIAG_OK 3.q_proj.B
+## 3.up_proj.B d=8192 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.747 / 0.660 / 0.978
+  mom_ckpt       0.750 / 0.669 / 0.978
+  mom_ckpt_sqrt  0.775 / 0.708 / 0.980
+  mom0.9         0.750 / 0.669 / 0.978
+  mom0.99        0.757 / 0.675 / 0.979
+  mom0.99_sqrt   0.778 / 0.710 / 0.980
+  mom0           0.752 / 0.667 / 0.979
+  mom0_sqrt      0.775 / 0.705 / 0.980
+  popT           0.742 / 0.661 / 0.978
+  popM           0.667 / 0.641 / 0.966
+  popV           0.749 / 0.663 / 0.978
+  corr mom_ckpt  T: ρ 0.93 slope 0.96 M: ρ 0.73 slope 0.50 V: ρ 0.93 slope 0.97
+  corr mom0      T: ρ 0.92 slope 0.97 M: ρ 0.72 slope 0.51 V: ρ 0.92 slope 0.99
+  corr mom0.99   T: ρ 0.93 slope 0.90 M: ρ 0.72 slope 0.47 V: ρ 0.93 slope 0.91
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.78 slope 0.52 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.967 polon_lag1 1.000 mom_lag5 0.884 polon_lag5 1.000 mom_lag20 0.854 polon_lag20 0.999
+  rank256 (level 1 / own level) polon 0.547 / 0.556 | mom_ckpt 0.554 / 0.563 | mom_ckpt_sqrt 0.652 / 0.588
+## 3.up_proj.B d=8192 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.744 / 0.651 / 0.979
+  mom_ckpt       0.746 / 0.656 / 0.979
+  mom_ckpt_sqrt  0.773 / 0.697 / 0.981
+  mom0.9         0.746 / 0.656 / 0.979
+  mom0.99        0.752 / 0.662 / 0.980
+  mom0.99_sqrt   0.776 / 0.699 / 0.981
+  mom0           0.748 / 0.655 / 0.979
+  mom0_sqrt      0.775 / 0.697 / 0.981
+  popT           0.738 / 0.651 / 0.979
+  popM           0.652 / 0.626 / 0.966
+  popV           0.746 / 0.653 / 0.979
+  corr mom_ckpt  T: ρ 0.94 slope 0.98 M: ρ 0.73 slope 0.48 V: ρ 0.94 slope 0.99
+  corr mom0      T: ρ 0.93 slope 0.99 M: ρ 0.72 slope 0.48 V: ρ 0.93 slope 1.01
+  corr mom0.99   T: ρ 0.95 slope 0.92 M: ρ 0.73 slope 0.45 V: ρ 0.95 slope 0.94
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.77 slope 0.49 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.976 polon_lag1 1.000 mom_lag5 0.918 polon_lag5 1.000 mom_lag20 0.887 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.480 / 0.488 | mom_ckpt 0.479 / 0.493 | mom_ckpt_sqrt 0.574 / 0.523
+## 3.up_proj.B d=8192 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.681 / 0.648 / 0.974
+  mom_ckpt       0.685 / 0.653 / 0.974
+  mom_ckpt_sqrt  0.721 / 0.696 / 0.976
+  mom0.9         0.685 / 0.653 / 0.974
+  mom0.99        0.691 / 0.660 / 0.974
+  mom0.99_sqrt   0.723 / 0.699 / 0.976
+  mom0           0.684 / 0.652 / 0.974
+  mom0_sqrt      0.722 / 0.697 / 0.976
+  popT           0.678 / 0.646 / 0.973
+  popM           0.634 / 0.625 / 0.956
+  popV           0.680 / 0.647 / 0.974
+  corr mom_ckpt  T: ρ 0.95 slope 0.96 M: ρ 0.77 slope 0.53 V: ρ 0.95 slope 0.97
+  corr mom0      T: ρ 0.94 slope 0.97 M: ρ 0.76 slope 0.53 V: ρ 0.94 slope 0.97
+  corr mom0.99   T: ρ 0.96 slope 0.92 M: ρ 0.77 slope 0.50 V: ρ 0.96 slope 0.92
+  corr polon     T: ρ 0.99 slope 0.99 M: ρ 0.80 slope 0.55 V: ρ 0.99 slope 1.00
+  persist mom_lag1 0.978 polon_lag1 1.000 mom_lag5 0.924 polon_lag5 1.000 mom_lag20 0.907 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.448 / 0.454 | mom_ckpt 0.454 / 0.460 | mom_ckpt_sqrt 0.559 / 0.494
+## 3.up_proj.B d=8192 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.683 / 0.644 / 0.975
+  mom_ckpt       0.686 / 0.647 / 0.975
+  mom_ckpt_sqrt  0.722 / 0.692 / 0.977
+  mom0.9         0.686 / 0.647 / 0.975
+  mom0.99        0.692 / 0.655 / 0.976
+  mom0.99_sqrt   0.725 / 0.695 / 0.977
+  mom0           0.683 / 0.644 / 0.975
+  mom0_sqrt      0.720 / 0.689 / 0.977
+  popT           0.680 / 0.642 / 0.975
+  popM           0.634 / 0.624 / 0.959
+  popV           0.683 / 0.643 / 0.975
+  corr mom_ckpt  T: ρ 0.96 slope 0.97 M: ρ 0.76 slope 0.51 V: ρ 0.96 slope 0.98
+  corr mom0      T: ρ 0.94 slope 1.00 M: ρ 0.75 slope 0.53 V: ρ 0.94 slope 1.01
+  corr mom0.99   T: ρ 0.97 slope 0.92 M: ρ 0.76 slope 0.48 V: ρ 0.97 slope 0.93
+  corr polon     T: ρ 1.00 slope 0.99 M: ρ 0.79 slope 0.52 V: ρ 1.00 slope 1.00
+  persist mom_lag1 0.980 polon_lag1 1.000 mom_lag5 0.933 polon_lag5 1.000 mom_lag20 0.914 polon_lag20 1.000
+  rank256 (level 1 / own level) polon 0.423 / 0.430 | mom_ckpt 0.429 / 0.434 | mom_ckpt_sqrt 0.558 / 0.471
+DIMUON_DIAG_OK 3.up_proj.B
+## 3.v_proj.B d=512 step 100  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.455 / 0.244 / 0.937
+  mom_ckpt       0.542 / 0.371 / 0.941
+  mom_ckpt_sqrt  0.504 / 0.298 / 0.939
+  mom0.9         0.542 / 0.371 / 0.941
+  mom0.99        0.495 / 0.314 / 0.939
+  mom0.99_sqrt   0.482 / 0.277 / 0.938
+  mom0           0.512 / 0.350 / 0.938
+  mom0_sqrt      0.488 / 0.284 / 0.938
+  popT           0.433 / 0.244 / 0.936
+  popM           0.456 / 0.455 / 0.919
+  popV           0.462 / 0.246 / 0.937
+  corr mom_ckpt  T: ρ 0.25 slope 0.70 M: ρ 0.09 slope 0.06 V: ρ 0.25 slope 0.82
+  corr mom0      T: ρ 0.30 slope 0.81 M: ρ 0.08 slope 0.05 V: ρ 0.33 slope 0.95
+  corr mom0.99   T: ρ 0.30 slope 0.67 M: ρ 0.14 slope 0.06 V: ρ 0.30 slope 0.73
+  corr polon     T: ρ 0.84 slope 0.93 M: ρ 0.24 slope 0.07 V: ρ 0.87 slope 1.02
+  persist mom_lag1 0.724 polon_lag1 0.999 mom_lag5 0.278 polon_lag5 0.997 mom_lag20 0.113 polon_lag20 0.981
+  rank256 (level 1 / own level) polon 0.421 / 0.420 | mom_ckpt 0.448 / 0.441 | mom_ckpt_sqrt 0.457 / 0.433
+## 3.v_proj.B d=512 step 200  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.525 / 0.240 / 0.940
+  mom_ckpt       0.570 / 0.352 / 0.940
+  mom_ckpt_sqrt  0.545 / 0.285 / 0.940
+  mom0.9         0.570 / 0.352 / 0.940
+  mom0.99        0.536 / 0.310 / 0.940
+  mom0.99_sqrt   0.531 / 0.273 / 0.940
+  mom0           0.561 / 0.374 / 0.940
+  mom0_sqrt      0.540 / 0.290 / 0.940
+  popT           0.494 / 0.240 / 0.939
+  popM           0.509 / 0.509 / 0.925
+  popV           0.526 / 0.240 / 0.940
+  corr mom_ckpt  T: ρ 0.31 slope 0.82 M: ρ 0.10 slope 0.07 V: ρ 0.31 slope 0.95
+  corr mom0      T: ρ 0.28 slope 0.73 M: ρ 0.10 slope 0.06 V: ρ 0.28 slope 0.83
+  corr mom0.99   T: ρ 0.31 slope 0.72 M: ρ 0.17 slope 0.09 V: ρ 0.29 slope 0.77
+  corr polon     T: ρ 0.86 slope 0.88 M: ρ 0.22 slope 0.05 V: ρ 0.92 slope 1.03
+  persist mom_lag1 0.762 polon_lag1 1.000 mom_lag5 0.304 polon_lag5 0.998 mom_lag20 0.194 polon_lag20 0.990
+  rank256 (level 1 / own level) polon 0.410 / 0.379 | mom_ckpt 0.400 / 0.404 | mom_ckpt_sqrt 0.430 / 0.388
+## 3.v_proj.B d=512 step 300  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.371 / 0.241 / 0.937
+  mom_ckpt       0.441 / 0.362 / 0.937
+  mom_ckpt_sqrt  0.398 / 0.292 / 0.937
+  mom0.9         0.441 / 0.362 / 0.937
+  mom0.99        0.412 / 0.325 / 0.937
+  mom0.99_sqrt   0.388 / 0.278 / 0.937
+  mom0           0.448 / 0.370 / 0.937
+  mom0_sqrt      0.397 / 0.286 / 0.937
+  popT           0.354 / 0.242 / 0.936
+  popM           0.603 / 0.607 / 0.919
+  popV           0.371 / 0.241 / 0.937
+  corr mom_ckpt  T: ρ 0.23 slope 0.74 M: ρ 0.05 slope 0.05 V: ρ 0.23 slope 0.76
+  corr mom0      T: ρ 0.26 slope 0.87 M: ρ 0.08 slope 0.05 V: ρ 0.25 slope 0.92
+  corr mom0.99   T: ρ 0.27 slope 0.64 M: ρ 0.15 slope 0.08 V: ρ 0.25 slope 0.63
+  corr polon     T: ρ 0.92 slope 0.93 M: ρ 0.19 slope 0.04 V: ρ 0.94 slope 0.99
+  persist mom_lag1 0.724 polon_lag1 1.000 mom_lag5 0.184 polon_lag5 0.998 mom_lag20 0.146 polon_lag20 0.989
+  rank256 (level 1 / own level) polon 0.332 / 0.323 | mom_ckpt 0.350 / 0.344 | mom_ckpt_sqrt 0.328 / 0.335
+## 3.v_proj.B d=512 step 400  Jx full/var/msq (momentum from checkpoint vs rows: log-corr 1.000)
+  polon          0.505 / 0.232 / 0.940
+  mom_ckpt       0.565 / 0.349 / 0.942
+  mom_ckpt_sqrt  0.527 / 0.275 / 0.941
+  mom0.9         0.565 / 0.349 / 0.942
+  mom0.99        0.544 / 0.320 / 0.942
+  mom0.99_sqrt   0.521 / 0.272 / 0.941
+  mom0           0.565 / 0.350 / 0.942
+  mom0_sqrt      0.530 / 0.277 / 0.941
+  popT           0.475 / 0.234 / 0.940
+  popM           0.894 / 0.896 / 0.929
+  popV           0.508 / 0.234 / 0.941
+  corr mom_ckpt  T: ρ 0.28 slope 0.84 M: ρ 0.04 slope 0.02 V: ρ 0.30 slope 1.00
+  corr mom0      T: ρ 0.17 slope 0.53 M: ρ 0.04 slope 0.01 V: ρ 0.20 slope 0.68
+  corr mom0.99   T: ρ 0.25 slope 0.55 M: ρ 0.03 slope 0.00 V: ρ 0.27 slope 0.65
+  corr polon     T: ρ 0.87 slope 0.90 M: ρ 0.17 slope 0.00 V: ρ 0.93 slope 1.01
+  persist mom_lag1 0.758 polon_lag1 0.999 mom_lag5 0.221 polon_lag5 0.997 mom_lag20 0.152 polon_lag20 0.991
+  rank256 (level 1 / own level) polon 0.393 / 0.375 | mom_ckpt 0.390 / 0.388 | mom_ckpt_sqrt 0.399 / 0.378
+DIMUON_DIAG_OK 3.v_proj.B
