@@ -19,7 +19,14 @@ Statistics:
   exact  the held-out pair's own cross form for the level and for Δθ (the ceiling of the Y-fixed fit; in-sample for J×)
   ceil   d1 only: at each refresh θ on a grid of [-3, 3] in steps of 1/4, with the warm refit and the level / shrink fit
          INSIDE the objective, all scored on the held-out pair (the ceiling of one direction; chosen in hindsight)
-Pipelines: fam (level / shrink only), d1, d12, d123, each fwd and exact, all "refit"; d1_keep (fwd, no refit); d1_ceil.
+  nm     d1 only, the non-myopic forward fit: the refit at a trial θ is computed from the running average AS IT STOOD
+         AT THE REFRESH (in an optimizer: an elementwise rescale of the stored sketch and one Nyström solve), so it does
+         not depend on the forward rows and Ĵ of the refitted metric is honest. The window's updates are split in
+         three: the family (polon's Y, level, shrink) is fitted on the first, θ and the family choice minimize Ĵ on the
+         second (Nelder-Mead from the current θ), and the move is kept only if Ĵ on the third is strictly lower than
+         at the current θ. Level / shrink and the diagonal step are thus fitted jointly.
+Pipelines: fam (level / shrink only), d1, d12, d123, each fwd and exact, all "refit"; d1_keep (fwd, no refit); d1_ceil;
+d1_nm.
 
     python scripts/diag/dmm_dirs.py --side 3.up_proj.B --out <json>
 """
@@ -95,6 +102,8 @@ def main():
             pipes[f"{nm_}_{stat}"] = dict(dirs=dirs, stat=stat, refit=True)
     pipes["d1_keep_fwd"] = dict(dirs=("d1",), stat="fwd", refit=False)
     pipes["d1_ceil"] = dict(dirs=("d1",), stat="ceil", refit=True)
+    pipes["d1_nm"] = dict(dirs=("d1",), stat="nm", refit=True)
+    snap = {}
     for pp in pipes.values():
         pp.update(theta=np.zeros(len(pp["dirs"])), state=None, m=one.clone(), U=None, K=None, P=None)
     out = dict(side=a.side, d=d, k=k, seed=a.seed, rows=[], events=[])
@@ -138,6 +147,51 @@ def main():
             U, K, m = pp["U"], pp["K"], pp["m"]
             log = dict(step=t, tag=tag, pipe=name, n_upd=len(us))
             if pp["stat"] == "ceil":
+                continue
+            if pp["stat"] == "nm":
+                if Zr is None:
+                    continue
+                e0 = a.delta_t / Dp
+                if len(us) >= 3 * a.min_upd:
+                    parts = [list(range(i, len(us), 3)) for i in range(3)]
+                    cache = {}
+
+                    def cand(th):
+                        key = round(float(th), 4)
+                        if key not in cache:
+                            mv = mult(pp, [key])
+                            cache[key] = (mv,) + refit_at(snap["R0"], mv)
+                        return cache[key]
+
+                    def score(th, idx_fit, idx_eval):
+                        """Ĵ on idx_eval of the refit at θ with the family (polon's Y, level, shrink) fitted on idx_fit
+                        and chosen on parts[1]; returns (Ĵ, family state)."""
+                        mv, Uc, Kc = cand(th)
+                        ms_ = mv.rsqrt()
+                        wa = mc.WindowStats(Zr[idx_fit] * ms_, om[idx_fit], s0, e0 / mv)
+                        fr = {k_: v_.double() for k_, v_ in wa.frame(Uc).items()}
+                        sts = [None] + [(fn_, solve_c(fr, mc.nested_families(Kc.double())[fn_])) for fn_ in ("level", "shrink")]
+                        wb = mc.WindowStats(Zr[parts[1]] * ms_, om[parts[1]], s0, e0 / mv)
+                        js = [wb.terms(*apply_c(st, Kc)[:1], Uc, apply_c(st, Kc)[1])["J"].item() for st in sts]
+                        st = sts[int(np.argmin(js))]
+                        if idx_eval is parts[1]:
+                            return min(js), st
+                        we = mc.WindowStats(Zr[idx_eval] * ms_, om[idx_eval], s0, e0 / mv)
+                        w0_, w_, _ = apply_c(st, Kc)
+                        return we.terms(w0_, Uc, w_)["J"].item(), st
+
+                    th0 = float(pp["theta"][0])
+                    dth, drop = nm(lambda x: score(th0 + float(x[0]), parts[0], parts[1])[0], 1)
+                    chk = score(th0, parts[0], parts[2])[0] - score(th0 + float(dth[0]), parts[0], parts[2])[0] if drop > 0 else 0.0
+                    log.update(dtheta=dth.tolist(), drop=drop, check=chk, accept=bool(chk > 0), n_refits=len(cache))
+                    if chk > 0:
+                        pp["theta"] = pp["theta"] + dth
+                        pp["m"], pp["U"], pp["K"] = cand(th0 + float(dth[0]))
+                U, K, m = pp["U"], pp["K"], pp["m"]
+                pp["state"] = fit_family(Zr * m.rsqrt(), om, s0, e0 / m, U, K, log)
+                log["theta"] = pp["theta"].tolist()
+                log["family"] = None if pp["state"] is None else pp["state"][0]
+                out["events"].append(log)
                 continue
             if pp["stat"] == "fwd":
                 if Zr is None:
@@ -193,6 +247,15 @@ def main():
             out["events"].append(log)
         del C4, C5
 
+    def refit_at(R0, mv):
+        """One warm refit of the rank part of R0 (the running average as it stood at the refresh) in the coordinates
+        D0 m, from polon's basis: independent of every row that arrived after the refresh."""
+        Om = torch.cat([torch.linalg.qr(mv.sqrt().unsqueeze(1) * snap["U"]).Q,
+                        probe_columns(d, p_, torch.Generator(device=dev).manual_seed(a.seed + 99), "rademacher",
+                                      torch.float32, dev)], 1)
+        Rm = scale(R0, mv.rsqrt())
+        return refresh(Rm @ Om, Om, one, one, k, "top", cdiag=Rm.diagonal())
+
     def rebuild(t):
         """A refresh: direction vectors from the new sketch pair, the multiplier from the inherited θ, the rank part."""
         Tb, tau, Dp = coords()
@@ -201,6 +264,7 @@ def main():
         lev = sk.U.square().sum(1)
         vecs = {"d1": h.log(), "d2": (1.0 - lev).clamp_min(1e-6).log(), "d3": Dp.log()}
         vecs = {key: v - v.mean() for key, v in vecs.items()}
+        snap["R0"], snap["U"] = R0, sk.U
         for name, pp in pipes.items():
             pp["P"] = torch.stack([vecs[x] for x in pp["dirs"]], 1) if pp["dirs"] else None
             if pp["stat"] == "ceil":        # the one-direction ceiling: θ on a grid with the refit INSIDE the objective,
@@ -230,6 +294,9 @@ def main():
                 del C4, C5
                 continue
             pp["m"] = mult(pp, pp["theta"]).clone()
+            if pp["stat"] == "nm":
+                pp["U"], pp["K"] = refit_at(R0, pp["m"]) if abs(pp["theta"][0]) > 0 else (sk.U, sk.K)
+                continue
             if pp["refit"] and pp["dirs"] and np.abs(pp["theta"]).max() > 0:
                 Om = torch.cat([torch.linalg.qr(pp["m"].sqrt().unsqueeze(1) * sk.U).Q,
                                 probe_columns(d, p_, gen, "rademacher", torch.float32, dev)], 1)
@@ -279,7 +346,7 @@ def main():
     for x in out["rows"]:
         th = x["theta"]
         print(f" {x['step']:4d}{'f' if x['fresh'] else ' '}| " + " ".join(f"{F(x['J'][c]):>11s}" for c in names) + f" | {F(x['family_best'])} | "
-              + f"{th['d1_fwd'][0]:+.2f} {th['d1_exact'][0]:+.2f} ceil {th['d1_ceil'][0]:+.2f} | " + " ".join(f"{v:+.2f}" for v in th["d123_fwd"]) + " | "
+              + f"{th['d1_fwd'][0]:+.2f} {th['d1_exact'][0]:+.2f} ceil {th['d1_ceil'][0]:+.2f} nm {th['d1_nm'][0]:+.2f} | " + " ".join(f"{v:+.2f}" for v in th["d123_fwd"]) + " | "
               + " ".join(f"{v:+.2f}" for v in th["d123_exact"]))
     print(f"DMM_DIRS_OK {a.side} wall {out['wall_s']:.0f}s", flush=True)
 
