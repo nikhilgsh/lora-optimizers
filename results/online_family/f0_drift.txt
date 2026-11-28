@@ -1,0 +1,6 @@
+3.up_proj.B    F0 subspace overlap 128|200 0.597 200|250 0.703 128|250 0.521 | F1 (sample top-k) 128|200 0.738 200|250 0.820 | F0|F1 at 200 0.550
+3.gate_proj.B  F0 subspace overlap 128|200 0.541 200|250 0.662 128|250 0.459 | F1 (sample top-k) 128|200 0.650 200|250 0.767 | F0|F1 at 200 0.522
+3.down_proj.A  F0 subspace overlap 128|200 0.634 200|250 0.711 128|250 0.593 | F1 (sample top-k) 128|200 0.842 200|250 0.902 | F0|F1 at 200 0.798
+3.q_proj.A     F0 subspace overlap 128|200 0.848 200|250 0.903 128|250 0.823 | F1 (sample top-k) 128|200 0.869 200|250 0.913 | F0|F1 at 200 0.970
+3.q_proj.B     F0 subspace overlap 128|200 0.747 200|250 0.808 128|250 0.699 | F1 (sample top-k) 128|200 0.810 200|250 0.863 | F0|F1 at 200 0.727
+3.v_proj.B     F0 subspace overlap 128|200 0.813 200|250 0.870 128|250 0.766 | F1 (sample top-k) 128|200 0.800 200|250 0.857 | F0|F1 at 200 0.843
