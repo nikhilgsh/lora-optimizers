@@ -74,8 +74,9 @@ class WindowStats:
         self.om, self.s0 = om, s0
         self.e = torch.zeros(d, dtype=Z.dtype, device=Z.device) if e is None else e
         self.c2 = 1.0 - om.square().sum()
-        Zs = Z * om.sqrt().view(m, 1, 1)
-        self.C = torch.einsum("urd,ure->de", Zs, Zs)                     # Ĉ
+        self.C = torch.zeros(d, d, dtype=Z.dtype, device=Z.device)        # Ĉ (one update at a time: d² transients)
+        for u in range(m):
+            self.C.addmm_(Z[u].T, Z[u], alpha=float(om[u]))
         self.G = Z @ Z.mT                                                 # G_u (m, r, r)
 
     def a_hat(self):
@@ -90,7 +91,9 @@ class WindowStats:
         Y = y_dense(w0, U, W)
         P = self.Z @ U                                                    # (m, r, k)
         M = w0 * self.G + P @ W @ P.mT                                    # M_u
-        selfm = torch.einsum("urd,urs,use->de", self.Z * self.om.view(-1, 1, 1), M, self.Z * self.om.view(-1, 1, 1))
+        selfm = torch.zeros_like(self.C)
+        for u in range(self.Z.shape[0]):
+            selfm.addmm_(self.Z[u].T, M[u] @ self.Z[u], alpha=float(self.om[u]) ** 2)
         cyc = (self.C @ Y @ self.C - selfm) / self.c2
         ye = Y * self.e.unsqueeze(0)
         cross = self.C @ ye
