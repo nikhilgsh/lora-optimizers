@@ -60,13 +60,13 @@ def pair_stats(Ca, Cb, U):
 
 def jx(st, N, w0):
     lin = w0 * st["a"] + (N * st["S"]).sum()
-    quad = w0 * w0 * st["b"] + 2.0 * w0 * (N * st["E"]).sum() + ((N @ st["Sa"]) * (st["Sb"] @ N).T).sum()
+    quad = w0 * w0 * st["b"] + 2.0 * w0 * (N * st["E"]).sum() + ((N @ st["Sa"]) * (N @ st["Sb"]).T).sum()   # tr(N Sa N Sb)
     return (1.0 - lin / (st["d"] * quad.clamp_min(1e-300)).sqrt()).item()
 
 
 def best_level(st, N):
     c1, c2 = (N * st["S"]).sum(), (N * st["E"]).sum()
-    c3 = ((N @ st["Sa"]) * (st["Sb"] @ N).T).sum()
+    c3 = ((N @ st["Sa"]) * (N @ st["Sb"]).T).sum()
     w = ((st["a"] * c3 - c1 * c2) / (st["b"] * c1 - st["a"] * c2)).item()
     if not (w > 0 and math.isfinite(w)):
         w = min((jx(st, N, w_), w_) for w_ in (2.0 ** (j / 4.0) for j in range(-24, 25)))[1]
