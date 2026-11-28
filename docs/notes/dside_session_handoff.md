@@ -141,8 +141,11 @@ The only $k=512$ runs on disk are in an older recipe (lr 0.01): 0.3561 against 0
   clean launchers `.tmp_launch/dside_clean/`, an error for tracker with stride above 1 (four existing tests pass
   stride 2 and need editing), and a test from the note's equations in `tests/`. Flags verified dead on the
   candidate's path are listed in the findings file.
-- Oracle floor under $\Phi$ (`scripts/diag/phi_floor.py`, `results/phi_floor/`), stopped early; the floors on disk
-  (`results/family_floor/`) are for the quadratic objective only.
+- Oracle floor under $\Phi$: `scripts/diag/phi_floor.py` is written but was NEVER RUN (not even imported); no
+  results exist. The floors on disk (`results/family_floor/`) are for the quadratic objective only. To resume: run
+  `python scripts/diag/phi_floor.py run --side 3.v_proj.B` first (smallest module) to debug and time it, then the
+  other five modules, then `summary`. Only differences between candidates are estimable from the held-out streams;
+  an absolute zero is not, because the held-out average is rank-deficient at width 8192.
 
 ## 8. Recommended next steps
 
