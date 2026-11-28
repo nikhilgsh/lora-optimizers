@@ -1,0 +1,16 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "step": 300, "stored_metric_relerr": 0.0, "nref": {"21A": 8, "21B": 8, "22A": 8, "22B": 8}, "sec": 14.048735618591309}
+{"event": "draw", "n": 1, "gnorm": 0.2866838276386261, "hook_relerr": 5.403800784620216e-08, "sec": 17.88200330734253}
+{"event": "draw", "n": 4, "gnorm": 0.3060072362422943, "hook_relerr": 5.403800784620216e-08, "sec": 26.57545566558838}
+{"event": "draw", "n": 8, "gnorm": 0.27658534049987793, "hook_relerr": 5.403800784620216e-08, "sec": 38.26221466064453}
+{"event": "draw", "n": 12, "gnorm": 0.2879703938961029, "hook_relerr": 5.403800784620216e-08, "sec": 49.986408710479736}
+{"event": "draw", "n": 16, "gnorm": 0.30342334508895874, "hook_relerr": 5.403800784620216e-08, "sec": 61.76736903190613}
+{"event": "draw", "n": 20, "gnorm": 0.278614342212677, "hook_relerr": 5.403800784620216e-08, "sec": 73.57084035873413}
+{"event": "draw", "n": 24, "gnorm": 0.2821969985961914, "hook_relerr": 5.403800784620216e-08, "sec": 85.39701676368713}
+{"event": "draw", "n": 28, "gnorm": 0.2865869700908661, "hook_relerr": 5.403800784620216e-08, "sec": 97.22735166549683}
+{"event": "draw", "n": 32, "gnorm": 0.298422247171402, "hook_relerr": 5.403800784620216e-08, "sec": 109.058589220047}
+{"event": "draw", "n": 36, "gnorm": 0.29152148962020874, "hook_relerr": 5.403800784620216e-08, "sec": 120.9171233177185}
+{"event": "draw", "n": 40, "gnorm": 0.2804375886917114, "hook_relerr": 5.403800784620216e-08, "sec": 132.74879598617554}
+{"event": "draw", "n": 44, "gnorm": 0.26966890692710876, "hook_relerr": 5.403800784620216e-08, "sec": 144.59774804115295}
+{"event": "draw", "n": 48, "gnorm": 0.2778477072715759, "hook_relerr": 5.403800784620216e-08, "sec": 156.47752475738525}
+{"event": "saved", "out": "/mnt/ceph/users/nghosh/dside_kl_fit/early_truth_b16/acc300_s48.pt", "head_block_base": "off", "n_realized": 22}

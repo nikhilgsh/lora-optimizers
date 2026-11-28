@@ -1,0 +1,50 @@
+SPLIT (at polon's diagonal, damping excluded). trace = tr M / tr T*; fro = sqrt(tr(M_1 M_2) / tr(T_1 T_2)) (cross form); erank = exp entropy of the eigenvalues (cov and T* inflated by truth noise); in_Mrow = share of T*'s top-256 subspace inside M's row space; M_in_top = share of M's trace inside T*'s top-256 span; top_from_M = share of T*'s top-256 eigenvalue sum carried by M
+   t           side |  trace    fro   er_M  er_cov    er_T | in_Mrow M_in_top top_from_M
+ 100    3.up_proj.B |  0.047  0.604   11.8    2839    2529 |   0.300    0.862      0.104
+ 200    3.up_proj.B |  0.044  0.607   10.0    2949    2628 |   0.299    0.871      0.101
+ 300    3.up_proj.B |  0.027  0.390   16.9    2962    2814 |   0.295    0.811      0.059
+ 400    3.up_proj.B |  0.028  0.416   15.0    3019    2854 |   0.293    0.819      0.062
+ 100  3.gate_proj.B |  0.029  0.570   28.8    6026    5702 |   0.250    0.772      0.122
+ 200  3.gate_proj.B |  0.026  0.588   22.4    6209    5871 |   0.237    0.780      0.118
+ 300  3.gate_proj.B |  0.017  0.356   36.6    6152    5991 |   0.222    0.692      0.070
+ 400  3.gate_proj.B |  0.017  0.399   35.1    6445    6269 |   0.226    0.702      0.078
+ 100     3.q_proj.A |  0.024  0.049   28.2     292     282 |   0.558    0.927      0.029
+ 200     3.q_proj.A |  0.019  0.039   29.7     311     303 |   0.552    0.923      0.023
+ 300     3.q_proj.A |  0.016  0.031   30.9     303     297 |   0.551    0.922      0.020
+ 400     3.q_proj.A |  0.018  0.040   25.4     321     312 |   0.548    0.931      0.022
+ 100     3.q_proj.B |  0.037  0.241    8.6     389     368 |   0.520    0.956      0.047
+ 200     3.q_proj.B |  0.028  0.182    9.5     399     385 |   0.516    0.950      0.036
+ 300     3.q_proj.B |  0.027  0.148    9.6     357     344 |   0.518    0.956      0.034
+ 400     3.q_proj.B |  0.029  0.185    8.7     399     384 |   0.517    0.958      0.037
+ 100     3.v_proj.B |  0.078  0.672    3.4     389     335 |   0.594    0.983      0.099
+ 200     3.v_proj.B |  0.095  0.741    2.9     392     319 |   0.590    0.988      0.121
+ 300     3.v_proj.B |  0.057  0.556    3.4     390     356 |   0.588    0.981      0.072
+ 400     3.v_proj.B |  0.089  0.734    2.8     395     326 |   0.593    0.989      0.114
+
+THREE TARGETS. Jx of the same candidates against T*_full / T*_msq / T*_var (same τ*, δ)
+          side    t |              diag |         pol_fresh |           pol_dep |          ex256_l1 |          ex256_ls |             dense |         dense_dep
+   3.up_proj.B  200 | 0.744/0.979/0.651 | 0.487/0.967/0.388 | 0.523/0.970/0.406 | 0.480/0.966/0.384 | 0.488/0.967/0.387 | 0.317/0.934/0.258 | 0.391/0.941/0.336
+   3.up_proj.B  400 | 0.683/0.975/0.644 | 0.427/0.964/0.364 | 0.469/0.968/0.390 | 0.423/0.963/0.364 | 0.429/0.964/0.366 | 0.232/0.924/0.192 | 0.312/0.938/0.264
+ 3.gate_proj.B  200 | 0.425/0.886/0.255 | 0.252/0.823/0.141 | 0.281/0.840/0.152 | 0.241/0.815/0.137 | 0.245/0.818/0.138 | 0.261/0.789/0.209 | 0.313/0.817/0.260
+ 3.gate_proj.B  400 | 0.287/0.797/0.211 | 0.153/0.705/0.106 | 0.178/0.736/0.121 | 0.154/0.703/0.109 | 0.156/0.707/0.109 | 0.180/0.658/0.156 | 0.232/0.712/0.203
+    3.q_proj.A  200 | 0.863/0.911/0.860 | 0.323/0.421/0.321 | 0.374/0.480/0.371 | 0.310/0.418/0.308 | 0.284/0.361/0.282 | 0.153/0.295/0.152 | 0.314/0.379/0.307
+    3.q_proj.A  400 | 0.861/0.911/0.858 | 0.295/0.357/0.293 | 0.347/0.420/0.344 | 0.290/0.358/0.288 | 0.264/0.303/0.263 | 0.111/0.281/0.109 | 0.282/0.351/0.276
+    3.q_proj.B  200 | 0.735/0.864/0.727 | 0.329/0.627/0.311 | 0.343/0.641/0.324 | 0.332/0.633/0.314 | 0.306/0.596/0.290 | 0.137/0.436/0.119 | 0.161/0.452/0.142
+    3.q_proj.B  400 | 0.737/0.864/0.728 | 0.307/0.619/0.286 | 0.328/0.641/0.305 | 0.310/0.624/0.289 | 0.289/0.586/0.272 | 0.104/0.402/0.088 | 0.138/0.455/0.116
+    3.v_proj.B  200 | 0.525/0.940/0.240 | 0.406/0.936/0.206 | 0.452/0.937/0.238 | 0.413/0.936/0.238 | 0.379/0.936/0.203 | 0.399/0.936/0.255 | 0.431/0.937/0.268
+    3.v_proj.B  400 | 0.505/0.940/0.232 | 0.388/0.937/0.166 | 0.423/0.937/0.206 | 0.391/0.937/0.187 | 0.377/0.938/0.170 | 0.381/0.938/0.214 | 0.438/0.939/0.264
+
+ZERO-LAG TWIN of the training EMA at step 200 (same weights, all batches at θ_t) vs the training EMA: dense Jx by decay; exact top-256 (level 1)
+     3.up_proj.B n=100 | β 0.98: dense twin 0.279 train 0.341, top256 twin 0.384 train 0.483 | β 0.99: dense twin 0.243 train 0.317, top256 twin 0.376 train 0.480 | β 0.995: dense twin 0.232 train 0.312, top256 twin 0.375 train 0.480 | β 0.998: dense twin 0.229 train 0.312, top256 twin 0.374 train 0.482
+   3.gate_proj.B n=100 | β 0.98: dense twin 0.227 train 0.283, top256 twin 0.141 train 0.248 | β 0.99: dense twin 0.198 train 0.261, top256 twin 0.132 train 0.241 | β 0.995: dense twin 0.190 train 0.256, top256 twin 0.129 train 0.242 | β 0.998: dense twin 0.187 train 0.255, top256 twin 0.127 train 0.245
+      3.q_proj.A n=100 | β 0.98: dense twin 0.117 train 0.167, top256 twin 0.279 train 0.312 | β 0.99: dense twin 0.091 train 0.153, top256 twin 0.271 train 0.310 | β 0.995: dense twin 0.083 train 0.151, top256 twin 0.270 train 0.312 | β 0.998: dense twin 0.081 train 0.152, top256 twin 0.269 train 0.314
+      3.q_proj.B n=100 | β 0.98: dense twin 0.112 train 0.153, top256 twin 0.302 train 0.337 | β 0.99: dense twin 0.096 train 0.137, top256 twin 0.297 train 0.332 | β 0.995: dense twin 0.091 train 0.132, top256 twin 0.297 train 0.332 | β 0.998: dense twin 0.089 train 0.132, top256 twin 0.297 train 0.333
+      3.v_proj.B n=100 | β 0.98: dense twin 0.241 train 0.403, top256 twin 0.231 train 0.428 | β 0.99: dense twin 0.245 train 0.399, top256 twin 0.209 train 0.413 | β 0.995: dense twin 0.247 train 0.399, top256 twin 0.203 train 0.415 | β 0.998: dense twin 0.248 train 0.399, top256 twin 0.201 train 0.418
+
+ZERO-LAG TWIN of the training EMA at step 400 (same weights, all batches at θ_t) vs the training EMA: dense Jx by decay; exact top-256 (level 1)
+     3.up_proj.B n=128 | β 0.98: dense twin 0.266 train 0.294, top256 twin 0.372 train 0.434 | β 0.99: dense twin 0.211 train 0.232, top256 twin 0.363 train 0.423 | β 0.995: dense twin 0.192 train 0.210, top256 twin 0.362 train 0.429 | β 0.998: dense twin 0.187 train 0.207, top256 twin 0.363 train 0.435
+   3.gate_proj.B n=128 | β 0.98: dense twin 0.213 train 0.232, top256 twin 0.121 train 0.165 | β 0.99: dense twin 0.170 train 0.180, top256 twin 0.111 train 0.154 | β 0.995: dense twin 0.154 train 0.158, top256 twin 0.108 train 0.160 | β 0.998: dense twin 0.150 train 0.154, top256 twin 0.106 train 0.165
+      3.q_proj.A n=128 | β 0.98: dense twin 0.102 train 0.133, top256 twin 0.277 train 0.292 | β 0.99: dense twin 0.069 train 0.111, top256 twin 0.268 train 0.290 | β 0.995: dense twin 0.057 train 0.107, top256 twin 0.264 train 0.293 | β 0.998: dense twin 0.053 train 0.112, top256 twin 0.264 train 0.297
+      3.q_proj.B n=128 | β 0.98: dense twin 0.099 train 0.127, top256 twin 0.287 train 0.319 | β 0.99: dense twin 0.078 train 0.104, top256 twin 0.280 train 0.310 | β 0.995: dense twin 0.072 train 0.097, top256 twin 0.279 train 0.307 | β 0.998: dense twin 0.070 train 0.098, top256 twin 0.280 train 0.308
+      3.v_proj.B n=128 | β 0.98: dense twin 0.227 train 0.399, top256 twin 0.210 train 0.423 | β 0.99: dense twin 0.229 train 0.381, top256 twin 0.182 train 0.391 | β 0.995: dense twin 0.234 train 0.384, top256 twin 0.173 train 0.369 | β 0.998: dense twin 0.235 train 0.388, top256 twin 0.170 train 0.369
+
