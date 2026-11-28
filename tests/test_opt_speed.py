@@ -67,3 +67,56 @@ def test_eigh_basis_refresh_is_skipped_bitwise_under_one_sided(kw):
 def test_eigh_basis_refresh_still_runs_off_the_one_sided_branch():
     _, o = _opt(precond_method="eigh", precond="product")
     assert not o._u_basis_unread()
+
+
+# ── host syncs of the oi tracker (deferred checks, host-side gates) and the sketch reads it does not use ──
+TRACK_BF16 = dict(TRACK, lowrank_track_u_dtype="bf16")
+VARIANTS = {"track": TRACK, "track_bf16": TRACK_BF16, "track_resid8": dict(TRACK_BF16, lowrank_ny_store="resid8", lowrank_state="compact"),
+            "track_shadow": dict(TRACK, lowrank_track_shadow="cand"),
+            "track_sketch_start": dict(TRACK, lowrank_track_start="sketch")}
+
+
+def _pair2(kw):
+    out = []
+    for force in (False, True):
+        m, o = _opt(**kw)
+        o._force_oi_sync = o._force_sketch_reads = force
+        _run(m, o, 1, STEPS)
+        out.append((m, o))
+    return out
+
+
+@pytest.mark.parametrize("name", list(VARIANTS))
+def test_oi_deferred_checks_and_skipped_sketch_reads_are_bitwise(name):
+    new, old = _pair2(VARIANTS[name])
+    _assert_bitwise(new, old)
+    assert new[1]._oi_defer is None                         # flushed by the step
+    if new[1]._oi_first:
+        assert len(new[1]._oi_all_on) > 0                   # the gates went host-side
+
+
+def _corrupt(o, key, val, side="A"):
+    st = next(v for (g, sd), v in o._lr_store.items() if sd == side)
+    st[key].fill_(val)
+
+
+NAN = float("nan")
+INJECT = {   # (state key, value, error, message): each raised by the first check that sees it, in program order
+    "U_nan": ("oiU", NAN, torch.linalg.LinAlgError, r"Gram of the orthogonal-iteration step not PD"),
+    "level_neg": ("oil", -1e6, FloatingPointError, r"nonfinite or nonpositive tracked state at step 6, side A"),
+    "m_nan": ("oim", NAN, FloatingPointError, r"lowrank_track_diag: nonfinite or nonpositive diagonal at step 6, "
+                                              r"side A"),
+}
+
+
+@pytest.mark.parametrize("force", [False, True], ids=["deferred", "sync"])
+@pytest.mark.parametrize("name", list(INJECT))
+def test_injected_bad_tracker_state_raises_within_the_step(name, force):
+    key, val, exc, match = INJECT[name]
+    m, o = _opt(**TRACK)
+    o._force_oi_sync = force
+    _run(m, o, 1, 5)
+    _corrupt(o, key, val)
+    with pytest.raises(exc, match=match):
+        _run(m, o, 6, 6)
+    assert o._oi_defer is None
