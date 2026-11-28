@@ -655,6 +655,224 @@ def main_fresh(a):
     sys.exit(0 if len(out["rows"]) == len(steps) else 3)
 
 
+class DMean:
+    """Running mean at the update's own averaging weight, debiased."""
+
+    def __init__(self):
+        self.v, self.wt = None, 0.0
+
+    def add(self, x, g):
+        self.v = x * g if self.v is None else self.v * (1 - g) + x * g
+        self.wt = self.wt * (1 - g) + g
+        return self.v / self.wt
+
+    def get(self):
+        return self.v / self.wt
+
+
+def reexpress(st, sc):
+    """The tracker state in new coordinates D' = D / sc²: covariance C' = S C S, S = diag(sc). U' = QR(S U) (column
+    order kept), K' = diag(U'ᵀ S (ℓ I + U (K - ℓ) Uᵀ) S U'), ℓ' by conservation of the model's trace."""
+    U, K, ell = st["U"], st["M"].diagonal(), st["ell"]
+    d, k = U.shape
+    SU = sc.unsqueeze(1) * U
+    Q, R = torch.linalg.qr(SU)
+    Un = Q * torch.sign(R.diagonal()).unsqueeze(0)
+    B = (Un.T @ SU).double()
+    s2 = sc.double().square()
+    Kn = ell * (s2.unsqueeze(1) * Un.double().square()).sum(0) + ((B * (K - ell)) * B).sum(1)
+    tr = ell * s2.sum() + ((K - ell) * SU.double().square().sum(0)).sum()
+    st["U"], st["M"], st["ell"] = Un, torch.diag(Kn), ((tr - Kn.sum()) / (d - k)).item()
+
+
+def main_combo(a):
+    """The per-update tracker (adfd_noD: U by one orthogonal-iteration step, K_i and ℓ by the linear criterion's closed
+    forms on the one-step target) in the coordinates D = D_raw exp(θ p), p = centred log h of polon's sketch pair at
+    its refresh (dmm_dirs' direction d1):
+      plain  θ = 0 (adfd_noD)
+      v1     θ of results/dmm_dirs d1_nm, applied at the step its event set it
+      v2     θ by a per-update Newton step of gain ρ on F = -N² / Q (the quadratic objective at its best scale), N, Q
+             and their first two derivatives in θ from the current and the previous fit block (products of two
+             different updates only), each averaged with decay β; Y fixed inside the derivative
+      v3     v2 with the level and one scale of the weights from the quadratic objective's two-atom normal equations
+             (the note's (6)) on the same cross-step statistics, in place of the trace-conserving mean
+    When θ or p changes the tracker state is re-expressed in the new coordinates (`reexpress`), not re-seeded."""
+    from dmm_derived import NS, ROWS, Sketch
+    from dmm_replay import due
+    from dmm_residual import leftover_h
+    from lora_playground import metric_conditions as mc
+    from lora_playground.warm_sketch import probe_columns
+    torch.backends.cuda.matmul.allow_tf32 = False
+    t0 = time.time()
+    dev = torch.device(a.device)
+    f = torch.load(os.path.join(a.rows or ROWS, f"rows_{a.side}.pt"), map_location="cpu", weights_only=False)
+    rows, raws = f["rows"].to(dev), f["raw"].to(dev)
+    n, r, d = rows.shape
+    cb, every, warm = f["curvature_beta"], f["refresh_every"], f["refresh_warmup"]
+    p_, k = f["oversample"], max(min(f["rank"], d - f["oversample"]), 1)
+    b = cb ** NS
+    steps = sorted(int(x) for x in a.steps.split(","))
+    gen = torch.Generator(device=dev).manual_seed(a.seed)
+    U0 = torch.linalg.qr(torch.randn(d, k, generator=gen, device=dev)).Q
+    G0 = probe_columns(d, p_, gen, "rademacher", torch.float32, dev)
+    sk = Sketch(d, k, p_, torch.Generator(device=dev).manual_seed(a.seed + 2), dev, U0, G0, "top")
+    T = [torch.zeros(d, d, device=dev) for _ in range(NS)]
+    jd = json.load(open(os.path.join(a.dirs_dir, f"{a.side}_s0.json")))
+    dj = {x["step"]: x["J"] for x in jd["rows"]}
+    sched = sorted((e["step"], float(e["theta"][0])) for e in jd["events"] if e["pipe"] == "d1_nm")
+    prev = {}
+    pon = os.path.join(os.path.dirname(os.path.abspath(a.out)), f"{a.side}.json")
+    if os.path.exists(pon):
+        prev = {x["step"]: x for x in json.load(open(pon))["rows"]}
+    out = dict(side=a.side, d=d, k=k, r=r, cb=cb, theta_schedule_v1=sched, rows=[], theta_traj={})
+    states, pvec, last_fit, Zprev = {}, None, None, None
+    one = torch.ones(d, device=dev)
+
+    def coords():
+        Tb = sum(T[:3]) / 3
+        tau = Tb.diagonal().amax()
+        return Tb, tau, Tb.diagonal() / tau + a.delta
+
+    def held(Tm, tau):
+        M = mc.sym(Tm / tau).double()
+        M.diagonal().add_(a.delta)
+        return M
+
+    def set_m(st, m_new):
+        if bool((m_new - st["m"]).abs().max() > 0):
+            reexpress(st, (st["m"] / m_new).sqrt())
+            st["m"] = m_new
+
+    def yparts(st):
+        """(w, diagonal W) of the deployed Y = w I + U diag(W) Uᵀ."""
+        Kd = st["M"].diagonal()
+        w = st.get("wq") or 1.0 / st["ell"]
+        return w, (st.get("kq", 1.0) / Kd - w)
+
+    def cross(st, Zs, Zt):
+        """N, Q of the deployed Y and their first two derivatives in θ (D -> D exp(θ p)) from two different blocks,
+        and the linear / quadratic statistics of the two-atom level system."""
+        w, Wd = yparts(st)
+        Wf = Wd.float()
+        U = st["U"]
+        th = torch.zeros((), device=dev, requires_grad=True)
+        e = torch.exp(-0.5 * th * pvec)
+        A, B = Zs * e, Zt * e
+        YA = w * A + ((A @ U) * Wf) @ U.T
+        YB = w * B + ((B @ U) * Wf) @ U.T
+        N = 0.5 * ((YA * A).sum() + (YB * B).sum())
+        Q = (YA @ B.T).square().sum()
+        N1, = torch.autograd.grad(N, th, create_graph=True)
+        N2, = torch.autograd.grad(N1, th, retain_graph=True)
+        Q1, = torch.autograd.grad(Q, th, create_graph=True)
+        Q2, = torch.autograd.grad(Q1, th)
+        with torch.no_grad():
+            Vs, Vt = (Zs @ U).double(), (Zt @ U).double()
+            Ki = 1.0 / st["M"].diagonal()
+            G = (Zs @ Zt.T).double() - Vs @ Vt.T
+            lev = torch.stack([0.5 * (Zs.double().square().sum() + Zt.double().square().sum() - Vs.square().sum() - Vt.square().sum()),
+                               0.5 * ((Vs.square() * Ki).sum() + (Vt.square() * Ki).sum()),
+                               G.square().sum(), ((Vs * Ki).T @ G @ Vt).diagonal().sum(), ((Vs * Ki) @ Vt.T).square().sum()])
+        return torch.stack([N.detach(), N1.detach(), N2.detach(), Q.detach(), Q1.detach(), Q2.detach()]).double(), lev
+
+    for t in range(1, steps[-1] + 1):
+        Z = rows[t - 1].float() / math.sqrt(r)
+        s = t % NS
+        T[s].mul_(b).addmm_(Z.T, Z, alpha=1.0 - b)
+        if s < 3:
+            sk.observe(Z, t, cb)
+            if states:
+                be = cb ** (t - last_fit)
+                rho = 1.0 - be
+                for nm, st in states.items():
+                    Dfull = st["Db"] * st["m"]
+                    if nm in ("v2", "v3") and Zprev is not None:
+                        g = Dfull.rsqrt()
+                        nq, lev = cross(st, Zprev * g, Z * g)
+                        qb = st["nq"].add(nq, rho)
+                        N_, N1, N2, Q_, Q1, Q2 = [x.item() for x in qb]
+                        u1, u2 = 2 * N_ * N1, 2 * N1 * N1 + 2 * N_ * N2
+                        F1 = -(u1 * Q_ - N_ * N_ * Q1) / Q_ ** 2
+                        F2 = -(u2 * Q_ - N_ * N_ * Q2) / Q_ ** 2 + 2 * Q1 * (u1 * Q_ - N_ * N_ * Q1) / Q_ ** 3
+                        g_t = -(2 * N_ * nq[1].item() * Q_ - N_ * N_ * nq[4].item()) / Q_ ** 2
+                        st["g_hist"].append(g_t / max(abs(F2), 1e-30))
+                        st["n_negcurv"] += int(F2 <= 0)
+                        dth = max(-0.1, min(0.1, -rho * F1 / max(abs(F2), 1e-30)))
+                        st["n_clip"] += int(abs(-rho * F1 / max(abs(F2), 1e-30)) > 0.1)
+                        st["theta"] += dth
+                        if nm == "v3":
+                            lb = st["lev"].add(lev, rho)
+                            a_, f_, b_, e_, g_ = [x.item() for x in lb]
+                            det = b_ * g_ - e_ * e_
+                            wq, kq = (a_ * g_ - f_ * e_) / det, (b_ * f_ - e_ * a_) / det
+                            if det > 0 and wq > 0 and kq > 0:
+                                st["wq"], st["kq"] = wq, kq
+                            else:
+                                st["n_levfail"] += 1
+                        set_m(st, torch.exp(st["theta"] * pvec))
+                        Dfull = st["Db"] * st["m"]
+                    st["D"] = Dfull
+                    adf_step(st, Z, be, "UKld", "jacobi", "orth")
+                    Dn = be * st["Db"] + rho * Z.square().sum(0)
+                    st["Db"] = Dn.clamp_min(1e-8 * Dn.max())
+                    out["theta_traj"].setdefault(nm, []).append((t, st["theta"]))
+            last_fit, Zprev = t, Z
+        if due(t, every, warm) and sk.seen:
+            sk.refresh(raws[t - 1], t)
+            if t >= 32:
+                Tb, tau, Dp = coords()
+                R0 = mc.sym(Tb / tau)
+                R0.diagonal().add_(a.delta)
+                sp = Dp.rsqrt()
+                h = leftover_h(R0 * sp.unsqueeze(1) * sp.unsqueeze(0), sk.U)
+                pvec = h.log() - h.log().mean()
+                del R0
+                for st in states.values():
+                    set_m(st, torch.exp(st["theta"] * pvec))
+        if t == a.start:
+            _, tau, Dp = coords()
+            for nm in ("plain", "v1", "v2", "v3"):
+                states[nm] = dict(Db=(tau * Dp / (1.0 - cb ** t)).clone(), m=one.clone(), U=sk.U.clone(), M=torch.diag(sk.K.double()), ell=1.0, n=0, step_sq=0.0,
+                                  theta=0.0, nq=DMean(), lev=DMean(), g_hist=[], n_negcurv=0, n_clip=0, n_levfail=0)
+        if "v1" in states:
+            th1 = max([x for x in sched if x[0] <= t], default=(0, 0.0))[1]
+            if th1 != states["v1"]["theta"]:
+                states["v1"]["theta"] = th1
+                set_m(states["v1"], torch.exp(th1 * pvec))
+        if t not in steps:
+            continue
+        ts = time.time()
+        Tb, tau, Dp = coords()
+        T4, T5 = held(T[4], tau), held(T[5], tau)
+        off = Dp.double().log().mean().item()
+        deb = 1.0 - cb ** t
+        row = dict(step=t, m={}, info={}, ref=dict(polon=dj.get(t, {}).get("polon"), polon_level=dj.get(t, {}).get("fam_fwd"), d1_nm=dj.get(t, {}).get("d1_nm"),
+                                                    F1=prev.get(t, {}).get("ref", {}).get("F1"), adfd_noD=(prev.get(t, {}).get("m", {}).get("adfd_noD") or {}).get("J")))
+        row["m"]["polon"] = score(T4, T5, Dp, 1.0, sk.U, torch.diag(1.0 / sk.K - 1.0), off)
+        for nm, st in states.items():
+            w, Wd = yparts(st)
+            row["m"][nm] = score(T4, T5, st["Db"] * st["m"] * deb / tau, w, st["U"], torch.diag(Wd), off)
+            gh = torch.tensor(st["g_hist"][-40:]) if len(st["g_hist"]) >= 8 else None
+            row["info"][nm] = dict(theta=st["theta"], ell=st["ell"], wq=st.get("wq"), kq=st.get("kq"), n_negcurv=st["n_negcurv"], n_clip=st["n_clip"], n_levfail=st["n_levfail"],
+                                   theta_se=None if gh is None else (gh.std() * math.sqrt(0.02 / 1.98)).item(),
+                                   m_logstd=st["m"].log().std().item())
+        row["s"] = time.time() - ts
+        out["rows"].append(row)
+        fm = lambda v: "  -  " if v is None else f"{v:.4f}"
+        print(f"## {a.side} step {t} [{row['s']:.0f}s, total {time.time() - t0:.0f}s] ref polon {fm(row['ref']['polon'])} polon+level {fm(row['ref']['polon_level'])} d1_nm {fm(row['ref']['d1_nm'])} "
+              f"adfd_noD {fm(row['ref']['adfd_noD'])} F1 {fm(row['ref']['F1'])}", flush=True)
+        for nm, v in row["m"].items():
+            inf = row["info"].get(nm, {})
+            print(f"   {nm:6s} J× {v['J']:.4f}  Kt {v['Kt']:+.4f}  c {v['c']:.3f} | " + "  ".join(f"{k_} {fm(x) if isinstance(x, float) or x is None else x}" for k_, x in inf.items()), flush=True)
+        del T4, T5
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        json.dump(out, open(a.out, "w"), indent=1)
+    out["wall_s"] = time.time() - t0
+    json.dump(out, open(a.out, "w"), indent=1)
+    print(f"ONLINE_LINEAR_COMBO_OK {a.side} rows {len(out['rows'])} of {len(steps)} wall {out['wall_s']:.0f}s", flush=True)
+    sys.exit(0 if len(out["rows"]) == len(steps) else 3)
+
+
 # ------------------------------------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
@@ -673,13 +891,15 @@ def main():
     ap.add_argument("--save_dir", default=SAVE)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out")
-    ap.add_argument("--mode", default="online", choices=("online", "fresh"))
+    ap.add_argument("--mode", default="online", choices=("online", "fresh", "combo"))
     ap.add_argument("--dstep", type=int, default=250)
     a = ap.parse_args()
     if a.selftest:
         sys.exit(0 if selftest() else 1)
     if a.mode == "fresh":
         return main_fresh(a)
+    if a.mode == "combo":
+        return main_combo(a)
     from dmm_derived import NS, ROWS, Sketch
     from dmm_replay import due
     from lora_playground import metric_conditions as mc
