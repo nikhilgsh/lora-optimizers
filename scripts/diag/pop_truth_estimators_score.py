@@ -179,6 +179,23 @@ def score(a):
             ctx["cap_ref"][part] = sum(v) / 2
         rows = []
         G = Gall[spec]
+        if a.twin:
+            # zero-lag twin of the training EMA at this step: the same weights (decay β per step at stride 2 over the
+            # run's t // 2 sketch updates, at most the 128 batches generated), all batches drawn at θ_t
+            nu = min(a.step // 2, G.shape[0])
+            for beta in (0.98, 0.99, 0.995, 0.998):
+                b = beta ** 2
+                Te = torch.zeros(d, d, dtype=P.DT, device=dev)
+                for j in range(nu):
+                    Gj = G[j].to(dev).double()
+                    Te.add_(Gj.T @ Gj, alpha=b ** j)
+                rows.append(dict(est=f"twin{beta:g}", n=nu, rep=0, **score_full(ctx, Te / r)))
+                x = rows[-1]
+                print(f"  {spec} step {a.step} twin β={beta:g} ({nu} updates): dense {x['dense']:.3f} | top{k} level 1 "
+                      f"{x['top_l1']:.3f} | best level {x['top_lp']:.3f} | cap {x['cap']:.3f}", flush=True)
+            out["sides"][spec] = dict(d=d, k=k, rows=rows)
+            json.dump(out, open(a.out, "w"), indent=1)
+            continue
         for n in NS:
             per = n // meta["chunk"]
             for rep in range(min(n_chunks // per, a.max_reps)):
@@ -281,6 +298,7 @@ def main():
     s.add_argument("--rows", default=ROWS)
     s.add_argument("--truth", default=TRUTH)
     s.add_argument("--max_reps", type=int, default=4)
+    s.add_argument("--twin", action="store_true", help="only the zero-lag twins of the training EMA")
     s.add_argument("--out", required=True)
     p = sub.add_parser("split")
     p.add_argument("--truth", default=TRUTH)

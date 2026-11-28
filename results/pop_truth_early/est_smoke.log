@@ -1,0 +1,17 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/scripts/diag/pop_truth_estimators.py", line 330, in <module>
+    main()
+  File "/mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/scripts/diag/pop_truth_estimators.py", line 326, in main
+    {"gen": gen, "score": score, "split": split}[a.cmd](a)
+  File "/mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/scripts/diag/pop_truth_estimators.py", line 126, in gen
+    _, _, it, _ = run_one_train_step(model, nostep, it, dl, grad_accum_steps=accum, max_grad_norm=None, device=dev)
+  File "/mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/lora_playground/training_kernel.py", line 381, in run_one_train_step
+    (outputs.loss / grad_accum_steps).backward()
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/_tensor.py", line 648, in backward
+    torch.autograd.backward(
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/__init__.py", line 353, in backward
+    _engine_run_backward(
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/torch/autograd/graph.py", line 824, in _engine_run_backward
+    return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.91 GiB. GPU 0 has a total capacity of 47.37 GiB of which 628.94 MiB is free. Process 3039979 has 9.19 GiB memory in use. Including non-PyTorch memory, this process has 37.32 GiB memory in use. Of the allocated memory 36.63 GiB is allocated by PyTorch, and 340.72 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://pytorch.org/docs/stable/notes/cuda.html#environment-variables)

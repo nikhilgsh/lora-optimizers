@@ -1,0 +1,18 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "chunk", "n": 8, "gnorm": 0.2770826816558838, "unit_relerr": 6.750257171006524e-07, "sec": 60.89646577835083}
+{"event": "chunk", "n": 16, "gnorm": 0.2925543487071991, "unit_relerr": 6.750257171006524e-07, "sec": 89.31820321083069}
+{"event": "chunk", "n": 24, "gnorm": 0.2726592719554901, "unit_relerr": 6.750257171006524e-07, "sec": 117.80867671966553}
+{"event": "chunk", "n": 32, "gnorm": 0.2882941663265228, "unit_relerr": 6.750257171006524e-07, "sec": 146.49343991279602}
+{"event": "chunk", "n": 40, "gnorm": 0.270929217338562, "unit_relerr": 6.750257171006524e-07, "sec": 175.1976330280304}
+{"event": "chunk", "n": 48, "gnorm": 0.2800862193107605, "unit_relerr": 6.750257171006524e-07, "sec": 203.78988933563232}
+{"event": "chunk", "n": 56, "gnorm": 0.2849710285663605, "unit_relerr": 6.750257171006524e-07, "sec": 232.40885496139526}
+{"event": "chunk", "n": 64, "gnorm": 0.2972533404827118, "unit_relerr": 6.750257171006524e-07, "sec": 260.7855324745178}
+{"event": "chunk", "n": 72, "gnorm": 0.2719390392303467, "unit_relerr": 6.750257171006524e-07, "sec": 289.53697681427}
+{"event": "chunk", "n": 80, "gnorm": 0.31297779083251953, "unit_relerr": 6.750257171006524e-07, "sec": 318.0448637008667}
+{"event": "chunk", "n": 88, "gnorm": 0.29982703924179077, "unit_relerr": 6.750257171006524e-07, "sec": 346.69111227989197}
+{"event": "chunk", "n": 96, "gnorm": 0.2909238040447235, "unit_relerr": 6.750257171006524e-07, "sec": 375.10357666015625}
+{"event": "chunk", "n": 104, "gnorm": 0.27216726541519165, "unit_relerr": 6.750257171006524e-07, "sec": 403.9788649082184}
+{"event": "chunk", "n": 112, "gnorm": 0.27759701013565063, "unit_relerr": 6.750257171006524e-07, "sec": 432.73623919487}
+{"event": "chunk", "n": 120, "gnorm": 0.2877139449119568, "unit_relerr": 6.750257171006524e-07, "sec": 461.2339768409729}
+{"event": "chunk", "n": 128, "gnorm": 0.30507299304008484, "unit_relerr": 6.750257171006524e-07, "sec": 489.73353004455566}
+{"event": "saved", "dir": "/mnt/ceph/users/nghosh/dside_kl_fit/early_est_b16/step400", "chunks": 16, "sec": 506.6859908103943}

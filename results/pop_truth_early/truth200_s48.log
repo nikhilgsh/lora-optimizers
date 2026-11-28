@@ -1,0 +1,16 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"event": "loaded", "step": 200, "stored_metric_relerr": 0.0, "nref": {"21A": 8, "21B": 8, "22A": 8, "22B": 8}, "sec": 21.846617460250854}
+{"event": "draw", "n": 1, "gnorm": 0.28484219312667847, "hook_relerr": 5.6375000667685526e-08, "sec": 25.78615164756775}
+{"event": "draw", "n": 4, "gnorm": 0.29622969031333923, "hook_relerr": 5.6375000667685526e-08, "sec": 34.42707443237305}
+{"event": "draw", "n": 8, "gnorm": 0.2821202874183655, "hook_relerr": 5.6375000667685526e-08, "sec": 46.02808213233948}
+{"event": "draw", "n": 12, "gnorm": 0.281594455242157, "hook_relerr": 5.6375000667685526e-08, "sec": 57.676414251327515}
+{"event": "draw", "n": 16, "gnorm": 0.2712112069129944, "hook_relerr": 5.6375000667685526e-08, "sec": 69.38805031776428}
+{"event": "draw", "n": 20, "gnorm": 0.2813531756401062, "hook_relerr": 5.6375000667685526e-08, "sec": 81.11640858650208}
+{"event": "draw", "n": 24, "gnorm": 0.27936577796936035, "hook_relerr": 5.6375000667685526e-08, "sec": 92.86976552009583}
+{"event": "draw", "n": 28, "gnorm": 0.27254900336265564, "hook_relerr": 5.6375000667685526e-08, "sec": 104.64353370666504}
+{"event": "draw", "n": 32, "gnorm": 0.2830275893211365, "hook_relerr": 5.6375000667685526e-08, "sec": 116.4125587940216}
+{"event": "draw", "n": 36, "gnorm": 0.284196138381958, "hook_relerr": 5.6375000667685526e-08, "sec": 128.2035300731659}
+{"event": "draw", "n": 40, "gnorm": 0.2728008031845093, "hook_relerr": 5.6375000667685526e-08, "sec": 139.98932480812073}
+{"event": "draw", "n": 44, "gnorm": 0.26741132140159607, "hook_relerr": 5.6375000667685526e-08, "sec": 151.77873039245605}
+{"event": "draw", "n": 48, "gnorm": 0.2755332589149475, "hook_relerr": 5.6375000667685526e-08, "sec": 163.5856738090515}
+{"event": "saved", "out": "/mnt/ceph/users/nghosh/dside_kl_fit/early_truth_b16/acc200_s48.pt", "head_block_base": "off", "n_realized": 22}

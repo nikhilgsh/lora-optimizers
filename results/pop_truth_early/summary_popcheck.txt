@@ -1,0 +1,87 @@
+## 3.up_proj.B step 200: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.0767  0.1502  0.3651  0.0428
+  est_128               0.0786  0.1508  0.3646  0.0434
+  est_8batch_sd         0.0050  0.0057  0.0058  0.0029
+  train_t+1             0.0807  0.1611  0.3747  0.0414
+  train_t-3..t+4        0.0666  0.1443  0.3633  0.0328
+  train_t-7..t          0.0508  0.1276  0.3484  0.0264
+  train_t-31..t         0.0575  0.1318  0.3514  0.0264
+  train_t-99..t-68      0.0486  0.1233  0.3434  0.0243
+## 3.gate_proj.B step 200: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.0288  0.0561  0.1531  0.0197
+  est_128               0.0276  0.0557  0.1525  0.0196
+  est_8batch_sd         0.0022  0.0058  0.0074  0.0012
+  train_t+1             0.0227  0.0487  0.1462  0.0161
+  train_t-3..t+4        0.0216  0.0495  0.1492  0.0148
+  train_t-7..t          0.0143  0.0413  0.1388  0.0124
+  train_t-31..t         0.0162  0.0431  0.1388  0.0123
+  train_t-99..t-68      0.0140  0.0390  0.1319  0.0114
+## 3.q_proj.A step 200: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.2878  0.4372  0.7457  0.1623
+  est_128               0.2845  0.4313  0.7413  0.1601
+  est_8batch_sd         0.0080  0.0091  0.0060  0.0051
+  train_t+1             0.3167  0.4590  0.7679  0.1839
+  train_t-3..t+4        0.3056  0.4546  0.7581  0.1696
+  train_t-7..t          0.2901  0.4356  0.7448  0.1587
+  train_t-31..t         0.2907  0.4359  0.7412  0.1612
+  train_t-99..t-68      0.2821  0.4248  0.7263  0.1585
+## 3.q_proj.B step 200: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.1783  0.4343  0.7287  0.0881
+  est_128               0.1715  0.4230  0.7213  0.0858
+  est_8batch_sd         0.0096  0.0086  0.0053  0.0027
+  train_t+1             0.1842  0.4471  0.7405  0.0922
+  train_t-3..t+4        0.1640  0.4402  0.7362  0.0874
+  train_t-7..t          0.1666  0.4326  0.7285  0.0863
+  train_t-31..t         0.1755  0.4412  0.7343  0.0881
+  train_t-99..t-68      0.1704  0.4286  0.7225  0.0853
+## 3.v_proj.B step 200: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.1554  0.2756  0.7437  0.0912
+  est_128               0.1548  0.2752  0.7441  0.0917
+  est_8batch_sd         0.0147  0.0142  0.0064  0.0081
+  train_t+1             0.1976  0.3069  0.7646  0.1169
+  train_t-3..t+4        0.1143  0.2426  0.7377  0.0603
+  train_t-7..t          0.0743  0.2143  0.7221  0.0383
+  train_t-31..t         0.0952  0.2291  0.7247  0.0401
+  train_t-99..t-68      0.0707  0.2090  0.7147  0.0375
+POPCHECK_OK /mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/results/pop_truth_early/popcheck200.json
+## 3.up_proj.B step 400: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.0630  0.1355  0.3519  0.0345
+  est_128               0.0644  0.1370  0.3526  0.0347
+  est_8batch_sd         0.0028  0.0034  0.0037  0.0012
+  train_t-3..t+4        0.0490  0.1240  0.3421  0.0281
+  train_t-7..t          0.0569  0.1334  0.3507  0.0305
+  train_t-31..t         0.0489  0.1254  0.3434  0.0283
+  train_t-99..t-68      0.0499  0.1232  0.3396  0.0282
+## 3.gate_proj.B step 400: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.0196  0.0439  0.1377  0.0155
+  est_128               0.0197  0.0438  0.1371  0.0155
+  est_8batch_sd         0.0011  0.0017  0.0029  0.0003
+  train_t-3..t+4        0.0126  0.0356  0.1260  0.0128
+  train_t-7..t          0.0155  0.0401  0.1321  0.0134
+  train_t-31..t         0.0131  0.0375  0.1290  0.0128
+  train_t-99..t-68      0.0133  0.0367  0.1270  0.0127
+## 3.q_proj.A step 400: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.2852  0.4326  0.7395  0.1607
+  est_128               0.2826  0.4293  0.7382  0.1592
+  est_8batch_sd         0.0081  0.0091  0.0056  0.0051
+  train_t-3..t+4        0.2788  0.4223  0.7304  0.1578
+  train_t-7..t          0.2906  0.4389  0.7430  0.1646
+  train_t-31..t         0.2829  0.4316  0.7357  0.1583
+  train_t-99..t-68      0.2754  0.4192  0.7220  0.1558
+## 3.q_proj.B step 400: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.1795  0.4393  0.7286  0.0894
+  est_128               0.1762  0.4345  0.7259  0.0885
+  est_8batch_sd         0.0071  0.0063  0.0052  0.0017
+  train_t-3..t+4        0.1698  0.4252  0.7156  0.0864
+  train_t-7..t          0.1728  0.4308  0.7243  0.0879
+  train_t-31..t         0.1651  0.4294  0.7243  0.0857
+  train_t-99..t-68      0.1714  0.4346  0.7218  0.0861
+## 3.v_proj.B step 400: share of the batch second moment inside the truth's top-k span (k = (8, 32, 256)) and alignment a with the truth
+  truth_other_pass      0.1491  0.2680  0.7394  0.0874
+  est_128               0.1551  0.2734  0.7416  0.0887
+  est_8batch_sd         0.0148  0.0126  0.0047  0.0087
+  train_t-3..t+4        0.0755  0.2004  0.7158  0.0435
+  train_t-7..t          0.1214  0.2498  0.7362  0.0515
+  train_t-31..t         0.0867  0.2152  0.7185  0.0416
+  train_t-99..t-68      0.0704  0.1961  0.7078  0.0381
+POPCHECK_OK /mnt/home/nghosh/lora/.claude/worktrees/agent-aaff30b99ac51b6e7/results/pop_truth_early/popcheck400.json
