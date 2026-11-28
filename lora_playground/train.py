@@ -1387,6 +1387,12 @@ def make_parser():
                              "state per side updated from the same blocks by another d-side rule (cand = floor + "
                              "rebase, phi = floor + diag), committed after the step and never read by it; its "
                              "prequential criterion is logged in track_oi with a shadow_ prefix. Default off.")
+    parser.add_argument("--lowrank_track_descent", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_log_every N: log per side "
+                             "descent_cos = mean over updates of -<G_next, W>/(||G_next|| ||W||), W the d-side update "
+                             "direction of the main rule (the applied one), of the shadow rule (the same function of "
+                             "its state) and of the raw momentum (descent_cos_raw), G_next the next update's gradient. "
+                             "Read-only. Default off.")
     parser.add_argument("--lowrank_track_start", choices=["sketch", "first"], default="sketch",
                         help="kl-lowrank-polar-lora --lowrank_track oi: 'sketch' (default) = hand over from polon's "
                              "first refresh at a step >= 64; 'first' = start at the first sketch update from the "
@@ -2605,6 +2611,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_u_dtype=getattr(args, "lowrank_track_u_dtype", "fp32"),
         lowrank_track_orth=getattr(args, "lowrank_track_orth", "cholqr2"),
         lowrank_track_shadow=getattr(args, "lowrank_track_shadow", "off"),
+        lowrank_track_descent=bool(getattr(args, "lowrank_track_descent", False)),  # forwarded both ways
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2893,6 +2900,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                             getattr(args, "lowrank_track_rebase", False)),
             "lowrank_track_shadow": getattr(optimizer, "lowrank_track_shadow",
                                             getattr(args, "lowrank_track_shadow", "off")),
+            "lowrank_track_descent": getattr(optimizer, "lowrank_track_descent",
+                                             getattr(args, "lowrank_track_descent", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",
