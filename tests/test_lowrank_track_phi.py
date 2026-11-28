@@ -148,3 +148,29 @@ def test_diag_state_checkpoint_round_trip(tmp_path, start):
             assert torch.equal(st[x], src._lr_store[key][x]), x
     _run(dst_model.inner, dst, 76, 120); _run(src_model.inner, src, 76, 120)
     assert all(torch.equal(a, b) for a, b in zip(src_model.inner.parameters(), dst_model.inner.parameters()))
+
+
+def test_bf16_storage_of_u_tracks_the_fp32_run():
+    """lowrank_track_u_dtype='bf16': U is stored in bf16 (reads promote to fp32), stays orthonormal to bf16 rounding,
+    and its span stays close to the fp32-stored run's over 30 tracked updates; the rest of the state stays fp32."""
+    out = {}
+    for dt in ("fp32", "bf16"):
+        m, o = _one(lowrank_track_diag=True, lowrank_track_u_dtype=dt)
+        T, half = _spiked()
+        _feed(m, o, half, 1, 94)
+        out[dt] = o._lr_store[((D, D), "A")]
+    sb, sf = out["bf16"], out["fp32"]
+    assert sb["oiU"].dtype == torch.bfloat16 and sf["oiU"].dtype == torch.float32
+    assert sb["oiK"].dtype == torch.float32 and sb["oiD"].dtype == torch.float32
+    Ub, Uf = sb["oiU"][0].double(), sf["oiU"][0].double()
+    k = Ub.shape[1]
+    assert (Ub.T @ Ub - torch.eye(k, dtype=torch.float64)).abs().max().item() < 2e-2
+    # principal-angle cosines between the two spans
+    cos = torch.linalg.svdvals(torch.linalg.qr(Ub).Q.T @ Uf)
+    assert cos.min().item() > 0.99
+    torch.testing.assert_close(sb["oiK"][0], sf["oiK"][0], rtol=2e-2, atol=0)
+
+
+def test_u_dtype_requires_the_tracker():
+    with pytest.raises(ValueError, match="lowrank_track_u_dtype"):
+        _one(track="off", lowrank_track_u_dtype="bf16")

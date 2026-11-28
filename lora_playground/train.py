@@ -1368,6 +1368,9 @@ def make_parser():
                         help="kl-lowrank-polar-lora --lowrank_track oi: the constrained family K_i >= level: after "
                              "each update the weights below the level are pooled into it (the criterion's exact "
                              "constrained minimizer at the tracked basis). Default off.")
+    parser.add_argument("--lowrank_track_u_dtype", choices=("fp32", "bf16"), default="fp32",
+                        help="kl-lowrank-polar-lora --lowrank_track oi: storage dtype of the tracked directions U "
+                             "(reads promote to fp32; the update is computed in fp32 and rounded once). Default fp32.")
     parser.add_argument("--lowrank_track_rebase", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora --lowrank_track oi: re-express the tracked (U, K, level) in each "
                              "block's diagonal before the update (U <- orth(S U), Rayleigh quotients and the trace "
@@ -2587,6 +2590,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_start=getattr(args, "lowrank_track_start", "sketch"),
         lowrank_track_floor=bool(getattr(args, "lowrank_track_floor", False)),    # forwarded both ways
         lowrank_track_rebase=bool(getattr(args, "lowrank_track_rebase", False)),  # forwarded both ways
+        lowrank_track_u_dtype=getattr(args, "lowrank_track_u_dtype", "fp32"),
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2867,6 +2871,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_track_diag": getattr(optimizer, "lowrank_track_diag", getattr(args, "lowrank_track_diag", False)),
             "lowrank_track_floor": getattr(optimizer, "lowrank_track_floor",
                                            getattr(args, "lowrank_track_floor", False)),
+            "lowrank_track_u_dtype": getattr(optimizer, "lowrank_track_u_dtype",
+                                             getattr(args, "lowrank_track_u_dtype", "fp32")),
             "lowrank_track_rebase": getattr(optimizer, "lowrank_track_rebase",
                                             getattr(args, "lowrank_track_rebase", False)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
