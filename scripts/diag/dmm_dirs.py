@@ -25,8 +25,13 @@ Statistics:
          three: the family (polon's Y, level, shrink) is fitted on the first, θ and the family choice minimize Ĵ on the
          second (Nelder-Mead from the current θ), and the move is kept only if Ĵ on the third is strictly lower than
          at the current θ. Level / shrink and the diagonal step are thus fitted jointly.
+  nm_dep the same with the acceptance taken against the metric that is DEPLOYED: while θ = 0 that is polon's own sketch
+         pair, not its re-extraction from the running average (d1_nm compares two re-extractions and deploys the
+         winner, so a re-extraction that is worse than polon's pair passes whenever some θ beats θ = 0 among
+         re-extractions). The candidate on the second third is the better of the Nelder-Mead refit and polon's own
+         pair; it replaces the deployed metric only if Ĵ on the third third is strictly lower than the deployed one's.
 Pipelines: fam (level / shrink only), d1, d12, d123, each fwd and exact, all "refit"; d1_keep (fwd, no refit); d1_ceil;
-d1_nm.
+d1_nm; d1_nm_dep.
 
     python scripts/diag/dmm_dirs.py --side 3.up_proj.B --out <json>
 """
@@ -103,9 +108,10 @@ def main():
     pipes["d1_keep_fwd"] = dict(dirs=("d1",), stat="fwd", refit=False)
     pipes["d1_ceil"] = dict(dirs=("d1",), stat="ceil", refit=True)
     pipes["d1_nm"] = dict(dirs=("d1",), stat="nm", refit=True)
+    pipes["d1_nm_dep"] = dict(dirs=("d1",), stat="nm", refit=True, dep=True)
     snap = {}
     for pp in pipes.values():
-        pp.update(theta=np.zeros(len(pp["dirs"])), state=None, m=one.clone(), U=None, K=None, P=None)
+        pp.update(theta=np.zeros(len(pp["dirs"])), state=None, m=one.clone(), U=None, K=None, P=None, adopted=False)
     out = dict(side=a.side, d=d, k=k, seed=a.seed, rows=[], events=[])
     basis_step = None
 
@@ -163,10 +169,10 @@ def main():
                             cache[key] = (mv,) + refit_at(snap["R0"], mv)
                         return cache[key]
 
-                    def score(th, idx_fit, idx_eval):
+                    def score(th, idx_fit, idx_eval, c=None):
                         """Ĵ on idx_eval of the refit at θ with the family (polon's Y, level, shrink) fitted on idx_fit
                         and chosen on parts[1]; returns (Ĵ, family state)."""
-                        mv, Uc, Kc = cand(th)
+                        mv, Uc, Kc = cand(th) if c is None else c
                         ms_ = mv.rsqrt()
                         wa = mc.WindowStats(Zr[idx_fit] * ms_, om[idx_fit], s0, e0 / mv)
                         fr = {k_: v_.double() for k_, v_ in wa.frame(Uc).items()}
@@ -182,11 +188,34 @@ def main():
 
                     th0 = float(pp["theta"][0])
                     dth, drop = nm(lambda x: score(th0 + float(x[0]), parts[0], parts[1])[0], 1)
-                    chk = score(th0, parts[0], parts[2])[0] - score(th0 + float(dth[0]), parts[0], parts[2])[0] if drop > 0 else 0.0
-                    log.update(dtheta=dth.tolist(), drop=drop, check=chk, accept=bool(chk > 0), n_refits=len(cache))
-                    if chk > 0:
-                        pp["theta"] = pp["theta"] + dth
-                        pp["m"], pp["U"], pp["K"] = cand(th0 + float(dth[0]))
+                    if pp.get("dep"):
+                        dep, own = (pp["m"], pp["U"], pp["K"]), (one, sk.U, sk.K)
+                        th1 = th0 + float(dth[0])
+                        j_new, to_own = score(th1, parts[0], parts[1])[0], False
+                        j_own = score(None, parts[0], parts[1], own)[0]
+                        if j_own <= j_new:                   # polon's own pair is always a candidate
+                            j_new, to_own = j_own, True
+                        j_dep = j_own if not pp["adopted"] else score(None, parts[0], parts[1], dep)[0]
+                        drop = j_dep - j_new
+                        moved = (pp["adopted"] if to_own else (not pp["adopted"] or abs(th1 - th0) > 0)) and drop > 0
+                        chk = 0.0
+                        if moved:
+                            chk = score(None, parts[0], parts[2], dep)[0] - (score(None, parts[0], parts[2], own)[0] if to_own
+                                                                             else score(th1, parts[0], parts[2])[0])
+                        log.update(dtheta=dth.tolist(), drop=drop, check=chk, accept=bool(chk > 0), n_refits=len(cache),
+                                   to="own" if to_own else th1)
+                        if chk > 0 and to_own:
+                            pp["theta"], pp["adopted"] = np.zeros(1), False
+                            pp["m"], pp["U"], pp["K"] = own
+                        elif chk > 0:
+                            pp["theta"], pp["adopted"] = np.array([th1]), True
+                            pp["m"], pp["U"], pp["K"] = cand(th1)
+                    else:
+                        chk = score(th0, parts[0], parts[2])[0] - score(th0 + float(dth[0]), parts[0], parts[2])[0] if drop > 0 else 0.0
+                        log.update(dtheta=dth.tolist(), drop=drop, check=chk, accept=bool(chk > 0), n_refits=len(cache))
+                        if chk > 0:
+                            pp["theta"] = pp["theta"] + dth
+                            pp["m"], pp["U"], pp["K"] = cand(th0 + float(dth[0]))
                 U, K, m = pp["U"], pp["K"], pp["m"]
                 pp["state"] = fit_family(Zr * m.rsqrt(), om, s0, e0 / m, U, K, log)
                 log["theta"] = pp["theta"].tolist()
@@ -295,7 +324,8 @@ def main():
                 continue
             pp["m"] = mult(pp, pp["theta"]).clone()
             if pp["stat"] == "nm":
-                pp["U"], pp["K"] = refit_at(R0, pp["m"]) if abs(pp["theta"][0]) > 0 else (sk.U, sk.K)
+                use = pp["adopted"] if pp.get("dep") else abs(pp["theta"][0]) > 0
+                pp["U"], pp["K"] = refit_at(R0, pp["m"]) if use else (sk.U, sk.K)
                 continue
             if pp["refit"] and pp["dirs"] and np.abs(pp["theta"]).max() > 0:
                 Om = torch.cat([torch.linalg.qr(pp["m"].sqrt().unsqueeze(1) * sk.U).Q,
@@ -346,7 +376,7 @@ def main():
     for x in out["rows"]:
         th = x["theta"]
         print(f" {x['step']:4d}{'f' if x['fresh'] else ' '}| " + " ".join(f"{F(x['J'][c]):>11s}" for c in names) + f" | {F(x['family_best'])} | "
-              + f"{th['d1_fwd'][0]:+.2f} {th['d1_exact'][0]:+.2f} ceil {th['d1_ceil'][0]:+.2f} nm {th['d1_nm'][0]:+.2f} | " + " ".join(f"{v:+.2f}" for v in th["d123_fwd"]) + " | "
+              + f"{th['d1_fwd'][0]:+.2f} {th['d1_exact'][0]:+.2f} ceil {th['d1_ceil'][0]:+.2f} nm {th['d1_nm'][0]:+.2f} dep {th['d1_nm_dep'][0]:+.2f} | " + " ".join(f"{v:+.2f}" for v in th["d123_fwd"]) + " | "
               + " ".join(f"{v:+.2f}" for v in th["d123_exact"]))
     print(f"DMM_DIRS_OK {a.side} wall {out['wall_s']:.0f}s", flush=True)
 

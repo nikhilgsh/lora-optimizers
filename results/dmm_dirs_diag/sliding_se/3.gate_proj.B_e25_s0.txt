@@ -1,0 +1,19 @@
+[19s] step 100 polon 0.1839 fam 0.1811 dep 0.1744 θ -0.39 adopted True | refit(0) 0.1751 θ* -0.50 J* 0.1744 dep-J* -0.0000 dep-polon -0.0095
+[32s] step 125 polon 0.1712 fam 0.1690 dep 0.1625 θ -0.39 adopted True | refit(0) 0.1634 θ* -0.50 J* 0.1625 dep-J* +0.0000 dep-polon -0.0087
+[44s] step 150 polon 0.1603 fam 0.1587 dep 0.1544 θ -0.39 adopted True | refit(0) 0.1551 θ* -0.50 J* 0.1544 dep-J* +0.0000 dep-polon -0.0059
+[57s] step 175 polon 0.1538 fam 0.1519 dep 0.1488 θ -0.39 adopted True | refit(0) 0.1496 θ* -0.50 J* 0.1487 dep-J* +0.0001 dep-polon -0.0050
+[69s] step 200 polon 0.1495 fam 0.1478 dep 0.1461 θ -0.62 adopted True | refit(0) 0.1470 θ* -0.50 J* 0.1461 dep-J* -0.0000 dep-polon -0.0033
+[75s] step 225 polon 0.1428 fam 0.1414 dep 0.1397 θ -0.62 adopted True | refit(0) 0.1405 θ* -0.50 J* 0.1397 dep-J* +0.0000 dep-polon -0.0031
+[87s] step 250 polon 0.1380 fam 0.1366 dep 0.1346 θ -0.62 adopted True | refit(0) 0.1353 θ* -0.50 J* 0.1346 dep-J* +0.0000 dep-polon -0.0034
+[100s] step 275 polon 0.1373 fam 0.1361 dep 0.1395 θ -0.62 adopted True | refit(0) 0.1365 θ* +0.50 J* 0.1361 dep-J* +0.0034 dep-polon +0.0022
+[113s] step 300 polon 0.1397 fam 0.1388 dep 0.1366 θ -0.62 adopted True | refit(0) 0.1343 θ* +0.50 J* 0.1343 dep-J* +0.0023 dep-polon -0.0031
+EV {'step': 100, 'snapshot': 50, 'n_upd': 24, 'frm': 'own', 'to': -0.3906, 'drop': 0.0022, 'check': 0.0089, 'se': 0.0031, 'accept': True, 'n_refits': 12}
+EV {'step': 125, 'snapshot': 75, 'n_upd': 24, 'frm': -0.3906, 'to': -0.7188, 'drop': 0.0005, 'check': 0.0001, 'se': 0.0006, 'accept': False, 'n_refits': 9}
+EV {'step': 150, 'snapshot': 100, 'n_upd': 25, 'frm': -0.3906, 'to': -0.2969, 'drop': 0.0, 'check': -0.0003, 'se': 0.0002, 'accept': False, 'n_refits': 10}
+EV {'step': 175, 'snapshot': 125, 'n_upd': 26, 'frm': -0.3906, 'to': -0.5781, 'drop': 0.0001, 'check': 0.0001, 'se': 0.0002, 'accept': False, 'n_refits': 10}
+EV {'step': 200, 'snapshot': 150, 'n_upd': 26, 'frm': -0.3906, 'to': -0.625, 'drop': 0.0002, 'check': 0.0004, 'se': 0.0002, 'accept': True, 'n_refits': 10}
+EV {'step': 225, 'snapshot': 175, 'n_upd': 25, 'frm': -0.625, 'to': -0.625, 'drop': 0.0, 'check': 0.0, 'se': 0.0, 'accept': False, 'n_refits': 12}
+EV {'step': 250, 'snapshot': 200, 'n_upd': 24, 'frm': -0.625, 'to': -0.4531, 'drop': 0.0001, 'check': -0.0001, 'se': 0.0002, 'accept': False, 'n_refits': 9}
+EV {'step': 275, 'snapshot': 225, 'n_upd': 24, 'frm': -0.625, 'to': -0.1406, 'drop': 0.0008, 'check': -0.0004, 'se': 0.0005, 'accept': False, 'n_refits': 11}
+EV {'step': 300, 'snapshot': 250, 'n_upd': 25, 'frm': -0.625, 'to': -0.3125, 'drop': 0.0003, 'check': -0.0005, 'se': 0.0003, 'accept': False, 'n_refits': 9}
+DMM_DIRS_SLIDING_OK 3.gate_proj.B every 25 seed 0 rows 9 wall 113s
