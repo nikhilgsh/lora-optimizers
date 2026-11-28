@@ -1,0 +1,13 @@
+# PURPOSE: standard errors (block bootstrap over scoring-stream steps, alternative scoring pairs) of the stream cross score J× and of paired candidate differences, and the coupling check (truth-pass targets, signed-lag cross moments against the checkpoint population moment) for side 3.gate_proj.B at steps 128, 200, 250, candidates polon, polon+level, one-direction, F1, F0
+# REUSE_CHECK: results/family_floor and results/dmm_dirs hold only the point scores; derivation considered: a standard error needs the per-step linear terms and the step-by-step cross products tr(Y C_s Y C_t) of each saved candidate, which no stored result contains, so they must be recomputed from the captured rows
+# PREDICTION: s.e. of a single J× is .005-.02 and of paired differences between candidates .001-.005 (shared scoring noise cancels); the signed-lag jump at the checkpoint is below 2 s.e. (no detectable coupling) on most sides
+# COST_CUTS: seeds=1 (bootstrap resampling done on saved per-step statistics on CPU); steps=3 (128, 200, 250) from one load; amortize=one row load and one truth load per side shared by all candidates and steps; one_run=per-step statistics, truth traces and lag series saved once and analysed offline; downscale=none (saved candidates are at full width)
+-p gpu
+-N1
+-G1
+--mem=128G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=jxn_gate_proj_B
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/.tmp_scripts/hold_alloc.sh
