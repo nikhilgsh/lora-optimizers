@@ -265,3 +265,26 @@ an fp64 $k\times k$ core: 4.7 ms for the rule against 2.6 ms for polon's sketch 
   (member `fresh_a`); `polon + level` and `d1_nm` are `fam_fwd` and `d1_nm` of `results/dmm_dirs/<side>_s0.json`.
 - Table 3 and the selection counts: the `diag_conflict` and `selection` entries of `<side>_fresh.json`.
 - All tables: `python scripts/diag/online_linear_summary.py` → `results/online_linear/summary.txt`.
+
+## Addendum: the tracker in the coordinates of the one-direction diagonal
+
+`python scripts/diag/online_linear.py --mode combo --side <side> --out results/online_linear/<side>_combo.json`,
+table in `results/online_linear/combo_summary.txt` (R / u = above / below the side's paired 2 s.e.). The rule of
+Section 4 without its own diagonal runs in the coordinates $D=D_{\text{raw}}\exp(\theta p)$, $p$ the centred
+$\log h$ of polon's sketch pair at its refresh; when $\theta$ or $p$ changes the state is re-expressed
+($U\leftarrow\operatorname{qr}(SU)$, $K$ and $\ell$ from the model covariance $S(\ell P+UKU^\top)S$), not re-seeded.
+
+- **V1**, $\theta$ of `results/dmm_dirs` `d1_nm` (no `d1_nm_dep` pipeline exists in those files). Against polon it is
+  above by .078 on `q_proj.B` at step 128, the step at which $\theta$ jumps from 0 to .97, and by .007 on
+  `down_proj.A` at step 128. Against `d1_nm` at steps 250 and 300 it is within 2 s.e. or below on five sides and above
+  by .018 on `q_proj.B` at step 250.
+- **V2**, $\theta$ by a per-update Newton step of gain $\rho$ on $-N^2/Q$ from the current and the previous block
+  with $Y$ fixed inside the derivative. It is never above polon by more than .005 and never above the plain rule.
+  Against `d1_nm` it is above by more than 2 s.e. on `q_proj.B` at every step (.012–.044), on `q_proj.A` and
+  `up_proj.B` at steps 128 and 200, and on `gate_proj.B` at 128 and 200; below on `down_proj.A` from step 250. Its
+  $\theta$ at step 300 is −1.34 (`up_proj.B`, against −1.53), −.31, −.21, +.33, +.17, +.08; whether the smaller
+  values are the gain or the fixed-$Y$ derivative was not separated.
+- **V3**, level and one weight scale from the note's (6) on the same pair statistics. It differs from V2 by at most
+  .005 on five sides and is above it by .006–.019 on `v_proj.B` (below that side's .030).
+
+The combination does not dominate both parents on all six sides.
