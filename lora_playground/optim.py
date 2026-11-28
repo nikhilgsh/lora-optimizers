@@ -7637,6 +7637,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if self._oi_log:        # the block against the metric before it: tr(Y Z̃ᵀZ̃) / d
                     a = self._oi_acc.setdefault(key, {"sc": torch.zeros_like(l), "n": torch.zeros_like(l)})
                     a["sc"] += on * (w * (z2 - v2.sum(-1)) + (v2 / K).sum(-1)) / d
+                    # log det Y_pre / d, Y = D^-1/2 R D^-1/2 with the whitening wh = D^-1/2 this block was read in
+                    a.setdefault("ld", torch.zeros_like(l)).add_(
+                        on * (2.0 * wh.log().sum(-1) - K.log().sum(-1) - (d - k) * l.log()) / d)
                     a["n"] += on
                     if self._oi_floor:
                         a["nclip"] = nclip
@@ -7730,6 +7733,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                         "K_max_over_level": r_.amax(-1), "n_below_level": (r_ < 1).sum(-1).float()}
                 if a:
                     cols["heldout_scale"] = a["sc"] / a["n"].clamp_min(1.0)
+                    if "ld" in a:   # prequential criterion per coordinate, minimized over the overall scale of Y
+                        # (the step ignores that scale): min_c mean_s Φ(c Y_pre; S_s)/d = 1 + log(scale) - mean log det/d
+                        ldm = a["ld"] / a["n"].clamp_min(1.0)
+                        cols["heldout_phi_profiled"] = 1.0 + cols["heldout_scale"].clamp_min(1e-30).log() - ldm
                     cols["n_updates"] = a["n"]
                     for x, nm in (("rb", "rebase_rms_log_s"), ("rbc", "rebase_rms_log_s_centred")):
                         if x in a:
