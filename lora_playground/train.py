@@ -1398,6 +1398,11 @@ def make_parser():
                         help="kl-lowrank-polar-lora --lowrank_track oi: re-express the tracked (U, K, level) in each "
                              "block's diagonal before the update (U <- orth(S U), Rayleigh quotients and the trace "
                              "identity on S N S, s = (D_old / D_new)^1/2). Default off.")
+    parser.add_argument("--lowrank_track_level_one", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_track oi: deploy the tracked K at level 1 (I + U (K - I) "
+                             "Uᵀ in the unit-diagonal coordinates, polon's complement level) instead of K / level; "
+                             "the tracked state and its updates are unchanged. Not with --lowrank_track_diag or "
+                             "--lowrank_level_fit. Default off.")
     parser.add_argument("--lowrank_track_diag_widths", default="",
                         help="DIAGNOSTIC ONLY (a per-module rule is banned as a design; this attributes an effect "
                              "to a side width). kl-lowrank-polar-lora --lowrank_track oi --lowrank_track_diag: comma "
@@ -2665,6 +2670,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_start=getattr(args, "lowrank_track_start", "sketch"),
         lowrank_track_floor=bool(getattr(args, "lowrank_track_floor", False)),    # forwarded both ways
         lowrank_track_rebase=bool(getattr(args, "lowrank_track_rebase", False)),  # forwarded both ways
+        lowrank_track_level_one=bool(getattr(args, "lowrank_track_level_one", False)),  # forwarded both ways
         lowrank_track_u_dtype=getattr(args, "lowrank_track_u_dtype", "fp32"),
         lowrank_track_orth=getattr(args, "lowrank_track_orth", "cholqr2"),
         lowrank_track_shadow=getattr(args, "lowrank_track_shadow", "off"),
@@ -2962,6 +2968,8 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                           getattr(args, "lowrank_track_orth", "cholqr2")),
             "lowrank_track_rebase": getattr(optimizer, "lowrank_track_rebase",
                                             getattr(args, "lowrank_track_rebase", False)),
+            "lowrank_track_level_one": getattr(optimizer, "lowrank_track_level_one",
+                                               getattr(args, "lowrank_track_level_one", False)),
             "lowrank_track_shadow": getattr(optimizer, "lowrank_track_shadow",
                                             getattr(args, "lowrank_track_shadow", "off")),
             "lowrank_track_descent": getattr(optimizer, "lowrank_track_descent",

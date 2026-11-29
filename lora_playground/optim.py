@@ -5554,7 +5554,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
                  lowrank_level_scale=1.0, lowrank_track_floor=False, lowrank_track_rebase=False,
-                 lowrank_track_u_dtype="fp32", lowrank_track_orth="cholqr2", lowrank_track_shadow="off",
+                 lowrank_track_level_one=False, lowrank_track_u_dtype="fp32", lowrank_track_orth="cholqr2", lowrank_track_shadow="off",
                  lowrank_track_descent=False, lowrank_track_dense_cos=False, lowrank_track_energy=False,
                  lowrank_track_diag_widths="", lowrank_track_diag_widths_except="",
                  lowrank_track_diag_modules="", lowrank_track_diag_modules_except="", lowrank_track_cand_u_dtype="",
@@ -5964,7 +5964,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dgf_init(lowrank_diag_fit, model, kwargs.get("adapter_name"))
         self._oi_init(lowrank_track, cw_fold_apply=cw_fold_apply, diag=lowrank_track_diag,
                       start=lowrank_track_start, log_every=lowrank_track_log_every, floor=lowrank_track_floor,
-                      rebase=lowrank_track_rebase, u_dtype=lowrank_track_u_dtype, orth=lowrank_track_orth,
+                      rebase=lowrank_track_rebase, level_one=lowrank_track_level_one,
+                      u_dtype=lowrank_track_u_dtype, orth=lowrank_track_orth,
                       shadow=lowrank_track_shadow, descent=lowrank_track_descent,
                       dense_cos=lowrank_track_dense_cos, energy=lowrank_track_energy, model=model,
                       adapter_name=kwargs.get("adapter_name"), diag_widths=lowrank_track_diag_widths,
@@ -7373,7 +7374,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return (self.diag, self.rebase, self.floor)
 
     def _oi_init(self, track, *, cw_fold_apply, diag=False, start="sketch", log_every=0, floor=False, rebase=False,
-                 u_dtype="fp32", orth="cholqr2", shadow="off", descent=False, dense_cos=False, energy=False,
+                 level_one=False, u_dtype="fp32", orth="cholqr2", shadow="off", descent=False, dense_cos=False, energy=False,
                  model=None, adapter_name=None, diag_widths="", diag_widths_except="", cand_u_dtype=""):
         if track not in ("off", "oi"):
             raise ValueError(f"lowrank_track must be 'off' or 'oi', got {track!r}")
@@ -7385,6 +7386,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_track_log_every = int(log_every)
         self.lowrank_track_floor = bool(floor)
         self.lowrank_track_rebase = bool(rebase)
+        # lowrank_track_level_one: `_lowrank_group` deploys the tracked K at level 1 (polon's: the complement at 1 in
+        # the same unit-diagonal coordinates) instead of K / ℓ; the stored (U, K, ℓ), its updates and diagnostics are
+        # unchanged.
+        self.lowrank_track_level_one = bool(level_one)
+        self._oi_level_one = False
         if u_dtype not in ("fp32", "bf16") + self._OI_QMODES:
             raise ValueError(f"lowrank_track_u_dtype must be 'fp32', 'bf16', 'int8' or 'int4sr', got {u_dtype!r}")
         if orth not in ("cholqr2", "ns1", "gramns"):
@@ -7420,7 +7426,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._en_on = False
         self._en_acc = {}       # lowrank_track_energy: (column, store key) -> {"s": sum (n,), "n": count (n,)}
         if not self._oi_on:
-            if (diag or start != "sketch" or int(log_every) != 0 or floor or rebase or u_dtype != "fp32"
+            if (diag or start != "sketch" or int(log_every) != 0 or floor or rebase or level_one or u_dtype != "fp32"
                     or orth != "cholqr2" or shadow != "off" or descent or dense_cos or energy
                     or self.lowrank_track_diag_widths or self.lowrank_track_diag_widths_except
                     or self.lowrank_track_diag_modules or self.lowrank_track_diag_modules_except
@@ -7428,7 +7434,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 raise ValueError("lowrank_track_diag / lowrank_track_diag_widths[_except] / "
                                  "lowrank_track_diag_modules[_except] / lowrank_track_cand_u_dtype / "
                                  "lowrank_track_start / lowrank_track_log_every / "
-                                 "lowrank_track_floor / lowrank_track_rebase / lowrank_track_u_dtype / "
+                                 "lowrank_track_floor / lowrank_track_rebase / lowrank_track_level_one / "
+                                 "lowrank_track_u_dtype / "
                                  "lowrank_track_orth / lowrank_track_shadow / lowrank_track_descent / "
                                  "lowrank_track_dense_cos / lowrank_track_energy require lowrank_track='oi'")
             return
@@ -7439,6 +7446,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._oi_rebase = bool(rebase)
         if self._oi_rebase and self._oi_diag:
             raise ValueError("lowrank_track_rebase is for the tracker at polon's diagonal: not with lowrank_track_diag")
+        self._oi_level_one = bool(level_one)
+        if self._oi_level_one and self._oi_diag:
+            raise ValueError("lowrank_track_level_one is for the tracker at polon's diagonal: not with "
+                             "lowrank_track_diag")
+        if self._oi_level_one and self._lvl_on:
+            raise ValueError("lowrank_track_level_one deploys level 1: not with lowrank_level_fit (two level rules)")
         wl, we = self.lowrank_track_diag_widths.strip(), self.lowrank_track_diag_widths_except.strip()
         ml, me = self.lowrank_track_diag_modules.strip(), self.lowrank_track_diag_modules_except.strip()
         if wl and we:
@@ -10969,7 +10982,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     # not yet tracking holds polon's pair, seeded by `_oi_seed`): the sketch's U is not read here
                     if self._force_sketch_reads:
                         self._U(s)
-                    U, lam = self._oi_U(s), s["oiK"] / s["oil"].unsqueeze(-1)
+                    # lowrank_track_level_one: K at level 1 (polon's level), ℓ stays in the state and diagnostics
+                    U, lam = self._oi_U(s), (s["oiK"] if self._oi_level_one else s["oiK"] / s["oil"].unsqueeze(-1))
                 else:
                     U, lam = self._U(s), s["K"]
                 if self._dgf_on:      # lowrank_diag_fit: the pair deployed in the coordinates D0 ∘ dgm
@@ -21888,6 +21902,7 @@ def build_optimizer(
     lowrank_level_scale: float = 1.0,
     lowrank_track_floor: bool = False,
     lowrank_track_rebase: bool = False,
+    lowrank_track_level_one: bool = False,
     lowrank_track_u_dtype: str = "fp32",
     lowrank_track_orth: str = "cholqr2",
     lowrank_track_shadow: str = "off",
@@ -21983,7 +21998,8 @@ def build_optimizer(
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
-                      "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_u_dtype",
+                      "lowrank_track_floor", "lowrank_track_rebase", "lowrank_track_level_one",
+                      "lowrank_track_u_dtype",
                       "lowrank_track_orth", "lowrank_track_shadow", "lowrank_track_descent",
                       "lowrank_track_dense_cos", "lowrank_track_energy", "lowrank_track_diag_widths",
                       "lowrank_track_diag_widths_except", "lowrank_track_diag_modules",
@@ -21993,7 +22009,7 @@ def build_optimizer(
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every
                            or lowrank_level_scale != 1.0 or lowrank_track_floor
-                           or lowrank_track_rebase or lowrank_track_u_dtype != "fp32"
+                           or lowrank_track_rebase or lowrank_track_level_one or lowrank_track_u_dtype != "fp32"
                            or lowrank_track_orth != "cholqr2" or lowrank_track_shadow != "off"
                            or lowrank_track_descent or lowrank_track_dense_cos or lowrank_track_energy
                            or lowrank_track_diag_widths or lowrank_track_diag_widths_except

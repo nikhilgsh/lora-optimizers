@@ -235,6 +235,8 @@ class OptimizerConfig:
     # lowrank_track="oi": re-express (U, K, level) in each block's diagonal before the update (polon's diagonal moves
     # every step; without this the state stays in the coordinates it was accumulated in).
     lowrank_track_rebase: bool = False
+    # lowrank_track="oi": deploy the tracked K at level 1 (polon's level) instead of K / ℓ; state unchanged.
+    lowrank_track_level_one: bool = False
     lowrank_track_u_dtype: str = "fp32"
     lowrank_track_orth: str = "cholqr2"
     # lowrank_track="oi": a second tracker state updated by another d-side rule from the same blocks, scored by the
