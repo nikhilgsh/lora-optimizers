@@ -486,6 +486,26 @@ the effective rows of Table 4 the validity condition of (9) fails.
 | `q_proj.B` | 6.6 | 3.8 | 3.1 | 0.1 |
 | `v_proj.B` | 3.2 | 3.3 | 3.2 | 0.9 |
 
+**Table 6. The fitted level in sample, held out, and cross-fitted** (same replay, rows of step 250). In-sample ℓ is the
+level of Theorem 6(a) on the fit blocks; held-out / in-sample is the held-out complement mean over it (above one = the
+in-sample level is biased low); cross-fitted ℓ̃ is Proposition 11(i) on fresh blocks, median (range) over 27 windows.
+
+| side | in-sample ℓ | held-out / in-sample | cross-fitted ℓ̃ |
+|---|---|---|---|
+| `down_proj.A` | 0.391 | 1.06 | 0.56 (0.48–0.64) |
+| `gate_proj.B` | 0.732 | 1.26 | 0.86 (0.75–1.09) |
+| `q_proj.A` | 0.284 | 1.12 | 0.39 (0.31–0.50) |
+| `q_proj.B` | 0.236 | 1.49 | 0.34 (0.24–0.38) |
+| `up_proj.B` | 0.551 | 1.29 | 0.64 (0.51–0.67) |
+| `v_proj.B` | 0.189 | 3.62 | 0.63 (0.33–0.69) |
+
+The in-sample level is biased low on every side, as the level and out-of-span terms of (9) predict, but removing the
+bias does not reach the current optimizer's ℓ = 1 (Section 8): the cross-fitted level is 0.34–0.86. On the tracker of
+Section 5 in training (the candidate's lr-0.12 run, 38 sides, the deployed level against Proposition 11(i) on batches at
+the mean of the next 40 iterates, both as level over the mean eigenvalue so the two scales cancel) the bias has the
+opposite sign: cross-fitted over deployed has median 0.69 (range 0.36–0.93) at step 250 and 0.95 (0.56–1.02) at step
+500, split-half floor ≤ 0.031. Estimation bias of the level therefore does not account for ℓ = 1 under either estimator.
+
 **Directions by per-update descent.** The signal-to-noise ratio of the direction gradient built from 43 updates is
 between 0.005 and 0.19 on five of the six sides, measured for the objective $L$. This is the reason for tracking the
 minimizer rather than descending on per-update gradients.
@@ -506,6 +526,9 @@ above its minimum, mean over four seeds, standard error in parentheses).
   `_oi_clip`, `_oi_commit`). The diagonal step (6d)–(6e) is specified here and implemented under
   `--lowrank_track_diag`.
 - Section 8: `_refresh_members` in the same file.
+- Table 6: `results/scale_gap/3.*.json` (`insample[step 250].ell_insample`, `.level_ratio`; `fresh[].ell_fresh`);
+  the tracker in training: `python results/t_vs_gn/level_xfit.py cand <ckpt> <shares> <out>`
+  (`results/t_vs_gn/level_xfit_cand_{250,500}.json`).
 - Tables 3 and 4: `results/scale_gap/summary.txt` (rows of step 250). Direction signal-to-noise:
   `results/online_family/summary.txt`.
 - Sources read: arXiv 1311.0851 (Section 5.1); arXiv 1611.00798 (equations (9)–(10)).
