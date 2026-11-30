@@ -1,0 +1,12 @@
+# PURPOSE: score d-side rules (cand, l:=1, polon-like, identity, q^-1) on the whole-network noisy-quadratic model (polar_step_flow.md 5i): progress, GN noise injection N, cross-pair share, floor coefficient, at 5 saved states (step 250 cand; steps 2000 and 4500 of the cand and l:=1 arms)
+# REUSE_CHECK: results/kp_test holds step-250 linR N and progress for cand/l1/polonlike only (no cross share, floor, module split, identity/qinv, and no state past 250); its numbers are the anchor this run must reproduce, not a substitute
+# PREDICTION: step 250 linR: N ratio l1/cand 1.164 (GN; 1.169 exact) +- 0.002, progress ratio 1.08; cross-pair share ~0.9 (signflip 1/15-1/19 within)
+# COST_CUTS: seeds=1 (paired ratios across rules, SE 0.001 at 16 samples); steps=0 (no training, saved states only); amortize=one model load + one noise pass per state and GPU, all rules scored on the same noise samples; one_run=N, within-pair, split, floor and progress in one pass; downscale=10 eval batches (kp_test), polon-like only where shares exist; batch=5 states sharded 4 ways on one 4-GPU node
+-p gpu
+-N1
+-G4
+--mem=256G
+-c32
+-C rtxblackwell
+--time=05:00:00
+--job-name=metric_score
