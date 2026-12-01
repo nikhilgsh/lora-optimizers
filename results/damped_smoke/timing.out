@@ -1,0 +1,13 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+{"arm": "polon", "step_ms_median": 57.95113563537598, "step_ms_min": 57.89177703857422, "refresh_s": 1.5950061840121634, "damped_sync_s": 0.0, "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+[damped_placement] damping active from step 6: placement=raw rule=boundary sides=224/224 median θ̃/δ=45.8
+{"arm": "raw", "step_ms_median": 59.27724838256836, "step_ms_min": 58.49113464355469, "refresh_s": 1.4326718469965272, "damped_sync_s": 0.18297647003782913, "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 200
+[damped_placement] damping active from step 6: placement=whitened rule=boundary sides=224/224 median θ̃/δ=45.8
+{"arm": "whitened", "step_ms_median": 57.690879821777344, "step_ms_min": 56.63715362548828, "refresh_s": 1.4314239540253766, "damped_sync_s": 0.014689525007270277, "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"}
+polon: step 58.0 ms (+0.0 vs polon), refresh 1.60 s + damped sync 0.00 s (amortized over 200 steps: 0.0 ms/step)
+raw: step 59.3 ms (+1.3 vs polon), refresh 1.43 s + damped sync 0.18 s (amortized over 200 steps: 0.9 ms/step)
+whitened: step 57.7 ms (-0.3 vs polon), refresh 1.43 s + damped sync 0.01 s (amortized over 200 steps: 0.1 ms/step)
+DAMPED_TIMING_OK
+rc=0
