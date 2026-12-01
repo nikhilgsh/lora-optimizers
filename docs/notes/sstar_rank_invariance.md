@@ -56,7 +56,7 @@ The spread term, bounded by quantities measured at one rank, and the signal-to-n
 | exponent of $S^*$ | value |
 |---|---|
 | lower bound, spread term at its measured maximum | $-0.09$ |
-| upper end, signal-to-noise term at its measured value | $+0.03$ |
+| upper end: signal-to-noise term at its measured $+0.15$, spread term at 0, divided by $\kappa+\nu = 2.92$ | $+0.05$ |
 | measured | $-0.05$ |
 
 The exponent drifts toward zero with training length, because the mean grows faster at high rank and the normalized step passes only about a fifth of that growth to $m/N$ (§9).
@@ -67,7 +67,7 @@ The exponent drifts toward zero with training length, because the mean grows fas
 
 **Symbols.**
 - Each adapted matrix is $W_0 + BA$ with $B \in \mathbb R^{d_{\rm out}\times r}$, $A \in \mathbb R^{r\times d_{\rm in}}$, and $r$ the LoRA rank.
-- $\Delta w$ is the change of the merged weights in one step, $B\,dA + dB\,A$ per matrix to first order. The step size $S$ is the median over matrices of $\|\Delta w\|_F$, and $u = -\Delta w/S$ with mean $\bar u = \mathbb E u$.
+- $\Delta w$ is the change of the merged weights in one step, $B\,dA + dB\,A$ per matrix to first order. The step size $S$ is the median over matrices of $\|\Delta w\|_F$, and $d = -\Delta w/S$ with mean $\bar d = \mathbb E d$.
 - $g$ is the minibatch gradient with respect to the merged weights, with mean $\bar g$, noise $\xi = g - \bar g$ and covariance $C = \mathbb E[\xi\xi^\top]$. $\mathbb E$ is over minibatches at fixed weights and optimizer state.
 - The factor gradient is the gradient with respect to $(A, B)$,
 $$x = \bigl(B^\top g,\ g A^\top\bigr), \qquad \bar x = \bigl(B^\top \bar g,\ \bar g A^\top\bigr), \qquad \zeta = x - \bar x.$$
@@ -76,8 +76,8 @@ $$x = \bigl(B^\top g,\ g A^\top\bigr), \qquad \bar x = \bigl(B^\top \bar g,\ \ba
 - "$X \propto r^{e}$" means $e = \partial\ln X/\partial\ln r$ at fixed $S$, the **rank exponent** of $X$.
 
 **Two cross terms** carry the argument:
-$$m = \langle \bar g,\ \bar u\rangle, \qquad N = \mathbb E\langle \xi,\ u - \bar u\rangle, \qquad \mathbb E\langle g, u\rangle = m + N. \tag{0}$$
-$m$ is the first-order loss decrease per unit $S$ of the mean step on the mean gradient. $N$ is the extra decrease the step appears to make on its own minibatch, because $u$ follows part of that minibatch's noise. Both can be taken in merged weights or in factor space, since $\langle g,\ B\,dA + dB\,A\rangle = \langle B^\top g, dA\rangle + \langle g A^\top, dB\rangle$.
+$$m = \langle \bar g,\ \bar d\rangle, \qquad N = \mathbb E\langle \xi,\ d - \bar d\rangle, \qquad \mathbb E\langle g, d\rangle = m + N. \tag{0}$$
+$m$ is the first-order loss decrease per unit $S$ of the mean step on the mean gradient. $N$ is the extra decrease the step appears to make on its own minibatch, because $d$ follows part of that minibatch's noise. Both can be taken in merged weights or in factor space, since $\langle g,\ B\,dA + dB\,A\rangle = \langle B^\top g, dA\rangle + \langle g A^\top, dB\rangle$.
 
 **Mean path and weight sets.** Noisy steps make the weights $w_t$ (the **iterate**) fluctuate by $\delta_t$ around a smooth **mean path** $\bar w_t$. In Part I every gradient statistic is taken on the mean path.
 
@@ -110,7 +110,7 @@ By (2), (3) and (4),
 $$\frac mN \propto r^{\beta-\alpha}\,\frac{S^{1-\kappa-\nu}}{\lambda(S, T)}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
 $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Two consequences fix how $m/N$ must be measured.
 - At each rank's own $S^*$ the optimum condition, with (3) and (4), fixes $m/N$ to the same value at every rank. The rank exponent therefore needs $m/N$ at one $S$ shared by all ranks, or a correction by the $S$-dependence in (5) for measurements at different $S$. That correction is $S^{-(\kappa+\nu)}$ when $\lambda \propto S$.
-- $m$ is taken on the mean path. At the iterate the pull back enters $\bar g$, so $\langle \bar g, \bar u\rangle$ measured there is not the $m$ of (4).
+- $m$ is taken on the mean path. At the iterate the pull back enters $\bar g$, so $\langle \bar g, \bar d\rangle$ measured there is not the $m$ of (4).
 
 ## 6. What $m/N$ depends on
 
@@ -122,15 +122,15 @@ $\mathrm{SNR}_f$ depends only on the gradient and the factors. The **selectivity
 - *Exact.* Each factor direction contributes one term to each energy,
 $$\|\bar x_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \bar g_i\bar g_i^\top b_{ik} + a_{ik}^\top \bar g_i^\top\bar g_i\, a_{ik}\bigr), \qquad \mathbb E\|\zeta_i\|^2 = \sum_{k=1}^{r} \bigl(b_{ik}^\top \mathbb E[\xi_i\xi_i^\top]\, b_{ik} + a_{ik}^\top \mathbb E[\xi_i^\top\xi_i]\, a_{ik}\bigr). \tag{7}$$
 - *Definitions.* The factor weight, the weight-space signal-to-noise ratio and the noise share of matrix $i$, and the pooled weight-space ratio:
-$$\lambda_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr), \qquad \mathrm{SNR}_i = \frac{\|\bar g_i\|^2}{\mathbb E\|\xi_i\|^2}, \qquad \pi_i = \frac{\mathbb E\|\xi_i\|^2}{\sum_j \mathbb E\|\xi_j\|^2}, \qquad \mathrm{SNR}_W = \frac{\sum_i\|\bar g_i\|^2}{\sum_i\mathbb E\|\xi_i\|^2}. \tag{8}$$
+$$\chi_i = \sum_{k=1}^{r}\Bigl(\frac{\|b_{ik}\|^2}{d_{\rm out}} + \frac{\|a_{ik}\|^2}{d_{\rm in}}\Bigr), \qquad \mathrm{SNR}_i = \frac{\|\bar g_i\|^2}{\mathbb E\|\xi_i\|^2}, \qquad \pi_i = \frac{\mathbb E\|\xi_i\|^2}{\sum_j \mathbb E\|\xi_j\|^2}, \qquad \mathrm{SNR}_W = \frac{\sum_i\|\bar g_i\|^2}{\sum_i\mathbb E\|\xi_i\|^2}. \tag{8}$$
 - *Assumption (F1), random uptake.* The factors take up mean and noise as random directions with the same norms would, on average over each matrix. Then $\mathrm{SNR}_f = \widehat{\mathrm{SNR}}_f$ with
-$$\widehat{\mathrm{SNR}}_f = \frac{\sum_i \lambda_i \|\bar g_i\|^2}{\sum_i \lambda_i\, \mathbb E\|\xi_i\|^2}. \tag{9}$$
+$$\widehat{\mathrm{SNR}}_f = \frac{\sum_i \chi_i \|\bar g_i\|^2}{\sum_i \chi_i\, \mathbb E\|\xi_i\|^2}. \tag{9}$$
   - *Sufficient:* the directions of $b_{ik}$ and $a_{ik}$ are uniformly random and independent of $\bar g_i$ and $\xi_i$, since each term of (7) then has expectation $\|b_{ik}\|^2/d_{\rm out}$ or $\|a_{ik}\|^2/d_{\rm in}$ times the trace of its matrix.
   - *Scatter.* For one realisation of the factors each term of (7) has relative spread about $\sqrt{2/d_{\rm eff}}$, where $d_{\rm eff}$ is the effective dimension of the matrix it samples. Averaging $r$ directions per matrix over the matrices gives a relative scatter of $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ of about
-$$\sqrt{\frac{2}{r\, d_{\rm eff}\, n_{\rm eff}}}, \qquad n_{\rm eff} = \frac{\bigl(\sum_i \lambda_i\|\bar g_i\|^2\bigr)^2}{\sum_i \bigl(\lambda_i\|\bar g_i\|^2\bigr)^2}, \tag{9b}$$
+$$\sqrt{\frac{2}{r\, d_{\rm eff}\, n_{\rm eff}}}, \qquad n_{\rm eff} = \frac{\bigl(\sum_i \chi_i\|\bar g_i\|^2\bigr)^2}{\sum_i \bigl(\chi_i\|\bar g_i\|^2\bigr)^2}, \tag{9b}$$
     where $n_{\rm eff}$ is the effective number of matrices carrying the mean. A deviation of $\mathrm{SNR}_f/\widehat{\mathrm{SNR}}_f$ from 1 fails (F1) only if it trends with $r$ or exceeds several times (9b).
 - *Exact.* $\widehat{\mathrm{SNR}}_f$ re-weights the average $\mathrm{SNR}_W = \sum_i\pi_i\,\mathrm{SNR}_i$ by the factor weights,
-$$\widehat{\mathrm{SNR}}_f = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{1}{\mathrm{SNR}_W}\sum_i \pi_i\Bigl(\frac{\lambda_i}{\bar\lambda} - 1\Bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr), \qquad \bar\lambda = \sum_i \pi_i \lambda_i. \tag{9a}$$
+$$\widehat{\mathrm{SNR}}_f = \mathrm{SNR}_W\,(1 + \rho), \qquad \rho = \frac{1}{\mathrm{SNR}_W}\sum_i \pi_i\Bigl(\frac{\chi_i}{\bar\chi} - 1\Bigr)\bigl(\mathrm{SNR}_i - \mathrm{SNR}_W\bigr), \qquad \bar\chi = \sum_i \pi_i \chi_i. \tag{9a}$$
 - *Assumption (F2), factor weights unrelated to signal-to-noise ratio.* $\rho \approx 0$. The factor sizes are set by initialisation, matrix shape and the shared step size, none of which refers to $\mathrm{SNR}_i$.
 - *Assumption (F3), mean-field convergence.* At the ranks used, $\|\bar g_i\|^2$ and $\mathbb E\|\xi_i\|^2$, and with them $\mathrm{SNR}_W$, are close to their limit as $r \to \infty$ at fixed $S$.
   - *Motivation.* With the matrix widths taken to infinity first, the adapter's output $BAa = \sum_{k=1}^r b_k(a_k^\top a)$ for an activation $a$ is a sum over $r$ components.
@@ -263,7 +263,7 @@ $\lambda \propto r^{-0.01}$, so (4) holds on Llama.
 | spread of the log mean uptake across matrices | 0.84 | 0.67 | 0.49 | 0.38 | 0.21 |
 | $\sqrt{2/r}$ | 0.35 | 0.25 | 0.18 | 0.13 | 0.09 |
 
-- The uptake of matrix $i$ is $\|\bar x_i\|^2/(\lambda_i\|\bar g_i\|^2)$. Its spread falls as $r^{-0.48}$ (noise uptake $r^{-0.60}$), as (9b) predicts.
+- The uptake of matrix $i$ is $\|\bar x_i\|^2/(\chi_i\|\bar g_i\|^2)$. Its spread falls as $r^{-0.48}$ (noise uptake $r^{-0.60}$), as (9b) predicts.
 - The trained factors take up less mean and less noise than random directions, by matching factors that cancel in (9).
   - The median uptake of the mean is 0.56–0.87.
   - The median uptake of the noise is 0.65–0.90.
@@ -305,7 +305,7 @@ $\lambda \propto r^{-0.01}$, so (4) holds on Llama.
 | matrices | 112 | 168 |
 
 On Llama that matrix is layer 1's `down_proj`.
-- It carries 54–59% of $\sum_i\lambda_i\|\bar g_i\|^2$.
+- It carries 54–59% of $\sum_i\chi_i\|\bar g_i\|^2$.
 - Its uptake from r16 to r256 is in the table below, and its low uptake at r32 and r64 produces the dip of $\mathrm{SNR}_f$ there.
 
 | rank | 16 | 32 | 64 | 128 | 256 |
@@ -463,52 +463,52 @@ measured with the same 64 sequences:
 
 **The fall is shared by all matrices.** Let $c_i \propto \operatorname{tr}H_i/(d_{\rm out}d_{\rm in})$ be the curvature of matrix $i$ per entry. From r16 to r256 every $c_i$ falls by a factor between 0.71 and 0.84, the first and last decile over matrices. A factor common to every matrix acts downstream of all of them, at the output of the network.
 
-**Where the shared factor sits.** Every gradient reaches the logits through the residual stream $h$ entering the final RMSNorm, whose Jacobian is $(g/\|h\|)(I - \hat h\hat h^\top)$. With $u = \mathbb E(1-\|p_t\|^2)$ the predictive uncertainty and $m$ the mean square of $h$ per entry,
-$$\operatorname{tr}H_i \approx c_i'\,\frac{u}{m}, \qquad E_i(r,T) \approx \ln\frac{u}{u_0} - \ln\frac{m}{m_0}, \tag{9a}$$
-where $c_i'$ depends only on the matrix and $u_0, m_0$ are the base model's values. The Fisher trace at $h$ divided by the Fisher trace after the norm equals $1/m$ to within 1%, and the Fisher trace after the norm follows $u$. Rank exponents over r16–r256, on the same sequences and raw weights:
+**Where the shared factor sits.** Every gradient reaches the logits through the residual stream $h$ entering the final RMSNorm, whose Jacobian is $(g/\|h\|)(I - \hat h\hat h^\top)$. With $u = \mathbb E(1-\|p_t\|^2)$ the predictive uncertainty and $m_{\rm res}$ the mean square of $h$ per entry,
+$$\operatorname{tr}H_i \approx c_i'\,\frac{u}{m_{\rm res}}, \qquad E_i(r,T) \approx \ln\frac{u}{u_0} - \ln\frac{m_{\rm res}}{m_{{\rm res},0}}, \tag{9d}$$
+where $c_i'$ depends only on the matrix and $u_0, m_{{\rm res},0}$ are the base model's values. The Fisher trace at $h$ divided by the Fisher trace after the norm equals $1/m_{\rm res}$ to within 1%, and the Fisher trace after the norm follows $u$. Rank exponents over r16–r256, on the same sequences and raw weights:
 
 | rank exponent of | step 500 | step 1000 | step 2000 | step 4000 |
 |---|---|---|---|---|
 | Fisher trace at $h$ | $-0.033$ | $-0.050$ | $-0.082$ | $-0.111$ |
 | $u$ | $-0.023$ | $-0.021$ | $-0.023$ | $-0.030$ |
-| (9a), no fitted parameter | $-0.038$ | $-0.058$ | $-0.080$ | $-0.115$ |
+| (9d), no fitted parameter | $-0.038$ | $-0.058$ | $-0.080$ | $-0.115$ |
 | $\operatorname{tr}H_i$, eight matrices | $-0.025$ to $-0.059$ | $-0.052$ to $-0.083$ | $-0.065$ to $-0.118$ | $-0.089$ to $-0.149$ |
 
-- (9a) predicts the median per-matrix $E_i$ to within 0.03 at both ranks and at every length.
+- (9d) predicts the median per-matrix $E_i$ to within 0.03 at both ranks and at every length.
 - The per-matrix remainder has a rank exponent of magnitude at most 0.04.
-- The uncertainty $u$ supplies about a quarter of the rank exponent. The rest comes from $m$, which rank raises.
+- The uncertainty $u$ supplies about a quarter of the rank exponent. The rest comes from $m_{\rm res}$, which rank raises.
 
-**What sets $m$.** The loss is invariant to the scale of $h$, so $\nabla_h\ell \perp h$. For the change $\delta h$ of $h$ between steps $k$ and $k+\Delta$,
-$$m_{k+\Delta} - m_k = \overline{\|\delta h\|^2} + 2\,\overline{\langle h, \delta h\rangle}, \tag{9b}$$
+**What sets $m_{\rm res}$.** The loss is invariant to the scale of $h$, so $\nabla_h\ell \perp h$. For the change $\delta h$ of $h$ between steps $k$ and $k+\Delta$,
+$$m_{{\rm res},k+\Delta} - m_{{\rm res},k} = \overline{\|\delta h\|^2} + 2\,\overline{\langle h, \delta h\rangle}, \tag{9e}$$
 with bars the mean per entry over target tokens. Once training is past its first phase, 95% of $\|\delta h\|^2$ is orthogonal to $h$. Per 500-step interval:
 
 | | r16 | r256 |
 |---|---|---|
 | $\overline{\|\delta h\|^2}$, injection | 0.0117 | 0.0172 |
 | $2\overline{\langle h,\delta h\rangle}$, pull | $-0.0110$ | $-0.0090$ |
-| growth of $m$ | $+0.0012$ | $+0.0076$ |
-| $m$ at step 1000 | 0.244 | 0.271 |
-| $m$ at step 4000 | 0.250 | 0.316 |
+| growth of $m_{\rm res}$ | $+0.0012$ | $+0.0076$ |
+| $m_{\rm res}$ at step 1000 | 0.244 | 0.271 |
+| $m_{\rm res}$ at step 4000 | 0.250 | 0.316 |
 
-- Fine-tuning first lowers $m$ at both ranks, from the base model's 0.318, by step 500.
+- Fine-tuning first lowers $m_{\rm res}$ at both ranks, from the base model's 0.318, by step 500.
 - After that the injection rises with rank only as $r^{0.14}$ while the pull is nearly rank-free. r16 therefore sits close to balance and r256 keeps growing.
 - The rank exponent of $\operatorname{tr}H_i$ is mild because its rank-dependent part is the small difference of two nearly cancelling terms.
 - The pull scatters by about 45% between 500-step intervals. A second set of probe sequences reproduces each interval's value, so the scatter belongs to the trajectory and not to sampling.
 
-A linear restoring law $\mathrm dm/\mathrm dk = a - \kappa m$ fits both ranks. Over steps 1000–4000, and refitted over steps 4000–20000 on 20000-step runs at the same $S$ (same probe sequences, adapters every 2000 steps):
+A linear restoring law $\mathrm dm_{\rm res}/\mathrm dk = a - \gamma\,m_{\rm res}$ fits both ranks. Over steps 1000–4000, and refitted over steps 4000–20000 on 20000-step runs at the same $S$ (same probe sequences, adapters every 2000 steps):
 
-| | fit window | $a$ per step | $\kappa$ per step | $m_\infty = a/\kappa$ |
+| | fit window | $a$ per step | $\gamma$ per step | $m_{{\rm res},\infty} = a/\gamma$ |
 |---|---|---|---|---|
 | r16 | 1000–4000 | $2.4\times10^{-5}$ | $9.0\times10^{-5}$ | 0.27 |
 | r256 | 1000–4000 | $3.5\times10^{-5}$ | $6.8\times10^{-5}$ | 0.51 |
 | r16 | 4000–20000 | $0.9\times10^{-5}$ | $3.3\times10^{-5}$ | 0.28 |
 | r256 | 4000–20000 | $1.9\times10^{-5}$ | $3.4\times10^{-5}$ | 0.57 |
 
-- Started from the measured $m$ at step 4000, the 1000–4000 law predicts $m$ at step 20000 to within 0.005 at r16. At r256, $m$ rises to 0.418, 79% of the predicted rise.
-- Over the longer window $\kappa$ is the same at both ranks, so the rank dependence sits in the injection $a$.
-- The ratio of $m$ at r256 to $m$ at r16 grows from 1.26 at step 4000 to 1.61 at step 20000. Through (9a) the rank exponent of $\operatorname{tr}H_i$ keeps growing until both ranks reach $m_\infty$.
+- Started from the measured $m_{\rm res}$ at step 4000, the 1000–4000 law predicts $m_{\rm res}$ at step 20000 to within 0.005 at r16. At r256, $m_{\rm res}$ rises to 0.418, 79% of the predicted rise.
+- Over the longer window $\gamma$ is the same at both ranks, so the rank dependence sits in the injection $a$.
+- The ratio of $m_{\rm res}$ at r256 to $m_{\rm res}$ at r16 grows from 1.26 at step 4000 to 1.61 at step 20000. Through (9d) the rank exponent of $\operatorname{tr}H_i$ keeps growing until both ranks reach $m_{{\rm res},\infty}$.
 
-Through (9a), the fall of $\operatorname{tr}H_i$ with rank raises $\mathrm{SNR}_W$ and partly offsets the fall of $\omega$ in $m/N$ (§11).
+Through (9d), the fall of $\operatorname{tr}H_i$ with rank raises $\mathrm{SNR}_W$ and partly offsets the fall of $\omega$ in $m/N$ (§11).
 
 The probes of §10 at the shorter and longer runs give the factors of $m/N = \mathrm{SNR}_f\,\omega$ at each length (rank exponents over r16–r256, averaged weights):
 
@@ -615,7 +615,9 @@ The rank exponent of an average over blocks is not the exponent of a ratio of av
 | Llama | 16 → 256 | 2.3 → 1.8 | 13 → 94 | 4.1 → 25 | 2.40 → 1.07 | 1.52 → 0.69 |
 | Llama | exponent | $-0.13$ | $+0.70$ | $+0.66$ | $-0.30$ | $-0.31$ |
 | Qwen | 16 → 128 | 3.1 → 4.0 | 10 → 32 | 0.4 → 1.0 | 4.14 → 3.42 | 2.63 → 2.06 |
-| Qwen | exponent | $+0.13$ | $+0.56$ | $+0.28$ | $-0.08$ | $-0.09$ |
+| Qwen | exponent | $+0.14$ | $+0.56$ | $+0.42$ | $-0.09$ | $-0.11$ |
+
+The Qwen exponents are least-squares slopes of the logarithm over r16, r32, r64 and r128, as in §10 and the Qwen table above, recomputed from `results/assumption_tests/r{r}_ema2048.json` (`per_matrix`) with the formulas of `scripts/analysis/unit_counts.py`; $q$ is the mean-energy-weighted $\langle q\rangle$ ($\langle\ln q\rangle$ has slope $+0.30$), and the endpoint slope of $\omega$ measured is $-0.12$.
 
 - *Exact under (D4).* A step that divides each unit of its input by its root-mean-square size has gain $(\mu_j^2+\sigma_j^2)^{-1/2}$ in a unit with mean $\mu_j$ and noise $\sigma_j$, and $\sigma_j^{-1}$ in a unit with noise only.
 
@@ -636,13 +638,13 @@ $$\frac{\partial\ln\omega}{\partial\ln r} = -\frac12\,\frac{q}{1+q}\,\frac{\part
   - the polar step sets every singular value to 1,
   - a mean strong enough to form its own singular direction gets gain $(\mu^2+\sigma^2)^{-1/2}$ there,
   - and the noise directions keep gain $\sigma^{-1}$.
-- (15) matches the measured exponent in three settings (table below).
+- (15) matches the measured exponent on Llama; on Qwen it falls short by 0.03–0.04 (table below).
 - The level of (14) is 1.5–1.6 times the measured $\omega$ at every rank, which cancels in the exponent.
 
 | setting | exponent from (15) | measured exponent |
 |---|---|---|
 | Llama at a shared $S$ | $-0.30$ | $-0.31$ |
-| Qwen, averaged weights | $-0.08$ | $-0.09$ |
+| Qwen, averaged weights | $-0.08$ | $-0.11$ |
 | Qwen, iterate (Appendix D.3) | $-0.17$ | $-0.21$ |
 
 - On the $B^\top g$ blocks, which carry 80–90% of the mean on Llama:
@@ -748,8 +750,8 @@ In the order they would change the conclusion:
 1. **Why the constant of (3) and $\nu$ depend on rank on Llama** (§7) is not derived.
    - In the toy models (`toy_models.md`) the nonlinearity of the polar step breaks (3), and normalised SGD restores it. Whether that is the cause on Llama is untested.
    - The drained $\nu$ is measured at the end ranks only, from two step sizes each (§7).
-2. **What sets the energy balance of the final residual stream** (§9, (9b)).
-   - (9a) reduces the fall of the curvature trace with rank to the mean square $m$ of the residual stream entering the final RMSNorm, and (9b) splits its growth into an injection and a pull.
+2. **What sets the energy balance of the final residual stream** (§9, (9e)).
+   - (9d) reduces the fall of the curvature trace with rank to the mean square $m_{\rm res}$ of the residual stream entering the final RMSNorm, and (9e) splits its growth into an injection and a pull.
    - Why the injection grows as $r^{0.14}$ and why the pull is nearly rank-free are not derived.
    - The linear restoring law is fitted on the 4000-step runs only, and the 20000-step runs test it.
    - With training length the mean energy grows faster at high rank (§9), which drives the drift of the exponent of $S^*$ toward zero. Why it grows faster is not known.
@@ -764,10 +766,10 @@ In the order they would change the conclusion:
 
 ## Appendix A. The floor, equation (3)
 
-Symbols used only here: $J = \partial u/\partial g$, the response of the step to the current minibatch gradient with optimizer state fixed, and $\Sigma$, the stationary covariance of $\delta_t$. Then $u - \mathbb E u = J\xi$ and $N = \operatorname{tr}(JC)$.
+Symbols used only here: $J = \partial d/\partial g$, the response of the step to the current minibatch gradient with optimizer state fixed, and $\Sigma$, the stationary covariance of $\delta_t$. Then $d - \mathbb E d = J\xi$ and $N = \operatorname{tr}(JC)$.
 
 Assumptions:
-- (A1) linear response, $u_t = \bar u(\bar w_t) + J\,(g_t - \bar g(\bar w_t))$ with $J$ fixed over the window;
+- (A1) linear response, $d_t = \bar d(\bar w_t) + J\,(g_t - \bar g(\bar w_t))$ with $J$ fixed over the window;
 - (A2) quadratic loss around the mean path, with the same Hessian for the eval and the training loss;
 - (A3) small step, $S\|JH\| \ll 1$;
 - (A4) $J$ symmetric;
@@ -817,7 +819,7 @@ $$\Phi_i(g) = B_iB_i^\top g_i + g_i A_i^\top A_i, \qquad \langle g_i, \Phi_i(g)\
 Normalised SGD divides by one norm over all matrices, $Z = \bigl(\sum_i \|\Phi_i(g)\|^2\bigr)^{1/2}$, or by one per matrix, $Z_i = \|\Phi_i(g)\|$.
 
 - *Assumption (C2), concentrated norm.* $Z$ is the same value $Z_0$ for every minibatch. *Test:* T6, spread 5–7%.
-- *Consequence of (C1), (C2).* $u = \Phi(g)/Z_0$ is linear in $g$, so with (0)
+- *Consequence of (C1), (C2).* $d = \Phi(g)/Z_0$ is linear in $g$, so with (0)
 $$m = \frac{\|\bar x\|^2}{Z_0}, \qquad N = \frac{\mathbb E\|\zeta\|^2}{Z_0}, \qquad \omega = 1. \tag{C3}$$
   *Test:* T6, $\omega = 0.996$ to $0.998$.
 - *Assumption (C2′).* Each $Z_i$ is the same for every minibatch. *Test:* T6, spread 6–8% per matrix.
@@ -834,7 +836,7 @@ $$\gamma(v) = \frac{\langle v, K v\rangle}{\|v\|^2}.$$
 
 **D.1 $\omega$ as a ratio of gains.** PoLoRA applies its step map $F$ to the Nesterov input
 $$z = \beta_1^2 h + c\, x, \qquad c = (1-\beta_1)(1+\beta_1),$$
-so $u = F(z)$. Unrolling the buffer, $z$ weights the current gradient by $c$ and the gradient $k \ge 1$ steps back by
+so $d = F(z)$. Unrolling the buffer, $z$ weights the current gradient by $c$ and the gradient $k \ge 1$ steps back by
 $$\beta_1^2(1-\beta_1)\beta_1^{k-1}.$$
 The weights sum to 1, so along the trajectory $z = \bar x + \eta$ with noise covariance $s\,Q$, where
 $$s = c^2 + \frac{\beta_1^4(1-\beta_1)}{1+\beta_1} \approx 0.071 \quad (\beta_1 = 0.9), \qquad \mathrm{SNR}_z = \frac{\|\bar x\|^2}{\mathbb E\|\eta\|^2} = \frac{\mathrm{SNR}_f}{s}.$$
@@ -902,9 +904,9 @@ $$G = \frac{\gamma(\bar x)}{\operatorname{tr}(QK)/\operatorname{tr}Q} = \frac{(1
 | Noise as Fisher, curvature change $E(r)$, truncations (§9) | `results/assumption_tests/llama_S0.036/fisher_check{,_base,_trunc}.json` | `scripts/analysis/fisher_check.py`, `scripts/analysis/truncate_adapter.py` |
 | Training length: curvature, curvature along the adapter (§9) | `results/assumption_tests/llama_S0.036/tscan/{fisher_T1000,fisher_T4000,curvature_along}.json`, `fisher_T4000_r256only.log` | `~/.tmp_scripts/tscan_worker.sh`, `scripts/analysis/curvature_along.py` |
 | Twin, keep and strip adapters (§9) | `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/`, scored in `results/assumption_tests/llama_S0.036/tscan/{twin_curv,hybrid_curv}.json` | `python scripts/analysis/make_twins.py <factors_dir> <out_dir> <tags>`, then `scripts/analysis/fisher_check.py` |
-| Fisher trace at the final residual stream, (9a) (§9) | `results/assumption_tests/llama_S0.036/tscan/top_curv.json` | `scripts/analysis/top_curv.py --adapters r16_s500:<file>,...,base:none` |
-| Energy balance of the final residual stream, (9b) (§9) | `results/assumption_tests/llama_S0.036/tscan/residual_increments_r{16,256}{,_ds1}.json` | `scripts/analysis/residual_increments.py --chain <tag:file,...> [--data_seed 1]` |
-| $m$ over steps 4000–20000, OU refit (§9) | `results/assumption_tests/long_run/ou_m/m_r{16,256}.json` | `scripts/analysis/peft_to_factors.py` on `lora_ckpt/e17_long/r{16,256}_S0.036/adapters/step*`, then `.tmp_launch/ou_m_long.sh` |
+| Fisher trace at the final residual stream, (9d) (§9) | `results/assumption_tests/llama_S0.036/tscan/top_curv.json` | `scripts/analysis/top_curv.py --adapters r16_s500:<file>,...,base:none` |
+| Energy balance of the final residual stream, (9e) (§9) | `results/assumption_tests/llama_S0.036/tscan/residual_increments_r{16,256}{,_ds1}.json` | `scripts/analysis/residual_increments.py --chain <tag:file,...> [--data_seed 1]` |
+| $m_{\rm res}$ over steps 4000–20000, OU refit (§9) | `results/assumption_tests/long_run/ou_m/m_r{16,256}.json` | `scripts/analysis/peft_to_factors.py` on `lora_ckpt/e17_long/r{16,256}_S0.036/adapters/step*`, then `.tmp_launch/ou_m_long.sh` |
 | Drift and random walk of the adapter (§9) | adapters every 500 steps in `/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/r{16,256}` | `scripts/analysis/increment_correlation.py --ref <independent adapter>` |
 | Unit counts and (14) (§11) | Llama `results/assumption_tests/llama_S0.036/unit_counts_r{r}.json`; Qwen from `r{r}_ema2048.json` (`per_matrix` `A`, `B`) | `scripts/analysis/unit_counts.py` |
 | Llama at shared $S$ (§8, §11) | `results/assumption_tests/llama_S0.036/r{r}_ema1024.json` | `scripts/analysis/mean_path_snr.py`; checks and admissible exponents `scripts/analysis/snr_consistency.py` |
