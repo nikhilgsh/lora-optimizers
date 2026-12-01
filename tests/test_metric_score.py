@@ -365,6 +365,36 @@ def test_merged_partials_equal_one_pass():
         assert torch.allclose(merged.Ri[key], full.Ri[key])
 
 
+def test_two_shards_with_file_comm_equal_one_shard(tmp_path):
+    """score_shard on two shards (threads) joined by the CLI's FileComm gives the one-shard samples, c̄ and π."""
+    import importlib.util
+    import threading
+    spec = importlib.util.spec_from_file_location("score_metric_cli", "scripts/diag/score_metric.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    net = ToyNet(seed=6)
+    noise = train_noise(net, 8, seed=2)
+    mets = {"cand": metrics_for(toy_metric)}
+    _, one = run(net, mets, noise)
+    out = [None, None]
+
+    def shard(r):
+        sc = Scorer(net, mets, 1e-2)
+        out[r] = score_shard(net, sc, lambda b: noise[b], 8, [b for b in range(8) if b % 2 == r],
+                             noise_ids=[b for b in range(8) if b % 2 == r],
+                             comm=cli.FileComm(str(tmp_path), r, 2), log=lambda *a: None)
+    th = [threading.Thread(target=shard, args=(r,)) for r in (0, 1)]
+    [t.start() for t in th]
+    [t.join() for t in th]
+    two = summarize(out)[("cand", "linR")]
+    ref = summarize([one])[("cand", "linR")]
+    for f in ("N", "N_in"):
+        assert two[f][0] == pytest.approx(ref[f][0], rel=1e-9)
+    assert two["pi"] == pytest.approx(ref["pi"], rel=1e-9) and two["pi_se"] == pytest.approx(ref["pi_se"], rel=1e-9)
+    key = ("cand", "linR")
+    assert out[0]["cbar_all"][key] == pytest.approx(one["cbar_all"][key], rel=1e-9)
+
+
 def test_psd_pow():
     A = torch.randn(5, 5)
     M = A @ A.T + 0.1 * torch.eye(5)
