@@ -1,0 +1,44 @@
+# Polon lever ablations: predictions recorded before the runs
+
+Recorded 2026-11-30, before any of the runs below reached step 9000.
+
+## Runs
+
+All runs: Llama-3.2-1B, OpenMathInstruct-2, r256, B16, 9000 steps, linear decay from step 0, seed 0. Each copies its
+reference's resolved command and changes one flag.
+
+- Reference polon: `logs/mfro_lowrank_lin0_onesided_k256_llama32_openmath_r256_b16/run_info/logs/log_0.out`, final
+  eval 0.34405, commit 542474e9.
+- Reference ℓ=1 arm: `results/long_pair/lin_cand_l1_lr0.12.out`, final eval 0.34478.
+- Same-seed reruns of the long-pair arms differ by $3\times10^{-5}$ (candidate) and $1.2\times10^{-4}$ ($\ell=1$) at
+  step 9000; no multi-seed spread exists at this cell.
+
+## Basis for the predictions
+
+The scorer (`lora_playground/metric_score.py`, polon-lever variants in `results/polon_levers/`, first 2–3 samples per
+state) gives, relative to the ℓ=1 metric at steps 2000 and 4500: $\delta=10^{-4}$ raises the noise curvature cost
+$N$ by 12–15% and one-step progress $\pi$ by 6%; a U,K basis 250 steps stale raises $N$ by 11% and $\pi$ by 5%.
+
+Per-step terms do not integrate to the final gap (`docs/notes/gap_model.md`). The only bridge is the ℓ=1-vs-candidate
+pair: ℓ=1 pays 1.16–1.24× the noise cost and 0.41–0.92× the window progress, and finishes $6.8\times10^{-4}$ ahead. The
+predictions assume, by analogy and not derivation, that a lever raising both $N$ and $\pi$ acts like that move.
+
+## Predictions
+
+Each row gives the run, the predicted final eval loss at step 9000 (lower is better), and the credence in the
+predicted direction.
+
+| run | change | prediction | credence |
+|---|---|---|---|
+| 0 | polon at HEAD | 0.34405 within $1.2\times10^{-4}$ | high, unless code drift since 542474e9 changed polon |
+| 1 | polon, `--precond_delta 1e-8` | worse than run 0 by a few $\times10^{-4}$ | ~55% |
+| 2 | ℓ=1 arm, `--precond_delta 1e-4` | better than 0.34478 by a few $\times10^{-4}$ | ~55% |
+| 3 | polon, sketch refresh every 25 steps | worse than run 0 | ~50% |
+
+## Reading the outcome
+
+- Runs 1–3 all as predicted: "raising both noise cost and progress pays at the end" holds as a directional rule.
+- Runs 1–3 mixed: per-step terms carry no directional information about final loss; levers are ranked by training
+  only.
+- Run 0 misses 0.34405 by more than the same-seed spread: code drift contributes to polon's edge, and runs 1 and 3 are
+  compared against run 0, not the reference log.
