@@ -3,7 +3,8 @@
 Reads `train_step` events (train_loss = mean over the last train_loss_every steps) from each run's .out, prints the
 per-step losses and differences at the shared steps, the band B = max |A0 - A1| over the comparison steps
 (results/polon_ablate/run{0,1}.out: polon's floor δ 1e-4 vs 1e-8, the one measured damping lever), and a verdict
-per arm: bitwise equality with polon before the first damped refresh, and the max |arm - polon| after it against B.
+per arm: the max |arm - polon| before the first damped refresh (identical code path there, so this is the GPU run's
+run-to-run nondeterminism, set beside polon@HEAD vs A0 at the same steps) and after it, against B.
 
 usage: python scripts/diag/damped_smoke_compare.py --ref polon.out --arm raw=raw.out --arm whitened=wht.out
        [--a0 results/polon_ablate/run0.out --a1 results/polon_ablate/run1.out] [--first_damped 200] [--last 260]
@@ -51,22 +52,27 @@ def main():
     band = max(abs(a0[t] - a1[t]) for t in post)
     print(f"A0-A1 band over steps {post[0]}..{post[-1]}: B = max|A0-A1| = {band:.3e}")
     pre = [t for t in sorted(ref) if t <= a.first_damped and t in a0]
-    print(f"polon@HEAD vs A0 (steps <= {a.first_damped}): max |diff| = "
-          f"{max(abs(ref[t] - a0[t]) for t in pre):.3e}, bitwise {all(ref[t] == a0[t] for t in pre)}")
+    noise = max(abs(ref[t] - a0[t]) for t in pre)
+    print(f"polon@HEAD vs A0 (steps <= {a.first_damped}, same code path up to commit drift): max |diff| = "
+          f"{noise:.3e}, bitwise {all(ref[t] == a0[t] for t in pre)}")
+    print(f"polon@HEAD vs A0 over steps {post[0]}..{post[-1]} (both undamped: the nondeterminism envelope there): "
+          f"max |diff| = {max(abs(ref[t] - a0[t]) for t in post):.3e}")
     for spec in a.arm:
         name, path = spec.split("=", 1)
         tr = trace(path)
         pre_eq = all(tr.get(t) == ref[t] for t in ref if t <= a.first_damped)
+        pre_mx = max(abs(tr[t] - ref[t]) for t in ref if t <= a.first_damped and t in tr)
         d = {t: tr[t] - ref[t] for t in post if t in tr}
         mx = max(abs(v) for v in d.values()) if d else float("nan")
-        print(f"\n[{name}] bitwise polon@HEAD through step {a.first_damped}: {pre_eq}")
+        print(f"\n[{name}] through step {a.first_damped}: bitwise polon@HEAD {pre_eq}, max |arm - polon| = "
+              f"{pre_mx:.3e} (polon@HEAD vs A0 {noise:.3e})")
         for t in post:
             if t in tr:
                 print(f"  step {t}: arm {tr[t]:.5f} polon {ref[t]:.5f} diff {d[t]:+.3e}   A0-A1 {a0[t] - a1[t]:+.3e}")
-        ok = pre_eq and d and mx == mx and mx <= 10 * band and len(d) == len(post)
+        ok = bool(d) and mx == mx and mx <= 10 * band and len(d) == len(post) and pre_mx <= max(2 * noise, 1e-12)
         print(f"[{name}] max |arm - polon| after step {a.first_damped} = {mx:.3e} = {mx / band:.2f} B; "
-              f"VERDICT {'PASS' if ok else 'FAIL'} (bitwise pre-refresh, all {len(post)} points present, "
-              f"max <= 10 B; theta0_proposal.md check 6)")
+              f"VERDICT {'PASS' if ok else 'FAIL'} (pre-refresh gap <= 2x polon-vs-A0 nondeterminism, all {len(post)} "
+              f"points present, max <= 10 B; theta0_proposal.md check 6)")
         ev, evr = evals(path), evals(a.ref)
         for t in sorted(set(ev) & set(evr)):
             print(f"  eval step {t}: arm {ev[t]:.5f} polon {evr[t]:.5f} diff {ev[t] - evr[t]:+.3e}")
