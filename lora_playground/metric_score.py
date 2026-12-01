@@ -556,12 +556,13 @@ def summarize(shards, ref="cand", sample_subset=None):
         refk = (ref, kind)
         row = {"n_samples": len(bs), "n_probes": len(ps)}
         for f in ("N", "N_in", "qa"):
-            if f not in S[bs[0]][key]:
+            bf = [b for b in bs if f in S[b][key]]          # N_in / qa may cover a subset of the samples
+            if not bf:
                 continue
-            xs = [S[b][key][f] for b in bs]
+            xs = [S[b][key][f] for b in bf]
             row[f] = _ms(xs)
-            if refk in S[bs[0]]:
-                row[f + "_ratio"] = _ratio_se(xs, [S[b][refk][f] for b in bs])
+            if refk in S[bf[0]]:
+                row[f + "_ratio"] = _ratio_se(xs, [S[b][refk][f] for b in bf])
         bw = [b for b in bs if "N_in" in S[b][key]]
         row["n_within"] = len(bw)
         row["chi"] = tuple(1 - x if i == 0 else x for i, x in

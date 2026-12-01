@@ -201,6 +201,53 @@ def analyze(a):
                   + f" π_cs/cand {r.get('pi_cs_ratio', float('nan')):.4f} π/cand {r.get('pi_ratio', float('nan')):.4f}")
 
 
+def own(a):
+    """Own-state comparison: rule Ra at state A over rule Rb at state B, for π, N and F.
+
+    The two states are different runs, so the ratio's SE is unpaired, by the delta method on independent means:
+    SE(x/y) = (x/y) sqrt((se_x/x)² + (se_y/y)²), with se = SE over samples (N), probes (F) or the jackknife (π).
+    Both states use the same noise-batch and probe indices, so a paired-by-index ratio is printed beside it."""
+    from lora_playground.metric_score import _ratio_se
+
+    def load(dd):
+        return [torch.load(p, weights_only=False) for p in sorted(glob.glob(os.path.join(dd, "shard*.pt")))]
+    A, B = load(a.dir_a), load(a.dir_b)
+    ka, kb = (a.rule_a, a.kind), (a.rule_b, a.kind)
+    ra, rb = summarize(A, ref=a.rule_a)[ka], summarize(B, ref=a.rule_b)[kb]
+
+    def unpaired(x, sx, y, sy):
+        r = x / y
+        return r, abs(r) * ((sx / x) ** 2 + (sy / y) ** 2) ** 0.5
+
+    def merged(sh, field, key):
+        S = {}
+        for s in sh:
+            for i, rec in s[field].items():
+                if key in rec:
+                    S[i] = rec[key]
+        return S
+    out = {}
+    print(f"{a.rule_a}@{a.dir_a} / {a.rule_b}@{a.dir_b} ({a.kind})")
+    for name, val, se in (("pi", "pi", "pi_se"), ("N", "N", None), ("F", "F", None)):
+        if se:
+            x, sx, y, sy = ra[val], ra[se], rb[val], rb[se]
+            paired = None
+        else:
+            x, sx = ra[val]
+            y, sy = rb[val]
+            fld, sub = ("samples", "N") if name == "N" else ("probes", "F")
+            SA, SB = merged(A, fld, ka), merged(B, fld, kb)
+            common = sorted(set(SA) & set(SB))
+            paired = _ratio_se([SA[i][sub] for i in common], [SB[i][sub] for i in common]) + (len(common),)
+        r, s = unpaired(x, sx, y, sy)
+        out[name] = {"a": x, "a_se": sx, "b": y, "b_se": sy, "ratio": r, "ratio_se_unpaired": s,
+                     "paired_by_index": paired}
+        print(f"  {name:3s} A {x:.4e} ± {sx:.1e}  B {y:.4e} ± {sy:.1e}  ratio {r:.4f} ± {s:.4f} (unpaired)"
+              + (f"  paired-by-index {paired[0]:.4f} ± {paired[1]:.4f} (n={paired[2]})" if paired else ""))
+    if a.out:
+        json.dump(out, open(a.out, "w"), indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -231,8 +278,15 @@ def main():
     pp.add_argument("--out", required=True)
     an = sub.add_parser("analyze")
     an.add_argument("dirs", nargs="+")
+    ow = sub.add_parser("own", help="rule_a at state dir_a over rule_b at state dir_b (unpaired SE)")
+    ow.add_argument("dir_a")
+    ow.add_argument("rule_a")
+    ow.add_argument("dir_b")
+    ow.add_argument("rule_b")
+    ow.add_argument("--kind", default="linR")
+    ow.add_argument("--out", default="")
     a = ap.parse_args()
-    {"run": run, "prep": prep, "analyze": analyze}[a.cmd](a)
+    {"run": run, "prep": prep, "analyze": analyze, "own": own}[a.cmd](a)
 
 
 if __name__ == "__main__":
