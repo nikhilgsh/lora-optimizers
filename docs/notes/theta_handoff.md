@@ -41,6 +41,19 @@ the ablation's lr 0.12 / Nesterov keeps the sign (noise term −2.6e-3). The mea
 removing δ helps by 1–2.8e-3 from step 250 to ~5750, then hurts from ~6000 and ends +1.03e-3. The step-4500 model
 matches the mid-run data; the final-loss sign is set in the low-lr tail, which the model does not capture.
 
+Candidate explanations for the late-tail sign flip, each with its test:
+1. **The optimal damping rises as the lr decays.** The re-optimized remaining-horizon damping grows roughly as
+   θ(t) ∝ 1/ε(t) (`docs/notes/nonmyopic_timevarying.md`). Little damping pays mid-run and more pays in the tail; a fixed
+   δ cannot track this, and a model evaluated at step 4500 sees only the mid-run side. Test: split the model's ΔL by
+   time window, giving the contribution of steps < 6000 vs ≥ 6000, and check that the tail term changes sign.
+2. **Undrained tail noise.** With δ = 1e-8, low-τ directions get large gains; their noise relaxes slowly (z ≲ 1), so
+   whatever is injected late is still in the iterate at step 9000. Test: the final-loss share from noise injected
+   after step 6000, per metric.
+3. **Statistics drift late in the run.** The A-side tr T rises ×2.6 over the run, so q shrinks relative to max q on
+   some directions, and δ = 1e-8 then hands them very large gains. A step-4500 spectrum misses this. Test: the model
+   on a step ≥ 7000 state.
+4. **Seed noise.** The +1.03e-3 final gap is a single seed. Test: a second seed of the pair.
+
 Next measurements, cheapest first:
 1. The model on a decay-tail state (step ≥ 7000); needs a polon checkpoint there.
 2. Seed spread at this cell (none on disk beyond GPU nondeterminism).
