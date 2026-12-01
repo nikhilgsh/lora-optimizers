@@ -251,6 +251,26 @@ class Scorer:
                             acc = self.Racc[R].get((i, s))
                             self.Racc[R][(i, s)] = z @ z.T if acc is None else acc.add_(z @ z.T)
 
+    def export_partial(self):
+        """This shard's pass-1 sums (CPU) for merge_partials: halves, counts, R̄ accumulators."""
+        cpu = lambda d: {k: (v[0].cpu(), v[1].cpu()) for k, v in d.items()}
+        return {"ghalf": [cpu(h) for h in self.ghalf], "nhalf": list(self.nhalf), "n_acc": self.n_acc,
+                "Racc": None if self.Racc is None else {R: {k: v.cpu() for k, v in d.items()}
+                                                         for R, d in self.Racc.items()}}
+
+    def merge_partials(self, parts):
+        """Replace the pass-1 sums by the sum of all shards' exports (one shared noise pass across shards)."""
+        dev = lambda t: t.to(self.dev)
+        self.ghalf = [{n: tuple(sum(dev(p["ghalf"][h][n][j]) for p in parts) for j in (0, 1)) for n in self.names}
+                      for h in (0, 1)]
+        self.gsum = {n: (self.ghalf[0][n][0] + self.ghalf[1][n][0], self.ghalf[0][n][1] + self.ghalf[1][n][1])
+                     for n in self.names}
+        self.nhalf = [sum(p["nhalf"][h] for p in parts) for h in (0, 1)]
+        self.n_acc = sum(p["n_acc"] for p in parts)
+        if self.Racc is not None:
+            self.Racc = {R: {k: sum(dev(p["Racc"][R][k]) for p in parts) for k in parts[0]["Racc"][R]}
+                         for R in self.rules}
+
     def finalize(self):
         n_ = self.n_acc
         self.gbar = {n: (self.gsum[n][0] / n_, self.gsum[n][1] / n_) for n in self.names}
@@ -353,42 +373,103 @@ class Scorer:
         return tot
 
 
-def score_shard(net, scorer, noise_fn, n_noise, samples, probes=(), split_samples=(), exact=False,
-                within_exact=False, log=print, save=None):
+def score_shard(net, scorer, noise_fn, n_noise, samples, probes=(), split_samples=(), within_samples=None,
+                exact=False, within_exact=False, log=print, save=None, noise_ids=None, comm=None):
     """Run the model on one shard.
 
-    noise_fn(b) -> factor gradient of noise batch b (b = 0..n_noise-1; called twice per b: pass 1 accumulates ḡ,
-    halves and R̄; pass 2 forms c̄ over all b and keeps this shard's ζ_b). samples: this shard's sample ids (⊂ b);
-    probes: this shard's Hutchinson probe ids; split_samples ⊂ samples get the per-pair split of N.
-    Returns a dict of raw per-sample / per-probe numbers; `summarize` turns shards into the table. save(res), if
-    given, is called after every sample and probe (incremental shard files).
+    noise_fn(b) -> factor gradient of noise batch b. This shard computes the noise gradients b in noise_ids (default
+    all n_noise), twice: pass 1 accumulates ḡ, its halves and R̄; pass 2 forms c̄ and the progress U-statistic pieces
+    and keeps the shard's ζ_b. With several shards, comm.allreduce(key, obj) -> [obj of every shard] merges the
+    passes, so each noise gradient is computed once overall. samples ⊂ noise_ids: this shard's scored samples;
+    within_samples ⊂ samples (default all) get N_in; split_samples ⊂ samples the per-pair split of N; probes: this
+    shard's Hutchinson probe ids. Returns raw per-sample / per-probe numbers (`summarize` builds the table). save(res),
+    if given, is called after every sample and probe.
+
+    Progress U-statistic (per side, W the linear operator of the form, symmetric in ⟨·,·⟩_F):
+        Σ_{a≠b} ⟨g_a, W g_b⟩ / (n(n-1)) = (⟨Σg, W Σg⟩ - Σ_b q_b) / (n(n-1)),  q_b = ⟨g_b, W g_b⟩, t_b = ⟨g_b, W Σg⟩,
+    so the leave-one-out value is (⟨Σg, W Σg⟩ - 2 t_j + 2 q_j - Σ_b q_b) / ((n-1)(n-2)) (jackknife SE, c̄ held fixed).
     """
+    noise_ids = list(range(n_noise)) if noise_ids is None else list(noise_ids)
+    within_samples = samples if within_samples is None else within_samples
+    assert set(samples) <= set(noise_ids)
     t0 = time.time()
-    for b in range(n_noise):
+    for b in noise_ids:
         scorer.accumulate(b, noise_fn(b))
+    if comm is not None:
+        scorer.merge_partials(comm.allreduce("pass1", scorer.export_partial()))
+    assert scorer.n_acc == n_noise, (scorer.n_acc, n_noise)
     scorer.finalize()
-    log(f"pass 1 ({n_noise} noise gradients) {time.time() - t0:.0f}s; |ḡ| "
+    log(f"pass 1 ({len(noise_ids)} of {n_noise} noise gradients here) {time.time() - t0:.0f}s; |ḡ| "
         f"{math.sqrt(fdot(scorer.gbar, scorer.gbar, scorer.names)):.4e}")
     lin_kinds = [k for k in scorer.kinds if k in LINEAR_KINDS]
+    gS = {n: (n_noise * scorer.gbar[n][0], n_noise * scorer.gbar[n][1]) for n in scorer.names}
+    WgS = {}
+    for R in scorer.rules:
+        for k in lin_kinds:
+            for i, n in enumerate(scorer.names):
+                for s, x in scorer.side_rows(gS, n).items():
+                    WgS[(R, k, i, s)] = scorer.linear_op(R, k, i, s, x)
     csum = {(R, k): {} for R in scorer.rules for k in lin_kinds}
+    tq = {(R, k): {} for R in scorer.rules for k in lin_kinds}          # b -> {(i, s): (t_b, q_b)}
     keep = {}
     t1 = time.time()
-    for b in range(n_noise):
-        z = scorer.zeta(noise_fn(b))
+    for b in noise_ids:
+        gb = noise_fn(b)
+        z = scorer.zeta(gb)
         for R in scorer.rules:
             for k in lin_kinds:
                 _, cs = scorer.step(z, R, k)
                 for key, v in cs.items():
                     csum[(R, k)][key] = csum[(R, k)].get(key, 0.0) + v / n_noise
+                d = {}
+                for i, n in enumerate(scorer.names):
+                    for s, x in scorer.side_rows(gb, n).items():
+                        d[(i, s)] = ((x * WgS[(R, k, i, s)]).sum().item(),
+                                     (x * scorer.linear_op(R, k, i, s, x)).sum().item())
+                tq[(R, k)][b] = d
         if b in samples:
             keep[b] = z
-        del z
-    log(f"pass 2 (c̄ over {n_noise}) {time.time() - t1:.0f}s")
+        del z, gb
+    if comm is not None:
+        parts = comm.allreduce("pass2", {"csum": csum, "tq": tq})
+        csum = {key: {kk: sum(p["csum"][key][kk] for p in parts) for kk in csum[key]} for key in csum}
+        tq = {key: {b: v for p in parts for b, v in p["tq"][key].items()} for key in tq}
+    log(f"pass 2 (c̄ and progress pieces over {n_noise}) {time.time() - t1:.0f}s")
+    prog_u = {}
+    for R in scorer.rules:
+        for k in lin_kinds:
+            Q = {(i, s): (x * WgS[(R, k, i, s)]).sum().item()
+                 for i, n in enumerate(scorer.names) for s, x in scorer.side_rows(gS, n).items()}
+            prog_u[(R, k)] = {"Q": Q, "tq": tq[(R, k)]}
+    del WgS
     res = {"cbar_all": csum, "prog_raw": {(R, k): scorer.progress_raw(R, k) for R in scorer.rules for k in lin_kinds},
-           "samples": {}, "probes": {}, "n_noise": n_noise, "lr_eff": scorer.lr_eff,
+           "prog_u": prog_u, "samples": {}, "probes": {}, "n_noise": n_noise, "lr_eff": scorer.lr_eff,
            "names": list(scorer.names), "modules": [net.module_of(n) for n in scorer.names]}
     g0 = net.grad(net.eval_batches) if exact else None
+    # probes first (a run cut short keeps F); the probe is scaled to the step norm of the first sample's step
     stepnorm = {}
+    if samples:
+        for R in scorer.rules:
+            for k in lin_kinds:
+                D, _ = scorer.step(keep[samples[0]], R, k)
+                stepnorm[(R, k)] = math.sqrt(fdot(D, D, scorer.names))
+                del D
+    for p in probes:
+        v = scorer.rademacher(20_000 + p)
+        rec = {}
+        for R in scorer.rules:
+            for k in lin_kinds:
+                tp = time.time()
+                D1 = scorer.probe_step(R, k, v, csum[(R, k)])
+                n1 = math.sqrt(fdot(D1, D1, scorer.names))
+                tau = stepnorm.get((R, k), n1) / n1
+                D = {n: (tau * D1[n][0], tau * D1[n][1]) for n in scorer.names}
+                rec[(R, k)] = {"F": net.gn(D) / tau ** 2, "tau": tau}
+                log(f"probe {p} {R:9s} {k:5s} F {rec[(R, k)]['F']:.4e} {time.time() - tp:.0f}s")
+                del D, D1
+        res["probes"][p] = rec
+        if save is not None:
+            save(res)
     for b in samples:
         z = keep.pop(b)
         sig = scorer.pair_signs(10_000 + b)
@@ -402,38 +483,43 @@ def score_shard(net, scorer, noise_fn, n_noise, samples, probes=(), split_sample
                     r_["N"], r_["N_split"] = net.gn_split(D)
                 else:
                     r_["N"] = net.gn(D)
-                Ds = {n: (sg * D[n][0], sg * D[n][1]) for n, sg in zip(scorer.names, sig)}
-                r_["N_in"] = net.gn(Ds)
+                if b in within_samples:
+                    Ds = {n: (sg * D[n][0], sg * D[n][1]) for n, sg in zip(scorer.names, sig)}
+                    r_["N_in"] = net.gn(Ds)
+                    del Ds
                 if within_exact:
                     r_["N_in_exact"] = scorer.within_exact(D)
                 if exact:
                     r_["qa"], r_["qa_split"] = net.exact(D, g0)
-                stepnorm.setdefault((R, k), []).append(r_["D_norm"])
                 rec[(R, k)] = r_
-                log(f"b {b} {R:9s} {k:5s} N {r_['N']:.4e} N_in {r_['N_in']:.4e} "
+                log(f"b {b} {R:9s} {k:5s} N {r_['N']:.4e} N_in {r_.get('N_in', float('nan')):.4e} "
                     f"{'qa %.4e ' % r_['qa'] if exact else ''}|Δ| {r_['D_norm']:.3e} {time.time() - tp:.0f}s")
-                del D, Ds
+                del D
         res["samples"][b] = rec
         if save is not None:
             save(res)
-    for p in probes:
-        v = scorer.rademacher(20_000 + p)
-        rec = {}
-        for R in scorer.rules:
-            for k in lin_kinds:
-                cb = csum[(R, k)]
-                D1 = scorer.probe_step(R, k, v, cb)
-                n1 = math.sqrt(fdot(D1, D1, scorer.names))
-                target = (sum(stepnorm[(R, k)]) / len(stepnorm[(R, k)])) if stepnorm.get((R, k)) else n1
-                tau = target / n1
-                D = {n: (tau * D1[n][0], tau * D1[n][1]) for n in scorer.names}
-                rec[(R, k)] = {"F": net.gn(D) / tau ** 2, "tau": tau}
-                log(f"probe {p} {R:9s} {k:5s} F {rec[(R, k)]['F']:.4e}")
-                del D, D1
-        res["probes"][p] = rec
-        if save is not None:
-            save(res)
     return res
+
+
+def progress_u(prog_u, cbar, n):
+    """(π_U, jackknife SE) from score_shard's prog_u pieces: π_U = Σ_side c̄ (Q - Σ_b q_b) / (n(n-1))."""
+    Q, tq = prog_u["Q"], prog_u["tq"]
+    bs = sorted(tq)
+    assert len(bs) == n, (len(bs), n)
+    sides = list(Q)
+    sq = {key: sum(tq[b][key][1] for b in bs) for key in sides}
+    pi = sum(cbar[key] * (Q[key] - sq[key]) for key in sides) / (n * (n - 1))
+    loo = [sum(cbar[key] * (Q[key] - 2 * tq[j][key][0] + 2 * tq[j][key][1] - sq[key]) for key in sides)
+           / ((n - 1) * (n - 2)) for j in bs]
+    m = sum(loo) / n
+    return pi, math.sqrt((n - 1) / n * sum((x - m) ** 2 for x in loo)), loo
+
+
+def _jack_ratio(loo_a, loo_b, full):
+    n = len(loo_a)
+    r = [a / b for a, b in zip(loo_a, loo_b)]
+    m = sum(r) / n
+    return full, math.sqrt((n - 1) / n * sum((x - m) ** 2 for x in r))
 
 
 # ── analysis ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -476,13 +562,20 @@ def summarize(shards, ref="cand", sample_subset=None):
             row[f] = _ms(xs)
             if refk in S[bs[0]]:
                 row[f + "_ratio"] = _ratio_se(xs, [S[b][refk][f] for b in bs])
+        bw = [b for b in bs if "N_in" in S[b][key]]
+        row["n_within"] = len(bw)
         row["chi"] = tuple(1 - x if i == 0 else x for i, x in
-                           enumerate(_ratio_se([S[b][key]["N_in"] for b in bs], [S[b][key]["N"] for b in bs])))
+                           enumerate(_ratio_se([S[b][key]["N_in"] for b in bw], [S[b][key]["N"] for b in bw])))
         row["D_norm"] = _ms([S[b][key]["D_norm"] for b in bs])
         if key in base["prog_raw"]:
             pr = base["prog_raw"][key]
             cb = base["cbar_all"][key]
-            row["pi"] = sum(cb[k] * pr[k] for k in pr)
+            row["pi_split_half"] = sum(cb[k] * pr[k] for k in pr)
+            if "prog_u" in base:
+                pi, se, loo = progress_u(base["prog_u"][key], cb, base["n_noise"])
+                row["pi"], row["pi_se"], row["_pi_loo"] = pi, se, loo
+            else:
+                row["pi"] = row["pi_split_half"]
             cs = {k: sum(S[b][key]["cs"][k] for b in bs) / len(bs) for k in pr}
             row["pi_cs"] = sum(cs[k] * pr[k] for k in pr)
             fs = [P[p][key]["F"] for p in ps if key in P[p]]
@@ -509,6 +602,11 @@ def summarize(shards, ref="cand", sample_subset=None):
         if "pi" in row and refk in out and "pi" in out[refk]:
             row["pi_ratio"] = row["pi"] / out[refk]["pi"]
             row["pi_cs_ratio"] = row["pi_cs"] / out[refk]["pi_cs"]
+            row["pi_split_half_ratio"] = row["pi_split_half"] / out[refk]["pi_split_half"]
+            if "_pi_loo" in row:
+                row["pi_ratio_se"] = _jack_ratio(row["_pi_loo"], out[refk]["_pi_loo"], row["pi_ratio"])[1]
+    for row in out.values():
+        row.pop("_pi_loo", None)
     return out
 
 
@@ -521,7 +619,8 @@ class LoraLLMNet(Network):
 
     def __init__(self, ckpt_path, model="meta-llama/Llama-3.2-1B",
                  data_dir="/mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32", seq=2048,
-                 batch=4, accum=4, n_batches=10, n_noise=48, eval_seed=1, noise_seed=3, chunk=2048, dev="cuda"):
+                 batch=4, accum=4, n_batches=10, n_noise=48, eval_seed=1, noise_seed=3, chunk=2048, dev="cuda",
+                 gn_fp32=True):
         from datasets import load_from_disk
         from torch.utils.data import DataLoader
         from transformers import AutoModelForCausalLM
@@ -530,6 +629,7 @@ class LoraLLMNet(Network):
         from lora_playground.data import PackingCollator
         self.dev = torch.device(dev)
         self.accum, self.n_batches, self.chunk = accum, n_batches, chunk
+        self.gn_fp32 = gn_fp32        # GN central difference without autocast: bf16 rounding of W0 + ΔW is 11-83% of ΔW
         ck = read_checkpoint(ckpt_path, adapter_in_memory=True)
         fac = {}
         for k, v in ck["adapter"].items():
@@ -568,10 +668,10 @@ class LoraLLMNet(Network):
                 self.mods[n].weight.data.copy_(self.W0[n] + B @ A)
                 self.mods[n].weight.grad = None
 
-    def hidden(self, c):
+    def hidden(self, c, fp32=False):
         c = {k: v.to(self.dev) for k, v in c.items()}
         labels = c.pop("labels")
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=not fp32):
             h = self.model.model(input_ids=c["input_ids"], attention_mask=c.get("attention_mask"),
                                  **{k: v for k, v in c.items() if k not in ("input_ids", "attention_mask")}
                                  ).last_hidden_state[:, :-1]
@@ -607,9 +707,9 @@ class LoraLLMNet(Network):
         """Central difference δz = (z(w+Δ) - z(w-Δ)) / 2 on one microbatch: (Σ ω δzᵀ H_out δz, ω lm_headᵀ H_out δz)."""
         denom = len(self.eval_batches)
         self.set_w(dfac, 1.0)
-        hp, lb = self.hidden(c)
+        hp, lb = self.hidden(c, self.gn_fp32)
         self.set_w(dfac, -1.0)
-        hm, _ = self.hidden(c)
+        hm, _ = self.hidden(c, self.gn_fp32)
         dh, hmid = (hp - hm) * 0.5, (hp + hm) * 0.5
         del hp, hm
         om = 1.0 / (lb.numel() * denom)

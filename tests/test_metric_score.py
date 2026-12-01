@@ -9,7 +9,8 @@ import pytest
 import torch
 import torch.nn.functional as Fn
 
-from lora_playground.metric_score import (Metric, Network, Scorer, fdot, psd_pow, score_shard, summarize)
+from lora_playground.metric_score import (Metric, Network, Scorer, fdot, progress_u, psd_pow, score_shard,
+                                          summarize)
 from lora_playground.optim import merged_fro_step
 
 torch.set_default_dtype(torch.float64)
@@ -281,7 +282,7 @@ def test_identity_lin_is_normalized_sgd():
          for par in (0, 1)]
     pi = sum(cbar[(i, "A")] * (h[0][k][1] * h[1][k][1]).sum().item() + cbar[(i, "B")] * (h[0][k][0] * h[1][k][0])
              .sum().item() for i, k in enumerate(net.names))
-    assert row["pi"] == pytest.approx(pi, rel=1e-5)
+    assert row["pi_split_half"] == pytest.approx(pi, rel=1e-5)
 
 
 def test_floor_probe_is_square_root_of_P_and_hutchinson_unbiased():
@@ -313,6 +314,55 @@ def test_floor_probe_is_square_root_of_P_and_hutchinson_unbiased():
     row = summarize([res])[("cand", "linR")]
     assert abs(row["F"][0] - tr) < 4 * row["F"][1]
     assert row["F"][1] < 0.1 * tr
+
+
+def test_progress_u_statistic_matches_brute_force_and_jackknife():
+    net = ToyNet(seed=4)
+    noise = train_noise(net, 12, seed=9)
+    mets = {"cand": metrics_for(toy_metric)}
+    sc, res = run(net, mets, noise)
+    cb = res["cbar_all"][("cand", "linR")]
+    n = len(noise)
+    tot = 0.0
+    for a_ in range(n):
+        for b_ in range(n):
+            if a_ == b_:
+                continue
+            for i, k in enumerate(net.names):
+                ra, rb = sc.side_rows(noise[a_], k), sc.side_rows(noise[b_], k)
+                for s in "AB":
+                    tot += cb[(i, s)] * (ra[s] * sc.linear_op("cand", "linR", i, s, rb[s])).sum().item()
+    pi, se, loo = progress_u(res["prog_u"][("cand", "linR")], cb, n)
+    assert pi == pytest.approx(tot / (n * (n - 1)), rel=1e-9)
+    assert se > 0 and len(loo) == n
+    row = summarize([res])[("cand", "linR")]
+    assert row["pi"] == pi and row["pi_se"] == se
+
+
+def test_merged_partials_equal_one_pass():
+    """Two shards' pass-1 sums, merged, give the same ḡ, halves and R̄^-1/2 as one pass over all noise."""
+    net = ToyNet(seed=5)
+    noise = train_noise(net, 10, seed=3)
+    mets = {"cand": metrics_for(toy_metric)}
+    full = Scorer(net, mets, 1e-2)
+    for b, g in enumerate(noise):
+        full.accumulate(b, g)
+    full.finalize()
+    parts = []
+    for r in (0, 1):
+        sc = Scorer(net, mets, 1e-2)
+        for b, g in enumerate(noise):
+            if b % 2 == r:
+                sc.accumulate(b, g)
+        parts.append(sc.export_partial())
+    merged = Scorer(net, mets, 1e-2)
+    merged.merge_partials(parts)
+    merged.finalize()
+    for k in net.names:
+        assert torch.allclose(merged.gbar[k][1], full.gbar[k][1])
+        assert torch.allclose(merged.gh[1][k][0], full.gh[1][k][0])
+    for key in full.Ri:
+        assert torch.allclose(merged.Ri[key], full.Ri[key])
 
 
 def test_psd_pow():

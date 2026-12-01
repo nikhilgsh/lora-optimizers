@@ -16,14 +16,53 @@ import argparse
 import glob
 import json
 import os
+import shlex
 import statistics
 import time
 
 import torch
 
 from lora_playground.applied_metric import Checkpoint
-from lora_playground.metric_score import (RULES, LoraLLMNet, Metric, Scorer, ScoreState, eta_linear, psd_pow, score_shard,
+from lora_playground.metric_score import (RULES, LoraLLMNet, Metric, Scorer, ScoreState, psd_pow, score_shard,
                                           summarize)
+from lora_playground.train import hold_power_lambda
+
+
+class FileComm:
+    """allreduce over shards through files: each rank writes its object, waits for all ranks, returns the list."""
+
+    def __init__(self, root, rank, nrank, timeout=7200):
+        self.root, self.rank, self.nrank, self.timeout = root, rank, nrank, timeout
+        os.makedirs(root, exist_ok=True)
+
+    def allreduce(self, key, obj):
+        p = os.path.join(self.root, f"{key}_r{self.rank}.pt")
+        torch.save(obj, p + ".tmp")
+        os.replace(p + ".tmp", p)
+        paths = [os.path.join(self.root, f"{key}_r{r}.pt") for r in range(self.nrank)]
+        t0 = time.time()
+        while not all(os.path.exists(q) for q in paths):
+            assert time.time() - t0 < self.timeout, f"FileComm {key}: ranks missing after {self.timeout}s"
+            time.sleep(5)
+        return [torch.load(q, weights_only=False) for q in paths]
+
+
+def run_config(meta):
+    """lr, schedule and adapter scale of the run, from the checkpoint's command line (argparse: last value wins)."""
+    toks = shlex.split(meta["cfg_snapshot"]["command"])
+
+    def last(flag, default=None, typ=float):
+        v = [toks[i + 1] for i, t in enumerate(toks[:-1]) if t == flag]
+        return typ(v[-1]) if v else default
+    cfg = {"lr": last("--lr"), "max_steps": last("--max_steps", typ=int),
+           "sched": last("--lr_scheduler_type", typ=str), "hold_frac": last("--hold_frac"),
+           "decay_power": last("--decay_power"), "warmup_steps": last("--warmup_steps", 0, int),
+           "lora_r": last("--lora_r", typ=int), "lora_alpha": last("--lora_alpha", typ=int),
+           "lora_plus": last("--lora_plus_multiplier", 1.0), "cw_merged_fro": "--cw_merged_fro" in toks}
+    assert cfg["sched"] == "hold_power" and cfg["warmup_steps"] == 0, cfg
+    assert cfg["lora_alpha"] == cfg["lora_r"], f"merged weight W0 + (alpha/r) B A assumed at scale 1: {cfg}"
+    assert cfg["lora_plus"] == 1.0 and cfg["cw_merged_fro"], cfg
+    return cfg
 
 
 def run(a):
@@ -32,8 +71,10 @@ def run(a):
     log = lambda m: print(f"[rank {a.rank} {time.time() - t0:5.0f}s] {m}", flush=True)
     dev = torch.device("cuda")
     ck = Checkpoint(a.ckpt)
-    eta = eta_linear(ck.step, a.max_steps)
-    lr_eff = a.lr * eta
+    cfg = run_config(ck.meta)
+    eta = hold_power_lambda(ck.step, max_steps=cfg["max_steps"], hold_frac=cfg["hold_frac"],
+                            decay_power=cfg["decay_power"])
+    lr_eff = cfg["lr"] * eta
     state = ScoreState(ck, a.shares.split(",") if a.shares else (), dev=dev, dtype=torch.float32)
     rules = a.rules.split(",")
     kinds = a.kinds.split(",")
@@ -64,13 +105,18 @@ def run(a):
                     Cr_isqrt[(i, s)] = psd_pow(mom[1], -0.5).float()
         log(f"lin: Cr^-1/2 on {len(Cr_isqrt)} sides with shares, identity elsewhere")
     state._mom.clear()
-    net = LoraLLMNet(a.ckpt, model=a.model, data_dir=a.data_dir, n_batches=a.n_batches, n_noise=a.n_noise)
+    net = LoraLLMNet(a.ckpt, model=a.model, data_dir=a.data_dir, n_batches=a.n_batches, n_noise=a.n_noise,
+                     gn_fp32=not a.gn_bf16)
     log(f"model + data loaded; step {ck.step}, η {eta:.4f}, lr_eff {lr_eff:.5f}")
     sc = Scorer(net, metrics, lr_eff, kinds=kinds, Cr_isqrt=Cr_isqrt, rules=rules)
     samples = [b for b in range(a.n_samples) if b % a.nrank == a.rank][:a.max_samples or None]
     probes = [p for p in range(a.n_probe) if p % a.nrank == a.rank]
     split = samples[:a.split_per_rank]
-    meta = {"ckpt": a.ckpt, "step": ck.step, "eta": eta, "lr": a.lr, "lr_eff": lr_eff, "rules": rules,
+    within = samples[:a.within_per_rank] if a.within_per_rank else samples
+    noise_ids = [b for b in range(a.n_noise) if b % a.nrank == a.rank]
+    comm = FileComm(a.comm_dir, a.rank, a.nrank) if a.nrank > 1 else None
+    meta = {"ckpt": a.ckpt, "step": ck.step, "eta": eta, "lr": cfg["lr"], "lr_eff": lr_eff, "run_cfg": cfg,
+            "gn_fp32": not a.gn_bf16, "rules": rules,
             "kinds": kinds, "rule_info": info, "args": vars(a), "rank": a.rank}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
 
@@ -78,7 +124,7 @@ def run(a):
         torch.save({**res, "meta": meta}, a.out + ".tmp")
         os.replace(a.out + ".tmp", a.out)
     res = score_shard(net, sc, net.noise_grad, a.n_noise, samples, probes=probes, split_samples=split,
-                      exact=a.exact, log=log, save=save)
+                      within_samples=within, exact=a.exact, log=log, save=save, noise_ids=noise_ids, comm=comm)
     save(res)
     log(f"METRIC_SCORE_SHARD_OK rank {a.rank}: {len(res['samples'])} samples, {len(res['probes'])} probes")
 
@@ -108,6 +154,13 @@ def fmt(t, d=4):
     return f"{t[0]:.{d}e} ± {t[1]:.1e}"
 
 
+def label(R, k, row):
+    """Row label; a rule that fell back to another metric on some sides says on how many it is itself."""
+    if row.get("n_fallback"):
+        return f"{R}[{row['n_sides'] - row['n_fallback']}of{row['n_sides']},rest l1]/{k}"
+    return f"{R}/{k}"
+
+
 def analyze(a):
     table = {}
     for dd in a.dirs:
@@ -116,16 +169,21 @@ def analyze(a):
         out = {"meta": {k: meta[k] for k in ("ckpt", "step", "eta", "lr_eff", "rule_info")}, "rows": {}}
         for subset_name, subset in (("all", None), ("b<16", set(range(16)))):
             rows = summarize(shards, ref="cand", sample_subset=subset)
-            out["rows"][subset_name] = {f"{R}/{k}": v for (R, k), v in rows.items()}
+            for (R, k), v in rows.items():
+                v["n_fallback"] = meta["rule_info"].get(R, {}).get("n_fallback", 0)
+                v["n_sides"] = 2 * len(shards[0]["names"])
+            out["rows"][subset_name] = {label(R, k, v): v for (R, k), v in rows.items()}
         json.dump(out, open(os.path.join(dd, "summary.json"), "w"), indent=1, default=str)
         table[dd] = out
         print(f"=== {dd}  step {meta['step']}  η {meta['eta']:.4f}  ckpt {meta['ckpt']}")
         print(f"    rule info: {meta['rule_info']}")
         for key, r in out["rows"]["all"].items():
-            msg = (f"{key:14s} n={r['n_samples']:2d} N {fmt(r['N'])} N/cand {r.get('N_ratio', (float('nan'),) * 2)[0]:.4f}"
+            msg = (f"{key:14s} n={r['n_samples']:2d} n_in={r['n_within']:2d} N {fmt(r['N'])} N/cand {r.get('N_ratio', (float('nan'),) * 2)[0]:.4f}"
                    f"±{r.get('N_ratio', (0, float('nan')))[1]:.4f} χ {r['chi'][0]:.3f}±{r['chi'][1]:.3f}")
             if "pi" in r:
-                msg += f" π {r['pi']:.4e} π/cand {r.get('pi_ratio', float('nan')):.4f}"
+                msg += f" π {r['pi']:.4e}±{r.get('pi_se', float('nan')):.1e}"
+                msg += f" π/cand {r.get('pi_ratio', float('nan')):.4f}±{r.get('pi_ratio_se', float('nan')):.4f}"
+                msg += f" (split-half {r.get('pi_split_half_ratio', float('nan')):.4f})"
             if "F" in r:
                 msg += (f" F {fmt(r['F'])} F/cand {r.get('F_ratio', (float('nan'),) * 2)[0]:.4f}"
                         f"±{r.get('F_ratio', (0, float('nan')))[1]:.4f}")
@@ -136,7 +194,7 @@ def analyze(a):
                 print("      N by module: " + " ".join(f"{m} {v:.3f}" for m, v in r["module_share"].items())
                       + f" (split/N {r['split_check'][0]:.4f}, {r['n_split']} samples)")
         r16 = out["rows"]["b<16"]
-        if "l1/linR" in r16:
+        if "l1/linR" in r16 and r16["l1/linR"]["n_samples"] > 1:
             r = r16["l1/linR"]
             print(f"    b<16 (kp_test linR samples): N/cand {r['N_ratio'][0]:.4f}±{r['N_ratio'][1]:.4f}"
                   + (f" qa/cand {r['qa_ratio'][0]:.4f}±{r['qa_ratio'][1]:.4f}" if "qa_ratio" in r else "")
@@ -160,8 +218,9 @@ def main():
     r.add_argument("--split_per_rank", type=int, default=4, help="samples per rank with the per-pair split of N")
     r.add_argument("--exact", action="store_true", help="also the exact <g(w+Δ)-g(w), Δ> (one gradient pass)")
     r.add_argument("--max_samples", type=int, default=0, help="timing: only this many of this rank's samples")
-    r.add_argument("--lr", type=float, default=0.12)
-    r.add_argument("--max_steps", type=int, default=9000)
+    r.add_argument("--within_per_rank", type=int, default=0, help="samples per rank with N_in (0 = all)")
+    r.add_argument("--gn_bf16", action="store_true", help="GN central difference under bf16 autocast (kp_test)")
+    r.add_argument("--comm_dir", default="", help="shared dir for the cross-shard noise-pass reduce (nrank > 1)")
     r.add_argument("--n_batches", type=int, default=10)
     r.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     r.add_argument("--data_dir", default="/mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32")
