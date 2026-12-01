@@ -31,7 +31,7 @@ The gradient side gives the exponent of $S^*$:
 
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
-| from the gradient side, (5) | $-0.09$ | $-0.052$ |
+| from the gradient side, (5) | $-0.05$ to $-0.09$ (§11) | $-0.052$ |
 | from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.042$ |
 | measured | $-0.085$ | $-0.051$ |
 
@@ -109,7 +109,7 @@ with $m$ at the end of the mean path and $\lambda$ the same at every rank. By (1
 By (2), (3) and (4),
 $$\frac mN \propto r^{\beta-\alpha}\,\frac{S^{1-\kappa-\nu}}{\lambda(S, T)}, \qquad S^* \propto r^{(\beta-\alpha)/(\kappa+\nu)}. \tag{5}$$
 $S^*$ is rank-free exactly when $m/N$ is rank-free at fixed $S$. Two consequences fix how $m/N$ must be measured.
-- At each rank's own $S^*$ the optimum condition, with (3) and (4), fixes $m/N$ to the same value at every rank. The rank exponent therefore needs $m/N$ at one $S$ shared by all ranks, or a correction by the $S$-dependence in (5) for measurements at different $S$. That correction is $S^{-(\kappa+\nu)}$ when $\lambda \propto S$.
+- At each rank's own $S^*$ the optimum condition, with (3) and (4), fixes $m/N$ to the same value at every rank. The rank exponent therefore needs $m/N$ at one $S$ shared by all ranks, or a correction by the $S$-dependence in (5) for measurements at different $S$. That correction is $S^{-(\kappa+\nu)}$ when $\lambda \propto S$, which fails on Llama: there $m/N$ is nearly flat in $S$ (§11).
 - $m$ is taken on the mean path. At the iterate the pull back enters $\bar g$, so $\langle \bar g, \bar d\rangle$ measured there is not the $m$ of (4).
 
 ## 6. What $m/N$ depends on
@@ -582,8 +582,8 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 | $\beta-\alpha$ from the fit of (1) | $-0.06$ |
 | $\beta-\alpha$ from $(\kappa+\nu)$ times the measured exponent of $S^*$ | $-0.18$ |
 
-- The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5), which assumes $\lambda \propto S$, with $\kappa+\nu = 2.15$; it is not yet measured from gradients.
-- With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
+- The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5), which assumes $\lambda \propto S$, with $\kappa+\nu = 2.15$. With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
+- Llama gradients at two step sizes contradict that correction (below). With the Llama slopes of $\ln(m/N)$ in $\ln S$, between $-0.09$ and $+0.21$, the fixed-$S$ exponent of $m/N$ stays at $-0.10$ to $-0.11$, and the gradient side predicts $S^* \propto r^{-0.05}$. Qwen's agreement is therefore undetermined until $m/N$ is measured there at a shared $S$.
 
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
 - 1024 + 256 draws per rank.
@@ -599,6 +599,28 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
   $$\beta-\alpha = -0.051\times 2.92 = -0.149,$$
   so the gradient side predicts $S^* \propto r^{-0.052}$ against the measured $r^{-0.051}$.
 - That prediction takes the floor as $\tfrac S4 N$ with a rank-free constant, which fails on Llama (§7). With the measured constant and drained $\nu$ it becomes $r^{-0.042}$ (§1).
+
+**Llama, $S$-dependence of $m/N$** (averaged weights, buffer resampled, 256 draws; `results/assumption_tests/llama_S{0.036,0.051}/r{16,256}_ema_synbuf.json`, field `syn_m_split_over_N`; mean-path slopes from `results/assumption_tests/long_run/train_r{r}_S{S}.log` via the loaders of `scripts/analysis/measure_b.py`):
+
+| quantity | r16 | r256 |
+|---|---|---|
+| $m/N$ at $S = 0.036$ | 0.01636 | 0.01083 |
+| $m/N$ at $S = 0.051$ | 0.01588 | 0.01166 |
+| slope of $\ln(m/N)$ in $\ln S$ | $-0.09$ | $+0.21$ |
+| slope of $\ln m$ | $-0.46$ | $-0.08$ |
+| slope of $\ln N$ | $-0.38$ | $-0.29$ |
+| $\nu = 1 +$ slope of $\ln N$, by (3) | 0.62 | 0.71 |
+| $\nu$ from drained floors (§7) | 0.64 | 0.80 |
+| $-\partial\bar{\mathcal L}/\partial\ln S$ (EMA), $S$ from 0.0255 to 0.036 | 0.0102 | 0.0130 |
+| $-\partial\bar{\mathcal L}/\partial\ln S$ (EMA), $S$ from 0.036 to 0.051 | 0.0055 | 0.0059 |
+| $\psi := (-T\,\partial\bar{\mathcal L}/\partial T)/(STm)$ at $S = 0.036$ | 0.037 | 0.036 |
+| $\psi$ at $S = 0.051$ | 0.029 | 0.024 |
+
+- (5) with $\lambda \propto S$ predicts a slope of $-(\kappa+\nu) = -2.92$ for $\ln(m/N)$. The measured slopes are near zero.
+- The noise side behaves as (3) predicts: $\nu$ from the slope of $N$ matches the drained $\nu$.
+- The mean-path slope falls with $S$ (local exponent about $-1.3$ with the EMA's residual floor added back, $-1.8$ without), as (1) needs, but $m$ falls much less. So $\lambda = -\partial\bar{\mathcal L}/\partial\ln S\,/\,m$ falls with $S$ instead of rising as $S$.
+- The mean path realises only $\psi \approx 4\%$ of the first-order descent $S m$ per step, and that fraction falls with $S$. At $S = 0.036$ it is rank-free to 5%, which is why $\lambda$ is rank-free there (§7). Why so little of $Sm$ is realised is not derived.
+- Consequence: $m/N$ at each rank's own $S^*$ is not the same at every rank, because $S/\lambda(S)$ changes with $S$. Comparisons need $m/N$ at a shared $S$.
 - The fit of (1) gives $\beta-\alpha = -0.05$, within its uncertainty.
 - The exponent of $\mathrm{SNR}_f$ agrees with the separate measurement of §8 ($+0.15$).
 - Its level differs by 2–20%, from different draws and the retrained weights.
@@ -760,9 +782,9 @@ In the order they would change the conclusion:
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
 4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
-5. **$S$-dependence of $m/N$ from gradients.** The Qwen correction to fixed $S$ assumes $m/N \propto S^{-(\kappa+\nu)}$. The Llama run at $S = 0.051$ is paused with its gradient groups saved.
+5. **$S$-dependence of $m/N$ from gradients.** On Llama $m/N$ is nearly flat in $S$, against the $S^{-(\kappa+\nu)}$ that the Qwen correction assumes, because $\lambda$ is not proportional to $S$ (§11). Qwen needs $m/N$ at a shared $S$. One seed, one pair of step sizes.
 6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
-7. **Scope.** Qwen at a shared $S$ enters only through the drift correction, and AdamW not at all.
+7. **Scope.** Qwen has no gradients at a shared $S$, and AdamW none at all.
 
 ## Appendix A. The floor, equation (3)
 
