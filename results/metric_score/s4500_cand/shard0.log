@@ -1,0 +1,154 @@
+[rank 0    14s] rule cand: {'n_fallback': 0, 'median_level_stored': 0.3764297813177109}
+[rank 0    14s] rule l1: {'n_fallback': 0, 'median_level_stored': 0.3764297813177109}
+[rank 0    14s] rule I: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0    14s] rule qinv: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0   157s] model + data loaded; step 4500, η 0.5000, lr_eff 0.06000
+[rank 0   278s] pass 1 (48 of 48 noise gradients here) 121s; |ḡ| 8.4909e-02
+[rank 0   393s] pass 2 (c̄ and progress pieces over 48) 115s
+[rank 0   435s] probe 0 cand      linR  F 1.2931e+03 40s
+[rank 0   475s] probe 0 l1        linR  F 1.4085e+03 40s
+[rank 0   515s] probe 0 I         linR  F 5.1316e+03 40s
+[rank 0   555s] probe 0 qinv      linR  F 1.8978e+03 40s
+[rank 0   597s] probe 1 cand      linR  F 1.3038e+03 40s
+[rank 0   637s] probe 1 l1        linR  F 1.4242e+03 40s
+[rank 0   677s] probe 1 I         linR  F 5.4967e+03 40s
+[rank 0   717s] probe 1 qinv      linR  F 1.8956e+03 40s
+[rank 0   759s] probe 2 cand      linR  F 1.2981e+03 40s
+[rank 0   799s] probe 2 l1        linR  F 1.4176e+03 40s
+[rank 0   839s] probe 2 I         linR  F 5.1851e+03 40s
+[rank 0   879s] probe 2 qinv      linR  F 1.9170e+03 40s
+[rank 0   921s] probe 3 cand      linR  F 1.3010e+03 40s
+[rank 0   961s] probe 3 l1        linR  F 1.4206e+03 40s
+[rank 0  1001s] probe 3 I         linR  F 5.3454e+03 40s
+[rank 0  1042s] probe 3 qinv      linR  F 1.9292e+03 40s
+[rank 0  1083s] probe 4 cand      linR  F 1.2930e+03 40s
+[rank 0  1123s] probe 4 l1        linR  F 1.4095e+03 40s
+[rank 0  1163s] probe 4 I         linR  F 5.2976e+03 40s
+[rank 0  1204s] probe 4 qinv      linR  F 1.8804e+03 40s
+[rank 0  1245s] probe 5 cand      linR  F 1.3019e+03 40s
+[rank 0  1285s] probe 5 l1        linR  F 1.4209e+03 40s
+[rank 0  1326s] probe 5 I         linR  F 5.1810e+03 40s
+[rank 0  1366s] probe 5 qinv      linR  F 1.8970e+03 40s
+[rank 0  1407s] probe 6 cand      linR  F 1.3064e+03 40s
+[rank 0  1447s] probe 6 l1        linR  F 1.4302e+03 40s
+[rank 0  1488s] probe 6 I         linR  F 5.3269e+03 40s
+[rank 0  1528s] probe 6 qinv      linR  F 1.9458e+03 40s
+[rank 0  1569s] probe 7 cand      linR  F 1.3058e+03 40s
+[rank 0  1609s] probe 7 l1        linR  F 1.4281e+03 40s
+[rank 0  1650s] probe 7 I         linR  F 4.9948e+03 40s
+[rank 0  1690s] probe 7 qinv      linR  F 1.9138e+03 40s
+[rank 0  1787s] b 0 cand      linR  N 1.1681e-04 N_in 7.3095e-06 |Δ| 5.912e-01 96s
+[rank 0  1883s] b 0 l1        linR  N 1.7138e-04 N_in 1.0210e-05 |Δ| 5.905e-01 97s
+[rank 0  1980s] b 0 I         linR  N 2.0068e-02 N_in 4.2856e-03 |Δ| 6.086e-01 97s
+[rank 0  2076s] b 0 qinv      linR  N 2.2820e-03 N_in 1.5362e-04 |Δ| 5.993e-01 96s
+[rank 0  2157s] b 1 cand      linR  N 9.6012e-05 N_in 4.3944e-06 |Δ| 5.906e-01 81s
+[rank 0  2238s] b 1 l1        linR  N 1.4046e-04 N_in 6.3872e-06 |Δ| 5.900e-01 81s
+[rank 0  2318s] b 1 I         linR  N 1.9679e-02 N_in 2.7789e-03 |Δ| 6.090e-01 81s
+[rank 0  2399s] b 1 qinv      linR  N 2.0394e-03 N_in 1.3915e-04 |Δ| 5.989e-01 81s
+[rank 0  2480s] b 2 cand      linR  N 9.2871e-05 N_in 4.6275e-06 |Δ| 5.901e-01 81s
+[rank 0  2561s] b 2 l1        linR  N 1.3514e-04 N_in 6.3567e-06 |Δ| 5.893e-01 81s
+[rank 0  2641s] b 2 I         linR  N 1.6025e-02 N_in 3.2005e-03 |Δ| 6.080e-01 81s
+[rank 0  2722s] b 2 qinv      linR  N 1.7368e-03 N_in 1.0754e-04 |Δ| 5.985e-01 81s
+[rank 0  2803s] b 3 cand      linR  N 1.1276e-04 N_in 7.2598e-06 |Δ| 5.902e-01 81s
+[rank 0  2883s] b 3 l1        linR  N 1.6367e-04 N_in 9.9129e-06 |Δ| 5.896e-01 81s
+[rank 0  2964s] b 3 I         linR  N 1.9018e-02 N_in 3.0863e-03 |Δ| 6.083e-01 81s
+[rank 0  3045s] b 3 qinv      linR  N 2.1061e-03 N_in 1.4132e-04 |Δ| 5.988e-01 81s
+[rank 0  3125s] b 4 cand      linR  N 1.1509e-04 N_in 7.9383e-06 |Δ| 5.894e-01 81s
+[rank 0  3206s] b 4 l1        linR  N 1.6737e-04 N_in 1.1328e-05 |Δ| 5.885e-01 81s
+[rank 0  3287s] b 4 I         linR  N 1.9672e-02 N_in 6.2725e-03 |Δ| 6.086e-01 81s
+[rank 0  3367s] b 4 qinv      linR  N 2.1946e-03 N_in 1.7318e-04 |Δ| 5.984e-01 81s
+[rank 0  3448s] b 5 cand      linR  N 8.8947e-05 N_in 6.0346e-06 |Δ| 5.903e-01 81s
+[rank 0  3529s] b 5 l1        linR  N 1.2865e-04 N_in 8.9477e-06 |Δ| 5.897e-01 81s
+[rank 0  3610s] b 5 I         linR  N 1.4442e-02 N_in 4.3223e-03 |Δ| 6.086e-01 81s
+[rank 0  3690s] b 5 qinv      linR  N 1.6240e-03 N_in 1.6507e-04 |Δ| 5.984e-01 81s
+[rank 0  3771s] b 6 cand      linR  N 1.1312e-04 N_in 6.5092e-06 |Δ| 5.907e-01 81s
+[rank 0  3852s] b 6 l1        linR  N 1.6638e-04 N_in 1.0370e-05 |Δ| 5.898e-01 81s
+[rank 0  3932s] b 6 I         linR  N 2.3318e-02 N_in 2.6738e-03 |Δ| 6.090e-01 81s
+[rank 0  4013s] b 6 qinv      linR  N 2.6888e-03 N_in 2.6806e-04 |Δ| 5.991e-01 81s
+[rank 0  4094s] b 7 cand      linR  N 1.2138e-04 N_in 8.2717e-06 |Δ| 5.906e-01 81s
+[rank 0  4174s] b 7 l1        linR  N 1.7852e-04 N_in 1.2545e-05 |Δ| 5.902e-01 81s
+[rank 0  4255s] b 7 I         linR  N 2.2908e-02 N_in 6.7441e-03 |Δ| 6.084e-01 81s
+[rank 0  4336s] b 7 qinv      linR  N 2.6741e-03 N_in 2.1239e-04 |Δ| 5.986e-01 81s
+[rank 0  4417s] b 8 cand      linR  N 9.3425e-05 N_in 6.0848e-06 |Δ| 5.906e-01 81s
+[rank 0  4497s] b 8 l1        linR  N 1.3442e-04 N_in 9.0418e-06 |Δ| 5.897e-01 81s
+[rank 0  4578s] b 8 I         linR  N 1.4390e-02 N_in 3.9117e-03 |Δ| 6.085e-01 81s
+[rank 0  4659s] b 8 qinv      linR  N 1.5008e-03 N_in 1.7752e-04 |Δ| 5.989e-01 81s
+[rank 0  4739s] b 9 cand      linR  N 1.0499e-04 N_in 6.3250e-06 |Δ| 5.898e-01 81s
+[rank 0  4820s] b 9 l1        linR  N 1.5137e-04 N_in 8.8193e-06 |Δ| 5.891e-01 81s
+[rank 0  4901s] b 9 I         linR  N 1.5763e-02 N_in 2.7789e-03 |Δ| 6.080e-01 81s
+[rank 0  4981s] b 9 qinv      linR  N 1.7938e-03 N_in 1.4632e-04 |Δ| 5.989e-01 81s
+[rank 0  5062s] b 10 cand      linR  N 1.0383e-04 N_in 6.4548e-06 |Δ| 5.905e-01 81s
+[rank 0  5143s] b 10 l1        linR  N 1.5388e-04 N_in 9.1869e-06 |Δ| 5.898e-01 81s
+[rank 0  5224s] b 10 I         linR  N 1.4766e-02 N_in 3.1597e-03 |Δ| 6.082e-01 81s
+[rank 0  5304s] b 10 qinv      linR  N 1.6920e-03 N_in 1.4869e-04 |Δ| 5.987e-01 81s
+[rank 0  5385s] b 11 cand      linR  N 1.0415e-04 N_in 1.2952e-05 |Δ| 5.903e-01 81s
+[rank 0  5466s] b 11 l1        linR  N 1.5120e-04 N_in 1.7677e-05 |Δ| 5.899e-01 81s
+[rank 0  5546s] b 11 I         linR  N 1.8703e-02 N_in 5.9203e-03 |Δ| 6.087e-01 81s
+[rank 0  5627s] b 11 qinv      linR  N 2.0293e-03 N_in 3.3076e-04 |Δ| 5.990e-01 81s
+[rank 0  5708s] b 12 cand      linR  N 1.0330e-04 N_in 1.1814e-05 |Δ| 5.899e-01 81s
+[rank 0  5789s] b 12 l1        linR  N 1.5062e-04 N_in 1.7201e-05 |Δ| 5.896e-01 81s
+[rank 0  5869s] b 12 I         linR  N 2.0055e-02 N_in 5.0576e-03 |Δ| 6.083e-01 81s
+[rank 0  5950s] b 12 qinv      linR  N 2.2129e-03 N_in 3.5308e-04 |Δ| 5.984e-01 81s
+[rank 0  6031s] b 13 cand      linR  N 1.0876e-04 N_in 1.1325e-05 |Δ| 5.906e-01 81s
+[rank 0  6112s] b 13 l1        linR  N 1.5851e-04 N_in 1.5384e-05 |Δ| 5.900e-01 81s
+[rank 0  6192s] b 13 I         linR  N 1.7992e-02 N_in 5.3006e-03 |Δ| 6.082e-01 81s
+[rank 0  6273s] b 13 qinv      linR  N 2.1539e-03 N_in 2.2790e-04 |Δ| 5.987e-01 81s
+[rank 0  6354s] b 14 cand      linR  N 9.0772e-05 N_in 3.9367e-06 |Δ| 5.904e-01 81s
+[rank 0  6434s] b 14 l1        linR  N 1.3035e-04 N_in 5.5717e-06 |Δ| 5.898e-01 81s
+[rank 0  6515s] b 14 I         linR  N 1.4759e-02 N_in 2.9694e-03 |Δ| 6.082e-01 81s
+[rank 0  6596s] b 14 qinv      linR  N 1.5821e-03 N_in 9.8388e-05 |Δ| 5.988e-01 81s
+[rank 0  6677s] b 15 cand      linR  N 9.2936e-05 N_in 6.0559e-06 |Δ| 5.901e-01 81s
+[rank 0  6757s] b 15 l1        linR  N 1.3440e-04 N_in 8.7494e-06 |Δ| 5.894e-01 81s
+[rank 0  6838s] b 15 I         linR  N 1.5938e-02 N_in 2.5831e-03 |Δ| 6.084e-01 81s
+[rank 0  6918s] b 15 qinv      linR  N 1.6325e-03 N_in 1.5515e-04 |Δ| 5.983e-01 81s
+[rank 0  6959s] b 16 cand      linR  N 8.7308e-05 N_in nan |Δ| 5.902e-01 40s
+[rank 0  6999s] b 16 l1        linR  N 1.2500e-04 N_in nan |Δ| 5.894e-01 40s
+[rank 0  7040s] b 16 I         linR  N 1.3158e-02 N_in nan |Δ| 6.084e-01 40s
+[rank 0  7080s] b 16 qinv      linR  N 1.4232e-03 N_in nan |Δ| 5.987e-01 40s
+[rank 0  7120s] b 17 cand      linR  N 1.0197e-04 N_in nan |Δ| 5.908e-01 40s
+[rank 0  7161s] b 17 l1        linR  N 1.4967e-04 N_in nan |Δ| 5.902e-01 40s
+[rank 0  7201s] b 17 I         linR  N 1.7914e-02 N_in nan |Δ| 6.080e-01 40s
+[rank 0  7241s] b 17 qinv      linR  N 2.1049e-03 N_in nan |Δ| 5.994e-01 40s
+[rank 0  7282s] b 18 cand      linR  N 1.0416e-04 N_in nan |Δ| 5.904e-01 40s
+[rank 0  7322s] b 18 l1        linR  N 1.5256e-04 N_in nan |Δ| 5.893e-01 40s
+[rank 0  7363s] b 18 I         linR  N 1.7902e-02 N_in nan |Δ| 6.082e-01 40s
+[rank 0  7403s] b 18 qinv      linR  N 1.9641e-03 N_in nan |Δ| 5.984e-01 40s
+[rank 0  7443s] b 19 cand      linR  N 9.5682e-05 N_in nan |Δ| 5.906e-01 40s
+[rank 0  7484s] b 19 l1        linR  N 1.3785e-04 N_in nan |Δ| 5.898e-01 40s
+[rank 0  7524s] b 19 I         linR  N 1.8054e-02 N_in nan |Δ| 6.081e-01 40s
+[rank 0  7565s] b 19 qinv      linR  N 1.8440e-03 N_in nan |Δ| 5.985e-01 40s
+[rank 0  7605s] b 20 cand      linR  N 1.1923e-04 N_in nan |Δ| 5.904e-01 40s
+[rank 0  7645s] b 20 l1        linR  N 1.8017e-04 N_in nan |Δ| 5.893e-01 40s
+[rank 0  7686s] b 20 I         linR  N 1.8025e-02 N_in nan |Δ| 6.072e-01 40s
+[rank 0  7726s] b 20 qinv      linR  N 1.8937e-03 N_in nan |Δ| 5.975e-01 40s
+[rank 0  7767s] b 21 cand      linR  N 1.0069e-04 N_in nan |Δ| 5.908e-01 40s
+[rank 0  7807s] b 21 l1        linR  N 1.4690e-04 N_in nan |Δ| 5.904e-01 40s
+[rank 0  7847s] b 21 I         linR  N 1.8202e-02 N_in nan |Δ| 6.094e-01 40s
+[rank 0  7888s] b 21 qinv      linR  N 1.9388e-03 N_in nan |Δ| 5.998e-01 40s
+[rank 0  7928s] b 22 cand      linR  N 9.2946e-05 N_in nan |Δ| 5.906e-01 40s
+[rank 0  7969s] b 22 l1        linR  N 1.3327e-04 N_in nan |Δ| 5.901e-01 40s
+[rank 0  8009s] b 22 I         linR  N 1.4747e-02 N_in nan |Δ| 6.085e-01 40s
+[rank 0  8049s] b 22 qinv      linR  N 1.5728e-03 N_in nan |Δ| 5.976e-01 40s
+[rank 0  8090s] b 23 cand      linR  N 9.5665e-05 N_in nan |Δ| 5.905e-01 40s
+[rank 0  8130s] b 23 l1        linR  N 1.3849e-04 N_in nan |Δ| 5.898e-01 40s
+[rank 0  8171s] b 23 I         linR  N 1.4923e-02 N_in nan |Δ| 6.080e-01 40s
+[rank 0  8211s] b 23 qinv      linR  N 1.7385e-03 N_in nan |Δ| 5.985e-01 40s
+[rank 0  8251s] b 24 cand      linR  N 9.5555e-05 N_in nan |Δ| 5.903e-01 40s
+[rank 0  8292s] b 24 l1        linR  N 1.3908e-04 N_in nan |Δ| 5.895e-01 40s
+[rank 0  8332s] b 24 I         linR  N 1.4581e-02 N_in nan |Δ| 6.084e-01 40s
+[rank 0  8373s] b 24 qinv      linR  N 1.6866e-03 N_in nan |Δ| 5.985e-01 40s
+[rank 0  8413s] b 25 cand      linR  N 9.4300e-05 N_in nan |Δ| 5.902e-01 40s
+[rank 0  8454s] b 25 l1        linR  N 1.3642e-04 N_in nan |Δ| 5.897e-01 40s
+[rank 0  8494s] b 25 I         linR  N 1.4705e-02 N_in nan |Δ| 6.077e-01 40s
+[rank 0  8534s] b 25 qinv      linR  N 1.6799e-03 N_in nan |Δ| 5.984e-01 40s
+[rank 0  8575s] b 26 cand      linR  N 1.0639e-04 N_in nan |Δ| 5.905e-01 40s
+[rank 0  8615s] b 26 l1        linR  N 1.5100e-04 N_in nan |Δ| 5.894e-01 40s
+[rank 0  8656s] b 26 I         linR  N 1.4914e-02 N_in nan |Δ| 6.081e-01 40s
+[rank 0  8696s] b 26 qinv      linR  N 1.6479e-03 N_in nan |Δ| 5.983e-01 40s
+[rank 0  8737s] b 27 cand      linR  N 8.8409e-05 N_in nan |Δ| 5.910e-01 40s
+[rank 0  8777s] b 27 l1        linR  N 1.2777e-04 N_in nan |Δ| 5.901e-01 40s
+[rank 0  8817s] b 27 I         linR  N 1.6036e-02 N_in nan |Δ| 6.080e-01 40s
+[rank 0  8858s] b 27 qinv      linR  N 1.6980e-03 N_in nan |Δ| 5.983e-01 40s
+[rank 0  8898s] b 28 cand      linR  N 1.0146e-04 N_in nan |Δ| 5.900e-01 40s
+[rank 0  8939s] b 28 l1        linR  N 1.4969e-04 N_in nan |Δ| 5.892e-01 40s
+[rank 0  8979s] b 28 I         linR  N 1.9101e-02 N_in nan |Δ| 6.077e-01 40s

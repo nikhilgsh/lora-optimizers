@@ -1,0 +1,24 @@
+[rank 0    26s] rule cand: {'n_fallback': 0, 'median_level_stored': 0.828846275806427}
+[rank 0    26s] rule l1: {'n_fallback': 0, 'median_level_stored': 0.828846275806427}
+[rank 0    26s] rule polonlike: {'n_fallback': 186, 'median_level_stored': 0.7516591548919678}
+[rank 0    26s] rule I: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0    26s] rule qinv: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0   135s] model + data loaded; step 250, η 0.9722, lr_eff 0.11667
+[rank 0   215s] pass 1 (12 of 48 noise gradients here) 80s; |ḡ| 9.3860e-02
+[rank 0   246s] pass 2 (c̄ and progress pieces over 48) 30s
+[rank 0   288s] probe 0 cand      linR  F 3.5418e+03 40s
+[rank 0   328s] probe 0 l1        linR  F 3.7284e+03 40s
+[rank 0   368s] probe 0 polonlike linR  F 3.7125e+03 40s
+[rank 0   409s] probe 0 I         linR  F 9.2493e+03 40s
+[rank 0   449s] probe 0 qinv      linR  F 4.8966e+03 40s
+[rank 0   491s] probe 4 cand      linR  F 3.5477e+03 40s
+[rank 0   531s] probe 4 l1        linR  F 3.7266e+03 40s
+[rank 0   571s] probe 4 polonlike linR  F 3.7091e+03 40s
+[rank 0   612s] probe 4 I         linR  F 9.2255e+03 40s
+[rank 0   652s] probe 4 qinv      linR  F 4.8625e+03 40s
+[rank 0   733s] b 0 cand      linR  N 2.3209e-03 N_in 1.1721e-04 |Δ| 1.938e+00 81s
+[rank 0   814s] b 0 l1        linR  N 2.7163e-03 N_in 1.3742e-04 |Δ| 1.935e+00 81s
+[rank 0   895s] b 0 polonlike linR  N 2.6821e-03 N_in 1.3702e-04 |Δ| 1.937e+00 81s
+[rank 0   976s] b 0 I         linR  N 8.9331e-02 N_in 1.0984e-02 |Δ| 1.979e+00 81s
+[rank 0  1057s] b 0 qinv      linR  N 1.9880e-02 N_in 1.1433e-03 |Δ| 1.946e+00 81s
+[rank 0  1058s] METRIC_SCORE_SHARD_OK rank 0: 1 samples, 2 probes

@@ -1,0 +1,44 @@
+=== results/metric_score/s2000_cand  step 2000  η 0.7778  ckpt /mnt/ceph/users/nghosh/lora_ckpt/long_pair/lin_cand_lr0.12/ckpt_step2000
+    rule info: {'cand': {'n_fallback': 0, 'median_level_stored': 0.3777632564306259}, 'l1': {'n_fallback': 0, 'median_level_stored': 0.3777632564306259}, 'I': {'n_fallback': 0, 'median_level_stored': None}, 'qinv': {'n_fallback': 0, 'median_level_stored': None}}
+I/linR         n=28 n_in=16 N 3.8806e-02 ± 9.2e-04 N/cand 120.6370±1.5829 χ 0.792±0.016 π 1.5236e-02±1.6e-04 π/cand 31.6487±0.6113 (split-half 31.5882) F 7.5602e+03 ± 6.2e+01 F/cand 3.5722±0.0302
+      N by module: v_proj 0.398 down_proj 0.312 o_proj 0.146 up_proj 0.074 gate_proj 0.027 q_proj 0.024 k_proj 0.020 (split/N 1.0392, 1 samples)
+cand/linR      n=28 n_in=16 N 3.2168e-04 ± 5.2e-06 N/cand 1.0000±0.0000 χ 0.929±0.006 π 4.8141e-04±1.3e-05 π/cand 1.0000±0.0000 (split-half 1.0000) F 2.1164e+03 ± 4.1e+00 F/cand 1.0000±0.0000
+      N by module: v_proj 0.293 down_proj 0.237 o_proj 0.201 up_proj 0.161 gate_proj 0.070 k_proj 0.020 q_proj 0.018 (split/N 1.0005, 1 samples)
+l1/linR        n=28 n_in=16 N 4.6135e-04 ± 8.1e-06 N/cand 1.4342±0.0026 χ 0.930±0.006 π 5.7226e-04±1.6e-05 π/cand 1.1887±0.0021 (split-half 1.1880) F 2.3117e+03 ± 4.8e+00 F/cand 1.0923±0.0005
+      N by module: v_proj 0.312 down_proj 0.218 o_proj 0.212 up_proj 0.151 gate_proj 0.064 k_proj 0.023 q_proj 0.020 (split/N 1.0006, 1 samples)
+qinv/linR      n=28 n_in=16 N 5.1295e-03 ± 1.5e-04 N/cand 15.9461±0.2478 χ 0.909±0.008 π 1.8727e-03±5.6e-05 π/cand 3.8901±0.0504 (split-half 3.8800) F 3.0819e+03 ± 9.3e+00 F/cand 1.4562±0.0020
+      N by module: v_proj 0.373 o_proj 0.229 down_proj 0.219 up_proj 0.103 gate_proj 0.035 k_proj 0.021 q_proj 0.020 (split/N 1.0048, 1 samples)
+    b<16 (kp_test linR samples): N/cand 1.4355±0.0033 π_cs/cand 1.1881 π/cand 1.1887
+=== results/metric_score/s2000_l1  step 2000  η 0.7778  ckpt /mnt/ceph/users/nghosh/lora_ckpt/long_pair/lin_cand_l1_lr0.12/ckpt_step2000
+    rule info: {'cand': {'n_fallback': 0, 'median_level_stored': 0.3813070058822632}, 'l1': {'n_fallback': 0, 'median_level_stored': 0.3813070058822632}, 'I': {'n_fallback': 0, 'median_level_stored': None}, 'qinv': {'n_fallback': 0, 'median_level_stored': None}}
+I/linR         n=28 n_in=16 N 3.6951e-02 ± 8.8e-04 N/cand 124.0410±1.6164 χ 0.784±0.016 π 1.7016e-02±1.7e-04 π/cand 32.0064±0.5653 (split-half 32.2095) F 7.5433e+03 ± 8.2e+01 F/cand 3.5902±0.0362
+      N by module: v_proj 0.379 down_proj 0.343 o_proj 0.130 up_proj 0.072 gate_proj 0.030 q_proj 0.025 k_proj 0.021 (split/N 1.0398, 1 samples)
+cand/linR      n=28 n_in=16 N 2.9789e-04 ± 4.7e-06 N/cand 1.0000±0.0000 χ 0.932±0.006 π 5.3166e-04±1.3e-05 π/cand 1.0000±0.0000 (split-half 1.0000) F 2.1011e+03 ± 4.4e+00 F/cand 1.0000±0.0000
+      N by module: v_proj 0.262 down_proj 0.250 o_proj 0.196 up_proj 0.172 gate_proj 0.079 k_proj 0.022 q_proj 0.019 (split/N 0.9999, 1 samples)
+l1/linR        n=28 n_in=16 N 4.1838e-04 ± 6.9e-06 N/cand 1.4044±0.0021 χ 0.933±0.005 π 6.2970e-04±1.6e-05 π/cand 1.1844±0.0018 (split-half 1.1845) F 2.2781e+03 ± 4.7e+00 F/cand 1.0843±0.0004
+      N by module: v_proj 0.282 down_proj 0.232 o_proj 0.207 up_proj 0.161 gate_proj 0.072 k_proj 0.024 q_proj 0.022 (split/N 0.9999, 1 samples)
+qinv/linR      n=28 n_in=16 N 4.6499e-03 ± 1.2e-04 N/cand 15.6092±0.2119 χ 0.909±0.007 π 2.0339e-03±5.7e-05 π/cand 3.8256±0.0472 (split-half 3.8228) F 3.0201e+03 ± 4.6e+00 F/cand 1.4374±0.0035
+      N by module: v_proj 0.359 down_proj 0.230 o_proj 0.217 up_proj 0.109 gate_proj 0.040 k_proj 0.023 q_proj 0.021 (split/N 1.0035, 1 samples)
+    b<16 (kp_test linR samples): N/cand 1.4048±0.0028 π_cs/cand 1.1845 π/cand 1.1844
+=== results/metric_score/s4500_cand  step 4500  η 0.5000  ckpt /mnt/ceph/users/nghosh/lora_ckpt/sharpen_decay/lin_cand_lr0.12/keep/ckpt_step4500
+    rule info: {'cand': {'n_fallback': 0, 'median_level_stored': 0.3764297813177109}, 'l1': {'n_fallback': 0, 'median_level_stored': 0.3764297813177109}, 'I': {'n_fallback': 0, 'median_level_stored': None}, 'qinv': {'n_fallback': 0, 'median_level_stored': None}}
+I/linR         n=28 n_in=16 N 1.7166e-02 ± 5.0e-04 N/cand 169.1608±3.3546 χ 0.774±0.018 π 7.8736e-03±1.2e-04 π/cand 44.2137±1.5376 (split-half 43.7345) F 5.2449e+03 ± 5.4e+01 F/cand 4.0333±0.0417
+      N by module: v_proj 0.393 down_proj 0.350 o_proj 0.131 up_proj 0.064 gate_proj 0.023 q_proj 0.020 k_proj 0.018 (split/N 1.0228, 1 samples)
+cand/linR      n=28 n_in=16 N 1.0148e-04 ± 1.9e-06 N/cand 1.0000±0.0000 χ 0.929±0.006 π 1.7808e-04±8.5e-06 π/cand 1.0000±0.0000 (split-half 1.0000) F 1.3004e+03 ± 1.9e+00 F/cand 1.0000±0.0000
+      N by module: v_proj 0.278 down_proj 0.247 o_proj 0.194 up_proj 0.167 gate_proj 0.075 k_proj 0.022 q_proj 0.019 (split/N 0.9995, 1 samples)
+l1/linR        n=28 n_in=16 N 1.4766e-04 ± 2.9e-06 N/cand 1.4551±0.0036 χ 0.931±0.005 π 2.1246e-04±1.0e-05 π/cand 1.1930±0.0037 (split-half 1.1923) F 1.4199e+03 ± 2.8e+00 F/cand 1.0919±0.0006
+      N by module: v_proj 0.303 down_proj 0.226 o_proj 0.203 up_proj 0.155 gate_proj 0.067 k_proj 0.024 q_proj 0.021 (split/N 0.9994, 1 samples)
+qinv/linR      n=28 n_in=16 N 1.8977e-03 ± 6.1e-05 N/cand 18.7002±0.3940 χ 0.906±0.008 π 7.5652e-04±3.9e-05 π/cand 4.2482±0.0764 (split-half 4.2162) F 1.9096e+03 ± 7.4e+00 F/cand 1.4685±0.0048
+      N by module: v_proj 0.384 down_proj 0.224 o_proj 0.220 up_proj 0.099 gate_proj 0.033 k_proj 0.022 q_proj 0.019 (split/N 1.0010, 1 samples)
+    b<16 (kp_test linR samples): N/cand 1.4564±0.0032 π_cs/cand 1.1924 π/cand 1.1930
+=== results/metric_score/s4500_l1  step 4500  η 0.5000  ckpt /mnt/ceph/users/nghosh/lora_ckpt/sharpen_decay/lin_cand_l1_lr0.12/keep/ckpt_step4500
+    rule info: {'cand': {'n_fallback': 0, 'median_level_stored': 0.38328272104263306}, 'l1': {'n_fallback': 0, 'median_level_stored': 0.38328272104263306}, 'I': {'n_fallback': 0, 'median_level_stored': None}, 'qinv': {'n_fallback': 0, 'median_level_stored': None}}
+I/linR         n=28 n_in=16 N 1.5908e-02 ± 5.0e-04 N/cand 175.1351±3.3787 χ 0.771±0.017 π 7.7015e-03±9.9e-05 π/cand 43.1928±1.2711 (split-half 42.5436) F 5.0608e+03 ± 3.4e+01 F/cand 3.9342±0.0295
+      N by module: v_proj 0.395 down_proj 0.354 o_proj 0.121 up_proj 0.065 gate_proj 0.026 q_proj 0.021 k_proj 0.019 (split/N 1.0198, 1 samples)
+cand/linR      n=28 n_in=16 N 9.0834e-05 ± 1.7e-06 N/cand 1.0000±0.0000 χ 0.932±0.006 π 1.7831e-04±7.1e-06 π/cand 1.0000±0.0000 (split-half 1.0000) F 1.2863e+03 ± 2.7e+00 F/cand 1.0000±0.0000
+      N by module: down_proj 0.258 v_proj 0.241 o_proj 0.186 up_proj 0.183 gate_proj 0.088 k_proj 0.023 q_proj 0.021 (split/N 1.0000, 1 samples)
+l1/linR        n=28 n_in=16 N 1.2853e-04 ± 2.5e-06 N/cand 1.4150±0.0025 χ 0.933±0.005 π 2.1113e-04±8.5e-06 π/cand 1.1841±0.0024 (split-half 1.1863) F 1.3949e+03 ± 2.5e+00 F/cand 1.0844±0.0005
+      N by module: v_proj 0.266 down_proj 0.238 o_proj 0.197 up_proj 0.171 gate_proj 0.079 k_proj 0.026 q_proj 0.023 (split/N 0.9999, 1 samples)
+qinv/linR      n=28 n_in=16 N 1.6454e-03 ± 5.6e-05 N/cand 18.1145±0.3855 χ 0.904±0.007 π 7.4633e-04±3.1e-05 π/cand 4.1857±0.0652 (split-half 4.1731) F 1.8624e+03 ± 3.7e+00 F/cand 1.4479±0.0029
+      N by module: v_proj 0.378 down_proj 0.228 o_proj 0.206 up_proj 0.106 gate_proj 0.039 k_proj 0.023 q_proj 0.020 (split/N 1.0009, 1 samples)
+    b<16 (kp_test linR samples): N/cand 1.4172±0.0032 π_cs/cand 1.1862 π/cand 1.1841

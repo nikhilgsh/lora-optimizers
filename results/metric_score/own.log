@@ -1,0 +1,8 @@
+l1@results/metric_score/s2000_l1 / cand@results/metric_score/s2000_cand (linR)
+  pi  A 6.2970e-04 ± 1.6e-05  B 4.8141e-04 ± 1.3e-05  ratio 1.3080 ± 0.0487 (unpaired)
+  N   A 4.1838e-04 ± 6.9e-06  B 3.2168e-04 ± 5.2e-06  ratio 1.3006 ± 0.0302 (unpaired)  paired-by-index 1.3006 ± 0.0101 (n=28)
+  F   A 2.2781e+03 ± 4.7e+00  B 2.1164e+03 ± 4.1e+00  ratio 1.0764 ± 0.0030 (unpaired)  paired-by-index 1.0764 ± 0.0026 (n=8)
+l1@results/metric_score/s4500_l1 / cand@results/metric_score/s4500_cand (linR)
+  pi  A 2.1113e-04 ± 8.5e-06  B 1.7808e-04 ± 8.5e-06  ratio 1.1856 ± 0.0736 (unpaired)
+  N   A 1.2853e-04 ± 2.5e-06  B 1.0148e-04 ± 1.9e-06  ratio 1.2665 ± 0.0336 (unpaired)  paired-by-index 1.2665 ± 0.0151 (n=28)
+  F   A 1.3949e+03 ± 2.5e+00  B 1.3004e+03 ± 1.9e+00  ratio 1.0727 ± 0.0024 (unpaired)  paired-by-index 1.0727 ± 0.0021 (n=8)

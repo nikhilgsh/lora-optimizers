@@ -1,0 +1,27 @@
+[rank 1     2s] rule cand: {'n_fallback': 0, 'median_level_stored': 0.3777632564306259}
+[rank 1     2s] rule l1: {'n_fallback': 0, 'median_level_stored': 0.3777632564306259}
+[rank 1     2s] rule I: {'n_fallback': 0, 'median_level_stored': None}
+[rank 1     2s] rule qinv: {'n_fallback': 0, 'median_level_stored': None}
+[rank 1    24s] model + data loaded; step 2000, η 0.7778, lr_eff 0.09333
+[rank 1   147s] pass 1 (48 noise gradients) 123s; |ḡ| 8.8357e-02
+[rank 1   254s] pass 2 (c̄ over 48) 107s
+[rank 1   303s] b 1 cand      linR  N 3.7176e-04 N_in 5.0324e-05 |Δ| 1.021e+00 49s
+[rank 1   352s] b 1 l1        linR  N 5.2153e-04 N_in 5.7164e-05 |Δ| 1.019e+00 49s
+[rank 1   400s] b 1 I         linR  N 4.5093e-02 N_in 6.3556e-03 |Δ| 1.049e+00 49s
+[rank 1   449s] b 1 qinv      linR  N 6.0689e-03 N_in 3.9004e-04 |Δ| 1.033e+00 49s
+[rank 1   498s] b 5 cand      linR  N 3.4836e-04 N_in 5.8574e-05 |Δ| 1.021e+00 49s
+[rank 1   547s] b 5 l1        linR  N 4.8586e-04 N_in 6.9137e-05 |Δ| 1.019e+00 49s
+[rank 1   596s] b 5 I         linR  N 3.9463e-02 N_in 1.0498e-02 |Δ| 1.048e+00 49s
+[rank 1   644s] b 5 qinv      linR  N 5.3148e-03 N_in 5.5284e-04 |Δ| 1.033e+00 49s
+[rank 1   693s] b 9 cand      linR  N 3.7972e-04 N_in 5.4683e-05 |Δ| 1.020e+00 49s
+[rank 1   742s] b 9 l1        linR  N 5.2051e-04 N_in 6.2635e-05 |Δ| 1.018e+00 49s
+[rank 1   791s] b 9 I         linR  N 3.6425e-02 N_in 5.8758e-03 |Δ| 1.048e+00 49s
+[rank 1   839s] b 9 qinv      linR  N 4.8425e-03 N_in 4.3836e-04 |Δ| 1.033e+00 49s
+[rank 1   888s] b 13 cand      linR  N 3.7568e-04 N_in 7.1178e-05 |Δ| 1.021e+00 49s
+[rank 1   937s] b 13 l1        linR  N 5.2056e-04 N_in 8.3279e-05 |Δ| 1.019e+00 49s
+[rank 1   986s] b 13 I         linR  N 4.0216e-02 N_in 1.0368e-02 |Δ| 1.048e+00 49s
+[rank 1  1034s] b 13 qinv      linR  N 5.4894e-03 N_in 6.1299e-04 |Δ| 1.033e+00 49s
+[rank 1  1067s] b 17 cand      linR  N 3.8061e-04 N_in 4.7326e-05 |Δ| 1.020e+00 33s
+[rank 1  1100s] b 17 l1        linR  N 5.3113e-04 N_in 5.1646e-05 |Δ| 1.019e+00 33s
+[rank 1  1133s] b 17 I         linR  N 4.0581e-02 N_in 4.8748e-03 |Δ| 1.048e+00 33s
+[rank 1  1166s] b 17 qinv      linR  N 6.0584e-03 N_in 3.0375e-04 |Δ| 1.033e+00 33s

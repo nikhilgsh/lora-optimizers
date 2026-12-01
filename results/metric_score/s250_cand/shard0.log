@@ -1,0 +1,69 @@
+[rank 0    22s] rule cand: {'n_fallback': 0, 'median_level_stored': 0.828846275806427}
+[rank 0    22s] rule l1: {'n_fallback': 0, 'median_level_stored': 0.828846275806427}
+[rank 0    22s] rule polonlike: {'n_fallback': 186, 'median_level_stored': 0.7516591548919678}
+[rank 0    22s] rule I: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0    22s] rule qinv: {'n_fallback': 0, 'median_level_stored': None}
+[rank 0    67s] model + data loaded; step 250, η 0.9722, lr_eff 0.11667
+[rank 0   195s] pass 1 (48 noise gradients) 128s; |ḡ| 9.3858e-02
+[rank 0   305s] pass 2 (c̄ over 48) 110s
+[rank 0   391s] b 0 cand      linR  N 2.3790e-03 N_in 1.6426e-04 qa 2.3115e-03 |Δ| 1.938e+00 67s
+[rank 0   458s] b 0 l1        linR  N 2.7730e-03 N_in 1.8260e-04 qa 2.7102e-03 |Δ| 1.935e+00 67s
+[rank 0   525s] b 0 polonlike linR  N 2.7389e-03 N_in 1.8106e-04 qa 2.6757e-03 |Δ| 1.937e+00 67s
+[rank 0   592s] b 0 I         linR  N 8.9444e-02 N_in 1.0988e-02 qa 1.0656e-01 |Δ| 1.979e+00 67s
+[rank 0   659s] b 0 qinv      linR  N 1.9984e-02 N_in 1.1934e-03 qa 2.0765e-02 |Δ| 1.946e+00 67s
+[rank 0   726s] b 4 cand      linR  N 2.4045e-03 N_in 1.8502e-04 qa 2.2004e-03 |Δ| 1.938e+00 67s
+[rank 0   793s] b 4 l1        linR  N 2.7885e-03 N_in 2.0030e-04 qa 2.5594e-03 |Δ| 1.935e+00 67s
+[rank 0   859s] b 4 polonlike linR  N 2.7606e-03 N_in 1.9756e-04 qa 2.5327e-03 |Δ| 1.937e+00 67s
+[rank 0   926s] b 4 I         linR  N 8.4676e-02 N_in 1.3303e-02 qa 9.1629e-02 |Δ| 1.979e+00 67s
+[rank 0   993s] b 4 qinv      linR  N 1.9364e-02 N_in 1.1447e-03 qa 1.8615e-02 |Δ| 1.946e+00 67s
+[rank 0  1060s] b 8 cand      linR  N 2.1500e-03 N_in 1.5187e-04 qa 2.0835e-03 |Δ| 1.938e+00 67s
+[rank 0  1127s] b 8 l1        linR  N 2.5096e-03 N_in 1.7233e-04 qa 2.4396e-03 |Δ| 1.935e+00 67s
+[rank 0  1194s] b 8 polonlike linR  N 2.4756e-03 N_in 1.7131e-04 qa 2.4103e-03 |Δ| 1.937e+00 67s
+[rank 0  1261s] b 8 I         linR  N 8.0120e-02 N_in 1.0252e-02 qa 8.7185e-02 |Δ| 1.979e+00 67s
+[rank 0  1328s] b 8 qinv      linR  N 1.7680e-02 N_in 1.2972e-03 qa 1.8013e-02 |Δ| 1.946e+00 67s
+[rank 0  1394s] b 12 cand      linR  N 2.0807e-03 N_in 2.5308e-04 qa 1.9077e-03 |Δ| 1.935e+00 67s
+[rank 0  1461s] b 12 l1        linR  N 2.4235e-03 N_in 2.9210e-04 qa 2.2327e-03 |Δ| 1.932e+00 67s
+[rank 0  1528s] b 12 polonlike linR  N 2.3948e-03 N_in 2.9019e-04 qa 2.2043e-03 |Δ| 1.935e+00 67s
+[rank 0  1595s] b 12 I         linR  N 8.2180e-02 N_in 1.3863e-02 qa 9.5813e-02 |Δ| 1.977e+00 67s
+[rank 0  1662s] b 12 qinv      linR  N 1.7139e-02 N_in 2.0246e-03 qa 1.7343e-02 |Δ| 1.943e+00 67s
+[rank 0  1713s] b 16 cand      linR  N 2.0251e-03 N_in 1.5153e-04 qa 1.9038e-03 |Δ| 1.937e+00 51s
+[rank 0  1764s] b 16 l1        linR  N 2.3462e-03 N_in 1.6569e-04 qa 2.2163e-03 |Δ| 1.934e+00 51s
+[rank 0  1815s] b 16 polonlike linR  N 2.3171e-03 N_in 1.6368e-04 qa 2.1897e-03 |Δ| 1.936e+00 51s
+[rank 0  1866s] b 16 I         linR  N 7.3442e-02 N_in 1.0095e-02 qa 8.7950e-02 |Δ| 1.977e+00 51s
+[rank 0  1917s] b 16 qinv      linR  N 1.6361e-02 N_in 1.1231e-03 qa 1.6181e-02 |Δ| 1.944e+00 51s
+[rank 0  1968s] b 20 cand      linR  N 2.1497e-03 N_in 1.1088e-04 qa 2.0648e-03 |Δ| 1.938e+00 51s
+[rank 0  2020s] b 20 l1        linR  N 2.5072e-03 N_in 1.2007e-04 qa 2.4155e-03 |Δ| 1.935e+00 51s
+[rank 0  2071s] b 20 polonlike linR  N 2.4690e-03 N_in 1.2066e-04 qa 2.3828e-03 |Δ| 1.937e+00 51s
+[rank 0  2122s] b 20 I         linR  N 8.1455e-02 N_in 7.2860e-03 qa 8.7672e-02 |Δ| 1.977e+00 51s
+[rank 0  2173s] b 20 qinv      linR  N 1.8142e-02 N_in 7.3428e-04 qa 1.7973e-02 |Δ| 1.945e+00 51s
+[rank 0  2224s] b 24 cand      linR  N 1.7074e-03 N_in 1.2474e-04 qa 1.6192e-03 |Δ| 1.937e+00 51s
+[rank 0  2275s] b 24 l1        linR  N 1.9973e-03 N_in 1.3985e-04 qa 1.9022e-03 |Δ| 1.934e+00 51s
+[rank 0  2326s] b 24 polonlike linR  N 1.9735e-03 N_in 1.4116e-04 qa 1.8772e-03 |Δ| 1.936e+00 51s
+[rank 0  2377s] b 24 I         linR  N 6.2727e-02 N_in 8.2173e-03 qa 7.2550e-02 |Δ| 1.978e+00 51s
+[rank 0  2428s] b 24 qinv      linR  N 1.3595e-02 N_in 9.1026e-04 qa 1.3533e-02 |Δ| 1.944e+00 51s
+[rank 0  2479s] b 28 cand      linR  N 2.1490e-03 N_in 1.3778e-04 qa 2.0751e-03 |Δ| 1.937e+00 51s
+[rank 0  2531s] b 28 l1        linR  N 2.5088e-03 N_in 1.5341e-04 qa 2.4290e-03 |Δ| 1.934e+00 51s
+[rank 0  2582s] b 28 polonlike linR  N 2.4768e-03 N_in 1.5325e-04 qa 2.3971e-03 |Δ| 1.937e+00 51s
+[rank 0  2633s] b 28 I         linR  N 7.9740e-02 N_in 8.8657e-03 qa 9.2527e-02 |Δ| 1.978e+00 51s
+[rank 0  2684s] b 28 qinv      linR  N 1.8652e-02 N_in 9.6828e-04 qa 1.9077e-02 |Δ| 1.945e+00 51s
+[rank 0  2701s] probe 0 cand      linR  F 8.6196e+04
+[rank 0  2717s] probe 0 l1        linR  F 9.0196e+04
+[rank 0  2733s] probe 0 polonlike linR  F 9.2548e+04
+[rank 0  2749s] probe 0 I         linR  F 4.7378e+04
+[rank 0  2765s] probe 0 qinv      linR  F 6.7052e+04
+[rank 0  2783s] probe 4 cand      linR  F 8.7032e+04
+[rank 0  2799s] probe 4 l1        linR  F 8.7565e+04
+[rank 0  2815s] probe 4 polonlike linR  F 9.1326e+04
+[rank 0  2831s] probe 4 I         linR  F 4.8426e+04
+[rank 0  2847s] probe 4 qinv      linR  F 6.6763e+04
+[rank 0  2864s] probe 8 cand      linR  F 8.8568e+04
+[rank 0  2880s] probe 8 l1        linR  F 8.7847e+04
+[rank 0  2897s] probe 8 polonlike linR  F 9.0327e+04
+[rank 0  2913s] probe 8 I         linR  F 4.6839e+04
+[rank 0  2929s] probe 8 qinv      linR  F 6.8904e+04
+[rank 0  2946s] probe 12 cand      linR  F 8.5186e+04
+[rank 0  2962s] probe 12 l1        linR  F 9.2834e+04
+[rank 0  2978s] probe 12 polonlike linR  F 8.9850e+04
+[rank 0  2994s] probe 12 I         linR  F 4.7682e+04
+[rank 0  3011s] probe 12 qinv      linR  F 6.8478e+04
+[rank 0  3011s] METRIC_SCORE_SHARD_OK rank 0: 8 samples, 4 probes

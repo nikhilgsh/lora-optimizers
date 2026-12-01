@@ -1,0 +1,8 @@
+=== results/metric_score/s250_cand_fp32  step 250  η 0.9722  ckpt /mnt/ceph/users/nghosh/lora_ckpt/t_vs_gn/redo/lin_cand_lr0.12/ckpt250
+    rule info: {'cand': {'n_fallback': 0, 'median_level_stored': 0.828846275806427}, 'l1': {'n_fallback': 0, 'median_level_stored': 0.828846275806427}, 'polonlike': {'n_fallback': 186, 'median_level_stored': 0.7516591548919678}, 'I': {'n_fallback': 0, 'median_level_stored': None}, 'qinv': {'n_fallback': 0, 'median_level_stored': None}}
+I/linR         n= 4 n_in= 4 N 7.7806e-02 ± 4.3e-03 N/cand 39.3171±0.7987 χ 0.882±0.006 π 3.4866e-02±4.1e-04 π/cand 12.6684±0.1448 (split-half 12.6604) F 9.2250e+03 ± 8.2e+01 F/cand 2.6044±0.0219
+cand/linR      n= 4 n_in= 4 N 1.9789e-03 ± 1.1e-04 N/cand 1.0000±0.0000 χ 0.954±0.005 π 2.7522e-03±5.6e-05 π/cand 1.0000±0.0000 (split-half 1.0000) F 3.5421e+03 ± 4.8e+00 F/cand 1.0000±0.0000
+l1/linR        n= 4 n_in= 4 N 2.3169e-03 ± 1.3e-04 N/cand 1.1708±0.0012 χ 0.954±0.005 π 2.9767e-03±6.1e-05 π/cand 1.0816±0.0005 (split-half 1.0816) F 3.7235e+03 ± 5.4e+00 F/cand 1.0512±0.0005
+polonlike[38of224,rest l1]/linR n= 4 n_in= 4 N 2.2893e-03 ± 1.3e-04 N/cand 1.1568±0.0013 χ 0.954±0.005 π 2.9601e-03±6.0e-05 π/cand 1.0755±0.0006 (split-half 1.0753) F 3.7099e+03 ± 5.1e+00 F/cand 1.0474±0.0004
+qinv/linR      n= 4 n_in= 4 N 1.6924e-02 ± 1.1e-03 N/cand 8.5520±0.1660 χ 0.946±0.004 π 7.9862e-03±1.9e-04 π/cand 2.9018±0.0290 (split-half 2.9017) F 4.8553e+03 ± 1.4e+01 F/cand 1.3707±0.0026
+    b<16 (kp_test linR samples): N/cand 1.1708±0.0012 π_cs/cand 1.0817 π/cand 1.0816
