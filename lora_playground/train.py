@@ -2832,7 +2832,7 @@ def damped_theta_event(rec):
     import statistics
     by = {}
     for x in rec["sides"]:
-        parts = x["pair"].split(".")
+        parts = [q.split("[")[0] for q in x["pair"].split(".")]
         leaf = next((q for q in reversed(parts) if q.endswith("_proj")), parts[-1])
         by.setdefault(f"{leaf}.{x['side']}", []).append(x)
     mods = {k: {"theta_median": statistics.median(v["theta"] for v in xs),
