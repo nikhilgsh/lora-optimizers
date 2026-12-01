@@ -250,13 +250,27 @@ def test_measure_mean_map_on_a_tiny_lm(monkeypatch):
     monkeypatch.setenv("LORA_SHARP_MEAN_SLQ", "2")
     monkeypatch.setenv("LORA_SHARP_MEAN_TOPK", "6")
     res = {}
-    for damp in (1e-3, 1e-1):
+    for damp, bseq in ((1e-3, 16.0), (1e-1, 16.0), (1e-3, 64.0)):
+        monkeypatch.setenv("LORA_SHARP_BSEQ", str(bseq))
         probe = ps.HeldoutProbe(model, cap["params"], ctx, masks)
         try:
-            res[damp] = ps.measure(o, cap, deltas, probe, damping=damp, lanczos_iters=8, jvp_factors=2)
+            res[damp, bseq] = ps.measure(o, cap, deltas, probe, damping=damp, lanczos_iters=8, jvp_factors=2)
         finally:
             probe.restore()
-    r = res[1e-3]
+    # DE gain is homogeneous of degree -1/2 in the step noise: 4x the noise units per step doubles P_eff
+    # (edge and trace) and quarters c
+    r4 = res[1e-3, 64.0]
+    r = res[1e-3, 16.0]
+    assert r4["edge_ratio_mean_n24"] == pytest.approx(2 * r["edge_ratio_mean_n24"], rel=1e-3)
+    assert r4["c_mean_n24"] == pytest.approx(r["c_mean_n24"] / 4, rel=1e-2)
+    monkeypatch.delenv("LORA_SHARP_BSEQ")
+    probe = ps.HeldoutProbe(model, cap["params"], ctx, masks)
+    try:
+        with pytest.raises(ValueError, match="LORA_SHARP_BSEQ"):
+            ps.measure(o, cap, deltas, probe, damping=1e-3, lanczos_iters=8, jvp_factors=2)
+    finally:
+        probe.restore()
+    res[1e-1] = res[1e-1, 16.0]
     assert r["n_ctx_curvature"] == 8
     for n in (12, 24):
         assert r[f"lambda_top_mean_n{n}"][0] > 0

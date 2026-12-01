@@ -705,6 +705,20 @@ def per_sequence_grads(probe: HeldoutProbe, xs, idx):
         yield [g.float() for g in gs]
 
 
+def _bseq_from_env() -> float:
+    """Held-out noise units (documents) per optimizer step; no default, since the slot count is wrong by the
+    documents-per-slot factor (see `measure`)."""
+    import os
+    v = os.environ.get("LORA_SHARP_BSEQ")
+    if not v:
+        raise ValueError("LORA_SHARP_MEAN=1 needs LORA_SHARP_BSEQ = documents per optimizer step "
+                         "(batch x accum x docs per packed slot), not the packed-slot count")
+    b = float(v)
+    if not b > 0:
+        raise ValueError(f"LORA_SHARP_BSEQ must be positive, got {v!r}")
+    return b
+
+
 def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lanczos_iters: int = 20,
             topk: int = 4, jvp_factors: int = 8, seed: int = 0, line_search: bool = True,
             basis_budget: float = 2e9) -> dict:
@@ -714,7 +728,11 @@ def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lan
       LORA_SHARP_GN_CTX=n      curvature, Lanczos and line search on the first n held-out contexts only; the noise
                                spectra use all of probe's contexts (train.py --sharpness_ctx)
       LORA_SHARP_NOISE_N=a,b   sample sizes (sequences) at which the noise spectra and the mean edge are reported
-      LORA_SHARP_BSEQ=16       sequences per optimizer step (batch_size x grad_accum_steps)
+      LORA_SHARP_BSEQ=d        REQUIRED with LORA_SHARP_MEAN=1: held-out noise units per optimizer step. Each held-out
+                               context is one document (PadToMaxCollator), so d = documents per step =
+                               batch_size x grad_accum_steps x documents per packed slot, not the slot count (16
+                               slots x 3.85 docs = 61.6 on opc/openmath B16, results/trace_reconcile/). The DE gain is
+                               homogeneous of degree -1/2 in the noise, so a slot count reads P_eff low by sqrt(d/16).
       LORA_SHARP_REALIZED=0    skip the per-sample Lanczos (keeps the checks and the line search)
       LORA_SHARP_MEAN_ITERS=m  Lanczos iterations of the mean map (default lanczos_iters); LORA_SHARP_MEAN_TOPK=k
                                eigenvalues reported; all Ritz values and their start-vector weights are logged
@@ -735,7 +753,7 @@ def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lan
         if os.environ.get("LORA_SHARP_MEAN", "0") == "1":
             ns = [int(x) for x in os.environ.get("LORA_SHARP_NOISE_N", str(len(probe.ctx))).split(",")]
             out.update(_measure_mean(opt, cap, deltas, probe, gprobe, ns=ns, lanczos_iters=lanczos_iters, topk=topk,
-                                     b_seq=float(os.environ.get("LORA_SHARP_BSEQ", "16")), seed=seed,
+                                     b_seq=_bseq_from_env(), seed=seed,
                                      basis_budget=basis_budget))
     finally:
         if gprobe is not probe:
