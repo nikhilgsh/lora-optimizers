@@ -22,7 +22,7 @@ import time
 import torch
 
 from lora_playground.applied_metric import Checkpoint
-from lora_playground.metric_score import (RULES, LoraLLMNet, Scorer, ScoreState, eta_linear, psd_pow, score_shard,
+from lora_playground.metric_score import (RULES, LoraLLMNet, Metric, Scorer, ScoreState, eta_linear, psd_pow, score_shard,
                                           summarize)
 
 
@@ -38,16 +38,25 @@ def run(a):
     rules = a.rules.split(",")
     kinds = a.kinds.split(",")
     n_pairs = len(ck.ps)
+    pre = torch.load(a.prep, weights_only=False) if a.prep else None
+    if pre is not None:
+        assert pre["ckpt"] == a.ckpt, (pre["ckpt"], a.ckpt)
     metrics, info = {}, {}
     for R in rules:
-        metrics[R] = {(i, s): RULES[R](state, i, s) for i in range(n_pairs) for s in "AB"}
+        if pre is not None and R in pre["metrics"]:
+            metrics[R] = {k: Metric(*(t.to(dev) if t is not None else None for t in v[:3]), info=v[3])
+                          for k, v in pre["metrics"][R].items()}
+        else:
+            metrics[R] = {(i, s): RULES[R](state, i, s) for i in range(n_pairs) for s in "AB"}
         fb = [m.info.get("fallback") for m in metrics[R].values()]
         ls = [m.info["l"] for m in metrics[R].values() if "l" in m.info]
         info[R] = {"n_fallback": sum(bool(x) for x in fb if x is not None),
                    "median_level_stored": statistics.median(ls) if ls else None}
         log(f"rule {R}: {info[R]}")
     Cr_isqrt = {}
-    if "lin" in kinds:
+    if "lin" in kinds and pre is not None:
+        Cr_isqrt = {k: v.to(dev) for k, v in pre["Cr_isqrt"].items()}
+    elif "lin" in kinds:
         for i in range(n_pairs):
             for s in "AB":
                 mom = state.moments(i, s)
@@ -72,6 +81,27 @@ def run(a):
                       exact=a.exact, log=log, save=save)
     save(res)
     log(f"METRIC_SCORE_SHARD_OK rank {a.rank}: {len(res['samples'])} samples, {len(res['probes'])} probes")
+
+
+def prep(a):
+    """Build the share-dependent factors once (the shares are ~13 GB per dir): polon-like (Dinv, U, λ, info) on every
+    side and lin's Cr^-1/2 on the sides with shares, saved on CPU for `run --prep`."""
+    t0 = time.time()
+    ck = Checkpoint(a.ckpt)
+    state = ScoreState(ck, a.shares.split(","), dev=torch.device("cuda"), dtype=torch.float32)
+    out = {"ckpt": a.ckpt, "metrics": {"polonlike": {}}, "Cr_isqrt": {}}
+    cpu = lambda t: None if t is None else t.cpu()
+    for i in range(len(ck.ps)):
+        for s in "AB":
+            m = RULES["polonlike"](state, i, s)
+            out["metrics"]["polonlike"][(i, s)] = (cpu(m.Dinv), cpu(m.U), cpu(m.lam), m.info)
+            mom = state.moments(i, s)
+            if mom is not None:
+                out["Cr_isqrt"][(i, s)] = psd_pow(mom[1], -0.5).float().cpu()
+                print(f"side {i}{s}: {m.info} {time.time() - t0:.0f}s", flush=True)
+            state._mom.clear()
+    torch.save(out, a.out)
+    print(f"PREP_OK {len(out['Cr_isqrt'])} sides with shares -> {a.out} {time.time() - t0:.0f}s", flush=True)
 
 
 def fmt(t, d=4):
@@ -135,10 +165,15 @@ def main():
     r.add_argument("--n_batches", type=int, default=10)
     r.add_argument("--model", default="meta-llama/Llama-3.2-1B")
     r.add_argument("--data_dir", default="/mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32")
+    r.add_argument("--prep", default="", help="cache from `prep` (polon-like factors, lin's Cr) for this ckpt")
+    pp = sub.add_parser("prep")
+    pp.add_argument("--ckpt", required=True)
+    pp.add_argument("--shares", required=True)
+    pp.add_argument("--out", required=True)
     an = sub.add_parser("analyze")
     an.add_argument("dirs", nargs="+")
     a = ap.parse_args()
-    run(a) if a.cmd == "run" else analyze(a)
+    {"run": run, "prep": prep, "analyze": analyze}[a.cmd](a)
 
 
 if __name__ == "__main__":
