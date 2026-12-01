@@ -60,6 +60,8 @@ that P0 sets to 0, so H~ describes the ideal-msign DiMuon. PoLoRA's 8-step Gram 
 """
 from __future__ import annotations
 
+# SPLIT: select=GN contexts [0, n_gn); evaluate=noise contexts [n_gn, N)
+
 import math
 import time
 from dataclasses import dataclass, field
@@ -693,6 +695,29 @@ def mean_half(parts, zs):
     return res
 
 
+def noise_probe(probe: HeldoutProbe, gprobe: HeldoutProbe, allow_overlap: bool = False) -> HeldoutProbe:
+    """Shallow view of `probe` restricted to the contexts NOT in the GN probe `gprobe` (ctx, masks, ntok sliced;
+    model, factors and the GN operator shared). The noise spectra must come from contexts disjoint from the ones whose
+    GN defines the Ritz modes: noise along the top Ritz modes measured on the SAME contexts was inflated 500-47,000x
+    (results/repair_noise/insample_check.log; out-of-set ratio ~1.3). Raises if no disjoint context remains unless
+    allow_overlap (env LORA_SHARP_NOISE_OVERLAP=1), which returns `probe` unchanged."""
+    import copy
+    gids = {id(c) for c in gprobe.ctx}
+    keep = [k for k, c in enumerate(probe.ctx) if id(c) not in gids]
+    if not keep:
+        if allow_overlap:
+            return probe
+        raise ValueError(f"noise_probe: all {len(probe.ctx)} held-out contexts are in the GN probe; set "
+                         "LORA_SHARP_GN_CTX < the number of contexts, or LORA_SHARP_NOISE_OVERLAP=1 to accept the "
+                         "in-sample (inflated) noise")
+    view = copy.copy(probe)
+    view.ctx = [probe.ctx[k] for k in keep]
+    view.masks = [probe.masks[k] for k in keep]
+    view.ntok = float(sum(m.sum() for m in view.masks))
+    assert not ({id(c) for c in view.ctx} & gids), "noise_probe: noise contexts overlap the GN contexts"
+    return view
+
+
 def per_sequence_grads(probe: HeldoutProbe, xs, idx):
     """Token-mean gradient of each context in idx (one graph per context), as fp32 factor tensors."""
     ps = [x.detach().to(p.dtype).requires_grad_(True) for x, p in zip(xs, probe.factors)]
@@ -726,7 +751,9 @@ def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lan
     noise-averaged map (`_measure_mean`). Environment (train.py's call is unchanged):
       LORA_SHARP_MEAN=1        add the mean-dynamics edge (lambda_top_mean_n<N>, edge_ratio_mean_n<N>)
       LORA_SHARP_GN_CTX=n      curvature, Lanczos and line search on the first n held-out contexts only; the noise
-                               spectra use all of probe's contexts (train.py --sharpness_ctx)
+                               spectra use the remaining contexts [n, N) (`noise_probe`, train.py --sharpness_ctx).
+                               With LORA_SHARP_MEAN=1 and n unset (or n >= N) there is no disjoint context: raises
+      LORA_SHARP_NOISE_OVERLAP=1  allow noise on contexts shared with the GN (in-sample; inflated along top modes)
       LORA_SHARP_NOISE_N=a,b   sample sizes (sequences) at which the noise spectra and the mean edge are reported
       LORA_SHARP_BSEQ=d        REQUIRED with LORA_SHARP_MEAN=1: held-out noise units per optimizer step. Each held-out
                                context is one document (PadToMaxCollator), so d = documents per step =
@@ -751,10 +778,12 @@ def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lan
                                 lanczos=os.environ.get("LORA_SHARP_REALIZED", "1") != "0")
         out["n_ctx_curvature"] = len(gprobe.ctx)
         if os.environ.get("LORA_SHARP_MEAN", "0") == "1":
-            ns = [int(x) for x in os.environ.get("LORA_SHARP_NOISE_N", str(len(probe.ctx))).split(",")]
-            out.update(_measure_mean(opt, cap, deltas, probe, gprobe, ns=ns, lanczos_iters=lanczos_iters, topk=topk,
+            nprobe = noise_probe(probe, gprobe, allow_overlap=os.environ.get("LORA_SHARP_NOISE_OVERLAP", "0") == "1")
+            ns = [int(x) for x in os.environ.get("LORA_SHARP_NOISE_N", str(len(nprobe.ctx))).split(",")]
+            out.update(_measure_mean(opt, cap, deltas, nprobe, gprobe, ns=ns, lanczos_iters=lanczos_iters, topk=topk,
                                      b_seq=_bseq_from_env(), seed=seed,
                                      basis_budget=basis_budget))
+            out["n_ctx_noise"] = len(nprobe.ctx)
     finally:
         if gprobe is not probe:
             gprobe.restore()

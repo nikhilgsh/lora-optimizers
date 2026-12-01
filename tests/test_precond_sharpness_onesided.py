@@ -235,7 +235,7 @@ def test_measure_mean_map_on_a_tiny_lm(monkeypatch):
     model = get_peft_model(LlamaForCausalLM(cfg), LoraConfig(r=4, lora_alpha=4, target_modules=["q_proj", "up_proj"],
                                                               init_lora_weights=False))
     o = _opt(model)
-    ids = torch.randint(0, 64, (24, 16), generator=torch.Generator().manual_seed(0))
+    ids = torch.randint(0, 64, (32, 16), generator=torch.Generator().manual_seed(0))
     batch = {"input_ids": ids, "attention_mask": torch.ones_like(ids), "labels": ids.clone()}
     for _ in range(4):
         o.zero_grad(); model(**batch).loss.backward(); o.step()
@@ -243,7 +243,7 @@ def test_measure_mean_map_on_a_tiny_lm(monkeypatch):
     cap = ps.capture(o)
     o.step()
     deltas = [p.detach().float() - p0 for p, p0 in zip(cap["params"], cap["theta0"])]
-    ctx, masks = ps.split_contexts([batch], 24, "cpu")
+    ctx, masks = ps.split_contexts([batch], 32, "cpu")      # GN on contexts [0, 8), noise on the disjoint [8, 32)
     monkeypatch.setenv("LORA_SHARP_MEAN", "1")
     monkeypatch.setenv("LORA_SHARP_GN_CTX", "8")
     monkeypatch.setenv("LORA_SHARP_NOISE_N", "12,24")
@@ -271,7 +271,7 @@ def test_measure_mean_map_on_a_tiny_lm(monkeypatch):
     finally:
         probe.restore()
     res[1e-1] = res[1e-1, 16.0]
-    assert r["n_ctx_curvature"] == 8
+    assert r["n_ctx_curvature"] == 8 and r["n_ctx_noise"] == 24
     for n in (12, 24):
         assert r[f"lambda_top_mean_n{n}"][0] > 0
         assert r[f"edge_ratio_mean_n{n}"] == pytest.approx(r[f"lambda_top_mean_n{n}"][0] / r["a_max"])
