@@ -1,0 +1,7 @@
+u30   constant θ   best θ₀ 1.26e-04  L 3.474519e+00  excess vs pmp  0.598%
+u30   θ₀/ε(t)      best θ₀ 7.94e-05  L 3.471918e+00  excess vs pmp  0.522%
+s30   constant θ   best θ₀ 1.58e-04  L 3.233349e+00  excess vs pmp 21.212%
+s30   θ₀/ε(t)      best θ₀ 7.94e-05  L 3.236742e+00  excess vs pmp 21.339%
+u300  constant θ   best θ₀ 2.51e-04  L 9.004914e+01  excess vs pmp  0.054%
+u300  θ₀/ε(t)      best θ₀ 1.26e-04  L 9.007660e+01  excess vs pmp  0.085%
+FAMILY_OK

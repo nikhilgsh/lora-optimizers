@@ -1,0 +1,56 @@
+[     0s] gate sides loaded: 70
+[     1s] ckpt step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    72s] 15 pairs / 30 sides selected (mlp, layers [2, 5, 8, 11, 14])
+[   109s] noise batch 16/96
+[   145s] noise batch 32/96
+[   181s] noise batch 48/96
+[   213s] noise batch 64/96
+[   244s] noise batch 80/96
+[   276s] noise batch 96/96
+[   279s] ν = 0.0706, input noise amplitude a = 0.2454, c_T = 1.0914e-02
+[   283s]   model.layers.2.mlp.gate_proj A: d 2048 θ₀ 1.444e-08 (recomputed 1.444e-08) Γ_E 0.001158 Γ_E(ḡ-ref) 0.001357 ρ 1.352
+[   283s]   model.layers.2.mlp.gate_proj B: d 8192 θ₀ 2.614e-08 (recomputed 2.614e-08) Γ_E 0.0008033 Γ_E(ḡ-ref) 0.0009348 ρ 1.461
+[   283s] pair model.layers.2.mlp.gate_proj done in 3.8s
+[   287s]   model.layers.2.mlp.up_proj A: d 2048 θ₀ 2.480e-08 (recomputed 2.480e-08) Γ_E 0.001108 Γ_E(ḡ-ref) 0.001299 ρ 1.396
+[   287s]   model.layers.2.mlp.up_proj B: d 8192 θ₀ 3.196e-08 (recomputed 3.196e-08) Γ_E 0.001443 Γ_E(ḡ-ref) 0.001679 ρ 1.373
+[   287s] pair model.layers.2.mlp.up_proj done in 3.8s
+[   291s]   model.layers.2.mlp.down_proj A: d 8192 θ₀ 4.680e-08 (recomputed 4.680e-08) Γ_E 0.0003094 Γ_E(ḡ-ref) 0.0003622 ρ 1.484
+[   291s]   model.layers.2.mlp.down_proj B: d 2048 θ₀ 2.352e-08 (recomputed 2.352e-08) Γ_E 0.002124 Γ_E(ḡ-ref) 0.002487 ρ 1.259
+[   291s] pair model.layers.2.mlp.down_proj done in 3.8s
+[   295s]   model.layers.5.mlp.gate_proj A: d 2048 θ₀ 2.155e-08 (recomputed 2.155e-08) Γ_E 0.001402 Γ_E(ḡ-ref) 0.001642 ρ 1.301
+[   295s]   model.layers.5.mlp.gate_proj B: d 8192 θ₀ 6.255e-08 (recomputed 6.255e-08) Γ_E 0.0004184 Γ_E(ḡ-ref) 0.0004877 ρ 1.290
+[   295s] pair model.layers.5.mlp.gate_proj done in 3.8s
+[   299s]   model.layers.5.mlp.up_proj A: d 2048 θ₀ 4.330e-08 (recomputed 4.331e-08) Γ_E 0.001492 Γ_E(ḡ-ref) 0.001748 ρ 1.360
+[   299s]   model.layers.5.mlp.up_proj B: d 8192 θ₀ 5.703e-08 (recomputed 5.703e-08) Γ_E 0.001062 Γ_E(ḡ-ref) 0.001237 ρ 1.258
+[   299s] pair model.layers.5.mlp.up_proj done in 3.8s
+[   303s]   model.layers.5.mlp.down_proj A: d 8192 θ₀ 7.222e-08 (recomputed 7.222e-08) Γ_E 0.0003678 Γ_E(ḡ-ref) 0.000431 ρ 1.298
+[   303s]   model.layers.5.mlp.down_proj B: d 2048 θ₀ 3.763e-08 (recomputed 3.763e-08) Γ_E 0.002724 Γ_E(ḡ-ref) 0.003192 ρ 1.264
+[   303s] pair model.layers.5.mlp.down_proj done in 3.8s
+[   306s]   model.layers.8.mlp.gate_proj A: d 2048 θ₀ 2.630e-08 (recomputed 2.631e-08) Γ_E 0.001226 Γ_E(ḡ-ref) 0.001444 ρ 1.149
+[   306s]   model.layers.8.mlp.gate_proj B: d 8192 θ₀ 7.692e-08 (recomputed 7.692e-08) Γ_E 0.0005356 Γ_E(ḡ-ref) 0.0006247 ρ 1.197
+[   306s] pair model.layers.8.mlp.gate_proj done in 3.8s
+[   310s]   model.layers.8.mlp.up_proj A: d 2048 θ₀ 4.901e-08 (recomputed 4.901e-08) Γ_E 0.001341 Γ_E(ḡ-ref) 0.001577 ρ 1.156
+[   310s]   model.layers.8.mlp.up_proj B: d 8192 θ₀ 6.463e-08 (recomputed 6.463e-08) Γ_E 0.001155 Γ_E(ḡ-ref) 0.001346 ρ 1.173
+[   310s] pair model.layers.8.mlp.up_proj done in 3.8s
+[   314s]   model.layers.8.mlp.down_proj A: d 8192 θ₀ 7.980e-08 (recomputed 7.980e-08) Γ_E 0.0003803 Γ_E(ḡ-ref) 0.000445 ρ 1.205
+[   314s]   model.layers.8.mlp.down_proj B: d 2048 θ₀ 4.318e-08 (recomputed 4.318e-08) Γ_E 0.002975 Γ_E(ḡ-ref) 0.003488 ρ 1.155
+[   314s] pair model.layers.8.mlp.down_proj done in 3.8s
+[   318s]   model.layers.11.mlp.gate_proj A: d 2048 θ₀ 2.132e-08 (recomputed 2.132e-08) Γ_E 0.001509 Γ_E(ḡ-ref) 0.00177 ρ 1.062
+[   318s]   model.layers.11.mlp.gate_proj B: d 8192 θ₀ 5.449e-08 (recomputed 5.449e-08) Γ_E 0.0004016 Γ_E(ḡ-ref) 0.0004671 ρ 1.066
+[   318s] pair model.layers.11.mlp.gate_proj done in 3.8s
+[   322s]   model.layers.11.mlp.up_proj A: d 2048 θ₀ 3.194e-08 (recomputed 3.194e-08) Γ_E 0.001616 Γ_E(ḡ-ref) 0.001894 ρ 1.078
+[   322s]   model.layers.11.mlp.up_proj B: d 8192 θ₀ 5.156e-08 (recomputed 5.156e-08) Γ_E 0.0009306 Γ_E(ḡ-ref) 0.001082 ρ 1.062
+[   322s] pair model.layers.11.mlp.up_proj done in 3.8s
+[   326s]   model.layers.11.mlp.down_proj A: d 8192 θ₀ 5.878e-08 (recomputed 5.878e-08) Γ_E 0.0004293 Γ_E(ḡ-ref) 0.0005007 ρ 1.118
+[   326s]   model.layers.11.mlp.down_proj B: d 2048 θ₀ 3.079e-08 (recomputed 3.079e-08) Γ_E 0.004116 Γ_E(ḡ-ref) 0.004804 ρ 1.070
+[   326s] pair model.layers.11.mlp.down_proj done in 3.8s
+[   329s]   model.layers.14.mlp.gate_proj A: d 2048 θ₀ 1.882e-08 (recomputed 1.882e-08) Γ_E 0.002098 Γ_E(ḡ-ref) 0.002448 ρ 1.092
+[   330s]   model.layers.14.mlp.gate_proj B: d 8192 θ₀ 4.126e-08 (recomputed 4.126e-08) Γ_E 0.0005052 Γ_E(ḡ-ref) 0.0005839 ρ 1.059
+[   330s] pair model.layers.14.mlp.gate_proj done in 3.8s
+[   333s]   model.layers.14.mlp.up_proj A: d 2048 θ₀ 2.090e-08 (recomputed 2.090e-08) Γ_E 0.002125 Γ_E(ḡ-ref) 0.002477 ρ 1.051
+[   333s]   model.layers.14.mlp.up_proj B: d 8192 θ₀ 6.100e-08 (recomputed 6.100e-08) Γ_E 0.0003412 Γ_E(ḡ-ref) 0.0003945 ρ 0.979
+[   333s] pair model.layers.14.mlp.up_proj done in 3.8s
+[   337s]   model.layers.14.mlp.down_proj A: d 8192 θ₀ 7.127e-08 (recomputed 7.127e-08) Γ_E 0.0002166 Γ_E(ḡ-ref) 0.000251 ρ 1.046
+[   337s]   model.layers.14.mlp.down_proj B: d 2048 θ₀ 2.541e-08 (recomputed 2.541e-08) Γ_E 0.005997 Γ_E(ḡ-ref) 0.006964 ρ 1.144
+[   337s] pair model.layers.14.mlp.down_proj done in 3.8s
+[   337s] L4_GAMMA_OK

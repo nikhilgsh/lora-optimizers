@@ -1,0 +1,19 @@
+[     1s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    80s] polon metric built on 224 sides; max |UᵀU - I| = 3.351e-03
+[    80s] 14 sides selected: layers [2]
+[   144s] θ₀ per side: median θ₀ 2.382e-08; k* median 484; trace_in / r Σq median 0.921; trace_in / trace_oos median 1.057; sides with band dirs 14/14
+[   230s] known positive (14, 'A') dir 107: own exact 2.9889e-06, sign-estimator (sample 0, 1 draws) -2.1237e-05, marginal -4.5946e-04
+[   257s] known positive (17, 'B') dir 436: own exact 3.8329e-06, sign-estimator (sample 0, 1 draws) 6.3086e-07, marginal -4.2077e-04
+[   257s] kappa sample 1/2
+[   317s] kappa sample 2/2
+[   317s] (τ/κ)/(r/N_tok) on directions with τ within 2x of θ₀; per-side median, then median [IQR] over sides
+[   317s]   q_proj    own 0.237 [0.224, 0.250] n=2 | own pooled 1.031 [0.796, 1.266] n=2 | marginal 0.009 [0.008, 0.009] n=2 | marg pooled 0.014 [0.013, 0.015] n=2
+[   317s]   k_proj    own 0.336 [0.327, 0.345] n=2 | own pooled 2.220 [2.166, 2.275] n=2 | marginal 0.013 [0.009, 0.018] n=2 | marg pooled 0.023 [0.023, 0.024] n=2
+[   317s]   v_proj    own 0.753 [0.612, 0.893] n=2 | own pooled 0.872 [0.683, 1.062] n=2 | marginal 0.024 [0.022, 0.027] n=2 | marg pooled 0.039 [0.034, 0.044] n=2
+[   317s]   o_proj    own 0.394 [0.371, 0.417] n=2 | own pooled 4.176 [2.885, 5.466] n=2 | marginal 0.016 [0.015, 0.017] n=2 | marg pooled 0.023 [0.019, 0.027] n=2
+[   317s]   gate_proj own 0.144 [0.108, 0.180] n=2 | own pooled 1.010 [0.732, 1.288] n=2 | marginal 0.007 [0.006, 0.008] n=2 | marg pooled 0.009 [0.007, 0.010] n=2
+[   317s]   up_proj   own -0.043 [-0.143, 0.058] n=2 | own pooled -7.137 [-10.915, -3.360] n=2 | marginal 0.007 [0.006, 0.009] n=2 | marg pooled 0.011 [0.009, 0.012] n=2
+[   317s]   down_proj own 0.011 [-0.183, 0.204] n=2 | own pooled -0.402 [-1.046, 0.242] n=2 | marginal 0.008 [0.008, 0.009] n=2 | marg pooled 0.013 [0.012, 0.015] n=2
+[   317s]   ALL       own 0.290 [0.171, 0.386] n=14 | own pooled 1.069 [0.464, 1.587] n=14 | marginal 0.010 [0.007, 0.017] n=14 | marg pooled 0.015 [0.012, 0.024] n=14
+[   317s] own κ ≤ 0 share in band, median over sides 0.34; split-half corr of own κ_j in band, median 0.36
+[   317s] P1_GATE_OK

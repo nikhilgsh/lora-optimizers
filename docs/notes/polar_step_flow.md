@@ -93,7 +93,8 @@ Three orderings are known. Orderings (2) and (3) come from short runs of `meta-l
 16, read at the last evaluation (Provenance).
 
 1. Metrics of the $T^{-1}$ type, with $T$ the second moment of the gradient rows, beat the identity d-side metric.
-2. The candidate rule beats polon.
+2. The candidate rule beats polon at the short-run horizon. Over the full 9000-step decay the order reverses, and polon
+   finishes ahead (§5h, observed pattern).
 3. The candidate rule beats the full-$\Phi$ rule, by about 0.0017 in eval loss.
 
 ## 2. Assumptions
@@ -188,6 +189,11 @@ $$\pi_1:=\pi/\varepsilon,\qquad F_1:=F/\varepsilon .$$
     relaxed mean.
   - A river whose gradient persists because the valley floor curves is not a quadratic mode, and the slow modes are
     only its local proxy.
+  - For $H$ the measured form is weaker than fixed and simpler than free: $H_d(t)\approx s(t)\,H_{d,0}$, a fixed
+    eigenbasis and relative spectrum with a slowly growing scale $s(t)$. Between steps 250 and 500 the top
+    eigenvectors of $T$ move less than the same-step split-half floor and the spectrum shape is unchanged, while the
+    scale grows by about 10%; the merged-weight $\lambda_1$ grows 31% from step 500 to 2000 (§5h item 7). Not covered:
+    curvature outside $I_r\otimes H_d$ (§5h item 3).
   - Used by: Proposition 7 and $L^\star$.
 - **(A10) Per-factor step size.** Each factor's $\varepsilon$ is tuned on its own.
   - Status: an idealization that can flip the ranking. The model-level $L^\star$ of Section 5b replaces it with one
@@ -337,6 +343,97 @@ $$
 The noise that sets $\Sigma$ is the per-gradient covariance $C_r\otimes C_d$, not the momentum-reduced
 $\nu\,C_r\otimes C_d$. Correlated momentum steps inject the same noise per unit of learning rate as uncorrelated
 ones, as for a linear update. Momentum enters $F$ only through $A$, that is, through $\tau=\nu\operatorname{tr}(YC_d)$.
+
+**Stability of the momentum recursion.** Two conditions on $\varepsilon\lambda$ appear above and they differ. Take one
+noise-free mode of $PH$ with eigenvalue $\lambda$ and write $z:=\varepsilon\lambda$. The optimizer forms its input as
+(`lora_playground/optim.py`, the `cw_nesterov` branch of `CurvatureWhitenLoRA.step`, $\beta=\beta_1=0.9$)
+
+$$m_t=\beta m_{t-1}+(1-\beta)g_t,\qquad n_t=\beta m_t+(1-\beta)g_t,\qquad x_{t+1}=x_t-\varepsilon n_t,\qquad g_t=\lambda x_t ,$$
+
+which is the filter $a_k$ of this section. In the state $(x_t,m_{t-1})$,
+
+$$\begin{pmatrix}x_{t+1}\\ m_t\end{pmatrix}=\begin{pmatrix}1-z(1-\beta^2)&-z\beta^2\\ 1-\beta&\beta\end{pmatrix}\begin{pmatrix}x_t\\ m_{t-1}\end{pmatrix},\qquad
+\operatorname{tr}=1+\beta-z(1-\beta^2),\quad\det=\beta\bigl(1-z(1-\beta)\bigr).$$
+
+Both roots of $\mu^2-\operatorname{tr}\,\mu+\det$ lie inside the unit circle if and only if (Jury)
+
+$$\begin{aligned}
+1-\operatorname{tr}+\det&=z(1-\beta)>0,\\
+1+\operatorname{tr}+\det&=2(1+\beta)-z(1-\beta)(1+2\beta)>0,\\
+|\det|<1&\iff z<\frac{1+\beta}{\beta(1-\beta)} .
+\end{aligned}$$
+
+The second is the binding one, with a root leaving through $\mu=-1$:
+
+$$\varepsilon\lambda_{\max}<z_c:=\frac{2(1+\beta)}{(1-\beta)(1+2\beta)}=13.57\quad(\beta=0.9).$$
+
+This is the edge $\varepsilon\gamma\lambda<2$, $\gamma=(1-\beta)(1+2\beta)/(1+\beta)$, used by `results/t_vs_gn/cf_edge.py`.
+`python results/t_vs_gn/momentum_edge.py` checks $z_c$ against a bisection on the spectral radius at
+$\beta\in\{0.8,0.9,0.95\}$, to six digits, with the escaping root at $-1$.
+
+The other condition is the validity of (A12): its relative error is $O(\varepsilon\lambda\,\beta^2/(1-\beta))=O(8.1\,\varepsilon\lambda)$,
+so Lemma 4 and Proposition 7 need $\varepsilon\lambda\ll0.12$. For $0.12\lesssim\varepsilon\lambda<z_c$ the iterate is
+stable but the momentum delay must be kept, for instance through the recursion above with the noise added. A cap
+taken from (A12) is therefore not a stability limit.
+
+Measured (`results/t_vs_gn/edge.log`, step 400 of the B16 pilot, ten sides; $\varepsilon$ the gain of the linear step
+$-\varepsilon\bar GY$ matched in Frobenius norm to the applied updates): $\varepsilon\lambda_1$ = 3.6e-4 to 1.0e-2 under
+either rule's metric, inside the range of (A12) and three orders below $z_c$. On the same updates the direct ratio
+$R=\sum_t\operatorname{tr}(\Delta_tH_d\Delta_t^\top)/\sum_t(-\operatorname{tr}(\bar g\Delta_t^\top))$, at which $R=2$ means no first-order
+decrease, is 0.009–0.09 on eight sides but 1.4 and 2.0 on the two `v_proj` B sides. The linear model and the
+measured updates therefore disagree about how close the step is to the edge on those sides, as they disagree about
+the progress in §5h item 3.
+
+**Normalized steps above $z_c$** (toy with one sharp coordinate plus a pure-noise bulk, $\beta=0.9$;
+`results/norm_edge/`). Let $z_0$ be the ratio $\varepsilon\lambda$ of the sharp coordinate computed with the step's gain
+in the absence of any oscillation. Neither normalized step diverges above $z_c$; each caps the oscillation instead.
+
+- *Frobenius-normalized EMA-Nesterov step,* $\Delta=-\mathrm{lr}\,u/\|u\|_F$ (`toy.py`, `toy.log`). Above $z_c$ the sharp
+  coordinate takes a share
+  $$f=\sqrt{1-(z_c/z_0)^2}$$
+  of $\|u\|_F$, which the toy reproduces to within 0.001 at every $z_0/z_c$ from 1.1 to 4. The oscillation inflates the norm
+  to $\|u\|_0/\sqrt{1-f^2}=\|u\|_0\,z_0/z_c$, so the ratio computed with the realized norm is exactly $z_c$. The EoS probe
+  of §5h item 15 fits each pair's scale from the realized step (`precond_sharpness.py`, `fit_scales`), so this mechanism
+  cannot produce a measured ratio above one.
+- *Polar (msign) step* (`toy_msign.py`, `toy_msign.log`). No run diverges at any $z_0/z_c$ up to 8.
+  - The rms of the sharp coordinate grows smoothly, from $0.12\,\mathrm{lr}$ at $z_0/z_c=0.5$ to $0.31\,\mathrm{lr}$ at 1.25,
+    and saturates at $\mathrm{lr}/2$, a flip of $\pm\mathrm{lr}/2$.
+  - The local gain of msign at the stationary state gives $z_{\rm eff}/z_c<1$ at every $z_0$, so a mean map built
+    from noise statistics alone overstates the ratio once it exceeds one.
+
+In the toy the edge therefore marks where a bounded period-2 oscillation starts to grow, not where the step fails.
+
+**Real-run test of the period-2 prediction** (`results/flipflop/`, `analyze.py`, `analyze.log`, `summary.json`; both
+lr-0.12 arms of the linear decay, one seed). The top 20 eigenvectors of the noise-averaged mean map (§5h item 15) are
+frozen at step 2000, and each applied step of the following 40-step window is projected on them.
+
+Let $\rho_1$ be the lag-1 autocorrelation of a mode's step coordinate, so a period-2 flip gives $\rho_1\to-1$. The
+prediction comes from the msign toy extended to report $\rho_1$ of the sharp coordinate's step (`toy_rho1.py`,
+`toy_rho1.log`), and the real run refutes it.
+
+| quantity | candidate | $\ell=1$ |
+|---|---|---|
+| toy $\rho_1$, sharp coordinate at $0.5\,z_c$ | −0.37 | −0.37 |
+| toy $\rho_1$, sharp coordinate above $z_c$ | ≤ −0.95 | ≤ −0.95 |
+| real $\rho_1$, range over the top 20 modes | +0.003 to +0.84 | −0.08 to +0.84 |
+| Pearson correlation of $\rho_1$ with $z/z_c$ over the 20 modes | +0.06 | −0.01 |
+| mean real $\rho_1$ over the modes above $z_c$ | +0.41 (4 modes) | +0.36 (7 modes) |
+| mean $\rho_1$ along 20 random directions | +0.43 | +0.46 |
+| top-mode step rms over the random-direction scale | 4.8 to 18 | 5.6 to 24 |
+
+- The real $\rho_1$ does not depend on $z$ and sits where the random-direction control and the toy's bulk coordinate
+  (momentum-filtered noise, $\rho_1=+0.51$) sit.
+- The step rms along the top modes is 5 to 24 times that along a random direction, so the absence of a flip is not a
+  small-motion artefact.
+- The frozen mean map's linear-stability prediction therefore does not describe how the top directions move over
+  the window. Either the map's $z$ overstates the curvature the steps feel along those directions, or the modes are
+  not in the oscillating regime.
+- The first reading fits the small sharpness along the applied step at step 2000 (`results/eos_probe/summary.md`),
+  $\eta\lambda_{\rm dir}=2.0\times10^{-4}$ (candidate) and $4.1\times10^{-4}$ ($\ell=1$).
+- The edge ratio from the mean map is therefore not evidence of edge-of-stability dynamics, and it supports a stability
+  reason for contrast in neither direction.
+- Caveats: the eigenvectors are frozen at the window's start while the tracker keeps updating. The top mode's
+  rechecked Ritz residual is 4.4% (candidate) and 4.2% ($\ell=1$) of its eigenvalue.
 
 ## 5. The trade-off functional
 
@@ -863,8 +960,9 @@ fluctuations, which carry the penalty, scale with their gain. High contrast supp
 the pressure against sharpening at the top of the spectrum. The same reallocation moves step budget from the bulk to
 the sharp directions, which is the early cost of low contrast.
 
-**Assumption ledger.** (a) measured per side at a pilot checkpoint (memory note `project_t_vs_gauss_newton`); (b)
-measured far below the edge at B16 (§2 (A6), pilot); (c) assumed, and the weakest: slow bulk directions may not
+**Assumption ledger.** (a) measured per side at a pilot checkpoint (memory note `project_t_vs_gauss_newton`), with
+one whole-network $c$ untested (§5i, scope of $C=cH$); (b) measured far below the edge per factor at B16 (§2 (A6),
+pilot), but the whole network's top modes sit above the edge early in the decay (item 15); (c) assumed, and the weakest: slow bulk directions may not
 equilibrate within the horizon, which shrinks the bulk term and raises $s$; (d) inherited from Proposition 2, known to
 be approximate for the polar step ((A9)).
 
@@ -901,11 +999,463 @@ and so does assumption (d).
    $L(w_{290})-L(\bar w)$ = 0.0100 (whole network, paired 50 batches) against $\tfrac12\langle H_d,\Sigma\rangle$ = 8e-6
    on the 38 sides, with $\Sigma$ the detrended jitter of the iterates (`results/t_vs_gn/step_model.py`,
    `ramp_curv.py`, `ramp_grad.py`, `prog_noise.py`).
+   - *What the linear model misses is the curvature along the step, not the reference point.* On the whole adapter
+     (all 112 pairs, the same 50 batches, the 40-step continuations from `ckpt250`; `results/t_vs_gn` sides not
+     re-measured), the trapezoid rule $\langle\tfrac12(g(w_t)+g(w_{t+1})),\Delta_t\rangle$ reproduces the measured
+     per-step loss change (correlation 0.993; 40-step sums within 0.3%). First order at the iterate,
+     $\langle g(w_t),\Delta_t\rangle$, over-predicts the decrease 4.5× (plain) and 7.2× ($\ell=1$), and the second-order
+     term $\tfrac12\Delta_t^\top H\Delta_t$ cancels 78% and 86% of it. Each step goes a median 1.54× (plain) and 1.74×
+     ($\ell=1$) past the line minimum along its own direction, against 2 for no decrease. The gradient at the smoothed
+     trajectory leaves the sum 2–3× too large. The ramp above belongs to the fixed reference $g(\bar w)$ and is absent
+     from the measured change (`results/step_decomp/summary.md`, `decomp.py`).
 4. *Full length.* The candidate with $\ell=1$ at B16, lr 0.12, step 9000: 0.34478, against the candidate 0.34546 and
-   polon 0.34405 (σ_AdamW 0.0017 at step 9000; one seed each). Its lr is not yet bracketed (runs at 0.08 and 0.19).
+   polon 0.34405 (σ_AdamW 0.0017 at step 9000; one seed each). Its lr is bracketed: 0.34608 at lr 0.08 and 0.34735 at lr 0.19
+   (`results/long_pair/lin_cand_l1_lr{0.08,0.19}.out`).
+5. *The gap splits into an lr-proportional term and a remainder (M0).* Model the eval-loss gap between two runs as
+   $g(t)=a+b\,\eta(t)$, with $\eta$ the lr as a fraction of its peak. Least squares over the evals listed in
+   `results/t_vs_gn/m0_fit.py` (`python results/t_vs_gn/m0_fit.py`; one seed per run). Each cell is ×10⁻³: $a$ is
+   the gap extrapolated to $\eta=0$, $b$ the lr-proportional part at full lr, max|res| the largest misfit.
+
+   | pair | $a$ | $b$ | max\|res\| |
+   |---|---|---|---|
+   | B128 wsd50, polon − candidate (steps 500–1125) | +0.14 | +4.53 | 0.40 |
+   | B16, $\ell=1$ − candidate, lr 0.12 (steps 4000–9000) | −0.98 | +5.66 | 0.40 |
+   | B16, candidate lr 0.19 − 0.12 | +1.96 | +16.9 | 0.73 |
+   | B16, candidate lr 0.08 − 0.12 | +2.39 | −11.6 | 0.93 |
+   | B16, Φ lr 0.19 − 0.12 | +0.35 | +19.3 | 0.84 |
+   | B16, Φ − candidate at lr 0.08 / 0.12 / 0.19 | +0.28 / +0.70 / −0.92 | +0.12 / −0.59 / +1.74 | ≤ 0.76 |
+
+   - During the B128 hold ($\eta=1$, steps 250–500) the polon − candidate gap stays at +4.7, +6.1, +4.7; it closes
+     only while the lr decays.
+   - Between lrs of one rule, $b$ is proportional to the lr difference, 240–290 per unit of peak lr, as a noise floor
+     proportional to $\varepsilon$ predicts.
+   - The $\ell=1$ arm's $b$ equals the candidate's floor at about 1.2× its peak lr, yet its $a$ is negative, while a
+     real lr increase gives a positive $a$.
+   - The Φ − candidate gap stays under 10⁻³ and does not resolve the model.
+   - Consequence: under the constant-lr protocol the $\ell=1$ arm is predicted to trail by about $a+b$ throughout. The
+     rules differ in the sign of the lr-independent part $a$, and the level's whole early cost is the $b$ term.
+   - $b\,\eta$ is mostly not jitter faster than 40 steps. From each arm's own step-2000 checkpoint, 40-step
+     continuations scored on the same 50 eval batches: the $\ell=1$ − candidate gap is $+5.54\times10^{-3}$ at the last
+     iterate and $+4.33\times10^{-3}$ at the mean of the 40 iterates. The difference in $L(w_{\rm last})-L(\bar w)$ is
+     $+1.21\times10^{-3}$, against $b\,\eta=+4.4\times10^{-3}$ predicted if the whole term were jitter (SE from the two
+     25-batch halves 2.5e-4, same seed). On the training batches the figures are $+0.69\times10^{-3}$ and
+     $+2.75\times10^{-3}$. A 40-step mean removes only fluctuations faster than about 40 steps, so slow-mode jitter
+     (relaxation times $1/\varepsilon\lambda$ of 10²–10³ steps under the linear model) and a worse mean position are
+     not separated by this test (`results/m0_jitter/analyze.py`, `score.py`, `run.sh`).
+6. *What fixed-curvature models say* (candidate's own lr-0.12 states, steps 250 and 500, 38 sides).
+   - msign's noise floor does not couple to the level. The row ratios $\rho_k$ of §3 stay below 1 on all but at most
+     one row in 256 at both levels, so the polar step acts as the linear map of Proposition 2 on the row side
+     (`results/t_vs_gn/level_rho.{py,md}`).
+   - Along $Y(t)=D^{-1/2}(P+tUK^{-1}U^\top)D^{-1/2}$, $J$ rises monotonically in $t$ on every side, so its maximizer is
+     $t\to\infty$, zero bulk gain (`level_jcurve.py`).
+   - The finite-horizon $L^\star_{t_{\rm h}}$ rests on assumption (d), which item 3 shows fails, and is not used here.
+7. *Slow rotation of the curvature eigenbasis (d-side).* The top-$k$ eigenvectors of $T$ (the proxy for $H_d$ under
+   (A1)) overlap across steps 250 → 500 as much as two disjoint 50-batch shares overlap at one step: median
+   $\|U_{250}^\top U_{500}\|_F^2/k$ = 0.97, 0.93, 0.88 at $k$ = 8, 32, 128, against a same-step split-half floor of 0.93,
+   0.91, 0.81 (same seed; random $k/d\le0.25$). The drift reaches the floor on 32, 35 and 38 of 38 sides. The `v_proj`
+   B and `up_proj` B sides are too noisy at 50 batches to decide (floors 0.15–0.70). The merged-weight $\lambda_1$ of
+   item 1 grows by 31% from step 500 to 2000, so the eigenbasis rotates slowly while the top eigenvalue does not stay
+   fixed (`results/t_vs_gn/eigvec_drift.{py,log}`).
+   On the same shares the top-$k$ eigenvalues of $T$ grow by a median factor 1.15, 1.10, 1.10 ($k$ = 1, 8, 32) from step
+   250 to 500, beyond the split-half factor (median 1.02–1.04) on 32–38 of 38 sides, and $\operatorname{tr}T$ grows by
+   the same median 1.10. The shape, top-$k$ mean over trace, changes by a median factor 1.00–1.01 and exceeds the
+   split-half factor on only 6–9 sides (`results/t_vs_gn/eigval_drift.{py,log}`). Over this window $T$ therefore
+   keeps its eigenbasis and relative spectrum and changes by an overall scale, which $T$ alone cannot assign to the
+   noise scale $c$ or to $H_d$. The growth of the merged-weight $\lambda_1$ assigns at least part of it to $H$.
+8. *The polar step is a linear preconditioner, and the level acts only through $Y$.* At the candidate's step-250
+   state (38 sides, stored momentum $m$ as the input):
+   - the actual step $f(m)$ against $(\tau C_r)^{-1/2}mY$: cosine 0.938 (median, range 0.877–0.982). The signal is
+     4–5% of the step's squared norm when estimated split-half; the full-$\bar G$ estimate of 11–22% is inflated by noise
+     in $\bar G$ (`results/msign_lin/check.py`, `results/msign_mc/`);
+   - the remaining fluctuation is the Marchenko–Pastur scatter of the realized Gram. The deterministic equivalent of
+     the first-order response is derived in `docs/notes/msign_det_equiv.md` and matches Monte Carlo on the five real
+     sides (784 of 800 read-outs within 2 SE + 1/d; `results/msign_audit/`). It damps the gain on high-noise column
+     directions (to 0.40–0.76 of the linear map) identically at both levels;
+   - the row-side whitening at $\ell:=1$ differs from the candidate's by a scale: step cosine 1.000 (0.986–1.000)
+     (`results/msign_lin/rowside_rules.py`).
+9. *The step is noise-dominated and curvature-limited.* Along 40 real steps from `ckpt250` the loss change is
+   second order to 7% rms (the trapezoid rule $\langle\tfrac12(g(w_t)+g(w_{t+1})),\Delta_t\rangle$ against $\Delta L$, correlation 0.993).
+   Over the window (plain / $\ell=1$): the first-order term $T_1=40\langle g(\bar w),\bar\Delta\rangle$ = −5.5e-3 / −3.2e-3, which is not signal progress (item 13), the signal's own
+   curvature zero within its estimator spread, noise curvature $\tfrac12\sum_t\xi_t^\top H\xi_t$ = +2.6e-2 / +3.0e-2, restoring term
+   $\sum_t\langle H\delta_t,\Delta_t\rangle$ = −3.0e-2 / −3.4e-2 (`results/step_decomp/`, `three_terms.py`). The fixed-$\bar w$ reference of item 3
+   telescopes to the right sum but carries the ramp; first order at the iterate over-predicts the decrease 4.5× / 7.2×.
+10. *The curvature the steps feel is cross-layer.* Flipping the step's sign independently per LoRA pair leaves
+    1/15 (plain) and 1/19 ($\ell=1$) of the second-order term; per-layer signs leave about 1/10. About 90% is coupling between
+    layers, and the $\ell=1$ − candidate difference (+2.2e-4 per step) is entirely cross-pair (within-pair 0.97e-4 vs
+    0.91e-4) (`results/signflip/analysis.txt`). The LoRA bilinear term $2\langle G_W,\Delta B\Delta A\rangle$ is about 0.1% of it
+    (`results/curv_split/`). A per-factor $I_r\otimes H_d$ misses both the size and the level effect.
+11. *A linear preconditioner scored in output space ranks the rules' noise cost* (one state, step 250; 10 eval batches,
+    32 or 16 single-batch noise samples; `results/kp_test/`). With the row side whitened by each side's mean noise Gram,
+    the predicted per-step cost ratio $\ell=1$/candidate is 1.169 ± 0.001 against 1.15 measured along the trajectory, and
+    1.136 for the actual polar step. The Gauss–Newton form $\|J\Delta\|^2_{H_{\rm out}}$ matches the exact $\langle g(w+\Delta)-g(w),\Delta\rangle$ to
+    1–5%. The same form gives $\ell=1$ 8% more first-order progress $\bar g^\top P\bar g$ per normalized step.
+12. *Where the curvature cost sits by module* (40-step continuations from `ckpt250`; `results/curv_split/split.json`).
+    Share of the second-order term, plain / $\ell=1$: v_proj 29% / 30%, down_proj 22% / 22%, o_proj 21% / 22%,
+    up_proj 16% / 16%, gate_proj 7%, k_proj 2%, q_proj 2%. The per-side checks of items 8 and 11 that use the saved
+    shares are dominated by q_proj sides (32 of 38), which carry 2% of the cost. On the q_proj pairs the per-factor
+    $I_r\otimes H_d$ gives 1/155 of the measured per-pair term; with the 15–19× cross-pair factor of item 10, about 8–10× is
+    also missing within pairs.
+13. *Window terms in the decay phase* (40-step windows from each arm's own state, as in item 9;
+    `results/decay_split/split.json`, `split_after_7500.txt`, `t1_relabel.log`, `window_model.log`). The first-order term
+    at the window mean splits into the progress at the window's start $w_0$ and a curvature term:
+
+    $$T_1=P_0+X,\qquad P_0:=\sum_t\langle g(w_0),\Delta_t\rangle,\qquad X:=\sum_t\langle g(\bar w)-g(w_0),\Delta_t\rangle .$$
+
+    $X$ cancels 88–98% of $P_0$ in every window, so $T_1$ is a small difference of large terms and is not signal
+    progress. Columns: ratios $\ell=1$/candidate of $T_1$, of the start-point progress $P_0$, of the noise curvature
+    $T_3=\tfrac12\sum_t\xi_t^\top H\xi_t$ and of the restoring term $T_4$; $\Delta T_3$ is $T_3(\ell=1)-T_3(\text{candidate})$.
+
+    | step | $\eta$ | $T_1$ ratio | $P_0$ ratio | $T_3$ ratio | $T_4$ ratio | $\Delta T_3/\eta^2$ |
+    |---|---|---|---|---|---|---|
+    | 250 | 0.97 | 0.58 | 1.04 | 1.16 | 1.12 | 4.2e-3 |
+    | 4500 | 0.50 | 0.41 | 1.15 | 1.24 | 1.22 | 1.4e-3 |
+    | 7500 | 0.17 | 0.92 | 1.21 | 1.24 | 1.24 | 1.3e-3 |
+
+    - The $\ell=1$ arm makes more start-point progress than the candidate at every state, as the one-step model
+      predicts (item 18). The $T_1$ ratios below one say nothing about signal progress.
+    - The noise excess of $\ell=1$ scales as $\eta^2$ at a constant ratio from step 4500 on.
+    - The full second-order form $P_0+\tfrac12\sum_{s,t}K_{st}$, with $K_{st}:=\langle g(w_{s+1})-g(w_s),\Delta_t\rangle$
+      symmetrized, reproduces the arm difference of the window loss change $\Delta L$ at steps 250 and 4500. The
+      diagonal-only form $P_0+\tfrac12\sum_tK_{tt}$ misses it by an order of magnitude and has the wrong sign at 4500.
+      Columns: $\Delta(\Delta L)$, the $\ell=1$ − candidate difference of $\Delta L$, measured and from each form.
+
+      | step | measured | full | diagonal only |
+      |---|---|---|---|
+      | 250 | +2.83e-3 | +2.19e-3 | +5.2e-4 |
+      | 4500 | +2.61e-4 | +2.67e-4 | −1.25e-3 |
+      | 7500 | −1.2e-5 | +5.8e-6 | −3.06e-4 |
+
+    - Per arm, the full form is within 13% of $\Delta L$ late in the decay and overstates the decrease 1.4–1.7× at
+      step 250.
+    - At step 7500 $\Delta(\Delta L)$ is the size of the split's closure residual
+      ($|T_1+T_2+T_3+T_4-\Delta L|\le1.1\times10^{-5}$), so neither form resolves its sign there.
+    - The per-step start-point progress $-\langle g(w_0),\Delta_t\rangle$ rises for about ten steps and then falls, in
+      every window late in the decay. That shape is a momentum-delayed restoring term
+      $R=\sum_t\langle Hx_0,\Delta_t\rangle$, with $x_0$ the displacement at the window start, and it is why the one-step
+      progress is only about two thirds of $P_0/40$ (item 18). Block means over 8 steps at step 4500, ×1e-4:
+
+      | arm | steps 0–7 | 8–15 | 16–23 | 24–31 | 32–39 |
+      |---|---|---|---|---|---|
+      | candidate | 2.04 | 3.53 | 3.33 | 2.73 | 2.17 |
+      | $\ell=1$ | 2.47 | 4.10 | 3.66 | 3.13 | 2.48 |
+
+    - Summing $\Delta T_1/40$ along the run gave $\ell=1$ a progress deficit far above the measured eval gap
+      (`docs/notes/gap_model.md`, Part C). $T_1$ is not progress, so that test used the wrong quantity.
+    - Hardware: steps 250 and 4500 ran on RTX PRO 6000 Blackwell, step 7500 on L40S, both arms of a state on one
+      card type. Arm comparisons are matched per state; comparisons across states cross hardware.
+14. *The noise is not Kronecker on v_proj* (step 250, 128 B16 batches per side, probe pairs on the eigenvectors of
+    $C_r$ and $C_d$ against a Kronecker-Gaussian null; `results/kron_test/`). Spread of $E[(v^\top\zeta u)^2]/((v^\top C_rv)(u^\top C_du))$ over
+    probe pairs, relative to the null: down_proj A 1.16, o_proj B 1.44, q_proj A 1.69 (1.0 after removing 6 heavy
+    batches), v_proj B 3.53 and 2.89 (L3, L8). On v_proj the top-row × top-column pair carries +58% and +63% over the
+    product model and the bottom row directions about half; $C_d$ of v_proj differs between disjoint batch sets
+    (cosine 0.48–0.73). Results derived under (A1) (the deterministic equivalent, $E[\Pi]$) are model-internal on v_proj;
+    the cost ranking of item 11 used the real per-batch noise and does not assume (A1).
+15. *Stability: the top modes start above the momentum edge and fall below it with the decay* (both lr-0.12 arms of the
+    linear decay; `results/eos_probe/summary.md`, `eos_probe_summary.json`; library `lora_playground/precond_sharpness.py`
+    at commit 857adf11, one-sided branch and noise-averaged mean map). The mean map is the noise-averaged linearization of
+    the polar step, $P_{\rm eff}=K^\top\mathcal WK$ with $\mathcal W$ the deterministic-equivalent msign Jacobian
+    (`docs/notes/msign_det_equiv.md`), which has no damping parameter. Columns: edge ratio
+    $\varepsilon\lambda_{\max}(P_{\rm eff}^{1/2}HP_{\rm eff}^{1/2})/z_c$, median over reads, noise from 128 sequences; $K$ the
+    Agarwala–Pennington noise kernel norm (momentum version) in its trace form $K=\tfrac c2\operatorname{tr}(HP_{\rm eff})$, with
+    the noise scale $c=\operatorname{tr}(P_{\rm eff}\operatorname{Cov}_{\rm step})/\operatorname{tr}(HP_{\rm eff})$ measured in run.
+    The step's noise is the mean over the documents of a B16 step, $16D$ with $D=3.85$ documents per packed slot.
+    The deterministic-equivalent gain is homogeneous of degree $-\tfrac12$ in the noise, so the edge ratio and
+    $\operatorname{tr}(HP_{\rm eff})$ carry a factor $\sqrt D$ and $c$ a factor $1/D$ relative to the per-slot reads stored in
+    `eos_probe_summary.json`.
+
+    | step | $\eta$ | edge ratio, candidate | edge ratio, $\ell=1$ | $K$, candidate | $K$, $\ell=1$ |
+    |---|---|---|---|---|---|
+    | 500 | 0.94 | 2.2 | 2.2 | 0.32 | 0.35 |
+    | 2000 | 0.78 | 1.7 | 2.5 | 0.22 | 0.24 |
+    | 4500 | 0.50 | 0.83 | 1.4 | 0.13 | 0.14 |
+    | 6000 | 0.33 | 0.79 | 0.80 | 0.089 | 0.092 |
+    | 7500 | 0.16 | 0.39 | 0.43 | 0.043 | 0.046 |
+    | 8500 | 0.05 | 0.12 | 0.17 | 0.014 | 0.015 |
+
+    - Both arms sit above the deterministic edge at steps 500 and 2000, and $\ell=1$ stays above it at step 4500, so the
+      SDE premise (A6) fails for the top modes there. The candidate is below the edge from step 4500 and both arms
+      from step 6000. The ratio falls with the decay, and sharpening does not keep pace with it.
+    - $\ell=1$ sits above the candidate at steps 2000 and 4500, level with it at 500 and 6000, and slightly above at
+      7500–8500.
+    - $K$ is set by the bulk. The top 20 modes hold 2.6–3.9% of $\operatorname{tr}(HP_{\rm eff})$ and contribute at most 0.01 to $K$.
+    - The in-run $c$, $5.2$–$5.8\times10^{-5}$, agrees with the floor test's $5.32\times10^{-5}$ below.
+    - $D$ comes from document counts (`results/trace_reconcile/doc_count_check.json`). Two independent trace ratios
+      between the mean-map and floor-test pipelines, 1.94 and 2.10, multiply to 4.07 against $D=3.85$.
+    - A direct check at candidate step 2000 compares the trace of the per-document gradient covariance (128 documents)
+      with that of real B16 gradients (48 batches, one draw) (`results/flipflop/lin_cand_lr0.12_dcheck.json`). The
+      implied $D$ depends on the metric of the trace:
+
+      | metric | $P_{\rm eff}$ | $I$ | $K^\top K$ (whitened) |
+      |---|---|---|---|
+      | implied $D$ | 4.15 | 4.86 | 5.33 |
+
+      At $b_{\rm seq}=16D=61.6$ documents per step the Kronecker-model trace $\operatorname{tr}(P_{\rm eff}\operatorname{Cov}_{\rm step})$
+      is 0.442 (`lin_cand_lr0.12_modes.json`), within 2% of the direct B16 trace 0.435.
+    - Per-read spread: the flip-flop run's single read at step 2000 (`results/flipflop/analyze.log`, $b_{\rm seq}=16D$)
+      gives edge ratios 1.34 (candidate) and 2.23 ($\ell=1$), against the step-2000 medians in the table.
+    - The per-sample linearization (msign Jacobian at the one realized momentum) gives 2.0–2.4× the threshold at steps
+      500–2000. It bears on mean-square stability, not on the mean edge.
+    - Hardware: steps 500 and 2000 on RTX PRO 6000 Blackwell, 4500 and 6000 pooled from Blackwell and H200 reads,
+      7500 and 8500 on H200; both arms of a state ran in one allocation.
+    - In the msign toy a ratio above one predicts a bounded period-2 oscillation, not divergence. The real top modes
+      at step 2000 show no such oscillation (§4, real-run test), so the series is not evidence of edge-of-stability
+      dynamics.
+16. *The top of the curvature spectrum sharpens by a common factor* (provisional; merged-weight Hessian, batch set A;
+    `results/sharpen_decay/measure/`). Candidate $\lambda_1,\lambda_2,\lambda_3$ grow 355 → 408, 200 → 235, 181 → 210 from step 2000 to 4500
+    (+15%, +17%, +16%) while $\eta$ falls 0.78 → 0.50; at step 4500 $\lambda_1$ is 406 ($\ell=1$) against 408 (candidate). Steps 6000–9000
+    and the split-half check are pending.
+17. *Cross-layer coherence is not specific to the tracked span* (step 250; each factor's step split into its span part,
+    projected on the tracker's $U$ in the metric's whitened coordinates, and its bulk part; per-pair sign flips within
+    each; `results/span_coherence/analysis.txt`, one data order, L40S). Coherence ratio $q(\text{all }+)/\overline{q}(\text{random signs})$:
+    span 8.5 (candidate) and 12.7 ($\ell=1$), bulk 19.7 and 18.7. Of $\ell=1$'s extra per-step second-order term
+    (+2.2e-4), the span × bulk cross term carries about 69%, the span's coherent part about 40% (its parameter-space
+    share of $\|\Delta\|^2$ is 0.19 against 0.11; 0.22 in both in whitened coordinates), and the bulk's coherent part −9%.
+
+18. *The one-step model at each arm's own state* (offline scorer `lora_playground/metric_score.py`, linear form, fp32
+    Gauss–Newton; `results/metric_score/own.log`, `own_2000.json`, `own_4500.json`, `analyze_fp32.log`,
+    `analyze_s250_fp32.log`). Per B16 noise sample the scorer evaluates, with each rule's metric, the injection
+    $N=\mathbb E\,\Delta^\top G\Delta$ (the injected loss is $\tfrac12N$) and the first-order progress $\pi$ of the
+    linear step. Columns: $\ell=1$/candidate ratios of the model's $N$ and $\pi$ (± SE), each beside its realized
+    counterpart from item 13, $T_3$ and $P_0$.
+
+    | step | model $N$ ratio | $T_3$ ratio | model $\pi$ ratio | $P_0$ ratio |
+    |---|---|---|---|---|
+    | 250 | 1.171 ± 0.001 | 1.155 | 1.082 ± 0.001 | 1.04 |
+    | 2000 | 1.301 ± 0.030 | not measured | 1.308 ± 0.049 | not measured |
+    | 4500 | 1.267 ± 0.034 | 1.235 | 1.186 ± 0.074 | 1.15 |
+
+    - At step 4500 both model ratios match the realized ones within one SE. At step 250 the scorer ran only at the
+      candidate's state, and the ratios agree within 0.04.
+    - The absolute scale does not match. Columns: the model's per-step value over the realized one at step 4500, range
+      over the two arms.
+
+      | quantity | model / realized |
+      |---|---|
+      | injection, $\tfrac12N$ over $T_3/40$ | 1.41–1.45 |
+      | progress, $\pi$ over $P_0/40$ | 0.65–0.67 |
+
+      The progress factor is the delayed restoring term $R$ of item 13.
+    - Both rules scored at the candidate's state give $\ell=1$ 1.43–1.46× the candidate's $N$. That common-state ratio
+      read as a drift of the noise-cost ratio, but each realized window starts from its own arm's state, so the
+      own-state ratio is the comparison.
+    - Matching the realized window ratios does not make the scores a ranking. Under the polar step the same scores
+      order the candidate above polon-like, against the training order (item 23).
+    - A bf16 Gauss–Newton central difference corrupts two outputs, so the scorer runs it in fp32
+      (`bf16_vs_fp32_s250.log`, step 250). Columns: bf16 over fp32 value, per metric.
+
+      | quantity | candidate, $\ell=1$, polon-like | $Q^{-1}$ | identity |
+      |---|---|---|---|
+      | floor coefficient $F$ | 24–25 | 14 | 5.2 |
+      | within-pair injection $N_{\rm in}$ | 1.42–1.49 | 1.05 | 1.00 |
+      | injection $N$ | 1.02–1.03 | 1.00 | 1.00 |
+19. *The window noise cost with momentum correlation* (`lora_playground/window_noise.py`,
+    `results/metric_score_full/derivation.md`, `g_check.py`, `val2_*.log`, on the branch of worktree
+    `agent-aa1141f5a2cd097b3`). Over $W$ steps from a stationary state, the summed displacement $D=\sum_{t<W}\Delta_t$
+    of the EMA-Nesterov step costs, per step,
+
+    $$\tfrac1{2W}\mathbb E[D^\top HD]=\tfrac12\varepsilon^2\sum_i\sigma_i^2\lambda_iG(z_i,W),\qquad G(z,W):=\sum_{|d|<W}\Bigl(1-\frac{|d|}W\Bigr)\rho_z(d),$$
+
+    with $\lambda_i$ the eigenvalues of $P^{1/2}HP^{1/2}$, $z_i=\varepsilon\lambda_i$, $\sigma_i^2$ the whitened noise
+    variance along mode $i$ and $\rho_z$ the closed-loop stationary autocovariance of the step at unit noise (a
+    two-state Lyapunov solve, nothing fitted).
+    - Exact $G(z,40)$ matches a scalar Monte Carlo within its error at every tested $z$ and falls 50× from $z=0.01$ to
+      $z=1$, so only slow modes carry the cross terms of the window.
+    - Stationarity gives a restoring credit equal to the noise cost, so the window's expected noise loss change is zero.
+    - The measured all-pairs over diagonal ratio $\sum_{s,t}K_{st}/\sum_tK_{tt}$ grows along the decay. Columns: that
+      ratio measured and predicted from Lanczos measures of $P^{1/2}HP^{1/2}$, and the predicted over measured
+      $\tfrac12\sum_{s,t}K_{st}$, with the injection set to the polar step's measured one.
+
+      | step, arm | measured ratio | predicted ratio | predicted / measured $\tfrac12\sum K$ |
+      |---|---|---|---|
+      | 250, candidate | 2.55 | 1.92 | 0.60 |
+      | 4500, candidate | 5.9 | not run | not run |
+      | 7500, candidate | 7.73 | 8.02 | 0.86 |
+      | 7500, $\ell=1$ | 7.78 | 7.18 | 0.94 |
+
+    - At step 7500 the linear form injects 2.1–2.3× the polar step's noise. With the polar step's injection the
+      prediction passes there.
+    - The signal part fails at step 7500: the predicted window $\Delta L$ is 4.6–5.0× the measured one. The signal
+      share of $\|P\bar g\|^2$ there is about $10^{-3}$ of the noise's, so this test is inconclusive.
+20. *Where the signal sits and how the cost couples* (`results/gap_model/modenoise/snr_check.log`; scorer
+    `results/metric_score/analyze_fp32.log`; ℓ_eff pass of `results/metric_score_full/analyze.py`).
+    - On the top 40 whole-network curvature modes, the median per-step signal-to-noise ratio is 1.2–2.3 (both arms,
+      steps 2000 and 4500). On random directions it is zero within its error.
+    - Per side, on the eigenvectors of $T$, at most 1.6% of directions have a significant signal at 48 B16 batches,
+      and the median side has none.
+    - Under polon's gains the largest per-side $z=yh$ over all 224 sides is below 0.1 at steps 2000 and 4500, so no
+      per-side direction is stiff. The stiff, high-signal modes are cross-layer combinations.
+    - The cross-pair share $\chi=1-N_{\rm in}/N$ of the injection is 0.93 for the whitened metrics and 0.77–0.79 for the
+      identity at steps 2000 and 4500.
+21. *The noise scale $c$* (`results/metric_score_full/c_reconcile.log`, `tokens_per_step.log`).
+    - The whole-network $c_{\rm net}=\operatorname{tr}(P\operatorname{Cov}_{\rm step})/\operatorname{tr}(PG)$ is
+      $5.21\times10^{-5}$ at the candidate's state. A trace has no cross-block terms, so the side-diagonal estimate
+      equals it.
+    - The in-run $c$ of item 15 spans $5.2$–$5.8\times10^{-5}$ over its states.
+    - $1/c$ is 0.74–0.82 times the supervised tokens per B16 step, so $c$ tracks the tokens per step.
+    - The per-side calibration $c_{\rm eff}$ of the d-side rule ladder is $6.8$–$9.1\times10^{-7}$. It divides by the
+      whole-network Gauss–Newton of a step and so absorbs cross-layer curvature, and it is a different quantity from
+      $c$.
+    - The cross-side share $\chi$ of the calibration step accounts for a factor of about 4.4 in the ratio of $c$ to
+      $c_{\rm eff}$. The rest is a within-side factor of about 15 (`c_reconcile.log`).
+    - The row-side factor $\rho_{\rm row}=\Delta^\top C_r\Delta/\bigl((\operatorname{tr}C_r/r)\|\Delta\|^2\bigr)$ has median 1.00
+      over sides (`kappa_tau_s4500_cand.log`), so it does not supply that factor. The within-side factor is unexplained.
+22. *Levers of polon on the one-step model* (`results/polon_levers/ranking.json` on branch
+    `worktree-agent-a63a69888242c7370`; 12 samples per state, both arms' states at steps 2000 and 4500, each lever
+    applied to the $\ell=1$ metric). Columns: ratios of $N$ and $\pi$ with the lever on over off; SEs are at most 0.01.
+
+    | lever | $N$ ratio | $\pi$ ratio |
+    |---|---|---|
+    | damping $\delta$ from $10^{-8}$ to $10^{-4}$ | 1.12–1.16 | 1.056–1.067 |
+    | $U,K$ 250 steps stale (step 2000 only) | 1.10–1.12 | 1.05 |
+    | tracker replaced by the exact top-$k$ | 0.93–0.96 | 0.84–0.89 |
+    | msign with 8 Newton–Schulz steps instead of 6 (polar step) | 1.00 | not scored |
+
+    No lever moves $\chi$ by more than 0.003. These are per-step scores, which do not rank rules (item 23), so the table
+    describes the model and is not evidence for or against a lever in training.
+23. *The ordering gate fails under the polar step* (`results/metric_score_full/pareto_fx.log` on the branch of worktree
+    `agent-aa1141f5a2cd097b3`; audit `results/polar_score_audit/audit.md`).
+    - The scorer evaluates the polar step with a fixed input at the states of the table, on both arms' trajectories,
+      over ten noise samples each.
+    - Columns: the candidate's paired change against polon-like (the scorer's reconstruction of polon's metric) in
+      progress $\pi$ and noise cost $N$, relative to polon-like's mean.
+
+    | state | $\Delta\pi$ | $\Delta N$ |
+    |---|---|---|
+    | candidate 2000 | +8.0% | −21.5% |
+    | $\ell=1$ 2000 | +7.1% | −20.6% |
+    | candidate 4500 | +7.5% | −22.5% |
+    | $\ell=1$ 4500 | +3.9% | −22.5% |
+    | candidate 7500 | +12.3% | −23.7% |
+    | $\ell=1$ 7500 | +5.1% | −23.7% |
+    | candidate 8500 | +25.0% | −23.4% |
+    | $\ell=1$ 8500 | +12.0% | −23.9% |
+
+    - Each change is many standard errors from zero, so the candidate has more progress and less noise cost than
+      polon-like at every state. Every weighting of the two terms ranks it first.
+    - In training it finishes behind polon (§5h, observed pattern). Per-step $(\pi,N)$ scores therefore cannot rank
+      rules.
+    - The Pareto win of the damped inverse at a quarter of its myopic damping over polon-like (audit, verdict (i)) is a
+      statement inside the scorer only.
+    - The structural steps S1 and S2 fail the scorer's checklist on the noise ratio and on the largest per-side share
+      ratio (`results/metric_score_full/analyze_gate1.log`).
+24. *The measured mean gradient is mostly noise-floor displacement* (same worktree,
+    `results/metric_score_full/floor_check.py`, `floor_check.log`). At a state the iterate is displaced from the mean
+    path, and that displacement $x$ adds a restoring gradient $Hx$ to the measured mean gradient $\bar g$.
+    - The stationary closed-loop recursion of item 19 predicts the floor $\mathbb E[(Hx)^\top P(Hx)]$ from the Lanczos
+      noise measure of $P^{1/2}HP^{1/2}$, with nothing fitted.
+    - Columns: that floor over the measured signal $\bar g^\top P\bar g$ with the split-half noise removed, per state
+      and rule. At step 250 both rules are scored at the candidate's state, and later each at its own arm's state.
+
+    | state | candidate | $\ell=1$ |
+    |---|---|---|
+    | 250 | 1.24 | 1.35 |
+    | 2000 | 1.14 | 1.50 |
+    | 4500 | 0.96 | 1.12 |
+    | 7500 | 1.29 | 1.22 |
+
+    - The floor alone accounts for the measured signal, so $\pi$ measures mostly the restoring gradient, not drift.
+    - Over the first half of the decay the per-side ratio of $\|\bar g\|^2$ to the effective learning rate changes by a
+      median factor of 1.20 on the candidate, as a floor proportional to the learning rate predicts.
+25. *Structure of the noise curvature per side* (step 4500, same worktree, `results/metric_score_full/`
+    `kappa_tau_s4500_cand.log`, `group_share_s4500_{cand,l1}.log`). $\kappa_j$ is the marginal noise curvature of
+    direction $j$ per unit noise, $\tau_j$ the eigenvalues of $T$ on the side's sketched span and $q_j$ its diagonal in
+    the bulk.
+
+    | fit, candidate state, 224 sides | exponent $\alpha$, median | IQR | $R^2$, median |
+    |---|---|---|---|
+    | $\kappa_j=a\,\tau_j^\alpha$ within a side | 1.48 | 1.32–1.60 | 0.92 |
+    | $\kappa_j=a\,q_j^\alpha$ in the bulk | 1.21 | 1.06–1.39 | 0.77 |
+
+    The cross-layer factor $r_g$ of a group $g$ is its row of the whole-network curvature cost of the noise step over
+    its own block. Columns: the coefficient of variation of $r_g$ across groups, candidate and $\ell=1$ states.
+
+    | grouping | candidate | $\ell=1$ |
+    |---|---|---|
+    | by layer | 0.146 | 0.138 |
+    | by module | 0.767 | 0.733 |
+
+    - The exponent on the span is above one. A damped inverse with exponent one does not follow it, by choice.
+    - The cross-layer factor is close to uniform by layer and not by module.
 
 The bulk carries 0.69–0.83× the tracked span's persistent signal-to-noise (q, down, up; `snr_bulk.py`), a separate
 first-order reason for less bulk gain, of size about a 1.3× higher level, short of polon's pin.
+
+## 5i. A whole-network noisy-quadratic model of the rules
+
+Items 8–11 of §5h reduce the comparison of rules to a linear preconditioned step on a quadratic whose curvature and
+noise share one output-space structure. The assumptions marked measured hold at the step-250 state only.
+
+**Model.** Stack all factors into $w$. With $J$ the Jacobian of the network outputs, $H_{\rm out}$ the softmax curvature
+per token, $\bar g$ the mean gradient and $\zeta_t$ the minibatch noise:
+
+$$\Delta_t=-\varepsilon_tPm_t,\qquad P=\bigoplus_l s_l\,(\tau_lC_{r,l})^{-1/2}\otimes Y_l,\qquad H\approx J^\top H_{\rm out}J,\qquad \operatorname{Cov}\zeta\approx c\,J^\top H_{\rm out}J ,$$
+
+with $s_l$ the per-pair scale of the merged Frobenius rule. Rules differ only in $Y_l$ (item 8). Writing $w_t=\bar w_t+\delta_t$
+and $\Sigma_t=\operatorname{Cov}\delta_t$, with the momentum filter's unit gain at zero frequency (Lemma 4):
+
+$$\begin{aligned}
+\mathbb E\,L(w_t)&=L(\bar w_t)+\tfrac12\operatorname{tr}(H\Sigma_t)\\
+L(\bar w_{t+1})-L(\bar w_t)&\approx-\varepsilon_t\,\bar g^\top P\bar g &&\text{progress}\\
+\Sigma_{t+1}&=(I-\varepsilon_tPH)\Sigma_t(I-\varepsilon_tHP)+\varepsilon_t^2c\,PJ^\top H_{\rm out}JP &&\text{drain, injection}
+\end{aligned}$$
+
+With $K_P:=JPJ^\top$, the output displacement of a preconditioned step, the injected cost per step and the floor at
+constant $\varepsilon$ are
+
+$$\tfrac12\varepsilon^2c\operatorname{tr}(H_{\rm out}K_PH_{\rm out}K_P),\qquad \Sigma=\tfrac{\varepsilon c}{2}P,\qquad F=\tfrac12\operatorname{tr}(H\Sigma)=\tfrac{\varepsilon c}{4}\operatorname{tr}(H_{\rm out}K_P).$$
+
+$K_P=\sum_lK_l$ with $K_l=J_lP_lJ_l^\top$, so the injection is a double sum over layers; its $l\ne l'$ terms are the cross-layer
+part of item 10. Relative to §3–4 there are two substitutions: the row factor at its noise-dominated limit,
+$A\approx(\tau C_r)^{-1/2}$, and the whole-network Gauss–Newton in place of the per-factor $I_r\otimes H_d$.
+
+**Relation to the gap model of item 5.** The lr-proportional term $b\,\eta$ corresponds to the difference of the floors
+$F\propto\varepsilon\operatorname{tr}(H_{\rm out}K_P)$, which the decay drains; $a$ corresponds to the difference of accumulated progress
+$\sum_t\varepsilon_t\bar g^\top P\bar g$ plus the energy of modes with $\varepsilon\lambda_i\,t_{\rm decay}\lesssim1$ that do not drain ($\lambda_i$ the eigenvalues of
+$P^{1/2}HP^{1/2}$).
+
+**Status.** Measured: items 8–11 at step 250; the realized window terms at steps 250, 4500 and 7500 (§5h item 13); the
+edge ratio of the top modes along the decay (§5h item 15). At each arm's own state the model's noise-cost and
+progress ratios match the realized windows' (§5h item 18), while its absolute injection is too high and its progress
+too low. The window noise cost with momentum correlation passes at step 7500 (§5h item 19).
+
+The model's per-step scores do not rank rules. They fail the ordering gate at every scored state (§5h item 23), and
+the progress term measures mostly the restoring gradient of the noise floor (§5h item 24). Not yet measured: whether
+the sharpening during the decay is scalar.
+
+**Scope of $C=cH$.** The model uses one scalar $c$ for the whole network.
+- Measured: $C\propto H$ per side and per direction on the column side, with a per-layer $c$ of 1.1–1.6 in units of the
+  sampled-target Fisher (`results/t_vs_gn/tables.md`, Table 1); and the ratio of the $K_P$ noise cost between rules
+  (item 11, `results/kp_test/`).
+- Not measured: one global $c$ on the top eigenvectors of the whole-network $P^{1/2}HP^{1/2}$. The evidence there is
+  indirect. The model injection $\tfrac12\nu c\sum_iz_i^2$, with $z_i$ from the mean map of §5h item 15, exceeds the
+  measured per-step noise curvature $T_3/40$ of §5h item 13 by 13× at step 250 and 53× at step 4500 (candidate, in-run
+  $c$, flat bulk spectrum beyond the top 20), and by more under other bulk spectra
+  (`results/gap_model/floor_model.json`). The direct per-mode test refutes one $c$ there: on the converged top modes
+  the noise is 8–15× below $c\theta$ (`docs/notes/gap_model.md`, Table A3).
+
+**The stationary floor fails in absolute size.** At step 2000 of both lr-0.12 arms (`results/floor_test/noise_floor/`):
+- $\operatorname{Cov}\zeta\approx c\,J^\top H_{\rm out}J$ holds, with the $P$-weighted $c$ = 5.32e-5 in both arms, 7% below the unweighted
+  ratio of traces;
+- $F=\tfrac14\operatorname{tr}(\varepsilon P\operatorname{Cov}\zeta)$ evaluates to 0.103 (candidate) and 0.111 ($\ell=1$) nats, while the whole loss
+  decrease from step 2000 to the end of the run is about 0.07.
+
+The floor at step 2000 cannot exceed the loss still to be lost, so $\Sigma=\tfrac{\varepsilon c}2P$ overstates it at least 1.4×. The
+identity $\operatorname{tr}(H\Sigma)=\tfrac\varepsilon2\operatorname{tr}(PC)$ of the stationary state holds for any noise covariance $C$, so the excess does
+not come from (A6); the momentum factor accounts for at most 2.1× (`results/optimal_metric_audit/audit.md`). Modes
+whose relaxation time $1/(\varepsilon\lambda_i)$ exceeds the elapsed run never reach the stationary state, so the floor has to
+come from the recursion for $\Sigma_t$ with the spectrum of $P^{1/2}HP^{1/2}$. The predicted difference $F(\ell=1)-F(\text{cand})$ = 7.5e-3 against $b\,\eta$ = 4.4e-3, and the ratio 1.07,
+are not interpretable while the absolute size fails.
+
+**Scorer.** The offline scorer evaluates each rule's injection $N$, progress $\pi$ and floor coefficient $F$ on this
+model at a saved state, with the Gauss–Newton central difference in fp32 (§5h item 18; review of the earlier version in
+`results/metric_score_review/`). At the candidate's step 2000 the mean-map trace agrees with the floor test's within
+1.2%, while the scorer's $F$ uses a different $P$ convention and is not reconciled with either:
+
+  | source | value |
+  |---|---|
+  | scorer, fp32 $F$ (`results/metric_score/analyze_fp32.log`) | 2.1e3 |
+  | mean map $\operatorname{tr}(HP_{\rm eff})$, one read (`results/gap_model/inputs.json`, times $\sqrt D$; `results/trace_reconcile/doc_count_check.json`) | 7833 |
+  | floor test (`results/gap_model/inputs.json`) | 7742 |
 
 ## 6. Momentum
 

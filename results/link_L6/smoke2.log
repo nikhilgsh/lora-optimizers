@@ -1,0 +1,3 @@
+[     9s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    42s] polon metric built on 224 sides
+[    42s] 2 sides selected: layers [5] modules ['q_proj']

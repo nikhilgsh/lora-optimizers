@@ -1,0 +1,7 @@
+Pers pinched : delta-removal dL +6.075e-02 (measured +1.03e-3; ratio +59.0x)
+Pers cap_top : delta-removal dL +2.944e+00 (measured +1.03e-3; ratio +2858.1x)
+Pers x56     : delta-removal dL -3.362e-01 (measured +1.03e-3; ratio -326.4x)
+Init pinched : delta-removal dL +3.410e-02 (measured +1.03e-3; ratio +33.1x)
+Init cap_top : delta-removal dL +2.917e+00 (measured +1.03e-3; ratio +2832.2x)
+Init x56     : delta-removal dL -3.628e-01 (measured +1.03e-3; ratio -352.3x)
+CK_ABL_CAP_OK

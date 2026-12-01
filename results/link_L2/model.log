@@ -1,0 +1,127 @@
+  done s2000_cand
+  done s4500_cand
+  done s7500_cand
+  done s8500_cand
+  done s2000_l1
+  done s4500_l1
+  done s7500_l1
+  done s8500_l1
+
+== band SNR = sum s2/sum n against floor (no fit) and signal fits over 4 states; band index b over [(0, 0.1111111111111111), (0.1111111111111111, 0.3333333333333333), (0.3333333333333333, 3), (3, 9), (9, 1000000000.0)]
+   F1, F56: predicted floor SNR (kappa = m tau/c_T, m = 1, 56); fits: coefficient(s) and rms relative residual
+ cand b0 dirs/side   1027  meas 1.38e-04 2.57e-04 3.20e-04 3.42e-04  | F1 1.4e-06 2.2e-06 2.1e-06 2.2e-06  | F56 4.7e-04 3.4e-04 1.8e-04 1.5e-04
+      a*eta + b (model-free)         coef -2.97e-04 +3.74e-04   rms rel res 0.069
+      const only (Pers, no floor)    coef +2.00e-04   rms rel res 0.376
+      a*F1 (floor only)              coef +1.22e+02   rms rel res 0.181
+      a*F1 + sig_p (Pers)            coef +2.08e+02 -1.54e-04   rms rel res 0.095
+      a*F1 + sig0 e^-z (Init)        coef +1.96e+02 -1.47e-04   rms rel res 0.089
+      sig0 e^-z only (Init, m=1)     coef +2.17e-04   rms rel res 0.415
+      a*F56 (floor only)             coef +4.17e-01   rms rel res 0.637
+      a*F56 + sig_p (Pers)           coef -6.59e-01 +4.50e-04   rms rel res 0.070
+      a*F56 + sig0 e^-z (Init)       coef +1.05e+00 -1.62e-03   rms rel res 0.623
+      sig0 e^-z only (Init, m=56)    coef +1.03e-03   rms rel res 0.659
+ cand b1 dirs/side    647  meas 3.93e-04 2.98e-04 1.53e-04 1.09e-04  | F1 5.3e-06 7.1e-06 6.8e-06 6.9e-06  | F56 1.1e-03 7.5e-04 3.4e-04 2.5e-04
+      a*eta + b (model-free)         coef +4.05e-04 +8.66e-05   rms rel res 0.020
+      const only (Pers, no floor)    coef +1.50e-04   rms rel res 0.438
+      a*F1 (floor only)              coef +2.16e+01   rms rel res 0.466
+      a*F1 + sig_p (Pers)            coef -1.29e+02 +1.03e-03   rms rel res 0.351
+      a*F1 + sig0 e^-z (Init)        coef -7.78e+01 +9.87e-04   rms rel res 0.229
+      sig0 e^-z only (Init, m=1)     coef +2.22e-04   rms rel res 0.390
+      a*F56 (floor only)             coef +4.04e-01   rms rel res 0.101
+      a*F56 + sig_p (Pers)           coef +3.44e-01 +2.86e-05   rms rel res 0.048
+      a*F56 + sig0 e^-z (Init)       coef +3.20e-01 +8.98e-04   rms rel res 0.056
+      sig0 e^-z only (Init, m=56)    coef +3.84e-03   rms rel res 0.303
+ cand b2 dirs/side   1089  meas 1.91e-03 1.31e-03 5.46e-04 3.04e-04  | F1 4.7e-05 4.8e-05 3.9e-05 3.8e-05  | F56 4.1e-03 2.6e-03 9.6e-04 5.4e-04
+      a*eta + b (model-free)         coef +2.24e-03 +1.78e-04   rms rel res 0.009
+      const only (Pers, no floor)    coef +4.26e-04   rms rel res 0.564
+      a*F1 (floor only)              coef +1.15e+01   rms rel res 0.515
+      a*F1 + sig_p (Pers)            coef +1.20e+02 -4.19e-03   rms rel res 0.162
+      a*F1 + sig0 e^-z (Init)        coef -5.17e+01 +7.89e-03   rms rel res 0.356
+      sig0 e^-z only (Init, m=1)     coef +1.48e-03   rms rel res 0.468
+      a*F56 (floor only)             coef +5.20e-01   rms rel res 0.086
+      a*F56 + sig_p (Pers)           coef +4.72e-01 +6.02e-05   rms rel res 0.045
+      a*F56 + sig0 e^-z (Init)       coef +4.63e-01 +3.26e-03   rms rel res 0.052
+      sig0 e^-z only (Init, m=56)    coef +2.23e-02   rms rel res 0.468
+      Init decay e^-z on band (m=1, m=56): 0.556 0.377 0.308 0.296 | 0.042 0.021 0.021 0.019
+ cand b3 dirs/side    244  meas 3.99e-03 2.69e-03 1.04e-03 5.31e-04  | F1 1.5e-04 1.2e-04 8.5e-05 7.9e-05  | F56 9.4e-03 5.6e-03 2.0e-03 9.3e-04
+      a*eta + b (model-free)         coef +4.79e-03 +2.61e-04   rms rel res 0.011
+      const only (Pers, no floor)    coef +7.42e-04   rms rel res 0.597
+      a*F1 (floor only)              coef +9.72e+00   rms rel res 0.485
+      a*F1 + sig_p (Pers)            coef +4.79e+01 -3.21e-03   rms rel res 0.102
+      a*F1 + sig0 e^-z (Init)        coef -2.61e+01 +2.53e-02   rms rel res 0.426
+      sig0 e^-z only (Init, m=1)     coef +6.96e-03   rms rel res 0.458
+      a*F56 (floor only)             coef +4.89e-01   rms rel res 0.113
+      a*F56 + sig_p (Pers)           coef +4.33e-01 +1.42e-04   rms rel res 0.045
+      a*F56 + sig0 e^-z (Init)       coef +4.24e-01 +8.69e-03   rms rel res 0.056
+      sig0 e^-z only (Init, m=56)    coef +4.53e-02   rms rel res 0.519
+ cand b4 dirs/side    136  meas 3.83e-02 2.59e-02 2.04e-02 1.93e-02  | F1 1.3e-03 7.5e-04 2.7e-04 1.4e-04  | F56 2.4e-02 1.5e-02 8.3e-03 3.9e-03
+      a*eta + b (model-free)         coef +2.25e-02 +1.71e-02   rms rel res 0.073
+      const only (Pers, no floor)    coef +2.28e-02   rms rel res 0.237
+      a*F1 (floor only)              coef +3.68e+01   rms rel res 0.476
+      a*F1 + sig_p (Pers)            coef +1.46e+01 +1.67e-02   rms rel res 0.046
+      a*F1 + sig0 e^-z (Init)        coef +1.16e+01 +6.78e-02   rms rel res 0.033
+      sig0 e^-z only (Init, m=1)     coef +8.70e-02   rms rel res 0.174
+      a*F56 (floor only)             coef +1.94e+00   rms rel res 0.346
+      a*F56 + sig_p (Pers)           coef +8.59e-01 +1.46e-02   rms rel res 0.072
+      a*F56 + sig0 e^-z (Init)       coef +1.03e+00 +3.68e-01   rms rel res 0.070
+      sig0 e^-z only (Init, m=56)    coef +6.29e-01   rms rel res 0.311
+ l1   b0 dirs/side   1031  meas 1.05e-04 2.11e-04 2.75e-04 3.04e-04  | F1 1.3e-06 1.9e-06 1.9e-06 2.0e-06  | F56 4.7e-04 3.2e-04 1.7e-04 1.4e-04
+      a*eta + b (model-free)         coef -2.86e-04 +3.30e-04   rms rel res 0.061
+      const only (Pers, no floor)    coef +1.54e-04   rms rel res 0.427
+      a*F1 (floor only)              coef +1.05e+02   rms rel res 0.271
+      a*F1 + sig_p (Pers)            coef +2.47e+02 -2.26e-04   rms rel res 0.130
+      a*F1 + sig0 e^-z (Init)        coef +2.27e+02 -2.14e-04   rms rel res 0.120
+      sig0 e^-z only (Init, m=1)     coef +1.67e-04   rms rel res 0.459
+      a*F56 (floor only)             coef +3.10e-01   rms rel res 0.672
+      a*F56 + sig_p (Pers)           coef -6.07e-01 +3.91e-04   rms rel res 0.046
+      a*F56 + sig0 e^-z (Init)       coef -1.19e+00 +4.81e-03   rms rel res 0.233
+      sig0 e^-z only (Init, m=56)    coef +1.11e-03   rms rel res 0.545
+ l1   b1 dirs/side    645  meas 3.96e-04 2.80e-04 1.33e-04 9.67e-05  | F1 4.7e-06 6.2e-06 5.9e-06 6.0e-06  | F56 1.1e-03 7.0e-04 3.2e-04 2.3e-04
+      a*eta + b (model-free)         coef +4.11e-04 +7.11e-05   rms rel res 0.030
+      const only (Pers, no floor)    coef +1.31e-04   rms rel res 0.463
+      a*F1 (floor only)              coef +2.17e+01   rms rel res 0.485
+      a*F1 + sig_p (Pers)            coef -1.67e+02 +1.13e-03   rms rel res 0.372
+      a*F1 + sig0 e^-z (Init)        coef -1.09e+02 +1.11e-03   rms rel res 0.240
+      sig0 e^-z only (Init, m=1)     coef +1.91e-04   rms rel res 0.425
+      a*F56 (floor only)             coef +3.96e-01   rms rel res 0.054
+      a*F56 + sig_p (Pers)           coef +3.66e-01 +1.29e-05   rms rel res 0.032
+      a*F56 + sig0 e^-z (Init)       coef +3.70e-01 +2.30e-04   rms rel res 0.031
+      sig0 e^-z only (Init, m=56)    coef +2.46e-03   rms rel res 0.509
+ l1   b2 dirs/side   1087  meas 2.11e-03 1.37e-03 6.10e-04 3.54e-04  | F1 4.4e-05 4.5e-05 3.8e-05 3.6e-05  | F56 4.0e-03 2.5e-03 9.3e-04 5.2e-04
+      a*eta + b (model-free)         coef +2.37e-03 +2.20e-04   rms rel res 0.017
+      const only (Pers, no floor)    coef +4.95e-04   rms rel res 0.546
+      a*F1 (floor only)              coef +1.37e+01   rms rel res 0.500
+      a*F1 + sig_p (Pers)            coef +1.41e+02 -4.76e-03   rms rel res 0.189
+      a*F1 + sig0 e^-z (Init)        coef -5.27e+01 +7.83e-03   rms rel res 0.359
+      sig0 e^-z only (Init, m=1)     coef +1.66e-03   rms rel res 0.452
+      a*F56 (floor only)             coef +5.90e-01   rms rel res 0.103
+      a*F56 + sig_p (Pers)           coef +5.17e-01 +9.27e-05   rms rel res 0.033
+      a*F56 + sig0 e^-z (Init)       coef +5.21e-01 +3.77e-03   rms rel res 0.032
+      sig0 e^-z only (Init, m=56)    coef +2.04e-02   rms rel res 0.567
+      Init decay e^-z on band (m=1, m=56): 0.559 0.384 0.309 0.306 | 0.021 0.021 0.024 0.024
+ l1   b3 dirs/side    244  meas 4.67e-03 2.93e-03 1.22e-03 6.72e-04  | F1 1.6e-04 1.3e-04 9.0e-05 8.3e-05  | F56 9.9e-03 6.0e-03 2.1e-03 9.7e-04
+      a*eta + b (model-free)         coef +5.28e-03 +3.70e-04   rms rel res 0.029
+      const only (Pers, no floor)    coef +9.40e-04   rms rel res 0.572
+      a*F1 (floor only)              coef +1.16e+01   rms rel res 0.443
+      a*F1 + sig_p (Pers)            coef +4.88e+01 -3.33e-03   rms rel res 0.072
+      a*F1 + sig0 e^-z (Init)        coef +7.93e-01 +8.77e-03   rms rel res 0.438
+      sig0 e^-z only (Init, m=1)     coef +9.41e-03   rms rel res 0.438
+      a*F56 (floor only)             coef +5.35e-01   rms rel res 0.146
+      a*F56 + sig_p (Pers)           coef +4.51e-01 +2.43e-04   rms rel res 0.015
+      a*F56 + sig0 e^-z (Init)       coef +4.56e-01 +1.35e-02   rms rel res 0.010
+      sig0 e^-z only (Init, m=56)    coef +5.25e-02   rms rel res 0.596
+ l1   b4 dirs/side    136  meas 4.42e-02 2.78e-02 1.90e-02 1.71e-02  | F1 1.3e-03 7.4e-04 2.8e-04 1.5e-04  | F56 2.9e-02 1.8e-02 8.9e-03 4.0e-03
+      a*eta + b (model-free)         coef +3.21e-02 +1.44e-02   rms rel res 0.080
+      const only (Pers, no floor)    coef +2.12e-02   rms rel res 0.315
+      a*F1 (floor only)              coef +4.16e+01   rms rel res 0.395
+      a*F1 + sig_p (Pers)            coef +2.14e+01 +1.33e-02   rms rel res 0.039
+      a*F1 + sig0 e^-z (Init)        coef +1.93e+01 +6.79e-02   rms rel res 0.029
+      sig0 e^-z only (Init, m=1)     coef +1.04e-01   rms rel res 0.267
+      a*F56 (floor only)             coef +1.79e+00   rms rel res 0.324
+      a*F56 + sig_p (Pers)           coef +9.76e-01 +1.19e-02   rms rel res 0.078
+      a*F56 + sig0 e^-z (Init)       coef +1.26e+00 +3.75e-01   rms rel res 0.099
+      sig0 e^-z only (Init, m=56)    coef +7.76e-01   rms rel res 0.501
+
+== theta under (Pers) [NM Remark 5, per-direction minimizer, norm (6)] / theta0 (NM 15), medians over sides [q10, q90]
+   s2000_cand sigma_p = 1.78e-04 (a*eta + b (model-free)): theta_Pers/theta0 3.28 [3.22, 3.54];  theta_B(Init, z0=z(1;Z))/theta0 0.41;  n=56
+   s2000_cand sigma_p = 6.02e-05 (a*F56 + sig_p (Pers)): theta_Pers/theta0 1.00 [0.95, 1.10];  theta_B(Init, z0=z(1;Z))/theta0 0.09;  n=56

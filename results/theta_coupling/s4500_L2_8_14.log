@@ -1,0 +1,48 @@
+[    18s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   383s] polon metric built on 224 sides
+[   383s] 42 sides selected: layers [2, 8, 14]
+[   425s] noise batch 16
+[   459s] noise batch 32
+[   494s] noise batch 48
+[   526s] noise batch 64
+[   558s] noise batch 80
+[   590s] noise batch 96
+[   633s] θ₀ median 2.967e-08; sides with band dirs 41/42
+[   697s] mean-step pass 32/128
+[   762s] mean-step pass 64/128
+[   826s] mean-step pass 96/128
+[   890s] mean-step pass 128/128
+[   890s] ‖Δ_b‖ median 7.5172e-01; ‖Δ̄‖ 8.0674e-02; N‖Δ̄‖²/E‖Δ_b‖² 1.47 (≈1 if Δ̄ is noise-dominated)
+[   972s] coherent done: Δ̄ᵀGΔ̄ 2.1070e-05
+[  1084s] noise batch 1/32 (111s): ξᵀGξ 1.9048e-04 side-diag est 2.4013e-05 cos(ξ, step ζ) 0.999
+[  1195s] noise batch 2/32 (111s): ξᵀGξ 1.7712e-04 side-diag est 2.9597e-05 cos(ξ, step ζ) 0.999
+[  1195s] ── summary after 2 noise batches ──
+[  1195s] per-side median over band dirs, then median [IQR] over sides:
+[  1195s]   q_proj    κξ_marg/κξ_own 53.70 [43.25, 71.86] n=6 | pooled 54.19 [38.82, 71.87] n=6 | κcoh_marg/κξ_own 397.20 [358.73, 856.15] n=6 | κcoh_marg/κcoh_own 311.05 [273.74, 675.01] n=6
+[  1195s]   k_proj    κξ_marg/κξ_own 46.61 [27.62, 84.63] n=6 | pooled 43.73 [33.64, 73.52] n=6 | κcoh_marg/κξ_own 404.50 [298.07, 851.96] n=6 | κcoh_marg/κcoh_own 452.71 [233.60, 1046.15] n=6
+[  1195s]   v_proj    κξ_marg/κξ_own 28.06 [23.28, 46.76] n=5 | pooled 25.75 [24.80, 38.21] n=5 | κcoh_marg/κξ_own 216.36 [151.48, 235.54] n=5 | κcoh_marg/κcoh_own 185.04 [141.15, 192.84] n=5
+[  1195s]   o_proj    κξ_marg/κξ_own 71.62 [44.67, 101.38] n=6 | pooled 69.48 [41.60, 91.55] n=6 | κcoh_marg/κξ_own 362.84 [284.64, 413.47] n=6 | κcoh_marg/κcoh_own 322.96 [286.77, 358.31] n=6
+[  1195s]   gate_proj κξ_marg/κξ_own 167.21 [116.51, 204.32] n=6 | pooled 156.50 [110.63, 217.04] n=6 | κcoh_marg/κξ_own 636.67 [510.13, 1064.97] n=6 | κcoh_marg/κcoh_own 603.20 [538.14, 1011.23] n=6
+[  1195s]   up_proj   κξ_marg/κξ_own 98.61 [85.90, 140.84] n=6 | pooled 93.25 [81.92, 167.04] n=6 | κcoh_marg/κξ_own 508.67 [425.99, 566.48] n=6 | κcoh_marg/κcoh_own 454.44 [395.88, 615.12] n=6
+[  1195s]   down_proj κξ_marg/κξ_own 101.81 [64.16, 143.13] n=6 | pooled 91.32 [64.28, 131.93] n=6 | κcoh_marg/κξ_own 513.84 [416.10, 543.21] n=6 | κcoh_marg/κcoh_own 539.60 [452.79, 594.08] n=6
+[  1195s]   ALL       κξ_marg/κξ_own 72.85 [42.69, 130.77] n=41 | pooled 66.61 [38.21, 116.03] n=41 | κcoh_marg/κξ_own 425.52 [311.46, 555.81] n=41 | κcoh_marg/κcoh_own 404.77 [272.60, 602.26] n=41
+[  1195s]   own κξ ≤ 0 share median 0.00; split-half corr of own κξ median 0.80; band coh/noise energy per batch median 0.011
+[  1195s]   whole network: E ξᵀGξ 1.8380e-04; side-block-diag 2.6805e-05; cross-side share 0.854 ± 0.015; Δ̄ᵀGΔ̄ / E ξᵀGξ 0.115; cos(ξ_b, step(ζ_b)) median 0.999
+[  1306s] noise batch 3/32 (111s): ξᵀGξ 1.9380e-04 side-diag est 2.0390e-05 cos(ξ, step ζ) 0.999
+[  1417s] noise batch 4/32 (111s): ξᵀGξ 2.0130e-04 side-diag est 2.3743e-05 cos(ξ, step ζ) 0.999
+[  1529s] noise batch 5/32 (111s): ξᵀGξ 2.0483e-04 side-diag est 1.7938e-05 cos(ξ, step ζ) 0.999
+[  1640s] noise batch 6/32 (111s): ξᵀGξ 2.3903e-04 side-diag est 2.4116e-05 cos(ξ, step ζ) 0.998
+[  1751s] noise batch 7/32 (111s): ξᵀGξ 2.1395e-04 side-diag est 1.8169e-05 cos(ξ, step ζ) 0.999
+[  1862s] noise batch 8/32 (111s): ξᵀGξ 2.1524e-04 side-diag est 2.0174e-05 cos(ξ, step ζ) 0.999
+[  1862s] ── summary after 8 noise batches ──
+[  1862s] per-side median over band dirs, then median [IQR] over sides:
+[  1862s]   q_proj    κξ_marg/κξ_own 59.82 [41.08, 99.68] n=6 | pooled 60.78 [39.92, 87.41] n=6 | κcoh_marg/κξ_own 380.78 [354.77, 899.96] n=6 | κcoh_marg/κcoh_own 311.05 [273.74, 675.01] n=6
+[  1862s]   k_proj    κξ_marg/κξ_own 51.71 [45.87, 100.66] n=6 | pooled 49.78 [41.91, 105.66] n=6 | κcoh_marg/κξ_own 413.17 [288.21, 966.13] n=6 | κcoh_marg/κcoh_own 452.71 [233.60, 1046.15] n=6
+[  1862s]   v_proj    κξ_marg/κξ_own 32.07 [30.43, 41.76] n=5 | pooled 30.82 [30.72, 43.34] n=5 | κcoh_marg/κξ_own 226.10 [146.02, 241.30] n=5 | κcoh_marg/κcoh_own 185.04 [141.15, 192.84] n=5
+[  1862s]   o_proj    κξ_marg/κξ_own 64.25 [56.14, 98.10] n=6 | pooled 58.07 [52.19, 80.96] n=6 | κcoh_marg/κξ_own 368.72 [279.23, 416.90] n=6 | κcoh_marg/κcoh_own 322.96 [286.77, 358.31] n=6
+[  1862s]   gate_proj κξ_marg/κξ_own 153.82 [107.80, 202.41] n=6 | pooled 151.90 [105.70, 208.69] n=6 | κcoh_marg/κξ_own 651.04 [528.28, 1124.89] n=6 | κcoh_marg/κcoh_own 603.20 [538.14, 1011.23] n=6
+[  1862s]   up_proj   κξ_marg/κξ_own 111.37 [90.76, 172.82] n=6 | pooled 106.26 [87.83, 168.81] n=6 | κcoh_marg/κξ_own 542.47 [422.79, 610.40] n=6 | κcoh_marg/κcoh_own 454.44 [395.88, 615.12] n=6
+[  1862s]   down_proj κξ_marg/κξ_own 113.36 [72.51, 148.20] n=6 | pooled 102.50 [70.40, 149.50] n=6 | κcoh_marg/κξ_own 532.86 [458.27, 570.29] n=6 | κcoh_marg/κcoh_own 539.60 [452.79, 594.08] n=6
+[  1862s]   ALL       κξ_marg/κξ_own 71.06 [50.14, 123.22] n=41 | pooled 71.84 [47.84, 122.79] n=41 | κcoh_marg/κξ_own 445.48 [321.93, 570.69] n=41 | κcoh_marg/κcoh_own 404.77 [272.60, 602.26] n=41
+[  1862s]   own κξ ≤ 0 share median 0.00; split-half corr of own κξ median 0.93; band coh/noise energy per batch median 0.011
+[  1862s]   whole network: E ξᵀGξ 2.0447e-04; side-block-diag 2.2267e-05; cross-side share 0.891 ± 0.008; Δ̄ᵀGΔ̄ / E ξᵀGξ 0.103; cos(ξ_b, step(ζ_b)) median 0.999

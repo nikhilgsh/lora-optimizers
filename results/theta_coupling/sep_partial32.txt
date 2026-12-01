@@ -1,0 +1,21 @@
+columns present 32/256
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/results/theta_coupling/sep_combine.py", line 74, in <module>
+    Fj, Fp, sj, spn, zj, zp = readout(th0, idx)
+  File "/mnt/home/nghosh/lora/results/theta_coupling/sep_combine.py", line 67, in readout
+    return float(f(zj).sum()), float(f(zp).sum()), sp(zj), sp(zp), zj, zp
+  File "/mnt/home/nghosh/lora/results/theta_coupling/sep_combine.py", line 66, in <lambda>
+    sp = lambda z: {"lo": float(f(z[z < Z_SPLIT]).sum()), "hi": float(f(z[z >= Z_SPLIT]).sum())}
+  File "/mnt/home/nghosh/lora/results/theta_coupling/sep_combine.py", line 44, in <lambda>
+    f = lambda z: z * z * phi(np.maximum(z, 0))
+  File "/mnt/home/nghosh/lora/results/theta_coupling/sep_combine.py", line 40, in phi
+    out[~small] = 0.75 * math.sqrt(math.pi) * zz ** -1.5 * erf(np.sqrt(zz)) - 1.5 / zz * np.exp(-zz)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py", line 2397, in __call__
+    return self._call_as_normal(*args, **kwargs)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py", line 2390, in _call_as_normal
+    return self._vectorize_call(func=func, args=vargs)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py", line 2475, in _vectorize_call
+    ufunc, otypes = self._get_ufunc_and_otypes(func=func, args=args)
+  File "/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/lib/_function_base_impl.py", line 2431, in _get_ufunc_and_otypes
+    raise ValueError('cannot call `vectorize` on size 0 inputs '
+ValueError: cannot call `vectorize` on size 0 inputs unless `otypes` is set

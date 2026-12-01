@@ -1,0 +1,4 @@
+(a) realized drop: train loss 0.6673 at step 10 -> eval 0.3455 at 9000: 0.322 nats
+(b) linear never-consumed head progress at the run's metric: 5.25 nats over the run (28122 head directions)
+(c) tracking-lag reservoir at the run's gain: 2.75 nats with own-side curvature (m_s=1), 0.049 with m_s=56
+HEAD_BOUND_OK

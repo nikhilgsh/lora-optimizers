@@ -1,0 +1,3 @@
+s4500_cand chi=1 base zero 0.00 | pi=0.03: ratio med 1.11 (n=56), inf 0.00, zero 0.00 | pi=0.1: ratio med 1.50 (n=56), inf 0.00, zero 0.00 | pi=0.2: ratio med 2.87 (n=56), inf 0.00, zero 0.00 | pi=0.3: ratio med 4481.38 (n=56), inf 0.00, zero 0.00 | pi=0.5: ratio med 13064.91 (n=56), inf 0.00, zero 0.00
+s4500_cand chi=56 base zero 0.88 | pi=0.03: ratio med 4589826.80 (n=3), inf 0.86, zero 0.00 | pi=0.1: ratio med 19172505.22 (n=3), inf 0.88, zero 0.00 | pi=0.2: ratio med 54426165.07 (n=3), inf 0.89, zero 0.00 | pi=0.3: ratio med 72014796.05 (n=2), inf 0.93, zero 0.00 | pi=0.5: ratio med nan (n=0), inf 0.98, zero 0.00
+PISCAN_OK

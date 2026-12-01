@@ -1,0 +1,34 @@
+== A. G, its log-slope, and the marginal factor Gt = G + z G'/2 (d/dy of y^2 G(y h) / (2 y)) ==
+z=  0.001  G=0.7625  Gt=0.7582  Gt/G=0.994  zG=0.0008
+z=  0.010  G=0.6893  Gt=0.6508  Gt/G=0.944  zG=0.0069
+z=  0.030  G=0.5516  Gt=0.4598  Gt/G=0.834  zG=0.0165
+z=  0.100  G=0.2606  Gt=0.1282  Gt/G=0.492  zG=0.0261
+z=  0.300  G=0.0649  Gt=0.0292  Gt/G=0.451  zG=0.0195
+z=  1.000  G=0.0158  Gt=0.0059  Gt/G=0.375  zG=0.0158
+z=  3.000  G=0.0040  Gt=0.0017  Gt/G=0.419  zG=0.0121
+G(0,W)= 0.7710921075451224  G(0,400)= 0.9767656060671731  G(0,4000)= 0.997674596089264
+
+== B. stationary window: noise cost - restoring credit = 0 for every z (so the window objective has no noise term) ==
+max |Rr - z W G/2| / (z W G/2): 2.297829611194633e-14
+
+== C. per-side KKT with z-dependent G: derivation's fixed point (G frozen) vs Gt fixed point vs exact optimum ==
+budget=   1.0  z_opt range [0.012,3.204]  objective: exact 3.34972  Gt-fixed-pt 3.34972  derivation(G frozen) 3.34967  max rel |y-yopt|: Gt 0.000 G 0.026
+budget=   3.0  z_opt range [0.020,5.515]  objective: exact 5.81097  Gt-fixed-pt 5.81097  derivation(G frozen) 5.81078  max rel |y-yopt|: Gt 0.000 G 0.024
+budget=   8.0  z_opt range [0.034,8.770]  objective: exact 9.46161  Gt-fixed-pt 9.46161  derivation(G frozen) 9.46015  max rel |y-yopt|: Gt 0.000 G 0.048
+
+== D. whole-network cost ½G0 yᵀ(H∘C)y, H = diag + coherent rank-1 across sides; exact KKT vs per-side rules ==
+amp=0.5: all y>0 True; cost-share χ=0.116, row χ_j in [0.012,0.509]
+   diag     : objective 0.39218 vs exact 0.41118; max rel |y-y*| 0.704
+   global χ : objective 0.40125 vs exact 0.41118; max rel |y-y*| 0.564
+   row χ_j  : objective 0.41118 vs exact 0.41118; max rel |y-y*| 0.000
+amp=1.5: all y>0 False; cost-share χ=0.113, row χ_j in [0.081,1.829]
+   diag     : objective -0.89175 vs exact 0.22052; max rel |y-y*| 25.674
+   global χ : objective -0.62399 vs exact 0.22052; max rel |y-y*| 23.238
+   row χ_j  : objective 0.22052 vs exact 0.22052; max rel |y-y*| 0.000
+amp=3.0: all y>0 False; cost-share χ=-0.404, row χ_j in [0.299,2.315]
+   diag     : objective -3.83848 vs exact 0.12247; max rel |y-y*| 49.598
+   global χ : objective -7.85936 vs exact 0.12247; max rel |y-y*| 68.987
+   row χ_j  : objective 0.12247 vs exact 0.12247; max rel |y-y*| 0.000
+
+== E. merged-Frobenius A–B cross term 2<B dA, dB A> under pure noise (identity metrics, same batch) ==
+cross / (‖BdA‖²+‖dBA‖²): mean 0.082 ± 0.000 (always >0: 1.000)

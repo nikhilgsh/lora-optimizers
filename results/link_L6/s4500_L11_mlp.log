@@ -1,0 +1,18 @@
+[     1s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   226s] polon metric built on 224 sides
+[   226s] 6 sides selected: layers [11] modules ['gate_proj', 'up_proj', 'down_proj']
+[   262s] noise batch 16
+[   294s] noise batch 32
+[   325s] noise batch 48
+[   356s] noise batch 64
+[   387s] noise batch 80
+[   418s] noise batch 96
+[   433s]   side model.layers.11.mlp.gate_proj|A: d 2048 θ₀ 2.132e-08 θ_fam 1.741e-08 band 1990 dirs, picked 16
+[   433s]   side model.layers.11.mlp.gate_proj|B: d 8192 θ₀ 5.449e-08 θ_fam 6.436e-08 band 8079 dirs, picked 16
+[   433s]   side model.layers.11.mlp.up_proj|A: d 2048 θ₀ 3.194e-08 θ_fam 2.069e-08 band 1902 dirs, picked 16
+[   433s]   side model.layers.11.mlp.up_proj|B: d 8192 θ₀ 5.156e-08 θ_fam 5.929e-08 band 8074 dirs, picked 16
+[   433s]   side model.layers.11.mlp.down_proj|A: d 8192 θ₀ 5.878e-08 θ_fam 5.481e-08 band 8007 dirs, picked 16
+[   433s]   side model.layers.11.mlp.down_proj|B: d 2048 θ₀ 3.079e-08 θ_fam 2.526e-08 band 1939 dirs, picked 16
+[   435s] step ‖Δ‖ 7.5159e-01
+[   435s] 32 eval contexts, 46025 supervised tokens
+[   654s]   side model.layers.11.mlp.gate_proj|A: m 16 in 211s; H_00 nla/cd 0.9400; asym 0.0e+00; ‖off‖_F/‖diag‖_F (block) 0.0173; max|ρ| 0.0240; λ_min(ρ) 0.941; split-half corr of off-diag -0.01; κ c_T/τ median 0.914

@@ -1,0 +1,30 @@
+  V1a+V2: b_j const, noise/33                                theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1b+V2: b_j raw, noise/33                                  theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1a+V2+V3 per-side edge A=1: noise/33                      theta/theta0 n/a                            (n finite>0 =   0)  inf 0.00  zero 1.00
+  V1a+V2+V3 per-side edge A=1500: noise/33                   theta/theta0 n/a                            (n finite>0 =   0)  inf 0.00  zero 1.00
+V1a+V2+V3 global, b_j const, noise/33:
+  own-side top relax/step at lam=1: recipe(delta=1e-4) max 0.00911, identity max 5.82; A_cal (recipe exactly at edge at lam=1) = 1490
+  global fixed norm (lam = 1)                  : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.590e+01
+  global edge only, A=1.0                      : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 1.43e+04; L(id) - L(delta=1e-4) = +5.452e+03
+  global min(norm cap, edge), A=1.0            : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.590e+01
+  global edge only, A=A_cal                    : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 9.63; L(id) - L(delta=1e-4) = +3.659e+00
+  global min(norm cap, edge), A=A_cal          : argmin delta = 0.0001 theta/theta0 0.00833 [0.00226, 0.0672]; lam there 1; L(id) - L(delta=1e-4) = +3.659e+00
+  V1a+V2: b_j const, noise/60                                theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1b+V2: b_j raw, noise/60                                  theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1a+V2+V3 per-side edge A=1: noise/60                      theta/theta0 n/a                            (n finite>0 =   0)  inf 0.00  zero 1.00
+  V1a+V2+V3 per-side edge A=1500: noise/60                   theta/theta0 n/a                            (n finite>0 =   0)  inf 0.00  zero 1.00
+V1a+V2+V3 global, b_j const, noise/60:
+  own-side top relax/step at lam=1: recipe(delta=1e-4) max 0.00911, identity max 5.82; A_cal (recipe exactly at edge at lam=1) = 1490
+  global fixed norm (lam = 1)                  : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.590e+01
+  global edge only, A=1.0                      : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 1.43e+04; L(id) - L(delta=1e-4) = +5.453e+03
+  global min(norm cap, edge), A=1.0            : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.590e+01
+  global edge only, A=A_cal                    : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 9.63; L(id) - L(delta=1e-4) = +3.660e+00
+  global min(norm cap, edge), A=A_cal          : argmin delta = 0.0001 theta/theta0 0.00833 [0.00226, 0.0672]; lam there 1; L(id) - L(delta=1e-4) = +3.660e+00
+V1a+V3 global (noise unscaled):
+  own-side top relax/step at lam=1: recipe(delta=1e-4) max 0.00911, identity max 5.82; A_cal (recipe exactly at edge at lam=1) = 1490
+  global fixed norm (lam = 1)                  : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.587e+01
+  global edge only, A=1.0                      : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 1.43e+04; L(id) - L(delta=1e-4) = +5.448e+03
+  global min(norm cap, edge), A=1.0            : argmin delta = identity (inf); lam there 1; L(id) - L(delta=1e-4) = -6.587e+01
+  global edge only, A=A_cal                    : argmin delta = 5.6e-06 theta/theta0 0.000468 [0.000127, 0.00378]; lam there 9.63; L(id) - L(delta=1e-4) = +3.633e+00
+  global min(norm cap, edge), A=A_cal          : argmin delta = 0.0001 theta/theta0 0.00833 [0.00226, 0.0672]; lam there 1; L(id) - L(delta=1e-4) = +3.633e+00
+ATTRIB_OK

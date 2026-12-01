@@ -1,0 +1,13 @@
+[    60s] step 4500 eta 0.500; pairs ['model.layers.5.mlp.up_proj', 'model.layers.11.mlp.up_proj']; θ₀ {(40, 'A'): 4.3304442257760064e-08, (40, 'B'): 5.703102776026684e-08, (82, 'A'): 3.193766005484105e-08, (82, 'B'): 5.156445640293066e-08}
+[    62s] basis loaded: /mnt/home/nghosh/lora/results/theta_coupling/sep_basis.pt
+[    62s] NetworkGN on 48 contexts, d = 5242880, nbar = 1450.2
+[    94s] column 1/64 (k=0, 32s): diag 3.5273e-07
+[   125s] column 2/64 (k=64, 31s): diag 5.4574e-07
+[   155s] column 3/64 (k=128, 31s): diag 3.9416e-07
+[   186s] column 4/64 (k=192, 31s): diag 6.8711e-07
+[   217s] column 5/64 (k=32, 31s): diag 9.3614e-06
+[   248s] column 6/64 (k=96, 31s): diag 3.0827e-05
+[   279s] column 7/64 (k=160, 31s): diag 2.0805e-05
+[   309s] column 8/64 (k=224, 31s): diag 2.5881e-05
+[   341s] column 9/64 (k=16, 31s): diag 1.1406e-06
+[   372s] column 10/64 (k=80, 31s): diag 1.4899e-06

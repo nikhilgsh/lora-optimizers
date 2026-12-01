@@ -1,0 +1,71 @@
+[     0s] gate sides loaded: 70
+[     1s] ckpt step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    70s] 20 pairs / 40 sides selected (attn, layers [2, 5, 8, 11, 14])
+[   105s] noise batch 16/96
+[   136s] noise batch 32/96
+[   168s] noise batch 48/96
+[   199s] noise batch 64/96
+[   230s] noise batch 80/96
+[   261s] noise batch 96/96
+[   264s] ν = 0.0706, input noise amplitude a = 0.2454, c_T = 1.0914e-02
+[   267s]   model.layers.2.self_attn.q_proj A: d 2048 θ₀ 1.534e-08 (recomputed 1.534e-08) Γ_E 0.0006505 Γ_E(ḡ-ref) 0.0007658 ρ 1.488
+[   267s]   model.layers.2.self_attn.q_proj B: d 2048 θ₀ 3.012e-08 (recomputed 3.012e-08) Γ_E 0.0003204 Γ_E(ḡ-ref) 0.0003757 ρ 1.343
+[   267s] pair model.layers.2.self_attn.q_proj done in 1.0s
+[   268s]   model.layers.2.self_attn.k_proj A: d 2048 θ₀ 1.382e-08 (recomputed 1.382e-08) Γ_E 0.000652 Γ_E(ḡ-ref) 0.0007691 ρ 1.429
+[   268s]   model.layers.2.self_attn.k_proj B: d 512 θ₀ 1.712e-08 (recomputed 1.711e-08) Γ_E 0.0004594 Γ_E(ḡ-ref) 0.0005541 ρ 1.585
+[   268s] pair model.layers.2.self_attn.k_proj done in 0.9s
+[   268s]   model.layers.2.self_attn.v_proj A: d 2048 θ₀ 1.494e-07 (recomputed 1.494e-07) Γ_E 0.0001478 Γ_E(ḡ-ref) 0.0001758 ρ 1.294
+[   268s]   model.layers.2.self_attn.v_proj B: d 512 θ₀ 2.136e-08 (recomputed 2.136e-08) Γ_E 0.002875 Γ_E(ḡ-ref) 0.003432 ρ 1.172
+[   268s] pair model.layers.2.self_attn.v_proj done in 0.9s
+[   269s]   model.layers.2.self_attn.o_proj A: d 2048 θ₀ 5.380e-08 (recomputed 5.380e-08) Γ_E 0.0005485 Γ_E(ḡ-ref) 0.0006437 ρ 1.356
+[   270s]   model.layers.2.self_attn.o_proj B: d 2048 θ₀ 2.274e-08 (recomputed 2.274e-08) Γ_E 0.002503 Γ_E(ḡ-ref) 0.002933 ρ 1.395
+[   270s] pair model.layers.2.self_attn.o_proj done in 1.0s
+[   271s]   model.layers.5.self_attn.q_proj A: d 2048 θ₀ 2.621e-08 (recomputed 2.622e-08) Γ_E 0.0008665 Γ_E(ḡ-ref) 0.001025 ρ 1.373
+[   271s]   model.layers.5.self_attn.q_proj B: d 2048 θ₀ 5.646e-08 (recomputed 5.646e-08) Γ_E 0.0004037 Γ_E(ḡ-ref) 0.0004771 ρ 1.395
+[   271s] pair model.layers.5.self_attn.q_proj done in 1.0s
+[   271s]   model.layers.5.self_attn.k_proj A: d 2048 θ₀ 2.257e-08 (recomputed 2.257e-08) Γ_E 0.0009008 Γ_E(ḡ-ref) 0.001068 ρ 1.462
+[   271s]   model.layers.5.self_attn.k_proj B: d 512 θ₀ 3.001e-08 (recomputed 3.001e-08) Γ_E 0.0006349 Γ_E(ḡ-ref) 0.0007679 ρ 1.375
+[   271s] pair model.layers.5.self_attn.k_proj done in 0.9s
+[   272s]   model.layers.5.self_attn.v_proj A: d 2048 θ₀ 1.000e-07 (recomputed 1.000e-07) Γ_E 0.0003635 Γ_E(ḡ-ref) 0.0004301 ρ 1.342
+[   272s]   model.layers.5.self_attn.v_proj B: d 512 θ₀ 2.919e-08 (recomputed 2.919e-08) Γ_E 0.004848 Γ_E(ḡ-ref) 0.005789 ρ 1.390
+[   272s] pair model.layers.5.self_attn.v_proj done in 0.9s
+[   273s]   model.layers.5.self_attn.o_proj A: d 2048 θ₀ 8.850e-08 (recomputed 8.850e-08) Γ_E 0.0009059 Γ_E(ḡ-ref) 0.001069 ρ 1.294
+[   273s]   model.layers.5.self_attn.o_proj B: d 2048 θ₀ 3.587e-08 (recomputed 3.587e-08) Γ_E 0.003265 Γ_E(ḡ-ref) 0.003829 ρ 1.289
+[   273s] pair model.layers.5.self_attn.o_proj done in 1.0s
+[   274s]   model.layers.8.self_attn.q_proj A: d 2048 θ₀ 3.083e-08 (recomputed 3.083e-08) Γ_E 0.0006655 Γ_E(ḡ-ref) 0.0007865 ρ 1.349
+[   274s]   model.layers.8.self_attn.q_proj B: d 2048 θ₀ 5.995e-08 (recomputed 5.995e-08) Γ_E 0.0005577 Γ_E(ḡ-ref) 0.0006592 ρ 1.230
+[   274s] pair model.layers.8.self_attn.q_proj done in 1.0s
+[   275s]   model.layers.8.self_attn.k_proj A: d 2048 θ₀ 2.460e-08 (recomputed 2.460e-08) Γ_E 0.0009245 Γ_E(ḡ-ref) 0.001095 ρ 1.323
+[   275s]   model.layers.8.self_attn.k_proj B: d 512 θ₀ 2.956e-08 (recomputed 2.956e-08) Γ_E 0.0009074 Γ_E(ḡ-ref) 0.001098 ρ 1.390
+[   275s] pair model.layers.8.self_attn.k_proj done in 0.9s
+[   276s]   model.layers.8.self_attn.v_proj A: d 2048 θ₀ 7.964e-08 (recomputed 7.964e-08) Γ_E 0.0006349 Γ_E(ḡ-ref) 0.0007486 ρ 1.242
+[   276s]   model.layers.8.self_attn.v_proj B: d 512 θ₀ 2.978e-08 (recomputed 2.978e-08) Γ_E 0.009201 Γ_E(ḡ-ref) 0.01098 ρ nan
+[   276s] pair model.layers.8.self_attn.v_proj done in 0.9s
+[   277s]   model.layers.8.self_attn.o_proj A: d 2048 θ₀ 9.042e-08 (recomputed 9.042e-08) Γ_E 0.001592 Γ_E(ḡ-ref) 0.001871 ρ 1.221
+[   277s]   model.layers.8.self_attn.o_proj B: d 2048 θ₀ 4.367e-08 (recomputed 4.367e-08) Γ_E 0.004108 Γ_E(ḡ-ref) 0.004813 ρ 1.100
+[   277s] pair model.layers.8.self_attn.o_proj done in 1.0s
+[   278s]   model.layers.11.self_attn.q_proj A: d 2048 θ₀ 2.343e-08 (recomputed 2.343e-08) Γ_E 0.001444 Γ_E(ḡ-ref) 0.001699 ρ 1.159
+[   278s]   model.layers.11.self_attn.q_proj B: d 2048 θ₀ 4.818e-08 (recomputed 4.818e-08) Γ_E 0.000345 Γ_E(ḡ-ref) 0.0004061 ρ 1.119
+[   278s] pair model.layers.11.self_attn.q_proj done in 1.0s
+[   279s]   model.layers.11.self_attn.k_proj A: d 2048 θ₀ 1.748e-08 (recomputed 1.748e-08) Γ_E 0.001482 Γ_E(ḡ-ref) 0.001749 ρ 1.139
+[   279s]   model.layers.11.self_attn.k_proj B: d 512 θ₀ 2.706e-08 (recomputed 2.706e-08) Γ_E 0.0005059 Γ_E(ḡ-ref) 0.0006106 ρ 1.030
+[   279s] pair model.layers.11.self_attn.k_proj done in 0.9s
+[   280s]   model.layers.11.self_attn.v_proj A: d 2048 θ₀ 8.457e-08 (recomputed 8.457e-08) Γ_E 0.0003097 Γ_E(ḡ-ref) 0.000365 ρ 1.065
+[   280s]   model.layers.11.self_attn.v_proj B: d 512 θ₀ 2.916e-08 (recomputed 2.916e-08) Γ_E 0.003819 Γ_E(ḡ-ref) 0.004552 ρ 0.753
+[   280s] pair model.layers.11.self_attn.v_proj done in 0.9s
+[   281s]   model.layers.11.self_attn.o_proj A: d 2048 θ₀ 5.838e-08 (recomputed 5.838e-08) Γ_E 0.0009903 Γ_E(ḡ-ref) 0.001158 ρ 1.117
+[   281s]   model.layers.11.self_attn.o_proj B: d 2048 θ₀ 2.858e-08 (recomputed 2.858e-08) Γ_E 0.005598 Γ_E(ḡ-ref) 0.00654 ρ 1.117
+[   281s] pair model.layers.11.self_attn.o_proj done in 1.0s
+[   282s]   model.layers.14.self_attn.q_proj A: d 2048 θ₀ 1.707e-08 (recomputed 1.707e-08) Γ_E 0.001051 Γ_E(ḡ-ref) 0.001233 ρ 1.091
+[   282s]   model.layers.14.self_attn.q_proj B: d 2048 θ₀ 2.932e-08 (recomputed 2.932e-08) Γ_E 0.0008474 Γ_E(ḡ-ref) 0.000994 ρ 1.067
+[   282s] pair model.layers.14.self_attn.q_proj done in 1.0s
+[   283s]   model.layers.14.self_attn.k_proj A: d 2048 θ₀ 1.604e-08 (recomputed 1.604e-08) Γ_E 0.001223 Γ_E(ḡ-ref) 0.001441 ρ 1.214
+[   283s]   model.layers.14.self_attn.k_proj B: d 512 θ₀ 2.313e-08 (recomputed 2.313e-08) Γ_E 0.000445 Γ_E(ḡ-ref) 0.000536 ρ 1.130
+[   283s] pair model.layers.14.self_attn.k_proj done in 0.9s
+[   284s]   model.layers.14.self_attn.v_proj A: d 2048 θ₀ 3.619e-08 (recomputed 3.619e-08) Γ_E 0.0004923 Γ_E(ḡ-ref) 0.0005783 ρ 1.143
+[   284s]   model.layers.14.self_attn.v_proj B: d 512 θ₀ 1.275e-08 (recomputed 1.275e-08) Γ_E 0.00469 Γ_E(ḡ-ref) 0.005577 ρ 1.100
+[   284s] pair model.layers.14.self_attn.v_proj done in 0.9s
+[   285s]   model.layers.14.self_attn.o_proj A: d 2048 θ₀ 3.728e-08 (recomputed 3.728e-08) Γ_E 0.0006719 Γ_E(ḡ-ref) 0.0007844 ρ 1.149
+[   285s]   model.layers.14.self_attn.o_proj B: d 2048 θ₀ 2.336e-08 (recomputed 2.336e-08) Γ_E 0.004289 Γ_E(ḡ-ref) 0.00497 ρ 1.093
+[   285s] pair model.layers.14.self_attn.o_proj done in 1.0s
+[   285s] L4_GAMMA_OK

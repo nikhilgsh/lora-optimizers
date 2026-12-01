@@ -1,0 +1,16 @@
+down_proj sides  4 dirs   619: m_head median 70.80 [47.59, 95.61], pooled 72.09, m<=0 0 | b_head xf 2.531e-02, in-sample 2.444e-02
+gate_proj sides  4 dirs   264: m_head median 181.75 [134.12, 244.87], pooled 171.83, m<=0 1 | b_head xf 1.047e-02, in-sample 1.062e-02
+k_proj    sides  4 dirs   177: m_head median 77.80 [58.92, 104.19], pooled 75.20, m<=0 0 | b_head xf 1.144e-02, in-sample 1.155e-02
+o_proj    sides  4 dirs   650: m_head median 40.78 [27.95, 55.12], pooled 36.22, m<=0 0 | b_head xf 2.444e-02, in-sample 2.446e-02
+q_proj    sides  4 dirs   253: m_head median 69.24 [55.24, 90.38], pooled 79.98, m<=0 0 | b_head xf 1.283e-02, in-sample 1.165e-02
+up_proj   sides  4 dirs   566: m_head median 73.26 [55.06, 104.90], pooled 69.02, m<=0 0 | b_head xf 1.601e-02, in-sample 1.507e-02
+v_proj    sides  4 dirs   704: m_head median 20.17 [16.15, 25.16], pooled 23.71, m<=0 0 | b_head xf 5.252e-02, in-sample 6.008e-02
+ALL       sides 28 dirs  3233: m_head median 54.87 [28.48, 88.77], pooled 35.22, m<=0 1 | b_head xf 3.509e-02, in-sample 3.790e-02
+assumed b=2.5e-2, m=56 (v5_signal.py)        reservoir 0.06111 nats | signal dL(d8-polon) +2.126e-03 | total with noise -6.3e-03: -4.174e-03
+global measured b_xf, m pooled               reservoir 0.1364 nats | signal dL(d8-polon) +4.745e-03 | total with noise -6.3e-03: -1.555e-03
+global measured b_xf, m median               reservoir 0.08755 nats | signal dL(d8-polon) +3.046e-03 | total with noise -6.3e-03: -3.254e-03
+per-module b_xf, m pooled                    reservoir 0.08412 nats | signal dL(d8-polon) +1.362e-03 | total with noise -6.3e-03: -4.938e-03
+per-module b_xf, m median                    reservoir 0.08989 nats | signal dL(d8-polon) +1.422e-03 | total with noise -6.3e-03: -4.878e-03
+in-sample b, measured m pooled (global)      reservoir 0.1473 nats | signal dL(d8-polon) +5.125e-03 | total with noise -6.3e-03: -1.175e-03
+b=2.5e-2, m=8.6 (the bound)                  reservoir 0.3979 nats | signal dL(d8-polon) +1.384e-02 | total with noise -6.3e-03: +7.544e-03
+V5_HEAD_XF_OK

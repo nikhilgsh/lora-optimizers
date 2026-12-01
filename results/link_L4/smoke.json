@@ -1,0 +1,47 @@
+{
+ "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500",
+ "step": 4500,
+ "lr": 0.19,
+ "eta": 0.5,
+ "c_T": 0.010914051841746248,
+ "nu": 0.0706315789473684,
+ "a": 0.09017526793621634,
+ "args": {
+  "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500",
+  "out": "results/link_L4/smoke",
+  "modules": "mlp",
+  "layers": "14",
+  "n_basis": 8,
+  "n_tau": 8,
+  "max_pairs": 1,
+  "gate_glob": "/mnt/home/nghosh/lora/results/theta0_gate/s4500_*.json"
+ },
+ "per_side": {
+  "102A": {
+   "name": "model.layers.14.mlp.gate_proj",
+   "module": "gate_proj",
+   "side": "A",
+   "d": 2048,
+   "theta0": 1.8816572931488847e-08,
+   "theta0_recomputed": 1.8039332813786332e-08,
+   "rho_inband": 1.0924264798709282,
+   "s_p": 0.04465840756893158,
+   "Gamma_E": 0.002092611143903384,
+   "Gamma_E_gbar": 0.0019264344934155947,
+   "trace_in": 5.1247477917920224e-05
+  },
+  "102B": {
+   "name": "model.layers.14.mlp.gate_proj",
+   "module": "gate_proj",
+   "side": "B",
+   "d": 8192,
+   "theta0": 4.126223628597399e-08,
+   "theta0_recomputed": 3.977414969314052e-08,
+   "rho_inband": 1.0591234329698986,
+   "s_p": 0.04465840756893158,
+   "Gamma_E": 0.00048660699636418484,
+   "Gamma_E_gbar": 0.0004463093534352522,
+   "trace_in": 0.00029124348688855004
+  }
+ }
+}

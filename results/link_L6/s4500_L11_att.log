@@ -1,0 +1,20 @@
+[     1s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   226s] polon metric built on 224 sides
+[   226s] 8 sides selected: layers [11] modules ['q_proj', 'k_proj', 'v_proj', 'o_proj']
+[   262s] noise batch 16
+[   293s] noise batch 32
+[   324s] noise batch 48
+[   355s] noise batch 64
+[   386s] noise batch 80
+[   417s] noise batch 96
+[   422s]   side model.layers.11.self_attn.q_proj|A: d 2048 θ₀ 2.343e-08 θ_fam 1.625e-08 band 1959 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.q_proj|B: d 2048 θ₀ 4.818e-08 θ_fam 1.889e-08 band 1609 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.k_proj|A: d 2048 θ₀ 1.748e-08 θ_fam 1.261e-08 band 1911 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.k_proj|B: d 512 θ₀ 2.706e-08 θ_fam 4.415e-09 band 286 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.v_proj|A: d 2048 θ₀ 8.458e-08 θ_fam 1.491e-08 band 1791 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.v_proj|B: d 512 θ₀ 2.916e-08 θ_fam 0.000e+00 band 242 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.o_proj|A: d 2048 θ₀ 5.838e-08 θ_fam 1.275e-08 band 1123 dirs, picked 16
+[   422s]   side model.layers.11.self_attn.o_proj|B: d 2048 θ₀ 2.858e-08 θ_fam 2.336e-08 band 1936 dirs, picked 16
+[   424s] step ‖Δ‖ 7.5159e-01
+[   425s] 32 eval contexts, 46025 supervised tokens
+[   654s]   side model.layers.11.self_attn.q_proj|A: m 16 in 221s; H_00 nla/cd 0.9205; asym 0.0e+00; ‖off‖_F/‖diag‖_F (block) 0.0320; max|ρ| 0.0316; λ_min(ρ) 0.912; split-half corr of off-diag 0.41; κ c_T/τ median 0.850

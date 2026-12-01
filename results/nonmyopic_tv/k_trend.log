@@ -1,0 +1,13 @@
+== u30
+   K=   1  L_sgd 3.459363e+00  gain vs K=1  0.000%  L_mom 3.475640e+00  KKT resid 2.4e-07  θ first block 3.14e-04  last block 3.14e-04
+   K=   2  L_sgd 3.457953e+00  gain vs K=1  0.041%  L_mom 3.474231e+00  KKT resid 2.4e-07  θ first block 2.60e-04  last block 6.89e-04
+   K=   5  L_sgd 3.455020e+00  gain vs K=1  0.126%  L_mom 3.471235e+00  KKT resid 2.2e-07  θ first block 2.22e-04  last block 1.96e-03
+   K=  20  L_sgd 3.453990e+00  gain vs K=1  0.155%  L_mom 3.470219e+00  KKT resid 1.2e-07  θ first block 2.07e-04  last block 8.88e-03
+   K= 100  L_sgd 3.453881e+00  gain vs K=1  0.158%  L_mom 3.470131e+00  KKT resid 2.1e-07  θ first block 2.03e-04  last block 4.77e-02
+== u3
+   K=   1  L_sgd 1.486281e-01  gain vs K=1  0.000%  L_mom 1.492721e-01  KKT resid 2.7e-04  θ first block -1.99e-07  last block -1.99e-07
+   K=   2  L_sgd 1.480357e-01  gain vs K=1  0.399%  L_mom 1.486474e-01  KKT resid 2.2e-04  θ first block -7.87e-14  last block -1.63e-06
+   K=   5  L_sgd 1.403195e-01  gain vs K=1  5.590%  L_mom 1.406617e-01  KKT resid 1.5e-03  θ first block -1.12e-14  last block -2.18e-05
+   K=  20  L_sgd 1.373095e-01  gain vs K=1  7.615%  L_mom 1.377575e-01  KKT resid 4.5e-05  θ first block 1.93e-14  last block 1.75e-03
+   K= 100  L_sgd 1.369906e-01  gain vs K=1  7.830%  L_mom 1.375363e-01  KKT resid 6.1e-04  θ first block 4.18e-16  last block 1.72e-02
+KTREND_OK

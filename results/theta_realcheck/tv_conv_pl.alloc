@@ -1,0 +1,12 @@
+# PURPOSE: convergence check of the real-spectra time-varying-theta result (results/theta_realcheck/tv_real.py): rerun fixed-shape and 5/10-block optima on the same 42 stratified sides of fx_s4500_cand, curvature pl, with L-BFGS cap 6000 (the maxiter-1000 run hit the cap on most tv10 sides); CPU only, 12 side processes x 8 numba threads (tv_real_conv.py, kernels match tv_real.py to 5e-15)
+# REUSE_CHECK: tv_s4500_cand_{a3,pl}.json hold only capped solutions and no shapes, so they cannot be continued; whether more iterations change the fixed-vs-tv gap needs a rerun
+# PREDICTION: convergence artifact -> the fixed-shape excess (11.5% a3, 3.8% pooled pl) shrinks well below those values; real -> stays within 20%
+# COST_CUTS: seeds=n/a (deterministic); steps=9000 (horizon fixed by the question); amortize=one load per curvature, all rules per side in one process; one_run=resumable per-side parts, a timed-out allocation resumes; downscale=same 42 of 224 sides; timed: 0.2 s per loss+grad eval on a d=8192 side at 8 threads (1.4 s at 1), worst case 3 x 6000 it x 1.1 fevals = 66 min per d=8192 side, 125 CPU-h worst per curvature / (96 x 0.8) = 1.6 h
+-p genx
+-N1
+-n1
+-c96
+--mem=64G
+--time=02:00:00
+--job-name=tv_conv_pl
+# WORKER: bash /mnt/home/nghosh/lora/results/theta_realcheck/run_tv_conv.sh pl

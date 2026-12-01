@@ -1,0 +1,8 @@
+s2000_cand eta 0.778 sigma_slow* median 1.46e-02 q10 7.6e-03 q90 3.5e-02
+s2000_l1 eta 0.778 sigma_slow* median 1.56e-02 q10 9.0e-03 q90 3.9e-02
+s4500_cand eta 0.5 sigma_slow* median 1.48e-02 q10 7.4e-03 q90 3.7e-02
+s4500_l1 eta 0.5 sigma_slow* median 1.44e-02 q10 8.6e-03 q90 3.6e-02
+s7500_cand eta 0.167 sigma_slow* median 2.39e-02 q10 1.0e-02 q90 7.8e-02
+s7500_l1 eta 0.167 sigma_slow* median 2.49e-02 q10 1.2e-02 q90 6.6e-02
+s8500_cand eta 0.056 sigma_slow* median 5.57e-02 q10 1.9e-02 q90 1.9e-01
+s8500_l1 eta 0.056 sigma_slow* median 5.90e-02 q10 2.3e-02 q90 1.8e-01

@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/results/delta_checks/seed_and_delta_pairs.py", line 17, in <module>
+    if (r.raw_config.get("lr_scheduler_type") or cfg.get("lr_scheduler_type")) != "linear": continue
+AttributeError: 'MergedRunLineage' object has no attribute 'raw_config'

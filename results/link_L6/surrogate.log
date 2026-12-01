@@ -1,0 +1,5 @@
+11|q_proj|A  rowmass_B 0.313: θ_E/θ_diag 0.928 (pert. 1.165), λ_min(I+E) -0.12  rowmass_B_xc 0.180: θ_E/θ_diag 1.064 (pert. 1.093), λ_min(I+E) 0.16
+11|gate_proj|A  rowmass_B 0.134: θ_E/θ_diag 1.053 (pert. 1.058), λ_min(I+E) 0.27  rowmass_B_xc 0.000: θ_E/θ_diag 1.000 (pert. 1.000), λ_min(I+E) 1.00
+SURROGATE_OK
+
+[exited with code 0]

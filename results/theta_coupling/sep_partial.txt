@@ -1,0 +1,28 @@
+columns present 32/256
+directions 32; ‖H-Hᵀ‖/‖H‖ 5.34e-08
+tr f(M) joint 5.1860e+00 | pinched Σ_s tr f(M_ss) 5.1844e+00 | ratio 1.000
+  z < 1.21: joint 5.1860e+00 pinched 5.1844e+00 ratio 1.000
+  z ≥ 1.21: joint 0.0000e+00 pinched 0.0000e+00 ratio nan (#eig ≥ 1.21: joint 0, pinched 0)
+  z range joint [0.0672, 0.836], pinched [0.0673, 0.833]; diagonal-only Σ f(p̃ H_ii) 5.1837e+00
+  side model.layers.5.mlp.up_proj.A: 8 dirs, own-block z in [0.0876, 0.812], tr f 1.4611e+00
+  side model.layers.5.mlp.up_proj.B: 8 dirs, own-block z in [0.0806, 0.692], tr f 1.1249e+00
+  side model.layers.11.mlp.up_proj.A: 8 dirs, own-block z in [0.0978, 0.833], tr f 1.4292e+00
+  side model.layers.11.mlp.up_proj.B: 8 dirs, own-block z in [0.0673, 0.757], tr f 1.1692e+00
+θ scan on model.layers.5.mlp.up_proj.A (θ₀ = 4.330e-08), others at θ₀: θ/θ₀, F_joint, F_pinched, dF_j/dlnθ ÷ dF_p/dlnθ
+      0.001  4.1578e+00  4.1562e+00  1.005
+    0.00422  4.1583e+00  4.1568e+00  1.003
+     0.0178  4.1627e+00  4.1611e+00  1.001
+      0.075  4.2035e+00  4.2019e+00  1.000
+      0.316  4.4722e+00  4.4706e+00  1.000
+       1.33  5.4759e+00  5.4742e+00  1.000
+       5.62  7.5305e+00  7.5291e+00  1.000
+       23.7  9.2482e+00  9.2471e+00  1.000
+        100  9.6038e+00  9.6028e+00  1.001
+
+NOTE (stopped at 8 columns per slice = 32 of 256 directions; npz in sep_partial_npz/, basis in sep_basis.pt):
+- On these 4 sides (layers 5 and 11 up_proj, A and B), the exact z = 2μS of the selected directions spans only
+  [0.067, 0.84] (joint and pinched alike), while the Fisher-predicted z (p̃_aj N_tok E[(e_aᵀ x v_j)²]) put the
+  B-side top near 18 (A sides 3.1 and 1.8, B sides 17.9 and 4.5). The per-element Fisher prediction overstates z
+  on the high end by >10x on these directions; no eigenvalue reaches the 1.21 split.
+- Joint/pinched ratio 1.000 and diagonal-only equal to both: no coupling WITHIN this 32-direction subspace. A
+  subspace compression cannot see coupling to the bulk of directions outside it.

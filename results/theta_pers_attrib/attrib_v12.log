@@ -1,0 +1,9 @@
+s4500_cand: Pers (pi = 1), fixed step norm unless stated, all 224 sides
+  baseline: uniform b 1.8e-4, chi=1 (fam_pers repro)         theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1a: b_j per band, constant part b (model.log)             theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V1b: b_j per band, raw s4500 band SNR (bands.log)          theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V2: noise / 2                                              theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V2: noise / 33                                             theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V2: noise / 60                                             theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  V2: noise / 100                                            theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+ATTRIB_OK

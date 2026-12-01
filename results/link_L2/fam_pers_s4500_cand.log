@@ -1,0 +1,9 @@
+s4500_cand chi=1  n=112 sides; base theta=0 share 0.00
+   pi=1, sig=4e-4 (model switch only)       theta/theta_base n/a on 0 sides with both > 0;  theta=0 share 0.00, inf share 1.00
+   pi=1, sig=1.8e-04 (measured const)       theta/theta_base n/a on 0 sides with both > 0;  theta=0 share 0.00, inf share 1.00
+   pi=0, sig=1.8e-04 (scale only)           theta/theta_base 0.67 [0.49, 0.71] on 112 sides with both > 0;  theta=0 share 0.00, inf share 0.00
+s4500_cand chi=56  n=112 sides; base theta=0 share 0.83
+   pi=1, sig=4e-4 (model switch only)       theta/theta_base n/a on 0 sides with both > 0;  theta=0 share 0.00, inf share 1.00
+   pi=1, sig=1.8e-04 (measured const)       theta/theta_base n/a on 0 sides with both > 0;  theta=0 share 0.00, inf share 1.00
+   pi=0, sig=1.8e-04 (scale only)           theta/theta_base 0.35 [0.14, 0.49] on 12 sides with both > 0;  theta=0 share 0.79, inf share 0.11
+FAMPERS_OK

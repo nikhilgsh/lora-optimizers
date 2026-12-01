@@ -1,0 +1,13 @@
+lin_cand_l1_lr0.12 250 done 1.3s (0 comparisons)
+lin_cand_l1_lr0.12 500 done 25.1s (1 comparisons)
+lin_cand_l1_lr0.12 750 done 45.8s (2 comparisons)
+lin_cand_l1_lr0.12 1000 done 41.7s (2 comparisons)
+lin_cand_l1_lr0.12 1250 done 49.7s (2 comparisons)
+lin_cand_l1_lr0.12 1500 done 64.0s (3 comparisons)
+lin_cand_l1_lr0.12 1750 done 69.2s (3 comparisons)
+lin_cand_l1_lr0.12 2000 done 65.5s (3 comparisons)
+lin_cand_l1_lr0.12 4500 done 21.6s (1 comparisons)
+lin_cand_l1_lr0.12 6000 done 25.2s (1 comparisons)
+lin_cand_l1_lr0.12 7500 done 24.0s (1 comparisons)
+lin_cand_l1_lr0.12 8500 done 21.9s (1 comparisons)
+WROTE /mnt/home/nghosh/lora/results/early_stats/raw_lin_cand_l1_lr0.12.json

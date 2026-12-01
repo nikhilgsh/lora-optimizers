@@ -1,0 +1,4 @@
+s2000_cand recipe        : top relax per step at peak lr, own-side: max over sides 0.00799, median 6.29e-05, /z_c max 0.000589
+s2000_cand delta_removed : top relax per step at peak lr, own-side: max over sides 0.00104, median 3.01e-05, /z_c max 7.68e-05
+s2000_cand identity      : top relax per step at peak lr, own-side: max over sides 5.57, median 0.037, /z_c max 0.411
+predicted edge-limited peak-lr ratio recipe/identity (max over sides): 697.73; delta_removed/recipe edge lr ratio 7.67

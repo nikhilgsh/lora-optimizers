@@ -1,0 +1,9 @@
+[     0s] gate sides loaded: 70
+[     1s] ckpt step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    61s] 1 pairs / 2 sides selected (mlp, layers [14])
+[    98s] noise batch 16/16
+[   102s] ν = 0.0706, input noise amplitude a = 0.0902, c_T = 1.0914e-02
+[   105s]   model.layers.14.mlp.gate_proj A: d 2048 θ₀ 1.882e-08 (recomputed 1.804e-08) Γ_E 0.002093 Γ_E(ḡ-ref) 0.001926 ρ 1.092
+[   105s]   model.layers.14.mlp.gate_proj B: d 8192 θ₀ 4.126e-08 (recomputed 3.977e-08) Γ_E 0.0004866 Γ_E(ḡ-ref) 0.0004463 ρ 1.059
+[   105s] pair model.layers.14.mlp.gate_proj done in 2.6s
+[   105s] L4_GAMMA_OK

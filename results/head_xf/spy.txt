@@ -1,0 +1,24 @@
+Process 301470: python -u /mnt/home/nghosh/lora/results/head_xf/head_xf.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 /mnt/home/nghosh/lora/results/head_xf/smoke --modules attn --max_pairs 1 --n_k 2
+Python v3.10.13 (/mnt/home/nghosh/miniforge3/envs/ffcv-pl/bin/python3.10)
+
+Thread 0x155555402B80 (active+gil): "MainThread"
+    extract_batch (datasets/formatting/formatting.py:151)
+    format_batch (datasets/formatting/formatting.py:455)
+    __call__ (datasets/formatting/formatting.py:407)
+    format_table (datasets/formatting/formatting.py:639)
+    _getitem (datasets/arrow_dataset.py:2765)
+    __getitem__ (datasets/arrow_dataset.py:2780)
+    __getitems__ (datasets/arrow_dataset.py:2784)
+    fetch (torch/utils/data/_utils/fetch.py:50)
+    _next_data (torch/utils/data/dataloader.py:789)
+    __next__ (torch/utils/data/dataloader.py:733)
+    <listcomp> (lora_playground/metric_score.py:660)
+    <listcomp> (lora_playground/metric_score.py:660)
+    __init__ (lora_playground/metric_score.py:660)
+    <module> (head_xf.py:78)
+Thread 0x155173BFD640 (idle): "Thread-1"
+    wait (threading.py:324)
+    wait (threading.py:607)
+    run (tqdm/_monitor.py:60)
+    _bootstrap_inner (threading.py:1016)
+    _bootstrap (threading.py:973)

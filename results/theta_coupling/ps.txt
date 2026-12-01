@@ -1,0 +1,9 @@
+ 827550       07:58  0.0  3848 S    /usr/bin/bash /mnt/home/nghosh/.tmp_scripts/theta_coupling_bands_run.sh
+ 828779       07:48  0.0  1912 S    timeout 6900 python -u /mnt/home/nghosh/lora/results/theta_coupling/coupling_bands.p
+ 828780       07:48  0.0  1912 S    timeout 6900 python -u /mnt/home/nghosh/lora/results/theta_coupling/coupling_bands.p
+ 828781       07:48 24.0 95804688 Dl python -u /mnt/home/nghosh/lora/results/theta_coupling/coupling_bands.py /mnt/ceph/
+ 828782       07:48 21.4 107781536 Dl python -u /mnt/home/nghosh/lora/results/theta_coupling/coupling_bands.py /mnt/ceph
+               total        used        free      shared  buff/cache   available
+Mem:            1007         396         528           5          93         611
+Swap:              0           0           0
+ 10:27:23 up 2 days, 2 min,  0 users,  load average: 9.55, 9.24, 7.22

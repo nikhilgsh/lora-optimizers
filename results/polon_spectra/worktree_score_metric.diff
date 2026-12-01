@@ -1,0 +1,439 @@
+diff --git a/scripts/diag/score_metric.py b/scripts/diag/score_metric.py
+index d8853318..573cd620 100644
+--- a/scripts/diag/score_metric.py
++++ b/scripts/diag/score_metric.py
+@@ -15,15 +15,17 @@ rank takes b % nrank == rank); probes p = 0..n_probe-1 the same way. η(t) = 1 -
+ import argparse
+ import glob
+ import json
++import math
+ import os
+ import shlex
+ import statistics
+ import time
+ 
++import numpy as np
+ import torch
+ 
+ from lora_playground.applied_metric import Checkpoint
+-from lora_playground.metric_score import (RULES, LoraLLMNet, Metric, Scorer, ScoreState, psd_pow, score_shard,
++from lora_playground.metric_score import (RULES, f64, LoraLLMNet, Metric, Scorer, ScoreState, psd_pow, score_shard,
+                                           summarize)
+ from lora_playground.train import hold_power_lambda
+ 
+@@ -150,6 +152,386 @@ def prep(a):
+     print(f"PREP_OK {len(out['Cr_isqrt'])} sides with shares -> {a.out} {time.time() - t0:.0f}s", flush=True)
+ 
+ 
++R1P_MULT = {"R1p": 1.0, "R1pq": 0.25, "R1ph": 0.5, "R1p2": 2.0, "R1p4": 4.0,
++            "R1pm": 1.0, "R1pmq": 0.25, "R1pmh": 0.5, "R1pm2": 2.0, "R1pm4": 4.0,   # R1pm*: per-module θ
++            "R1pA": 1.0}                                                             # arithmetic-mean θ conversion
++R1R_MULT = {"R1r": 1.0, "R1rh": 0.5, "R1rq": 0.25}       # raw-coordinate damped inverse (dense)
++NEW_RULES = ("polon4", "l1d4", "gdamp", "dinv", "R1", "R2", "R3", "R1a", "R1a1", "R1b", "R1b1", "Rk", "L1D", "polon8") + tuple(R1P_MULT) + tuple(R1R_MULT)
++R1AB = ("R1a", "R1a1", "R1b", "R1b1")
++
++
++def build_new_rules(a, ck, net, rules, base, lr_eff, log):
++    """polon4 (exact top-k of the δ=1e-4-whitened raw T from the noise batches, the tracker's level units, δ = 1e-4
++    Dinv), l1d4 (the tracker's U, K at level 1 with the δ = 1e-4 Dinv), gdamp (y_j = s2_j / (n_j h_j G(z_j) +
++    μ(ν n_j + s2_j)) on the top-k of the candidate-whitened T, metric_score_full.gdamp_side) and dinv (the same with
++    flat SNR and one G per state). One extra pass over the noise batches accumulates the per-side moments."""
++    from lora_playground import metric_score_full as msf
++    from lora_playground.applied_metric import rdinv, side
++    from lora_playground.optim import merged_fro_step
++    dev = torch.device("cuda")
++    names = net.names
++    mom = msf.SideMoments(names, net.fac)
++    t0 = time.time()
++    g0 = None
++    for b in range(a.n_noise):
++        gb = net.noise_grad(b)
++        mom.add(gb)
++        if g0 is None:
++            g0 = gb
++    log(f"pass 0 (side moments over {a.n_noise}) {time.time() - t0:.0f}s")
++    out = {R: {} for R in rules if R in NEW_RULES}
++    infos = {R: {} for R in out}
++    pend, raw, raw_span, fullb, p4, pp = [], {}, {}, {}, {}, {}
++    cal_num = 0.0
++    dcal = {}
++    for i, n in enumerate(names):                # the candidate's step on ζ_0 (calibration of the curvature scale)
++        B, A = net.fac[n]
++        zA = g0[n][1] - mom.S1[(i, "A")] / mom.n
++        zB = g0[n][0].T - mom.S1[(i, "B")] / mom.n
++        dA, dB, _, _ = merged_fro_step(A[None], B[None], base["cand"][(i, "A")].Y(zA)[None],
++                                       base["cand"][(i, "B")].Y(zB).T[None], lr_eff)
++        dcal[n] = (dB[0].float(), dA[0].float())
++    for i, n in enumerate(names):
++        B, A = net.fac[n]
++        WA = base["cand"][(i, "A")].Y(g0[n][1])
++        WBt = base["cand"][(i, "B")].Y(g0[n][0].T)
++        _, _, s_, _ = merged_fro_step(A[None], B[None], WA[None], WBt.T[None], lr_eff)
++        s_p = float(s_.reshape(-1)[0])
++        for s in "AB":
++            key = (i, s)
++            q = ck.ps[i]["Q" if s == "A" else "P"].to(dev, f64)
++            f = side(ck, i, s, "cand", dev=dev, dtype=f64)
++            k = f["K"].shape[0]
++            r = A.shape[0]
++            if "polon4" in out:
++                D4 = rdinv(q, 1e-4)
++                st4 = msf.side_basis(mom, key, D4, k)
++                c = ((st4["d"] - k) * f["l"].item() + f["K"].sum().item()) / st4["trace"]
++                out["polon4"][key] = Metric(D4.float(), st4["U"].float(), (c * st4["tau"]).clamp_min(1e-30).float(),
++                                            info={"fallback": False, "c": c})
++                st4_stats = {kk: (v.cpu() if torch.is_tensor(v) else v) for kk, v in st4.items() if kk != "U"}
++                st4_stats["K_units_c"] = c
++                if any(R in out for R in R1AB):
++                    p4[key] = (st4["U"].float(), st4["tau"].double(), c, D4.double(), f["l"].item())
++                del st4
++            if any(R in out for R in R1P_MULT):  # the arm's PPCA fit and its trace-conserving scale to the whitened T
++                Dv = f["Dinv"].double()
++                trc = float((Dv ** 2 * mom.M[key].diagonal().double()).sum()) / mom.n
++                kk = f["K"].shape[0]
++                s_t = ((Dv.shape[0] - kk) * f["l"].item() + f["K"].sum().item()) / trc
++                pp[key] = (Dv, f["U"].float(), f["K"].double(), f["l"].item(), s_t)
++            if "polon8" in out:                # polon-like at the run's δ (1e-8): like-for-like with R1p / L1D's Dinv
++                D8 = f["Dinv"]
++                st8 = msf.side_basis(mom, key, D8, k)
++                c8 = ((st8["d"] - k) * f["l"].item() + f["K"].sum().item()) / st8["trace"]
++                out["polon8"][key] = Metric(D8.float(), st8["U"].float(), (c8 * st8["tau"]).clamp_min(1e-30).float(),
++                                            info={"fallback": False, "c": c8})
++                del st8
++            if "L1D" in out:                 # level-1 damped PPCA: polon with K shifted by θ' = 1 - ℓ_PPCA
++                thl = 1.0 - f["l"].item()
++                out["L1D"][key] = Metric(f["Dinv"].float(), f["U"].float(), (f["K"] + thl).clamp_min(1e-30).float(),
++                                         info={"theta_w": thl, "ell_ppca": f["l"].item()})
++                infos["L1D"][key] = {"theta_w": thl, "ell_ppca": f["l"].item()}
++            if "l1d4" in out:
++                out["l1d4"][key] = Metric(rdinv(q, 1e-4).float(), f["U"].float(), f["K"].float(), info={})
++            if "gdamp" in out or "dinv" in out:
++                st = msf.side_basis(mom, key, f["Dinv"], k)
++                yj, yb = msf.ycand_whitened(f, st["U"])
++                lam, inf, aux = msf.gdamp_side(st, yj, yb, s_p, r, a.c_noise, a.n_noise)
++                if "gdamp" in out:
++                    out["gdamp"][key] = Metric(f["Dinv"].float(), st["U"].float(),
++                                               torch.as_tensor(lam, device=dev).float(), info=inf)
++                    infos["gdamp"][key] = inf
++                pend.append((key, f["Dinv"].float(), st, yj, yb, s_p, r, aux))
++            # full eigenbasis of the raw T (k = d - 1: every direction its own; the last is the "bulk"); the ladder
++            # rules are built after the curvature-scale calibration below
++            d = q.shape[0]
++            ones = torch.ones(d, device=dev, dtype=f64)
++            str_ = msf.side_basis(mom, key, ones, d - 1)
++            Uf = str_.pop("U").float()
++            rows = dcal[n][1] if s == "A" else dcal[n][0].T
++            cal_num += float((((rows.double() @ Uf.double()) ** 2).sum(0) * str_["n"]).sum()) / r
++            fullb[key] = (Uf, {kk: (v.cpu() if torch.is_tensor(v) else v) for kk, v in str_.items()}, s_p, r)
++            if "polon4" in out:
++                raw.setdefault(key, {})["polon4_stats"] = st4_stats
++            del str_
++        mom.M[(i, "A")] = mom.M[(i, "B")] = None
++    mod_r = json.load(open(a.module_r)) if a.module_r else None   # per-module row/own factors (group_share.py)
++    gn_cal = net.gn(dcal)
++    c_eff = cal_num / gn_cal
++    log(f"curvature-scale calibration: per-direction Σ‖Δu_j‖² n_j/r = {cal_num:.4e}, GN(Δ_cand(ζ_0)) = {gn_cal:.4e} "
++        f"-> c_eff = {c_eff:.3e} (A3 with the network GN; gap_model c = {a.c_noise:.2e})")
++    del dcal
++    kD = []
++    if "Rk" in out:                    # κ_j: the candidate's merged-Fro noise steps Δ_b and GΔ_b (8 draws, CPU)
++        tk = time.time()
++        for b in range(8):
++            gb = net.noise_grad(b)
++            Db = {}
++            for i, n in enumerate(names):
++                B, A = net.fac[n]
++                zA = gb[n][1] - mom.S1[(i, "A")] / mom.n
++                zB = gb[n][0].T - mom.S1[(i, "B")] / mom.n
++                dA, dB, _, _ = merged_fro_step(A[None], B[None], base["cand"][(i, "A")].Y(zA)[None],
++                                               base["cand"][(i, "B")].Y(zB).T[None], lr_eff)
++                Db[n] = (dB[0].float(), dA[0].float())
++            GDb = msf.gn_lin(net, Db, math.sqrt(msf._dot(Db, Db, names)))
++            kD.append(({n: (t[0].cpu(), t[1].cpu()) for n, t in Db.items()},
++                       {n: (t[0].cpu(), t[1].cpu()) for n, t in GDb.items()}))
++            del Db, GDb
++        log(f"κ_j draws: 8 GN products {time.time() - tk:.0f}s")
++        gk = torch.Generator(device="cpu").manual_seed(5)
++    for key in list(fullb):
++        Uf, st_, s_p, r = fullb[key]
++        d = st_["d"]
++        _, inf1, zR1 = msf.ladder_side(st_, s_p, r, c_eff, a.n_noise, 1)
++        if any(R in out for R in R1R_MULT):
++            # raw-coordinate damped inverse Y = (T̂ + θ I)^-1, T̂ = U diag(τ) Uᵀ (raw-T top-256) + diag(q') (the
++            # optimizer's diagonal second moment q, rescaled so tr T̂ = tr T); θ = the derived raw θ × mult; dense
++            q_ = ck.ps[key[0]]["Q" if key[1] == "A" else "P"].to(dev, f64)
++            U2 = Uf[:, :256].double()
++            t2 = st_["tau"][:256].to(dev).double()
++            qs = q_ * max(st_["trace"] - float(t2.sum()), 0.0) / float(q_.sum())
++            Th = (U2 * t2) @ U2.T + torch.diag(qs)
++            e_, V_ = torch.linalg.eigh(Th)
++            for R, mult in R1R_MULT.items():
++                if R not in out:
++                    continue
++                th_r = mult * inf1["theta"]
++                S_ = (V_ * (e_.clamp_min(0) + th_r).rsqrt()) @ V_.T
++                out[R][key] = Metric(S=S_.float(), info={"theta": th_r})
++                infos[R][key] = {"theta": th_r, "theta_over_trT_d": th_r / (st_["trace"] / d)}
++                del S_
++            del Th, V_, e_
++        if kD:
++            n_ = names[key[0]]
++            U256 = Uf[:, :256].double()
++            Rb = torch.randn(d, 16, generator=gk, dtype=f64).to(dev)
++            Rb = torch.linalg.qr(Rb - U256 @ (U256.T @ Rb))[0]
++            Vk = torch.cat([U256, Rb], 1)
++            a_ = torch.zeros(Vk.shape[1], dtype=f64, device=dev)
++            r_ = torch.zeros_like(a_)
++            for Db, GDb in kD:
++                rD = (Db[n_][1] if key[1] == "A" else Db[n_][0].T).to(dev).double() @ Vk
++                rG = (GDb[n_][1] if key[1] == "A" else GDb[n_][0].T).to(dev).double() @ Vk
++                a_ += (rD * rD).sum(0)
++                r_ += (rD * rG).sum(0)
++            kap = (r_ / a_.clamp_min(1e-300)).cpu().numpy()
++            lam_k, inf_k = msf.kappa_side(st_, s_p, kap[:256], float(np.median(kap[256:])))
++            out["Rk"][key] = Metric(None, Uf, torch.as_tensor(lam_k, device=dev).float(), info=inf_k)
++            infos["Rk"][key] = {**inf_k, "kappa_med": float(np.median(kap[:256])),
++                                "kappa_bulk": float(np.median(kap[256:]))}
++        if key in pp:
++            # damped PPCA: Y = Dinv [(ℓ + θ')^-1 (I - UUᵀ) + U (K + θ')^-1 Uᵀ] Dinv, θ' = s_t θ / mean(Dinv^-2)
++            Dv, Up, Kp, lp, s_t = pp.pop(key)
++            th_m = None
++            if any(R.startswith("R1pm") and R in out for R in R1P_MULT):
++                # per-module θ: the side's curvature scaled by its module's row/own factor relative to the aggregate
++                mod = names[key[0]].split(".")[-1]
++                cm = c_eff * mod_r["_module"]["sum_row_over_sum_own"] / mod_r[mod]["r"]
++                th_m = msf.ladder_side(st_, s_p, r, cm, a.n_noise, 1)[1]["theta"]
++            for R, mult in R1P_MULT.items():               # θ sensitivity: the derived θ times mult
++                if R not in out:
++                    continue
++                th_ = th_m if R.startswith("R1pm") else inf1["theta"]
++                # θ' = s_t θ / mean(D) (harmonic mean of θ/D_j, D = Dinv^-2); R1pA: s_t θ mean(1/D) (arithmetic)
++                thp = (mult * s_t * th_ * float((Dv ** 2).mean()) if R == "R1pA"
++                       else mult * s_t * th_ / float((Dv ** -2).mean()))
++                out[R][key] = Metric(Dv.float(), Up, ((Kp + thp) / (lp + thp)).float(),
++                                     info={"theta_w": thp, "ell_ppca": lp})
++                infos[R][key] = {"theta_w": thp, "ell_ppca": lp, "ell_eff": lp + thp,
++                                 "contrast_med": float(((Kp + thp) / (lp + thp)).median()),
++                                 "contrast_polon_med": float(Kp.median()), "theta_raw": inf1["theta"]}
++        if key in p4:
++            # R1 at the derived θ on polon's own T estimate N̂ = U K Uᵀ + ℓ(I - UUᵀ) (δ=1e-4-whitened, level units c):
++            #   R1a* raw damping       Y = (T̂ + θI)^-1, T̂ = D4^-1 (N̂/c) D4^-1           (dense)
++            #   R1b* whitened damping  Y = D4 (N̂ + θ' I)^-1 D4, θ' = c θ / mean(D4^-2)  (low rank + diag)
++            # bulk level ℓ = the tracker's stored (PPCA) level (R1a, R1b) or 1 (R1a1, R1b1)
++            U4, tau4, c4, D4d, lst = p4.pop(key)
++            th = inf1["theta"]
++            K = c4 * tau4
++            for R, ell in (("R1a", lst), ("R1a1", 1.0), ("R1b", lst), ("R1b1", 1.0)):
++                if R not in out:
++                    continue
++                if R.startswith("R1b"):
++                    thp = c4 * th / float((D4d ** -2).mean())
++                    lam = ((K + thp) / (ell + thp)).clamp_min(1e-30)
++                    out[R][key] = Metric(D4d.float(), U4, lam.float(), info={"theta_w": thp, "ell": ell})
++                else:
++                    Ud = U4.double()
++                    Nh = (Ud * (K - ell)) @ Ud.T + ell * torch.eye(d, device=dev, dtype=f64)
++                    Th_ = Nh / c4 / D4d[:, None] / D4d[None, :]
++                    e_, V_ = torch.linalg.eigh(Th_)
++                    S_ = (V_ * (e_.clamp_min(0) + th).rsqrt()) @ V_.T
++                    out[R][key] = Metric(S=S_.float(), info={"theta": th, "ell": ell})
++                    del Nh, Th_, V_, S_
++                infos[R][key] = {"theta": th, "ell": ell}
++        for rung in (1, 2, 3):
++            if f"R{rung}" in out:
++                lam, inf, _ = msf.ladder_side(st_, s_p, r, c_eff, a.n_noise, rung)
++                out[f"R{rung}"][key] = Metric(None, Uf, torch.as_tensor(lam, device=dev).float(), info=inf)
++                infos[f"R{rung}"][key] = inf
++        comp = torch.linalg.qr(torch.cat([Uf.double(), torch.randn(d, 1, device=dev, dtype=f64)], 1))[0][:, -1]
++        Vt = torch.cat([Uf, comp.float()[:, None]], 1).T
++        yR = {}
++        for R in list(base) + list(out):
++            m = (base.get(R) or out[R]).get(key)
++            if m is not None:
++                yR[R] = (m.Y(Vt) * Vt).sum(1).double().cpu().numpy()
++        raw.setdefault(key, {}).update({**st_, "z_R1": zR1, "y": yR, "s_p": s_p, "r": r, "c_eff": c_eff})
++        if a.keep_span:
++            raw_span[key] = Uf[:, :256].cpu()
++        fullb[key] = None
++        del Vt, Uf
++    del fullb
++    if "dinv" in out:
++        Gz = np.concatenate([x[-1][0] for x in pend])
++        wts = np.concatenate([x[-1][1] * x[-1][2] * x[-1][3] for x in pend])
++        Gbar = float((Gz * wts).sum() / wts.sum())
++        log(f"dinv: state Ḡ = {Gbar:.4f} (n h-weighted over all directions; ν = {msf.NU:.4f})")
++        for key, Dinv, st, yj, yb, s_p, r, _ in pend:
++            lam, inf, _ = msf.gdamp_side(st, yj, yb, s_p, r, a.c_noise, a.n_noise, flat_snr=True, G_const=Gbar)
++            out["dinv"][key] = Metric(Dinv, st["U"].float(), torch.as_tensor(lam, device=dev).float(), info=inf)
++            infos["dinv"][key] = {**inf, "Gbar": Gbar}
++    side_stats = {key: {kk: (v.cpu() if torch.is_tensor(v) else v) for kk, v in st.items() if kk != "U"}
++                  for key, _, st, *_ in pend}
++    span = raw_span
++    side_stats["raw"] = raw
++    if raw_span:
++        torch.save(raw_span, a.span_out)
++        log(f"raw-T top-k spans of {len(raw_span)} sides -> {a.span_out}")
++    del mom, pend
++    torch.cuda.empty_cache()
++    return out, infos, side_stats, span
++
++
++def full(a):
++    """Window terms: the scorer's π and one-step N for every rule, plus Lanczos measures of the noise step, ḡ and the
++    ḡ split-half difference on P_s^1/2 G P_s^1/2 for the --lanczos rules (metric_score_full)."""
++    from lora_playground import metric_score_full as msf
++    torch.backends.cuda.matmul.allow_tf32 = False
++    t0 = time.time()
++    log = lambda m: print(f"[{time.time() - t0:6.0f}s] {m}", flush=True)
++    dev = torch.device("cuda")
++    ck = Checkpoint(a.ckpt)
++    cfg = run_config(ck.meta)
++    eta = hold_power_lambda(ck.step, max_steps=cfg["max_steps"], hold_frac=cfg["hold_frac"],
++                            decay_power=cfg["decay_power"])
++    lr_eff = cfg["lr"] * eta
++    state = ScoreState(ck, (), dev=dev, dtype=torch.float32)
++    rules = a.rules.split(",")
++    lz_rules = [R for R in a.lanczos.split(",") if R]
++    n_pairs = len(ck.ps)
++    base = {R: {(i, s): RULES[R](state, i, s) for i in range(n_pairs) for s in "AB"}
++            for R in set(rules + ["cand"]) if R in RULES}
++    net = LoraLLMNet(a.ckpt, n_batches=a.n_batches, n_noise=a.n_noise)
++    log(f"model + data loaded; step {ck.step}, η {eta:.4f}, lr_eff {lr_eff:.5f}, δ_run {ck.delta}")
++    new, infos, side_stats, span = ({}, {}, {}, {})
++    if any(R in NEW_RULES for R in rules):
++        new, infos, side_stats, span = build_new_rules(a, ck, net, rules, base, lr_eff, log)
++        for R, d in infos.items():
++            vals = list(d.values())
++            if vals:
++                ks = [k_ for k_, v_ in vals[0].items() if isinstance(v_, (int, float)) and not isinstance(v_, bool)]
++                log(f"rule {R}: medians " + ", ".join(f"{k_} {statistics.median(v[k_] for v in vals):.3e}"
++                                                      for k_ in ks))
++    metrics = {R: (base[R] if R in base else new[R]) for R in rules}
++    meta = {"ckpt": a.ckpt, "step": ck.step, "eta": eta, "lr_eff": lr_eff, "rules": rules, "args": vars(a),
++            "rule_info": infos, "nu": msf.NU}
++    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
++    extra = {"lanczos": {}, "side_stats": side_stats}
++
++    def save(res):
++        torch.save({**res, **extra, "meta": meta}, a.out + ".tmp")
++        os.replace(a.out + ".tmp", a.out)
++    sc = Scorer(net, metrics, lr_eff, kinds=("linR",), rules=rules)
++    samples = list(range(a.n_samples))
++    res = score_shard(net, sc, net.noise_grad, a.n_noise, samples, probes=(), split_samples=(), within_samples=[],
++                      log=log, save=save)
++    save(res)
++    extra["nl"] = {}
++
++    def run_nl():
++        for spec in [x for x in a.nl.split(";") if x]:
++            R, ks = spec.split(":")
++            extra["nl"][R] = msf.nl_score(net, sc, R, ks.split(","), list(range(a.nl_samples)), log=log)
++            save(res)
++    names = sc.names
++    gh = sc.gh
++    dg = {n: (0.5 * (gh[0][n][0] - gh[1][n][0]), 0.5 * (gh[0][n][1] - gh[1][n][1])) for n in names}
++    # GN products: nlalib's exact-JVP operator (default), or the fp32 central difference at the step scale
++    # (--gn_central; agrees with nlalib to 0.14% in xᵀGx at s4500_cand, results/metric_score_full/nla_check.log)
++    if a.gn_central:
++        def gnop(D, norm_to=0.5):
++            return msf.gn_lin(net, D, norm_to)
++    else:
++        nla = msf.NlaGN(net) if (a.lmax_iters or lz_rules) else None
++
++        def gnop(D, norm_to=None):
++            return nla.apply(D)
++    if a.lmax_iters:                                  # V3: λ_max of the factor-space GN (Lanczos, random start)
++        tl = time.time()
++        gq = torch.Generator(device="cpu").manual_seed(7)
++        v0 = {n: (torch.randn(net.fac[n][0].shape, generator=gq).to(dev),
++                  torch.randn(net.fac[n][1].shape, generator=gq).to(dev)) for n in names}
++        lzG = msf.lanczos(lambda v: gnop(v), v0, names, a.lmax_iters)
++        extra["lmax_GN"] = float(np.max(lzG["nodes"]))
++        log(f"λ_max(GN) ≥ {extra['lmax_GN']:.4e} ({a.lmax_iters} Lanczos steps, {time.time() - tl:.0f}s)")
++        save(res)
++    if not lz_rules:
++        run_nl()
++    for iR, R in enumerate(lz_rules):
++        if iR == 1:
++            run_nl()          # after the first (own) rule's measure: the validation gate's input lands first
++        cbar = res["cbar_all"][(R, "linR")]
++
++        snorm = res["samples"][samples[0]][(R, "linR")]["D_norm"] if samples else 1.0
++
++        def op(v):
++            return msf.Mt(sc, R, gnop(sc.probe_step(R, "linR", v, cbar), snorm), cbar)
++        vecs = [(f"zeta{b}", None) for b in range(a.n_lanczos_noise)] + [("gbar", sc.gbar), ("gdiff", dg)]
++        rec = {}
++        for tag, x in vecs:
++            tl = time.time()
++            if x is None:
++                b = int(tag[4:])
++                x = sc.zeta(net.noise_grad(b))
++            Px = msf.P_lin(sc, R, x, cbar)
++            keep = a.k_lanczos if (tag == "zeta0" and span) else 0
++            lz = msf.lanczos(op, msf.Mt(sc, R, x, cbar), names, a.k_lanczos, keep_basis=keep)
++            r_ = {k: v for k, v in lz.items() if k != "basis"}
++            r_["Px_norm2"] = msf._dot(Px, Px, names)
++            if keep:                                    # top Ritz displacements M r_q against the T top-k spans
++                ov = []
++                for q in range(min(3, len(lz["nodes"]))):
++                    coef = lz["ritz_coef"][:, -1 - q]
++                    v = None
++                    for c_, bv in zip(coef, lz["basis"]):
++                        bd = {n: (bv[n][0].to(dev), bv[n][1].to(dev)) for n in names}
++                        v = msf._scale(float(c_), bd, names) if v is None else msf._axpy(float(c_), bd, v, names)
++                    D = sc.probe_step(R, "linR", v, cbar)
++                    num = den = 0.0
++                    for i, n in enumerate(names):
++                        for s, rows in sc.side_rows(D, n).items():
++                            if (i, s) not in span:
++                                continue
++                            rt = rows.double()                      # raw-T spans: raw coordinates
++                            U = span[(i, s)].to(dev).double()
++                            num += ((rt @ U) ** 2).sum().item()
++                            den += (rt ** 2).sum().item()
++                    ov.append({"theta": float(lz["nodes"][-1 - q]), "frac_in_T_topk": num / den})
++                r_["ritz_overlap"] = ov
++                log(f"{R} ritz overlap with T top-k spans: {ov}")
++            rec[tag] = r_
++            log(f"lanczos {R} {tag}: nodes {np.array2string(lz['nodes'], precision=3)} |v0|² {lz['norm2']:.3e} "
++                f"‖P x‖² {r_['Px_norm2']:.3e} {time.time() - tl:.0f}s")
++            extra["lanczos"].setdefault(R, {})[tag] = r_
++            save(res)
++    if len(lz_rules) == 1:
++        run_nl()
++    log(f"METRIC_SCORE_FULL_OK {len(lz_rules)} lanczos rules, {len(res['samples'])} samples")
++
++
+ def fmt(t, d=4):
+     return f"{t[0]:.{d}e} ± {t[1]:.1e}"
+ 
+@@ -231,8 +613,27 @@ def main():
+     pp.add_argument("--out", required=True)
+     an = sub.add_parser("analyze")
+     an.add_argument("dirs", nargs="+")
++    fu = sub.add_parser("full")
++    fu.add_argument("--ckpt", required=True)
++    fu.add_argument("--out", required=True)
++    fu.add_argument("--rules", default="cand,l1")
++    fu.add_argument("--lanczos", default="cand", help="rules whose spectral measures are taken (in this order)")
++    fu.add_argument("--n_noise", type=int, default=48)
++    fu.add_argument("--n_samples", type=int, default=4)
++    fu.add_argument("--n_batches", type=int, default=5)
++    fu.add_argument("--k_lanczos", type=int, default=6)
++    fu.add_argument("--n_lanczos_noise", type=int, default=1)
++    fu.add_argument("--c_noise", type=float, default=5.6e-5,
++                    help="A3 noise scale Cov_step = c H (docs/notes/gap_model.md: corrected c = 5.4-5.8e-5)")
++    fu.add_argument("--keep_span", action="store_true", help="Ritz-vector overlap with the T top-k spans")
++    fu.add_argument("--span_out", default="", help="where the raw-T top-k spans go (ceph; with --keep_span)")
++    fu.add_argument("--nl", default="", help="structural steps: \"R:k1,k2;R2:k\" with kinds P, S1, S2 (nl_score)")
++    fu.add_argument("--nl_samples", type=int, default=8)
++    fu.add_argument("--module_r", default="", help="group_share json with per-module row/own factors (R1pm rules)")
++    fu.add_argument("--gn_central", action="store_true", help="GN products by the fp32 central difference (gn_lin) instead of nlalib")
++    fu.add_argument("--lmax_iters", type=int, default=0, help="Lanczos steps for λ_max(GN) (V3 bound); 0 = skip")
+     a = ap.parse_args()
+-    {"run": run, "prep": prep, "analyze": analyze}[a.cmd](a)
++    {"run": run, "prep": prep, "analyze": analyze, "full": full}[a.cmd](a)
+ 
+ 
+ if __name__ == "__main__":

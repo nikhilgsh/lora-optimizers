@@ -1,0 +1,8 @@
+noise scaled UP (Z down), uniform b, fixed norm: where does an interior theta appear?
+  noise x 3                                                  theta/theta0 n/a                            (n finite>0 =   0)  inf 1.00  zero 0.00
+  noise x 10                                                 theta/theta0 0.0389 [0.0163, 0.0898]        (n finite>0 =  35)  inf 0.81  zero 0.04
+  noise x 30                                                 theta/theta0 0.000702 [2.85e-06, 0.00473]   (n finite>0 =  24)  inf 0.23  zero 0.66
+  noise x 100                                                theta/theta0 4.76e-07 [1.92e-07, 0.000159]  (n finite>0 =  12)  inf 0.09  zero 0.85
+  noise x 300                                                theta/theta0 9.66e-08 [2.15e-08, 1.53e-07]  (n finite>0 =   4)  inf 0.01  zero 0.97
+  noise x 1000                                               theta/theta0 5.34e-09 [3.02e-09, 7.67e-09]  (n finite>0 =   2)  inf 0.00  zero 0.99
+ATTRIB_OK

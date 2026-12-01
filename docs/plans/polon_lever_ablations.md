@@ -56,5 +56,8 @@ spread is the same-seed rerun spread of about 1.2e-4 at step 9000 (ℓ=1 arm).
 | 2 ℓ=1, δ = 1e-4 | 0.34487 | +9e-5 | better by a few e-4 | no: within the spread |
 | 3 polon, refresh every 25 | 0.34453 | +6.4e-4 | worse | yes |
 
-Runs 1 and 2 both trail their reference mid-run and recover late (Section "Reading the outcome"): the δ = 1e-4 lever is
-worth about 1e-3 on polon and nothing measurable on ℓ=1. Logs: `results/polon_ablate/run{0..3}.out`.
+Run 1 (δ = 1e-8) LEADS run 0 by 1–2.8e-3 eval loss from step 250 to ~5750, crosses near step 6000 and ends 1.03e-3
+behind. Run 2 (δ = 1e-4 added to ℓ=1) trails its reference by 1–2e-3 until ~step 7000 and ends 9e-5 behind. In both arms
+δ = 1e-4 costs loss mid-run and pays only in the low-lr tail (`results/delta_checks/gap_traj.txt`). Seed spread at this
+cell is unmeasured; the only spread on disk is same-seed GPU nondeterminism (3e-5 to 1.2e-4). Logs:
+`results/polon_ablate/run{0..3}.out`.

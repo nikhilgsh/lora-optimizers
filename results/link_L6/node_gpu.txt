@@ -1,0 +1,13 @@
+1206627       02:41  0.0  2060 timeout 6600 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_lla
+1206628       02:41  0.0  2060 timeout 6600 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_lla
+1206629       02:41  0.0  2060 timeout 6600 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_lla
+1206630       02:41  0.0  2060 timeout 6600 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_lla
+1206638       02:41 18.6 20403220 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openm
+1206639       02:41 18.4 20287884 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openm
+1206640       02:41 17.9 20496644 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openm
+1206641       02:41 17.0 19758420 python -u l6_nla.py /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openm
+0, 9687 MiB, 0 %
+1, 9687 MiB, 0 %
+2, 9687 MiB, 0 %
+3, 9687 MiB, 0 %
+ 10:37:14 up 5 days, 22:05,  0 users,  load average: 29.34, 28.51, 27.54

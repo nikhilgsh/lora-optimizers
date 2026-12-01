@@ -1,0 +1,12 @@
+[     1s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    67s] polon metric built on 224 sides
+[    67s] 8 sides selected: layers [5, 11] modules ['q_proj', 'down_proj']
+[   100s] noise batch 16
+[   131s] noise batch 32
+[   163s] noise batch 48
+[   194s] noise batch 64
+[   225s] noise batch 80
+[   256s] noise batch 96
+[   875s]   35A kb 0: exact/cd median 1.0012
+[  1478s]   35A kb 1: exact/cd median 1.0013
+[  1478s]   35A q_proj|A: exact/cd 1.0012 [1.0005, 1.0026] n=32; κ_exact/gate κ_own_exact 1.0049 [0.9979, 1.0065] n=3; κ_cd(here)/gate κ_own_exact 1.0023 [0.9965, 1.0039] n=3; κ_exact/gate sign-est κ_own 0.9913 [0.9633, 1.0696] n=16; τ here/gate 1.0001 [0.9991, 1.0009] n=16

@@ -1,0 +1,2 @@
+launched smoke on GPU 0 pid 301465
+launched mlp on GPU 1 pid 301957

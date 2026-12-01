@@ -1,0 +1,13 @@
+# PURPOSE: CPU load + GPU eigvalsh of the candidate tracker's reconstructed gradient second moment T per side (224 sides) at three peak lrs x four steps (results/theta_realcheck/lr_spectra.py), moved off the shared workstation GPU
+# REUSE_CHECK: the only measured raw-T spectra on disk are fx_s*_cand.pt of metric_score_full, all from the lr 0.12 run; no spectrum at lr 0.08 / 0.19 can be derived from them (a derivation via a power-law or per-setting fit across lr has no second-lr data point to fit); the T spectrum is derived here from saved tracker state (no new training), validated at lr 0.12 step 2000 against fx_s2000_cand (trace within 5%, trace fraction within 0.02 median)
+# PREDICTION: tr T per side changes by well under 2x across peak lr at matched step; the A-form's implied trace fraction moves by ~0.1 between lr 0.08 and 0.19 while the S-form's implied amplitude moves ~2x
+# COST_CUTS: seeds=n/a (reads saved checkpoints); steps=4 of 8 saved checkpoints per lr; amortize=one process loads each checkpoint once, all sides; one_run=all lrs in one allocation; downscale=one step timed locally first (85 s per checkpoint)
+-p gpu
+-N1
+-n1
+-c16
+--gres=gpu:1
+--mem=64G
+--time=00:45:00
+--job-name=lrspec
+# WORKER: bash /mnt/home/nghosh/lora/results/theta_realcheck/run_lrspec.sh

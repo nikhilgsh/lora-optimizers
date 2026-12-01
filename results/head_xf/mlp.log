@@ -1,0 +1,55 @@
+[    19s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   505s] disjointness: 48 eval rows vs 3072 noise rows, overlap 0
+[   506s] 12 sides selected (mlp, layers [5, 11])
+[   559s] noise batch 16/192
+[   593s] noise batch 32/192
+[   626s] noise batch 48/192
+[   658s] noise batch 64/192
+[   689s] noise batch 80/192
+[   721s] noise batch 96/192
+[   752s] noise batch 112/192
+[   783s] noise batch 128/192
+[   814s] noise batch 144/192
+[   845s] noise batch 160/192
+[   876s] noise batch 176/192
+[   907s] noise batch 192/192
+[   926s] bases done
+[   930s] head sizes: gate_projA39:44, gate_projB39:94, up_projA40:129, up_projB40:209, down_projA41:218, down_projB41:152, gate_projA81:42, gate_projB81:84, up_projA82:88, up_projB82:140, down_projA83:171, down_projB83:78
+[   930s] NlaGN on 48 eval contexts
+[   993s] kappa sample 1/12 (63.6s)
+[   993s]   39A gate_proj: n_head 44 m_head med 141.49 harm 105.67 sub16 131.70 | m_band med 61.47 | b in 1.486e-02 tau 2.155e-02 xf 1.840e-02 (halves 2.059e-02, 1.613e-02)
+[   993s]   39B gate_proj: n_head 94 m_head med 125.97 harm 36.04 sub16 161.82 | m_band med 141.41 | b in 8.160e-03 tau 8.032e-03 xf 7.932e-03 (halves 7.838e-03, 7.611e-03)
+[   993s]   40A up_proj: n_head 129 m_head med 49.93 harm 40.07 sub16 47.43 | m_band med 42.14 | b in 1.862e-02 tau 2.397e-02 xf 2.089e-02 (halves 2.391e-02, 1.786e-02)
+[   993s]   40B up_proj: n_head 209 m_head med 59.50 harm 25.27 sub16 33.97 | m_band med 99.70 | b in 1.319e-02 tau 1.622e-02 xf 1.434e-02 (halves 1.543e-02, 1.275e-02)
+[   993s]   41A down_proj: n_head 218 m_head med 60.09 harm 134.95 sub16 54.24 | m_band med 42.08 | b in 2.711e-02 tau 3.051e-02 xf 2.793e-02 (halves 3.362e-02, 2.233e-02)
+[   993s]   41B down_proj: n_head 152 m_head med 46.17 harm 59.28 sub16 48.77 | m_band med 63.45 | b in 1.628e-02 tau 1.898e-02 xf 1.722e-02 (halves 1.999e-02, 1.477e-02)
+[   993s]   81A gate_proj: n_head 42 m_head med 167.10 harm 159.15 sub16 162.56 | m_band med 73.08 | b in 1.360e-02 tau 1.928e-02 xf 1.602e-02 (halves 1.659e-02, 1.690e-02)
+[   993s]   81B gate_proj: n_head 84 m_head med 268.24 harm 210.78 sub16 306.83 | m_band med 135.12 | b in 1.401e-02 tau 1.206e-02 xf 1.215e-02 (halves 1.260e-02, 1.213e-02)
+[   993s]   82A up_proj: n_head 88 m_head med 84.91 harm 78.43 sub16 82.74 | m_band med 55.52 | b in 1.869e-02 tau 1.714e-02 xf 1.803e-02 (halves 1.756e-02, 1.856e-02)
+[   993s]   82B up_proj: n_head 140 m_head med 120.25 harm 111.65 sub16 105.63 | m_band med 107.61 | b in 1.168e-02 tau 9.957e-03 xf 1.019e-02 (halves 9.345e-03, 1.088e-02)
+[   993s]   83A down_proj: n_head 171 m_head med 118.48 harm 89.32 sub16 102.99 | m_band med 76.30 | b in 2.191e-02 tau 2.439e-02 xf 2.285e-02 (halves 2.504e-02, 2.066e-02)
+[   993s]   83B down_proj: n_head 78 m_head med 80.10 harm 62.38 sub16 81.10 | m_band med 76.56 | b in 2.080e-02 tau 2.139e-02 xf 1.867e-02 (halves 1.923e-02, 1.797e-02)
+[  1057s] kappa sample 2/12 (63.6s)
+[  1121s] kappa sample 3/12 (63.6s)
+[  1184s] kappa sample 4/12 (63.6s)
+[  1248s] kappa sample 5/12 (63.6s)
+[  1312s] kappa sample 6/12 (63.5s)
+[  1375s] kappa sample 7/12 (63.6s)
+[  1439s] kappa sample 8/12 (63.5s)
+[  1502s] kappa sample 9/12 (63.5s)
+[  1566s] kappa sample 10/12 (63.5s)
+[  1629s] kappa sample 11/12 (63.5s)
+[  1693s] kappa sample 12/12 (63.5s)
+[  1693s]   39A gate_proj: n_head 44 m_head med 154.90 harm 155.70 sub16 152.95 | m_band med 64.00 | b in 1.486e-02 tau 2.155e-02 xf 1.840e-02 (halves 2.059e-02, 1.613e-02)
+[  1693s]   39B gate_proj: n_head 94 m_head med 154.02 harm 158.71 sub16 162.97 | m_band med 147.14 | b in 8.160e-03 tau 8.032e-03 xf 7.932e-03 (halves 7.838e-03, 7.611e-03)
+[  1693s]   40A up_proj: n_head 129 m_head med 50.82 harm 48.46 sub16 54.58 | m_band med 38.25 | b in 1.862e-02 tau 2.397e-02 xf 2.089e-02 (halves 2.391e-02, 1.786e-02)
+[  1693s]   40B up_proj: n_head 209 m_head med 65.44 harm 60.47 sub16 57.91 | m_band med 104.10 | b in 1.319e-02 tau 1.622e-02 xf 1.434e-02 (halves 1.543e-02, 1.275e-02)
+[  1693s]   41A down_proj: n_head 218 m_head med 57.61 harm 52.09 sub16 54.83 | m_band med 42.81 | b in 2.711e-02 tau 3.051e-02 xf 2.793e-02 (halves 3.362e-02, 2.233e-02)
+[  1693s]   41B down_proj: n_head 152 m_head med 46.12 harm 44.89 sub16 43.69 | m_band med 63.95 | b in 1.628e-02 tau 1.898e-02 xf 1.722e-02 (halves 1.999e-02, 1.477e-02)
+[  1693s]   81A gate_proj: n_head 42 m_head med 149.03 harm 152.89 sub16 147.53 | m_band med 65.71 | b in 1.360e-02 tau 1.928e-02 xf 1.602e-02 (halves 1.659e-02, 1.690e-02)
+[  1693s]   81B gate_proj: n_head 84 m_head med 255.62 harm 209.22 sub16 273.70 | m_band med 135.46 | b in 1.401e-02 tau 1.206e-02 xf 1.215e-02 (halves 1.260e-02, 1.213e-02)
+[  1693s]   82A up_proj: n_head 88 m_head med 74.06 harm 77.74 sub16 74.33 | m_band med 53.16 | b in 1.869e-02 tau 1.714e-02 xf 1.803e-02 (halves 1.756e-02, 1.856e-02)
+[  1693s]   82B up_proj: n_head 140 m_head med 124.44 harm 118.01 sub16 127.74 | m_band med 103.92 | b in 1.168e-02 tau 9.957e-03 xf 1.019e-02 (halves 9.345e-03, 1.088e-02)
+[  1693s]   83A down_proj: n_head 171 m_head med 105.72 harm 106.16 sub16 114.36 | m_band med 72.81 | b in 2.191e-02 tau 2.439e-02 xf 2.285e-02 (halves 2.504e-02, 2.066e-02)
+[  1693s]   83B down_proj: n_head 78 m_head med 82.73 harm 82.68 sub16 80.82 | m_band med 73.38 | b in 2.080e-02 tau 2.139e-02 xf 1.867e-02 (halves 1.923e-02, 1.797e-02)
+[  1693s] HEAD_XF_OK

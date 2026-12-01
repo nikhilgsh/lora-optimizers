@@ -1,0 +1,21 @@
+polon ckpt step 4500 delta 0.0001 --no-cw_nesterov beta1 0.9 nu_run 0.0526 (pipeline NU 0.0706); max|UᵀU - I| side (0,A) = 9.347e-04
+[   158s] model + data loaded; step 4500, η 0.5000, lr_eff 0.09500, δ_run 0.0001
+[   259s] pass 0 (side moments over 48) 101s
+[   351s] curvature-scale calibration: per-direction Σ‖Δu_j‖² n_j/r = 7.1920e-10, GN(Δ_cand(ζ_0)) = 5.0328e-04 -> c_eff = 1.429e-06 (A3 with the network GN; gap_model c = 5.60e-05)
+[   433s] rule R1p: medians theta_w 3.602e+00, ell_ppca 1.000e+00, ell_eff 4.602e+00, contrast_med 1.393e+00, contrast_polon_med 3.054e+00, theta_raw 2.098e-07
+[   543s] pass 1 (48 of 48 noise gradients here) 111s; |ḡ| 1.6320e-01
+[   667s] pass 2 (c̄ and progress pieces over 48) 124s
+[   689s] b 0 polon     linR  N 2.2868e-04 N_in nan |Δ| 7.515e-01 20s
+[   709s] b 0 polon_d8  linR  N 1.5717e-04 N_in nan |Δ| 7.562e-01 20s
+[   729s] b 0 I         linR  N 6.2474e-02 N_in nan |Δ| 7.754e-01 20s
+[   750s] b 0 polon4    linR  N 1.2723e-04 N_in nan |Δ| 7.542e-01 20s
+[   770s] b 0 R1p       linR  N 4.3099e-04 N_in nan |Δ| 7.496e-01 20s
+[   791s] b 1 polon     linR  N 1.8306e-04 N_in nan |Δ| 7.518e-01 20s
+[   811s] b 1 polon_d8  linR  N 1.2298e-04 N_in nan |Δ| 7.563e-01 20s
+[   832s] b 1 I         linR  N 5.7905e-02 N_in nan |Δ| 7.756e-01 20s
+[   852s] b 1 polon4    linR  N 9.9499e-05 N_in nan |Δ| 7.547e-01 20s
+[   872s] b 1 R1p       linR  N 3.3362e-04 N_in nan |Δ| 7.499e-01 20s
+[  1304s] nl polon P: π 1.0302e-03 ± 3.0e-05  N 8.5869e-05 ± 1.2e-06 |Δ| 7.542e-01 span share 0.223; sides with ⟨ḡ,F⟩ <= 0: 0 of 224
+[  1735s] nl polon_d8 P: π 9.3711e-04 ± 2.8e-05  N 7.1282e-05 ± 1.1e-06 |Δ| 7.573e-01 span share 0.225; sides with ⟨ḡ,F⟩ <= 0: 0 of 224
+[  2164s] nl I P: π 4.1637e-03 ± 5.0e-05  N 1.8477e-03 ± 2.7e-05 |Δ| 7.652e-01 span share nan; sides with ⟨ḡ,F⟩ <= 0: 0 of 224
+[  2165s] METRIC_SCORE_FULL_OK 0 lanczos rules, 2 samples

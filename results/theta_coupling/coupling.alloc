@@ -1,0 +1,13 @@
+# PURPOSE: theta coupling test: own-side vs whole-network GN curvature of polon's NOISE step xi = step(batch) - mean step near theta0 on the step-4500 polon state; per-direction noise marginal, own-side noise (sign estimator), coherent marginal, and the cross-side share of tr(G Cov xi); two processes (layers 5,11 and 2,8,14), one per GPU
+# REUSE_CHECK: results/theta0_gate holds per-direction marginal and own kappa for steps of the centered gradient only, not the step-then-center noise xi nor the mean step, and no whole-network block-diagonal share; derivation considered: the cross-side noise share cannot be derived from the gate's marginal/own ratio because the gate does not separate coherent and noise parts of the coupling nor sum over all 224 sides
+# PREDICTION: noise marginal/own ratio between 3 and 60 (gate's step(zeta) marginal already gave 56x), coherent ratio larger
+# COST_CUTS: seeds=1; steps=0 (measurement only); amortize=one model load per process for all sides and all three kappa kinds from the same GN products; one_run=noise, own and coherent from one pass; downscale=stratified 70 of 224 sides, 32 minibatches, 3 eval batches
+-p gpu
+-N1
+-G2
+-C rtxblackwell
+--mem=256G
+-c16
+--time=02:00:00
+--job-name=theta_coupling
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; sleep 7100

@@ -1,0 +1,1 @@
+launched attn on GPU 0 pid 357519

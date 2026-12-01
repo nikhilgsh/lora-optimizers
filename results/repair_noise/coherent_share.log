@@ -1,0 +1,4 @@
+lin_cand_lr0.12      random     n=40 raw share 0.344; rho1 +0.52 rho2 +0.43 rho5 +0.21 | K5: f 4.34 corrected +0.264 | K10: f 4.83 corrected +0.254 | K20: f 3.34 corrected +0.284 | AR1: f 3.05 corrected +0.290
+lin_cand_lr0.12      top20 Ritz n=40 raw share 0.119; rho1 +0.51 rho2 +0.45 rho5 +0.18 | K5: f 4.23 corrected +0.014 | K10: f 4.62 corrected +0.004 | K20: f 3.47 corrected +0.035 | AR1: f 3.00 corrected +0.047
+lin_cand_l1_lr0.12   random     n=40 raw share 0.327; rho1 +0.51 rho2 +0.40 rho5 +0.20 | K5: f 4.16 corrected +0.248 | K10: f 4.76 corrected +0.236 | K20: f 3.67 corrected +0.259 | AR1: f 2.96 corrected +0.273
+lin_cand_l1_lr0.12   top20 Ritz n=40 raw share 0.276; rho1 +0.49 rho2 +0.41 rho5 +0.19 | K5: f 4.16 corrected +0.192 | K10: f 4.22 corrected +0.190 | K20: f 2.48 corrected +0.228 | AR1: f 2.84 corrected +0.220

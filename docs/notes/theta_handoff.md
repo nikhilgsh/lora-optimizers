@@ -1,0 +1,54 @@
+# Damping θ for polon's d-side metric: state at handoff
+
+No θ is derived yet. The model that would set Y = (T̂ + θI)⁻¹ now has every input measured out of sample; it agrees
+with the δ ablation mid-run but not at the end of the run.
+
+## What holds (each against data)
+
+| link | result | where |
+|---|---|---|
+| own-side Fisher scale | τ/κ = 1.05–1.27× Fisher near θ₀ (central-difference GN verified unbiased vs exact) | `results/theta0_gate/`, `results/link_L6/gate_check.log` |
+| one basis | GN own block diagonal in T's eigenbasis; θ moves ×1.03 | `results/link_L6/`, `results/t_vs_gn/tables.md` |
+| linear step | polar gain / linear gain 0.89–0.96, flat in τ; momentum condition holds with 700–2500× margin | `results/link_L4/` |
+| relaxation z | own-side drain × ω_s ≈ 0.79 reproduces measured z within 2× in every band | `results/repair_z/` |
+| noise injection | coherent linear law ½(ν/b)·tr(H·Cov) with CROSS-FIT inputs: 1.24–1.45× measured T3/40 at steps 250/4500/7500, both arms; independent-sides law 13–17× low | `results/pinched_total/table.log` |
+| band signal | in τ/θ₀ ∈ [1/9, 9) the measured "signal" is the NQM noise floor's lagged restoring gradient at whole-network curvature | `results/theta_pers_attrib/nqm_read.log` |
+| head signal | persistent, saturating; cross-fit m_head ≈ 55 (× own-side), b_head 1.0–1.6e-2 (v_proj 5e-2) | `results/head_xf/`, `results/link_L2/zbins_*.log` |
+| no momentum edge | out-of-sample z of the "top modes" is 1500–15000× below in-sample | `results/repair_noise/`, `results/m_spectrum/` |
+
+## Retracted: in-sample selection
+
+Ritz vectors came from a GN on contexts 0..31 while noise and curvature along them were measured on contexts including
+them. Top-mode noise was inflated 500–47,000× and top-mode z ~3000×. Contaminated: `docs/notes/gap_model.md` Tables A0
+(model column), A1, A2, A3 (top bands), L1, the edge clip ρ and every "top modes near or above z_c" claim; scripts in
+`results/gap_model/modenoise/`, `results/flipflop/modes_wrap.py`, `results/eos_probe/`, `results/gap_model/eos_h/`.
+Clean: realized steps, T3/40, traces, random-direction checks. Library guard: `precond_sharpness.measure` hands the
+noise estimator contexts disjoint from the GN contexts (commit fc8f3325).
+
+## Open question
+
+Whole-network noise loss L_noise = (c₁/2N)·tr f(M), f(μ) = μ²φ(2μS), cross-fit SLQ at polon s4500 (k = 64 contexts,
+5 paired seeds; `results/m_spectrum/README.md`). Columns: noise loss in nats; paired difference from polon.
+
+| metric | L_noise | ΔL vs polon |
+|---|---|---|
+| polon (δ = 1e-4) | 6.29e-2 | — |
+| δ = 1e-8 | 5.66e-2 | −6.3e-3 ± 1.6e-4 |
+| d-side identity | 1.55e-1 | +9.2e-2 ± 1.0e-3 |
+
+With the measured head signal (+1.4e-3) the model's total for removing δ is ≈ −4.9e-3 (helps); rescaling S and ν to
+the ablation's lr 0.12 / Nesterov keeps the sign (noise term −2.6e-3). The measured ablation (`results/delta_checks/`):
+removing δ helps by 1–2.8e-3 from step 250 to ~5750, then hurts from ~6000 and ends +1.03e-3. The step-4500 model
+matches the mid-run data; the final-loss sign is set in the low-lr tail, which the model does not capture.
+
+Next measurements, cheapest first:
+1. The model on a decay-tail state (step ≥ 7000); needs a polon checkpoint there.
+2. Seed spread at this cell (none on disk beyond GPU nondeterminism).
+3. Two runs (polon and δ = 1e-8, lr 0.12, Nesterov, checkpoints at 2000/4500/7500/8500): matched-state spectra plus a
+   second ablation seed.
+
+## Harness guards added
+
+`selection_split` hook (`# SPLIT:` required when a script selects directions and measures per-sample data),
+`mechanism_gate` hook (no mechanism hunt before a known-answer and an out-of-sample check), and CLAUDE.md rules for
+premise-check tables and measurement cross-checks.

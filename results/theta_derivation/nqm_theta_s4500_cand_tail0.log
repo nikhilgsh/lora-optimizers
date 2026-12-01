@@ -1,0 +1,2 @@
+s4500_cand tail=zero n=75: theta at lower grid edge 0.00, interior 0.00, upper edge (-> identity) 1.00; interior theta/theta0 median nan; identity minus best grid loss <= 0 on 1.00 of sides
+   delta 1e-4 -> 1e-8: sum dL +2.871e-01 (sides worse 1.00); identity minus delta 1e-4: sum dL -3.017e+01 (sides worse 0.00)

@@ -1,0 +1,46 @@
+== toy: rule against the exact optimum of toy.py, θ in T units (θ_T = c θ)
+   c=   30 (Z 10.6): slow law 3.829e-02 vs toy θ_slow·c 3.831e-02;  Lambert law 1.088e-02, full law 9.377e-03 vs toy θ*·c 9.510e-03; k* 49, f 0.85
+   c=  300 (Z 10.6): slow law 6.437e-01 vs toy θ_slow·c 6.400e-01;  Lambert law 4.117e-01, full law 3.997e-01 vs toy θ*·c 3.998e-01; k* 2, f 0.37
+
+== derived θ (rule R1, myopic) on the measured spectra; medians over sides, [q90/q10]
+   p fitted on 3 <= j <= d/4. Ratios: θ_rule/θ_derived. 'exact sum': slow law on the measured τ; 'power law': slow law, fitted (τ₁, p); 'p=1.2': τ₁ = tr T/H_d(1.2)
+   s2000_cand  p 1.02 [1.97]  σ_pool 1.3e-02  f derived 0.89 rule 0.79  k* derived 412 rule 339  ratio: exact sum 0.97  power law 1.19 [1.4]  p=1.2 0.99 [2.0]  p=1 closed 1.22 [1.9]  θ·s_p/√trT meas 2.24e-07 [6.8]
+   s2000_l1    p 1.01 [1.99]  σ_pool 1.4e-02  f derived 0.83 rule 0.75  k* derived 289 rule 235  ratio: exact sum 0.97  power law 1.15 [1.3]  p=1.2 0.94 [2.0]  p=1 closed 1.19 [1.9]  θ·s_p/√trT meas 3.32e-07 [5.5]
+   s4500_cand  p 1.01 [2.01]  σ_pool 8.6e-03  f derived 0.84 rule 0.75  k* derived 307 rule 253  ratio: exact sum 0.98  power law 1.17 [1.3]  p=1.2 0.95 [1.9]  p=1 closed 1.19 [1.9]  θ·s_p/√trT meas 2.01e-07 [6.2]
+   s4500_l1    p 1.00 [2.06]  σ_pool 8.3e-03  f derived 0.81 rule 0.72  k* derived 238 rule 193  ratio: exact sum 0.98  power law 1.15 [1.3]  p=1.2 0.92 [1.9]  p=1 closed 1.15 [1.9]  θ·s_p/√trT meas 2.51e-07 [4.9]
+   s7500_cand  p 1.01 [2.03]  σ_pool 4.6e-03  f derived 0.76 rule 0.68  k* derived 155 rule 125  ratio: exact sum 0.99  power law 1.15 [1.2]  p=1.2 0.88 [2.0]  p=1 closed 1.13 [1.9]  θ·s_p/√trT meas 1.23e-07 [6.5]
+   s7500_l1    p 1.00 [2.10]  σ_pool 4.8e-03  f derived 0.71 rule 0.63  k* derived 128 rule 101  ratio: exact sum 0.99  power law 1.14 [1.2]  p=1.2 0.87 [2.1]  p=1 closed 1.11 [2.0]  θ·s_p/√trT meas 1.58e-07 [5.8]
+   s8500_cand  p 1.01 [2.04]  σ_pool 3.6e-03  f derived 0.56 rule 0.51  k* derived 56 rule 50  ratio: exact sum 0.99  power law 1.11 [1.2]  p=1.2 0.83 [2.0]  p=1 closed 1.08 [2.0]  θ·s_p/√trT meas 1.21e-07 [9.0]
+   s8500_l1    p 1.00 [2.09]  σ_pool 3.8e-03  f derived 0.50 rule 0.47  k* derived 43 rule 40  ratio: exact sum 0.99  power law 1.10 [1.2]  p=1.2 0.81 [2.0]  p=1 closed 1.06 [2.0]  θ·s_p/√trT meas 1.51e-07 [7.3]
+
+== non-myopic θ (full law, fixed shape over a T = 9000-step run) against the derived θ; medians over sides
+   c_T/(2S) = c_T η/(s_p T), Z = 1.5 T σ̄. 'over' = share of sides over budget (θ ≤ 0: even the head optimum
+   z(∞;Z) on every direction leaves step norm unused). σ̄* = the σ̄ at which the full law equals the derived θ
+   s2000_cand  σ̄=3e-04: θ/θ_d nan f 0.17 over 0.95  σ̄=5e-04: θ/θ_d nan f 0.23 over 0.94  σ̄* nan [nan] (n=0)  σ_pool 1.3e-02
+   s2000_l1    σ̄=3e-04: θ/θ_d nan f 0.23 over 0.94  σ̄=5e-04: θ/θ_d 0.00049 f 0.24 over 0.94  σ̄* nan [nan] (n=0)  σ_pool 1.4e-02
+   s4500_cand  σ̄=3e-04: θ/θ_d nan f 0.24 over 0.94  σ̄=5e-04: θ/θ_d nan f 0.22 over 0.93  σ̄* nan [nan] (n=0)  σ_pool 8.6e-03
+   s4500_l1    σ̄=3e-04: θ/θ_d 0.00065 f 0.24 over 0.95  σ̄=5e-04: θ/θ_d 0.00057 f 0.14 over 0.92  σ̄* 1.5e-01 [1.0] (n=1)  σ_pool 8.3e-03
+   s7500_cand  σ̄=3e-04: θ/θ_d nan f 0.24 over 0.94  σ̄=5e-04: θ/θ_d nan f 0.21 over 0.93  σ̄* nan [nan] (n=0)  σ_pool 4.6e-03
+   s7500_l1    σ̄=3e-04: θ/θ_d 0.00017 f 0.21 over 0.94  σ̄=5e-04: θ/θ_d 8.6e-05 f 0.19 over 0.92  σ̄* nan [nan] (n=0)  σ_pool 4.8e-03
+   s8500_cand  σ̄=3e-04: θ/θ_d nan f 0.23 over 0.95  σ̄=5e-04: θ/θ_d nan f 0.22 over 0.93  σ̄* nan [nan] (n=0)  σ_pool 3.6e-03
+   s8500_l1    σ̄=3e-04: θ/θ_d 0.00012 f 0.24 over 0.94  σ̄=5e-04: θ/θ_d 0.00031 f 0.18 over 0.92  σ̄* nan [nan] (n=0)  σ_pool 3.8e-03
+
+== over-budget diagnostic at σ̄ = 4e-4, s4500_cand: median head budget ν (c_T z_h/2S)² Σ 1/τ (over budget if < 1)
+   z_h(Z=5.4) = 2.93;  measured spectrum 3.81e-02;  bottom 10% dropped 1.75e-02;  fitted power law 8.18e-03;  head-relaxation gain c_T η/(s_p T) median 3.04e-07
+
+== elasticities d ln θ / d ln x of the slow law with the derived amplitude, median side of s4500_cand
+   a (σ, c_T, 1/s_p)      +1.33
+   τ₁ (tr T at fixed p)   +0.33
+   d                      +0.41
+   p -0.2 at fixed tr T: θ ×1.14, f 0.25
+   p +0.2 at fixed tr T: θ ×0.81, f 0.67
+   (median side: p 0.76, d 8192, k* 497)
+
+== fitted p by side dimension d (s4500_cand): d=512: 1.05  d=2048: 1.05  d=8192: 0.97
+
+== f = H_k*(p)/H_d(p) for d = 2048:
+   p=1.0: k*=10: 0.36  k*=30: 0.49  k*=100: 0.63  k*=300: 0.77  k*=1000: 0.91
+   p=1.2: k*=10: 0.55  k*=30: 0.68  k*=100: 0.80  k*=300: 0.89  k*=1000: 0.96
+   p=1.4: k*=10: 0.71  k*=30: 0.83  k*=100: 0.91  k*=300: 0.95  k*=1000: 0.99
+
+ROT_OK

@@ -1,0 +1,4 @@
+Init, sigma 4e-4          : delta removal dL +8.46e-02 (sides worse 0.95);  identity minus floor dL +6.74e-02 (sides worse 0.77)
+Init, sigma 1.8e-4        : delta removal dL +3.41e-02 (sides worse 0.93);  identity minus floor dL +4.64e-02 (sides worse 0.86)
+Pers, sigma 1.8e-4 (b)    : delta removal dL +6.08e-02 (sides worse 1.00);  identity minus floor dL -6.67e-01 (sides worse 0.00)
+COMPONENT_CHECKS_OK

@@ -1,0 +1,3 @@
+s4500 V5 signal: reservoir 0.06111 nats; remaining signal loss polon 0.002314, polon_d8 0.00444, identity 6.673e-05
+   signal dL(d8 - polon) +2.126e-03; signal dL(identity - polon) -2.247e-03
+V5_SIGNAL_OK

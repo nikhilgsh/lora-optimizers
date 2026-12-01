@@ -1,0 +1,11 @@
+check thresholds: 1-4 within 2x; 5 signs (delta on polon spectra); 6 max pairwise |dL| <= 0.1 x 0.32
+variant                                    | 1 inj model/meas | 2 z model/meas | 3 band floor pred/meas | 4 own/Fisher | 5 delta sign (spectra named) | 5 identity dL | 6 max |dL|
+V0 own Fisher m=1, uniform b=1.8e-4, Init  |    0.016 FAIL |    1.35 PASS | 0.02-0.10 FAIL | 1.05-1.27 PASS | +3.41e-02 PASS (cand spectra) | +4.64e-02 PASS | 4.64e-02 FAIL
+V0' same, Pers                             |    0.016 FAIL |    1.35 PASS | 0.02-0.10 FAIL | 1.05-1.27 PASS | +6.08e-02 PASS (cand spectra) | -6.67e-01 FAIL | 7.28e-01 FAIL
+V1 NQM m=56, head-only Pers, tail 0        |     1.25 PASS |     104 FAIL | 0.52-1.63 PASS | 1.05-1.27 PASS | +2.87e-01 PASS (cand spectra) | -3.02e+01 FAIL | 3.05e+01 FAIL
+V1' same, tail as signal                   |     1.25 PASS |     104 FAIL | 0.52-1.63 PASS | 1.05-1.27 PASS | +2.93e-01 PASS (cand spectra) | -3.01e+01 FAIL | 3.04e+01 FAIL
+V2 price 56/drain 1, saturating head       |     1.25 PASS |    1.87 PASS | not evaluated | 1.05-1.27 PASS | -4.51e-01 FAIL (cand spectra) | +1.36e+00 PASS | 1.81e+00 FAIL
+V3 = V2 with drain omega 0.79 (repair_z)   |     1.25 PASS |    1.47 PASS | not evaluated | 1.05-1.27 PASS | -5.31e-01 FAIL (cand spectra) | +2.01e+00 PASS | 2.54e+00 FAIL
+V4 = V3 on polon spectra + stored metrics  |     1.25 PASS |    1.47 PASS | not evaluated | 1.05-1.27 PASS | -4.17e-01 FAIL (polon) | -5.75e-01 FAIL | 5.75e-01 FAIL
+V5 whole-net cross-fit noise + saturating head |     1.25 PASS |    1.47 PASS | not evaluated | 1.05-1.27 PASS | -4.17e-03 FAIL (polon) | +8.68e-02 PASS | 9.09e-02 FAIL
+MODEL_CHECKS_DONE

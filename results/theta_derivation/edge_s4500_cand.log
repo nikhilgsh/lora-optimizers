@@ -1,0 +1,4 @@
+s4500_cand recipe        : top relax per step at peak lr, own-side: max over sides 0.00911, median 5.65e-05, /z_c max 0.000671
+s4500_cand delta_removed : top relax per step at peak lr, own-side: max over sides 0.000947, median 3.03e-05, /z_c max 6.97e-05
+s4500_cand identity      : top relax per step at peak lr, own-side: max over sides 5.82, median 0.0334, /z_c max 0.428
+predicted edge-limited peak-lr ratio recipe/identity (max over sides): 638.27; delta_removed/recipe edge lr ratio 9.63

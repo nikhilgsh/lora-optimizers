@@ -1,0 +1,25 @@
+[    19s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   505s] disjointness: 48 eval rows vs 3072 noise rows, overlap 0
+[   506s] 2 sides selected (attn, layers [5, 11])
+[   553s] noise batch 16/192
+[   584s] noise batch 32/192
+[   616s] noise batch 48/192
+[   647s] noise batch 64/192
+[   678s] noise batch 80/192
+[   709s] noise batch 96/192
+[   740s] noise batch 112/192
+[   770s] noise batch 128/192
+[   801s] noise batch 144/192
+[   832s] noise batch 160/192
+[   863s] noise batch 176/192
+[   893s] noise batch 192/192
+[   897s] bases done
+[   897s] head sizes: q_projA35:64, q_projB35:62
+[   897s] NlaGN on 48 eval contexts
+[   962s] kappa sample 1/2 (64.5s)
+[   962s]   35A q_proj: n_head 64 m_head med 67.41 harm 58.42 sub16 71.77 | m_band med 31.01 | b in 1.029e-02 tau 1.453e-02 xf 1.177e-02 (halves 1.048e-02, 1.169e-02)
+[   962s]   35B q_proj: n_head 62 m_head med 57.52 harm 15.70 sub16 51.14 | m_band med 46.58 | b in 1.132e-02 tau 1.457e-02 xf 1.463e-02 (halves 1.248e-02, 1.407e-02)
+[  1025s] kappa sample 2/2 (63.5s)
+[  1025s]   35A q_proj: n_head 64 m_head med 67.64 harm 61.25 sub16 69.60 | m_band med 29.81 | b in 1.029e-02 tau 1.453e-02 xf 1.177e-02 (halves 1.048e-02, 1.169e-02)
+[  1025s]   35B q_proj: n_head 62 m_head med 54.51 harm 64.69 sub16 55.16 | m_band med 46.58 | b in 1.132e-02 tau 1.457e-02 xf 1.463e-02 (halves 1.248e-02, 1.407e-02)
+[  1025s] HEAD_XF_OK

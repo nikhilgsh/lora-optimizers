@@ -1,0 +1,5 @@
+/tmp/thetaderiv/real.py:13: RuntimeWarning: divide by zero encountered in scalar divide
+  q = lambda a: (np.nanmedian(a), np.nanpercentile(a, 90) / np.nanpercentile(a, 10))
+/tmp/thetaderiv/real.py:13: RuntimeWarning: invalid value encountered in scalar divide
+  q = lambda a: (np.nanmedian(a), np.nanpercentile(a, 90) / np.nanpercentile(a, 10))
+s4500_l1 (n=224): θ_fam/θ_bnd 0.84 [1.9]  θ_fam/θ0 0.64 [4.4]  ζ* 1.82  X_p1 3.19  σ̄3e-4/4e-4 0.89  5e-4/4e-4 1.07  θ_fam/floor 66  θ0/floor 123  | χ=56: θ=0 share 0.90  θ56/θ1 0.0000  θ56/floor 0.00  zero-θ1 share 0.05  bnd-noroot 0.06  p_fit 1.00

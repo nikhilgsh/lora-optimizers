@@ -1,0 +1,10 @@
+q_proj    sides  2 dirs   126: m_head median 64.40 [37.86, 85.10], pooled 66.74, m<=0 6 | b_head xf 1.416e-02, in-sample 1.116e-02
+ALL       sides  2 dirs   126: m_head median 64.40 [37.86, 85.10], pooled 66.74, m<=0 6 | b_head xf 1.416e-02, in-sample 1.116e-02
+assumed b=2.5e-2, m=56 (v5_signal.py)        reservoir 0.06111 nats | signal dL(d8-polon) +2.126e-03 | total with noise -6.3e-03: -4.174e-03
+global measured b_xf, m pooled               reservoir 0.02905 nats | signal dL(d8-polon) +1.011e-03 | total with noise -6.3e-03: -5.289e-03
+global measured b_xf, m median               reservoir 0.03011 nats | signal dL(d8-polon) +1.047e-03 | total with noise -6.3e-03: -5.253e-03
+per-module b_xf, m pooled                    reservoir 0.02905 nats | signal dL(d8-polon) +1.011e-03 | total with noise -6.3e-03: -5.289e-03
+per-module b_xf, m median                    reservoir 0.03011 nats | signal dL(d8-polon) +1.047e-03 | total with noise -6.3e-03: -5.253e-03
+in-sample b, measured m pooled (global)      reservoir 0.02289 nats | signal dL(d8-polon) +7.962e-04 | total with noise -6.3e-03: -5.504e-03
+b=2.5e-2, m=8.6 (the bound)                  reservoir 0.3979 nats | signal dL(d8-polon) +1.384e-02 | total with noise -6.3e-03: +7.544e-03
+V5_HEAD_XF_OK

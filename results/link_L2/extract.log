@@ -1,0 +1,8 @@
+s2000_cand 224 sides; eta 0.7777777777777778 n_samples 48 len tau 2047 len y 2048
+s4500_cand 224 sides; eta 0.5 n_samples 48 len tau 2047 len y 2048
+s7500_cand 224 sides; eta 0.16666666666666663 n_samples 48 len tau 2047 len y 2048
+s8500_cand 224 sides; eta 0.05555555555555558 n_samples 48 len tau 2047 len y 2048
+s2000_l1 224 sides; eta 0.7777777777777778 n_samples 48 len tau 2047 len y 2048
+s4500_l1 224 sides; eta 0.5 n_samples 48 len tau 2047 len y 2048
+s7500_l1 224 sides; eta 0.16666666666666663 n_samples 48 len tau 2047 len y 2048
+s8500_l1 224 sides; eta 0.05555555555555558 n_samples 48 len tau 2047 len y 2048

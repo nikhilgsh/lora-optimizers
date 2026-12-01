@@ -1,0 +1,13 @@
+# PURPOSE: theta coupling follow-up (derivation ledger L9/L10): chi_n = noise marginal/own and chi_s = coherent marginal/own (split-half over 512 minibatches, unbiased for the mean step) resolved in three tau bands [theta0/9, theta0/3], [theta0/3, 3 theta0], [3 theta0, 9 theta0] on the step-4500 polon state; two processes (layers 5,11 and 2,8,14), one per GPU
+# REUSE_CHECK: the running theta_coupling job (7583484) measures chi_n only within 2x of theta0 and its coherent mean step from 128 batches is 68 percent noise energy (N|mean|^2/E|step|^2 = 1.47), so neither the bands nor an unbiased chi_s exist on disk; derivation considered: chi_s cannot be derived from the contaminated mean step without the split-half cross estimate, and the out-of-band directions were never projected; it cannot follow on job 7583484 because that job's 2 h wall leaves ~40 min after its own run, below this run's ~80 min
+# PREDICTION: chi_n of order 30-100 in all three bands (gate step(zeta) marginal/own was 56 and cos(xi, step(zeta)) = 0.999); chi_s not smaller than chi_n
+# COST_CUTS: seeds=1; steps=0 (measurement only); amortize=one model load per process for all sides, bands and both ratios from the same GN products; one_run=noise and coherent from one pass; downscale=stratified 70 of 224 sides, 16 dirs per band, 32 noise minibatches, 3 eval batches, no block-diagonal pass (done in 7583484)
+-p gpu
+-N1
+-G2
+-C rtxblackwell
+--mem=256G
+-c16
+--time=02:00:00
+--job-name=theta_coupling_bands
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; sleep 7100

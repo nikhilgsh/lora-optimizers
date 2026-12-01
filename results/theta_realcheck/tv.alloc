@@ -1,0 +1,12 @@
+# PURPOSE: CPU-only final-loss optimal control on measured per-mode spectra (results/theta_realcheck/tv_real.py): best fixed gain shape vs 5- and 10-block time-varying optimum vs myopic theta(t) ~ 1/eps, 42 stratified sides of fx_s4500_cand, A3 and measured-curvature (pl) variants; 64 single-thread processes
+# REUSE_CHECK: results/finalloss_eval scores only fixed deployed rules (no optimized shapes); results/nonmyopic_tv derived the time-varying optimum only on a toy power law; no derivation from on-disk data gives the time-varying optimum on the measured spectra (the Pontryagin conditions need the whole solution's survival factors), so it is computed here
+# PREDICTION: time variation buys under 1% of final loss over the best fixed shape on most sides (toy: 0.16%), the myopic rule loses several percent
+# COST_CUTS: seeds=n/a (deterministic second-moment recursion); steps=9000 (the horizon; final loss is the question); amortize=one load per config, all rules per side in one process; one_run=both curvature variants in one allocation; downscale=one state (s4500), 42 of 224 sides, timed on two d=2048 sides first (~30 min per side, ~2 h for d=8192)
+-p genx
+-N1
+-n1
+-c64
+--mem=128G
+--time=02:00:00
+--job-name=tv_real
+# WORKER: bash /mnt/home/nghosh/lora/results/theta_realcheck/run_tv.sh

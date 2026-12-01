@@ -1,0 +1,14 @@
+own tops at polon: median 5.65e-05, max 0.00911, sum 0.0331, n 224
+chi_n=58: rho=0.312; implied cross-side share of the top-direction cost 0.52 (measured 0.89)
+   polon (delta 1e-4)   eps*mu_max: predicted 0.0166 (bounds [0.00911, 0.0331]); /z_c 0.00122; edge lr / run lr 818; lr ratio polon/this 1
+   theta_fam            eps*mu_max: predicted 0.0136 (bounds [0.000947, 0.0415]); /z_c 0.001; edge lr / run lr 998; lr ratio polon/this 0.82
+   10 theta_fam         eps*mu_max: predicted 0.0467 (bounds [0.000947, 0.147]); /z_c 0.00344; edge lr / run lr 291; lr ratio polon/this 2.81
+   identity             eps*mu_max: predicted 13 (bounds [5.82, 28.8]); /z_c 0.957; edge lr / run lr 1.04; lr ratio polon/this 783
+   delta 1e-8           eps*mu_max: predicted 0.00632 (bounds [0.000947, 0.0182]); /z_c 0.000466; edge lr / run lr 2.15e+03; lr ratio polon/this 0.381
+chi_n=71: rho=0.346; implied cross-side share of the top-direction cost 0.57 (measured 0.89)
+   polon (delta 1e-4)   eps*mu_max: predicted 0.0174 (bounds [0.00911, 0.0331]); /z_c 0.00128; edge lr / run lr 780; lr ratio polon/this 1
+   theta_fam            eps*mu_max: predicted 0.015 (bounds [0.000947, 0.0415]); /z_c 0.0011; edge lr / run lr 906; lr ratio polon/this 0.86
+   10 theta_fam         eps*mu_max: predicted 0.0517 (bounds [0.000947, 0.147]); /z_c 0.0038; edge lr / run lr 263; lr ratio polon/this 2.97
+   identity             eps*mu_max: predicted 13.8 (bounds [5.82, 28.8]); /z_c 1.01; edge lr / run lr 0.986; lr ratio polon/this 791
+   delta 1e-8           eps*mu_max: predicted 0.00691 (bounds [0.000947, 0.0182]); /z_c 0.000509; edge lr / run lr 1.97e+03; lr ratio polon/this 0.397
+EDGE_PRED_OK

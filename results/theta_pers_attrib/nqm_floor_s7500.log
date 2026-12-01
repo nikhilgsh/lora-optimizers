@@ -1,0 +1,3 @@
+step 7500 drift=True: 75650 dirs x 10 variants, 354s, clipped-at-t0 share 0.000
+step 7500 drift=False: 75650 dirs x 10 variants, 620s, clipped-at-t0 share 0.000
+NQM_OK

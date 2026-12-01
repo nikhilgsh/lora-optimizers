@@ -1,0 +1,10 @@
+[     9s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    97s] polon metric built on 224 sides
+[    97s] 2 sides selected: layers [5] modules ['q_proj']
+[   144s]   side model.layers.5.self_attn.q_proj|A: d 2048 θ₀ 2.554e-08 θ_fam 1.707e-08 band 1965 dirs, picked 3
+[   144s]   side model.layers.5.self_attn.q_proj|B: d 2048 θ₀ 5.499e-08 θ_fam 2.419e-08 band 1913 dirs, picked 3
+[   150s] step ‖Δ‖ 7.5473e-01
+[   230s]   side model.layers.5.self_attn.q_proj|A: 3 columns, mean call 26.8s; picked-block max |ρ| 0.048; κ_jj c_T/τ_j median 0.930
+[   312s]   side model.layers.5.self_attn.q_proj|B: 3 columns, mean call 27.1s; picked-block max |ρ| 0.065; κ_jj c_T/τ_j median 0.810
+[   312s] GN call median 27.0s over 6
+[   312s] L6_OK

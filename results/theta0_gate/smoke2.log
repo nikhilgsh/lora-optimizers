@@ -1,0 +1,26 @@
+[     1s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[    18s] polon metric built on 224 sides; max |UᵀU - I| = 3.351e-03
+[    18s] 14 sides selected: layers [2]
+[    82s] θ₀ per side: median θ₀ 2.382e-08; k* median 484; trace_in / r Σq median 0.921; trace_in / trace_oos median 1.056; sides with band dirs 14/14
+[   314s] exact own Rayleigh quotients done for sample 1
+[   314s] kappa sample 1/2
+[   374s] kappa sample 2/2
+[   374s] (τ/κ)/(r/N_tok) on directions with τ within 2x of θ₀; per-side median, then median [IQR] over sides
+[   374s]   q_proj    OWN EXACT 0.724 [0.615, 0.833] n=2 | exact pooled 0.724 [0.615, 0.833] n=2 | marg/exact κ -51.533 [-56.718, -46.348] n=2
+[   374s]   q_proj    own sign-est 1.295 [1.294, 1.296] n=2 | own pooled 1.189 [1.143, 1.235] n=2 | marginal 0.007 [0.006, 0.007] n=2 | marg pooled 0.032 [0.025, 0.040] n=2
+[   374s]   k_proj    OWN EXACT 0.893 [0.817, 0.969] n=2 | exact pooled 0.893 [0.817, 0.969] n=2 | marg/exact κ 62.478 [34.450, 90.505] n=2
+[   374s]   k_proj    own sign-est 1.397 [1.395, 1.399] n=2 | own pooled 1.345 [1.339, 1.350] n=2 | marginal 0.010 [0.008, 0.011] n=2 | marg pooled 0.028 [0.021, 0.036] n=2
+[   374s]   v_proj    OWN EXACT 1.143 [1.110, 1.176] n=2 | exact pooled 1.143 [1.110, 1.176] n=2 | marg/exact κ 10.484 [5.196, 15.773] n=2
+[   374s]   v_proj    own sign-est 1.138 [1.040, 1.236] n=2 | own pooled 1.054 [0.936, 1.171] n=2 | marginal 0.024 [0.024, 0.024] n=2 | marg pooled 0.051 [0.037, 0.066] n=2
+[   374s]   o_proj    OWN EXACT 1.067 [1.051, 1.082] n=2 | exact pooled 1.067 [1.051, 1.082] n=2 | marg/exact κ -5.817 [-24.950, 13.317] n=2
+[   374s]   o_proj    own sign-est 1.245 [1.238, 1.251] n=2 | own pooled 1.255 [1.248, 1.261] n=2 | marginal 0.016 [0.012, 0.020] n=2 | marg pooled 0.041 [0.031, 0.050] n=2
+[   374s]   gate_proj OWN EXACT 1.006 [0.944, 1.068] n=2 | exact pooled 1.006 [0.944, 1.068] n=2 | marg/exact κ 112.024 [99.459, 124.589] n=2
+[   374s]   gate_proj own sign-est 0.986 [0.891, 1.081] n=2 | own pooled 1.228 [1.221, 1.234] n=2 | marginal 0.005 [0.004, 0.006] n=2 | marg pooled 0.007 [0.007, 0.008] n=2
+[   374s]   up_proj   OWN EXACT 1.014 [0.993, 1.036] n=2 | exact pooled 1.014 [0.993, 1.036] n=2 | marg/exact κ 108.161 [99.652, 116.670] n=2
+[   374s]   up_proj   own sign-est 1.190 [1.169, 1.211] n=2 | own pooled 1.238 [1.179, 1.297] n=2 | marginal 0.007 [0.005, 0.009] n=2 | marg pooled 0.010 [0.007, 0.013] n=2
+[   374s]   down_proj OWN EXACT 1.105 [1.092, 1.119] n=2 | exact pooled 1.105 [1.092, 1.119] n=2 | marg/exact κ 104.715 [101.427, 108.003] n=2
+[   374s]   down_proj own sign-est 1.288 [1.259, 1.317] n=2 | own pooled 1.193 [1.170, 1.215] n=2 | marginal 0.006 [0.003, 0.010] n=2 | marg pooled 0.024 [0.019, 0.029] n=2
+[   374s]   ALL       OWN EXACT 1.050 [0.949, 1.093] n=14 | exact pooled 1.050 [0.949, 1.093] n=14 | marg/exact κ 59.672 [1.536, 108.003] n=14
+[   374s]   ALL       own sign-est 1.245 [1.189, 1.325] n=14 | own pooled 1.241 [1.165, 1.287] n=14 | marginal 0.008 [0.006, 0.013] n=14 | marg pooled 0.020 [0.014, 0.041] n=14
+[   374s] own κ ≤ 0 share in band, median over sides 0.00; split-half corr of own κ_j in band, median 0.41
+[   374s] P1_GATE_OK

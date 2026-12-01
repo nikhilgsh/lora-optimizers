@@ -1,0 +1,11 @@
+Pers single c              : delta-removal dL +6.075e-02 (measured +1.03e-3; ratio 59x); share of dirs in lowest-theta band 1.000
+Pers c_k 2000row, m=1      : delta-removal dL +4.848e-02 (measured +1.03e-3; ratio 47x); share of dirs in lowest-theta band 1.000
+Pers c_k 2000row, m=56     : delta-removal dL +4.848e-02 (measured +1.03e-3; ratio 47x); share of dirs in lowest-theta band 1.000
+Pers c_k 4500row, m=1      : delta-removal dL +1.096e-02 (measured +1.03e-3; ratio 11x); share of dirs in lowest-theta band 1.000
+Pers c_k 4500row, m=56     : delta-removal dL +1.096e-02 (measured +1.03e-3; ratio 11x); share of dirs in lowest-theta band 1.000
+Init single c              : delta-removal dL +3.410e-02 (measured +1.03e-3; ratio 33x); share of dirs in lowest-theta band 1.000
+Init c_k 2000row, m=1      : delta-removal dL +2.183e-02 (measured +1.03e-3; ratio 21x); share of dirs in lowest-theta band 1.000
+Init c_k 2000row, m=56     : delta-removal dL +2.183e-02 (measured +1.03e-3; ratio 21x); share of dirs in lowest-theta band 1.000
+Init c_k 4500row, m=1      : delta-removal dL -1.569e-02 (measured +1.03e-3; ratio -15x); share of dirs in lowest-theta band 1.000
+Init c_k 4500row, m=56     : delta-removal dL -1.569e-02 (measured +1.03e-3; ratio -15x); share of dirs in lowest-theta band 1.000
+CK_ABL_OK

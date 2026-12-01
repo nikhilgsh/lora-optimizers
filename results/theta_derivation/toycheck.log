@@ -1,0 +1,2 @@
+c=30.0: Z=10.59 θ_bnd=2.536e-03 θ_fam(cont)=4.132e-03 ratio 1.63 ζ*=2.499 cov@θ_fam=-9.3e-11; exact-mom best/θ_bnd=1.68; exact excess at θ_fam vs best -2.33e-05
+c=300.0: Z=10.59 θ_bnd=8.659e-02 θ_fam(cont)=6.940e-02 ratio 0.80 ζ*=1.678 cov@θ_fam=4.3e-09; exact-mom best/θ_bnd=0.79; exact excess at θ_fam vs best -1.33e-06

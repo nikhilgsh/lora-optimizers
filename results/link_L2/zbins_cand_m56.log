@@ -1,0 +1,66 @@
+arm cand, kappa multiplier m=56; bins of z_tot (whole-run relaxation under the run's own gains): [0, 0.03, 0.1, 0.3, 1, 3, 10, 30, 1000000000.0]
+
+ bin z_tot in [0, 0.03): 60 dirs/side, n-weighted z_tot 0.02; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.993 0.986 0.983 0.981
+   SNR      2.88e-03 [1.3e-04,4.8e-03]  2.97e-03 [1.2e-03,3.9e-03]  1.89e-03 [2.7e-04,2.6e-03]  1.59e-03 [5.2e-04,2.3e-03]
+   ratio 2000->4500: meas 1.032 [0.591,5.704]  | floor-only eta ratio 0.643 | Pers fit 0.818 | Init fit 0.817 | pure-signal Init e^-dz 0.993
+   ratio 4500->7500: meas 0.636 [0.206,0.908]  | floor-only eta ratio 0.333 | Pers fit 0.733 | Init fit 0.734 | pure-signal Init e^-dz 0.997
+   ratio 7500->8500: meas 0.842 [0.369,7.200]  | floor-only eta ratio 0.333 | Pers fit 0.879 | Init fit 0.878 | pure-signal Init e^-dz 0.998
+   fit Pers: a(eta) +2.05e-03, b +1.53e-03, rms rel residual 0.084
+   fit Init: a(eta) +2.02e-03, b +1.57e-03, rms rel residual 0.084
+
+ bin z_tot in [0.03, 0.1): 42 dirs/side, n-weighted z_tot 0.08; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.971 0.941 0.928 0.913
+   SNR      6.35e-03 [3.7e-03,1.1e-02]  3.74e-03 [2.6e-03,5.4e-03]  2.31e-03 [5.4e-04,2.9e-03]  1.21e-02 [5.0e-04,1.2e-02]
+   ratio 2000->4500: meas 0.588 [0.416,0.868]  | floor-only eta ratio 0.643 | Pers fit 0.776 | Init fit 0.771 | pure-signal Init e^-dz 0.969
+   ratio 4500->7500: meas 0.619 [0.134,0.814]  | floor-only eta ratio 0.333 | Pers fit 0.654 | Init fit 0.656 | pure-signal Init e^-dz 0.986
+   ratio 7500->8500: meas 5.209 [0.531,5.720]  | floor-only eta ratio 0.333 | Pers fit 0.823 | Init fit 0.817 | pure-signal Init e^-dz 0.984
+   fit Pers: a(eta) +4.26e-03, b +1.97e-03, rms rel residual 0.427
+   fit Init: a(eta) +4.14e-03, b +2.15e-03, rms rel residual 0.427
+
+ bin z_tot in [0.1, 0.3): 50 dirs/side, n-weighted z_tot 0.19; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.948 0.871 0.852 0.83
+   SNR      2.60e-02 [6.5e-03,3.4e-02]  6.47e-03 [3.2e-03,7.8e-03]  1.56e-02 [1.8e-03,1.8e-02]  3.35e-03 [5.8e-04,4.3e-03]
+   ratio 2000->4500: meas 0.249 [0.110,0.682]  | floor-only eta ratio 0.643 | Pers fit 0.736 | Init fit 0.725 | pure-signal Init e^-dz 0.919
+   ratio 4500->7500: meas 2.405 [0.417,2.574]  | floor-only eta ratio 0.333 | Pers fit 0.569 | Init fit 0.577 | pure-signal Init e^-dz 0.979
+   ratio 7500->8500: meas 0.215 [0.032,1.121]  | floor-only eta ratio 0.333 | Pers fit 0.747 | Init fit 0.743 | pure-signal Init e^-dz 0.973
+   fit Pers: a(eta) +1.09e-02, b +2.97e-03, rms rel residual 0.471
+   fit Init: a(eta) +1.04e-02, b +3.63e-03, rms rel residual 0.468
+
+ bin z_tot in [0.3, 1): 117 dirs/side, n-weighted z_tot 0.59; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.797 0.644 0.588 0.696
+   SNR      2.86e-02 [7.4e-03,4.5e-02]  2.94e-02 [5.4e-03,3.7e-02]  1.06e-02 [1.7e-03,1.2e-02]  6.70e-03 [1.8e-03,7.0e-03]
+   ratio 2000->4500: meas 1.029 [0.141,4.272]  | floor-only eta ratio 0.643 | Pers fit 0.696 | Init fit 0.671 | pure-signal Init e^-dz 0.808
+   ratio 4500->7500: meas 0.359 [0.055,2.106]  | floor-only eta ratio 0.333 | Pers fit 0.476 | Init fit 0.451 | pure-signal Init e^-dz 0.912
+   ratio 7500->8500: meas 0.634 [0.493,2.528]  | floor-only eta ratio 0.333 | Pers fit 0.633 | Init fit 0.684 | pure-signal Init e^-dz 1.18
+   fit Pers: a(eta) +3.55e-02, b +4.81e-03, rms rel residual 0.135
+   fit Init: a(eta) +3.56e-02, b +7.07e-03, rms rel residual 0.148
+
+ bin z_tot in [1, 3): 247 dirs/side, n-weighted z_tot 2.14; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.619 0.209 0.282 0.207
+   SNR      4.53e-02 [1.5e-02,5.9e-02]  1.79e-02 [3.6e-03,1.9e-02]  5.07e-03 [2.4e-03,9.2e-03]  2.24e-03 [4.2e-04,3.3e-03]
+   ratio 2000->4500: meas 0.396 [0.074,1.176]  | floor-only eta ratio 0.643 | Pers fit 0.643 | Init fit 0.643 | pure-signal Init e^-dz 0.338
+   ratio 4500->7500: meas 0.283 [0.135,1.538]  | floor-only eta ratio 0.333 | Pers fit 0.333 | Init fit 0.333 | pure-signal Init e^-dz 1.35
+   ratio 7500->8500: meas 0.442 [0.066,1.152]  | floor-only eta ratio 0.333 | Pers fit 0.332 | Init fit 0.332 | pure-signal Init e^-dz 0.734
+   fit Pers: a(eta) +3.72e-02, b -1.23e-05, rms rel residual 0.216
+   fit Init: a(eta) +3.72e-02, b -5.30e-05, rms rel residual 0.216
+
+ bin z_tot in [3, 10): 545 dirs/side, n-weighted z_tot 6.55; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.127 0.0219 0.00726 0.0084
+   SNR      3.65e-02 [3.5e-03,4.0e-02]  1.29e-02 [7.8e-03,1.5e-02]  6.23e-03 [2.1e-04,6.7e-03]  5.18e-04 [6.2e-05,9.7e-04]
+   ratio 2000->4500: meas 0.353 [0.264,2.890]  | floor-only eta ratio 0.643 | Pers fit 0.623 | Init fit 2.046 | pure-signal Init e^-dz 0.173
+   ratio 4500->7500: meas 0.483 [0.018,0.525]  | floor-only eta ratio 0.333 | Pers fit 0.274 | Init fit 0.334 | pure-signal Init e^-dz 0.331
+   ratio 7500->8500: meas 0.083 [0.014,1.613]  | floor-only eta ratio 0.333 | Pers fit 0.115 | Init fit 0.127 | pure-signal Init e^-dz 1.16
+   fit Pers: a(eta) +3.63e-02, b -1.49e-03, rms rel residual 0.239
+   fit Init: a(eta) +3.59e-02, b -1.65e-01, rms rel residual 0.433
+
+ bin z_tot in [10, 30): 753 dirs/side, n-weighted z_tot 18.76; Init survival e^-z(0,t) at 2000/4500/7500/8500: 0.00188 2e-05 2.07e-06 1.12e-06
+   SNR      1.13e-03 [4.4e-04,1.9e-03]  1.53e-02 [4.2e-04,2.5e-02]  4.59e-04 [2.3e-04,7.3e-04]  9.59e-04 [2.7e-04,1.4e-03]
+   ratio 2000->4500: meas 13.507 [0.360,35.746]  | floor-only eta ratio 0.643 | Pers fit 0.798 | Init fit 1.463 | pure-signal Init e^-dz 0.0106
+   ratio 4500->7500: meas 0.030 [0.012,0.776]  | floor-only eta ratio 0.333 | Pers fit 0.697 | Init fit 0.335 | pure-signal Init e^-dz 0.104
+   ratio 7500->8500: meas 2.088 [0.550,4.753]  | floor-only eta ratio 0.333 | Pers fit 0.855 | Init fit 0.333 | pure-signal Init e^-dz 0.542
+   fit Pers: a(eta) +7.67e-04, b +4.61e-04, rms rel residual 0.548
+   fit Init: a(eta) +3.34e-03, b -7.79e-01, rms rel residual 0.610
+
+ bin z_tot in [30, 1000000000.0): 1330 dirs/side, n-weighted z_tot 1415.24; Init survival e^-z(0,t) at 2000/4500/7500/8500: 1.41e-08 1.6e-13 1.79e-16 1.34e-16
+   SNR      3.27e-02 [2.1e-02,4.1e-02]  2.25e-02 [1.4e-02,2.7e-02]  1.80e-02 [9.1e-03,2.3e-02]  1.70e-02 [7.5e-03,2.3e-02]
+   ratio 2000->4500: meas 0.687 [0.659,0.724]  | floor-only eta ratio 0.643 | Pers fit 0.825 | Init fit 0.899 | pure-signal Init e^-dz 1.14e-05
+   ratio 4500->7500: meas 0.801 [0.636,0.859]  | floor-only eta ratio 0.333 | Pers fit 0.746 | Init fit 0.333 | pure-signal Init e^-dz 0.00112
+   ratio 7500->8500: meas 0.943 [0.795,0.999]  | floor-only eta ratio 0.333 | Pers fit 0.887 | Init fit 0.333 | pure-signal Init e^-dz 0.746
+   fit Pers: a(eta) +1.87e-02, b +1.52e-02, rms rel residual 0.069
+   fit Init: a(eta) +5.88e-02, b -9.25e+05, rms rel residual 0.489
+ZBINS_OK
