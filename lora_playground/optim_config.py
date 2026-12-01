@@ -266,6 +266,14 @@ class OptimizerConfig:
     lowrank_track_diag_modules_except: str = ""
     # with either selection above: the cand stores' tracked-U storage ("" = lowrank_track_u_dtype; fp32 / bf16).
     lowrank_track_cand_u_dtype: str = ""
+    # kl-lowrank-polar-lora: damped-inverse d-side metric. "off" (default, polon's step bitwise); "raw" = the step's
+    # d-side metric is (T̂ + θ̃ I)^-1; "whitened" = (T̂ + θ' D)^-1, θ' = θ̃ d / tr D. θ̃ (polon units, polon's floor is
+    # δ) from damped_theta_rule: "boundary" (no constant; docs/notes/nonmyopic_metric.md (15)), "fixed"
+    # (damped_theta_value), "spectral" (damped_G), formed at each sketch refresh (optim.damping_theta).
+    damped_placement: str = "off"
+    damped_theta_rule: str = "boundary"
+    damped_theta_value: float | None = None
+    damped_G: float | None = None
     # kl-lowrank-polar-lora: at each refresh replace the sketch's U block Ny_U = EMA[Σ_w U] by its projection onto
     # span(U), U (UᵀU)⁻¹ Uᵀ Ny_U = U EMA[Uᵀ Σ_w U] (the k x k core), dropping the out-of-span part that rotates U;
     # the p Gaussian columns are kept. Same math as a store holding only the core (scripts/diag/sketch_stride.py "core").

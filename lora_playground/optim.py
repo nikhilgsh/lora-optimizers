@@ -1689,6 +1689,66 @@ def merged_fro_step_wgram(A, B, WA, WB, lr, scale=1.0, lora_plus=1.0, floor_frac
     return -(sv * va) * WA, -(sv * vb) * WB, s, hit
 
 
+# ── damped-inverse d-side metric: the damping rule (LowRankCurvatureWhitenLoRA damped_placement) ──────────────
+EULER_GAMMA = 0.5772156649015329
+DAMPED_THETA_RULES = ("boundary", "fixed", "spectral")
+
+
+def ema_nesterov_noise_factor(beta):
+    """ν(β): white-noise variance gain of the EMA-Nesterov filter u_t = β m_t + (1-β) g_t, m_t = β m_{t-1} + (1-β) g_t.
+    Coefficients on g_{t-j}: 1-β² (j = 0), (1-β) β^{j+1} (j >= 1), so ν = (1-β²)² + (1-β)² β⁴/(1-β²);
+    ν(0.9) = 0.07063 (docs/notes/nonmyopic_metric.md §1, results/nonmyopic/nm.py:nu)."""
+    b = float(beta)
+    return (1.0 - b * b) ** 2 + (1.0 - b) ** 2 * b ** 4 / (1.0 - b * b)
+
+
+def damping_theta(side_stats, lr_t, schedule, n_tok, *, rule, value=None, G=None, nu=None):
+    """The d-side damping θ̃ of one shape group's side, per member, in polon's normalized units
+    (D = q/max q + δ, so polon's floor is θ̃ = δ). Returns (θ̃, θ₀), (n,) fp32 tensors, θ₀ in raw units of T.
+
+    side_stats: dict of (n,) tensors / ints for the side
+        trT   tr T, the trace of the side's gradient second moment T = E[gᵀg] (rows summed, bias-corrected EMA)
+        Tmax  max_j T_jj (the normalizer of polon's D: θ̃ = θ₀ / Tmax)
+        rho   the side's update norm per unit learning rate over the last refresh window, Σ_t s_p(t) / Σ_t η(t)
+              (0 where the window is empty)
+        d, r  the side's width and the LoRA rank
+    lr_t: this step's learning rate (unused by the three rules; part of the interface for rules that need it).
+    schedule: dict with "lr_sum" = Σ_t η(t) over the whole run (absolute learning rates).
+    n_tok: loss-bearing tokens per optimizer step.
+    rule:
+        "boundary"  θ₀ = (r/N_tok) · √(ν tr T / (ln d + γ)) / S,   S = ρ_p Σ_t η(t)   (nonmyopic_metric.md (15);
+                    S from the window's ρ_p as in docs/plans/theta0_proposal.md I2)
+        "fixed"     θ̃ = value
+        "spectral"  θ̃ = (G/√d) tr T / max_j T_jj    (damped_inverse_proposal.md §7a)
+    Guards: θ̃ = 0 where max_j T_jj <= 1e-30 or tr T <= 0 (q ≡ 0, e.g. the A side at B = 0, where polon's `_rdinv`
+    returns ones), and for "boundary" where the window is empty (ρ_p = 0) or N_tok, Σ η are not positive."""
+    trT = side_stats["trT"].float()
+    Tmax = side_stats["Tmax"].float()
+    d, r = int(side_stats["d"]), int(side_stats["r"])
+    live = (Tmax > 1e-30) & (trT > 0)
+    zero = torch.zeros_like(trT)
+    if rule == "fixed":
+        th = torch.full_like(trT, float(value))
+        th0 = th * Tmax
+    elif rule == "spectral":
+        th0 = (float(G) / math.sqrt(d)) * trT
+        th = th0 / Tmax.clamp_min(1e-30)
+    elif rule == "boundary":
+        rho = side_stats["rho"].float()
+        S = rho * float(schedule["lr_sum"])
+        live = live & (S > 0) & (float(n_tok) > 0)
+        th0 = (r / float(n_tok)) * (float(nu) * trT.clamp_min(0) / (math.log(d) + EULER_GAMMA)).sqrt() \
+            / S.clamp_min(1e-30)
+        th = th0 / Tmax.clamp_min(1e-30)
+    else:
+        raise ValueError(f"damped_theta_rule must be one of {DAMPED_THETA_RULES}, got {rule!r}")
+    th = torch.where(live, th, zero)
+    th0 = torch.where(live, th0, zero)
+    if not bool(torch.isfinite(th).all()) or bool((th < 0).any()):
+        raise FloatingPointError(f"damping_theta ({rule}): non-finite or negative θ̃ {th.tolist()}")
+    return th, th0
+
+
 def _head_split_dims(model, adapter_name, pairs):
     """head_split_msign="qk": per pair, the attention head_dim h for q_proj / k_proj pairs
     (0 elsewhere), from the model config (num_attention_heads, num_key_value_heads,
@@ -2649,6 +2709,8 @@ class CurvatureWhitenLoRA(Optimizer):
 
     # LowRankCurvatureWhitenLoRA lowrank_dside_power=0.5 (see `_dside_diag` there); off for every other class.
     _dside_half = False
+    # LowRankCurvatureWhitenLoRA damped_placement (see `_dmp_init` there); off for every other class.
+    _dmp_on = False
 
     def _dside_diag(self, Q_isqrt, P_isqrt):
         """The d-side diagonals the direction's whiten / unwhiten apply: D^-1/2 here (the same tensors)."""
@@ -4790,6 +4852,8 @@ class CurvatureWhitenLoRA(Optimizer):
                         and not self.cw_merged_keep_split):
                     self._mfro_s_dump(idxs, Aw, Bw, WA, WB, s_m, hit, lr)
                 rho = s_m  # diagnostics record the per-pair scale
+                if self._dmp_on:                # damped_placement: the refresh window's Σ s_p and Σ η
+                    self._dmp_accum(idxs, s_m, lr)
             if getattr(self, "_oi_ds_on", False):     # lowrank_track_descent (LowRankCurvatureWhitenLoRA): read-only
                 self._oi_ds_group(idxs, grp, gA, gB, mhatA, mhatB, dA, dB, Q, P, _whA, _whB)
             if shadow_due:
@@ -5558,6 +5622,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_track_descent=False, lowrank_track_dense_cos=False, lowrank_track_energy=False,
                  lowrank_track_diag_widths="", lowrank_track_diag_widths_except="",
                  lowrank_track_diag_modules="", lowrank_track_diag_modules_except="", lowrank_track_cand_u_dtype="",
+                 damped_placement="off", damped_theta_rule="boundary", damped_theta_value=None, damped_G=None,
                  **kwargs):
         # Core-only sketch (see optim_config.lowrank_core_only): applied in `_refresh_members` to pairs with an
         # estimated U (nref > 0); U is fixed between a pair's refreshes, so projecting the accumulated U block at the
@@ -5970,6 +6035,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                       dense_cos=lowrank_track_dense_cos, energy=lowrank_track_energy, model=model,
                       adapter_name=kwargs.get("adapter_name"), diag_widths=lowrank_track_diag_widths,
                       diag_widths_except=lowrank_track_diag_widths_except, cand_u_dtype=lowrank_track_cand_u_dtype)
+        self._dmp_init(damped_placement, damped_theta_rule, damped_theta_value, damped_G, model,
+                       kwargs.get("adapter_name"), cw_fold_apply=cw_fold_apply, cw_step_fuse=cw_step_fuse,
+                       cw_stacked_state=cw_stacked_state, lowrank_floor_ref=lowrank_floor_ref,
+                       lowrank_dside_power=lowrank_dside_power, head_block_base=head_block_base)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -9648,6 +9717,257 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return a + ((a @ U) @ C2) @ U.transpose(-2, -1)
         return a + U @ (C2 @ (U.transpose(-2, -1) @ a))
 
+    # ── damped-inverse d-side metric (damped_placement) ─────────────────────────────────────────────────────────
+    # Per side, with polon's metric T̂ = D^1/2 R̂ D^1/2 (D = q/max q + δ, R̂ = I + U M Uᵀ, M = K - 1, all in polon's
+    # normalized units) and a damping θ̃ (polon units: polon's own floor is θ̃ = δ) from `damping_theta`:
+    #   "raw":      Y = (T̂ + θ̃ I)^-1. With Λ = I + θ̃ D_r^-1 (D_r = D at the refresh), T̂ + θ̃ I = D^1/2 (Λ + U M Uᵀ) D^1/2
+    #               at D = D_r, and Λ + U M Uᵀ = Λ^1/2 (I + V M Vᵀ) Λ^1/2, V = Λ^-1/2 U. With V = Q R (Cholesky-QR,
+    #               Qᵀ Q = I), I + V M Vᵀ = I + Q (Kc - I) Qᵀ, Kc = I + R M Rᵀ (k x k), whose inverse root is
+    #               I + Q (Kh - I) Qᵀ, Kh = Kc^-1/2 (gram_ns_inv_sqrt, no eigh). The step's factor is
+    #                   S = D_t^-1/2 Λ^-1/2 (I + V C Vᵀ),   C = R^-1 (Kh - I) R^-ᵀ,
+    #               applied through polon's own path: the diagonal D_eff^-1/2 = D_t^-1/2 Λ^-1/2 (`_rdinv_side`) and the
+    #               rank-k root with basis V = Λ^-1/2 U and matrix core C (`_lowrank_group`, `_lowrank_isqrt`), so
+    #               S Sᵀ = D_t^-1/2 (Λ + U M Uᵀ)^-1 D_t^-1/2 = (T̂ + θ̃ D_t D_r^-1)^-1, exactly (T̂ + θ̃ I)^-1 at D_t = D_r.
+    #   "whitened": Y = (T̂ + θ' D)^-1 = (D^1/2 (R̂ + θ' I) D^1/2)^-1, i.e. K -> (K + θ')/(1 + θ') (the scalar 1/(1 + θ')
+    #               cancels under the merged Frobenius rule), θ' = θ̃ d / tr D_r (equal trace of the two damping matrices).
+    # Cadence (docs/plans/theta0_proposal.md I2-I3): θ̃ and the factor are formed when a member's sketch refreshes
+    # (`_dmp_sync`, after the refresh) and held until its next refresh, as U and K are. ρ_p = Σ s_p / Σ η over the
+    # window since the member's previous refresh (`_dmp_accum`, after the merged Frobenius rule). Before a member's
+    # first refresh with a non-empty window θ̃ = 0, and a (group, side) store with no damped member runs polon's code
+    # unchanged (bitwise). tr T and max_j T_jj come from polon's EMA diagonal q (= diag(gᵀg)/r per row, one-sided):
+    # T_jj = r q_j / (1 - cb^t), with the init fill cw_metric_init·cb^t removed from the trace.
+    # State per side (stacked per shape group, pair_state views lrX*_<side>, serialized): Xth θ̃, Xt0 θ₀ (raw T units),
+    # Xn the refresh count θ̃ belongs to, Xsw / Xlw the window sums, Xw θ' (whitened), XLh Λ^-1/2 (d) and XC (k x k)
+    # (raw). The trainer sets `damped_lr_sum` (Σ_t η(t) of the schedule) and feeds `damped_observe_tokens` each step.
+    _dmp_raw = False
+    _dmp_active = {}
+    DMP_PLACEMENTS = ("off", "raw", "whitened")
+    DMP_CHOL_JITTER = 1e-7    # relative jitter of the Cholesky-QR Gram VᵀV (numerics, not a damping knob)
+    DMP_ROOT_REFINE = 1       # Newton-Schulz refinements of Kc^-1/2 after gram_ns_inv_sqrt (fp32 accuracy, see tests)
+
+    def _dmp_init(self, placement, rule, value, G, model, adapter_name, *, cw_fold_apply, cw_step_fuse,
+                  cw_stacked_state, lowrank_floor_ref, lowrank_dside_power, head_block_base):
+        if placement not in self.DMP_PLACEMENTS:
+            raise ValueError(f"damped_placement must be one of {self.DMP_PLACEMENTS}, got {placement!r}")
+        if rule not in DAMPED_THETA_RULES:
+            raise ValueError(f"damped_theta_rule must be one of {DAMPED_THETA_RULES}, got {rule!r}")
+        self.damped_placement, self.damped_theta_rule = str(placement), str(rule)
+        self.damped_theta_value = None if value is None else float(value)
+        self.damped_G = None if G is None else float(G)
+        self._dmp_on = placement != "off"
+        self._dmp_raw = placement == "raw"
+        self._dmp_active = {}
+        self._dmp_log = []
+        self._dmp_first = None
+        self.damped_lr_sum = None
+        self._dmp_tok = [0.0, 0]          # running sum of loss-bearing tokens per step, step count
+        if not self._dmp_on:
+            if value is not None or G is not None:
+                raise ValueError("damped_theta_value / damped_G need damped_placement != 'off'")
+            return
+        if rule == "fixed" and (value is None or not float(value) >= 0):
+            raise ValueError("damped_theta_rule='fixed' needs damped_theta_value >= 0 (θ̃ in polon units)")
+        if rule == "spectral" and (G is None or not float(G) >= 0):
+            raise ValueError("damped_theta_rule='spectral' needs damped_G >= 0")
+        if rule == "boundary" and (value is not None or G is not None):
+            raise ValueError("damped_theta_rule='boundary' takes no damped_theta_value / damped_G")
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided' (q = diag(gᵀg)/r)"),
+            (not self.cw_merged_fro or self.cw_merged_keep_split, "cw_merged_fro without cw_merged_keep_split"),
+            (self.cw_mfro_s_every != 1, "cw_mfro_s_every=1"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "the diagonal curvature on"),
+            (self.center_stats, "cw_center_stats off"),
+            (lowrank_floor_ref != "diag_max", "lowrank_floor_ref='diag_max'"),
+            (float(lowrank_dside_power) != 1.0, "lowrank_dside_power=1"),
+            (head_block_base != "off", "head_block_base='off'"),
+            (self._core_mat, "lowrank_refresh_core='eigh'"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
+            (self._dmm or self._dense or self._shadow or self._dgf_on or self._oi_on or self._lvl_on
+             or self._fwd_on, "no lowrank_diag_mm / dense_ref / dense_shadow / diag_fit / track / level_fit / "
+                             "forward_est"),
+            (bool(cw_fold_apply), "cw_fold_apply off"),
+            (bool(str(cw_step_fuse or "")), "cw_step_fuse=''"),
+            (bool(cw_stacked_state), "cw_stacked_state off"),
+            (bool(self._lowp_parts & {"apply", "apply_fp16", "fold_fp16"}), "no cw_lowp_gemms apply/fold parts"),
+        ) if cond]
+        if bad:
+            raise ValueError(f"damped_placement={placement!r} requires " + ", ".join(bad))
+        self._dmp_nu = ema_nesterov_noise_factor(self.beta1)
+        named = collect_lora_pairs_named(model, adapter_name)
+        self._dmp_names = ([nm for _, _, nm in named] if len(named) == len(self.pairs)
+                           else [f"pair{i}" for i in range(len(self.pairs))])
+        names = ("Xth", "Xt0", "Xn", "Xsw", "Xlw") + (("XLh", "XC") if self._dmp_raw else ("Xw",))
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                n, d, k = len(idxs), s["Dw"].shape[1], s["K"].shape[1]
+                dev = s["K"].device
+                s["Xth"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                s["Xt0"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                s["Xn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                s["Xsw"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                s["Xlw"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                if self._dmp_raw:
+                    s["XLh"] = torch.ones((n, d), dtype=torch.float32, device=dev)
+                    s["XC"] = torch.zeros((n, k, k), dtype=torch.float32, device=dev)
+                else:
+                    s["Xw"] = torch.zeros((n,), dtype=torch.float32, device=dev)
+                for j, i in enumerate(idxs):
+                    for name in names:
+                        self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
+        self._dmp_tag = None
+
+    def damped_observe_tokens(self, n_tok):
+        """Trainer hook, once per optimizer step: the step's loss-bearing token count (labels != -100)."""
+        self._dmp_tok[0] += float(n_tok)
+        self._dmp_tok[1] += 1
+
+    def damped_n_tok(self):
+        """N_tok of the rule: the running mean of the observed per-step counts (theta0_proposal.md I1); None before
+        the first observation."""
+        return self._dmp_tok[0] / self._dmp_tok[1] if self._dmp_tok[1] else None
+
+    @torch.no_grad()
+    def _dmp_accum(self, idxs, s_m, lr):
+        """Window sums after the merged Frobenius rule: Σ s_p (the pair's update norm per factor) and Σ η."""
+        for side in ("A", "B"):
+            s = self._store(idxs, side)
+            s["Xsw"].add_(s_m.float())
+            s["Xlw"].add_(lr if isinstance(lr, torch.Tensor) else torch.as_tensor(float(lr), device=s_m.device))
+
+    def _dmp_after_load(self):
+        if not self._dmp_on:
+            found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrX")})
+            if found and os.environ.get("LOWRANK_DAMPED_ALLOW_DROP") != "1":
+                raise ValueError(f"checkpoint carries damped_placement state ({', '.join(found[:4])}...) but this run "
+                                 "has damped_placement='off'; LOWRANK_DAMPED_ALLOW_DROP=1 discards it")
+            for st in self.pair_state.values():
+                for k in found:
+                    st.pop(k, None)
+            return
+        self._dmp_active = {id(s): bool((s["Xth"] > 0).any()) for s in self._lr_store.values()}
+        self._dmp_tag = None
+
+    def _dmp_side_stats(self, idxs, js, side, step):
+        """Polon's live diagonal of members js (the one the next step reads) and the rule's inputs."""
+        key = "Q" if side == "A" else "P"
+        x = torch.stack([self.pair_state[idxs[j]][key] for j in js]).float()
+        cb = float(self.curvature_beta)
+        bc = 1.0 - cb ** step                       # Q / P hold `step` EMA updates after this step's
+        init = float(self._metric_init_eps if self._metric_init_eps is not None
+                     else {"ones": 1.0, "delta": self._lf_delta(), "zero": 0.0}[self.cw_metric_init]) * cb ** step
+        r = int(self.pairs[idxs[js[0]]][0].shape[0])
+        if bc <= 0:
+            trT = Tmax = torch.zeros(len(js), device=x.device)
+        else:
+            trT = r * (x - init).clamp_min(0).sum(-1) / bc
+            Tmax = torch.where((x - init).amax(-1) > 0, r * x.amax(-1) / bc, torch.zeros_like(trT))
+        return x, {"trT": trT, "Tmax": Tmax, "d": x.shape[-1], "r": r}
+
+    @torch.no_grad()
+    def _dmp_sync(self):
+        """After the refresh: every member whose refresh count moved gets θ̃ from its window and its damped factor;
+        its window restarts. Host reads only when a store's nref changed (as `_lf_sync`)."""
+        tag = tuple(s["nref"]._version for s in self._lr_store.values())
+        if tag == self._dmp_tag:
+            return
+        step = int(self.pair_state[0]["step"])
+        rec = []
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                nref, xn = s["nref"].tolist(), s["Xn"].tolist()
+                js = [j for j, (a, b) in enumerate(zip(nref, xn)) if a != b]
+                if not js:
+                    continue
+                jt = torch.tensor(js, device=s["K"].device)
+                x, st = self._dmp_side_stats(idxs, js, side, step)
+                lw = s["Xlw"].index_select(0, jt)
+                st["rho"] = torch.where(lw > 0, s["Xsw"].index_select(0, jt) / lw.clamp_min(1e-30),
+                                        torch.zeros_like(lw))
+                lr_t = self.param_groups[0]["lr"]
+                n_tok = self.damped_n_tok()
+                if self.damped_theta_rule == "boundary" and (self.damped_lr_sum is None or n_tok is None):
+                    raise RuntimeError("damped_theta_rule='boundary' needs the trainer to set damped_lr_sum and call "
+                                       "damped_observe_tokens before the first refresh")
+                th, th0 = damping_theta(st, lr_t, {"lr_sum": self.damped_lr_sum}, n_tok,
+                                        rule=self.damped_theta_rule, value=self.damped_theta_value,
+                                        G=self.damped_G, nu=self._dmp_nu)
+                Dr = self._rdinv(x).square().reciprocal()                 # polon's D at the refresh, (len(js), d)
+                s["Xth"].index_copy_(0, jt, th)
+                s["Xt0"].index_copy_(0, jt, th0)
+                if self._dmp_raw:
+                    Lh, C = self._dmp_factor(self._U(s).index_select(0, jt).float(),
+                                             s["K"].index_select(0, jt).float(), Dr, th)
+                    s["XLh"].index_copy_(0, jt, Lh)
+                    s["XC"].index_copy_(0, jt, C)
+                else:
+                    s["Xw"].index_copy_(0, jt, th * Dr.shape[-1] / Dr.sum(-1))
+                s["Xsw"].index_fill_(0, jt, 0.0)
+                s["Xlw"].index_fill_(0, jt, 0.0)
+                s["Xn"].index_copy_(0, jt, s["nref"].index_select(0, jt))
+                self._dmp_active[id(s)] = bool((s["Xth"] > 0).any())
+                for j, a, b, rho, tr in zip(js, th.tolist(), th0.tolist(), st["rho"].tolist(), st["trT"].tolist()):
+                    rec.append({"pair": self._dmp_names[idxs[j]], "side": side, "d": st["d"], "theta": a,
+                                "theta_over_delta": a / self._lf_delta(), "theta0": b, "rho": rho, "trT": tr})
+        self._dmp_tag = tuple(s["nref"]._version for s in self._lr_store.values())
+        if rec:
+            on = [x for x in rec if x["theta"] > 0]
+            if on and self._dmp_first is None:
+                self._dmp_first = step
+                print(f"[damped_placement] damping active from step {step + 1}: placement={self.damped_placement} "
+                      f"rule={self.damped_theta_rule} sides={len(on)}/{len(rec)} median θ̃/δ="
+                      f"{statistics.median(x['theta_over_delta'] for x in on):.3g}", flush=True)
+            self._dmp_log.append({"event": "damped_theta", "step": step, "placement": self.damped_placement,
+                                  "rule": self.damped_theta_rule, "n_tok": self.damped_n_tok(),
+                                  "lr_sum": self.damped_lr_sum, "delta": self._lf_delta(), "sides": rec})
+
+    def damped_pop_log(self):
+        """Records of the refreshes since the last call (the trainer logs them)."""
+        out, self._dmp_log = self._dmp_log, []
+        return out
+
+    def _dmp_factor(self, U, K, Dr, th):
+        """Raw placement's factor for n members: Λ^-1/2 (n, d) and the root core C = R^-1 (Kc^-1/2 - I) R^-ᵀ (n, k, k)
+        with Λ = 1 + θ̃/D_r, V = Λ^-1/2 U = Q R, Kc = I + R (K - 1) Rᵀ. float32 throughout, TF32 off (Λ reaches
+        1 + θ̃/δ on small-q coordinates)."""
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.set_float32_matmul_precision("highest")
+        try:
+            lam = 1.0 + th.unsqueeze(-1) / Dr
+            if not bool(torch.isfinite(lam).all()) or bool((lam < 1.0).any()):
+                raise FloatingPointError("damped_placement='raw': Λ = 1 + θ̃/D_r is not finite and >= 1")
+            Lh = lam.rsqrt()
+            V = Lh.unsqueeze(-1) * U
+            k = V.shape[-1]
+            eye = torch.eye(k, dtype=V.dtype, device=V.device)
+            G = self._sym(V.transpose(-2, -1) @ V)
+            G = G + self.DMP_CHOL_JITTER * G.diagonal(dim1=-2, dim2=-1).mean(-1).clamp_min(1e-30).view(-1, 1, 1) * eye
+            L, info = torch.linalg.cholesky_ex(G)
+            if bool((info != 0).any()):
+                raise torch.linalg.LinAlgError("damped_placement='raw': VᵀV not PD")
+            R = L.transpose(-2, -1)                                              # VᵀV = Rᵀ R
+            Kc = self._sym(eye + (R * (K - 1.0).unsqueeze(-2)) @ R.transpose(-2, -1))   # I + R M Rᵀ
+            if not bool((Kc.diagonal(dim1=-2, dim2=-1) > 0).all()):
+                raise FloatingPointError("damped_placement='raw': the core I + R M Rᵀ has a non-positive diagonal")
+            Kh = self._sym(gram_ns_inv_sqrt(Kc, nsteps=self.higham_iters, eps=self.NS_ISQRT_EPS, eps_relative=True))
+            for _ in range(self.DMP_ROOT_REFINE):      # Newton-Schulz refinement Kh <- Kh (3I - Kc Kh²)/2 (matmuls)
+                Kh = self._sym(0.5 * Kh @ (3.0 * eye - Kc @ Kh @ Kh))
+            Ri = torch.linalg.solve_triangular(R, eye.expand_as(R), upper=True)        # R^-1
+            C = self._sym(Ri @ (Kh - eye) @ Ri.transpose(-2, -1))
+            if not (bool(torch.isfinite(C).all()) and bool(torch.isfinite(Lh).all())):
+                raise FloatingPointError("damped_placement='raw': non-finite factor")
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+        return Lh, C
+
     # ── damping floor relative to λ_max of the full metric (lowrank_floor_ref) ──
     # State per side, stacked per shape group like U, K (pair_state views lrF*_<side>, serialized):
     # Fl λ_max(M0) at the last refit (1 before any), FK K' (k), FT T (k x k), Fv the power
@@ -9740,6 +10060,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lvl_after_load()
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
+        self._dmp_after_load()
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -9786,6 +10107,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0). oi_rule (an `_OIRule`,
         lowrank_track_descent only): the D^-1/2 of that rule's state (its own diagonal iff its diag) instead of the
         step's."""
+        if self._dmp_raw and not self._lf_on:      # damped_placement="raw": polon's D_t^-1/2 times Λ^-1/2 (see _dmp_init)
+            out = self._rdinv(x, partner_trace=partner_trace)
+            s = self._store(idxs, side)
+            return out * s["XLh"] if self._dmp_active.get(id(s)) else out
         if not self._lf_on:
             if self._dense and self.lowrank_dense_damping is not None:    # lowrank_dense_ref with its own δ
                 xmax = x.amax(dim=-1, keepdim=True)                       # (`_rdinv` variant "A" at that δ)
@@ -10190,13 +10515,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 j = list(idxs).index(i)
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
-                D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)) else 0]    # one row per member
+                D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side) or self._dmp_raw)
+                      else 0]    # one row per member
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
                 if g is None:
                     break
                 U = g[side][0][j]
                 K = (self._store(list(idxs), side)["FK" if self._lf_on else "K"][j])
+                if self._dmp_on and self._dmp_active.get(id(self._store(list(idxs), side))):
+                    K = g[side][1][j] + 1.0         # damped_placement: the deployed K (whitened: shifted)
                 if self._dgf_on:      # lowrank_diag_fit: the deployed weights
                     K = self._store(list(idxs), side)["dgK"][j]
                 if self._oi_on:       # lowrank_track="oi": the tracked weights at their level
@@ -10563,6 +10891,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self._hb_on:
             raise ValueError("head_block_base is eager-only: the compiled optimizer step is not supported "
                              "(run with STEP_COMPILE_MODE=off / no --step_compile).")
+        if self._dmp_on:
+            raise ValueError("damped_placement is eager-only: the compiled optimizer step is not supported "
+                             "(no --step_compile; the model's --compile is unaffected).")
         out = super().enable_step_compile(*a, **kw)
         return out
 
@@ -10696,11 +11027,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on
+            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on or self._dmp_raw
                               or self._oi_diag_at(idxs, side)):      # the
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
-                D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side))
+                D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)
+                                              or self._dmp_raw)
                       else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
@@ -10993,6 +11325,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     U, lam = s["dgU"], s["dgK"]
                 if self._lvl_on:      # lowrank_level_fit: the complement at level ℓ, as K / ℓ (overall scale immaterial)
                     lam = lam / s["lvl"].unsqueeze(-1)
+                if self._dmp_on and self._dmp_active.get(id(s)):   # damped_placement (see _dmp_init)
+                    if self._dmp_raw:     # basis Λ^-1/2 U, metric core K - 1, applied root core R^-1 (Kh - I) R^-ᵀ
+                        out[side] = (s["XLh"].unsqueeze(-1) * U, lam - 1.0, s["XC"])
+                        continue
+                    w = s["Xw"].unsqueeze(-1)         # whitened: K -> (K + θ')/(1 + θ')
+                    lam = (lam + w) / (1.0 + w)
             out[side] = (U, lam - 1.0, self._dside_kpow(lam) - 1.0)
             if self._dense:           # lowrank_dense_ref: `_lowrank_isqrt` applies I + Th (= C^-1/2) instead
                 out[side + "_dn"] = s["Th"]
@@ -11914,6 +12252,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._stream = None
         self._lowrank_refresh()
         self._lr_cache = {}
+        if self._dmp_on:
+            self._dmp_sync()      # damped_placement: θ̃ and the damped factor of every member refreshed this step
+            self._lr_cache = {}
         return loss
 
 
@@ -21914,6 +22255,10 @@ def build_optimizer(
     lowrank_track_diag_modules: str = "",
     lowrank_track_diag_modules_except: str = "",
     lowrank_track_cand_u_dtype: str = "",
+    damped_placement: str = "off",
+    damped_theta_rule: str = "boundary",
+    damped_theta_value: float | None = None,
+    damped_G: float | None = None,
     msign_precision: str = "fp32",
     dimuon_msign: str = "vendored",
     cw_lowp_gemms: str = "",

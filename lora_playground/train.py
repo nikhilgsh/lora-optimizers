@@ -1749,6 +1749,23 @@ def make_parser():
                              "per pair side chosen from held-out data (two-fold CV before the first refresh, then "
                              "one Newton step per refresh on the prequential Gaussian likelihood of the gradients "
                              "since the last refresh); --precond_delta does not enter. Needs --precond one-sided.")
+    parser.add_argument("--damped_placement", choices=["off", "raw", "whitened"], default="off",
+                        help="kl-lowrank-polar-lora: damped-inverse d-side metric. 'off' (default): polon's step "
+                             "unchanged. 'raw': the d-side metric is (T^ + theta I)^-1 with T^ polon's sketched "
+                             "second moment; 'whitened': (T^ + theta' D)^-1, theta' = theta d / tr D (K -> "
+                             "(K + theta')/(1 + theta')). theta (polon units: polon's floor is delta) is formed at each "
+                             "sketch refresh from the window since the last one and held; 0 before the first refresh.")
+    parser.add_argument("--damped_theta_rule", choices=["boundary", "fixed", "spectral"], default="boundary",
+                        help="--damped_placement's damping rule (optim.damping_theta). 'boundary' (default): "
+                             "theta0 = (r/N_tok) sqrt(nu tr T/(ln d + gamma)) / S, S = rho_p sum_t lr(t), N_tok the "
+                             "running mean of loss-bearing tokens per step (docs/notes/nonmyopic_metric.md (15)); "
+                             "'fixed': theta = --damped_theta_value; 'spectral': theta = (--damped_G/sqrt d) tr T/max T_jj.")
+    parser.add_argument("--damped_theta_value", type=float, default=None,
+                        help="--damped_theta_rule fixed: theta in polon units (theta/delta is the floor ratio).")
+    parser.add_argument("--damped_G", type=float, default=None,
+                        help="--damped_theta_rule spectral: the constant G.")
+    parser.add_argument("--damped_log_every", type=int, default=1,
+                        help="--damped_placement: log a damped_theta event at every N-th refresh sync (1 = all).")
     parser.add_argument("--lowrank_floor_pq_every", type=int, default=1,
                         help="kl-lowrank-polar-lora, --lowrank_floor_ref prequential only: add the step's gradient "
                              "to the selector's window (moments, or the first window's CV folds) only on steps "
@@ -2502,7 +2519,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         raise ValueError(f"--head_block_base is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "lowrank_floor_ref", "diag_max") != "diag_max" and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_floor_ref is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
-    for flag, off in (("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None),
+    for flag, off in (("damped_placement", "off"), ("damped_theta_value", None), ("damped_G", None),
+                      ("lowrank_floor_pq_every", 1), ("lowrank_refresh_every_frac", None),
                       ("cw_rside_whiten", "msign"), ("cw_fold_apply", False), ("cw_mfro_gram_resync", 0),
                       ("cw_mfro_s_every", 1), ("cw_stacked_state", False), ("cw_momentum_dtype", "fp32"), ("cw_step_fuse", "")):
         if getattr(args, flag, off) != off and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2682,6 +2700,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_track_diag_modules=getattr(args, "lowrank_track_diag_modules", ""),
         lowrank_track_diag_modules_except=getattr(args, "lowrank_track_diag_modules_except", ""),
         lowrank_track_cand_u_dtype=getattr(args, "lowrank_track_cand_u_dtype", ""),
+        damped_placement=getattr(args, "damped_placement", "off"),
+        damped_theta_rule=getattr(args, "damped_theta_rule", "boundary"),
+        damped_theta_value=getattr(args, "damped_theta_value", None),
+        damped_G=getattr(args, "damped_G", None),
         lowrank_track_log_every=int(getattr(args, "lowrank_track_log_every", 0)),
         lowrank_level_scale=float(getattr(args, "lowrank_level_scale", 1.0)),
         lowrank_core_only=getattr(args, "lowrank_core_only", False),
@@ -2802,6 +2824,40 @@ def validate_schedule_args(args):
             raise ValueError("hold_power --warmup_steps must be in [0, max_steps)")
     elif given:
         raise ValueError(f"--{' --'.join(given)} only apply to --lr_scheduler_type hold_power")
+
+
+def damped_theta_event(rec):
+    """A refresh's damped_theta record with per-module summaries of θ̃ (polon units, = θ₀/max_j T_jj) and θ̃/δ:
+    module key "<leaf module>.<side>" (e.g. "q_proj.A"), median / min / max over layers; per-side lists kept."""
+    import statistics
+    by = {}
+    for x in rec["sides"]:
+        parts = x["pair"].split(".")
+        leaf = next((q for q in reversed(parts) if q.endswith("_proj")), parts[-1])
+        by.setdefault(f"{leaf}.{x['side']}", []).append(x)
+    mods = {k: {"theta_median": statistics.median(v["theta"] for v in xs),
+                "theta_over_delta_median": statistics.median(v["theta_over_delta"] for v in xs),
+                "theta_over_delta_min": min(v["theta_over_delta"] for v in xs),
+                "theta_over_delta_max": max(v["theta_over_delta"] for v in xs),
+                "n": len(xs)} for k, xs in sorted(by.items())}
+    on = [x["theta_over_delta"] for x in rec["sides"] if x["theta"] > 0]
+    return {**{k: v for k, v in rec.items() if k != "sides"}, "modules": mods,
+            "theta_over_delta_median": statistics.median(on) if on else 0.0, "sides_active": len(on),
+            "sides": rec["sides"]}
+
+
+def damped_attach(optimizer, scheduler, args, *, world_size):
+    """--damped_placement: hand the optimizer the schedule's learning-rate sum over the run, Σ_{t<max_steps} η(t)
+    (the step at counter t runs at the scheduler's t-th value), which the boundary rule's S = ρ_p Σ η needs."""
+    if getattr(optimizer, "damped_placement", "off") == "off":
+        return
+    if world_size != 1:
+        raise ValueError("--damped_placement counts loss-bearing tokens per rank; multi-rank runs are not supported")
+    lams = getattr(scheduler, "lr_lambdas", None)
+    if not lams:
+        raise ValueError("--damped_placement needs a LambdaLR-style scheduler (lr_lambdas) to sum the schedule")
+    base = float(scheduler.base_lrs[0])
+    optimizer.damped_lr_sum = base * math.fsum(float(lams[0](t)) for t in range(int(args.max_steps)))
 
 
 def build_scheduler(args, optimizer):
@@ -2988,6 +3044,11 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
                                                          getattr(args, "lowrank_track_diag_modules_except", "")),
             "lowrank_track_cand_u_dtype": getattr(optimizer, "lowrank_track_cand_u_dtype",
                                                   getattr(args, "lowrank_track_cand_u_dtype", "")),
+            "damped_placement": getattr(optimizer, "damped_placement", getattr(args, "damped_placement", "off")),
+            "damped_theta_rule": getattr(optimizer, "damped_theta_rule", getattr(args, "damped_theta_rule",
+                                                                                   "boundary")),
+            "damped_theta_value": getattr(optimizer, "damped_theta_value", getattr(args, "damped_theta_value", None)),
+            "damped_G": getattr(optimizer, "damped_G", getattr(args, "damped_G", None)),
             "lowrank_track_start": getattr(optimizer, "lowrank_track_start",
                                            getattr(args, "lowrank_track_start", "sketch")),
             "lowrank_track_log_every": getattr(optimizer, "lowrank_track_log_every",
@@ -3306,6 +3367,7 @@ def main():
                 "--optim_small_slot_microbatch_probe requires grad_accum_steps >= 2 "
                 "to distinguish centered and uncentered microbatch moments")
     scheduler = build_scheduler(args, optimizer)
+    damped_attach(optimizer, scheduler, args, world_size=get_world_size())
 
     wandb_run = None
     # Wandb on rank 0 only — every rank logging the same run would either
@@ -3993,6 +4055,11 @@ def main():
         )
         if persist_probe is not None:
             persist_probe.post()
+        if getattr(optimizer, "_dmp_on", False):      # --damped_placement: θ̃ per side at each refresh sync
+            for rec in optimizer.damped_pop_log():
+                optimizer._dmp_nlog = getattr(optimizer, "_dmp_nlog", 0) + 1
+                if (optimizer._dmp_nlog - 1) % max(1, int(args.damped_log_every)) == 0:
+                    log_event(damped_theta_event(rec))
         if args.freeze_lora_A:
             with torch.no_grad():
                 for A, A0 in zip(freeze_A_params, freeze_A_snap):

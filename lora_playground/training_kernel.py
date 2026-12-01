@@ -471,6 +471,10 @@ def run_one_train_step(
     if hasattr(optimizer, "set_step_loss"):
         # Polyak-step wrappers (schedule_free.ScheduleFreeWrapper) need F_t, the loss whose gradient is in p.grad.
         optimizer.set_step_loss(grad_loss_sum / grad_accum_steps)
+    if getattr(optimizer, "_dmp_on", False):
+        # kl-lowrank-polar-lora --damped_placement: this step's loss-bearing token count (labels != -100), the N_tok
+        # of the boundary damping rule, before the step whose refresh may form θ̃
+        optimizer.damped_observe_tokens(step_tokens)
     if grad_probe is not None and not overlap:
         _g_l2 = norm_stats.get("grad_l2", float("nan"))
         _coef = (min(1.0, max_grad_norm / (_g_l2 + 1e-6)) if (max_grad_norm and max_grad_norm > 0) else 1.0)
