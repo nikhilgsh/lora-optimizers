@@ -19,11 +19,22 @@ function ||K_X q||_* , so its Jacobian P_X = K_X^T P0(K_X q) K_X is symmetric PS
         A side: K q = C_B^-1/2 q D_Q^-1/2 R_A^-1/2,   B side: K q = R_B^-1/2 D_P^-1/2 q C_A^-1/2,
         R^-1/2 = I + U (K^-1/2 - I) U^T the rank-k Nystrom part (identity for kl-diag-polar-lora),
         q = b1 m_new + (1-b1) g with cw_nesterov (mu = omega = b1), else m_new / (1 - b1^t) (omega = 1).
+  One-sided (precond="one-sided", C_B = C_A = I_r; e.g. kl-lowrank-polar-lora with lowrank_track="oi"):
+        A side: K q = q D_A^-1/2 X_A,   B side: K q = X_B D_P^-1/2 q,   X = I + U (lam^-1/2 - 1) U^T,
+        with (U, lam) exactly as `_lowrank_group` deploys them (oi tracker: lam = K / l, or K at level one under
+        lowrank_track_level_one) and D^-1/2 = the step's `_rdinv_side` (the tracker's own oiD under a diag rule),
+        both captured before the step.
 
 FROZEN SCALARS (a choice): s_X is held at its value at the step and fitted from the applied update,
 s_X = -<Delta_X, W_X>/||W_X||^2 with W_X = Psi_X(q_X). Freezing drops the derivative of the normalisation (a radial
 projection), which would make P non-symmetric. The fit residual ||Delta + s W||/||Delta|| is reported: it validates the
 reconstruction of Psi against the optimizer's own step.
+Merged Frobenius rule (cw_merged_fro): the step is Delta_A = -s W_A/||W_A||_F, Delta_B = -s W_B/||W_B||_F with ONE
+per-pair s = lr/||B dA + dB A||_F that depends on both factors' directions. Fitting one frozen scalar per factor
+reproduces the step exactly (fit residual ~0) but drops the A-B coupling through s (and the derivative of each
+1/||W_X||_F): the frozen map treats the factors as independently normalised. A per-pair scalar adds nothing at
+first order: with s frozen, s_A = s/||W_A|| and s_B = s/||W_B|| are the fitted values, so it would change only the
+bookkeeping, not P.
 
 Stability. With eta P -> s P_X, the scalar mode of eigenvalue a of H~ = P^1/2 G P^1/2 (same nonzero spectrum as
 P0^1/2 K G K^T P0^1/2, which is what is computed) is stable iff a < momentum_threshold(mu, omega). G is the
@@ -165,12 +176,30 @@ def optimizer_kind(opt) -> str:
     raise ValueError(f"precond_sharpness supports DiMuon and (Nystrom) PoLoRA only, got {type(opt).__name__}")
 
 
+def _one_sided(opt) -> bool:
+    """precond="one-sided" with the static r side (no switch / decoupled r side): C_B = C_A = I_r every step."""
+    return opt.precond == "one-sided"
+
+
 def _check_polora(opt):
     bad = []
     if opt.soap_v: bad.append("soap_v")
     if not opt.use_polar or opt.msign != "full": bad.append("use_polar/msign")
-    if not opt.diag_metric or opt.precond != "product": bad.append("precond != product diag_metric")
-    if opt.precond_method != "gram_ns": bad.append("precond_method != gram_ns")
+    if not opt.diag_metric or opt.precond not in ("product", "one-sided"):
+        bad.append("precond not in (product, one-sided) with diag_metric")
+    if getattr(opt, "cw_rside_switch_step", None) is not None or getattr(opt, "_rside_decoupled", False):
+        bad.append("cw_rside_switch_step / decoupled r side")
+    if _one_sided(opt):
+        # the one-sided map reproduces the plain whiten -> msign -> unwhiten path (`_cw_apply_grouped`, non-fold)
+        if getattr(opt, "_fold_on", False): bad.append("cw_fold_apply")
+        if getattr(opt, "_hb_on", False): bad.append("head_block_base")
+        if getattr(opt, "_rsw_on", False): bad.append("cw_rside_whiten != msign")
+        if getattr(opt, "_lowp_parts", ()) or getattr(opt, "_fuse_parts", ()): bad.append("cw_lowp_gemms / cw_step_fuse")
+        if any(getattr(opt, "_head_split_dim", ())): bad.append("head_split_msign")
+        if getattr(opt, "msign_precision", "fp32") != "fp32": bad.append("msign_precision != fp32")
+        if getattr(opt, "cw_merged_keep_split", False): bad.append("cw_merged_keep_split")
+    # precond_method picks the r x r inverse-root algorithm; the one-sided branch forms no r x r whitener
+    if not _one_sided(opt) and opt.precond_method != "gram_ns": bad.append("precond_method != gram_ns")
     if opt.cw_picard_iters != 1: bad.append("cw_picard_iters != 1")
     if opt.flat_outer: bad.append("flat_outer")
     if opt.polar_method != "polar_express": bad.append("polar_method != polar_express")
@@ -226,6 +255,18 @@ def capture(opt) -> dict:
             lr = opt._lowrank_group(idxs)
             if lr is not None:
                 cap["lowrank"][tuple(idxs)] = {s: tuple(t.detach().float().clone() for t in v) for s, v in lr.items()}
+    if _one_sided(opt):
+        # The d-side diagonals the one-sided step applies (`_cw_apply_grouped`: `_rdinv_side` then `_dside_diag`).
+        # They read live state (the oi tracker's own oiD under lowrank_track_diag), so they are formed here, before
+        # the step moves it; Q / P are the pre-step (stale-by-one) EMAs the step reads.
+        cap["dside"] = {}
+        for idxs in _groups(pairs):
+            Q = torch.stack([S[i]["Q"] for i in idxs]).float()
+            P = torch.stack([S[i]["P"] for i in idxs]).float()
+            Qi = opt._rdinv_side(idxs, "A", Q, partner_trace=P.sum(dim=-1, keepdim=True))
+            Pi = opt._rdinv_side(idxs, "B", P, partner_trace=Q.sum(dim=-1, keepdim=True))
+            Qw, Pw = opt._dside_diag(Qi, Pi)
+            cap["dside"][tuple(idxs)] = (Qw.detach().float().clone(), Pw.detach().float().clone())
     return cap
 
 
@@ -262,6 +303,17 @@ def _build_polora(opt, cap) -> FrozenMap:
         X = Z.float()
         return _polar_express_gram_batched((X / (X.norm() + eps)).unsqueeze(0), nsteps=nsteps,
                                            dtype=torch.float32, pre_norm="none")[0]
+    def momentum_input(i):
+        s = cap["state"][i]
+        gA, gB = cap["grads"][2 * i], cap["grads"][2 * i + 1]
+        mA = b1 * s["m_A"] + (1.0 - b1) * gA
+        mB = b1 * s["m_B"] + (1.0 - b1) * gB
+        if opt.cw_nesterov:
+            return b1 * mA + (1.0 - b1) * gA, b1 * mB + (1.0 - b1) * gB
+        bc1 = 1.0 - b1 ** (s["step"] + 1)
+        return mA / bc1, mB / bc1
+
+    one_sided = _one_sided(opt)
     for idxs in _groups(pairs):
         th = cap["theta0"]
         Aw = torch.stack([th[2 * i] for i in idxs])
@@ -269,6 +321,27 @@ def _build_polora(opt, cap) -> FrozenMap:
         ss_A, ss_B = opt._small_side_sides(idxs, Aw.shape[-2], Aw.shape[-1], Bw.shape[-2])
         if ss_A or ss_B:
             raise ValueError("precond_sharpness: small-side whitening (r > width) not supported")
+        lr = cap["lowrank"].get(tuple(idxs))
+        if one_sided:
+            # C_B = C_A = I_r: A side  K E = (E D_A^-1/2) X_A,  K^T Z = (Z X_A) D_A^-1/2;
+            #                  B side  K E = X_B (D_P^-1/2 E),  K^T Z = D_P^-1/2 (X_B Z),
+            # X = I + U (lam^-1/2 - 1) U^T exactly as `_lowrank_group` deploys it (lam = K / l, or K under
+            # lowrank_track_level_one), D^-1/2 = `_rdinv_side` (the tracker's own oiD under a diag rule).
+            Qw, Pw = cap["dside"][tuple(idxs)]
+            for j, i in enumerate(idxs):
+                q[2 * i], q[2 * i + 1] = momentum_input(i)
+                lrj = None if lr is None else {sd: tuple(x[j:j + 1] for x in v) for sd, v in lr.items()}
+
+                def lr_isqrt(side, z, _l=lrj):
+                    return z if _l is None else opt._lowrank_isqrt(_l, side, z.unsqueeze(0))[0]
+                qw, pw = Qw[j], Pw[j]
+                k_in[2 * i] = lambda E, qw=qw, f=lr_isqrt: f("A", E * qw[None, :])
+                k_out[2 * i] = lambda Z, qw=qw, f=lr_isqrt: f("A", Z) * qw[None, :]
+                k_in[2 * i + 1] = lambda E, pw=pw, f=lr_isqrt: f("B", E * pw[:, None])
+                k_out[2 * i + 1] = lambda Z, pw=pw, f=lr_isqrt: f("B", Z) * pw[:, None]
+                polar[2 * i] = pe
+                polar[2 * i + 1] = pe
+            continue
         st = [cap["state"][i] for i in idxs]
         Q = torch.stack([s["Q"] for s in st])
         P = torch.stack([s["P"] for s in st])
@@ -281,7 +354,6 @@ def _build_polora(opt, cap) -> FrozenMap:
         P_dmp = P_isqrt.square().reciprocal()
         PA = Bw.transpose(-2, -1) @ (P_dmp.unsqueeze(-1) * Bw)
         QB = (Aw * Q_dmp.unsqueeze(1)) @ Aw.transpose(-2, -1)
-        lr = cap["lowrank"].get(tuple(idxs))
         if lr is not None:
             PA = PA + opt._lowrank_gram(lr, "B", Bw, P_dmp)
             QB = QB + opt._lowrank_gram(lr, "A", Aw, Q_dmp)
@@ -289,17 +361,7 @@ def _build_polora(opt, cap) -> FrozenMap:
         PAh = gram_ns_inv_sqrt(opt._sym(PA), nsteps=opt.higham_iters, eps=opt.delta, eps_relative=wh_rel)
         QBh = gram_ns_inv_sqrt(opt._sym(QB), nsteps=opt.higham_iters, eps=opt.delta, eps_relative=wh_rel)
         for j, i in enumerate(idxs):
-            s = cap["state"][i]
-            t = s["step"] + 1
-            gA, gB = cap["grads"][2 * i], cap["grads"][2 * i + 1]
-            mA = b1 * s["m_A"] + (1.0 - b1) * gA
-            mB = b1 * s["m_B"] + (1.0 - b1) * gB
-            if opt.cw_nesterov:
-                q[2 * i] = b1 * mA + (1.0 - b1) * gA
-                q[2 * i + 1] = b1 * mB + (1.0 - b1) * gB
-            else:
-                bc1 = 1.0 - b1 ** t
-                q[2 * i], q[2 * i + 1] = mA / bc1, mB / bc1
+            q[2 * i], q[2 * i + 1] = momentum_input(i)
             lrj = None if lr is None else {sd: tuple(x[j:j + 1] for x in v) for sd, v in lr.items()}
 
             def lr_isqrt(side, z, _l=lrj):
@@ -491,9 +553,307 @@ class HeldoutProbe:
 # The measurement
 # ---------------------------------------------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------------------------------------------
+# Noise-averaged (mean-dynamics) map: deterministic equivalent of E[D msign] (docs/notes/msign_det_equiv.md)
+# ---------------------------------------------------------------------------------------------------------------
+#
+# The realized frozen map linearizes msign at ONE momentum sample X = K q; its Jacobian carries 1/sigma gains on that
+# sample's small singular values and is redrawn every step. The map that governs the MEAN dynamics is the noise
+# average E[F(M + N)] at first order in the signal M (Corollary 5 of the note): with N = C^1/2 Z T^1/2 (Kronecker
+# Gaussian noise of the whitened momentum input, rows r, columns d; B side transposed to r x d),
+#     E[F]' = W o M'  in the eigenbases of C (rows) and T (columns),
+#     W_ij = (2/pi) int_0^inf s^2 ds / ((s^2 + a(s) c_i)(s^2 + b(s) t_j)),
+#     a = sum_j s^2 t_j/(s^2 + b t_j),  b = sum_i s^2 c_i/(s^2 + a c_i)          (eq. 4, 6; mirrors results/msign_de/de.py)
+# so the mean step is -s K^T Wop(K q) and P_eff = s K^T Wop K, symmetric PSD, with Wop^1/2 = entrywise sqrt(W). No
+# damping enters. C, T are estimated at the frozen state from per-sequence held-out gradients g_c (token mean of one
+# sequence), whitened by the frozen K: S_r = Cov_c(Z_c) rows (r x r), S_d = Cov_c(Z_c) columns (d x d), C = S_r/tr S_r,
+# T_seq = S_d; the momentum input's noise is nu * Cov(step gradient) = (nu / B_seq) * T_seq with B_seq sequences per
+# optimizer step and nu = sum_k a_k^2 of the input filter (Nesterov: (1-b)^2[(1+b)^2 + b^4/(1-b^2)] = 0.0706 at b=0.9).
+# Caveats: (D1) Kronecker Gaussian noise, (D4) first order in the signal, and the sample spectra of S_r, S_d spread
+# with n sequences (Marchenko-Pastur), so lambda is reported at two sample sizes.
+
+def momentum_noise_factor(beta: float, nesterov: bool) -> float:
+    """nu = sum_k a_k^2 for the input q = sum_k a_k g_{t-k} (white gradient noise -> Cov(q) = nu Cov(g))."""
+    b = float(beta)
+    if nesterov:            # a_0 = (1-b)(1+b), a_k = (1-b) b^(k+1), k >= 1
+        return (1 - b) ** 2 * ((1 + b) ** 2 + b ** 4 / (1 - b * b))
+    return (1 - b) ** 2 / (1 - b * b)         # plain EMA m_t (bias correction ignored)
+
+
+def _s_nodes(scale, n):
+    x, w = np.polynomial.legendre.leggauss(n)
+    th = (x + 1) * np.pi / 4
+    s = scale * np.tan(th)
+    return s, w * np.pi / 4 * scale / np.cos(th) ** 2
+
+
+def _solve_ab(s, c, t):
+    from scipy.optimize import brentq
+    s2 = s * s
+
+    def b_of(a):
+        return s2 * np.sum(c / (s2 + a * c))
+
+    def h(a):
+        return s2 * np.sum(t / (s2 + b_of(a) * t)) - a
+    hi = float(t.sum())
+    if h(hi) >= 0:
+        a = hi
+    else:
+        a = brentq(h, 1e-300, hi, xtol=1e-14 * hi, rtol=1e-13, maxiter=500)
+    return a, b_of(a)
+
+
+def de_gains(c, t, n_nodes: int = 128, device=None, dtype=torch.float32):
+    """W (r x d) of eq. (6) for row-noise eigenvalues c (r,) and column-noise eigenvalues t (d,), numpy float64 in;
+    torch out. Same quadrature as results/msign_de/de.py (s = sqrt(tr T mean c) tan(theta), Gauss-Legendre)."""
+    c = np.clip(np.asarray(c, dtype=np.float64), 0.0, None)
+    t = np.clip(np.asarray(t, dtype=np.float64), 0.0, None)
+    s, w = _s_nodes(np.sqrt(t.sum() * c.mean()), n_nodes)
+    ab = np.array([_solve_ab(sk, c, t) for sk in s])            # (n, 2)
+    S2 = torch.as_tensor(s * s, dtype=torch.float64, device=device)
+    A = torch.as_tensor(ab[:, 0], dtype=torch.float64, device=device)
+    B = torch.as_tensor(ab[:, 1], dtype=torch.float64, device=device)
+    Wk = torch.as_tensor(w, dtype=torch.float64, device=device)
+    ct = torch.as_tensor(c, dtype=torch.float64, device=device)
+    tt = torch.as_tensor(t, dtype=torch.float64, device=device)
+    rows = 1.0 / (S2[:, None] + A[:, None] * ct[None, :])                    # (n, r)
+    cols = 1.0 / (S2[:, None] + B[:, None] * tt[None, :])                    # (n, d)
+    W = torch.einsum("k,kr,kd->rd", Wk * S2, rows, cols) * (2.0 / np.pi)
+    return W.to(dtype)
+
+
+def _rows(z, transpose):
+    return z.transpose(-2, -1) if transpose else z
+
+
+class NoiseStats:
+    """Running per-factor moments of the whitened per-sequence gradients Z_c = K g_c (rows r, columns d)."""
+
+    def __init__(self, fm: FrozenMap):
+        self.fm = fm
+        self.tr = [fm.q[i].shape[0] > fm.q[i].shape[1] for i in range(len(fm.q))]     # B side: d_out x r
+        self.n = 0
+        self.sz = [None] * len(fm.q)
+        self.srr = [None] * len(fm.q)
+        self.sdd = [None] * len(fm.q)
+
+    @torch.no_grad()
+    def add(self, grads):
+        for i, g in enumerate(grads):
+            Z = _rows(self.fm.k_in[i](g.float()), self.tr[i]).float()
+            if self.sz[i] is None:
+                self.sz[i] = torch.zeros_like(Z)
+                self.srr[i] = torch.zeros(Z.shape[0], Z.shape[0], dtype=torch.float32, device=Z.device)
+                self.sdd[i] = torch.zeros(Z.shape[1], Z.shape[1], dtype=torch.float32, device=Z.device)
+            self.sz[i] += Z
+            self.srr[i].addmm_(Z, Z.T)
+            self.sdd[i].addmm_(Z.T, Z)
+        self.n += 1
+
+    @torch.no_grad()
+    def mean_map(self, scales, b_seq: float, nu: float, n_nodes: int = 128, inplace: bool = False):
+        """Per factor (Vc, Vt, sqrt(s W), transpose) of P_eff^1/2 = sqrt(s) K^T Wop^1/2 (on the Z side)."""
+        n = self.n
+        if n < 3:
+            raise ValueError("NoiseStats: need >= 3 sequences")
+        out, info = [], {"t_top_over_mean": [], "c_top_over_mean": [], "d_eff_over_r": []}
+        for i in range(len(self.sz)):
+            zb = self.sz[i] / n
+            Sr = (self.srr[i] - n * zb @ zb.T) / (n - 1)
+            Sd = self.sdd[i] if inplace else self.sdd[i].clone()
+            Sd.addmm_(zb.T, zb, alpha=-float(n)).div_(n - 1)
+            c, Vc = torch.linalg.eigh(0.5 * (Sr + Sr.T))
+            Sd.add_(Sd.T.clone()).mul_(0.5)
+            t, Vt = torch.linalg.eigh(Sd)
+            del Sd
+            trc = float(c.clamp_min(0).sum())
+            cn = (c.clamp_min(0) / trc).double().cpu().numpy()
+            tn = (t.clamp_min(0) * (nu / b_seq)).double().cpu().numpy()
+            W = de_gains(cn, tn, n_nodes, device=Vc.device)
+            out.append((Vc, Vt, (abs(scales[i]) * W).sqrt(), self.tr[i]))
+            # tr(P_eff Cov_step) under the Kronecker model, Cov_step = C (x) T_seq / b_seq in the K-image
+            cs = torch.as_tensor(cn, dtype=torch.float64, device=W.device)
+            ts = torch.as_tensor(tn * (b_seq / nu), dtype=torch.float64, device=W.device)
+            info.setdefault("trPCov", 0.0)
+            info["trPCov"] += abs(scales[i]) * float((W.double() * cs[:, None] * ts[None, :]).sum()) / b_seq
+            info["t_top_over_mean"].append(float(tn.max() / tn.mean()))
+            info["c_top_over_mean"].append(float(cn.max() / cn.mean()))
+            info["d_eff_over_r"].append(float(tn.sum() ** 2 / (tn ** 2).sum()) / len(cn))
+        return out, info
+
+
+def mean_half(parts, zs):
+    """[sqrt(s) Wop^1/2 z] per factor, z in the K-image (factor's Z shape)."""
+    res = []
+    for (Vc, Vt, sW, tr), z in zip(parts, zs):
+        x = _rows(z.float(), tr)
+        y = Vc @ (sW * (Vc.T @ x @ Vt)) @ Vt.T
+        res.append(_rows(y, tr))
+    return res
+
+
+def per_sequence_grads(probe: HeldoutProbe, xs, idx):
+    """Token-mean gradient of each context in idx (one graph per context), as fp32 factor tensors."""
+    ps = [x.detach().to(p.dtype).requires_grad_(True) for x, p in zip(xs, probe.factors)]
+    pd = dict(zip(probe.names, ps))
+    for k in idx:
+        c, m = probe.ctx[k], probe.masks[k]
+        with torch.enable_grad():
+            Lc = probe._ctx_loss(pd, c, m) * (probe.ntok / float(m.sum()))
+            gs = torch.autograd.grad(Lc, ps)
+        yield [g.float() for g in gs]
+
+
 def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lanczos_iters: int = 20,
             topk: int = 4, jvp_factors: int = 8, seed: int = 0, line_search: bool = True,
             basis_budget: float = 2e9) -> dict:
+    """`_measure_realized` (the per-sample frozen map, checks, line search) and, with LORA_SHARP_MEAN=1, the
+    noise-averaged map (`_measure_mean`). Environment (train.py's call is unchanged):
+      LORA_SHARP_MEAN=1        add the mean-dynamics edge (lambda_top_mean_n<N>, edge_ratio_mean_n<N>)
+      LORA_SHARP_GN_CTX=n      curvature, Lanczos and line search on the first n held-out contexts only; the noise
+                               spectra use all of probe's contexts (train.py --sharpness_ctx)
+      LORA_SHARP_NOISE_N=a,b   sample sizes (sequences) at which the noise spectra and the mean edge are reported
+      LORA_SHARP_BSEQ=16       sequences per optimizer step (batch_size x grad_accum_steps)
+      LORA_SHARP_REALIZED=0    skip the per-sample Lanczos (keeps the checks and the line search)
+      LORA_SHARP_MEAN_ITERS=m  Lanczos iterations of the mean map (default lanczos_iters); LORA_SHARP_MEAN_TOPK=k
+                               eigenvalues reported; all Ritz values and their start-vector weights are logged
+      LORA_SHARP_MEAN_HOST_BASIS=1  mean-map Lanczos with full reorthogonalisation, fp32 basis on the host
+      LORA_SHARP_MEAN_HUTCH=k  (default 4) Rademacher Hutchinson probes of tr(G P_eff) at the largest noise size, and
+                               c = tr(P_eff Cov_step) / tr(G P_eff) with Cov_step from the Kronecker noise model
+      LORA_SHARP_MEAN_SLQ=v    v Rademacher-start Lanczos runs at the largest noise size (spectral density, SLQ)"""
+    import os
+    n_gn = int(os.environ.get("LORA_SHARP_GN_CTX", "0") or 0)
+    gprobe = probe
+    if 0 < n_gn < len(probe.ctx):
+        gprobe = HeldoutProbe(probe.model, probe.factors, probe.ctx[:n_gn], probe.masks[:n_gn])
+    try:
+        out = _measure_realized(opt, cap, deltas, gprobe, damping=damping, lanczos_iters=lanczos_iters, topk=topk,
+                                jvp_factors=jvp_factors, seed=seed, line_search=line_search, basis_budget=basis_budget,
+                                lanczos=os.environ.get("LORA_SHARP_REALIZED", "1") != "0")
+        out["n_ctx_curvature"] = len(gprobe.ctx)
+        if os.environ.get("LORA_SHARP_MEAN", "0") == "1":
+            ns = [int(x) for x in os.environ.get("LORA_SHARP_NOISE_N", str(len(probe.ctx))).split(",")]
+            out.update(_measure_mean(opt, cap, deltas, probe, gprobe, ns=ns, lanczos_iters=lanczos_iters, topk=topk,
+                                     b_seq=float(os.environ.get("LORA_SHARP_BSEQ", "16")), seed=seed,
+                                     basis_budget=basis_budget))
+    finally:
+        if gprobe is not probe:
+            gprobe.restore()
+    return out
+
+
+def _lanczos_top(sand, v0, iters, basis_budget, topk, host_basis=False):
+    """host_basis: full reorthogonalisation with an fp32 basis on the host (4 rows on the device), so Ritz values
+    beyond the top few carry no ghost copies at any size (host memory iters x dim x 4 bytes)."""
+    from nlalib.lanczos import lanczos_full, lanczos_lowmem
+    n = v0.numel()
+    if host_basis:
+        res, kind = lanczos_full(sand, v0, iters, dot_dtype=torch.float32, gpu_rows=4, pin_host=False), "full_host"
+    elif n * iters * 8 <= basis_budget:
+        res, kind = lanczos_full(sand, v0, iters), "full"
+    else:
+        res, kind = lanczos_lowmem(sand, v0, iters, vec_dtype=torch.float32), "lowmem"
+    a, b = res["alpha"], res["beta"]
+    m = len(a)
+    T = np.diag(a) + np.diag(b[:m - 1], 1) + np.diag(b[:m - 1], -1)
+    th, ev = np.linalg.eigh(T)
+    order = np.argsort(th)[::-1]
+    th, w = th[order], ev[0, order] ** 2         # Ritz values, Gauss-quadrature weights of the start vector
+    return [float(x) for x in th[:topk]], float(a[0]), kind, [float(x) for x in th], [float(x) for x in w]
+
+
+def _measure_mean(opt, cap, deltas, probe, gprobe, *, ns, lanczos_iters, topk, b_seq, seed, basis_budget) -> dict:
+    """Mean-dynamics edge: lambda_max of P_eff^1/2 G P_eff^1/2 (P_eff = s K^T Wop K, the noise-averaged linearized
+    step; see the block above `momentum_noise_factor`) at each noise sample size in ns, vs the momentum threshold."""
+    from nlalib.polar import Sandwich
+    t0 = time.time()
+    fm = build(opt, cap)
+    fit_scales(fm, deltas)
+    thr = momentum_threshold(fm.mu, fm.omega)
+    nu = momentum_noise_factor(fm.mu, fm.omega == fm.mu and fm.omega < 1.0)
+    nf = len(fm.q)
+    ns = sorted(set(min(n, len(probe.ctx)) for n in ns))
+    import os
+    m_iters = int(os.environ.get("LORA_SHARP_MEAN_ITERS", str(lanczos_iters)))
+    m_topk = int(os.environ.get("LORA_SHARP_MEAN_TOPK", str(topk)))
+    n_slq = int(os.environ.get("LORA_SHARP_MEAN_SLQ", "0"))
+    m_host = os.environ.get("LORA_SHARP_MEAN_HOST_BASIS", "0") == "1"
+    n_hutch = int(os.environ.get("LORA_SHARP_MEAN_HUTCH", "4"))
+    out = {"mean_nu": nu, "mean_b_seq": b_seq, "mean_noise_n": ns, "mean_lanczos_iters": m_iters}
+    shapes = [fm.q[i].shape for i in range(nf)]
+    sizes = [int(np.prod(s)) for s in shapes]
+
+    def split(x):
+        o, res = 0, []
+        for s, k in zip(shapes, sizes):
+            res.append(x[o:o + k].reshape(s)); o += k
+        return res
+
+    def cat(xs):
+        return torch.cat([x.reshape(-1).double() for x in xs])
+
+    def apply_A(x):
+        zs = split(x)
+        gs = gprobe.gn_apply([fm.k_out[i](zs[i].float()) for i in range(nf)])
+        return cat([fm.k_in[i](gs[i]) for i in range(nf)])
+    _, g_ho = gprobe.grad(fm.theta0)
+    kg = [fm.k_in[i](g_ho[i]) for i in range(nf)]
+    stats = NoiseStats(fm)
+    it = per_sequence_grads(probe, fm.theta0, range(len(probe.ctx)))
+    for n in ns:
+        t1 = time.time()
+        while stats.n < n:
+            stats.add(next(it))
+        parts, info = stats.mean_map(fm.scales, b_seq, nu, inplace=(n == ns[-1]))
+        t2 = time.time()
+
+        def half(x, parts=parts):
+            return cat(mean_half(parts, [z.double() for z in split(x)]))
+        sand = Sandwich(half, apply_A)
+        v0 = half(cat(kg))
+        if float(v0.norm()) == 0.0:
+            v0 = torch.randn(v0.numel(), generator=torch.Generator().manual_seed(seed), dtype=torch.float64).to(v0.device)
+        lam, ray, kind, ritz, rw = _lanczos_top(sand, v0, m_iters, basis_budget, max(topk, m_topk), host_basis=m_host)
+        out[f"mean_lanczos_kind_n{n}"] = kind
+        out[f"lambda_top_mean_n{n}"] = lam
+        out[f"ritz_mean_n{n}"] = ritz                 # all Ritz values (top ones converged first)
+        out[f"ritz_w_mean_n{n}"] = rw
+        if n == ns[-1] and n_slq > 0:                 # stochastic Lanczos quadrature of the spectral density
+            gq = torch.Generator().manual_seed(seed + 7)
+            slq = []
+            for _ in range(n_slq):
+                v = (torch.randint(0, 2, (v0.numel(),), generator=gq, dtype=torch.float64) * 2 - 1).to(v0.device)
+                _, _, _, rz, wz = _lanczos_top(sand, v, m_iters, basis_budget, 1, host_basis=m_host)
+                slq.append({"nodes": rz, "weights": wz})
+            out[f"slq_mean_n{n}"] = slq               # density ~ (dim/n_slq) sum_v sum_k w_k delta(x - node_k)
+            out["slq_dim"] = int(v0.numel())
+        out[f"edge_ratio_mean_n{n}"] = lam[0] / thr
+        out[f"rayleigh_mean_n{n}"] = ray
+        out[f"mean_t_top_over_mean_med_n{n}"] = float(np.median(info["t_top_over_mean"]))
+        out[f"mean_c_top_over_mean_med_n{n}"] = float(np.median(info["c_top_over_mean"]))
+        out[f"mean_deff_over_r_med_n{n}"] = float(np.median(info["d_eff_over_r"]))
+        out[f"mean_sec_spectra_n{n}"] = t2 - t1
+        out[f"trPCov_mean_n{n}"] = info["trPCov"]
+        if n == ns[-1] and n_hutch > 0:               # Hutchinson tr(P_eff^1/2 G P_eff^1/2) = tr(G P_eff)
+            gh = torch.Generator().manual_seed(seed + 11)
+            qs = []
+            for _ in range(n_hutch):
+                v = (torch.randint(0, 2, (v0.numel(),), generator=gh, dtype=torch.float64) * 2 - 1).to(v0.device)
+                qs.append(float((v * sand(0, v)).sum()))
+            tr_ = float(np.mean(qs))
+            out[f"trHP_mean_n{n}"] = tr_
+            out[f"trHP_mean_se_n{n}"] = float(np.std(qs, ddof=1) / np.sqrt(len(qs))) if len(qs) > 1 else float("nan")
+            out[f"c_mean_n{n}"] = info["trPCov"] / tr_ if tr_ > 0 else float("nan")   # Cov_step ~ c G, P-weighted
+        out[f"mean_sec_lanczos_n{n}"] = time.time() - t2
+        del parts, sand
+    out["mean_seconds"] = time.time() - t0
+    return out
+
+
+def _measure_realized(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lanczos_iters: int = 20,
+                      topk: int = 4, jvp_factors: int = 8, seed: int = 0, line_search: bool = True,
+                      basis_budget: float = 2e9, lanczos: bool = True) -> dict:
     """Both measures and the consistency checks for one captured step. `deltas`: the applied per-factor updates
     (theta1 - theta0, fp32, factor order)."""
     from nlalib.lanczos import lanczos_full, lanczos_lowmem
@@ -554,24 +914,25 @@ def measure(opt, cap, deltas, probe: HeldoutProbe, *, damping: float = 1e-3, lan
     # Stored-basis Lanczos needs lanczos_iters x d fp64 (~29 GB at Llama-3.2-1B r=256): above basis_budget bytes use the
     # three-term recurrence (fp32 vectors, fp64 reductions; no reorthogonalisation, so later Ritz values may carry
     # ghost copies, but the top ones converge first).
-    if bpj.n * lanczos_iters * 8 <= basis_budget:
-        res = lanczos_full(sand, v0.to(dev), lanczos_iters)
-        out["lanczos_kind"] = "full"
-    else:
-        res = lanczos_lowmem(sand, v0.to(dev), lanczos_iters, vec_dtype=torch.float32)
-        out["lanczos_kind"] = "lowmem"
-    a, b = res["alpha"], res["beta"]
-    m = len(a)
-    T = np.diag(a) + np.diag(b[:m - 1], 1) + np.diag(b[:m - 1], -1)
-    th = np.sort(np.linalg.eigvalsh(T))[::-1]
-    out["lambda_top"] = [float(x) for x in th[:topk]]
-    out["lanczos_iters"] = int(m)
-    out["lanczos_sec"] = time.time() - t1
-    out["edge_ratio"] = float(th[0]) / out["a_max"]
-    out["rayleigh_sandwich"] = float(a[0])
+    if lanczos:
+        if bpj.n * lanczos_iters * 8 <= basis_budget:
+            res = lanczos_full(sand, v0.to(dev), lanczos_iters)
+            out["lanczos_kind"] = "full"
+        else:
+            res = lanczos_lowmem(sand, v0.to(dev), lanczos_iters, vec_dtype=torch.float32)
+            out["lanczos_kind"] = "lowmem"
+        a, b = res["alpha"], res["beta"]
+        m = len(a)
+        T = np.diag(a) + np.diag(b[:m - 1], 1) + np.diag(b[:m - 1], -1)
+        th = np.sort(np.linalg.eigvalsh(T))[::-1]
+        out["lambda_top"] = [float(x) for x in th[:topk]]
+        out["lanczos_iters"] = int(m)
+        out["lanczos_sec"] = time.time() - t1
+        out["edge_ratio"] = float(th[0]) / out["a_max"]
+        out["rayleigh_sandwich"] = float(a[0])
+        out["rayleigh_path_relerr"] = abs(float(a[0]) - R_jvp) / max(abs(R_jvp), 1e-300)
+        out["rayleigh_over_lambda1"] = R_jvp / max(float(th[0]), 1e-300)
     out["rayleigh_jvp"] = R_jvp
-    out["rayleigh_path_relerr"] = abs(float(a[0]) - R_jvp) / max(abs(R_jvp), 1e-300)
-    out["rayleigh_over_lambda1"] = R_jvp / max(float(th[0]), 1e-300)
 
     # Critical sharpness along the applied step (Kalra), and the quadratic-model value.
     dG = probe.gn_quad(deltas)
