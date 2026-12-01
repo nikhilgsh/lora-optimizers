@@ -42,3 +42,19 @@ predicted direction.
   only.
 - Run 0 misses 0.34405 by more than the same-seed spread: code drift contributes to polon's edge, and runs 1 and 3 are
   compared against run 0, not the reference log.
+
+## Outcomes (step 9000, one seed)
+
+Each row gives the run, its final eval loss, the difference from its reference (positive = worse), and whether the
+recorded prediction held. Reference for runs 1 and 3 is run 0; for run 2, the ℓ=1 arm (0.34478). The only measured
+spread is the same-seed rerun spread of about 1.2e-4 at step 9000 (ℓ=1 arm).
+
+| run | final eval | vs reference | prediction | held? |
+|---|---|---|---|---|
+| 0 polon at HEAD | 0.34389 | −1.6e-4 vs 0.34405 | 0.34405 within 1.2e-4 | marginal (1.3× the spread) |
+| 1 polon, δ = 1e-8 | 0.34492 | +1.03e-3 | worse by a few e-4 | yes, larger than predicted |
+| 2 ℓ=1, δ = 1e-4 | 0.34487 | +9e-5 | better by a few e-4 | no: within the spread |
+| 3 polon, refresh every 25 | 0.34453 | +6.4e-4 | worse | yes |
+
+Runs 1 and 2 both trail their reference mid-run and recover late (Section "Reading the outcome"): the δ = 1e-4 lever is
+worth about 1e-3 on polon and nothing measurable on ℓ=1. Logs: `results/polon_ablate/run{0..3}.out`.
