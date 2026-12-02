@@ -60,7 +60,11 @@ mstep_args=()
 
 [ "${NO_TF32:-0}" = "1" ] && mstep_args+=(--no_tf32)   # TF32 off: needed where r > a layer's width under --compile (singular r x r Gram)
 [ "${FREEZE_LORA_A:-0}" = "1" ] && mstep_args+=(--freeze_lora_A)   # diagnostic: only B trains (A restored after each step)
-[ "${RESUME_OVERRIDE_LR:-0}" = "1" ] && mstep_args+=(--resume_override_lr)   # resume a checkpoint at this task's --lr (drain / swap tests)
+[ "${RESUME_OVERRIDE_LR:-0}" = "1" ] && mstep_args+=(--resume_override_lr)
+# WEIGHT_EMA_BETAS="0.99": keep a weight average and log event ema_eval at every eval; SAVE_EMA_ADAPTER=<path.safetensors>
+# writes it at the end (one file per beta, "_b<beta>" inserted before the extension). Both off when unset.
+[ -n "${WEIGHT_EMA_BETAS:-}" ] && mstep_args+=(--weight_ema_betas "$WEIGHT_EMA_BETAS")
+[ -n "${SAVE_EMA_ADAPTER:-}" ] && mstep_args+=(--save_ema_adapter "$SAVE_EMA_ADAPTER")   # resume a checkpoint at this task's --lr (drain / swap tests)
 # SAVE_FINAL_ADAPTER=1: write final LoRA factors next to the (cleaned-up) checkpoint dir, which is per-task unique
 [ "${SAVE_FINAL_ADAPTER:-0}" = "1" ] && [ -n "${CHECKPOINT_DIR:-}" ] && mstep_args+=(--save_final_adapter "${CHECKPOINT_DIR%/}_final_adapter.safetensors")
 
