@@ -31,15 +31,21 @@ The gradient side gives the exponent of $S^*$:
 
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
-| from the gradient side, (5) | $-0.025 \pm 0.02$ (§11) | $-0.052$ |
-| from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.042$ |
-| measured | $-0.085 \pm 0.11$ | $-0.051$ |
+| from the gradient side, (5), $m/N$ at a shared $S$ | $-0.02$ (§11) | $-0.052$ |
+| from the gradient side, with the measured rank dependence of the constant of (3), of $\nu$ and (Qwen) of $\lambda$ | $-0.09$ to $-0.12$ (§11) | $-0.042$ |
+| measured | $-0.07$ to $-0.12$ (§11) | $-0.051$ |
 
 On Llama (5) matches the measurement only because two of its assumptions fail in opposite directions (§7):
 - the drained floor divided by $\tfrac S4 N$, the constant of (3), falls as $r^{-0.12}$.
 - the power $\nu$ of the floor in $S$ rises as $r^{+0.08}$, while (1) takes it rank-free.
 
 The optimum condition depends on the floor only through $\nu F$, so the two errors nearly cancel. With both measured and $\lambda$ of (4) rank-free, the gradient side gives the exponent in the second row, which differs from the measured one by less than the 0.02 the $S^*$ grid resolves (§6).
+
+On Qwen (5) fails for a different reason: $m/N$, the constant of (3) and $\nu$ are nearly rank-free at a shared $S$, but $\lambda$ of (4) falls as $r^{-0.2}$ (§11). The loss-only form of the optimum condition states both cases without gradients. With $G(S) := -\partial\bar{\mathcal L}/\partial\ln S$, the optimum is where $G = \nu F$, so
+$$r[S^*] \approx \frac{r\big[G/(\nu F)\big]_{\text{shared } S}}{\kappa+\nu}.$$
+- Qwen: $G$ is rank-free ($r^{+0.02}$) while $F$ grows as $r^{+0.22}$, so $r[G/(\nu F)] = -0.24$ and $r[S^*] \approx -0.12$.
+- Llama: $G$ grows as $r^{+0.09}$ (§7, $-\partial\bar{\mathcal L}/\partial\ln S$ 0.0084 and 0.0107) and $F$ as $r^{+0.13}$, so the two nearly cancel.
+- $S^*$ is shared when the mean-path gain per e-fold of $S$ and the floor grow with rank at the same rate. The gradient chain $G/(\nu F) = 4\lambda\,(m/N)/(\nu c S)$ is one factorization of it.
 
 On Llama $\omega$ falls about twice as fast as $\mathrm{SNR}_W$ rises. (14) predicts the rank exponent of $\omega$ on both models from measured unit counts (§11).
 
@@ -583,18 +589,32 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 | $\beta-\alpha$ from $(\kappa+\nu)$ times the measured exponent of $S^*$ | $-0.18$ |
 
 - The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5), which assumes $\lambda \propto S$, with $\kappa+\nu = 2.15$. With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
-- Llama gradients at two step sizes contradict that correction (below). With the Llama slopes of $\ln(m/N)$ in $\ln S$, between $-0.09$ and $+0.21$, the fixed-$S$ exponent of $m/N$ stays at $-0.10$ to $-0.11$, and the gradient side predicts $S^* \propto r^{-0.05}$. Qwen's own runs agree (`results/assumption_tests/r{16,128,256}_ema2048.json`, `r{16,256}_ema.json`, `r256_lr0.0022_ema.json`, field `m_over_N`):
+- Llama gradients at two step sizes contradict that correction (below). With the Llama slopes of $\ln(m/N)$ in $\ln S$, between $-0.09$ and $+0.21$, the fixed-$S$ exponent of $m/N$ stays at $-0.10$ to $-0.11$, and the gradient side predicts $S^* \propto r^{-0.05}$. Qwen's dense grid tests this at a shared $S$.
 
-| quantity | value |
-|---|---|
-| r256 at $S = 0.00507$ and $0.00733$ (64 draws each): slope of $\ln(m/N)$ in $\ln S$ | $+0.33 \pm 0.30$ |
-| r16 at $S = 0.00806$ against r256 at $S = 0.00733$ (64 draws each, $S$ 10% apart, corrected to a shared $S$ with the slope above): exponent of $m/N$ | $-0.054 \pm 0.04$ |
-| implied exponent of $S^*$, divided by $\kappa+\nu = 2.15$ | $-0.025 \pm 0.02$ |
-| measured exponent of $S^*$, r16–r256, with the 16–84% ranges of `docs/notes/shared_step_size.md` §1.3 | $-0.085 \pm 0.11$ |
+**Qwen, dense $S$ grid** (r16 and r256, nine learning rates each at $\sqrt2$ spacing, 2000 steps then 500 at $\eta/10$, one seed and data order; $m$, $N$ from 128 draws at the 0.99 weight average and the step-2000 optimizer state; `results/e15/sstar_readout.json`, `results/e15/chain.json`, `results/assumption_tests/e15/`; `python scripts/analysis/e15_sstar_readout.py`, `python scripts/analysis/e15_chain.py`). $S^*$ is the vertex of a quadratic in $\ln\bar S$ through the five runs around the minimum; seven runs move it by up to 0.02 in the exponent:
 
-- The $S$-slope on Qwen excludes $-(\kappa+\nu) = -2.15$, so the flat dependence is not specific to Llama.
-- The measured exponent of $S^*$ spans r16–r256, so the prediction must too. The r16–r128 pair at 2048 draws gives $-0.064$, but over the wrong range.
-- The measured exponent is not resolved: two learning rates per factor 2 and losses within $1.5\sigma$ of each other leave its uncertainty at about 0.11, larger than the gap to the prediction.
+| end loss | $S^*$ r16 | $S^*$ r256 | exponent of $S^*$, 5 / 7 runs |
+|---|---|---|---|
+| eval at step 2000 | 0.0102 | 0.0078 | $-0.095$ / $-0.102$ |
+| 0.99 weight average at step 2000 | 0.0170 | 0.0130 | $-0.095$ / $-0.117$ |
+| drained, step 2500 | 0.0175 | 0.0143 | $-0.073$ / $-0.089$ |
+
+- The losses scatter about $5\times10^{-5}$ around a smooth curve at each rank (same seed and data order), so the fit window, not loss noise, sets the uncertainty. A second data order has not been run.
+- Averaging out the floor moves $S^*$ up $1.7\times$ at both ranks and leaves the exponent.
+
+Rank exponents at a shared $S$ (log-log interpolation along each ladder; $F = L(2000) - L(2500)$, $c = F/(\tfrac S4 N)$, $\nu = \mathrm d\ln F/\mathrm d\ln S$, $G = \nu F - \partial\mathcal L/\partial\ln S$, $\lambda = G/m$):
+
+| shared $S$ | $r[m/N]$ | $r[\lambda]$ | $r[c]$ | $r[\nu]$ | $r[S^*]$ from $m/N$ alone | from the full chain |
+|---|---|---|---|---|---|---|
+| 0.006 | $-0.059$ | $-0.22$ | $-0.04$ | $+0.04$ | $-0.029$ | $-0.14$ |
+| 0.008 | $-0.043$ | $-0.21$ | $-0.04$ | $+0.03$ | $-0.021$ | $-0.12$ |
+| 0.010 | $-0.042$ | $-0.17$ | $-0.04$ | $+0.02$ | $-0.021$ | $-0.09$ |
+
+- $m/N$ is flat in $S$ at both ranks: 0.0071–0.0088 at r16 and 0.0056–0.0071 at r256 over a $10\times$ range of $S$.
+- $c$ is 1.25 (r16) and 1.12 (r256) at $S = 0.008$, close to the earlier calibration.
+- $r[\lambda] \approx -0.2$ by three routes: the decomposition above ($-0.21$), the slope of the drained loss ($-0.20$) and the slope of the weight-averaged loss ($-0.25$).
+- At $S = 0.008$, $G$ is 0.0044 (r16) and 0.0046 (r256) while $m$ is $1.8\times$ larger at r256, so the larger one-step signal does not speed the mean path. This is the realised fraction $\psi$ falling with rank.
+- Near each rank's own $S^*$ the full chain reproduces the measured exponent partly by construction, since $G$ uses the slope of the loss. The informative result is where the rank dependence sits: in $\lambda$, not in $m/N$, $c$ or $\nu$.
 
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
 - 1024 + 256 draws per rank.
@@ -793,9 +813,9 @@ In the order they would change the conclusion:
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
 4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
-5. **$S$-dependence of $m/N$ from gradients.** On Llama and on Qwen r256, $m/N$ is nearly flat in $S$, against $S^{-(\kappa+\nu)}$, because $\lambda$ is not proportional to $S$ (§11). Why the mean path realises only about 4% of the first-order descent is not derived. One seed, one pair of step sizes per model.
+5. **The realised fraction $\psi$ (equivalently $\lambda$).** $m/N$ is nearly flat in $S$ on both models, because $\lambda$ is not proportional to $S$ (§11). Why the mean path realises only about 4% of the first-order descent is not derived. On Qwen $\lambda$ falls as $r^{-0.2}$ at a shared $S$ and carries the rank dependence of $S^*$, so $\psi$ is load-bearing, not explanatory. One seed per model.
 6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
-7. **Scope.** Qwen's measured exponent of $S^*$ is not resolved ($\pm 0.11$), and AdamW has no gradients at all.
+7. **Scope.** Qwen's exponent of $S^*$ rests on one data order, and AdamW has no gradients at all.
 
 ## Appendix A. The floor, equation (3)
 
