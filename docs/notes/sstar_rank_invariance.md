@@ -31,9 +31,9 @@ The gradient side gives the exponent of $S^*$:
 
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
-| from the gradient side, (5) | $-0.05$ to $-0.064$ (§11) | $-0.052$ |
+| from the gradient side, (5) | $-0.025 \pm 0.02$ (§11) | $-0.052$ |
 | from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.042$ |
-| measured | $-0.085$ | $-0.051$ |
+| measured | $-0.085 \pm 0.11$ | $-0.051$ |
 
 On Llama (5) matches the measurement only because two of its assumptions fail in opposite directions (§7):
 - the drained floor divided by $\tfrac S4 N$, the constant of (3), falls as $r^{-0.12}$.
@@ -588,13 +588,13 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 | quantity | value |
 |---|---|
 | r256 at $S = 0.00507$ and $0.00733$ (64 draws each): slope of $\ln(m/N)$ in $\ln S$ | $+0.33 \pm 0.30$ |
-| r16 at $S = 0.00806$ against r128 at $S = 0.00743$ (2048 draws, $S$ 8% apart): exponent of $m/N$ | $-0.137 \pm 0.010$ |
-| implied exponent of $S^*$, divided by $\kappa+\nu = 2.15$ | $-0.064$ |
-| the same from the least-squares $-0.11$ over r16–r128 without correction | $-0.05$ |
-| measured exponent of $S^*$, r16–r128 (estimator spread 0.035) | $-0.085$ |
+| r16 at $S = 0.00806$ against r256 at $S = 0.00733$ (64 draws each, $S$ 10% apart, corrected to a shared $S$ with the slope above): exponent of $m/N$ | $-0.054 \pm 0.04$ |
+| implied exponent of $S^*$, divided by $\kappa+\nu = 2.15$ | $-0.025 \pm 0.02$ |
+| measured exponent of $S^*$, r16–r256, with the 16–84% ranges of `docs/notes/shared_step_size.md` §1.3 | $-0.085 \pm 0.11$ |
 
 - The $S$-slope on Qwen excludes $-(\kappa+\nu) = -2.15$, so the flat dependence is not specific to Llama.
-- The gradient side under-predicts the Qwen exponent of $S^*$ by 0.02–0.035, within the spread of the measured exponent.
+- The measured exponent of $S^*$ spans r16–r256, so the prediction must too. The r16–r128 pair at 2048 draws gives $-0.064$, but over the wrong range.
+- The measured exponent is not resolved: two learning rates per factor 2 and losses within $1.5\sigma$ of each other leave its uncertainty at about 0.11, larger than the gap to the prediction.
 
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
 - 1024 + 256 draws per rank.
@@ -795,7 +795,7 @@ In the order they would change the conclusion:
 4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
 5. **$S$-dependence of $m/N$ from gradients.** On Llama and on Qwen r256, $m/N$ is nearly flat in $S$, against $S^{-(\kappa+\nu)}$, because $\lambda$ is not proportional to $S$ (§11). Why the mean path realises only about 4% of the first-order descent is not derived. One seed, one pair of step sizes per model.
 6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
-7. **Scope.** Qwen's shared-$S$ comparison rests on runs whose step sizes differ by 8%, and AdamW has no gradients at all.
+7. **Scope.** Qwen's measured exponent of $S^*$ is not resolved ($\pm 0.11$), and AdamW has no gradients at all.
 
 ## Appendix A. The floor, equation (3)
 
