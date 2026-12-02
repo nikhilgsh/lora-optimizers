@@ -1,0 +1,53 @@
+# theta held-out scoring log
+started 2026-12-02T12:05:10-05:00
+HEAD 46a04af36e69a58d82887e2c41c060d64bc07d41
+prereg docs/plans/theta_preregistration.md committed in 46a04af3: 46a04af36e69a58d82887e2c41c060d64bc07d41
+worktree agent-aa1141f5 HEAD a67471bd908f48449d1d7d9d56e1e6e8a1737252 (score_metric.py modified in its tree)
+## sha256 of model scripts (untracked ones marked U)
+e2d7ba4d0dff936c U results/theta_ladder_xf/xf_ladder.py
+53ec86eab2b2f401 U results/theta_ladder_xf/xf_fit.py
+4be0fb831811e39b U results/theta_ladder_xf/run_m3.sh
+4831136b2dca6d0b T results/bulk_spread/m3fit.py
+77d8929c1ef0d191 T results/bulk_spread/bspread_wrap.py
+b07fbda3793e3487 T results/delta_traj/traj.py
+926d7af39e7ba859 T results/late_deficit/tail.py
+8eb69d4ad6af2119 T results/head_xf/v5_head_xf.py
+da50ea92f32e4ed9 T results/head_xf/attn.json
+871731ca11ec34aa T results/head_xf/mlp.json
+3a7c43735ce91df9 T results/matched_states/ladder.py
+56488d2964ec03b2 T results/matched_states/mspec_ladder.py
+5d0653710bfb757c T results/matched_states/run_slq.sh
+33b79d791084d733 T results/nonmyopic/nm.py
+81a8b6c5b663ff5c T lora_playground/precond_sharpness.py
+80928650766816eb T lora_playground/optim.py
+0f02a10060bf4f86 T lora_playground/applied_metric.py
+f34e3d5e520b916f U .claude/worktrees/agent-aa1141f5a2cd097b3/scripts/diag/score_metric.py
+01a0ac1c7110a0ee U .claude/worktrees/agent-aa1141f5a2cd097b3/lora_playground/metric_score.py
+30a3efc80d4adb5f U .claude/worktrees/agent-aa1141f5a2cd097b3/lora_playground/metric_score_full.py
+0f02a10060bf4f86 U .claude/worktrees/agent-aa1141f5a2cd097b3/lora_playground/applied_metric.py
+## Assembly fixed before any unit runs or any prediction is computed (the pre-registration does not spell these out)
+A1 per-arm model loss at step t, spectrum held at the arm's s4500 state:
+   L(t) = L_bulk(t) + L_res(t) + L_sig(t)
+   L_bulk: power law fit_powerlaw to the 8-probe cross-fit (tau, mu2, mu3) (m3fit.py functions as exec'd by xf_fit.py), grid
+           loss as xf_fit.loss_pl, EMA-Nesterov e_grid (beta 0.9, eta_t = 1 - t/9000, c = 1), evaluated at t in TS.
+   L_res:  20 count-1 nodes, eigenvalues of T_B from the k64 SLQ unit (seed 1000) at the same state and metric (xf_fit.resolved).
+   L_sig:  remaining head reservoir sum R0 exp(-Z(t)), traj.py signal_traj form with the run's nu = 0.0706 normalisation
+           (ladder.py signal_final at t = T), per-module b_xf and m pooled (xf_fit 'total'); y[R] from the state's fx file.
+   TS = 2000, 4500, 7000, 9000 (the pre-registered steps). Evaluating the frozen recursions at these t is the only extension.
+A2 H1: Delta(t) = L_l1[delta=1e-4](t) - L_l1[own, delta=1e-8](t), both at sharpen_decay/lin_cand_l1_lr0.12 s4500, paired probes.
+   metrics: xf_ladder / mspec_ladder MS_METRIC=th0.0001 vs own; fx rules l1d4 vs l1 (score_metric.py built-ins).
+   measured: results/polon_ablate/run2.out - results/long_pair/lin_cand_l1_lr0.12.out at the same steps.
+A3 H2: L_l1[own] @ l1 s4500 - L_polon[th0.0001] @ polon_seed1/polon s4500 at t = 9000 (two states, unpaired).
+   polon inputs from disk: theta_ladder_xf/m3_s4500_th0.0001.json (matched lr-0.12 Nesterov state, the rerun of run0),
+   matched_states/k64_polon_s4500_th0.0001_p1000.json, matched_states/fx_s4500_polon.pt rule 'polon'.
+   NOT bulk_spread/m3_polon.json: that state is lr 0.19, nu 0.0526, not Nesterov (lr_now 0.095 in its json), so it is
+   not the run0 recipe; using it would need traj.py's c = 0.545 rescale, which is not part of the frozen per-state model.
+   measured: lin_cand_l1_lr0.12.out - polon_ablate/run0.out at 9000.
+A4 H3: L_cand[own] - L_cand[polonrule] at sharpen_decay/lin_cand_lr0.12 s4500, paired; sign at 9000.
+   signal y: worktree fx_s4500_cand.pt rules cand / polon4 (ladder.py FXNAME mapping, as matched_states did).
+   measured: lin_cand_lr0.12.out - polon_ablate/run0.out and - polon_seed1/ref.out.
+A5 tolerance per pre-reg: |pred - meas| <= max(7e-4, 0.3 |pred|) at every step, and sign(pred) = sign(meas) at 9000.
+A6 step 7500 states not used: the frozen model holds the spectrum at s4500 (traj.py / xf_fit); a second state would be a model change.
+## Submission (subagent hands back here; parent scores when units finish)
+alloc jobs 7594263 (ho_a), 7594264 (ho_b), 7594265 (ho_c); PD on capacity (rtxblackwell 0 free at 12:10)
+score: OMP_NUM_THREADS=4 python results/theta_holdout/score.py  (selftest passed: signal d8 - polon at T = +1.4233e-03, matches ladder.json)

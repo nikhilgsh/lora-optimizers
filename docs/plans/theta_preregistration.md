@@ -25,3 +25,14 @@ The outcomes were seen in this project but were not inputs to the model; this is
 Each check passes if every predicted value lies within max(7e-4, 0.3·|prediction|) of the measured value and the sign
 at step 9000 matches (H3: sign only). The model is validated only if all three pass. Then the θ training run gets its
 own frozen prediction of L_θ(t) − L_polon(t) at 2000, 4500, 7000, 9000 under the same rule.
+
+## Addendum before scoring
+
+Recorded before any check was scored (`results/theta_holdout/scoring.log`, model files frozen by sha256 there).
+- H2 is computed as the ℓ=1 arm's model loss at its own s4500 state minus polon's at the matched polon_seed1 s4500
+  state, at t = 9000, unpaired.
+- H3 is NOT computable as registered: its signal term needs polon's rule at the candidate state, and the available
+  stand-in (polon4) differs from polon's own rule by more than the term itself (`results/matched_states/README.md`).
+  H3 is reported for information only and does not enter the verdict. The verdict needs H1 and H2.
+- The polon reference state is the matched lr-0.12/Nesterov polon_seed1 s4500, not the lr-0.19 state.
+- The spectrum is held at s4500 for all predicted steps.
