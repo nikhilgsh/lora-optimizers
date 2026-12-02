@@ -74,6 +74,21 @@ Next measurements, cheapest first:
 3. Two runs (polon and δ = 1e-8, lr 0.12, Nesterov, checkpoints at 2000/4500/7500/8500): matched-state spectra plus a
    second ablation seed.
 
+## Late-deficit investigation (matched rerun states, polon_seed1)
+
+- Effective lr is shared: ε_eff(δ = 1e-8)/ε_eff(δ = 1e-4) moves < 1% from step 2000 to 8500 (`results/eff_gain/`).
+- polon's diagonal statistic q is static from 2000 to 8500 (fraction with q/max q < 1e-4: 2.4% → 2.6%).
+- Late bulk signal has the right sign but is 10–20× too small (`results/bulk_signal/`).
+- The model's δ noise difference sat on one lumped Lanczos node (all 1.8e8 bulk directions at z ≈ 0.8), which never
+  anneals by construction (`results/late_deficit/lump.log`). The measured tail drop needs it to anneal like η_t.
+- Cross-fit bulk moments (`results/bulk_spread/`): the bulk trace sits on ~0.6% of directions at z ≈ 130–140. A
+  two-moment (gamma) bulk gives the right sign and timing of the late δ rise but over-anneals 2.5–5× and puts polon's
+  noise tail drop at ~2× the measured total. The truth lies between the lump and the two-moment shape; a resolved
+  bulk density (deflated cross-fit Lanczos) is the pending test.
+- θ ladder at matched s4500 (`results/matched_states/`): resolved nodes contribute ≤ 6e-5 per rung; with the lumped
+  node the ladder favours less damping, without it the head signal favours more. No θ until the bulk is resolved.
+- Effective-lr diagnostics are now logged by default for polon-family runs (commit 4e196fb4).
+
 ## Harness guards added
 
 `selection_split` hook (`# SPLIT:` required when a script selects directions and measures per-sample data),

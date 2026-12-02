@@ -1,0 +1,44 @@
+traj.py:67: RuntimeWarning: overflow encountered in multiply
+traj.py:68: RuntimeWarning: overflow encountered in multiply
+traj.py:67: RuntimeWarning: invalid value encountered in multiply
+traj.py:68: RuntimeWarning: invalid value encountered in multiply
+traj.py:69: RuntimeWarning: invalid value encountered in multiply
+[check] dL_noise(d8-polon) at T, c=1: closed form -6.2926e-03 | discrete SGD -6.2932e-03 | discrete EMA-Nesterov -6.2923e-03  (0.5s for 2 recursions over 300 nodes)
+== 1. measured D(t) = L(t) - L(9000); dD = D_d8 - D_polon (negative = d8 drops less in the tail)
+  orig(seed0)  t= 2000 L_polon 0.42289 L_d8 0.42069 gap -2.20e-03 | D_polon 7.9001e-02 D_d8 7.5770e-02 dD -3.23e-03
+  orig(seed0)  t= 3500 L_polon 0.39476 L_d8 0.39194 gap -2.81e-03 | D_polon 5.0869e-02 D_d8 4.7023e-02 dD -3.85e-03
+  orig(seed0)  t= 5000 L_polon 0.37515 L_d8 0.37422 gap -9.24e-04 | D_polon 3.1261e-02 D_d8 2.9303e-02 dD -1.96e-03
+  orig(seed0)  t= 6000 L_polon 0.36381 L_d8 0.36392 gap +1.07e-04 | D_polon 1.9923e-02 D_d8 1.8996e-02 dD -9.27e-04
+  orig(seed0)  t= 7000 L_polon 0.35497 L_d8 0.35515 gap +1.81e-04 | D_polon 1.1085e-02 D_d8 1.0232e-02 dD -8.53e-04
+  orig(seed0)  t= 8000 L_polon 0.34745 L_d8 0.34811 gap +6.58e-04 | D_polon 3.5661e-03 D_d8 3.1894e-03 dD -3.77e-04
+  orig(seed0)  t= 9000 L_polon 0.34389 L_d8 0.34492 gap +1.03e-03 | D_polon 0.0000e+00 D_d8 0.0000e+00 dD +0.00e+00
+  rerun(seed1) t= 2000 L_polon 0.42201 L_d8 0.42068 gap -1.33e-03 | D_polon 7.7446e-02 D_d8 7.6006e-02 dD -1.44e-03
+  rerun(seed1) t= 3500 L_polon 0.39411 L_d8 0.39222 gap -1.89e-03 | D_polon 4.9555e-02 D_d8 4.7554e-02 dD -2.00e-03
+  rerun(seed1) t= 5000 L_polon 0.37501 L_d8 0.37412 gap -8.93e-04 | D_polon 3.0452e-02 D_d8 2.9448e-02 dD -1.00e-03
+  rerun(seed1) t= 6000 L_polon 0.36459 L_d8 0.36370 gap -8.95e-04 | D_polon 2.0034e-02 D_d8 1.9028e-02 dD -1.01e-03
+  rerun(seed1) t= 7000 L_polon 0.35583 L_d8 0.35503 gap -8.02e-04 | D_polon 1.1269e-02 D_d8 1.0354e-02 dD -9.14e-04
+  rerun(seed1) t= 8000 L_polon 0.34819 L_d8 0.34801 gap -1.77e-04 | D_polon 3.6314e-03 D_d8 3.3422e-03 dD -2.89e-04
+  rerun(seed1) t= 9000 L_polon 0.34456 L_d8 0.34467 gap +1.12e-04 | D_polon 0.0000e+00 D_d8 0.0000e+00 dD +0.00e+00
+
+== 2. model case as_run (c=1.0000): per-arm noise L_n(t), signal reservoir L_s(t) (mean over 5 rule seeds)
+  t= 2000 Ln polon 4.889e-02 d8 4.323e-02 (Δ -5.65e-03) | Ls polon 1.309e-02 d8 1.492e-02 (Δ +1.83e-03) | Dn polon -1.396e-02 d8 -1.333e-02 | Ds polon 1.178e-02 d8 1.224e-02 | dD_model +1.10e-03 (noise +6.38e-04, sig +4.66e-04)
+  t= 3500 Ln polon 6.230e-02 d8 5.539e-02 (Δ -6.91e-03) | Ls polon 5.044e-03 d8 6.697e-03 (Δ +1.65e-03) | Dn polon -5.513e-04 d8 -1.173e-03 | Ds polon 3.728e-03 d8 4.018e-03 | dD_model -3.31e-04 (noise -6.22e-04, sig +2.91e-04)
+  t= 5000 Ln polon 6.650e-02 d8 5.940e-02 (Δ -7.10e-03) | Ls polon 2.605e-03 d8 4.110e-03 (Δ +1.50e-03) | Dn polon 3.645e-03 d8 2.842e-03 | Ds polon 1.289e-03 d8 1.431e-03 | dD_model -6.60e-04 (noise -8.03e-04, sig +1.42e-04)
+  t= 6000 Ln polon 6.640e-02 d8 5.948e-02 (Δ -6.92e-03) | Ls polon 1.923e-03 d8 3.362e-03 (Δ +1.44e-03) | Dn polon 3.548e-03 d8 2.918e-03 | Ds polon 6.058e-04 d8 6.827e-04 | dD_model -5.53e-04 (noise -6.30e-04, sig +7.69e-05)
+  t= 7000 Ln polon 6.517e-02 d8 5.851e-02 (Δ -6.66e-03) | Ls polon 1.557e-03 d8 2.952e-03 (Δ +1.40e-03) | Dn polon 2.316e-03 d8 1.946e-03 | Ds polon 2.400e-04 d8 2.734e-04 | dD_model -3.36e-04 (noise -3.70e-04, sig +3.33e-05)
+  t= 8000 Ln polon 6.367e-02 d8 5.726e-02 (Δ -6.42e-03) | Ls polon 1.370e-03 d8 2.740e-03 (Δ +1.37e-03) | Dn polon 8.192e-04 d8 6.956e-04 | Ds polon 5.361e-05 d8 6.145e-05 | dD_model -1.16e-04 (noise -1.24e-04, sig +7.84e-06)
+  t= 9000 Ln polon 6.285e-02 d8 5.656e-02 (Δ -6.29e-03) | Ls polon 1.317e-03 d8 2.679e-03 (Δ +1.36e-03) | Dn polon 0.000e+00 d8 0.000e+00 | Ds polon 0.000e+00 d8 0.000e+00 | dD_model +0.00e+00 (noise +0.00e+00, sig +0.00e+00)
+  share of L_noise(t) gone by 9000, t=3500: polon -0.009, d8 -0.021; Δn(9000)/Δn(t) 0.910
+  share of L_noise(t) gone by 9000, t=5000: polon 0.055, d8 0.048; Δn(9000)/Δn(t) 0.887
+
+== 2. model case lr0.12_nest (c=0.5453): per-arm noise L_n(t), signal reservoir L_s(t) (mean over 5 rule seeds)
+  t= 2000 Ln polon 1.657e-02 d8 1.461e-02 (Δ -1.96e-03) | Ls polon 2.715e-02 d8 2.894e-02 (Δ +1.79e-03) | Dn polon -6.682e-03 d8 -6.056e-03 | Ds polon 2.144e-02 d8 2.155e-02 | dD_model +7.35e-04 (noise +6.26e-04, sig +1.10e-04)
+  t= 3500 Ln polon 2.157e-02 d8 1.906e-02 (Δ -2.51e-03) | Ls polon 1.434e-02 d8 1.618e-02 (Δ +1.84e-03) | Dn polon -1.676e-03 d8 -1.607e-03 | Ds polon 8.637e-03 d8 8.794e-03 | dD_model +2.26e-04 (noise +6.95e-05, sig +1.56e-04)
+  t= 5000 Ln polon 2.364e-02 d8 2.094e-02 (Δ -2.71e-03) | Ls polon 9.137e-03 d8 1.091e-02 (Δ +1.78e-03) | Dn polon 3.944e-04 d8 2.701e-04 | Ds polon 3.430e-03 d8 3.526e-03 | dD_model -2.91e-05 (noise -1.24e-04, sig +9.52e-05)
+  t= 6000 Ln polon 2.398e-02 d8 2.127e-02 (Δ -2.71e-03) | Ls polon 7.413e-03 d8 9.149e-03 (Δ +1.74e-03) | Dn polon 7.327e-04 d8 5.989e-04 | Ds polon 1.707e-03 d8 1.762e-03 | dD_model -7.85e-05 (noise -1.34e-04, sig +5.53e-05)
+  t= 7000 Ln polon 2.384e-02 d8 2.116e-02 (Δ -2.67e-03) | Ls polon 6.408e-03 d8 8.113e-03 (Δ +1.71e-03) | Dn polon 5.855e-04 d8 4.929e-04 | Ds polon 7.015e-04 d8 7.265e-04 | dD_model -6.76e-05 (noise -9.26e-05, sig +2.50e-05)
+  t= 8000 Ln polon 2.348e-02 d8 2.087e-02 (Δ -2.62e-03) | Ls polon 5.867e-03 d8 7.553e-03 (Δ +1.69e-03) | Dn polon 2.323e-04 d8 1.974e-04 | Ds polon 1.600e-04 d8 1.660e-04 | dD_model -2.89e-05 (noise -3.49e-05, sig +6.03e-06)
+  t= 9000 Ln polon 2.325e-02 d8 2.067e-02 (Δ -2.58e-03) | Ls polon 5.707e-03 d8 7.387e-03 (Δ +1.68e-03) | Dn polon 0.000e+00 d8 0.000e+00 | Ds polon 0.000e+00 d8 0.000e+00 | dD_model +0.00e+00 (noise +0.00e+00, sig +0.00e+00)
+  share of L_noise(t) gone by 9000, t=3500: polon -0.078, d8 -0.084; Δn(9000)/Δn(t) 1.028
+  share of L_noise(t) gone by 9000, t=5000: polon 0.017, d8 0.013; Δn(9000)/Δn(t) 0.954
+TAIL_OK

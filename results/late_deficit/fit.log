@@ -1,0 +1,2 @@
+orig: p=1: s +1.29e-03 A -4.88e-03 rms 4.2e-04 | free p: s +1.31e-03 A -4.87e-03 p 0.99 rms 4.2e-04 | std of gap 1.2e-03
+rerun: p=1: s -6.64e-05 A -2.24e-03 rms 3.3e-04 | free p: s +3.01e-04 A -2.31e-03 p 0.59 rms 3.1e-04 | std of gap 6.2e-04

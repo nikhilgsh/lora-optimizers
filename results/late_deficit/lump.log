@@ -1,0 +1,42 @@
+== (1) seed 1000: ΔL_noise(T) d8 - polon (c = 1, closed form) by Lanczos steps m
+   m | L polon (z<1 part) | L d8 (z<1 part) | ΔL total | ΔL z<1 | z<1 share of ΔL
+  10 | 6.3084e-02 (6.2785e-02) | 5.6269e-02 (5.5939e-02) | -6.815e-03 | -6.846e-03 | 1.005
+  20 | 6.2942e-02 (6.2611e-02) | 5.6088e-02 (5.5682e-02) | -6.854e-03 | -6.928e-03 | 1.011
+  30 | 6.2731e-02 (6.2360e-02) | 5.5838e-02 (5.5378e-02) | -6.893e-03 | -6.982e-03 | 1.013
+  40 | 6.2560e-02 (6.2151e-02) | 5.5770e-02 (5.5274e-02) | -6.791e-03 | -6.876e-03 | 1.013
+
+== (2) z<1 nodes per metric (Ritz λ of T_B, z = zfac λ, weight w, D*w = eigen-count it stands for, loss share)
+  m=20 polon    n(z<1)=1/20, Σw(z<1)=0.9998, share of L: 0.995
+      λ 4.686e-05 z 0.844 w 9.998e-01 D·w 1.803e+08 L-share 0.995
+  m=20 polon_d8 n(z<1)=1/20, Σw(z<1)=0.9998, share of L: 0.993
+      λ 4.347e-05 z 0.782 w 9.998e-01 D·w 1.803e+08 L-share 0.993
+  m=20 I        n(z<1)=0/20, Σw(z<1)=0.0000, share of L: 0.000
+  m=40 polon    n(z<1)=1/40, Σw(z<1)=0.9998, share of L: 0.993
+      λ 4.664e-05 z 0.840 w 9.998e-01 D·w 1.803e+08 L-share 0.993
+  m=40 polon_d8 n(z<1)=1/40, Σw(z<1)=0.9997, share of L: 0.991
+      λ 4.327e-05 z 0.779 w 9.997e-01 D·w 1.803e+08 L-share 0.991
+  m=40 I        n(z<1)=0/40, Σw(z<1)=0.0000, share of L: 0.000
+
+== (3) Lanczos-free bulk check: z̄ from Hutchinson tr M_B and cross-fit bulk mass; Jensen lower bound on bulk L
+  polon    seed 1000 trM_B 8.6470e+03 bulk mass 0.9726 z̄ 0.8394 | Jensen bulk L 6.2143e-02 | quadrature z<1 L (20 steps) 6.2611e-02
+  polon    seed 1001 trM_B 8.7646e+03 bulk mass 0.9718 z̄ 0.8501 | Jensen bulk L 6.3373e-02 | quadrature z<1 L (20 steps) 6.3382e-02
+  polon    seed 1002 trM_B 8.7837e+03 bulk mass 0.9716 z̄ 0.8518 | Jensen bulk L 6.3567e-02 | quadrature z<1 L (20 steps) 6.3575e-02
+  polon    seed 1003 trM_B 8.6910e+03 bulk mass 0.9662 z̄ 0.8381 | Jensen bulk L 6.1998e-02 | quadrature z<1 L (20 steps) 6.2007e-02
+  polon    seed 1004 trM_B 8.4939e+03 bulk mass 0.9774 z̄ 0.8286 | Jensen bulk L 6.0910e-02 | quadrature z<1 L (20 steps) 6.0915e-02
+  polon_d8 seed 1000 trM_B 8.0492e+03 bulk mass 0.9692 z̄ 0.7786 | Jensen bulk L 5.5264e-02 | quadrature z<1 L (20 steps) 5.5682e-02
+  polon_d8 seed 1001 trM_B 8.1718e+03 bulk mass 0.9752 z̄ 0.7954 | Jensen bulk L 5.7144e-02 | quadrature z<1 L (20 steps) 5.7151e-02
+  polon_d8 seed 1002 trM_B 8.2350e+03 bulk mass 0.9737 z̄ 0.8003 | Jensen bulk L 5.7698e-02 | quadrature z<1 L (20 steps) 5.7705e-02
+  polon_d8 seed 1003 trM_B 8.1162e+03 bulk mass 0.9683 z̄ 0.7844 | Jensen bulk L 5.5909e-02 | quadrature z<1 L (20 steps) 5.5917e-02
+  polon_d8 seed 1004 trM_B 7.9242e+03 bulk mass 0.9774 z̄ 0.7731 | Jensen bulk L 5.4643e-02 | quadrature z<1 L (20 steps) 5.4649e-02
+  I        seed 1000 trM_B 1.7500e+04 bulk mass 0.0000 z̄ 0.0000 | Jensen bulk L 0.0000e+00 | quadrature z<1 L (20 steps) 0.0000e+00
+  I        seed 1001 trM_B 1.7287e+04 bulk mass 0.0000 z̄ 0.0000 | Jensen bulk L 0.0000e+00 | quadrature z<1 L (20 steps) 0.0000e+00
+  I        seed 1002 trM_B 1.7791e+04 bulk mass 0.0000 z̄ 0.0000 | Jensen bulk L 0.0000e+00 | quadrature z<1 L (20 steps) 0.0000e+00
+  I        seed 1003 trM_B 1.7339e+04 bulk mass 0.0000 z̄ 0.0000 | Jensen bulk L 0.0000e+00 | quadrature z<1 L (20 steps) 0.0000e+00
+  I        seed 1004 trM_B 1.7406e+04 bulk mass 0.0000 z̄ 0.0000 | Jensen bulk L 0.0000e+00 | quadrature z<1 L (20 steps) 0.0000e+00
+  paired d8 - polon by seed (Jensen bound Δ | quadrature z<1 Δ):
+    seed 1000: -6.879e-03 | -6.928e-03   (trM_B ratio d8/polon 0.9309)
+    seed 1001: -6.229e-03 | -6.231e-03   (trM_B ratio d8/polon 0.9324)
+    seed 1002: -5.869e-03 | -5.870e-03   (trM_B ratio d8/polon 0.9375)
+    seed 1003: -6.089e-03 | -6.090e-03   (trM_B ratio d8/polon 0.9339)
+    seed 1004: -6.267e-03 | -6.266e-03   (trM_B ratio d8/polon 0.9329)
+LUMP_OK
