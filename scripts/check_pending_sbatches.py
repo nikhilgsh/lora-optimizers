@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Refuse pending sbatches whose `--ntasks=N` undershoots `# CELLS: M`
-**only when M ≤ QOS_CAP** (default 24) and there's no QOS-clamp reason
+**only when M ≤ QOS_CAP** (default 16) and there's no QOS-clamp reason
 to leave parallelism on the table.
 
 Three failure modes vs three responses:
@@ -11,14 +11,14 @@ Three failure modes vs three responses:
      (CELLS/ntasks rounds → 1 round).
 
   2. Large grid, ntasks < CELLS (M > QOS_CAP):  WARN (don't refuse).
-     Legitimate QOS clamp: a 40-cell grid genuinely needs --ntasks≤24
+     Legitimate QOS clamp: a 40-cell grid genuinely needs --ntasks≤16
      and queues remaining cells through later rounds. Surfaces the
      wall-time / round count so the user can sanity-check.
 
   3. ntasks > CELLS (any size):                  REFUSE.
      Reserves idle GPU slots. Always a mistake.
 
-Override: FORCE_NTASKS_MISMATCH=1. QOS cap: QOS_CAP env var (default 24).
+Override: FORCE_NTASKS_MISMATCH=1. QOS cap: QOS_CAP env var (default 16, the gpu QoS per-user cap).
 
 Convention: every pending sbatch declares `# CELLS: N` near `# ETA: H`.
 Sbatches missing the header are flagged (not refused) so the convention
@@ -75,7 +75,7 @@ def _duplicate_param_file_msgs() -> list[str]:
 def main() -> int:
     if not PENDING.exists():
         return 0
-    qos_cap = int(os.environ.get("QOS_CAP", "24"))
+    qos_cap = int(os.environ.get("QOS_CAP", "16"))
     refuse_msgs: list[str] = []
     warn_msgs: list[str] = []
     missing_header: list[str] = []

@@ -8,7 +8,7 @@
 #SBATCH --error=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.err
 
 # gpuxl H200 (workergpu[301-324]). Separate QoS from `-p gpu` — gpuxl cap is
-# gres/gpu=64 vs gpu's 24, so jobs here don't count against the saturated gpu
+# gres/gpu=32 vs gpu's 16, so jobs here don't count against the saturated gpu
 # cap (use to dodge QOSMaxGRESPerUser). rocky9 reservation is REQUIRED (it
 # covers the gpuxl h100+h200 pools). gpuxl enforces a 4-GPU MINIMUM per job
 # (QOSMinGRES) — never submit <4 GPUs here.
