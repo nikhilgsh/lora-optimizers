@@ -1,0 +1,11 @@
+THETA_SWEEP_START smoke_raw_th3e-3 host=ccmlin052.flatironinstitute.org job=local gpu=NVIDIA RTX A6000 resume=0
+THETA_SWEEP_YIELD smoke_raw_th3e-3 (multiqueue handoff)
+SEG1_RC=76
+{"ckpt_dir": "/mnt/ceph/users/nghosh/lora_ckpt/theta_sweep_smoke/raw/ckpt_step10", "from_job": "none", "step": 10, "time": 1796232251.2312388}
+THETA_SWEEP_START smoke_raw_th3e-3 host=ccmlin052.flatironinstitute.org job=local gpu=NVIDIA RTX A6000 resume=1
+THETA_SWEEP_EXIT smoke_raw_th3e-3 rc=0 evals=3 (expect >= 3) damping_active_lines=2 missing_ckpts=[] kept=ckpt_step20 
+SEG2_RC=0
+THETA_SWEEP_START smoke_wh_th3e-3 host=ccmlin052.flatironinstitute.org job=local gpu=NVIDIA RTX A6000 resume=0
+THETA_SWEEP_EXIT smoke_wh_th3e-3 rc=0 evals=3 (expect >= 3) damping_active_lines=1 missing_ckpts=[] kept=ckpt_step20 
+WH_RC=0
+SMOKE_DONE
