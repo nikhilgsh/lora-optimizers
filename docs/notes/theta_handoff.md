@@ -88,6 +88,12 @@ Next measurements, cheapest first:
 - θ ladder at matched s4500 (`results/matched_states/`): resolved nodes contribute ≤ 6e-5 per rung; with the lumped
   node the ladder favours less damping, without it the head signal favours more. No θ until the bulk is resolved.
 - Effective-lr diagnostics are now logged by default for polon-family runs (commit 4e196fb4).
+- Bulk density (`results/bulk_spread/README.md`): deflated Lanczos on one GN set and symmetrized cross-fit Lanczos both
+  fail to resolve it. Cross-fit moments τ, μ₂, μ₃ (z₃ ≈ 26 z₂) admit a lump + spikes shape and a power law
+  n(λ) ∝ λ^−2.33; the measured per-arm tail drops rule out lump + spikes (~6× too small) and keep the power law. Under
+  it the model's δ gap anneals (retained 0.66 from 5000 to 9000) and dD(5000) = −1.7e-3 against measured −1.0 to
+  −2.0e-3. The model's components are consistent with the data once the bulk is spread; the shape is inferred, not
+  measured, and the model accounts for ~0.74 of the measured tail drop.
 
 ## Harness guards added
 
