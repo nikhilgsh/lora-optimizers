@@ -1,0 +1,4 @@
+bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh raw 3e-4 raw_th3e-4 >> /mnt/home/nghosh/lora/results/theta_sweep/raw_th3e-4.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh raw 3e-3 raw_th3e-3 >> /mnt/home/nghosh/lora/results/theta_sweep/raw_th3e-3.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh whitened 3e-4 wh_th3e-4 >> /mnt/home/nghosh/lora/results/theta_sweep/wh_th3e-4.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh whitened 3e-3 wh_th3e-3 >> /mnt/home/nghosh/lora/results/theta_sweep/wh_th3e-3.launcher.log 2>&1
