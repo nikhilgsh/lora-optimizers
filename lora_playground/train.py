@@ -994,7 +994,8 @@ def make_parser():
                         help="GaLore update scale factor.")
     parser.add_argument("--log_basic_diagnostics", action=argparse.BooleanOptionalAction, default=True,
                         help="Cheap per-step probes: norms, sat_frac, cond(S_A), cond(S_B), "
-                             "adam_gauge_residual, lambda_dir_gain, cross-coupling magnitudes. "
+                             "adam_gauge_residual, lambda_dir_gain, cross-coupling magnitudes; merged-Frobenius-rule "
+                             "optimizers add `eff_lr` (||u||, ||step||, s, lr, eps_eff per module type). "
                              "~2%% wall. ON by default. Disable with --no-log_basic_diagnostics "
                              "for absolute throughput.")
     parser.add_argument("--log_heavy_diagnostics", action=argparse.BooleanOptionalAction, default=False,

@@ -1039,6 +1039,65 @@ def _emit_batched_optim_diagnostics(
     if _is_main_process():
         print(json.dumps(payload, sort_keys=True), flush=True)
 
+# Effective-lr diagnostics of the merged Frobenius rule (CurvatureWhitenLoRA cw_merged_fro), per pair and side:
+# u = the direction fed to merged_fro_step (W_A, W_B; the standard rule's step under cw_merged_keep_split),
+# Δ = the applied step, s = the merged scale, ε_eff = ||Δ||_F / ||u||_F. Logged as median/q10/q90 per module type.
+EFF_LR_FIELDS = ("u_norm_A", "u_norm_B", "step_norm_A", "step_norm_B", "s", "eps_eff_A", "eps_eff_B")
+
+
+def _pair_module_types(model, adapter_name, n):
+    """Per LoRA pair, its module type (the last dotted name component: q_proj, down_proj, ...); "all" for every
+    pair when the named walk does not line up with the pairs."""
+    names = [nm for _, _, nm in collect_lora_pairs_named(model, adapter_name)]
+    if len(names) != n:
+        return ["all"] * n
+    return [nm.split("[")[0].rsplit(".", 1)[-1] for nm in names]
+
+
+@torch.no_grad()
+def _eff_lr_norms(uA, uB, dA, dB, s, w_scale=None):
+    """(5, n) fp32 rows ||u_A||, ||u_B||, ||Δ_A||, ||Δ_B||, s for stacked pairs. w_scale (cw_step_fuse mgram16w):
+    u holds W times the per-pair scales, divided back out here."""
+    nuA = torch.linalg.vector_norm(uA.float(), dim=(-2, -1))
+    nuB = torch.linalg.vector_norm(uB.float(), dim=(-2, -1))
+    if w_scale is not None:
+        nuA, nuB = nuA / w_scale[0].float().reshape(-1), nuB / w_scale[1].float().reshape(-1)
+    ndA = torch.linalg.vector_norm(dA.float(), dim=(-2, -1))
+    ndB = torch.linalg.vector_norm(dB.float(), dim=(-2, -1))
+    return torch.stack([nuA, nuB, ndA, ndB, s.float().reshape(-1)]).detach()
+
+
+def _eff_lr_summary(buf, module_types, lr):
+    """buf: [(pair indices, (5, n) tensor from _eff_lr_norms)] of one step. Returns (per-pair dict, summary) with
+    summary = {"lr", "n_pairs", "by_module": {type: {field: {median, q10, q90}}}, "all": {...}}; one host copy."""
+    idxs = [i for ix, _ in buf for i in ix]
+    m = torch.cat([v for _, v in buf], dim=1).cpu()
+    nuA, nuB, ndA, ndB, s = m.unbind(0)
+    nan = torch.full_like(nuA, float("nan"))
+    cols = {"u_norm_A": nuA, "u_norm_B": nuB, "step_norm_A": ndA, "step_norm_B": ndB, "s": s,
+            "eps_eff_A": torch.where(nuA > 0, ndA / nuA.clamp_min(1e-30), nan),
+            "eps_eff_B": torch.where(nuB > 0, ndB / nuB.clamp_min(1e-30), nan)}
+    types = [module_types[i] if module_types is not None else "all" for i in idxs]
+    per_pair = {"pair": idxs, "module": types, **{k: v.tolist() for k, v in cols.items()}}
+
+    def q3(sel):
+        out = {}
+        for k in EFF_LR_FIELDS:
+            v = cols[k][sel]
+            v = v[~torch.isnan(v)].double()
+            out[k] = ({"median": float("nan"), "q10": float("nan"), "q90": float("nan")} if v.numel() == 0 else
+                      dict(zip(("q10", "median", "q90"),
+                               torch.quantile(v, torch.tensor([0.1, 0.5, 0.9], dtype=v.dtype)).tolist())))
+        return out
+
+    by_module = {}
+    for t in dict.fromkeys(types):
+        by_module[t] = q3(torch.tensor([x == t for x in types]))
+    lr_v = lr.item() if isinstance(lr, torch.Tensor) else float(lr)
+    return per_pair, {"lr": lr_v, "n_pairs": len(idxs), "by_module": by_module,
+                      "all": q3(torch.ones(len(types), dtype=torch.bool))}
+
+
 # What fills CurvatureWhitenLoRA's two r x r slots (C_B, C_A). See the `precond`
 # block in CurvatureWhitenLoRA.__init__ for the equations; the four branches share
 # one (P, Q), one set of p/q updates, and one magnitude rule, and differ only here.
@@ -2027,6 +2086,12 @@ class CurvatureWhitenLoRA(Optimizer):
         super().__init__([{"params": params, "lr": lr}], {})
         self.pairs = pairs
         self.eps = eps
+        # merged-rule effective-lr diagnostics (EFF_LR_FIELDS): each pair's module type, the grouping key;
+        # _eff_lr_buf collects one diagnostics step's norms, _last_eff_lr holds that step's per-pair values.
+        self._pair_module_types = (_pair_module_types(model, adapter_name, len(pairs))
+                                   if log_basic_diagnostics else None)
+        self._eff_lr_buf = []
+        self._last_eff_lr = None
         # head_split_msign (default "off" = unchanged): "qk" replaces the B-side msign of the q_proj
         # and k_proj pairs by a per-attention-head msign over each head's (head_dim x r) row block
         # of z_B (`_head_split_B`); every other pair, the A side, the metric and the magnitude rule
@@ -2852,6 +2917,7 @@ class CurvatureWhitenLoRA(Optimizer):
         self._last_cw_diag_records = []
         self._last_cw_shadow_batches = []
         self._last_cw_heldout_directions = {}
+        self._eff_lr_buf = []
         _timer = getattr(self, "_step_timer", None)
         if _timer: _timer.start("cw_pairstep")
         if self.cw_mfro_gram_resync:
@@ -2920,7 +2986,11 @@ class CurvatureWhitenLoRA(Optimizer):
             records = self._last_cw_diag_records
             if not records:
                 records = [factor_diagnostics(A, B) for (A, B) in self.pairs]
-            _emit_optim_diagnostics(step_count, records)
+            eff = None
+            if self._eff_lr_buf:        # merged rule: effective-lr summary in the same optim_step event
+                self._last_eff_lr, eff = _eff_lr_summary(self._eff_lr_buf, self._pair_module_types, lr)
+                eff = {"eff_lr": eff}
+            _emit_optim_diagnostics(step_count, records, metadata=eff)
         if self._last_cw_shadow_batches:
             heldout_keys = tuple(
                 key
@@ -4809,6 +4879,9 @@ class CurvatureWhitenLoRA(Optimizer):
             if self.cw_merged_fro:
                 # merged Frobenius rule (see __init__ and merged_fro_step): unit-Frobenius directions W_A, W_B
                 # (LoRA+ multiplier on B before s), one per-pair s = lr / ||scale (B dA + dB A)||_F
+                # u (effective-lr diagnostics): the direction merged_fro_step normalizes
+                _eff_u = (((-dA, -dB) if (self.cw_merged_keep_split and not self._mfro_reuse) else (WA, WB))
+                          if diag_due else None)
                 if self._mfro_reuse:            # cw_mfro_s_every: last recompute step's s / lr, fresh ||W||
                     dA, dB, s_m, hit = self._mfro_s_reuse_step(idxs, WA, WB, lr)
                 elif self.cw_merged_keep_split:   # the standard rule's dA, dB (LoRA+ already in dB), one common s
@@ -4832,6 +4905,11 @@ class CurvatureWhitenLoRA(Optimizer):
                         state=(self._mfro_grams[tuple(idxs)] if self.cw_mfro_gram_resync else None))
                 if self.cw_mfro_s_every > 1 and not self._mfro_reuse:
                     self._mfro_s_store(idxs, s_m, hit, lr)
+                if diag_due and not torch.compiler.is_compiling():     # read-only: norms of u and the step
+                    self._eff_lr_buf.append((list(idxs), _eff_lr_norms(
+                        *_eff_u, dA, dB, s_m,
+                        # mgram16w: W_A, W_B are fp16 holding W times _w16s (set only on that path)
+                        _w16s if (not self.cw_merged_keep_split and WA.dtype == torch.float16) else None)))
                 if self.merged_fro_floor_hits is None or self.merged_fro_floor_hits.device != hit.device:
                     self.merged_fro_floor_hits = torch.zeros(len(self.pairs), device=hit.device)
                     self.merged_fro_steps = torch.zeros(len(self.pairs), device=hit.device)

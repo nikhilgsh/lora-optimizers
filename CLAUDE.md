@@ -15,7 +15,7 @@ LoRA optimizer comparison playground (`modded-nanogpt` style). The goal is **opt
 
 - `train_lora.py` → `lora_playground/train.py`. `lora_playground/optim.py`: optimizers, `OPTIMIZER_CHOICES`, sole factory `build_optimizer()`. `utils.py`: `spdify(M, eps)`, `solve_spd(A, B)`, `solve_sylvester(SB, SA, RHS)` (K·SA + SB·K = RHS), `truncated_svd(matrix, rank)`, `collect_dense_target_weights(model, target_modules)` (`TargetWeight`; `all-linear` excludes `lm_head`), `collect_lora_pairs()`. `lora_playground/spectral.py`: `spectral.sigma_max_power_iter` / `sigma_max_power_iter_batched` / `lambda_max_power_iter_psd_batched`. Plotting: `lora_playground/plotting/` (`lora_playground/plotting/paper_figs.py`). Manifests `lora_playground/manifest.py`, loader `lora_playground/loader.py`. Smoke fixtures `tests/fixtures/`.
 - `--training_mode`: **`lora`** (default; PEFT `LoraConfig`; SVD optimizers disallowed), **`svd_step_oracle`** (each Adam step projected to rank r, `SVDStepAdamW`), **`svd_cumulative_oracle`** (displacement from init projected, `SVDCumulativeAdamW`); `docs/plans/full_finetune_svd_low_rank_oracle.md`.
-- `log_event()` JSON lines: one `config` (command line, git commit), one `eval` per eval (`eval_loss`, `tokens_per_sec`, `peak_memory_mb`).
+- `log_event()` JSON lines: one `config` (command line, git commit), one `eval` per eval (`eval_loss`, `tokens_per_sec`, `peak_memory_mb`); merged-Frobenius-rule optimizers' basic-diagnostics `optim_step` event carries `eff_lr` (lr; per module type median/q10/q90 of ‖u‖, ‖Δ‖, s, ε_eff = ‖Δ‖/‖u‖ per side; `optim.EFF_LR_FIELDS`).
 
 ## Commands
 
