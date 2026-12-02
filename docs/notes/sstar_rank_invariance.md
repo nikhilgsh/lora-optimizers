@@ -31,7 +31,7 @@ The gradient side gives the exponent of $S^*$:
 
 | exponent of $S^*$ | Qwen | Llama |
 |---|---|---|
-| from the gradient side, (5) | $-0.05$ to $-0.09$ (§11) | $-0.052$ |
+| from the gradient side, (5) | $-0.05$ to $-0.064$ (§11) | $-0.052$ |
 | from the gradient side, with the measured rank dependence of the constant of (3) and of $\nu$ | | $-0.042$ |
 | measured | $-0.085$ | $-0.051$ |
 
@@ -583,7 +583,18 @@ The exponent of $m/N$ drifts toward zero. Evaluating (14) per block with each of
 | $\beta-\alpha$ from $(\kappa+\nu)$ times the measured exponent of $S^*$ | $-0.18$ |
 
 - The correction to fixed $S$ uses $m/N \propto S^{-(\kappa+\nu)}$ from (5), which assumes $\lambda \propto S$, with $\kappa+\nu = 2.15$. With it the gradient side predicts $S^* \propto r^{-0.09}$, against the measured $r^{-0.085}$.
-- Llama gradients at two step sizes contradict that correction (below). With the Llama slopes of $\ln(m/N)$ in $\ln S$, between $-0.09$ and $+0.21$, the fixed-$S$ exponent of $m/N$ stays at $-0.10$ to $-0.11$, and the gradient side predicts $S^* \propto r^{-0.05}$. Qwen's agreement is therefore undetermined until $m/N$ is measured there at a shared $S$.
+- Llama gradients at two step sizes contradict that correction (below). With the Llama slopes of $\ln(m/N)$ in $\ln S$, between $-0.09$ and $+0.21$, the fixed-$S$ exponent of $m/N$ stays at $-0.10$ to $-0.11$, and the gradient side predicts $S^* \propto r^{-0.05}$. Qwen's own runs agree (`results/assumption_tests/r{16,128,256}_ema2048.json`, `r{16,256}_ema.json`, `r256_lr0.0022_ema.json`, field `m_over_N`):
+
+| quantity | value |
+|---|---|
+| r256 at $S = 0.00507$ and $0.00733$ (64 draws each): slope of $\ln(m/N)$ in $\ln S$ | $+0.33 \pm 0.30$ |
+| r16 at $S = 0.00806$ against r128 at $S = 0.00743$ (2048 draws, $S$ 8% apart): exponent of $m/N$ | $-0.137 \pm 0.010$ |
+| implied exponent of $S^*$, divided by $\kappa+\nu = 2.15$ | $-0.064$ |
+| the same from the least-squares $-0.11$ over r16–r128 without correction | $-0.05$ |
+| measured exponent of $S^*$, r16–r128 (estimator spread 0.035) | $-0.085$ |
+
+- The $S$-slope on Qwen excludes $-(\kappa+\nu) = -2.15$, so the flat dependence is not specific to Llama.
+- The gradient side under-predicts the Qwen exponent of $S^*$ by 0.02–0.035, within the spread of the measured exponent.
 
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
 - 1024 + 256 draws per rank.
@@ -782,9 +793,9 @@ In the order they would change the conclusion:
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
 4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
-5. **$S$-dependence of $m/N$ from gradients.** On Llama $m/N$ is nearly flat in $S$, against the $S^{-(\kappa+\nu)}$ that the Qwen correction assumes, because $\lambda$ is not proportional to $S$ (§11). Qwen needs $m/N$ at a shared $S$. One seed, one pair of step sizes.
+5. **$S$-dependence of $m/N$ from gradients.** On Llama and on Qwen r256, $m/N$ is nearly flat in $S$, against $S^{-(\kappa+\nu)}$, because $\lambda$ is not proportional to $S$ (§11). Why the mean path realises only about 4% of the first-order descent is not derived. One seed, one pair of step sizes per model.
 6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
-7. **Scope.** Qwen has no gradients at a shared $S$, and AdamW none at all.
+7. **Scope.** Qwen's shared-$S$ comparison rests on runs whose step sizes differ by 8%, and AdamW has no gradients at all.
 
 ## Appendix A. The floor, equation (3)
 
