@@ -616,6 +616,22 @@ Rank exponents at a shared $S$ (log-log interpolation along each ladder; $F = L(
 - At $S = 0.008$, $G$ is 0.0044 (r16) and 0.0046 (r256) while $m$ is $1.8\times$ larger at r256, so the larger one-step signal does not speed the mean path. This is the realised fraction $\psi$ falling with rank.
 - Near each rank's own $S^*$ the full chain reproduces the measured exponent partly by construction, since $G$ uses the slope of the loss. The informative result is where the rank dependence sits: in $\lambda$, not in $m/N$, $c$ or $\nu$.
 
+**Qwen, two phases in $(S, T)$** (`python scripts/analysis/e15_two_phase.py` → `results/e15/two_phase.json`). Write $a_r(S) := -\partial\bar{\mathcal L}/\partial\ln T$ at fixed $S$ (late progress per e-fold of steps) and $G_r(S, T) := -\partial\bar{\mathcal L}/\partial\ln S$ at fixed $T$, both from the 0.99 weight-averaged loss on the dense grid, or from the raw eval loss on the e8 ladders (constant $\eta$, 4000 steps, `results/e8_sstar_mechanism.json`).
+
+| quantity | r16 | r256 |
+|---|---|---|
+| $a_r$ over steps 1000–2000, $S$ from 0.003 to 0.013 | 0.0094–0.0098 | 0.0119–0.0123 |
+| $a_r$ over steps 1000–2000, $S$ from 0.016 to 0.029 | 0.0090 → 0.0077 | 0.0127 → 0.0136 |
+| $G_r$ at $S = 0.008$, step 500 / 1000 / 2000 | 0.0050 / 0.0046 / 0.0043 | 0.0041 / 0.0038 / 0.0040 |
+| e8: loss drop from step 1000 to 4000, lowest / highest $\eta$ | 0.0133 / 0.0135 ($\eta$ 3e-3 to 1.7e-2) | 0.0169 / 0.0203 ($\eta$ 1.5e-3 to 4.2e-3) |
+| e8: $S^*$ at step 1000 / 2000 / 3000 / 4000 | 0.0113 / 0.0100 / 0.0107 / 0.0105 | 0.0074 / 0.0078 / 0.0092 / 0.0100 |
+
+- Up to step 2000 and $S \lesssim 0.013$, the mean path is close to separable, $\bar{\mathcal L} \approx A_r - a_r\ln T - h_r(S)$: the late rate $a_r$ does not depend on $S$, and the step-size benefit $G_r = S h_r'(S)$ is set by about step 500 and then holds. The optimum is then $S h_r'(S^*) = \nu F(S^*)$, and $\lambda$, $\psi$ and $m$ drop out.
+- In that regime $\psi = a_r/(STm) \propto 1/S$ is bookkeeping: its small size and its fall with $S$ come from dividing an $S$-independent rate by $Sm$. Lemma 3's single progress variable $p(S, T)$ would force $\partial_{\ln T}\bar{\mathcal L}$ and $\partial_{\ln S}\bar{\mathcal L}$ to move together; at r16, $S = 0.008$ they are 0.0096 and 0.0044.
+- The separable form predicts $S^*$ constant in $T$ past step 1000. It holds at r16 to step 4000 and fails at r256: there $a_r$ grows with $S$ after step 2000 (the drop to step 4000 is 20% larger at $2.8\times$ the learning rate), so $S^*$ rises 35% and the rank exponent of $S^*$ drifts from about $-0.09$ at step 2000 to about $-0.02$ at step 4000.
+- The rank-dependent carrier of that drift is $\partial a_r/\partial\ln S$: zero at r16, positive at r256. Why the late rate depends on $S$ only at high rank is not derived.
+- Caveats: one seed; the e8 r256 ladder has four learning rates over $2.8\times$ and its $S^*$ at steps 3000–4000 sits next to its top point; $\bar S$ at fixed $\eta$ falls about 15% from step 1000 to 4000.
+
 **Llama** ($S = 0.036$, averaged weights, buffer resampled):
 - 1024 + 256 draws per rank.
 
@@ -813,7 +829,7 @@ In the order they would change the conclusion:
    - The measured $D$ is 190–650.
    - Why $D$ takes these values is not derived.
 4. **The level of (14)** is 1.5 times the measured $\omega$, while (15), which needs only the exponent, holds for the exact polar map (§11).
-5. **The realised fraction $\psi$ (equivalently $\lambda$).** $m/N$ is nearly flat in $S$ on both models, because $\lambda$ is not proportional to $S$ (§11). Why the mean path realises only about 4% of the first-order descent is not derived. On Qwen $\lambda$ falls as $r^{-0.2}$ at a shared $S$ and carries the rank dependence of $S^*$, so $\psi$ is load-bearing, not explanatory. One seed per model.
+5. **The late rate $a_r(S)$.** On Qwen the mean path is close to separable in $\ln S$ and $\ln T$ to step 2000, which makes $\psi$ and $\lambda$ bookkeeping, but at r256 the late rate grows with $S$ after step 2000 and moves $S^*$ (§11). Why $\partial a_r/\partial\ln S$ is zero at r16 and positive at r256 is not derived; the same check on Llama is not done. One seed per model.
 6. **$S^*$ at 4000 steps** has not been measured. The drift of its exponent there is predicted from gradients only.
 7. **Scope.** Qwen's exponent of $S^*$ rests on one data order, and AdamW has no gradients at all.
 
