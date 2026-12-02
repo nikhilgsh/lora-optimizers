@@ -1,0 +1,57 @@
+317 completed runs at cell (B16, openmath, r256, T=9000)
+schedules: Counter({(None, 'None'): 197, ('cosine', 'None'): 26, ('hold_power', '0'): 19, ('linear', 'None'): 19, ('linear', '0'): 15, ('wsd_linear_0.5', 'None'): 13, ('constant', 'None'): 11, ('linear', '450'): 9, ('wsd_linear_1.0', 'None'): 8})
+
+== optimizer=adamw lr=0.0001 sched=None warmup=None pipeline=packed_v1.1 n_runs=5 seeds=[0, 1, 2, 3, 4]
+   seed=0 final=0.38230 group=adamw_robustness_llama32_1b_openmath_r256_blackwell commit=df90bf0
+   seed=1 final=0.38301 group=e2_adamw_seeds_llama32_openmath_r256_gpuxl commit=cd0ddbf
+   seed=2 final=0.38352 group=e2_adamw_seeds_llama32_openmath_r256_gpuxl commit=cd0ddbf
+   seed=3 final=0.38399 group=e2_adamw_seeds_llama32_openmath_r256_gpuxl commit=cd0ddbf
+   seed=4 final=0.38385 group=e2_adamw_seeds_llama32_openmath_r256_gpuxl commit=cd0ddbf
+   σ(final, ddof=1, n=5) = 6.90e-04; range = 1.69e-03
+   σ by step: 250:3.2e-04 1500:4.7e-04 3000:3.1e-04 4500:2.7e-04 6000:4.3e-04 7500:4.6e-04 9000:6.9e-04
+
+== optimizer=kl-shampoo-polar-lora lr=0.01 sched=None warmup=None pipeline=packed_v1.1 n_runs=4 seeds=[0, 1, 2, 3]
+   seed=0 final=0.36764 group=e2_noproduct_llama32_openmath_r256_bw commit=2e58b9e
+   seed=1 final=0.36783 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   seed=2 final=0.36839 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   seed=3 final=0.36849 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   σ(final, ddof=1, n=4) = 4.16e-04; range = 8.50e-04
+   σ by step: 250:3.3e-04 1500:5.6e-04 3000:3.5e-04 4500:2.5e-04 6000:1.0e-04 7500:3.6e-04 9000:4.2e-04
+
+== optimizer=kl-diag-polar-lora lr=0.01 sched=None warmup=None pipeline=packed_v1.1 n_runs=3 seeds=[1, 2, 3]
+   seed=1 final=0.36484 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   seed=2 final=0.36515 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   seed=3 final=0.36554 group=e2_seeds_rr_arms_llama32_openmath_r256_gpuxl commit=6cd174b
+   σ(final, ddof=1, n=3) = 3.52e-04; range = 7.02e-04
+   σ by step: 250:1.7e-04 1500:4.1e-04 3000:3.7e-04 4500:1.2e-04 6000:1.3e-04 7500:4.0e-04 9000:3.5e-04
+
+== optimizer=kl-lowrank-polar-lora lr=0.08 sched=hold_power warmup=0 pipeline=packed_v1.1 n_runs=2 seeds=[0, 1]
+   seed=0 final=0.34382 group=b16r4_polon_wsd50_k256_llama32_openmath_r256_b16 commit=273055b4
+   seed=1 final=0.34476 group=b16s1_polon_wsd50_k256_llama32_openmath_r256_b16 commit=60468412
+   σ(final, ddof=1, n=2) = 6.65e-04; range = 9.41e-04
+   σ by step: 250:4.2e-04 1500:6.1e-04 3000:7.5e-06 4500:2.3e-04 6000:2.2e-04 7500:6.1e-04 9000:6.7e-04
+
+== optimizer=kl-lowrank-polar-lora lr=0.08 sched=hold_power warmup=0 pipeline=packed_v1.1 n_runs=2 seeds=[0, 1]
+   seed=0 final=0.34409 group=b16store_polon_wsd50_k256_llama32_openmath_r256_b16 commit=734776ea
+   seed=1 final=0.34490 group=b16s1_polon_wsd50_k256_llama32_openmath_r256_b16 commit=60468412
+   σ(final, ddof=1, n=2) = 5.75e-04; range = 8.13e-04
+   σ by step: 250:4.7e-04 1500:5.8e-04 3000:8.9e-04 4500:1.5e-03 6000:4.3e-04 7500:7.4e-04 9000:5.7e-04
+
+== optimizer=kl-diag-polar-lora lr=1e-06 sched=None warmup=None pipeline=packed_v1.1 n_runs=2 seeds=[0, 1]
+   seed=0 final=0.42935 group=e2_no_magnitude_llama32_openmath_r256_lrext_gpuxl commit=7c644bd
+   seed=1 final=0.42928 group=e2_no_magnitude_llama32_openmath_r256_lrext_gpuxl commit=7c644bd
+   σ(final, ddof=1, n=2) = 4.48e-05; range = 6.33e-05
+   σ by step: 250:1.2e-04 1500:7.0e-05 3000:2.4e-04 4500:2.6e-04 6000:2.0e-04 7500:9.7e-05 9000:4.5e-05
+
+== optimizer=kl-diag-polar-lora lr=3e-06 sched=None warmup=None pipeline=packed_v1.1 n_runs=2 seeds=[0, 1]
+   seed=0 final=0.39079 group=e2_no_magnitude_llama32_openmath_r256_lrext_gpuxl commit=7c644bd
+   seed=1 final=0.39081 group=e2_no_magnitude_llama32_openmath_r256_lrext_gpuxl commit=7c644bd
+   σ(final, ddof=1, n=2) = 1.62e-05; range = 2.29e-05
+   σ by step: 250:2.4e-04 1500:2.4e-04 3000:9.3e-05 4500:2.2e-04 6000:1.3e-04 7500:5.7e-06 9000:1.6e-05
+
+== optimizer=adamw lr=0.0003 sched=wsd_linear_1.0 warmup=None pipeline=packed_v1.1 n_runs=3 seeds=[0, 1, 2]
+   seed=0 final=0.35314 group=rebuttal_lin0_adamw_llama32_openmath_r256 commit=1c042a3
+   seed=1 final=0.35272 group=rebuttal_lin0_adamw_seeds_llama32_openmath_r256 commit=ff5892e3
+   seed=2 final=0.35309 group=rebuttal_lin0_adamw_seeds_llama32_openmath_r256 commit=ff5892e3
+   σ(final, ddof=1, n=3) = 2.29e-04; range = 4.21e-04
+   σ by step: 250:1.2e-03 1500:8.8e-04 3000:2.6e-04 4500:8.6e-05 6000:2.9e-04 7500:3.5e-04 9000:2.3e-04

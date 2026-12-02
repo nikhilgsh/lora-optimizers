@@ -52,7 +52,21 @@ Candidate explanations for the late-tail sign flip, each with its test:
 3. **Statistics drift late in the run.** The A-side tr T rises ×2.6 over the run, so q shrinks relative to max q on
    some directions, and δ = 1e-8 then hands them very large gains. A step-4500 spectrum misses this. Test: the model
    on a step ≥ 7000 state.
-4. **Seed noise.** The +1.03e-3 final gap is a single seed. Test: a second seed of the pair.
+A same-seed rerun at HEAD (`results/polon_seed1/{ref,d8}.out`; runtime code differs from the original only behind
+off-by-default damped flags) reproduces the mid-run effect (removing δ helps by 1–2e-3 at steps 1000–5750) but not the
+late flip: its final gap is +1.1e-4 against +1.03e-3, and the two polon runs differ by 6–8e-4 from step 6000 on. So the
+same-seed spread of this recipe late in the run is ~7e-4, the size of the late δ effect, and the late flip is not
+established. At the ablation's lr the model predicts −0.9e-3 at step 9000, within about 1.5 same-seed spreads of both
+measured pairs, and −0.7 to −1.0e-3 mid-run against a measured −1 to −2.8e-3.
+
+Earlier reading, superseded by the rerun: the measured gap is a smooth trajectory (−2.8e-3 at step 3500 to +1.03e-3 at 9000), and
+the ℓ=1 arm shows the same pattern independently (δ = 1e-4 costs mid-run and pays in the tail).
+
+Status of 1–2: NOT supported. With the step-4500 spectrum held fixed, the model's gap L_d8(t) − L_polon(t) stays
+negative at every eval step from 250 to 9000 (lr 0.12/Nesterov: −0.9e-3 at 9000; as run: −4.9e-3); noise injected
+after step 6000 has the same sign and is 6–7% of the final ΔL; the model reproduces at most a tenth of the measured
++3.8e-3 swing between steps 3500 and 9000 (`results/delta_traj/traj.log`). A rerun of the seed-0 pair with checkpoints
+kept at 2000/4500/7000/8500 gives the matched decay-tail states that test 3.
 
 Next measurements, cheapest first:
 1. The model on a decay-tail state (step ≥ 7000); needs a polon checkpoint there.

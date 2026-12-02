@@ -1,0 +1,16 @@
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 44
+[note] --precond_refresh_every 10 has no effect on LowRankCurvatureWhitenLoRA with precond_method='gram_ns' (it gates only the 'eigh' eigenbasis refresh); the Nystrom rank-k refresh cadence is --lowrank_refresh_every 44
+{"k": {"out": "results/compose_toy/scan_lr0.1.pt", "T": 2000, "lr": 0.1, "b": 16, "sigma": 1.0, "seeds": "0", "inits": "opt,pert", "rho": 0.3, "deltas": "1e-4,1e-8", "d_in": 128, "d_out": 64, "r": 8, "p_in": 2.14, "p_out": 1.1, "n_corr": 4, "kappa": 2.0, "eval_every": 50, "cap_fracs": "0.5", "n_noise": 2048, "extra": "{\"lowrank_oversample\": 16}", "tag": ""}, "cells": [[0, "opt"], [0, "pert"]], "nu": 0.07063157894736839, "opt_type": "LowRankCurvatureWhitenLoRA", "opt_delta": [0.0001, 1e-08], "lowrank_refresh_every": 44}
+step 200 (23s) δ=0.0001: 1.271e-03 1.781e-01 | δ=1e-08: 1.188e-03 1.846e-01
+step 400 (47s) δ=0.0001: 1.950e-03 1.520e-01 | δ=1e-08: 1.813e-03 1.634e-01
+step 600 (71s) δ=0.0001: 2.070e-03 1.310e-01 | δ=1e-08: 1.909e-03 1.459e-01
+step 800 (96s) δ=0.0001: 1.955e-03 1.135e-01 | δ=1e-08: 1.767e-03 1.308e-01
+step 1000 (122s) δ=0.0001: 2.125e-03 1.005e-01 | δ=1e-08: 1.932e-03 1.193e-01
+[cap] arm 0 step 1000: fit_resid max 4.21e-05, adj_err max 9.1e-08 (157s)
+[cap] arm 1 step 1000: fit_resid max 4.30e-05, adj_err max 9.0e-08 (173s)
+step 1200 (196s) δ=0.0001: 2.067e-03 9.105e-02 | δ=1e-08: 1.861e-03 1.106e-01
+step 1400 (221s) δ=0.0001: 2.020e-03 8.359e-02 | δ=1e-08: 1.815e-03 1.037e-01
+step 1600 (245s) δ=0.0001: 1.987e-03 7.872e-02 | δ=1e-08: 1.787e-03 9.905e-02
+step 1800 (268s) δ=0.0001: 1.861e-03 7.573e-02 | δ=1e-08: 1.666e-03 9.616e-02
+step 2000 (291s) δ=0.0001: 1.828e-03 7.471e-02 | δ=1e-08: 1.634e-03 9.516e-02
+TOY_OK results/compose_toy/scan_lr0.1.pt 291s

@@ -1,0 +1,78 @@
+[    19s] ckpt /mnt/ceph/users/nghosh/lora_ckpt/ema_polon_lin0_k256_llama32_openmath_r256_b16/task_2/ckpt_step4500 step 4500 lr 0.19 eta 0.500 delta 0.0001
+[   525s] disjointness: 48 eval rows vs 3072 noise rows, overlap 0
+[   530s] 16 sides selected (attn, layers [5, 11])
+[   574s] noise batch 16/192
+[   606s] noise batch 32/192
+[   637s] noise batch 48/192
+[   669s] noise batch 64/192
+[   700s] noise batch 80/192
+[   732s] noise batch 96/192
+[   763s] noise batch 112/192
+[   794s] noise batch 128/192
+[   825s] noise batch 144/192
+[   856s] noise batch 160/192
+[   887s] noise batch 176/192
+[   918s] noise batch 192/192
+[   922s] bases and gains done
+[   924s] B_TAIL 35A q_proj n_tail 674/2048: b all/sub | in 6.943e-05/-4.321e-04 | tau 8.512e-04/4.811e-04 | xf 7.038e-04/9.821e-04 | xf1 7.600e-04/9.987e-04 | xf2 8.283e-04/1.191e-03
+[   924s] B_TAIL 35B q_proj n_tail 416/2048: b all/sub | in 8.397e-05/1.243e-04 | tau 1.736e-03/1.813e-03 | xf 1.646e-03/8.703e-04 | xf1 1.593e-03/5.900e-04 | xf2 1.502e-03/-4.310e-05
+[   924s] B_TAIL 36A k_proj n_tail 785/2048: b all/sub | in 1.851e-04/1.551e-04 | tau 7.606e-04/5.195e-04 | xf 6.294e-04/2.128e-04 | xf1 4.970e-04/-6.913e-05 | xf2 5.410e-04/3.959e-04
+[   924s] B_TAIL 36B k_proj n_tail 3/512: b all/sub | in 5.116e-03/5.116e-03 | tau -2.213e-03/-2.213e-03 | xf 1.291e-03/1.291e-03 | xf1 -1.460e-03/-1.460e-03 | xf2 2.652e-03/2.652e-03
+[   924s] B_TAIL 37A v_proj n_tail 358/2048: b all/sub | in -1.803e-04/-4.219e-04 | tau 9.645e-04/9.744e-04 | xf 9.341e-04/6.933e-04 | xf1 9.581e-04/8.120e-04 | xf2 9.549e-04/9.144e-04
+[   924s] B_TAIL 37B v_proj n_tail 0/512: b all/sub | in nan/nan | tau nan/nan | xf nan/nan | xf1 nan/nan | xf2 nan/nan
+[   924s] B_TAIL 38A o_proj n_tail 185/2048: b all/sub | in 5.561e-05/1.939e-04 | tau 8.340e-04/9.822e-04 | xf 1.010e-03/9.845e-04 | xf1 1.207e-03/1.003e-03 | xf2 9.910e-04/9.498e-04
+[   924s] B_TAIL 38B o_proj n_tail 0/2048: b all/sub | in nan/nan | tau nan/nan | xf nan/nan | xf1 nan/nan | xf2 nan/nan
+[   924s] B_TAIL 77A q_proj n_tail 147/2048: b all/sub | in 4.974e-05/-2.953e-04 | tau 1.037e-03/1.127e-03 | xf 9.342e-04/1.119e-03 | xf1 1.039e-03/1.246e-03 | xf2 9.889e-04/1.269e-03
+[   924s] B_TAIL 77B q_proj n_tail 354/2048: b all/sub | in -7.274e-05/7.149e-04 | tau 1.221e-03/1.164e-03 | xf 1.348e-03/1.265e-03 | xf1 1.685e-03/1.914e-03 | xf2 1.257e-03/9.827e-04
+[   924s] B_TAIL 78A k_proj n_tail 293/2048: b all/sub | in -2.269e-05/-1.968e-05 | tau 7.157e-04/6.740e-04 | xf 9.067e-04/6.549e-04 | xf1 7.505e-04/5.502e-04 | xf2 1.079e-03/5.090e-04
+[   924s] B_TAIL 78B k_proj n_tail 5/512: b all/sub | in 1.411e-03/1.411e-03 | tau 1.203e-02/1.203e-02 | xf 8.921e-03/8.921e-03 | xf1 8.346e-03/8.346e-03 | xf2 7.415e-03/7.415e-03
+[   924s] B_TAIL 79A v_proj n_tail 357/2048: b all/sub | in 1.472e-04/6.406e-04 | tau 9.449e-04/1.256e-03 | xf 1.162e-03/1.122e-03 | xf1 1.173e-03/1.423e-03 | xf2 1.190e-03/1.560e-03
+[   924s] B_TAIL 79B v_proj n_tail 0/512: b all/sub | in nan/nan | tau nan/nan | xf nan/nan | xf1 nan/nan | xf2 nan/nan
+[   924s] B_TAIL 80A o_proj n_tail 279/2048: b all/sub | in 1.706e-05/-1.093e-04 | tau 1.278e-03/1.354e-03 | xf 9.641e-04/1.264e-03 | xf1 8.182e-04/1.162e-03 | xf2 1.094e-03/1.922e-03
+[   924s] B_TAIL 80B o_proj n_tail 0/2048: b all/sub | in nan/nan | tau nan/nan | xf nan/nan | xf1 nan/nan | xf2 nan/nan
+[   925s] NlaGN on 48 eval contexts
+[   989s] kappa sample 1/12 (64.2s)
+[   989s]   35A q_proj: n_tail 674 m_tail pooled 63.94 med 78.29 neg 0.42 | sub pooled 112.03 (halves nan, nan) med 79.75 | b_tail in 6.943e-05 tau 8.512e-04 xf 7.038e-04 (halves 7.600e-04, 8.283e-04) sub xf 9.821e-04
+[   989s]   35B q_proj: n_tail 416 m_tail pooled 43.71 med 48.91 neg 0.39 | sub pooled 28.81 (halves nan, nan) med 15.11 | b_tail in 8.397e-05 tau 1.736e-03 xf 1.646e-03 (halves 1.593e-03, 1.502e-03) sub xf 8.703e-04
+[   989s]   36A k_proj: n_tail 785 m_tail pooled 102.41 med 96.89 neg 0.41 | sub pooled 122.33 (halves nan, nan) med 147.13 | b_tail in 1.851e-04 tau 7.606e-04 xf 6.294e-04 (halves 4.970e-04, 5.410e-04) sub xf 2.128e-04
+[   989s]   36B k_proj: n_tail 3 m_tail pooled -121.35 med -317.86 neg 1.00 | sub pooled -121.35 (halves nan, nan) med -317.86 | b_tail in 5.116e-03 tau -2.213e-03 xf 1.291e-03 (halves -1.460e-03, 2.652e-03) sub xf 1.291e-03
+[   989s]   37A v_proj: n_tail 358 m_tail pooled 24.66 med 26.41 neg 0.42 | sub pooled 35.50 (halves nan, nan) med 40.90 | b_tail in -1.803e-04 tau 9.645e-04 xf 9.341e-04 (halves 9.581e-04, 9.549e-04) sub xf 6.933e-04
+[   989s]   37B v_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[   989s]   38A o_proj: n_tail 185 m_tail pooled 40.09 med 41.82 neg 0.39 | sub pooled 45.75 (halves nan, nan) med 41.82 | b_tail in 5.561e-05 tau 8.340e-04 xf 1.010e-03 (halves 1.207e-03, 9.910e-04) sub xf 9.845e-04
+[   989s]   38B o_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[   989s]   77A q_proj: n_tail 147 m_tail pooled 23.88 med 9.63 neg 0.46 | sub pooled 20.68 (halves nan, nan) med 9.24 | b_tail in 4.974e-05 tau 1.037e-03 xf 9.342e-04 (halves 1.039e-03, 9.889e-04) sub xf 1.119e-03
+[   989s]   77B q_proj: n_tail 354 m_tail pooled 40.77 med 56.00 neg 0.36 | sub pooled 32.83 (halves nan, nan) med 62.74 | b_tail in -7.274e-05 tau 1.221e-03 xf 1.348e-03 (halves 1.685e-03, 1.257e-03) sub xf 1.265e-03
+[   989s]   78A k_proj: n_tail 293 m_tail pooled 100.92 med 104.51 neg 0.40 | sub pooled 116.07 (halves nan, nan) med 109.23 | b_tail in -2.269e-05 tau 7.157e-04 xf 9.067e-04 (halves 7.505e-04, 1.079e-03) sub xf 6.549e-04
+[   989s]   78B k_proj: n_tail 5 m_tail pooled 114.59 med 162.43 neg 0.20 | sub pooled 114.59 (halves nan, nan) med 162.43 | b_tail in 1.411e-03 tau 1.203e-02 xf 8.921e-03 (halves 8.346e-03, 7.415e-03) sub xf 8.921e-03
+[   989s]   79A v_proj: n_tail 357 m_tail pooled 51.64 med 40.23 neg 0.37 | sub pooled 26.19 (halves nan, nan) med 12.78 | b_tail in 1.472e-04 tau 9.449e-04 xf 1.162e-03 (halves 1.173e-03, 1.190e-03) sub xf 1.122e-03
+[   989s]   79B v_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[   989s]   80A o_proj: n_tail 279 m_tail pooled 28.97 med 22.47 neg 0.46 | sub pooled 36.75 (halves nan, nan) med 1.51 | b_tail in 1.706e-05 tau 1.278e-03 xf 9.641e-04 (halves 8.182e-04, 1.094e-03) sub xf 1.264e-03
+[   989s]   80B o_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[  1053s] kappa sample 2/12 (63.8s)
+[  1117s] kappa sample 3/12 (63.8s)
+[  1180s] kappa sample 4/12 (63.8s)
+[  1244s] kappa sample 5/12 (63.8s)
+[  1308s] kappa sample 6/12 (63.8s)
+[  1372s] kappa sample 7/12 (63.8s)
+[  1436s] kappa sample 8/12 (63.8s)
+[  1500s] kappa sample 9/12 (63.8s)
+[  1563s] kappa sample 10/12 (63.8s)
+[  1627s] kappa sample 11/12 (63.7s)
+[  1691s] kappa sample 12/12 (63.8s)
+[  1691s]   35A q_proj: n_tail 674 m_tail pooled 77.70 med 81.32 neg 0.24 | sub pooled 88.38 (halves 99.39, 77.37) med 93.90 | b_tail in 6.943e-05 tau 8.512e-04 xf 7.038e-04 (halves 7.600e-04, 8.283e-04) sub xf 9.821e-04
+[  1691s]   35B q_proj: n_tail 416 m_tail pooled 45.38 med 48.57 neg 0.17 | sub pooled 36.83 (halves 45.52, 28.24) med 39.72 | b_tail in 8.397e-05 tau 1.736e-03 xf 1.646e-03 (halves 1.593e-03, 1.502e-03) sub xf 8.703e-04
+[  1691s]   36A k_proj: n_tail 785 m_tail pooled 69.57 med 68.12 neg 0.28 | sub pooled 59.81 (halves 59.94, 59.68) med 57.83 | b_tail in 1.851e-04 tau 7.606e-04 xf 6.294e-04 (halves 4.970e-04, 5.410e-04) sub xf 2.128e-04
+[  1691s]   36B k_proj: n_tail 3 m_tail pooled 21.65 med 18.32 neg 0.33 | sub pooled 21.65 (halves 32.01, 11.95) med 18.32 | b_tail in 5.116e-03 tau -2.213e-03 xf 1.291e-03 (halves -1.460e-03, 2.652e-03) sub xf 1.291e-03
+[  1691s]   37A v_proj: n_tail 358 m_tail pooled 25.66 med 27.77 neg 0.27 | sub pooled 25.62 (halves 26.61, 24.63) med 25.11 | b_tail in -1.803e-04 tau 9.645e-04 xf 9.341e-04 (halves 9.581e-04, 9.549e-04) sub xf 6.933e-04
+[  1691s]   37B v_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[  1691s]   38A o_proj: n_tail 185 m_tail pooled 35.29 med 29.93 neg 0.23 | sub pooled 31.60 (halves 31.31, 31.88) med 30.01 | b_tail in 5.561e-05 tau 8.340e-04 xf 1.010e-03 (halves 1.207e-03, 9.910e-04) sub xf 9.845e-04
+[  1691s]   38B o_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[  1691s]   77A q_proj: n_tail 147 m_tail pooled 82.66 med 76.82 neg 0.18 | sub pooled 72.89 (halves 55.17, 90.72) med 70.64 | b_tail in 4.974e-05 tau 1.037e-03 xf 9.342e-04 (halves 1.039e-03, 9.889e-04) sub xf 1.119e-03
+[  1691s]   77B q_proj: n_tail 354 m_tail pooled 45.55 med 54.71 neg 0.18 | sub pooled 47.81 (halves 48.81, 46.83) med 44.34 | b_tail in -7.274e-05 tau 1.221e-03 xf 1.348e-03 (halves 1.685e-03, 1.257e-03) sub xf 1.265e-03
+[  1691s]   78A k_proj: n_tail 293 m_tail pooled 94.66 med 92.85 neg 0.15 | sub pooled 78.84 (halves 75.04, 82.67) med 76.05 | b_tail in -2.269e-05 tau 7.157e-04 xf 9.067e-04 (halves 7.505e-04, 1.079e-03) sub xf 6.549e-04
+[  1691s]   78B k_proj: n_tail 5 m_tail pooled 51.50 med 63.82 neg 0.00 | sub pooled 51.50 (halves 47.78, 55.54) med 63.82 | b_tail in 1.411e-03 tau 1.203e-02 xf 8.921e-03 (halves 8.346e-03, 7.415e-03) sub xf 8.921e-03
+[  1691s]   79A v_proj: n_tail 357 m_tail pooled 47.60 med 43.12 neg 0.18 | sub pooled 31.61 (halves 23.13, 40.06) med 38.88 | b_tail in 1.472e-04 tau 9.449e-04 xf 1.162e-03 (halves 1.173e-03, 1.190e-03) sub xf 1.122e-03
+[  1691s]   79B v_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[  1691s]   80A o_proj: n_tail 279 m_tail pooled 28.02 med 31.40 neg 0.37 | sub pooled 27.16 (halves 29.37, 25.01) med 10.41 | b_tail in 1.706e-05 tau 1.278e-03 xf 9.641e-04 (halves 8.182e-04, 1.094e-03) sub xf 1.264e-03
+[  1691s]   80B o_proj: n_tail 0 m_tail pooled nan med nan neg nan | sub pooled nan (halves nan, nan) med nan | b_tail in nan tau nan xf nan (halves nan, nan) sub xf nan
+[  1691s] TAIL_XF_OK

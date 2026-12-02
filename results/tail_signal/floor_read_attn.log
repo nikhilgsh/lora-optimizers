@@ -1,0 +1,26 @@
+35A              tail   674/2048: b_tail xf 7.038e-04 (halves 7.600e-04, 8.283e-04) tau-set 8.512e-04 in 6.943e-05 | floor m56 4.768e-04 m1 2.219e-06 | xf/floor56 1.48 | y_d8/y_polon med 1.0
+35B              tail   416/2048: b_tail xf 1.646e-03 (halves 1.593e-03, 1.502e-03) tau-set 1.736e-03 in 8.397e-05 | floor m56 1.010e-03 m1 9.731e-06 | xf/floor56 1.63 | y_d8/y_polon med 1.4
+36A              tail   785/2048: b_tail xf 6.294e-04 (halves 4.970e-04, 5.410e-04) tau-set 7.606e-04 in 1.851e-04 | floor m56 4.736e-04 m1 2.207e-06 | xf/floor56 1.33 | y_d8/y_polon med 1.0
+36B              tail     3/512: b_tail xf 1.291e-03 (halves -1.460e-03, 2.652e-03) tau-set -2.213e-03 in 5.116e-03 | floor m56 8.797e-04 m1 1.012e-05 | xf/floor56 1.47 | y_d8/y_polon med 1.0
+37A              tail   358/2048: b_tail xf 9.341e-04 (halves 9.581e-04, 9.549e-04) tau-set 9.645e-04 in -1.803e-04 | floor m56 9.358e-04 m1 8.443e-06 | xf/floor56 1.00 | y_d8/y_polon med 1.3
+/mnt/home/nghosh/lora/results/tail_signal/floor_read.py:41: RuntimeWarning: invalid value encountered in scalar divide
+  rec["b_" + k] = float(s2 / n)
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/_core/fromnumeric.py:3596: RuntimeWarning: Mean of empty slice.
+  return _methods._mean(a, axis=axis, dtype=dtype,
+/mnt/home/nghosh/miniforge3/envs/ffcv-pl/lib/python3.10/site-packages/numpy/_core/_methods.py:138: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+/mnt/home/nghosh/lora/results/tail_signal/floor_read.py:46: RuntimeWarning: invalid value encountered in scalar divide
+  rec[f"floor_m{m:g}"] = float((nx * V).sum() / nx.sum())
+37B              tail     0/512: b_tail xf nan (halves nan, nan) tau-set nan in nan | floor m56 nan m1 nan | xf/floor56 nan | y_d8/y_polon med nan
+38A              tail   185/2048: b_tail xf 1.010e-03 (halves 1.207e-03, 9.910e-04) tau-set 8.340e-04 in 5.561e-05 | floor m56 1.298e-03 m1 1.548e-05 | xf/floor56 0.78 | y_d8/y_polon med 1.1
+38B              tail     0/2048: b_tail xf nan (halves nan, nan) tau-set nan in nan | floor m56 nan m1 nan | xf/floor56 nan | y_d8/y_polon med nan
+77A              tail   147/2048: b_tail xf 9.342e-04 (halves 1.039e-03, 9.889e-04) tau-set 1.037e-03 in 4.974e-05 | floor m56 4.109e-04 m1 1.553e-06 | xf/floor56 2.27 | y_d8/y_polon med 1.0
+77B              tail   354/2048: b_tail xf 1.348e-03 (halves 1.685e-03, 1.257e-03) tau-set 1.221e-03 in -7.274e-05 | floor m56 1.172e-03 m1 1.339e-05 | xf/floor56 1.15 | y_d8/y_polon med 2.9
+78A              tail   293/2048: b_tail xf 9.067e-04 (halves 7.505e-04, 1.079e-03) tau-set 7.157e-04 in -2.269e-05 | floor m56 4.122e-04 m1 1.576e-06 | xf/floor56 2.20 | y_d8/y_polon med 1.0
+78B              tail     5/512: b_tail xf 8.921e-03 (halves 8.346e-03, 7.415e-03) tau-set 1.203e-02 in 1.411e-03 | floor m56 1.537e-03 m1 2.140e-05 | xf/floor56 5.81 | y_d8/y_polon med 1.2
+79A              tail   357/2048: b_tail xf 1.162e-03 (halves 1.173e-03, 1.190e-03) tau-set 9.449e-04 in 1.472e-04 | floor m56 8.837e-04 m1 7.539e-06 | xf/floor56 1.32 | y_d8/y_polon med 1.4
+79B              tail     0/512: b_tail xf nan (halves nan, nan) tau-set nan in nan | floor m56 nan m1 nan | xf/floor56 nan | y_d8/y_polon med nan
+80A              tail   279/2048: b_tail xf 9.641e-04 (halves 8.182e-04, 1.094e-03) tau-set 1.278e-03 in 1.706e-05 | floor m56 1.509e-03 m1 2.073e-05 | xf/floor56 0.64 | y_d8/y_polon med 1.2
+80B              tail     0/2048: b_tail xf nan (halves nan, nan) tau-set nan in nan | floor m56 nan m1 nan | xf/floor56 nan | y_d8/y_polon med nan
+POOLED tail: b xf 1.044e-03 (halves 1.060e-03, 1.049e-03), tau-set 1.030e-03, in 3.260e-05 | floor m56 8.676e-04, m1 7.940e-06 | xf/floor56 1.20
+FLOOR_READ_OK
