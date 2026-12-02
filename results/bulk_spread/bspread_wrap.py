@@ -66,8 +66,8 @@ MODE = os.environ.get("MS_MODE", "lanczos")
 #   m1 = z.a, m2 = a.d = z M_A M_D z, m3 = a.cd = z M_A M_C M_D z, m4 = a.bcd = z M_A M_B M_C M_D z.
 # Independent sets make each an unbiased estimate of tr(Mbar^j) with Mbar = E[M_set] (no in-sample bias);
 # a.a = z M_A^2 z is the in-sample second moment, logged for the bias. Noise documents must start at >= 4k.
-assert MODE in ("lanczos", "moments", "bulk", "dlanczos"), MODE
-assert N0 >= {"moments": 4, "bulk": 3, "dlanczos": 3}.get(MODE, 2) * KC, "mean-map noise documents overlap the GN sets"
+assert MODE in ("lanczos", "moments", "bulk", "dlanczos", "slanczos", "m3"), MODE
+assert N0 >= {"moments": 4, "bulk": 3, "dlanczos": 3, "slanczos": 3, "m3": 4}.get(MODE, 2) * KC, "mean-map noise documents overlap the GN sets"
 
 
 def _arg(flag, typ):
@@ -241,7 +241,7 @@ def measure(opt, cap, deltas, probe, **_kw):
         sys.exit(0)
 
 
-    if MODE in ("bulk", "dlanczos"):
+    if MODE in ("bulk", "dlanczos", "slanczos", "m3"):
         # Bulk spread: P = I - Q Q^T with Q the m-step Lanczos basis of M_A from the m_spectrum start vector (seed MS_SEED,
         # so alpha/beta reproduce the saved run and its T_B block is the cross-fit compression of Q). Per probe
         # u = P z (z Rademacher, seed MS_BSEED + p): a, b, c = M_A u, M_B u, M_C u;
@@ -281,6 +281,75 @@ def measure(opt, cap, deltas, probe, **_kw):
                 y[s0:s0 + ch] -= Q[:, s0:s0 + ch].double().T @ c
             return y, c
 
+
+
+        if MODE == "m3":
+            # Cross-fit deflated moments on B, C, D = [k,2k), [2k,3k), [3k,4k) (all disjoint from the selection set A):
+            # u = P z; d = P M_D u; c = P M_C d; b = M_B c:  tau = u.d = tr(P M_D P), mu2 = u.c = tr(P M_C P M_D P),
+            # mu3 = u.b = tr(P M_B P M_C P M_D P) (unbiased given Q for independent sets).
+            gD = PS.HeldoutProbe(probe.model, probe.factors, probe.ctx[3 * KC:4 * KC], probe.masks[3 * KC:4 * KC])
+            sD = Sandwich(half_all, gn_of(gD))
+            res["ctx_D"], res["ntok_D"] = [3 * KC, 4 * KC], gD.ntok
+            res["m3"] = []
+            for p in range(NPROBE):
+                tp = time.time()
+                z = rademacher(D, BSEED + p, dev, torch.float64)
+                u, _ = proj(z); del z
+                d, _ = proj(sD(0, u)); c, _ = proj(sC(0, d)); b = sB(0, c)
+                rec = {"seed": BSEED + p, "tau_D": float((u * d).sum()), "mu2_CD": float((u * c).sum()),
+                       "mu3_BCD": float((u * b).sum()), "seconds": time.time() - tp}
+                del u, d, c, b
+                res["m3"].append(rec)
+                log(f"M3 probe {p} seed {rec['seed']}: tau {rec['tau_D']:.4e} mu2 {rec['mu2_CD']:.4e} mu3 {rec['mu3_BCD']:.4e} | "
+                    f"mu3/mu2 z {zfac * rec['mu3_BCD'] / rec['mu2_CD']:.1f} | {rec['seconds']:.0f} s")
+                json.dump(res, open(OUT + ".json", "w"), indent=1)
+            print("MS_DONE", flush=True)
+            sys.exit(0)
+        if MODE == "slanczos":
+            # Lanczos on the cross-fit symmetrized square S = 1/2 (P M_A P P M_B P + P M_B P P M_A P) (E S = (P Mbar P)^2 for
+            # independent A, B), MS_DITERS steps from u0 = P z (seed MS_BSEED + p). Four GN products per step. The basis
+            # and S-images are kept on the host, so the compression T_S[:k,:k] = V^T S V is dumped at each MS_DUMP step
+            # (Lanczos truncates cleanly). The quadrature on S: nodes eig(T_S), counts |u0|^2 U[0]^2; lambda = sqrt(node).
+            DIT = int(os.environ.get("MS_DITERS", "20"))
+            DUMPS = sorted(int(x) for x in os.environ.get("MS_DUMP", "").split(",") if x)
+            res["slanczos"] = []
+            for p in range(NPROBE):
+                tp = time.time()
+                z = rademacher(D, BSEED + p, dev, torch.float64)
+                u0, _ = proj(z); del z
+                u0n2 = float((u0 * u0).sum())
+                Vh = torch.empty(DIT, D, dtype=torch.float32); Wh = torch.empty(DIT, D, dtype=torch.float32)
+                rec = {"seed": BSEED + p, "u0_norm2": u0n2, "dumps": {}}
+                res["slanczos"].append(rec)
+
+                def sprod(j, q):
+                    v, _ = proj(q.double())
+                    a, _ = proj(sA(0, v)); b, _ = proj(sB(0, v))
+                    ab, _ = proj(sA(0, b)); ba, _ = proj(sB(0, a))
+                    w = 0.5 * (ab + ba); del a, b, ab, ba
+                    Vh[j].copy_(q.float()); Wh[j].copy_(w.float())
+                    if j + 1 in DUMPS or j + 1 == DIT:
+                        k = j + 1; Cd = torch.zeros(k, k, dtype=torch.float64, device=dev)
+                        for s0 in range(0, D, ch):
+                            Cd += Vh[:k, s0:s0 + ch].to(dev).double() @ Wh[:k, s0:s0 + ch].to(dev).double().T
+                        Cd = Cd.cpu().numpy(); TS_ = 0.5 * (Cd + Cd.T)
+                        th, U = np.linalg.eigh(TS_); n = u0n2 * U[0] ** 2
+                        rec["dumps"][str(k)] = {"TS": TS_.tolist(), "asym": float(np.abs(Cd - Cd.T).max() / np.abs(Cd).max()),
+                                                "seconds": time.time() - tp}
+                        json.dump(res, open(OUT + ".json", "w"), indent=1)
+                        lam = np.sqrt(np.clip(th, 0, None))
+                        log(f"SDUMP probe {p} step {k}: asym {rec['dumps'][str(k)]['asym']:.1e} | sum n node {float((n * th).sum()):.4e} "
+                            f"sum n sqrt(node) {float((n * lam).sum()):.4e} | neg weight {float(n[th < 0].sum()):.3e} "
+                            f"(neg node sum {float((n * th)[th < 0].sum()):.3e}) | top z {np.round(np.sort(lam)[::-1][:5] * zfac, 1).tolist()}")
+                    if j < 2 or j % 5 == 4:
+                        log(f"sprobe {p} step {j + 1}/{DIT} ({(time.time() - tp) / (j + 1):.1f} s/step)")
+                    return w
+                o = lanczos_full(sprod, u0.float(), DIT, dot_dtype=torch.float32, gpu_rows=4, pin_host=False)
+                rec.update(alpha=np.asarray(o["alpha"]).tolist(), beta=np.asarray(o["beta"]).tolist(), seconds=time.time() - tp)
+                del o, u0, Vh, Wh
+                json.dump(res, open(OUT + ".json", "w"), indent=1)
+            print("MS_DONE", flush=True)
+            sys.exit(0)
         if MODE == "dlanczos":
             # Deflated Lanczos: MS_DITERS steps on P M_A P from u0 = P z (z Rademacher, seed MS_BSEED + p); every basis
             # vector also gets M_B, so T_B = V^T M_B V (= V^T P M_B P V since V lies in range P) is the cross-fit
@@ -293,11 +362,29 @@ def measure(opt, cap, deltas, probe, **_kw):
                 u0, _ = proj(z); del z
                 u0n2 = float((u0 * u0).sum())
                 WB = torch.empty(DIT, D, dtype=torch.float32)
+                DUMPS = sorted(int(x) for x in os.environ.get("MS_DUMP", "").split(",") if x)
+                Vh = torch.empty(DIT, D, dtype=torch.float32) if DUMPS else None   # own copy of the basis for dumps
+                rec_d = {"seed": BSEED + p, "u0_norm2": u0n2, "dumps": {}}
+                res.setdefault("dumps", []).append(rec_d)
 
                 def dprod(j, q):
                     q64, _ = proj(q.double())
                     wa, _ = proj(sA(0, q64))
                     WB[j].copy_(sB(0, q64).float())
+                    if Vh is not None:
+                        Vh[j].copy_(q.float())
+                        if j + 1 in DUMPS:
+                            # truncated cross-fit compression T_B[:j+1, :j+1] (Lanczos truncates cleanly: the leading block
+                            # of the full-run T_B is exactly this)
+                            k = j + 1; Cd = torch.zeros(k, k, dtype=torch.float64, device=dev)
+                            for s0 in range(0, D, ch):
+                                Cd += Vh[:k, s0:s0 + ch].to(dev).double() @ WB[:k, s0:s0 + ch].to(dev).double().T
+                            Cd = Cd.cpu().numpy()
+                            rec_d["dumps"][str(k)] = {"TB": (0.5 * (Cd + Cd.T)).tolist(),
+                                                      "asym": float(np.abs(Cd - Cd.T).max() / np.abs(Cd).max()),
+                                                      "seconds": time.time() - tp}
+                            json.dump(res, open(OUT + ".json", "w"), indent=1)
+                            log(f"DUMP probe {p} at step {k}: TB asym {rec_d['dumps'][str(k)]['asym']:.1e}")
                     if j < 2 or j % 5 == 4:
                         log(f"dprobe {p} step {j + 1}/{DIT} ({(time.time() - tp) / (j + 1):.1f} s/step)")
                     return wa

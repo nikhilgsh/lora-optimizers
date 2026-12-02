@@ -82,5 +82,19 @@
   "spread_mean_over_median": 1.0009573188451928,
   "spread_rss_over_median": 10.624038791919979,
   "srank_median_runmean": 140.45870027542114
+ },
+ "pf_xhi": {
+  "step": 4000,
+  "eval_loss": 0.3781161044126926,
+  "ema": {
+   "0.99": 0.37840740415392937,
+   "0.998": 0.37851820411578824
+  },
+  "tracking_max_rel_err": 9.974293816079573e-05,
+  "tracking_ok": true,
+  "w_mean": 0.6068570438819162,
+  "spread_mean_over_median": 0.9932757746847745,
+  "spread_rss_over_median": 10.565964860325076,
+  "srank_median_runmean": 142.72018547058104
  }
 }

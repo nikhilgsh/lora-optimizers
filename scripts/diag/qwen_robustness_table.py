@@ -81,25 +81,29 @@ def main():
     if all(R["dside"]):
         w("TABLE A. Nystrom and diag+rank-256 oracle closed fractions, median over the 14 matrices of a side "
           "(closed = 1 - KL(T̃‖M)/KL(T̃‖diag T̃)); split/KLdT = noise floor.")
-        w(f"{'side':>5} | {'Llama nys':>9} {'orc256':>7} {'nys/orc':>7} {'floor':>6} | {'Qwen nys':>9} {'orc256':>7} "
-          f"{'nys/orc':>7} {'floor':>6}")
+        w("nysδ = the Nystrom metric damped exactly as the truth (M/λ_max + δI): removes the penalty from metric "
+          "eigenvalues below δ (K at the refresh's 1e-8 clamp).")
+        w(f"{'side':>5} | {'Llama nys':>9} {'nysδ':>6} {'orc256':>7} {'nys/orc':>7} {'floor':>6} | {'Qwen nys':>9} {'nysδ':>6} "
+          f"{'orc256':>7} {'nys/orc':>7} {'floor':>6}")
         for s in "AB":
             cells = []
             for rows in R["dside"]:
                 n, o = dside_med(rows, s, "closed_nys"), dside_med(rows, s, "closed_orc256")
+                nd = dside_med(rows, s, "closed_nys_damped") if "closed_nys_damped" in rows[0] else float("nan")
                 fl = st.median(r["split_kl"] / r["kl_diagT"] for r in rows if r["side"] == s)
-                cells.append(f"{n:9.3f} {o:7.3f} {n / o:7.3f} {fl:6.3f}")
+                cells.append(f"{n:9.3f} {nd:6.3f} {o:7.3f} {n / o:7.3f} {fl:6.3f}")
             w(f"{s:>5} | {cells[0]} | {cells[1]}")
         w("")
-        w("TABLE A2. Per module and side, mean of the two layers: closed(nys) / closed(orc256).")
+        w("TABLE A2. Per module and side, mean of the two layers: closed(nys), closed(nysδ), closed(orc256).")
         mods = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
-        w(f"{'mod':>9} {'s':>2} | {'Llama d':>7} {'nys':>6} {'orc':>6} | {'Qwen d':>7} {'nys':>6} {'orc':>6}")
+        w(f"{'mod':>9} {'s':>2} | {'Llama d':>7} {'nys':>8} {'nysδ':>6} {'orc':>6} | {'Qwen d':>7} {'nys':>8} {'nysδ':>6} {'orc':>6}")
         for m in mods:
             for s in "AB":
                 cells = []
                 for rows in R["dside"]:
                     xs = [r for r in rows if r["module"] == m and r["side"] == s]
-                    cells.append(f"{xs[0]['d']:7d} {sum(r['closed_nys'] for r in xs) / len(xs):6.3f} "
+                    nd = sum(r.get("closed_nys_damped", float("nan")) for r in xs) / len(xs)
+                    cells.append(f"{xs[0]['d']:7d} {sum(r['closed_nys'] for r in xs) / len(xs):8.3f} {nd:6.3f} "
                                  f"{sum(r['closed_orc256'] for r in xs) / len(xs):6.3f}")
                 w(f"{m:>9} {s:>2} | {cells[0]} | {cells[1]}")
         w("")

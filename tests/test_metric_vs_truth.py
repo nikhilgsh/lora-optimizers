@@ -82,3 +82,26 @@ def test_rotation_monotone():
     vals = [closed(T, rotate_top(T, 3, math.radians(a))) for a in (0, 2, 5, 10, 20, 45, 90)]
     assert abs(vals[0] - 1.0) < 1e-9
     assert all(x > y for x, y in zip(vals, vals[1:])), vals
+
+
+def _lr_metric(d, k, seed, scale=1.0):
+    g = torch.Generator().manual_seed(seed)
+    D = (torch.rand(d, generator=g, dtype=torch.float64) + 0.2) * scale
+    U, _ = torch.linalg.qr(torch.randn(d, k, generator=g, dtype=torch.float64))
+    U = U + 0.01 * torch.randn(d, k, generator=g, dtype=torch.float64)   # int8-like: not exactly orthonormal
+    K = torch.rand(k, generator=g, dtype=torch.float64) * 8 + 0.1
+    return D, U, K
+
+
+def test_lowrank_kl_matches_dense():
+    """frozen_metric_score.kl (Woodbury, k x k only) equals the dense best-scale KL."""
+    from frozen_metric_score import diag_of, kl
+    d = 24
+    F, S = _lr_metric(d, 4, 10), _lr_metric(d, 3, 11, scale=3.0)
+    dense = lambda M: (M[0].sqrt()[:, None] * (torch.eye(d, dtype=torch.float64)
+                       + (M[1] * (M[2] - 1)) @ M[1].T) * M[0].sqrt()[None, :])
+    Fd, Sd = dense(F), dense(S)
+    assert abs(kl(F, S) - kl_best_scale(Fd, Sd, logdet(Fd))) < 1e-8
+    assert abs(kl(F, (S[0], None, None)) - kl_best_scale(Fd, torch.diag(S[0]), logdet(Fd))) < 1e-8
+    assert abs(kl(F, diag_of(F)) - kl_best_scale(Fd, torch.diag(Fd.diagonal()), logdet(Fd))) < 1e-8
+    assert abs(kl(F, F)) < 1e-10 and abs(kl(F, (2 * F[0], F[1], F[2]))) < 1e-10

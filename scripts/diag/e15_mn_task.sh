@@ -6,6 +6,7 @@
 cd /mnt/home/nghosh/lora
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
 export HF_HOME=/mnt/home/nghosh/ceph/hf_cache WANDB_MODE=offline PYTHONUNBUFFERED=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8   # one task per GPU, --cpus-per-task=8; unset, r256 probes ran ~6x slower on shared nodes
 g=$1; i=$2; DRAWS=${DRAWS:-128}
 C=/mnt/ceph/users/nghosh/lora_ckpt/$g/task_$i; K=${C}_p1ckpt/ckpt_step2000; EMA=${C}_ema_b0.99.safetensors
 O=results/assumption_tests/e15; OUT=$O/${g}_t${i}_ema.json; CMDLOG=$O/${g}_t${i}.cmdlog

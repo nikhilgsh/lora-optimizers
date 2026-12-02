@@ -36,7 +36,7 @@ from datasets import load_from_disk
 from torch.utils.data import DataLoader
 
 from lora_playground.branch_curvature import make_logits_fn
-from lora_playground.cond_decomp import _damped_pow
+from lora_playground.cond_decomp import _damped_pow, kl_fit as kl_fit_dense
 from lora_playground.data import PackingCollator
 from lora_playground.optim import _polar_express as polora_polar
 from lora_playground.third_party.dimuon import _conditioner, _polar_express as dimuon_polar
@@ -106,6 +106,8 @@ def main():
     ap.add_argument("--kl_iters", type=int, default=3)
     ap.add_argument("--geoms", default="dimuon,polora,nystrom")
     ap.add_argument("--n_boot", type=int, default=2000)
+    ap.add_argument("--dense_kl_iters", type=int, default=4)
+    ap.add_argument("--diag_shape", action="store_true", help="diagonal shape check (PoLoRA KL diag, DiMuon energies)")
     ap.add_argument("--smoke", action="store_true")
     a = ap.parse_args()
     if a.smoke:
@@ -160,28 +162,48 @@ def main():
         B.requires_grad_(True)
     model.train()
 
-    def grads(rows):
+    dense_geoms = [g for g in geoms if g.startswith("dense")]
+    Wmods = {i: bare.get_submodule(names[i].split("[")[0]).base_layer.weight for i in sel}
+
+    def grads(rows, with_w=False):
+        """factor gradients (and, with_w, the dense base-weight gradients, bf16) of the selected pairs, on the host"""
         acc = len(rows) // mb
         out = {i: [torch.zeros_like(A0[i]), torch.zeros_like(B0[i])] for i in sel}
+        wg = {i: torch.zeros(Wmods[i].shape, device=dev) for i in sel} if with_w else None
+        for W in Wmods.values():
+            W.requires_grad_(with_w)
         for mbt in DataLoader(rows, batch_size=mb, shuffle=False, num_workers=0, collate_fn=coll):
             (model(**{k: v.to(dev) for k, v in mbt.items()}).loss / acc).backward()
             for i, (A, B) in enumerate(pairs):
                 if i in out:
                     out[i][0].add_(A.grad.float())
                     out[i][1].add_(B.grad.float())
+                    if with_w:
+                        wg[i].add_(Wmods[i].grad.float())
+                        Wmods[i].grad = None
                 A.grad = B.grad = None
-        return {i: [x.cpu() for x in v] for i, v in out.items()}
+        res_ = {i: [x.cpu() for x in v] for i, v in out.items()}
+        if with_w:
+            for i in sel:
+                res_[i].append(wg[i].to(torch.bfloat16).cpu())
+        return res_
     gbar = {i: [torch.zeros_like(A0[i]), torch.zeros_like(B0[i])] for i in sel}
+    gbarW = {i: torch.zeros(Wmods[i].shape, device=dev) for i in sel}
     for _ in range(a.n_g):
-        g = grads(take(16))
+        g = grads(take(16), with_w=bool(dense_geoms))
         for i in sel:
             gbar[i][0].add_(g[i][0].to(dev) / a.n_g)
             gbar[i][1].add_(g[i][1].to(dev) / a.n_g)
-    build = {B: [[grads(take(B)) for _ in range(a.n_build)] for _ in range(a.reps)] for B in (16, 128)}
+            if dense_geoms:
+                gbarW[i].add_(g[i][2].to(dev).float() / a.n_g)
+    build = {B: [[grads(take(B), with_w=bool(dense_geoms)) for _ in range(a.n_build)] for _ in range(a.reps)]
+             for B in (16, 128)}
     apply_ = [grads(take(128)) for _ in range(a.n_apply)]
     for A, B in pairs:
         A.requires_grad_(False)
         B.requires_grad_(False)
+    for W in Wmods.values():
+        W.requires_grad_(False)
     log(event="draws_done")
 
     def dget(d, i, s):
@@ -274,6 +296,89 @@ def main():
         info["spectrum"] = spec
         return maps, info
 
+    def build_dense(geom, draws, centered):
+        """Dense Kronecker conditioner, power 1/2 per side inside and outside the polar (cx_Dh_Dh with rs_klD_h of
+        scripts/diag/dimuon_cond_onestep.py): A: Pr = (Bᵀ S_out B)^-1/2 (relative damping), Pd = V maxrel(λ_in)^-1/2 Vᵀ;
+        B: Pd = V maxrel(λ_out)^-1/2 Vᵀ, Pr = (A S_in Aᵀ)^-1/2. dense_kl: S_out, S_in = cond_decomp.kl_fit(diag=False) of
+        the dense weight-gradient samples; dense_shampoo: S_out = mean G Gᵀ, S_in = mean Gᵀ G (raw second moments).
+        Centered: G - mean over the build set."""
+        maps, spec = {}, {}
+        for i in sel:
+            Gs = torch.stack([d[i][2].to(dev).float() for d in draws])
+            if centered:
+                Gs = Gs - Gs.mean(0, keepdim=True)
+            if geom == "dense_kl":
+                Sout, Sin, _ = kl_fit_dense(Gs, diag=False, iters=a.dense_kl_iters)
+            else:
+                Sout = torch.einsum("noi,npi->op", Gs, Gs) / len(draws)
+                Sin = torch.einsum("noi,noj->ij", Gs, Gs) / len(draws)
+            del Gs
+            eo, Vo = torch.linalg.eigh(0.5 * (Sout + Sout.T))
+            ei, Vi = torch.linalg.eigh(0.5 * (Sin + Sin.T))
+            eo, ei = eo.clamp_min(0), ei.clamp_min(0)
+            PdA = (Vi * maxrel(ei).pow(-0.5)) @ Vi.T
+            PdB = (Vo * maxrel(eo).pow(-0.5)) @ Vo.T
+            BV = B0[i].T @ Vo
+            AV = A0[i] @ Vi
+            PrA = _damped_pow((BV * eo) @ BV.T, -0.5)
+            PrB = _damped_pow((AV * ei) @ AV.T, -0.5)
+            maps[i] = (FactorMap(Op("dense", PrA), Op("dense", PdA)), FactorMap(Op("dense", PdB), Op("dense", PrB)))
+            # spectra (trace-normalised: λ / mean λ) and overlap of the top-16 eigenvectors with ḡ_W's top-8 singular
+            # directions (held-out mean dense gradient): ‖V_16ᵀ R_8‖_F² / 8
+            Ug, _, Vgh = torch.linalg.svd(gbarW[i], full_matrices=False)
+            ovo = (Vo[:, -16:].T @ Ug[:, :8]).pow(2).sum().item() / 8
+            ovi = (Vi[:, -16:].T @ Vgh[:8].T).pow(2).sum().item() / 8
+            spec[f"{mtype[i]}.{i}"] = dict(out_top20=(eo.flip(0)[:20] / eo.mean()).tolist(),
+                                          in_top20=(ei.flip(0)[:20] / ei.mean()).tolist(), overlap_out=ovo,
+                                          overlap_in=ovi)
+            del Sout, Sin, Vo, Vi
+        return maps, {"spectrum": spec}
+
+    def diag_shape(draws):
+        """B=128 diagonal statistics, uncentered vs centered. PoLoRA: KL diag fixed point each way (shape compare),
+        plus, at the uncentered fixed point's C, the exact split unc = cen + mean term per coordinate. DiMuon:
+        energies of m = ḡ_S + f(g_0 - ḡ_S) vs f(g_0 - ḡ_S)."""
+        mu = means(draws)
+        pu, qu = kl_fit(draws, None)
+        pc, qc = kl_fit(draws, mu)
+        f = math.sqrt(0.1 / 1.9)
+        out = {}
+
+        def cmp(xu, xc):
+            lu = (xu / xu.mean()).clamp_min(1e-30).log()
+            lc = (xc / xc.mean()).clamp_min(1e-30).log()
+            c = torch.corrcoef(torch.stack([lu, lc]))[0, 1].item()
+            return dict(corr_log=c, max_abs_log_ratio=(lu - lc).abs().max().item(),
+                        p99_abs_log_ratio=torch.quantile((lu - lc).abs(), 0.99).item())
+        for i in sel:
+            row = {}
+            CBi = _damped_pow((B0[i].T * maxrel(pu[i])) @ B0[i], -1.0)
+            CAi = _damped_pow((A0[i] * maxrel(qu[i])) @ A0[i].T, -1.0)
+            mA, mB = mu[i]
+            mt_q = ((CBi @ mA) * mA).sum(0) / r
+            mt_p = ((mB @ CAi) * mB).sum(1) / r
+            uq = sum(((CBi @ dget(d, i, 0)) * dget(d, i, 0)).sum(0) for d in draws) / (r * len(draws))
+            up = sum(((dget(d, i, 1) @ CAi) * dget(d, i, 1)).sum(1) for d in draws) / (r * len(draws))
+            fq, fp = (mt_q / uq.clamp_min(1e-30)), (mt_p / up.clamp_min(1e-30))
+            row["polora_q"] = dict(**cmp(qu[i], qc[i]), mean_frac_median=fq.median().item(),
+                                   mean_frac_p90=torch.quantile(fq, 0.9).item(), mean_frac_max=fq.max().item(),
+                                   mean_frac_total=(mt_q.sum() / uq.sum()).item())
+            row["polora_p"] = dict(**cmp(pu[i], pc[i]), mean_frac_median=fp.median().item(),
+                                   mean_frac_p90=torch.quantile(fp, 0.9).item(), mean_frac_max=fp.max().item(),
+                                   mean_frac_total=(mt_p.sum() / up.sum()).item())
+            for s, nm, dims in ((0, "A", (0, 1)), (1, "B", (1, 0))):
+                dev0 = dget(draws[0], i, s) - mu[i][s]
+                mu_ = mu[i][s] + f * dev0
+                mc_ = f * dev0
+                for ax, axn in zip(dims, ("d", "r")):
+                    eu, ec = mu_.pow(2).sum(ax), mc_.pow(2).sum(ax)
+                    # exact split of E-energy is not available for one draw; the mean-term share is |ḡ|² / |m|² per coord
+                    fr = (mu[i][s].pow(2).sum(ax) / eu.clamp_min(1e-30))
+                    row[f"dimuon_{nm}_{axn}"] = dict(**cmp(eu, ec), mean_energy_frac_median=fr.median().item(),
+                                                     mean_energy_frac_p90=torch.quantile(fr, 0.9).item())
+            out[f"{mtype[i]}.{i}"] = row
+        return out
+
     bare.float()
     pname = {id(p): nm_ for nm_, p in bare.named_parameters()}
     params = [p for pr in pairs for p in pr]
@@ -283,7 +388,7 @@ def main():
     fns = [make_logits_fn(bare, keys, c) for c in ctx]
 
     def polar_impl(geom, X):
-        if geom == "dimuon":
+        if geom == "dimuon" or geom.startswith("dense"):
             return dimuon_polar(X[None], "fp32")[0]
         return polora_polar(X, nsteps=8)
 
@@ -344,7 +449,8 @@ def main():
         for B in (16, 128):
             for centered in (False, True):
                 for rep in range(a.reps):
-                    maps, info = build_maps(geom, build[B][rep], centered)
+                    maps, info = (build_dense(geom, build[B][rep], centered) if geom.startswith("dense")
+                                  else build_maps(geom, build[B][rep], centered))
                     g1s, H = onestep(geom, maps)
                     raw[(B, centered, rep)] = (g1s, H)
                     if rep == 0 and info.get("spectrum"):
@@ -382,6 +488,10 @@ def main():
         log(event="geom_done", geom=geom,
             unc=res["geoms"][geom]["ratio_128_over_16_uncentered"]["dL"],
             cen=res["geoms"][geom]["ratio_128_over_16_centered"]["dL"])
+        json.dump(res, open(a.out, "w"), indent=1, default=float)
+    if a.diag_shape:
+        res["diag_shape_B128"] = diag_shape(build[128][0])
+        res["diag_shape_B16"] = diag_shape(build[16][0])
         json.dump(res, open(a.out, "w"), indent=1, default=float)
     log(event="done", out=a.out)
 

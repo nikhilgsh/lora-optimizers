@@ -59,10 +59,19 @@ for m, j in J.items():
         Lt = {t: float((n * e[t]).sum()) / NTOK + top[m][t] for t in TS}
         L[(m, p["seed"])] = Lt
         tr = float((n * lam).sum())
-        rr = np.array(p["ritz_resid"]) / np.maximum(np.abs(p["ritz_in"]), 1e-300)
+        # in-sample Ritz residuals of the (m-1)-step tridiagonal: beta_{m-1} |Y[m-2, i]| / theta_i (lanczos_full returns
+        # m-1 betas, so the wrap's own ritz_resid is zero by construction and is not used)
+        al, be = np.array(p["alpha"]), np.array(p["beta"]); k1 = len(al) - 1
+        th1, Y1 = np.linalg.eigh(np.diag(al[:k1]) + np.diag(be[:k1 - 1], 1) + np.diag(be[:k1 - 1], -1))
+        oo = np.argsort(th1)[::-1]; th1, Y1 = th1[oo], Y1[:, oo]
+        rr = be[k1 - 1] * np.abs(Y1[k1 - 1]) / np.maximum(np.abs(th1), 1e-300)
         print(f"\n  {m:8s} seed {p['seed']} m {p['m']} | TB asym {p['TB_asym']:.1e} leak into Q {p['leak_Q']:.1e} | "
               f"bulk trace (rule) {tr:.4e} | in-sample Ritz rel resid: top3 {np.round(rr[:3], 4).tolist()} "
               f"median {np.median(rr):.3f}")
+        MU2 = {"polon": 67.2, "polon_d8": 55.9, "I": 1653.0}   # cross-fit bulk second moment tr(P M_B P M_C), b64 run, 8 probes
+        mu2r = float((n * lam ** 2).sum())
+        print(f"    rule second moment sum n lambda^2 {mu2r:.3e} vs measured cross-fit mu2 {MU2[m]:.3e} (ratio {mu2r / MU2[m]:.3f}); "
+              f"rule r_eff/D {tr ** 2 / mu2r / n.sum():.2e}")
         print(f"    L_n(5000) {Lt[5000]:.4e} L_n(9000) {Lt[9000]:.4e} retained {Lt[9000] / Lt[5000]:.3f} | D_n(5000) "
               f"{Lt[5000] - Lt[9000]:.4e} D_n(2000) {Lt[2000] - Lt[9000]:.4e}")
         o = np.argsort(z)[::-1]
