@@ -2,10 +2,10 @@
 
 ## Problem
 A result the user knows exists cannot be found reliably. Five structural causes:
-1. Findings are prose, without a name: polon 0.34405 vs PPCA candidate 0.34546 is restated in
+1. Findings are prose, without a name: polon 0.34405 vs PPCA candidate 0.34546 [F:dside.cand-vs-polon.b16-9k] is restated in
    damped_inverse_case.md:164, theta_handoff.md:34, polar_step_flow.md:942 and :1011.
 2. Some results are in no note: the B128 d-side power ½ ladder (logs/mfro_lowrank_wsd50_onesided_k256_dsidep05_*,
-   best 0.34680 at lr 0.14 vs 0.34578 for power 1) appears only as the launch row in handoff_2026-11-23.md:12.
+   best 0.34680 at lr 0.14 vs 0.34578 for power 1 [F:dside.power-half-vs-1.b128]) appears only as the launch row in handoff_2026-11-23.md:12.
 3. Notes go stale silently: damped_inverse_case.md Table C says "running" at step 9000; all four
    results/polon_ablate/run*.out finished.
 4. The loader cannot see results outside logs/: 8 of 262 results/<dir>/ have a README; .tmp_alloc runs write
