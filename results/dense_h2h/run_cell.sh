@@ -37,8 +37,9 @@ argv=(
     --lowrank_rank 256 --lowrank_oversample 64 --lowrank_refresh_every 200 --no-lowrank_live_spectrum
     --lowrank_stagger 1 --lowrank_innovation off --lowrank_state compact --no-cw_center_stats --cw_merged_fro
     --precond one-sided --cw_rside_switch_frac none
-    --lowrank_dense_ref --lowrank_dense_damping_ref mean --lowrank_dense_damping "$C" --lowrank_dense_power "$P"
 )
+# C=polon: same-commit polon reference (no dense flags), also the hardware control when cells land on mixed GPU classes
+[ "$C" != polon ] && argv+=(--lowrank_dense_ref --lowrank_dense_damping_ref mean --lowrank_dense_damping "$C" --lowrank_dense_power "$P")
 [ -n "$HALT_AFTER" ] && argv+=(--halt_after_step "$HALT_AFTER")
 echo "DENSE_H2H_START $TAG lr=$LR c=$C p=$P host=$(hostname) job=${SLURM_JOB_ID:-local} gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
 rc=0

@@ -8,3 +8,4 @@
 1.4e-1 0.45 0.5 log_5 >> /mnt/home/nghosh/lora/results/dense_h2h/log_5.launcher.log 2>&1
 2e-1 0.45 0.5 log_6 >> /mnt/home/nghosh/lora/results/dense_h2h/log_6.launcher.log 2>&1
 2.8e-1 0.45 0.5 log_7 >> /mnt/home/nghosh/lora/results/dense_h2h/log_7.launcher.log 2>&1
+2e-1 polon 1.0 log_8 >> /mnt/home/nghosh/lora/results/dense_h2h/log_8.launcher.log 2>&1
