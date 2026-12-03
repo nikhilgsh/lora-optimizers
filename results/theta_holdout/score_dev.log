@@ -1,0 +1,23 @@
+m3fit.py:23: RuntimeWarning: overflow encountered in scalar power
+m3fit.py:28: RuntimeWarning: invalid value encountered in scalar multiply
+recursion stable for z < 1.222e+05; grid z <= 1.6e+04; TS (2000, 4500, 7000, 9000)
+== per-arm model terms (bulk power law, resolved T_B nodes, head signal m pooled [median])
+  l1 own (delta 1e-8): a 2.284 z 0.136..5909 resid 1.3e-15 cover 1.0000 | t2000: bulk 5.2273e-02 res 2.68e-06 sig 1.400e-02 [1.444e-02] t4500: bulk 4.7323e-02 res 1.75e-06 sig 5.220e-03 [5.404e-03] t7000: bulk 3.6155e-02 res 8.21e-07 sig 3.581e-03 [3.749e-03] t9000: bulk 2.9727e-02 res 2.28e-07 sig 3.313e-03 [3.479e-03]
+  l1 delta 1e-4: a 2.290 z 0.144..6669 resid 3.8e-15 cover 1.0000 | t2000: bulk 5.5329e-02 res 3.04e-06 sig 1.256e-02 [1.284e-02] t4500: bulk 5.0169e-02 res 1.99e-06 sig 3.715e-03 [3.737e-03] t7000: bulk 3.8379e-02 res 9.29e-07 sig 2.114e-03 [2.123e-03] t9000: bulk 3.1591e-02 res 2.42e-07 sig 1.857e-03 [1.866e-03]
+  polon th0.0001 (matched): a 2.303 z 0.14..4875 resid 4.2e-15 cover 1.0000 | t2000: bulk 5.0605e-02 res 1.55e-06 sig 1.562e-02 [1.617e-02] t4500: bulk 4.6362e-02 res 1.01e-06 sig 4.839e-03 [4.912e-03] t7000: bulk 3.5828e-02 res 4.86e-07 sig 2.760e-03 [2.788e-03] t9000: bulk 2.9797e-02 res 1.82e-07 sig 2.424e-03 [2.447e-03]
+  cand own: a 2.294 z 0.128..5443 resid 1.8e-15 cover 1.0000 | t2000: bulk 4.6583e-02 res 1.70e-06 sig 2.132e-02 [2.229e-02] t4500: bulk 4.2519e-02 res 1.11e-06 sig 9.710e-03 [1.018e-02] t7000: bulk 3.2745e-02 res 5.29e-07 sig 6.839e-03 [7.211e-03] t9000: bulk 2.7123e-02 res 1.89e-07 sig 6.329e-03 [6.684e-03]
+  cand polonrule: a 2.257 z 0.164..3.012e+04 resid 7.8e-16 cover 1.0000 | t2000: bulk 7.4351e-02 res 1.23e-05 sig 1.734e-02 [1.755e-02] t4500: bulk 6.5537e-02 res 8.08e-06 sig 7.190e-03 [7.137e-03] t7000: bulk 4.8697e-02 res 3.72e-06 sig 4.877e-03 [4.825e-03] t9000: bulk 3.8818e-02 res 5.23e-07 sig 4.466e-03 [4.417e-03]
+
+== checks: predicted ΔL (m pooled) ± bulk jackknife SE [m median] | components bulk/res/sig | measured | |pred - meas| vs tol = max(7e-4, 0.3|pred|)
+H1 t2000: pred +1.617e-03 ± 2.3e-04 [+1.459e-03] | bulk +3.06e-03 res +3.60e-07 sig -1.44e-03 | meas 0.0013085079480330553 | err 3.09e-04 tol 7.00e-04 in
+H1 t4500: pred +1.342e-03 ± 9.7e-05 [+1.180e-03] | bulk +2.85e-03 res +2.36e-07 sig -1.51e-03 | meas 0.0013870240965113134 | err 4.50e-05 tol 7.00e-04 in
+H1 t7000: pred +7.571e-04 ± 4.9e-05 [+5.988e-04] | bulk +2.22e-03 res +1.08e-07 sig -1.47e-03 | meas 0.0008852430127306854 | err 1.28e-04 tol 7.00e-04 in
+H1 t9000: pred +4.079e-04 ± 9.0e-05 [+2.506e-04] | bulk +1.86e-03 res +1.36e-08 sig -1.46e-03 | meas 8.712503378172087e-05 | err 3.21e-04 tol 7.00e-04 in
+H1: sign at 9000 matches -> PASS
+H2 t9000: pred +8.198e-04 ± 6.9e-04 [+9.628e-04] | bulk -6.94e-05 res +4.56e-08 sig +8.89e-04 | meas 0.0008946553832319126 | err 7.49e-05 tol 7.00e-04 in
+H2: sign at 9000 matches -> PASS
+H3 t9000: pred -9.833e-03 ± 6.0e-04 [-9.429e-03] | bulk -1.17e-02 res -3.35e-07 sig +1.86e-03 | meas [0.001572817755278455, 0.000901506317223022]
+H3: sign at 9000 DIFFERS -> FAIL
+
+OVERALL: model not predictive (2 of 3 checks pass)
+SCORE_OK

@@ -1,0 +1,13 @@
+m3fit.py:23: RuntimeWarning: overflow encountered in scalar power
+recursion stable for z < 1.222e+05; grid z <= 1.6e+04; TS (2000, 4500, 7000, 9000)
+== per-arm model terms (bulk power law, resolved T_B nodes, head signal m pooled [median])
+Traceback (most recent call last):
+  File "/mnt/home/nghosh/lora/results/theta_holdout/score.py", line 159, in <module>
+    l1_own = arm("l1 own (delta 1e-8)", f"{HERE}/m3_l1_s4500_own.json", f"{HERE}/k64_l1_s4500_own.json",
+  File "/mnt/home/nghosh/lora/results/theta_holdout/score.py", line 107, in arm
+    Lb, f, cover = bulk(J)
+  File "/mnt/home/nghosh/lora/results/theta_holdout/score.py", line 91, in bulk
+    L, cover = ns["loss_pl"](f)
+  File "xf_fit.py", line 19, in loss_pl
+  File "xf_fit.py", line 19, in <dictcomp>
+NameError: name 'NTOK' is not defined

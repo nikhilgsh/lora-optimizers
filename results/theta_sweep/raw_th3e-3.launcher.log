@@ -1,0 +1,4 @@
+THETA_SWEEP_START raw_th3e-3 host=workergpu166 job=7594763 gpu=NVIDIA L40S resume=0
+THETA_SWEEP_YIELD raw_th3e-3 (multiqueue handoff)
+THETA_SWEEP_START raw_th3e-3 host=workergpu189 job=7594747 gpu=NVIDIA RTX PRO 6000 Blackwell Server Edition resume=1
+THETA_SWEEP_EXIT raw_th3e-3 rc=0 evals=36 (expect >= 36) damping_active_lines=1 missing_ckpts=[] kept=ckpt_step2000 ckpt_step4500 ckpt_step7000 ckpt_step8500 

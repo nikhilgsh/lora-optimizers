@@ -95,6 +95,20 @@ Next measurements, cheapest first:
   −2.0e-3. The model's components are consistent with the data once the bulk is spread; the shape is inferred, not
   measured, and the model accounts for ~0.74 of the measured tail drop.
 
+## θ sweep result (`results/theta_sweep/`, predictions frozen in commit 6bd67792)
+
+Polon + extra damping in raw or whitened placement, θ̃ = 3e-4 or 3e-3, seed 0, vs polon at HEAD
+(`results/polon_seed1/ref.out`). Final eval loss minus polon: raw 3× −0.54e-3, raw 30× +0.35e-3, whitened 3×
++0.43e-3, whitened 30× −0.07e-3. Mid-run raw damping costs up to +1.0e-2 (step 2000) and anneals away; the model
+gets the mid-run pattern but keeps the raw penalty to the end (predicted +1.3e-3 / +4.7e-3 at 9000).
+This sweep tested damping added ON TOP of polon's metric; it did not test the principled
+Y = (T̂_PPCA + θI)⁻¹ in raw coordinates. Polon differs from that Y in two ways: its out-of-span level is ℓ = 1 in
+whitened coordinates (not the PPCA level), and its δ sits in the whitened diagonal D = q/max q + δ. Next session:
+re-read optim.py's polon level/damping code and the candidate and ℓ = 1 arms' definitions before planning.
+
+Held-out checks (`results/theta_holdout/score_dev.log`): H1 and H2 pass; H3 excluded before scoring. The frozen
+xf_fit.py was modified after freezing, so scoring used a copy adding one missing constant (`score_dev.py`).
+
 ## Harness guards added
 
 `selection_split` hook (`# SPLIT:` required when a script selects directions and measures per-sample data),
