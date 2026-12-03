@@ -1,0 +1,7 @@
+Each cell: median over 224 sides [q10, q90]
+  θ_fit / τ̄ (fit of polon's gain)          0.467 [0.055, 1.67]
+  θ_pred / τ̄ = HM(q+δq_max)/AM(q)          0.488 [0.147, 0.924]
+  ratio θ_fit / θ_pred                     1.18 [0.249, 2.36]
+  rank corr(θ_fit, θ_pred) over sides      0.79
+  AM(q)/q_max (δ floor share = δ·q_max/AM)  0.0186 [0.0035, 0.112]   δ = 0.0001
+VERDICT: SUPPORTED (within 2x)

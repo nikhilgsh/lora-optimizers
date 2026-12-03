@@ -1,0 +1,6 @@
+Fits of polon's realized gain over 224 sides; each cell: median [q10, q90]; rms = weighted rms error of log y (lower = better fit)
+  (a) y ∝ τ^-p             p = 0.478 [0.276, 0.704]   rms = 0.495 [0.252, 0.752]
+  (b) y ∝ (τ+θ)^-p         p = 0.987 [0.511, 1.39]   θ/τ̄ = 0.345 [1e-05, 3.2]   rms = 0.187 [0.0776, 0.508]
+  (c) y ∝ (τ+θ)^-1, best θ                                  rms = 0.23 [0.111, 0.75]
+s4500: (τ+θ)^-1 fit  θ/τ̄ = 0.467 [0.055, 1.67]  rms = 0.23 [0.111, 0.75]  fraction of directions with τ > θ = 0.209 [0.0983, 0.78]
+s7000: (τ+θ)^-1 fit  θ/τ̄ = 0.436 [0.0527, 1.69]  rms = 0.218 [0.117, 0.735]  fraction of directions with τ > θ = 0.221 [0.103, 0.787]
