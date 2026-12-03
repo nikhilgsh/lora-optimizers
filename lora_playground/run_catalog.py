@@ -1,10 +1,15 @@
 """Filesystem-led, lazy catalog of immutable :mod:`run_records`.
 
-Discovery follows populated physical log directories.  ``meta.json`` is read as
+Discovery follows populated physical log directories
+(``<logs_root>/<group>/run_info/logs/log_N.out``) plus ad-hoc trainer logs
+outside that layout: the trainer-written registry ``<logs_root>/_registry``
+(``run_registry``) and, as a fallback for older logs, a scan of
+``<logs_root>/../results``; an ad-hoc group is named by the log's directory
+relative to the repo (``results/theta_sweep``).  ``meta.json`` is read as
 an optional annotation and can contribute issues, but it never decides whether
-a group or run exists.  A neutral single-file JSONL parser keeps physical
-resume segments separate until explicit lineage validates them.  No loader
-enrichment, current argparse defaults,
+a group or run exists.  A neutral JSONL parser keeps physical resume segments
+(separate files, or attempts appended to one file) separate until explicit
+lineage validates them.  No loader enrichment, current argparse defaults,
 optimizer registry, deduplication, or exclusion policy is applied.
 """
 from __future__ import annotations
@@ -17,7 +22,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from .run_parsing import parse_run_file, parse_run_header
+from .run_parsing import parse_run_header, parse_run_segments
+from .run_registry import is_native_log, registered_logs
 from .run_records import (
     RunIssue,
     RunRecord,
@@ -40,6 +46,113 @@ class _GroupDescriptor:
     name: str
     manifest: Mapping[str, Any] | None
     issues: tuple[RunIssue, ...]
+    # Explicit log files of an ad-hoc group (registry / results scan); None for
+    # a native ``<logs_root>/<name>/run_info/logs`` group.
+    paths: tuple[Path, ...] | None = None
+
+
+# Ad-hoc trainer logs: ``<name>.out`` (plus ``.resume_<K>`` renames), never the
+# ``.out.gpu`` / ``.launcher.log`` sidecars launchers write next to them.
+_ADHOC_LOG_RE = re.compile(r"\.out(?:\.resume_\d+)?$")
+# Results trees hold analysis output too; a trainer log has its config event
+# within the first lines (measured: <= 1.1 KB of preamble), so stop sniffing
+# after this many bytes of non-config preamble.
+_SNIFF_PREAMBLE_BYTES = 1 << 20
+_RESULTS_SCAN_MAX_DEPTH = 6
+_AUTO = object()
+
+
+def _is_trainer_log(path: Path) -> bool:
+    """True iff ``path`` starts with a train_lora ``config`` event."""
+    seen = 0
+    try:
+        with path.open("rb") as handle:
+            for line in handle:
+                if b'"event": "config"' in line or b'"event":"config"' in line:
+                    try:
+                        event = json.loads(line)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        return False
+                    return (isinstance(event, dict)
+                            and event.get("event") == "config"
+                            and ("_cli_args" in event
+                                 or "train_lora" in str(event.get("command", ""))))
+                seen += len(line)
+                if seen > _SNIFF_PREAMBLE_BYTES:
+                    return False
+    except OSError:
+        return False
+    return False
+
+
+def _scan_results(root: Path, *, sniff: bool = True) -> list[Path]:
+    """Trainer logs under ``root`` (depth-limited, symlinks not followed).
+
+    ``sniff=False`` returns every log-named file without opening it.
+    """
+    found: list[Path] = []
+    base_depth = len(root.parts)
+    for dirpath, dirnames, filenames in os.walk(root):
+        if len(Path(dirpath).parts) - base_depth >= _RESULTS_SCAN_MAX_DEPTH:
+            dirnames[:] = []
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for name in filenames:
+            if not _ADHOC_LOG_RE.search(name):
+                continue
+            path = Path(dirpath) / name
+            try:
+                if path.is_symlink() or path.stat().st_size == 0:
+                    continue
+            except OSError:
+                continue
+            if not sniff or _is_trainer_log(path):
+                found.append(path)
+    return found
+
+
+def adhoc_log_candidates(logs_root: str | os.PathLike[str]) -> tuple[Path, ...]:
+    """Files ad-hoc discovery may read (registry targets, log-named files under
+    the default ``<logs_root>/../results`` scan root), unopened: the cheap set
+    a change fingerprint stats."""
+    root = Path(logs_root).resolve()
+    paths = set(registered_logs(root))
+    scan = root.parent / "results"
+    if scan.is_dir():
+        paths.update(_scan_results(scan, sniff=False))
+    return tuple(sorted(paths))
+
+
+def _adhoc_group_name(directory: Path, repo_root: Path) -> str:
+    try:
+        return str(directory.relative_to(repo_root))
+    except ValueError:
+        return str(directory)
+
+
+def _discover_adhoc(
+    logs_root: Path, scan_roots: Sequence[Path],
+) -> tuple[_GroupDescriptor, ...]:
+    """Groups for logs outside the native layout, one per containing directory.
+
+    Sources: the trainer-written registry ``<logs_root>/_registry`` (every run
+    from a current trainer, wherever its stdout went) and, as a fallback for
+    logs written before registration existed or by an older checkout, a scan
+    of ``scan_roots`` (default ``<repo>/results``). A path is listed once
+    (resolved), and never when it is a native log already discovered.
+    """
+    paths: set[Path] = set(registered_logs(logs_root))
+    for root in scan_roots:
+        if root.is_dir():
+            paths.update(p.resolve() for p in _scan_results(root))
+    paths = {p for p in paths if not is_native_log(p, logs_root)}
+    repo_root = logs_root.parent
+    by_dir: dict[str, list[Path]] = {}
+    for path in paths:
+        by_dir.setdefault(_adhoc_group_name(path.parent, repo_root), []).append(path)
+    return tuple(
+        _GroupDescriptor(name, None, (), tuple(sorted(files)))
+        for name, files in sorted(by_dir.items())
+    )
 
 
 def _has_populated_logs(group_dir: Path) -> bool:
@@ -272,10 +385,28 @@ class RunCatalog:
     # instances, which fails for slotted classes whenever the slot list changes.
     # Immutability comes from __setattr__ below.
 
-    def __init__(self, logs_root: str | os.PathLike[str]):
+    def __init__(
+        self,
+        logs_root: str | os.PathLike[str],
+        *,
+        scan_roots: Sequence[str | os.PathLike[str]] | object = _AUTO,
+        include_adhoc: bool = True,
+    ):
+        """``scan_roots``: directories searched for ad-hoc trainer logs as a
+        fallback to the registry; default ``[<logs_root>/../results]``, ``()``
+        disables the scan (the registry is still read). ``include_adhoc=False``:
+        native ``<logs_root>/<group>`` runs only (no registry, no scan)."""
         root = Path(logs_root).resolve()
+        if scan_roots is _AUTO:
+            scan_roots = (root.parent / "results",)
+        scan = tuple(Path(r).resolve() for r in scan_roots)  # type: ignore[union-attr]
+        native = _discover(root)
+        native_names = {group.name for group in native}
+        adhoc = () if not include_adhoc else tuple(
+            group for group in _discover_adhoc(root, scan)
+            if group.name not in native_names)
         object.__setattr__(self, "_logs_root", root)
-        object.__setattr__(self, "_groups", _discover(root))
+        object.__setattr__(self, "_groups", native + adhoc)
         object.__setattr__(self, "_loaded", {})
         object.__setattr__(self, "_runtime_issues", {})
         object.__setattr__(self, "_files", {})
@@ -283,7 +414,7 @@ class RunCatalog:
         object.__setattr__(self, "_semantic_headers", {})
         object.__setattr__(self, "_semantic_values", {})
         object.__setattr__(self, "_record_cache", {})
-        object.__setattr__(self, "_lineage_node_cache", {})
+        object.__setattr__(self, "_record_origin", {})
 
     def __setattr__(self, name, value) -> None:
         raise AttributeError(
@@ -292,8 +423,14 @@ class RunCatalog:
         )
 
     @classmethod
-    def discover(cls, logs_root: str | os.PathLike[str]) -> "RunCatalog":
-        return cls(logs_root)
+    def discover(
+        cls,
+        logs_root: str | os.PathLike[str],
+        *,
+        scan_roots: Sequence[str | os.PathLike[str]] | object = _AUTO,
+        include_adhoc: bool = True,
+    ) -> "RunCatalog":
+        return cls(logs_root, scan_roots=scan_roots, include_adhoc=include_adhoc)
 
     @property
     def logs_root(self) -> Path:
@@ -330,8 +467,9 @@ class RunCatalog:
     def _paths_for_group(self, group_name: str) -> tuple[Path, ...]:
         cached = self._files.get(group_name)
         if cached is None:
-            self._descriptor(group_name)
-            cached = _physical_log_files(self._logs_root, group_name)
+            descriptor = self._descriptor(group_name)
+            cached = (descriptor.paths if descriptor.paths is not None
+                      else _physical_log_files(self._logs_root, group_name))
             self._files[group_name] = cached
         return cached
 
@@ -369,67 +507,82 @@ class RunCatalog:
         if issue not in current:
             self._runtime_issues[group_name] = current + (issue,)
 
-    def _load_path(
+    def _load_file(
         self,
         group_name: str,
         path: Path,
         fallback_index: int,
         *,
         lineage_node: bool = False,
-    ) -> RunRecord | None:
-        """Load one physical segment as a run record.
+    ) -> tuple[RunRecord, ...]:
+        """Load one physical log file as run records, one per config segment.
 
-        A segment with a versioned startup header but no eval (a launch that
-        died or was preempted before its first eval) is not a run, but it is
-        still an attempt a later resume can name as its parent. With
-        ``lineage_node=True`` it is returned with an empty history so lineage
-        resolution can link through it; everywhere else it stays rejected.
+        A file normally holds one attempt; an appending launcher leaves several
+        (``run_parsing.parse_run_segments``), each its own record. A segment
+        with a versioned startup header but no eval (a launch that died or was
+        preempted before its first eval) is not a run, but it is still an
+        attempt a later resume can name as its parent. With
+        ``lineage_node=True`` such segments are also returned, with an empty
+        history, so lineage resolution can link through them; everywhere else
+        they stay rejected.
         """
         key = str(path)
-        if lineage_node and key in self._lineage_node_cache:
-            return self._lineage_node_cache[key]
         cached = self._record_cache.get(key, _UNLOADED)
-        if cached is not _UNLOADED and (cached is not None or not lineage_node):
-            return cached
+        if cached is _UNLOADED:
+            cached = self._parse_file(group_name, path, fallback_index)
+            self._record_cache[key] = cached
+        records, nodes = cached
+        return records + nodes if lineage_node else records
+
+    def _lineage_nodes(
+        self, group_name: str, path: Path, fallback_index: int,
+    ) -> tuple[RunRecord, ...]:
+        """The eval-less versioned segments of one file (see ``_load_file``)."""
+        self._load_file(group_name, path, fallback_index)
+        return self._record_cache[str(path)][1]
+
+    def _parse_file(
+        self,
+        group_name: str,
+        path: Path,
+        fallback_index: int,
+    ) -> tuple[tuple[RunRecord, ...], tuple[RunRecord, ...]]:
         descriptor = self._descriptor(group_name)
         try:
-            parsed = parse_run_file(path, include_optim_steps=False)
-            config = parsed.frozen_raw_config()
-            history = parsed.evals
+            segments = parse_run_segments(path, include_optim_steps=False)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             self._record_issue(group_name, RunIssue(
                 code="parser_error",
                 message=f"neutral log parser failed: {exc}",
                 source=f"{group_name}/{path.name}",
             ))
-            self._record_cache[key] = None
-            return None
-        if (lineage_node and config is not None and not history
-                and "run_schema_version" in config and config.get("attempt_id")):
-            record = RunRecord.from_parsed(
-                config, (), group=group_name, manifest=descriptor.manifest,
-                issues=descriptor.issues, fallback_index=fallback_index,
-            )
-            self._lineage_node_cache[key] = record
-            return record
-        if config is None or not history:
+            return (), ()
+        records: list[RunRecord] = []
+        nodes: list[RunRecord] = []
+        for parsed in segments:
+            config = parsed.frozen_raw_config()
+            history = parsed.evals
+            if config is not None and history:
+                records.append(RunRecord.from_parsed(
+                    config, history, group=group_name,
+                    manifest=descriptor.manifest, issues=descriptor.issues,
+                    fallback_index=fallback_index,
+                ))
+                continue
+            if (config is not None and "run_schema_version" in config
+                    and config.get("attempt_id")):
+                nodes.append(RunRecord.from_parsed(
+                    config, (), group=group_name, manifest=descriptor.manifest,
+                    issues=descriptor.issues, fallback_index=fallback_index,
+                ))
             self._record_issue(group_name, RunIssue(
                 code="no_parsed_run",
                 message="physical log has no usable config/eval pair",
-                source=f"{group_name}/{path.name}",
+                source=f"{group_name}/{parsed.log_filename}",
             ))
-            self._record_cache[key] = None
-            return None
-        record = RunRecord.from_parsed(
-            config,
-            history,
-            group=group_name,
-            manifest=descriptor.manifest,
-            issues=descriptor.issues,
-            fallback_index=fallback_index,
-        )
-        self._record_cache[key] = record
-        return record
+        for record in (*records, *nodes):
+            self._record_origin[id(record)] = (group_name, path, fallback_index)
+        return tuple(records), tuple(nodes)
 
     def _load_group(self, group_name: str) -> tuple[RunRecord, ...]:
         cached = self._loaded.get(group_name)
@@ -437,9 +590,7 @@ class RunCatalog:
             return cached
         records_list: list[RunRecord] = []
         for index, path in enumerate(self._paths_for_group(group_name)):
-            record = self._load_path(group_name, path, index)
-            if record is not None:
-                records_list.append(record)
+            records_list.extend(self._load_file(group_name, path, index))
         records = tuple(records_list)
         self._loaded[group_name] = records
         return records
@@ -487,8 +638,14 @@ class RunCatalog:
         *,
         conservative_collections: bool,
         predicates: Mapping[str, Callable[[Any], Any]] | None = None,
+        missing_value: Callable[[Mapping[str, Any], str], tuple[bool, Any]] | None = None,
     ) -> tuple[RunRecord, ...]:
-        """Header-screen candidates, then fully parse only survivors."""
+        """Header-screen candidates, then fully parse only survivors.
+
+        ``missing_value(raw_header, field)`` supplies ``(present, value)`` for a
+        field the header did not log (the compatibility loader's CLI fill), so
+        screening agrees with the cfg the caller matches afterwards.
+        """
         predicates = {} if predicates is None else predicates
         candidate_groups = self.groups
         if "group" in equals:
@@ -509,9 +666,7 @@ class RunCatalog:
                 # A missing/corrupt header is rare and cannot safely reject a
                 # file. Let the full parser diagnose it.
                 if raw is None:
-                    record = self._load_path(group, path, index)
-                    if record is not None:
-                        selected.append(record)
+                    selected.extend(self._load_file(group, path, index))
                     continue
 
                 def header_value(field: str) -> tuple[bool, Any]:
@@ -531,6 +686,8 @@ class RunCatalog:
                     if cached is None:
                         cached = logged_effective_value(raw, field)
                         self._semantic_values[key] = cached
+                    if not cached[0] and missing_value is not None:
+                        return missing_value(raw, field)
                     return cached
 
                 rejected = False
@@ -565,9 +722,7 @@ class RunCatalog:
                         break
                 if rejected:
                     continue
-                record = self._load_path(group, path, index)
-                if record is not None:
-                    selected.append(record)
+                selected.extend(self._load_file(group, path, index))
         return tuple(selected)
 
     def prefilter(
@@ -576,6 +731,7 @@ class RunCatalog:
         equals: Mapping[str, Any] | None = None,
         one_of: Mapping[str, Sequence[Any]] | None = None,
         predicates: Mapping[str, Callable[[Any], Any]] | None = None,
+        missing_value: Callable[[Mapping[str, Any], str], tuple[bool, Any]] | None = None,
     ) -> tuple[RunRecord, ...]:
         """Conservatively screen scalar predicates from config headers.
 
@@ -604,6 +760,7 @@ class RunCatalog:
             choices,
             conservative_collections=True,
             predicates=header_predicates,
+            missing_value=missing_value,
         )
 
     def query(
@@ -650,6 +807,33 @@ class RunCatalog:
     ) -> list[tuple[dict, list[dict]]]:
         chosen = self.records if records is None else tuple(records)
         return [record.as_legacy_tuple() for record in chosen]
+
+    def _drop_adhoc_copies(self, bucket: list[RunRecord]) -> list[RunRecord]:
+        """One record per attempt when an ad-hoc log is a copy of another log
+        (same attempt_id in two files, e.g. results/x/real.out copied to
+        results/x2/). Keeps a native record if there is one, else the copy with
+        the most evals; two NATIVE records with one attempt_id stay and fail."""
+        by_attempt: dict[Any, list[RunRecord]] = {}
+        for record in bucket:
+            by_attempt.setdefault(record.raw_config.get("attempt_id"), []).append(record)
+        dropped: set[int] = set()
+        for records in by_attempt.values():
+            if len(records) < 2:
+                continue
+            native = [r for r in records if self._descriptor(r.group).paths is None]
+            if len(native) > 1:
+                continue
+            keep = native[0] if native else max(
+                records, key=lambda r: (len(r.history), -len(r.physical_id), r.physical_id))
+            for record in records:
+                if record is not keep:
+                    dropped.add(id(record))
+                    self._record_issue(record.group, RunIssue(
+                        code="duplicate_adhoc_copy",
+                        message=f"same attempt as {keep.physical_id}; not resolved",
+                        source=record.physical_id,
+                    ))
+        return [record for record in bucket if id(record) not in dropped]
 
     def resolve_lineages(
         self,
@@ -706,9 +890,7 @@ class RunCatalog:
                 node
                 for group in self.groups
                 for index, path in enumerate(self._paths_for_group(group))
-                if self._load_path(group, path, index) is None
-                and (node := self._load_path(group, path, index,
-                                             lineage_node=True)) is not None
+                for node in self._lineage_nodes(group, path, index)
             )
         elif selected_metadata_valid:
             # Build an undirected graph of explicit resume edges from startup
@@ -781,14 +963,26 @@ class RunCatalog:
                         connected.add(neighbor)
                         frontier.append(neighbor)
 
-                lineage_domain: list[RunRecord] = []
+                # Header closure sees each file's FIRST config only. An
+                # appended multi-attempt file contributes its later attempts
+                # through ``_load_file`` (all segments of every file loaded),
+                # and every chosen record's own file is loaded as well.
+                files: dict[str, tuple[str, Path, int]] = {}
                 for key in sorted(connected):
                     for group, path, index in header_paths.get(key, ()):
-                        record = self._load_path(group, path, index,
-                                                 lineage_node=True)
-                        if record is not None:
-                            lineage_domain.append(record)
-                all_records = tuple(lineage_domain)
+                        files.setdefault(str(path), (group, path, index))
+                for record in chosen:
+                    origin = self._record_origin.get(id(record))
+                    if origin is not None:
+                        files.setdefault(str(origin[1]), origin)
+                lineage_domain: dict[int, RunRecord] = {}
+                for group, path, index in files.values():
+                    for record in self._load_file(group, path, index,
+                                                  lineage_node=True):
+                        lineage_domain[id(record)] = record
+                for record in chosen:
+                    lineage_domain.setdefault(id(record), record)
+                all_records = tuple(lineage_domain.values())
         else:
             # Old or malformed versioned records may not expose enough startup
             # metadata to prove closure. Fail safe by materializing the catalog
@@ -828,7 +1022,22 @@ class RunCatalog:
 
         resolved: list[Any] = list(legacy)
         for key in sorted(buckets):
-            for lineage in build_run_lineages(_prune_dead_launches(buckets[key])):
+            bucket = self._drop_adhoc_copies(_prune_dead_launches(buckets[key]))
+            # Strict edges stay strict for native disBatch segments
+            # (log_N.out.resume_K). Detachable: attempts from ad-hoc logs,
+            # later attempts appended to one file (``name@k``), which are what
+            # hand launchers write, and attempts launched as declared forks
+            # (--resume_branch / --resume_override_lr, whose help text says
+            # they "allow the lineage fork", e.g. an lr drain resumed from the
+            # trunk's checkpoint with a new lr).
+            detachable = frozenset(
+                record.raw_config.get("attempt_id") for record in bucket
+                if self._descriptor(record.group).paths is not None
+                or "@" in (record.log_filename or "")
+                or record.effective_config.get("resume_branch")
+                or record.effective_config.get("resume_override_lr")
+            )
+            for lineage in build_run_lineages(bucket, detachable=detachable):
                 if not lineage.history:
                     continue  # eval-less lineage nodes only; not a run
                 if selected_attempt_ids.intersection(lineage.attempt_ids):
@@ -857,8 +1066,11 @@ class RunCatalog:
 
 
 def _default_logs_root() -> str:
-    """Repo-anchored ``logs/`` path, independent of caller cwd."""
-    return str(Path(__file__).resolve().parent.parent / "logs")
+    """The shared ``logs/`` (``run_registry.canonical_logs_root``): the main
+    checkout's, also from a git worktree, or ``$LORA_LOGS_ROOT``. The trainer
+    registers ad-hoc logs into the same root."""
+    from .run_registry import canonical_logs_root
+    return str(canonical_logs_root())
 
 
 def load_records(

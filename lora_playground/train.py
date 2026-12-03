@@ -62,6 +62,7 @@ from .optim_diagnostics import adapter_norms, factor_update_geometry, merged_ste
 from .spectral import sigma_max_power_iter
 from .utils import collect_lora_pairs_named
 from .publication_identity import LORA_INIT_B_CHOICES
+from .run_registry import register_run_log
 from .run_schema import (
     ATTEMPT_ID_ENV,
     CHECKPOINT_IDENTITY_ENV,
@@ -3396,6 +3397,10 @@ def main():
         dense_targets=dense_targets, ucv_target_names=ucv_target_names,
         parsed_target_modules=parsed_target_modules, svd_rank=svd_rank, svd_niter=svd_niter,
         world_size=world_size, docs_per_slot_mean=docs_per_slot_mean))
+    # Make this log discoverable by load_runs whatever launched it: a log outside
+    # logs/<group>/run_info/logs/ is symlinked into logs/_registry/ (run_registry).
+    if is_main():
+        register_run_log()
 
     # MFU numerator: model FLOPs per step ≈ c · N_total · tokens_per_step,
     # where c is 4 for LoRA/UCV (frozen base, no param-grad pass) or 6

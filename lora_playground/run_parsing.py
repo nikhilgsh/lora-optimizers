@@ -162,48 +162,37 @@ def parse_run_header(log_path: str | Path) -> ParsedRunHeader:
     return parsed
 
 
-def parse_run_file(
-    log_path: str | Path,
+def _decode_events(text: str, *, include_optim_steps: bool) -> list[dict[str, Any]]:
+    """JSON objects of the event types this parser consumes, in file order."""
+    events = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _can_skip_event_line(line, include_optim_steps=include_optim_steps):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _build_parsed(
+    events: list[dict[str, Any]],
     *,
-    include_optim_steps: bool = True,
+    include_optim_steps: bool,
+    log_filename: str,
 ) -> ParsedRunFile:
-    """Parse one physical log without semantic reconstruction or stitching.
-
-    ``include_optim_steps=False`` is the records/plotting fast path. It skips
-    producer-canonical rows whose visible event markers are all irrelevant to
-    this parser before JSON decoding. The producer writes sorted JSON keys, so
-    marker discovery is intentionally independent of field order. Ambiguous
-    rows and every consumed event type still use the standard JSON decoder.
-    Config, eval, resume, abort, and init-override events are unchanged.
-    """
-    path = Path(log_path)
-    path_key = str(path)
-    signature = _file_signature(path)
-    cache_key = (path_key, include_optim_steps)
-    cached = _PARSE_CACHE.get(cache_key) if signature is not None else None
-    if cached is not None and cached[0] == signature:
-        return cached[1]
-
     config = None
     evals = []
     optim_steps = []
     resume_event = None
     abort_event = None
     init_override_event = None
-    for raw_line in path.read_text().splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if _can_skip_event_line(
-            line, include_optim_steps=include_optim_steps
-        ):
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in events:
         event_type = event.get("event")
         if event_type == "config" and config is None:
             # The producer emits one startup config. Treat that first event as
@@ -221,8 +210,7 @@ def parse_run_file(
             init_override_event = event
         elif isinstance(event_type, str) and event_type.startswith("abort_on_"):
             abort_event = event
-
-    parsed = ParsedRunFile(
+    return ParsedRunFile(
         config=None if config is None else freeze_value(config),
         evals=tuple(freeze_value(event) for event in evals),
         optim_steps=tuple(freeze_value(event) for event in optim_steps),
@@ -232,6 +220,37 @@ def parse_run_file(
         abort_event=(None if abort_event is None else freeze_value(abort_event)),
         init_override_event=(None if init_override_event is None
                              else freeze_value(init_override_event)),
+        log_filename=log_filename,
+    )
+
+
+def parse_run_file(
+    log_path: str | Path,
+    *,
+    include_optim_steps: bool = True,
+) -> ParsedRunFile:
+    """Parse one physical log without semantic reconstruction or stitching.
+
+    ``include_optim_steps=False`` is the records/plotting fast path. It skips
+    producer-canonical rows whose visible event markers are all irrelevant to
+    this parser before JSON decoding. The producer writes sorted JSON keys, so
+    marker discovery is intentionally independent of field order. Ambiguous
+    rows and every consumed event type still use the standard JSON decoder.
+    Config, eval, resume, abort, and init-override events are unchanged.
+
+    The first config is authoritative and every event of the file is
+    attached to it; :func:`parse_run_segments` splits appended attempts.
+    """
+    path = Path(log_path)
+    path_key = str(path)
+    signature = _file_signature(path)
+    cache_key = (path_key, include_optim_steps)
+    cached = _PARSE_CACHE.get(cache_key) if signature is not None else None
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    parsed = _build_parsed(
+        _decode_events(path.read_text(), include_optim_steps=include_optim_steps),
+        include_optim_steps=include_optim_steps,
         log_filename=path.name,
     )
     if signature is not None:
@@ -239,9 +258,73 @@ def parse_run_file(
     return parsed
 
 
+_SEGMENTS_CACHE: dict[
+    tuple[str, bool], tuple[tuple[int, int], tuple[ParsedRunFile, ...]]
+] = {}
+
+
+def parse_run_segments(
+    log_path: str | Path,
+    *,
+    include_optim_steps: bool = True,
+) -> tuple[ParsedRunFile, ...]:
+    """Split one physical log into one segment per ``config`` event.
+
+    A launcher that appends every attempt to one file (``>> $TAG.out``, as the
+    ad-hoc ``results/<dir>/run_cell.sh`` launchers do) leaves several startup
+    configs in it. Each config opens a segment that owns the events after it,
+    so attempt N's ``resume`` event stays with attempt N's config instead of
+    being attached to attempt 0's (which reads as a self-resume). A file with
+    at most one config yields ``(parse_run_file(path),)``, decoded once. Events
+    before the first config go to segment 0. ``log_filename`` of segment
+    ``k > 0`` is ``"<name>@<k>"`` so physical ids stay unique.
+    """
+    path = Path(log_path)
+    signature = _file_signature(path)
+    key = (str(path), include_optim_steps)
+    cached = _SEGMENTS_CACHE.get(key) if signature is not None else None
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+
+    events = _decode_events(path.read_text(), include_optim_steps=include_optim_steps)
+    # A config re-emitted by the SAME process (same attempt_id, e.g. a drain
+    # phase announcing its new lr) does not open an attempt; the first config
+    # of that attempt stays authoritative, as in parse_run_file.
+    starts: list[int] = []
+    current_attempt: Any = object()
+    for i, event in enumerate(events):
+        if event.get("event") != "config":
+            continue
+        attempt = event.get("attempt_id")
+        if starts and attempt is not None and attempt == current_attempt:
+            continue
+        starts.append(i)
+        current_attempt = attempt
+    if len(starts) <= 1:
+        out: tuple[ParsedRunFile, ...] = (_build_parsed(
+            events, include_optim_steps=include_optim_steps, log_filename=path.name,
+        ),)
+        if signature is not None:
+            _PARSE_CACHE[key] = (signature, out[0])
+    else:
+        bounds = [0, *starts[1:], len(events)]
+        out = tuple(
+            _build_parsed(
+                events[lo:hi],
+                include_optim_steps=include_optim_steps,
+                log_filename=path.name if index == 0 else f"{path.name}@{index}",
+            )
+            for index, (lo, hi) in enumerate(zip(bounds, bounds[1:]))
+        )
+    if signature is not None:
+        _SEGMENTS_CACHE[key] = (signature, out)
+    return out
+
+
 def clear_run_file_cache() -> None:
     _PARSE_CACHE.clear()
     _HEADER_CACHE.clear()
+    _SEGMENTS_CACHE.clear()
 
 
 __all__ = [
@@ -250,4 +333,5 @@ __all__ = [
     "clear_run_file_cache",
     "parse_run_file",
     "parse_run_header",
+    "parse_run_segments",
 ]

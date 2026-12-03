@@ -502,14 +502,15 @@ def test_load_runs_warn_cross_commit_can_be_silenced(tmp_path: Path, recwarn):
 
 # ─── load_runs end-to-end: logged values only ─────────────────────────────────
 
-def test_load_runs_does_not_reconstruct_command_flags_or_defaults(
+def test_load_runs_fills_unlogged_flags_from_command_and_names_the_source(
     tmp_path: Path, monkeypatch,
 ):
-    """The compatibility facade must not reinterpret old runs with live code."""
+    """A run without ``_cli_args`` gets its command-line flags parsed with the
+    current parser; ``fill_cli=False`` returns logged values only."""
     monkeypatch.setattr(
         loader_mod,
         "_argparse_defaults",
-        lambda: pytest.fail("load_runs consulted current parser defaults"),
+        lambda: pytest.fail("load_runs consulted the plotting defaults cache"),
     )
     logs = tmp_path / "logs"
     cfg = _cfg("adam-polar-product-lora-coupled", 3e-4, lora_r=64)
@@ -525,9 +526,18 @@ def test_load_runs_does_not_reconstruct_command_flags_or_defaults(
     assert len(runs) == 1
     loaded_cfg, _ = runs[0]
     assert "_derived" not in loaded_cfg
-    assert "polar_sigma_power" not in loaded_cfg
-    assert "effective_picard_iters" not in loaded_cfg
-    assert "data_pipeline_version" not in loaded_cfg
+    assert loaded_cfg["polar_sigma_power"] == 0.0
+    assert loaded_cfg["_cli_provenance"]["polar_sigma_power"] == "command"
+    assert "effective_picard_iters" not in loaded_cfg  # not a CLI flag
+    assert loaded_cfg["data_pipeline_version"] == "unpacked_v0"
+
+    logged_only, _ = load_runs(
+        where={"optimizer": "adam-polar-product-lora-coupled"},
+        logs_root=str(logs), fill_cli=False,
+    )[0]
+    assert "polar_sigma_power" not in logged_only
+    assert "data_pipeline_version" not in logged_only
+    assert "_cli_provenance" not in logged_only
 
 
 def test_dead_reconstruction_helpers_are_removed():

@@ -23,6 +23,7 @@ from .plotting import (
     DIVERGE_THRESHOLD, OPTIM_COLORS, RUNTIME_FIELDS, prescan_groups, scan_epoch,
     scan_group,
 )
+from .cli_fields import cli_value, parser_spec
 from .run_catalog import RunCatalog, load_records
 from .run_inventory import (
     CoverageRow,
@@ -48,8 +49,11 @@ class UncontrolledAxisError(RuntimeError):
 
 
 def _default_logs_root() -> str:
-    """Repo-anchored ``logs/`` path, independent of caller cwd."""
-    return str(Path(__file__).resolve().parent.parent / "logs")
+    """The shared ``logs/`` (``run_registry.canonical_logs_root``): the main
+    checkout's, also from a git worktree, or ``$LORA_LOGS_ROOT``. The trainer
+    registers ad-hoc logs into the same root."""
+    from .run_registry import canonical_logs_root
+    return str(canonical_logs_root())
 
 
 # ─── temporary plotting-schema defaults ─────────────────────────────────────
@@ -433,14 +437,25 @@ def load_runs(
     unique_on: tuple[str, ...] | None = None,
     allow_axes: tuple[str, ...] = (),
     quiet: bool = True,
+    fill_cli: bool = True,
 ) -> list[tuple[dict, list[dict]]]:
     """Compatibility API returning mutable ``(cfg, history)`` tuples.
 
     New code should use :func:`load_records`. This adapter discovers physical
-    records through :class:`RunCatalog`, resolves only explicitly recorded
-    versioned lineages, and exposes mutable copies for older callers. It never
-    reconstructs missing defaults, applies historical exclusion registries,
-    infers resume lineage, or consults manifests for admission or ordering.
+    records through :class:`RunCatalog` (native ``logs/<group>`` runs plus
+    ad-hoc logs from ``logs/_registry`` and the ``results/`` fallback scan),
+    resolves only explicitly recorded versioned lineages, and exposes mutable
+    copies for older callers. It never applies historical exclusion
+    registries, infers resume lineage, or consults manifests for admission or
+    ordering.
+
+    CLI fill (``fill_cli=True``, the default): every current ``train_lora.py``
+    flag the run did not log is added to cfg from ``cli_fields.cli_value``
+    (the recorded command line, else the pre-flag value or current default),
+    and ``cfg["_cli_provenance"][flag]`` names the source ("command",
+    "pre_flag", "default"). Logged values are never replaced. So a flag added
+    to the parser is queryable on every run with no loader edit.
+    ``fill_cli=False`` returns logged values only.
 
     Load all runs whose cfg matches every predicate in ``where``.
 
@@ -492,6 +507,7 @@ def load_runs(
         unique_on=unique_on,
         allow_axes=allow_axes,
         quiet=quiet,
+        fill_cli=fill_cli,
     )
     if catalog is not None:
         kwargs["catalog"] = catalog
@@ -503,13 +519,15 @@ def _compat_record_key(record: RunRecord) -> tuple[str, str | None, str]:
     return record.group, record.log_filename, record.physical_id
 
 
-def _compat_record_cfg(record: RunRecord) -> dict:
-    """Mutable flat cfg containing only values logged by ``record``.
+def _compat_record_cfg(record: RunRecord, fill_cli: bool = False) -> dict:
+    """Mutable flat cfg of the values logged by ``record``, plus CLI fills.
 
     The raw event remains the base so audit blocks stay available to legacy
     consumers. ``semantic_config`` then overlays the producer-recorded
-    effective values (including values inside logged config blocks). No value
-    is synthesized from current code or historical tables.
+    effective values (including values inside logged config blocks). With
+    ``fill_cli`` every current trainer flag still absent is filled by
+    ``cli_fields.cli_value`` and its source recorded in ``_cli_provenance``;
+    nothing else is synthesized from current code or historical tables.
     """
     cfg = thaw_value(record.raw_config)
     cfg.update(thaw_value(record.semantic_config))
@@ -520,7 +538,24 @@ def _compat_record_cfg(record: RunRecord) -> dict:
     schedule = derive_schedule(cfg)
     if schedule is not None:  # absent (never matches) when the run did not log it
         cfg["_derived"] = {**(cfg.get("_derived") or {}), "schedule": schedule}
+    if fill_cli:
+        spec = parser_spec()
+        provenance: dict[str, str] = {}
+        for dest in spec.dests:
+            if dest in cfg:
+                continue
+            _present, value, source = cli_value(record.raw_config, dest, spec)
+            cfg[dest] = value
+            provenance[dest] = source
+        if provenance:
+            cfg["_cli_provenance"] = provenance
     return cfg
+
+
+def _cli_missing_value(raw: Any, field: str) -> tuple[bool, Any]:
+    """Header-screen hook: the CLI fill ``_compat_record_cfg`` would apply."""
+    present, value, _source = cli_value(raw, field)
+    return present, value
 
 
 def _compat_pushdown_plan(
@@ -608,6 +643,7 @@ def _load_runs_compatibility(
     unique_on: tuple[str, ...] | None = None,
     allow_axes: tuple[str, ...] = (),
     quiet: bool = True,
+    fill_cli: bool = True,
 ) -> list[tuple[dict, list[dict]]]:
     """Thin mutable-tuple adapter over the neutral physical run catalog."""
     if catalog is not None and logs_root is not None:
@@ -637,6 +673,7 @@ def _load_runs_compatibility(
             equals=pushdown_equals,
             one_of=pushdown_one_of,
             predicates=pushdown_predicates,
+            missing_value=_cli_missing_value if fill_cli else None,
         )
     else:
         candidates = catalog.records
@@ -644,7 +681,7 @@ def _load_runs_compatibility(
     selected: list[RunRecord] = []
 
     for record in candidates:
-        cfg = _compat_record_cfg(record)
+        cfg = _compat_record_cfg(record, fill_cli)
         if cfg_postprocess is not None:
             cfg_postprocess(cfg, record.group)
         processed[_compat_record_key(record)] = cfg
@@ -663,6 +700,8 @@ def _load_runs_compatibility(
             for cfg in processed.values():
                 known_fields.update(cfg)
         known_fields.add("_derived")  # synthesized per record, see _compat_record_cfg
+        if fill_cli:
+            known_fields.update(parser_spec().dests)
         unknown = sorted(
             field for field in resolved_where
             if field.split(".", 1)[0] not in known_fields
@@ -694,7 +733,7 @@ def _load_runs_compatibility(
             )
             cfg = processed.get(terminal_key)
             if cfg is None:
-                cfg = _compat_record_cfg(terminal)
+                cfg = _compat_record_cfg(terminal, fill_cli)
                 processed[terminal_key] = cfg
             if "run_id" not in terminal.cfg:
                 cfg["run_id"] = resolved.terminal_attempt_id
@@ -752,6 +791,17 @@ def logs_signature(logs_root: str | None = None,
             h.update(f"|{group}|".encode())
             for name, f_mtime, f_size in scan_group(group, logs_root).sig:
                 h.update(f"{name}\0{f_mtime}\0{f_size}\0".encode())
+    if groups is None or any("/" in str(g) for g in groups):
+        # Ad-hoc logs (trainer registry + results/ scan) live outside the
+        # group layout; stat them too so appending to one moves the signature.
+        from .run_catalog import adhoc_log_candidates
+        h.update(b"|adhoc|")
+        for path in adhoc_log_candidates(logs_root):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            h.update(f"{path}\0{st.st_mtime_ns}\0{st.st_size}\0".encode())
     return h.hexdigest()
 
 

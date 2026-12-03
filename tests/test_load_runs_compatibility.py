@@ -66,6 +66,7 @@ def test_load_runs_warns_and_delegates_every_argument(monkeypatch):
             "unique_on": ("optimizer",),
             "allow_axes": ("seed",),
             "quiet": False,
+            "fill_cli": True,
         },
     )]
 
@@ -77,7 +78,8 @@ def test_load_runs_facade_preserves_signature_and_public_documentation():
     assert "Compatibility API returning mutable" in loader.load_runs.__doc__
     assert "New code should use :func:`load_records`" in loader.load_runs.__doc__
     assert "never" in loader.load_runs.__doc__
-    assert "reconstructs missing defaults" in loader.load_runs.__doc__
+    assert "CLI fill" in loader.load_runs.__doc__
+    assert "Logged values are never replaced" in loader.load_runs.__doc__
 
 
 def test_facade_rejects_retired_key_axes_deduplication(tmp_path):
@@ -136,7 +138,11 @@ def test_facade_is_filesystem_led_logged_only_and_does_not_call_legacy_path(
     adamw = next(cfg for cfg, _ in runs if cfg["optimizer"] == "adamw")
     assert adamw["effective_mode"] == "logged"
     assert adamw["execution_source_sha"] == "audit-only"
-    assert "data_pipeline_version" not in adamw
+    # Unlogged flags are CLI-filled with their source named; a run older than
+    # --data_pipeline_version gets the pre-flag pipeline, not today's default.
+    assert adamw["data_pipeline_version"] == "unpacked_v0"
+    assert adamw["_cli_provenance"]["data_pipeline_version"] == "pre_flag"
+    assert "optimizer" not in adamw["_cli_provenance"]  # logged, untouched
     assert "_derived" not in adamw
     assert not (logs / "_runs_cache").exists()
     assert not (logs / "_argparse_defaults.json").exists()
@@ -207,14 +213,14 @@ def test_facade_pushes_scalar_header_filter_before_callable_residual(
 
     import lora_playground.run_catalog as run_catalog_module
 
-    original = run_catalog_module.parse_run_file
+    original = run_catalog_module.parse_run_segments
     full_parses = []
 
     def counted(path, **kwargs):
         full_parses.append(path.name)
         return original(path, **kwargs)
 
-    monkeypatch.setattr(run_catalog_module, "parse_run_file", counted)
+    monkeypatch.setattr(run_catalog_module, "parse_run_segments", counted)
     with pytest.warns(DeprecationWarning):
         runs = loader.load_runs(
             where={
@@ -261,14 +267,14 @@ def test_facade_pushes_marked_logged_field_predicate_before_history_parse(
 
     import lora_playground.run_catalog as run_catalog_module
 
-    original = run_catalog_module.parse_run_file
+    original = run_catalog_module.parse_run_segments
     full_parses = []
 
     def counted(path, **kwargs):
         full_parses.append(path.name)
         return original(path, **kwargs)
 
-    monkeypatch.setattr(run_catalog_module, "parse_run_file", counted)
+    monkeypatch.setattr(run_catalog_module, "parse_run_segments", counted)
     data_is_opc = loader.logged_field_predicate(
         lambda value: value.endswith("/opc"), cache_key="dataset=opc"
     )

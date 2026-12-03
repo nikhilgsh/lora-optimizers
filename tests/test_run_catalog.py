@@ -93,14 +93,14 @@ def test_catalog_is_lazy_and_stable_ids_are_physical(tmp_path, monkeypatch):
 
     import lora_playground.run_catalog as run_catalog_module
 
-    original = run_catalog_module.parse_run_file
+    original = run_catalog_module.parse_run_segments
     calls = []
 
     def counted(path, **kwargs):
         calls.append(path.parent.parent.parent.name)
         return original(path, **kwargs)
 
-    monkeypatch.setattr(run_catalog_module, "parse_run_file", counted)
+    monkeypatch.setattr(run_catalog_module, "parse_run_segments", counted)
     catalog = RunCatalog(tmp_path)
     assert calls == []
     assert catalog.groups == ("explicit", "fallback")
@@ -151,14 +151,14 @@ def test_semantic_query_header_rejects_without_full_history_parse(
 
     import lora_playground.run_catalog as run_catalog_module
 
-    original = run_catalog_module.parse_run_file
+    original = run_catalog_module.parse_run_segments
     calls = []
 
     def counted(path, **kwargs):
         calls.append(path.name)
         return original(path, **kwargs)
 
-    monkeypatch.setattr(run_catalog_module, "parse_run_file", counted)
+    monkeypatch.setattr(run_catalog_module, "parse_run_segments", counted)
     catalog = RunCatalog(tmp_path)
 
     records = catalog.query(equals={"optimizer": "adamw", "lora_r": 16})
@@ -284,7 +284,52 @@ def test_catalog_fast_parse_omits_diagnostics_but_preserves_config_and_evals(
     assert record.history == diagnostic_parse.evals
 
 
-def test_header_and_full_parser_share_first_config_authority(tmp_path):
+def test_each_config_event_opens_its_own_segment(tmp_path):
+    """An appending launcher leaves one config per attempt in one file; each
+    attempt is its own record, owning only the events after its config."""
+    path = tmp_path / "group" / "run_info" / "logs" / "log_0.out"
+    path.parent.mkdir(parents=True)
+    events = [
+        {"event": "config", "optimizer": "adamw", "lr": 1e-3},
+        {"event": "eval", "step": 10, "eval_loss": 0.9, "lr": 1e-3},
+        {"event": "config", "optimizer": "adamw", "lr": 1e-3},
+        {"event": "resume", "resumed_from_step": 10},
+        {"event": "eval", "step": 20, "eval_loss": 0.8, "lr": 1e-3},
+    ]
+    path.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+
+    records = RunCatalog(tmp_path).query(equals={"optimizer": "adamw"})
+
+    assert [r.log_filename for r in records] == ["log_0.out", "log_0.out@1"]
+    assert [[e["step"] for e in r.history] for r in records] == [[10], [20]]
+    assert "_resume" not in records[0].raw_config
+    assert records[1].raw_config["_resume"]["resumed_from_step"] == 10
+
+
+def test_config_reemitted_by_the_same_attempt_does_not_split(tmp_path):
+    """A process that re-emits its config (same attempt_id, e.g. a drain
+    phase) stays one record under its first config."""
+    path = tmp_path / "group" / "run_info" / "logs" / "log_0.out"
+    path.parent.mkdir(parents=True)
+    events = [
+        {"event": "config", "optimizer": "adamw", "lr": 1e-3, "attempt_id": "a"},
+        {"event": "eval", "step": 10, "eval_loss": 0.9, "lr": 1e-3},
+        {"event": "config", "optimizer": "adamw", "lr": 1e-4, "attempt_id": "a"},
+        {"event": "eval", "step": 20, "eval_loss": 0.8, "lr": 1e-4},
+    ]
+    path.write_text("\n".join(json.dumps(event) for event in events) + "\n")
+
+    (record,) = RunCatalog(tmp_path).records
+
+    assert record.log_filename == "log_0.out"
+    assert record.raw_config["lr"] == 1e-3
+    assert [e["step"] for e in record.history] == [10, 20]
+
+
+def test_header_screen_uses_the_first_config(tmp_path):
+    """Header screening reads only the first config (later attempts of an
+    appended file are assumed to share its flags); a config with no eval is
+    not a run."""
     path = tmp_path / "group" / "run_info" / "logs" / "log_0.out"
     path.parent.mkdir(parents=True)
     events = [
@@ -296,8 +341,9 @@ def test_header_and_full_parser_share_first_config_authority(tmp_path):
 
     catalog = RunCatalog(tmp_path)
 
-    assert len(catalog.query(equals={"optimizer": "adamw"})) == 1
+    assert catalog.query(equals={"optimizer": "adamw"}) == ()
     assert catalog.query(equals={"optimizer": "muon"}) == ()
+    assert [r.raw_config["optimizer"] for r in catalog.records] == ["muon"]
 
 
 def test_catalog_does_not_implicitly_stitch_resume_segments(tmp_path):
@@ -519,14 +565,14 @@ def test_query_lineage_closure_does_not_parse_unrelated_versioned_logs(
 
     import lora_playground.run_catalog as run_catalog_module
 
-    original = run_catalog_module.parse_run_file
+    original = run_catalog_module.parse_run_segments
     full_parses = []
 
     def counted(path, **kwargs):
         full_parses.append(path.parent.parent.parent.name)
         return original(path, **kwargs)
 
-    monkeypatch.setattr(run_catalog_module, "parse_run_file", counted)
+    monkeypatch.setattr(run_catalog_module, "parse_run_segments", counted)
     catalog = RunCatalog(tmp_path)
 
     selected = catalog.query(equals={"group": "child"})

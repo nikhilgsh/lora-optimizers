@@ -6,7 +6,7 @@ lineage, semantic configuration, and semantic revisions.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Sequence
 
 from .run_records import freeze_value, thaw_value
@@ -324,13 +324,26 @@ def _merge(chain: Sequence[RunSegment]) -> MergedRunLineage:
     )
 
 
-def build_run_lineages(runs: Sequence[Any]) -> tuple[MergedRunLineage, ...]:
+def build_run_lineages(
+    runs: Sequence[Any],
+    *,
+    detachable: frozenset[str] = frozenset(),
+) -> tuple[MergedRunLineage, ...]:
     """Validate explicit links and merge only root-to-leaf resume chains.
 
     Every cfg must explicitly record ``attempt_id``,
     ``resume_parent_attempt_id``, ``checkpoint_identity``, ``semantic_config``,
     and ``semantic_revisions``.  Independent roots remain separate even when
     their semantic values match and their histories are disjoint.
+
+    ``detachable``: attempt ids (the catalog passes ad-hoc logs outside the
+    native layout, attempts appended to one file, and declared forks
+    ``--resume_branch`` / ``--resume_override_lr``; e.g. a probe launched from
+    a trunk checkpoint with its own ``max_steps``, or an lr drain) whose
+    parent edge is CUT, making the attempt its own root with only its own
+    history, when keeping it would fail: parent not in the domain, semantic
+    mismatch, or a second child of a parent that already has one. Edges
+    between other attempts keep failing loudly.
     """
     segments = tuple(_segment(run, ordinal) for ordinal, run in enumerate(runs))
     by_id: dict[str, RunSegment] = {}
@@ -340,17 +353,43 @@ def build_run_lineages(runs: Sequence[Any]) -> tuple[MergedRunLineage, ...]:
                   segment.attempt_id)
         by_id[segment.attempt_id] = segment
 
-    children: dict[str, list[RunSegment]] = {key: [] for key in by_id}
-    for child in segments:
+    def detach(segment: RunSegment) -> None:
+        by_id[segment.attempt_id] = replace(segment, resume_parent_attempt_id=None)
+
+    # Non-detachable children claim their parents first, so a detachable
+    # sibling is the one cut from a branch.
+    ordered = sorted(segments, key=lambda seg: seg.attempt_id in detachable)
+    claimed: set[str] = set()
+    for child in ordered:
         parent_id = child.resume_parent_attempt_id
         if parent_id is None:
             continue
+        lenient = child.attempt_id in detachable
         parent = by_id.get(parent_id)
         if parent is None:
+            if lenient:
+                detach(child)
+                continue
             _fail(LineageStructureError, "missing_parent_attempt",
                   child.attempt_id, parent_id)
-        _validate_edge(parent, child)
-        children[parent_id].append(child)
+        if lenient:
+            try:
+                _validate_edge(parent, child)
+            except RunLineageError:
+                detach(child)
+                continue
+            if parent_id in claimed:
+                detach(child)
+                continue
+        else:
+            _validate_edge(parent, child)
+        claimed.add(parent_id)
+    segments = tuple(by_id[seg.attempt_id] for seg in segments)
+
+    children: dict[str, list[RunSegment]] = {key: [] for key in by_id}
+    for child in segments:
+        if child.resume_parent_attempt_id is not None:
+            children[child.resume_parent_attempt_id].append(child)
 
     for parent_id, direct_children in children.items():
         if len(direct_children) > 1:

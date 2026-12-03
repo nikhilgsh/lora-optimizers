@@ -28,7 +28,15 @@ from pathlib import Path
 from typing import Any, Mapping
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LOGS_ROOT = str(_REPO_ROOT / "logs")
+# The shared logs/ (main checkout's, also from a worktree; $LORA_LOGS_ROOT
+# overrides), the same root load_runs and the trainer's registry use.
+from .run_registry import canonical_logs_root as _canonical_logs_root
+DEFAULT_LOGS_ROOT = str(_canonical_logs_root())
+# Leaderboard cells and their run lists read the native sweep groups only
+# (logs/<group>, i.e. slurm_scripts/submit.sh / disBatch campaigns). Ad-hoc
+# logs (logs/_registry, results/) are probes and branches; load_runs sees them,
+# the published leaderboard does not unless this is flipped deliberately.
+LEADERBOARD_INCLUDES_ADHOC = False
 
 # ── dataset resolution ───────────────────────────────────────────────────────
 # A run's dataset is NOT cfg["dataset_name"] (that stays at the Magicoder
@@ -295,7 +303,8 @@ def discover_cells(logs_root: str | None = None) -> dict[tuple[str, str, int], i
     from lora_playground.run_records import run_view
 
     found: dict[tuple[str, str, int], int] = {}
-    catalog = RunCatalog.discover(logs_root or DEFAULT_LOGS_ROOT)
+    catalog = RunCatalog.discover(logs_root or DEFAULT_LOGS_ROOT,
+                                  include_adhoc=LEADERBOARD_INCLUDES_ADHOC)
     runs = catalog.resolve_lineages()
     for index, record in enumerate(runs):
         view = run_view(record, index)
@@ -368,6 +377,7 @@ def workload_runs(wl: Workload, *, logs_root: str | None = None) -> list[tuple[d
     directory — including notebooks in subdirs — get the right data.
     """
     from lora_playground.loader import load_runs  # lazy: avoid import cycle
+    from lora_playground.run_catalog import RunCatalog
     runs = load_runs(
         where={
             "model_name": wl.model_name,
@@ -375,7 +385,8 @@ def workload_runs(wl: Workload, *, logs_root: str | None = None) -> list[tuple[d
             "data_pipeline_version": wl.data_pipeline_version,
             "max_steps": lambda s: isinstance(s, int) and s >= wl.min_completed_steps,
         },
-        logs_root=logs_root or DEFAULT_LOGS_ROOT,
+        catalog=RunCatalog.discover(logs_root or DEFAULT_LOGS_ROOT,
+                                    include_adhoc=LEADERBOARD_INCLUDES_ADHOC),
         warn_cross_commit=False,
         quiet=True,
     )
@@ -395,16 +406,18 @@ def workload_records(
     tuple-returning :func:`workload_runs` remains the legacy notebook facade
     until label/default parity has been audited cell by cell.
     """
-    from lora_playground.run_catalog import load_records
+    from lora_playground.run_catalog import RunCatalog, load_records
     from lora_playground.run_records import run_view
 
+    if catalog is None:
+        catalog = RunCatalog.discover(logs_root or DEFAULT_LOGS_ROOT,
+                                      include_adhoc=LEADERBOARD_INCLUDES_ADHOC)
     records = load_records(
         equals={
             "model_name": wl.model_name,
             "lora_r": wl.rank,
             "data_pipeline_version": wl.data_pipeline_version,
         },
-        logs_root=(logs_root or DEFAULT_LOGS_ROOT) if catalog is None else None,
         catalog=catalog,
     )
     selected = []

@@ -286,3 +286,33 @@ def test_resume_accepts_a_changed_default_at_its_earlier_value():
     with pytest.raises(LineageMismatchError):
         build_run_lineages([root, _run("attempt-c", [200], parent="attempt-a",
                                        semantic_config={**base, "lowrank_rank": 128})])
+
+
+def _steps(lineages):
+    return sorted((lin.root_attempt_id, [e["step"] for e in lin.history])
+                  for lin in lineages)
+
+
+def test_detachable_child_with_mismatched_config_becomes_its_own_root():
+    """An ad-hoc probe resumed from a trunk checkpoint with a different config
+    is cut loose instead of failing the whole resolution; the same edge from a
+    non-detachable attempt still fails."""
+    trunk = _run("trunk", [100, 200])
+    probe = _run("probe", [210], parent="trunk",
+                 semantic_config={"optimizer": "adamw", "lr": 1e-3, "model": "tiny",
+                                  "max_steps": 210})
+    with pytest.raises(LineageMismatchError):
+        build_run_lineages([trunk, probe])
+    lineages = build_run_lineages([trunk, probe], detachable=frozenset({"probe"}))
+    assert _steps(lineages) == [("probe", [210]), ("trunk", [100, 200])]
+
+
+def test_detachable_sibling_is_cut_from_a_branch_and_missing_parent_detaches():
+    trunk = _run("trunk", [100])
+    cont = _run("cont", [200], parent="trunk")
+    probe = _run("probe", [150], parent="trunk")
+    orphan = _run("orphan", [50], parent="not-on-disk")
+    lineages = build_run_lineages([trunk, cont, probe, orphan],
+                                  detachable=frozenset({"probe", "orphan"}))
+    assert _steps(lineages) == [
+        ("orphan", [50]), ("probe", [150]), ("trunk", [100, 200])]
