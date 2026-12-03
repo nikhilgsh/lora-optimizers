@@ -1,0 +1,6 @@
+N=5.0 sig=0.03: lr/cap=0.005 z_max=1.01 drop=0.090 floor share=0.26, 0.25, 0.25
+N=5.0 sig=0.3: lr/cap=1.000 z_max=192 drop=0.511 floor share=1.00, 1.00, 1.00
+N=50.0 sig=0.03: lr/cap=0.125 z_max=24 drop=0.333 floor share=0.94, 0.92, 0.91
+N=50.0 sig=0.3: lr/cap=1.000 z_max=192 drop=0.544 floor share=0.99, 0.99, 0.99
+N=500.0 sig=0.03: lr/cap=1.000 z_max=192 drop=0.511 floor share=1.00, 1.00, 1.00
+N=500.0 sig=0.3: lr/cap=1.000 z_max=192 drop=0.548 floor share=0.89, 0.90, 0.90

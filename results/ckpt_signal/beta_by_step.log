@@ -1,0 +1,5 @@
+Columns: checkpoint step | median raw β over sides (SNR = same-checkpoint cross-half ‖E ḡ_j‖² / per-batch noise_j, vs step-4500 τ_j) | q10 | q90 | n sides
+  2000 | +0.27 | +0.12 | +0.38 | 28
+  4500 | +0.46 | +0.22 | +0.55 | 28
+  7000 | +0.32 | +0.12 | +0.51 | 28
+  8500 | +0.31 | +0.06 | +0.58 | 28

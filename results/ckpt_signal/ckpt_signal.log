@@ -1,0 +1,35 @@
+[   391s] 28 sides, r 256, steps [2000, 4500, 7000, 8500]
+[   437s] basis batch 16/48
+[   469s] basis batch 32/48
+[   501s] basis batch 48/48
+[   520s] bases done
+[   573s] step 2000: measurement batch 16/96
+[   604s] step 2000: measurement batch 32/96
+[   634s] step 2000: measurement batch 48/96
+[   664s] step 2000: measurement batch 64/96
+[   695s] step 2000: measurement batch 80/96
+[   725s] step 2000: measurement batch 96/96
+[   725s] step 2000 done
+[   755s] step 4500: measurement batch 16/96
+[   786s] step 4500: measurement batch 32/96
+[   817s] step 4500: measurement batch 48/96
+[   847s] step 4500: measurement batch 64/96
+[   878s] step 4500: measurement batch 80/96
+[   908s] step 4500: measurement batch 96/96
+[   908s] step 4500 done
+[   958s] step 7000: measurement batch 16/96
+[   988s] step 7000: measurement batch 32/96
+[  1018s] step 7000: measurement batch 48/96
+[  1049s] step 7000: measurement batch 64/96
+[  1079s] step 7000: measurement batch 80/96
+[  1109s] step 7000: measurement batch 96/96
+[  1110s] step 7000 done
+[  1162s] step 8500: measurement batch 16/96
+[  1192s] step 8500: measurement batch 32/96
+[  1222s] step 8500: measurement batch 48/96
+[  1253s] step 8500: measurement batch 64/96
+[  1283s] step 8500: measurement batch 80/96
+[  1313s] step 8500: measurement batch 96/96
+[  1314s] step 8500 done
+[  1315s] wrote results/ckpt_signal/ckpt_signal.json
+CKPT_SIGNAL_OK

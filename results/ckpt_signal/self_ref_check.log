@@ -1,0 +1,7 @@
+224 sides (in-sample s2 at s4500, fx basis)
+Columns: quantity | median over sides | q10 | q90
+  β_raw | +0.65 | +0.42 | +1.01
+  p_polon (slope of log y_polon vs log τ) | -0.49 | -0.72 | -0.32
+  1 + p_polon | +0.51 | +0.28 | +0.68
+  β_raw − (1 + p_polon) | +0.15 | -0.02 | +0.43
+  corr(β_raw, p_polon) over sides | +0.50

@@ -1,0 +1,15 @@
+28 sides
+Columns: SNR definition | slope β (SNR ∝ τ^β), median over sides | q10 | q90 | n sides
+  raw  | +0.39 | +0.17 | +0.47 | 28
+  net  | +0.31 | -0.32 | +1.02 | 27
+floor share 1 - net/raw, pooled per side: median 0.93 (q10 0.83, q90 1.00); model predicted 0.31-0.61
+Columns: log10 τ/τ̄ band | median net/raw | median C(4500,8500)/C(4500,7000) | median step-energy share
+  <-2       |   0.14 |   0.86 | 0.000
+  -2..-1.5  |   0.04 |   1.00 | 0.000
+  -1.5..-1  |   0.08 |   0.81 | 0.098
+  -1..-0.5  |   0.04 |   0.77 | 0.299
+  -0.5..0   |   0.04 |   0.72 | 0.386
+  0..0.5    |   0.03 |   0.58 | 0.113
+  0.5..1    |   0.04 |   0.50 | 0.011
+  >1        |   0.13 |   0.80 | 0.001
+ANALYZE_DONE

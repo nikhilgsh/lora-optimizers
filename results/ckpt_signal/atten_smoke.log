@@ -1,0 +1,9 @@
+[    39s] 2 sides, delta 0.0001
+[   125s] batch 16/16
+[   126s] model.layers.5.self_attn.q_proj|A d=2048: in -1.00 xf -0.57 polon -0.33 | on T2: xf -0.56 polon -0.32
+[   127s] model.layers.5.self_attn.q_proj|B d=2048: in -1.00 xf -0.58 polon -0.47 | on T2: xf -0.56 polon -0.46
+Columns: y definition | median slope p over sides (y ∝ τ^p, τ and v from T1) | q10 | q90
+  in     | -1.00 | -1.00 | -1.00
+  xf     | -0.57 | -0.58 | -0.57
+  polon  | -0.40 | -0.46 | -0.35
+ATTEN_OK
