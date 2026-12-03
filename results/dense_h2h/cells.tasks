@@ -1,11 +1,10 @@
-#DISBATCH PREFIX bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh
 # cell: lr c p tag   (arm A: c=0.45 p=1; B: c=0.1125 p=1; C: c=1.8 p=1; D: c=0.45 p=0.5)
-1.4e-1 0.45 1.0 log_0 >> /mnt/home/nghosh/lora/results/dense_h2h/log_0.launcher.log 2>&1
-2e-1 0.45 1.0 log_1 >> /mnt/home/nghosh/lora/results/dense_h2h/log_1.launcher.log 2>&1
-2.8e-1 0.45 1.0 log_2 >> /mnt/home/nghosh/lora/results/dense_h2h/log_2.launcher.log 2>&1
-2e-1 0.1125 1.0 log_3 >> /mnt/home/nghosh/lora/results/dense_h2h/log_3.launcher.log 2>&1
-2e-1 1.8 1.0 log_4 >> /mnt/home/nghosh/lora/results/dense_h2h/log_4.launcher.log 2>&1
-1.4e-1 0.45 0.5 log_5 >> /mnt/home/nghosh/lora/results/dense_h2h/log_5.launcher.log 2>&1
-2e-1 0.45 0.5 log_6 >> /mnt/home/nghosh/lora/results/dense_h2h/log_6.launcher.log 2>&1
-2.8e-1 0.45 0.5 log_7 >> /mnt/home/nghosh/lora/results/dense_h2h/log_7.launcher.log 2>&1
-2e-1 polon 1.0 log_8 >> /mnt/home/nghosh/lora/results/dense_h2h/log_8.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 1.4e-1 0.45 1.0 log_0 >> /mnt/home/nghosh/lora/results/dense_h2h/log_0.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 0.45 1.0 log_1 >> /mnt/home/nghosh/lora/results/dense_h2h/log_1.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2.8e-1 0.45 1.0 log_2 >> /mnt/home/nghosh/lora/results/dense_h2h/log_2.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 0.1125 1.0 log_3 >> /mnt/home/nghosh/lora/results/dense_h2h/log_3.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 1.8 1.0 log_4 >> /mnt/home/nghosh/lora/results/dense_h2h/log_4.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 1.4e-1 0.45 0.5 log_5 >> /mnt/home/nghosh/lora/results/dense_h2h/log_5.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 0.45 0.5 log_6 >> /mnt/home/nghosh/lora/results/dense_h2h/log_6.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2.8e-1 0.45 0.5 log_7 >> /mnt/home/nghosh/lora/results/dense_h2h/log_7.launcher.log 2>&1
+bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 polon 1.0 log_8 >> /mnt/home/nghosh/lora/results/dense_h2h/log_8.launcher.log 2>&1
