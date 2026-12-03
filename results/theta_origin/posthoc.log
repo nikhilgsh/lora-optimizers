@@ -1,0 +1,11 @@
+  log θ_fit/τ̄ ~ log HM              : R² 0.21  coefficients [-0.29, 1.34]
+  log θ_fit/τ̄ ~ log τ_(k)           : R² 0.15  coefficients [-1.48, 0.67]
+  log θ_fit/τ̄ ~ log HM + log τ_(k)  : R² 0.25  coefficients [-0.57, 1.06, 0.37]
+  θ_fit between HM and τ_(k): 0.43 of 28 sides
+  geometric mean √(HM τ_(k)) as θ: median θ_fit/√(HM τ_(k)) 0.752 [0.0787, 1.17]; θ_fit/HM 0.933 [0.159, 2.26]
+Per d: median [q10, q90] of θ_fit/τ̄, HM/τ̄, τ_(k)/τ̄
+  d=512: 0.109 [0.0575, 0.356] | 0.401 [0.173, 0.749] | 0.412 [0.0987, 0.709]
+  d=2048: 0.446 [0.0141, 1.32] | 0.551 [0.164, 0.957] | 1.06 [0.434, 1.92]
+  d=8192: 1.23 [0.193, 1.85] | 0.557 [0.278, 0.609] | 4.92 [4.36, 5.98]
+Premise q ∝ diag T1: HM/AM from diag T1 0.465 [0.0724, 0.941]; from q̃ 0.557 [0.176, 0.943]; ratio 0.974 [0.616, 0.999]; corr(log q, log diag T1) 0.999 [0.995, 0.999]
+POSTHOC_OK

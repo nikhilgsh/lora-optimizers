@@ -1,0 +1,37 @@
+[   221s] 28 sides, delta 0.0001, n 48
+[   238s] batch 1/96
+[   267s] batch 16/96
+[   299s] batch 32/96
+[   332s] batch 48/96
+[   365s] batch 64/96
+[   398s] batch 80/96
+[   430s] batch 96/96
+[   431s] model.layers.5.self_attn.q_proj|A d=2048 k=256 split_err 1.4e-13 side time 0.5s
+[   431s] model.layers.5.self_attn.q_proj|B d=2048 k=256 split_err 1.3e-13 side time 0.3s
+[   431s] model.layers.5.self_attn.k_proj|A d=2048 k=256 split_err 5.8e-13 side time 0.3s
+[   431s] model.layers.5.self_attn.k_proj|B d=512 k=256 split_err 4.1e-14 side time 0.0s
+[   432s] model.layers.5.self_attn.v_proj|A d=2048 k=256 split_err 6.8e-13 side time 0.3s
+[   432s] model.layers.5.self_attn.v_proj|B d=512 k=256 split_err 2.2e-15 side time 0.0s
+[   432s] model.layers.5.self_attn.o_proj|A d=2048 k=256 split_err 1.6e-13 side time 0.3s
+[   432s] model.layers.5.self_attn.o_proj|B d=2048 k=256 split_err 2.3e-14 side time 0.3s
+[   432s] model.layers.5.mlp.gate_proj|A d=2048 k=256 split_err 1.1e-13 side time 0.3s
+[   438s] model.layers.5.mlp.gate_proj|B d=8192 k=256 split_err 8.9e-15 side time 5.6s
+[   438s] model.layers.5.mlp.up_proj|A d=2048 k=256 split_err 1.3e-13 side time 0.3s
+[   444s] model.layers.5.mlp.up_proj|B d=8192 k=256 split_err 1.6e-13 side time 5.6s
+[   450s] model.layers.5.mlp.down_proj|A d=8192 k=256 split_err 4.2e-13 side time 5.7s
+[   450s] model.layers.5.mlp.down_proj|B d=2048 k=256 split_err 1.5e-13 side time 0.3s
+[   450s] model.layers.11.self_attn.q_proj|A d=2048 k=256 split_err 4.4e-13 side time 0.2s
+[   450s] model.layers.11.self_attn.q_proj|B d=2048 k=256 split_err 5.6e-14 side time 0.3s
+[   451s] model.layers.11.self_attn.k_proj|A d=2048 k=256 split_err 3.0e-13 side time 0.3s
+[   451s] model.layers.11.self_attn.k_proj|B d=512 k=256 split_err 3.0e-14 side time 0.0s
+[   451s] model.layers.11.self_attn.v_proj|A d=2048 k=256 split_err 2.0e-13 side time 0.3s
+[   451s] model.layers.11.self_attn.v_proj|B d=512 k=256 split_err 7.2e-15 side time 0.1s
+[   451s] model.layers.11.self_attn.o_proj|A d=2048 k=256 split_err 6.3e-14 side time 0.3s
+[   452s] model.layers.11.self_attn.o_proj|B d=2048 k=256 split_err 1.7e-14 side time 0.2s
+[   452s] model.layers.11.mlp.gate_proj|A d=2048 k=256 split_err 4.5e-13 side time 0.3s
+[   457s] model.layers.11.mlp.gate_proj|B d=8192 k=256 split_err 1.5e-14 side time 5.6s
+[   458s] model.layers.11.mlp.up_proj|A d=2048 k=256 split_err 6.6e-14 side time 0.2s
+[   463s] model.layers.11.mlp.up_proj|B d=8192 k=256 split_err 3.4e-14 side time 5.8s
+[   469s] model.layers.11.mlp.down_proj|A d=8192 k=256 split_err 4.2e-13 side time 5.6s
+[   469s] model.layers.11.mlp.down_proj|B d=2048 k=256 split_err 3.6e-14 side time 0.3s
+GPU_PASS_OK 28

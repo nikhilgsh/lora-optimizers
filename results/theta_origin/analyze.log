@@ -1,0 +1,26 @@
+28 sides, δ = 0.0001, n batches per half = 48; max relative error of head+tail split vs direct y: 6.8e-13
+
+P1. Each cell: median over sides [q10, q90]. θ_j/HM: per side, median over tail directions (f<½) of θ_j/HM(D_T).
+  θ_fit/τ̄ (fit on T1 eigenbasis)        0.42 [0.0309, 1.55]
+  HM(D_T)/τ̄                             0.557 [0.176, 0.943]
+  θ_fit/HM                               0.933 [0.159, 2.26]
+  tail θ_j/HM                            0.983 [0.881, 1.43]
+  tail participation ratio 1/(dΣv⁴)      0.296 [0.216, 0.33]   (Gaussian random vector: 1/3)
+  tail corr_i(v_ji², 1/q̃_i)              0.047 [-0.128, 0.119]
+  tail share of y (ytail/y), tail dirs   0.988 [0.655, 0.999]
+  scatter of log θ_fit about th_tail: var 3.126 vs about HM 2.784 -> explained -0.12; median θ_fit/th_tail 0.851; rank corr 0.57
+  scatter of log θ_fit about th_near: var nan vs about HM 2.784 -> explained +nan; median θ_fit/th_near nan; rank corr 0.42
+  rank corr(θ_fit, HM) over sides 0.66
+
+P2. Per d: median over sides [q10, q90]. head yτ: median over directions with f>0.9 of y_T τ (1 = gain 1/τ in T units).
+  r_c: eigen-rank (by descending τ) where the running mean of f (window 32) first drops below ½.
+  d=512 (n=4, k=256): head yτ 1.07 [1.04, 1.13] (dirs with f>0.9: 35 [22.8, 52.8]); frac f>½ 0.694 [0.53, 0.907] (k/d 0.500); #f>½ / k 1.39 [1.06, 1.81]; r_c/k 1.44 [0.884, 1.91]; #(τ>θ_fit)/k 1.53 [1.03, 1.84]; K/K_xfit top8 1.08 [1.04, 1.11], ranks k/2..k 1.23 [1.18, 1.27]
+  d=2048 (n=18, k=256): head yτ 1.13 [1.07, 1.41] (dirs with f>0.9: 102 [42.2, 144]); frac f>½ 0.121 [0.113, 0.136] (k/d 0.125); #f>½ / k 0.971 [0.905, 1.09]; r_c/k 0.982 [0.91, 1.09]; #(τ>θ_fit)/k 1.97 [0.978, 7.32]; K/K_xfit top8 1.05 [1.03, 1.09], ranks k/2..k 1.22 [1.17, 1.37]
+  d=8192 (n=6, k=256): head yτ 2.27 [1.8, 2.5] (dirs with f>0.9: 22 [0.5, 88.5]); frac f>½ 0.028 [0.0126, 0.0325] (k/d 0.031); #f>½ / k 0.896 [0.404, 1.04]; r_c/k 0.898 [0.455, 1.04]; #(τ>θ_fit)/k 3.75 [3.26, 17.2]; K/K_xfit top8 1.13 [1.05, 1.15], ranks k/2..k 1.25 [1.2, 1.52]
+
+P3. rms of log y (bin-weighted, free overall scale), median over sides [q10, q90]:
+  (a) (τ+θ)⁻¹, θ fitted              0.267 [0.128, 0.758]   ratio to (a) 1 [1, 1]; sides below (a) 1.00
+  (b) two-piece 1/τ | 1/θ_j, no θ    0.16 [0.114, 0.393]   ratio to (a) 0.711 [0.186, 2.42]; sides below (a) 0.64
+  (b') two-piece 1/τ | 1/HM, no θ    0.542 [0.21, 1.36]   ratio to (a) 1.45 [0.994, 4.11]; sides below (a) 0.14
+  (c) f/τ + (1−f)/θ_j, no θ          0.291 [0.0607, 1.3]   ratio to (a) 1.22 [0.311, 2.72]; sides below (a) 0.46
+ANALYZE_OK
