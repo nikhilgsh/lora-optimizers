@@ -1,0 +1,9 @@
+28 sides with k < d. Each cell: median [q10, q90]; τ̄ = tr T/d
+  ℓ_polon / τ̄  (HM(q̃) in T units)          0.557 [0.176, 0.943]
+  τ̄_off / τ̄    (PPCA level, T units)       0.271 [0.0597, 0.558]
+  τ̄_off / ℓ_polon                          0.534 [0.26, 1.1]
+  θ_impl / τ̄  = (ℓ_polon − τ̄_off)/τ̄      0.254 [-0.0207, 0.453]   positive on 86% of sides
+  θ_impl / τ_k                             0.278 [-0.0139, 0.678]
+  d=512: n=4  τ̄_off/ℓ_polon 0.443  θ_impl/τ̄ 0.194
+  d=2048: n=18  τ̄_off/ℓ_polon 0.36  θ_impl/τ̄ 0.353
+  d=8192: n=6  τ̄_off/ℓ_polon 0.945  θ_impl/τ̄ 0.0354
