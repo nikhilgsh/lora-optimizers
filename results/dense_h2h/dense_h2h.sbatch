@@ -10,6 +10,7 @@
 #SBATCH --time=12:00:00
 #SBATCH --output=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.out
 #SBATCH --error=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.err
+# RESUBMIT_OK: launcher bug (DISBATCH PREFIX without trailing space -> every task exit 127 in 16 s); fixed in 864c842c; exact task line verified through local disBatch (rc 0, 2/2 evals); sbatch_lint now renders disBatch commands (ml_utils 693e510)
 # ETA: 4.0
 # CELLS: 9
 # MAX_STEPS: 1125
