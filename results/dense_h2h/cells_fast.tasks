@@ -1,4 +1,3 @@
-# dense_h2h fast-route copies (multiqueue race vs A100 job 7604638); OUT_DIR separates the logs
 OUT_DIR=/mnt/home/nghosh/lora/logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 1.4e-1 0.45 1.0 log_0 >> /mnt/home/nghosh/lora/results/dense_h2h/log_0.fast.launcher.log 2>&1
 OUT_DIR=/mnt/home/nghosh/lora/logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 0.45 1.0 log_1 >> /mnt/home/nghosh/lora/results/dense_h2h/log_1.fast.launcher.log 2>&1
 OUT_DIR=/mnt/home/nghosh/lora/logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2.8e-1 0.45 1.0 log_2 >> /mnt/home/nghosh/lora/results/dense_h2h/log_2.fast.launcher.log 2>&1
