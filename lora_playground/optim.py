@@ -1771,6 +1771,9 @@ def damping_theta(side_stats, lr_t, schedule, n_tok, *, rule, value=None, G=None
         rho   the side's update norm per unit learning rate over the last refresh window, Σ_t s_p(t) / Σ_t η(t)
               (0 where the window is empty)
         d, r  the side's width and the LoRA rank
+        level (optional, (n,)) the out-of-span level ℓ of the deployed metric's PPCA fit in the units where polon's
+              level is 1 (lowrank_track="oi": the tracker's `oil`). The deployed T̂ = D^1/2 (N/ℓ) D^1/2 is then the raw
+              T over ℓ·max_j T_jj, so every rule's θ̃ = θ₀ / (ℓ·Tmax) (fixed: θ₀ = θ̃·ℓ·Tmax). Absent: ℓ = 1.
     lr_t: this step's learning rate (unused by the three rules; part of the interface for rules that need it).
     schedule: dict with "lr_sum" = Σ_t η(t) over the whole run (absolute learning rates).
     n_tok: loss-bearing tokens per optimizer step.
@@ -1783,22 +1786,24 @@ def damping_theta(side_stats, lr_t, schedule, n_tok, *, rule, value=None, G=None
     returns ones), and for "boundary" where the window is empty (ρ_p = 0) or N_tok, Σ η are not positive."""
     trT = side_stats["trT"].float()
     Tmax = side_stats["Tmax"].float()
+    lev = side_stats.get("level")
+    Tn = Tmax if lev is None else Tmax * lev.float()        # the raw-T value of one polon (normalized) unit
     d, r = int(side_stats["d"]), int(side_stats["r"])
     live = (Tmax > 1e-30) & (trT > 0)
     zero = torch.zeros_like(trT)
     if rule == "fixed":
         th = torch.full_like(trT, float(value))
-        th0 = th * Tmax
+        th0 = th * Tn
     elif rule == "spectral":
         th0 = (float(G) / math.sqrt(d)) * trT
-        th = th0 / Tmax.clamp_min(1e-30)
+        th = th0 / Tn.clamp_min(1e-30)
     elif rule == "boundary":
         rho = side_stats["rho"].float()
         S = rho * float(schedule["lr_sum"])
         live = live & (S > 0) & (float(n_tok) > 0)
         th0 = (r / float(n_tok)) * (float(nu) * trT.clamp_min(0) / (math.log(d) + EULER_GAMMA)).sqrt() \
             / S.clamp_min(1e-30)
-        th = th0 / Tmax.clamp_min(1e-30)
+        th = th0 / Tn.clamp_min(1e-30)
     else:
         raise ValueError(f"damped_theta_rule must be one of {DAMPED_THETA_RULES}, got {rule!r}")
     th = torch.where(live, th, zero)
@@ -9814,6 +9819,15 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # first refresh with a non-empty window θ̃ = 0, and a (group, side) store with no damped member runs polon's code
     # unchanged (bitwise). tr T and max_j T_jj come from polon's EMA diagonal q (= diag(gᵀg)/r per row, one-sided):
     # T_jj = r q_j / (1 - cb^t), with the init fill cw_metric_init·cb^t removed from the trace.
+    # lowrank_track="oi" (the cand rule: polon's diagonal, rebase optional; "raw" only, not level_one / diag): the
+    # deployed metric is T̂ = D^1/2 R̂ D^1/2 with the tracker's U and λ = oiK / oil, R̂ = I + U (λ - 1) Uᵀ = N / ℓ, and
+    # D = polon's q/max q + δ (`_rdinv_side`). The tracker whitens its rows by D_tr = (q + δ max q) / bc = D·Tmax/r, so
+    # its raw model is T = r D_tr^1/2 N D_tr^1/2 and T̂ = T / (ℓ·Tmax): `damping_theta` gets ℓ = oil (side_stats
+    # "level") and θ̃ = θ₀ / (ℓ·Tmax). The same factorization runs with M = λ - 1. Cadence (`_dmp_sync_oi`): θ̃ is
+    # formed on polon's refresh schedule (`_due`; the tracker never refits, so nref does not move) from the window since
+    # the member's previous one and held; the factor follows the tracker, which moves every step: XLh and XC are
+    # re-formed after every step from the committed (U, λ), θ̃ and D_r = the D the next step reads, so S Sᵀ =
+    # (T̂ + θ̃ I)^-1 exactly at every step. Xn counts the member's θ̃ updates.
     # State per side (stacked per shape group, pair_state views lrX*_<side>, serialized): Xth θ̃, Xt0 θ₀ (raw T units),
     # Xn the refresh count θ̃ belongs to, Xsw / Xlw the window sums, Xw θ' (whitened), XLh Λ^-1/2 (d) and XC (k x k)
     # (raw). The trainer sets `damped_lr_sum` (Σ_t η(t) of the schedule) and feeds `damped_observe_tokens` each step.
@@ -9865,9 +9879,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
             (self.lowrank_share != "off", "lowrank_share='off'"),
             (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
-            (self._dmm or self._dense or self._shadow or self._dgf_on or self._oi_on or self._lvl_on
-             or self._fwd_on, "no lowrank_diag_mm / dense_ref / dense_shadow / diag_fit / track / level_fit / "
-                             "forward_est"),
+            (self._dmm or self._dense or self._shadow or self._dgf_on or self._lvl_on
+             or self._fwd_on, "no lowrank_diag_mm / dense_ref / dense_shadow / diag_fit / level_fit / forward_est"),
+            (self._oi_on and placement != "raw", "lowrank_track='oi' only with damped_placement='raw'"),
+            (self._oi_on and self._oi_level_one, "lowrank_track_level_one off (lowrank_track='oi' is damped at its "
+                                                 "own level, K / ℓ)"),
+            (self._oi_on and self._oi_diag, "lowrank_track_diag off (lowrank_track='oi' is damped at polon's "
+                                            "diagonal, the cand rule)"),
             (bool(cw_fold_apply), "cw_fold_apply off"),
             (bool(str(cw_step_fuse or "")), "cw_step_fuse=''"),
             (bool(cw_stacked_state), "cw_stacked_state off"),
@@ -9947,10 +9965,39 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             Tmax = torch.where((x - init).amax(-1) > 0, r * x.amax(-1) / bc, torch.zeros_like(trT))
         return x, {"trT": trT, "Tmax": Tmax, "d": x.shape[-1], "r": r}
 
+    def _dmp_theta(self, s, idxs, js, side, step, rec, level=None):
+        """θ̃ (Xth) and θ₀ (Xt0) of store s's members js from their windows, whose sums restart; one record per member
+        into rec. level: lowrank_track="oi"'s ℓ of the members (see `damping_theta`). Returns (jt, θ̃, polon's x)."""
+        jt = torch.tensor(js, device=s["K"].device)
+        x, st = self._dmp_side_stats(idxs, js, side, step)
+        if level is not None:
+            st["level"] = level
+        lw = s["Xlw"].index_select(0, jt)
+        st["rho"] = torch.where(lw > 0, s["Xsw"].index_select(0, jt) / lw.clamp_min(1e-30), torch.zeros_like(lw))
+        lr_t = self.param_groups[0]["lr"]
+        n_tok = self.damped_n_tok()
+        if self.damped_theta_rule == "boundary" and (self.damped_lr_sum is None or n_tok is None):
+            raise RuntimeError("damped_theta_rule='boundary' needs the trainer to set damped_lr_sum and call "
+                               "damped_observe_tokens before the first refresh")
+        th, th0 = damping_theta(st, lr_t, {"lr_sum": self.damped_lr_sum}, n_tok, rule=self.damped_theta_rule,
+                                value=self.damped_theta_value, G=self.damped_G, nu=self._dmp_nu)
+        s["Xth"].index_copy_(0, jt, th)
+        s["Xt0"].index_copy_(0, jt, th0)
+        s["Xsw"].index_fill_(0, jt, 0.0)
+        s["Xlw"].index_fill_(0, jt, 0.0)
+        lv = [None] * len(js) if level is None else level.tolist()
+        for j, a, b, rho, tr, l in zip(js, th.tolist(), th0.tolist(), st["rho"].tolist(), st["trT"].tolist(), lv):
+            rec.append({"pair": self._dmp_names[idxs[j]], "side": side, "d": st["d"], "theta": a,
+                        "theta_over_delta": a / self._lf_delta(), "theta0": b, "rho": rho, "trT": tr,
+                        **({} if l is None else {"level": l})})
+        return jt, th, x
+
     @torch.no_grad()
     def _dmp_sync(self):
         """After the refresh: every member whose refresh count moved gets θ̃ from its window and its damped factor;
         its window restarts. Host reads only when a store's nref changed (as `_lf_sync`)."""
+        if self._oi_on:
+            return self._dmp_sync_oi()
         tag = tuple(s["nref"]._version for s in self._lr_store.values())
         if tag == self._dmp_tag:
             return
@@ -9963,22 +10010,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 js = [j for j, (a, b) in enumerate(zip(nref, xn)) if a != b]
                 if not js:
                     continue
-                jt = torch.tensor(js, device=s["K"].device)
-                x, st = self._dmp_side_stats(idxs, js, side, step)
-                lw = s["Xlw"].index_select(0, jt)
-                st["rho"] = torch.where(lw > 0, s["Xsw"].index_select(0, jt) / lw.clamp_min(1e-30),
-                                        torch.zeros_like(lw))
-                lr_t = self.param_groups[0]["lr"]
-                n_tok = self.damped_n_tok()
-                if self.damped_theta_rule == "boundary" and (self.damped_lr_sum is None or n_tok is None):
-                    raise RuntimeError("damped_theta_rule='boundary' needs the trainer to set damped_lr_sum and call "
-                                       "damped_observe_tokens before the first refresh")
-                th, th0 = damping_theta(st, lr_t, {"lr_sum": self.damped_lr_sum}, n_tok,
-                                        rule=self.damped_theta_rule, value=self.damped_theta_value,
-                                        G=self.damped_G, nu=self._dmp_nu)
+                jt, th, x = self._dmp_theta(s, idxs, js, side, step, rec)
                 Dr = self._rdinv(x).square().reciprocal()                 # polon's D at the refresh, (len(js), d)
-                s["Xth"].index_copy_(0, jt, th)
-                s["Xt0"].index_copy_(0, jt, th0)
                 if self._dmp_raw:
                     Lh, C = self._dmp_factor(self._U(s).index_select(0, jt).float(),
                                              s["K"].index_select(0, jt).float(), Dr, th)
@@ -9986,14 +10019,36 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     s["XC"].index_copy_(0, jt, C)
                 else:
                     s["Xw"].index_copy_(0, jt, th * Dr.shape[-1] / Dr.sum(-1))
-                s["Xsw"].index_fill_(0, jt, 0.0)
-                s["Xlw"].index_fill_(0, jt, 0.0)
                 s["Xn"].index_copy_(0, jt, s["nref"].index_select(0, jt))
                 self._dmp_active[id(s)] = bool((s["Xth"] > 0).any())
-                for j, a, b, rho, tr in zip(js, th.tolist(), th0.tolist(), st["rho"].tolist(), st["trT"].tolist()):
-                    rec.append({"pair": self._dmp_names[idxs[j]], "side": side, "d": st["d"], "theta": a,
-                                "theta_over_delta": a / self._lf_delta(), "theta0": b, "rho": rho, "trT": tr})
         self._dmp_tag = tuple(s["nref"]._version for s in self._lr_store.values())
+        self._dmp_emit(rec, step)
+
+    @torch.no_grad()
+    def _dmp_sync_oi(self):
+        """lowrank_track="oi" (see the section comment): θ̃ of the members due on polon's refresh schedule, with
+        ℓ = oil; then, on every store with a damped member, the factor of all its members from the tracker's
+        committed (U, K / ℓ) and the D the next step reads."""
+        step = int(self.pair_state[0]["step"])
+        rec = []
+        for idxs, gkey in self._lr_groups.items():
+            due = [j for j, i in enumerate(idxs) if self._due(i, step)]
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                if due:
+                    jt = torch.tensor(due, device=s["K"].device)
+                    self._dmp_theta(s, idxs, due, side, step, rec, level=s["oil"].index_select(0, jt).float())
+                    s["Xn"].index_add_(0, jt, torch.ones_like(jt, dtype=s["Xn"].dtype))
+                    self._dmp_active[id(s)] = bool((s["Xth"] > 0).any())
+                if self._dmp_active.get(id(s)):
+                    x, _ = self._dmp_side_stats(idxs, list(range(len(idxs))), side, step)
+                    Lh, C = self._dmp_factor(self._oi_U(s), (s["oiK"] / s["oil"].unsqueeze(-1)).float(),
+                                             self._rdinv(x).square().reciprocal(), s["Xth"])
+                    s["XLh"].copy_(Lh)
+                    s["XC"].copy_(C)
+        self._dmp_emit(rec, step)
+
+    def _dmp_emit(self, rec, step):
         if rec:
             on = [x for x in rec if x["theta"] > 0]
             if on and self._dmp_first is None:

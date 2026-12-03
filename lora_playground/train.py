@@ -2828,7 +2828,8 @@ def validate_schedule_args(args):
 
 
 def damped_theta_event(rec):
-    """A refresh's damped_theta record with per-module summaries of θ̃ (polon units, = θ₀/max_j T_jj) and θ̃/δ:
+    """A refresh's damped_theta record with per-module summaries of θ̃ (polon units, = θ₀/max_j T_jj; θ₀/(ℓ max_j T_jj)
+    under lowrank_track="oi", the side record's "level" ℓ) and θ̃/δ:
     module key "<leaf module>.<side>" (e.g. "q_proj.A"), median / min / max over layers; per-side lists kept."""
     import statistics
     by = {}
