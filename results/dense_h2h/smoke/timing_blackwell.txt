@@ -1,0 +1,5 @@
+run                             wall     opt  observe  refresh dense_ref   refit  ref/200  peak_GB   n
+bw_A_before                   11.437   0.093    0.034    38.20     36.65    1.50    0.191     54.5   9
+bw_D_before                   11.458   0.093    0.034    35.84     34.24    1.53    0.179     54.5   9
+bw_polon_before               11.535   0.046    0.009     1.66      0.00    1.62    0.008     25.9   9
+bw_polonc_before              11.366   0.044    0.001     4.68      0.00    1.57    0.023     25.9   9
