@@ -5697,6 +5697,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_u_bits=8, lowrank_ny_store="dense", lowrank_off_sides="", lowrank_share="off",
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
+                 lowrank_dense_damping_ref="max", lowrank_dense_power=1.0,
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
@@ -5959,7 +5960,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._dense_init(lowrank_dense_ref, lowrank_dense_damping, head_block_base=head_block_base,
                          lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power,
                          cw_rside_whiten=cw_rside_whiten, cw_fold_apply=cw_fold_apply, cw_step_fuse=cw_step_fuse,
-                         cw_stacked_state=cw_stacked_state, dense_cos=lowrank_track_dense_cos)
+                         cw_stacked_state=cw_stacked_state, dense_cos=lowrank_track_dense_cos,
+                         damping_ref=lowrank_dense_damping_ref, power=lowrank_dense_power,
+                         dense_shadow=lowrank_dense_shadow)
         self._shadow_init(lowrank_dense_shadow, model, kwargs.get("adapter_name"), head_block_base=head_block_base,
                           lowrank_floor_ref=lowrank_floor_ref, lowrank_dside_power=lowrank_dside_power)
         # Storage: one stacked tensor per (shape group, side) -- the same grouping the
@@ -6033,6 +6036,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                     store["Th"] = torch.zeros((n, d, d), dtype=torch.float32, device=dev)
                     store["tdok"] = torch.zeros((n,), dtype=torch.int64, device=dev)
                     names = names + self.DENSE_STATE
+                    if self._dense_mean:   # lowrank_dense_damping_ref="mean": the member's δ_eff (NaN = no refresh yet)
+                        store["dde"] = torch.full((n,), float("nan"), dtype=torch.float32, device=dev)
+                        names = names + self.DENSE_MEAN_STATE
                 self._lr_store[(gk, side)] = store
                 if self._shadow:       # lowrank_dense_shadow: the polon + MM shadow's own sketch store (not in
                     if ell <= k:       # pair_state: never read by the step, never checkpointed)
@@ -6298,14 +6304,42 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # seed at once; the seed decays as cb^(s n) over n sketch updates. Members without an estimated U (nref = 0)
     # start from Td = 0 as a fresh run.
     # State per member: Td, Th (d x d fp32), tdok (Td holds data: set by the seed and by every EMA update).
+    # Two options, both off by default (then the above holds bit for bit):
+    # lowrank_dense_damping_ref = "mean": δ is relative to the MEAN diagonal entry instead of the max one,
+    #     δ_eff = c · mean(diag Td) / max(diag Td)      (c = lowrank_dense_damping, or polon's δ when None),
+    # i.e. an absolute damping θ = c · tr(Td) / d in Td's units: at D_t = D_r, Q̂_dense = (Td + θ I) / τ. δ_eff is
+    # computed per member at each of its refreshes from the Td that refresh reads and stored ("dde", serialized);
+    # that one value enters both C (D_r, Td / τ + δ_eff I, the λ(C) clamp δ_eff / (1 + δ_eff)) and the live
+    # D_t = q / max q + δ_eff until the member's next refresh. Before a member's first refresh (dde = NaN, C = I) D_t
+    # uses δ_eff = c · mean(q) / max(q) from the live diagonal.
+    # lowrank_dense_power = p > 0: Th = C^-p/2 - I, so S Sᵀ = D_t^-1/2 C^-p D_t^-1/2 (the D_t-whitened metric C is
+    # raised to the power p; p = 1 is the above). With Td diagonal, C = I and the step is D_t^-1/2 for every p.
     DENSE_STATE = ("Td", "Th", "tdok")
+    DENSE_MEAN_STATE = ("dde",)
     _dense = False
+    _dense_mean = False
+    lowrank_dense_power = 1.0
 
     def _dense_init(self, on, damping, *, head_block_base, lowrank_floor_ref, lowrank_dside_power, cw_rside_whiten,
-                    cw_fold_apply, cw_step_fuse, cw_stacked_state, dense_cos=False):
+                    cw_fold_apply, cw_step_fuse, cw_stacked_state, dense_cos=False, damping_ref="max", power=1.0,
+                    dense_shadow=False):
         self.lowrank_dense_ref = bool(on)
         self.lowrank_dense_damping = None if damping is None else float(damping)
+        self.lowrank_dense_damping_ref = str(damping_ref)
+        self.lowrank_dense_power = float(power)
         self._dense = self.lowrank_dense_ref
+        if self.lowrank_dense_damping_ref not in ("max", "mean"):
+            raise ValueError(f"lowrank_dense_damping_ref must be 'max' or 'mean', not {damping_ref!r}")
+        if not self.lowrank_dense_power > 0.0:
+            raise ValueError(f"lowrank_dense_power must be > 0, not {power}")
+        nondefault = self.lowrank_dense_damping_ref != "max" or self.lowrank_dense_power != 1.0
+        if nondefault and not self._dense:
+            raise ValueError("lowrank_dense_damping_ref / lowrank_dense_power are lowrank_dense_ref options")
+        if nondefault and (dense_cos or dense_shadow):
+            raise ValueError("lowrank_dense_damping_ref='mean' / lowrank_dense_power != 1 are not wired into "
+                             "lowrank_track_dense_cos / lowrank_dense_shadow (their references use δ relative to the "
+                             "max diagonal and power 1)")
+        self._dense_mean = self._dense and self.lowrank_dense_damping_ref == "mean"
         if not self._dense:
             if damping is not None and not dense_cos:
                 raise ValueError("lowrank_dense_damping is a lowrank_dense_ref / lowrank_track_dense_cos option")
@@ -6351,6 +6385,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         shadows of each refreshed member against its C (`_shadow_score`), reusing this eigendecomposition.
         td / th: the store keys (lowrank_track_dense_cos keeps its own "dcTd" / "dcTh", never read by the step)."""
         delta = self._dense_delta()
+        mean = self._dense_mean and td == "Td"      # lowrank_dense_damping_ref="mean" (block comment)
+        p = self.lowrank_dense_power if th == "Th" else 1.0
         tf32 = torch.backends.cuda.matmul.allow_tf32
         torch.backends.cuda.matmul.allow_tf32 = False       # V f(λ) Vᵀ in full fp32 (once per refresh)
         try:
@@ -6360,14 +6396,20 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 tau = dg.amax()
                 if not bool(tau > 1e-30):
                     continue
+                if mean:      # δ_eff = c · mean(diag Td) / max(diag Td): the one value C and D_t use
+                    delta = self._dense_delta() * dg.mean() / tau
+                    s["dde"][j] = delta
                 isq = (dg / tau + delta).rsqrt()
                 C = (T / tau) * isq.unsqueeze(1) * isq.unsqueeze(0)
                 C = 0.5 * (C + C.transpose(0, 1))
                 C.diagonal().fill_(1.0)                      # (x + δ) / (x + δ)
                 # diagnostic exception: an eigh in the optimizer (see the block comment)
                 lam_raw, V = torch.linalg.eigh(C)
-                lam = lam_raw.clamp_min(delta / (1.0 + delta))  # the exact lower bound of λ(C); fp32 can undershoot it
-                s[th][j].copy_((V * (lam.rsqrt() - 1.0).unsqueeze(0)) @ V.transpose(0, 1))
+                # the exact lower bound of λ(C); fp32 can undershoot it
+                lam = (torch.maximum(lam_raw, delta / (1.0 + delta)) if mean
+                       else lam_raw.clamp_min(delta / (1.0 + delta)))
+                f = lam.rsqrt() if p == 1.0 else lam.pow(-0.5 * p)               # C^-p/2 (p = 1: C^-1/2)
+                s[th][j].copy_((V * (f - 1.0).unsqueeze(0)) @ V.transpose(0, 1))
                 del V
                 if shadow is not None:
                     self._shadow_recs.append(self._shadow_score(C, lam_raw, s, j, *shadow[:4],
@@ -6398,7 +6440,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         already applies the dense operator; the others are left alone."""
         if not self._dense:
             found = sorted({k for st in self.pair_state.values() for k in st
-                            if k.startswith(tuple(f"lr{x}_" for x in self.DENSE_STATE))})
+                            if k.startswith(tuple(f"lr{x}_" for x in self.DENSE_STATE + self.DENSE_MEAN_STATE))})
             if found:
                 raise ValueError(f"checkpoint carries lowrank_dense_ref state ({', '.join(found[:4])}...); resume with "
                                  "--lowrank_dense_ref")
@@ -6408,6 +6450,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if js:
                 self._dense_seed(s, js)
                 self._dense_refresh(s, js)
+            if self._dense_mean:   # a dense checkpoint without δ_eff (written at damping_ref="max"): refresh at "mean"
+                jm = ((s["tdok"] != 0) & s["dde"].isnan()).nonzero().flatten().tolist()
+                if jm:
+                    self._dense_refresh(s, jm)
         self._lr_cache = {}
         if self._shadow:
             self._shadow_reset()
@@ -10245,6 +10291,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             s = self._store(idxs, side)
             return out * s["XLh"] if self._dmp_active.get(id(s)) else out
         if not self._lf_on:
+            if self._dense_mean:      # lowrank_dense_ref, damping_ref="mean": the member's δ_eff (block comment
+                xmax = x.amax(dim=-1, keepdim=True)                       # above `_dense_init`)
+                dde = self._store(idxs, side)["dde"].unsqueeze(-1)
+                live = self._dense_delta() * x.mean(dim=-1, keepdim=True) / xmax.clamp_min(1e-30)
+                dl = torch.where(dde.isnan(), live, dde)
+                out = ((x + dl * xmax) / xmax.clamp_min(1e-30)).rsqrt()
+                return torch.where(xmax < 1e-30, torch.ones_like(out), out)
             if self._dense and self.lowrank_dense_damping is not None:    # lowrank_dense_ref with its own δ
                 xmax = x.amax(dim=-1, keepdim=True)                       # (`_rdinv` variant "A" at that δ)
                 # damping δ·x_max; dividing by x_max gives the unit-max scale polon's absolute guards (Ritz clamp, cw_metric_init) assume
@@ -11165,11 +11218,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
                 D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)
-                                              or self._dmp_raw)
+                                              or self._dmp_raw or self._dense_mean)
                       else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
-                if g is not None and self._dense:      # lowrank_dense_ref: C = (I + Th)^-2
+                if g is not None and self._dense:      # lowrank_dense_ref: C^p = (I + Th)^-2
                     X = R + g[side + "_dn"][list(idxs).index(i)].double().cpu()
                     R = torch.linalg.inv(X @ X)
                 elif g is not None:
@@ -22364,6 +22417,8 @@ def build_optimizer(
     lowrank_dense_ref: bool = False,
     lowrank_dense_damping: float | None = None,
     lowrank_dense_shadow: bool = False,
+    lowrank_dense_damping_ref: str = "max",
+    lowrank_dense_power: float = 1.0,
     lowrank_forward_est: bool = False,
     lowrank_level_fit: bool = False,
     lowrank_select: str = "kl",
@@ -22473,6 +22528,7 @@ def build_optimizer(
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
+                      "lowrank_dense_damping_ref", "lowrank_dense_power",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
@@ -22483,6 +22539,7 @@ def build_optimizer(
                       "lowrank_track_diag_widths_except", "lowrank_track_diag_modules",
                       "lowrank_track_diag_modules_except", "lowrank_track_cand_u_dtype"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
+                           or lowrank_dense_damping_ref != "max" or lowrank_dense_power != 1.0
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every

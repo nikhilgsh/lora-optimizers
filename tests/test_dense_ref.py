@@ -352,3 +352,118 @@ def test_dense_ref_cli_flags_round_trip_and_are_never_dropped():
     assert build(lowrank_dense_ref=True)._dense_delta() == o.delta
     with pytest.raises(ValueError, match="mutually exclusive"):
         build(lowrank_dense_ref=True, lowrank_diag_mm=True)
+
+
+# ── lowrank_dense_damping_ref / lowrank_dense_power ──────────────────────────────────────────────────────────────────
+def _params_after(**kw):
+    m, o = _opt(lowrank_refresh_every=4, **kw)
+    _run(m, o, 1, 9)
+    return [p.detach().clone() for p in m.parameters()], o
+
+
+def test_dense_defaults_are_bitwise_the_explicit_max_ref_power_one_run():
+    pa, oa = _params_after()
+    pb, ob = _params_after(lowrank_dense_damping_ref="max", lowrank_dense_power=1.0)
+    assert all(torch.equal(a, b) for a, b in zip(pa, pb))
+    assert all(torch.equal(sa["Th"], sb["Th"]) for sa, sb in zip(oa._lr_store.values(), ob._lr_store.values()))
+    assert not any("dde" in s for s in oa._lr_store.values())         # no new state at the defaults
+
+
+def _psd_td(d, seed):
+    g = torch.Generator().manual_seed(seed)
+    X = torch.randn(3 * d, d, generator=g) * (0.2 + torch.rand(d, generator=g))
+    return (X.T @ X / (3 * d)).float()
+
+
+def test_dense_mean_ref_delta_eff_is_c_mean_over_max_and_enters_c_and_d_t():
+    c = 0.45
+    m, o = _opt(lowrank_dense_damping=c, lowrank_dense_damping_ref="mean")
+    n = 0
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        d = s["Td"].shape[-1]
+        Td = _psd_td(d, 7 + j)
+        s["Td"][j].copy_(Td)
+        o._dense_refresh(s, [j])
+        dg = Td.diagonal().double()
+        de = c * dg.mean() / dg.max()
+        torch.testing.assert_close(s["dde"][j].double(), de, rtol=1e-6, atol=0)
+        # the realized metric is the max-ref formula at δ = δ_eff (C and D_t both): at q = diag Td, (Td + θ I) / τ
+        o.pair_state[i][dkey].copy_(Td.diagonal())
+        real = o.realized_dside_metric(i, side)
+        ref = _dense_metric_ref(Td.double(), Td.diagonal().double(), de.item())
+        assert _rel(real, ref) < 1e-4
+        theta = c * dg.mean()
+        assert _rel(real, (Td.double() + theta * torch.eye(d, dtype=torch.float64)) / dg.max()) < 1e-4
+        # D_t's damping is the stored δ_eff, not c and not the live mean
+        q = torch.stack([o.pair_state[x][dkey].float() for x in idxs]) * (1 + torch.rand(len(idxs), d))
+        Dih = o._rdinv_side(list(idxs), side, q)[j]
+        torch.testing.assert_close(Dih, (q[j] / q[j].max() + s["dde"][j]).rsqrt(), rtol=1e-6, atol=0)
+        n += 1
+    assert n >= 2
+
+
+def test_dense_mean_ref_before_the_first_refresh_uses_the_live_mean():
+    c = 0.45
+    m, o = _opt(lowrank_dense_damping=c, lowrank_dense_damping_ref="mean")
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        assert bool(s["dde"].isnan().all())
+        q = 0.01 + torch.rand(len(idxs), s["Td"].shape[-1])
+        mx = q.amax(-1, keepdim=True)
+        torch.testing.assert_close(o._rdinv_side(list(idxs), side, q),
+                                   (q / mx + c * q.mean(-1, keepdim=True) / mx).rsqrt(), rtol=1e-6, atol=0)
+    _run(m, o, 1, 3)
+    assert all(bool(torch.isfinite(p).all()) for p in m.parameters())
+
+
+@pytest.mark.parametrize("p", [0.5, 1.0, 1.7])
+def test_dense_power_realizes_the_metric_power(p):
+    delta = 0.05
+    m, o = _opt(lowrank_dense_damping=delta, lowrank_dense_power=p)
+    _, o1 = _opt(lowrank_dense_damping=delta)
+    n = 0
+    for (idxs, gkey, side, dkey, s, j, i), (_, _, _, _, s1, _, _) in zip(_members(o), _members(o1)):
+        d = s["Td"].shape[-1]
+        Td = _psd_td(d, 11 + j)
+        s["Td"][j].copy_(Td); s1["Td"][j].copy_(Td)
+        o._dense_refresh(s, [j]); o1._dense_refresh(s1, [j])
+        if p == 1.0:
+            assert torch.equal(s["Th"][j], s1["Th"][j])          # p = 1 is the current code bit for bit
+        # Th = C^-p/2 - I against the float64 matrix power of the same C
+        Tq = Td.double()
+        tau = Tq.diagonal().max()
+        Dr = Tq.diagonal() / tau + delta
+        C = (Tq / tau + delta * torch.eye(d, dtype=torch.float64)) / (Dr.sqrt()[:, None] * Dr.sqrt()[None, :])
+        lam, V = torch.linalg.eigh(C)
+        ref = (V * lam.pow(-0.5 * p)) @ V.T - torch.eye(d, dtype=torch.float64)
+        assert _rel(s["Th"][j].double() + torch.eye(d, dtype=torch.float64),
+                    ref + torch.eye(d, dtype=torch.float64)) < 1e-5
+        # realized metric D_t^1/2 C^p D_t^1/2
+        o.pair_state[i][dkey].copy_(Td.diagonal())
+        Dt = (Tq.diagonal() / tau + delta)
+        Cp = (V * lam.pow(p)) @ V.T
+        assert _rel(o.realized_dside_metric(i, side), Dt.sqrt()[:, None] * Cp * Dt.sqrt()[None, :]) < 1e-4
+        n += 1
+    assert n >= 2
+
+
+def test_dense_mean_ref_and_power_refusals_and_cli():
+    from lora_playground.train import make_parser
+    with pytest.raises(ValueError, match="lowrank_dense_power must be > 0"):
+        _opt(lowrank_dense_power=0.0)
+    with pytest.raises(ValueError, match="lowrank_dense_damping_ref must be"):
+        _opt(lowrank_dense_damping_ref="min")
+    with pytest.raises(ValueError, match="are lowrank_dense_ref options"):
+        _opt(dense=False, lowrank_dense_damping_ref="mean")
+    a = make_parser().parse_args([])
+    assert a.lowrank_dense_damping_ref == "max" and a.lowrank_dense_power == 1.0
+    a = make_parser().parse_args(["--lowrank_dense_ref", "--lowrank_dense_damping_ref", "mean",
+                                  "--lowrank_dense_power", "0.5"])
+    assert a.lowrank_dense_damping_ref == "mean" and a.lowrank_dense_power == 0.5
+    from lora_playground.optim import build_optimizer
+    torch.manual_seed(0)
+    o = build_optimizer(Tiny(), optimizer_type="kl-lowrank-polar-lora", lr=1e-3, precond_method="gram_ns",
+                        cw_picard_iters=1, precond="one-sided", lowrank_rank=6, lowrank_oversample=8,
+                        lowrank_probe="rademacher", polar_method="polar_express", muon_ns_steps=8,
+                        lowrank_dense_ref=True, lowrank_dense_damping=0.45, lowrank_dense_damping_ref="mean",
+                        lowrank_dense_power=0.5)
+    assert o._dense_mean and o.lowrank_dense_power == 0.5 and o.lowrank_dense_damping == 0.45

@@ -198,6 +198,10 @@ class OptimizerConfig:
     # dense fp32 EMA per side and one eigh per side per refresh); damping None = the low-rank path's own δ.
     lowrank_dense_ref: bool = False
     lowrank_dense_damping: float | None = None
+    # damping reference ("max": δ relative to max diag Td; "mean": δ_eff = c · mean / max diag Td per member, i.e.
+    # θ = c · tr(Td) / d) and power p of the D_t-whitened dense metric (step S Sᵀ = D_t^-1/2 C^-p D_t^-1/2)
+    lowrank_dense_damping_ref: str = "max"
+    lowrank_dense_power: float = 1.0
     # with lowrank_dense_ref: also run an unread polon + MM-diagonal shadow sketch and log, at every refresh, the
     # T-weighted step error J_T,w of the polon / polon+MM / diagonal metrics against the run's dense metric.
     lowrank_dense_shadow: bool = False

@@ -1471,6 +1471,18 @@ def make_parser():
     parser.add_argument("--lowrank_dense_damping", type=float, default=None,
                         help="kl-lowrank-polar-lora --lowrank_dense_ref: relative damping δ of the dense metric "
                              "(Td / max diag + δ I). Default: --precond_delta, as the low-rank path.")
+    parser.add_argument("--lowrank_dense_damping_ref", choices=("max", "mean"), default="max",
+                        help="kl-lowrank-polar-lora --lowrank_dense_ref: what the damping c = --lowrank_dense_damping "
+                             "is relative to. max (default): δ = c, metric Td / max diag Td + c I. mean: per side "
+                             "δ_eff = c · mean(diag Td) / max(diag Td), i.e. absolute damping θ = c · tr(Td) / d, "
+                             "computed at each refresh from that refresh's Td and used for both C = D_r^-1/2 "
+                             "(Td / τ + δ_eff I) D_r^-1/2 (D_r = diag Td / τ + δ_eff, τ = max diag Td) and the live "
+                             "D_t = q / max q + δ_eff until the next refresh (before the first: c · mean q / max q). "
+                             "Applied metric (p = 1): Q̂ = D_t^1/2 C D_t^1/2, = (Td + θ I) / τ at D_t = D_r.")
+    parser.add_argument("--lowrank_dense_power", type=float, default=1.0,
+                        help="kl-lowrank-polar-lora --lowrank_dense_ref: power p > 0 of the D_t-whitened dense metric "
+                             "C: the step applies S = D_t^-1/2 C^-p/2, so S Sᵀ = D_t^-1/2 C^-p D_t^-1/2 (realized "
+                             "metric D_t^1/2 C^p D_t^1/2). Default 1 (the dense metric itself).")
     parser.add_argument("--lowrank_core_only", action=argparse.BooleanOptionalAction, default=False,
                         help="kl-lowrank-polar-lora: at each refresh keep only the projection of the sketch's U block "
                              "onto span(U) (the k x k core Uᵀ Σ_w U), dropping the out-of-span part that rotates U; "
@@ -2571,6 +2583,10 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
                                                                 or getattr(args, "lowrank_track_dense_cos", False))):
         raise ValueError("--lowrank_dense_damping is a kl-lowrank-polar-lora --lowrank_dense_ref / "
                          "--lowrank_track_dense_cos option")
+    if ((getattr(args, "lowrank_dense_damping_ref", "max") != "max" or getattr(args, "lowrank_dense_power", 1.0) != 1.0)
+            and not (effective_optimizer == "kl-lowrank-polar-lora" and getattr(args, "lowrank_dense_ref", False))):
+        raise ValueError("--lowrank_dense_damping_ref / --lowrank_dense_power are kl-lowrank-polar-lora "
+                         "--lowrank_dense_ref options")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2679,6 +2695,8 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_diag_mm_gamma=getattr(args, "lowrank_diag_mm_gamma", 0.9),
         lowrank_dense_ref=bool(getattr(args, "lowrank_dense_ref", False)),  # forwarded both ways (True and False)
         lowrank_dense_damping=getattr(args, "lowrank_dense_damping", None),
+        lowrank_dense_damping_ref=getattr(args, "lowrank_dense_damping_ref", "max"),
+        lowrank_dense_power=getattr(args, "lowrank_dense_power", 1.0),
         lowrank_dense_shadow=bool(getattr(args, "lowrank_dense_shadow", False)),
         lowrank_forward_est=bool(getattr(args, "lowrank_forward_est", False)),
         lowrank_level_fit=bool(getattr(args, "lowrank_level_fit", False)),
@@ -3009,6 +3027,10 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_dense_ref": getattr(optimizer, "lowrank_dense_ref", getattr(args, "lowrank_dense_ref", False)),
             "lowrank_dense_damping": getattr(optimizer, "lowrank_dense_damping",
                                              getattr(args, "lowrank_dense_damping", None)),
+            "lowrank_dense_damping_ref": getattr(optimizer, "lowrank_dense_damping_ref",
+                                                 getattr(args, "lowrank_dense_damping_ref", "max")),
+            "lowrank_dense_power": getattr(optimizer, "lowrank_dense_power",
+                                           getattr(args, "lowrank_dense_power", 1.0)),
             "lowrank_dense_shadow": getattr(optimizer, "lowrank_dense_shadow",
                                             getattr(args, "lowrank_dense_shadow", False)),
             "lowrank_forward_est": getattr(optimizer, "lowrank_forward_est",
