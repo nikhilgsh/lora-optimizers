@@ -105,6 +105,11 @@ This sweep tested damping added ON TOP of polon's metric; it did not test the pr
 Y = (T̂_PPCA + θI)⁻¹ in raw coordinates. Polon differs from that Y in two ways: its out-of-span level is ℓ = 1 in
 whitened coordinates (not the PPCA level), and its δ sits in the whitened diagonal D = q/max q + δ. Next session:
 re-read optim.py's polon level/damping code and the candidate and ℓ = 1 arms' definitions before planning.
+Read-only notes from the code (unverified by a run): all three arms apply Y = D^-½(P + Uλ⁻¹Uᵀ)D^-½. Polon uses level
+1 with the Nyström sketch's (U, K) (λ = K); the ℓ=1 arm (`--lowrank_track oi --lowrank_track_level_one`) uses level 1
+with the oi tracker's (U, K); cand (`--lowrank_track oi`) uses λ = K/ℓ with the tracker's trace-identity level `oil`
+(a PPCA-type level). `lowrank_level_rule="kl"` (optim.py ~6997–7011, `_kl_scan`) already computes
+ℓ = (d − Σ_retained K)/(d − k).
 
 Held-out checks (`results/theta_holdout/score_dev.log`): H1 and H2 pass; H3 excluded before scoring. The frozen
 xf_fit.py was modified after freezing, so scoring used a copy adding one missing constant (`score_dev.py`).
