@@ -1,121 +1,142 @@
-# Damping θ for polon's d-side metric: state at handoff
+# Principled d-side metric against polon: goal and state
 
-No θ is derived yet. The model that would set Y = (T̂ + θI)⁻¹ now has every input measured out of sample; it agrees
-with the δ ablation mid-run but not at the end of the run.
+## Goal
 
-## What holds (each against data)
+Find a principled d-side metric that finishes at least as well as polon. "Principled" means every part of the
+metric, damping included, follows from the final-loss objective of `theta_derivation.md` or from statistics the
+optimizer already has. No constant is picked from a sweep on this workload.
+
+## Working candidate
+
+  Y_θ = (T̂ + θI)⁻¹ in raw coordinates,  T̂ = D^½ N D^½,  N = UKUᵀ + ℓ(I − UUᵀ).
+
+Here D is the oi tracker's diagonal, and U, K, ℓ are the tracker's PPCA fit in D-whitened coordinates. At θ = 0 this
+is exactly the cand arm (`--lowrank_track oi`), which deploys λ = K/ℓ (`optim.py:11396`) on rows whitened by D
+(`optim.py:8059–8073`). A raw single-level PPCA, UKUᵀ + ℓ(I − UUᵀ) without D, is not cand. Its bulk would be the
+d-side identity, which the cross-fit noise loss ranks far behind polon (Validated links).
+
+The shape was audited against the goal (`results/shape_audit/report.md`). Columns give each premise, its status and
+whether a failure changes the shape or only θ.
+
+| premise | status | failure changes |
+|---|---|---|
+| gain ∝ 1/(T_j + θ) | derived under the myopic objective (`optimal_metric.md` §4, (2′)); assumed under the final-loss objective (`theta_derivation.md` §2.3) | shape |
+| raw θI placement | derived: the merged Frobenius rule weights d-side directions uniformly in raw coordinates, up to a rank-r A–B cross term | shape |
+| uniform SNR_j | contradicted: pooled band SNR rises about 100× from the lowest band to τ > 9θ₀ (`results/link_L2/bands.log`) | shape |
+| exponent 1 | undetermined: rising SNR flattens the gain, κ ∝ τ^1.48 steepens it | shape |
+| a finite θ is optimal | contradicted under persistent signal at fixed step norm (θ = ∞ on every side) | θ |
+
+The training evidence does not yet isolate the shape. Final eval loss at step 9000, seed 0, lr 0.12 (bracketed for
+cand and ℓ = 1):
+
+| arm | commit | final eval loss |
+|---|---|---|
+| cand | 10b064e7 | 0.34546 |
+| cand with fp32 momentum and δ = 1e-4 | 10b064e7 | 0.34508 |
+| ℓ = 1 | 765eed67 | 0.34478 |
+| polon | 542474e9 | 0.34405 |
+| polon | f53521a8 | 0.34389 |
+| polon | 8969f710 | 0.34456 |
+
+- About half of the gap from cand to polon comes from knobs outside the metric: momentum dtype, δ, and the oi tracker
+  against polon's Nyström sketch.
+- Same-config polon runs on different commits differ by up to 6.7e-4, the size of every gap above.
+- No run on disk damps PPCA in either placement.
+
+The audit's three questions:
+1. Can the family reach polon at any θ? Open. It first needs the cand family on polon's non-metric knobs.
+2. Which premises change the shape? Uniform SNR (contradicted) and exponent 1 (undetermined).
+3. Does a derivation support a finite θ under the final-loss objective? No.
+
+## Out of scope: polon's δ
+
+Polon's δ is not θ, so sweeping δ or adding damping on top of polon cannot find θ.
+- δ floors polon's whitening diagonal, D = q/max q + δ (`_damped_diag`, `lora_playground/optim.py`). Polon's
+  out-of-span level stays ℓ = 1 in whitened coordinates at every δ, so no δ gives Y_θ.
+- δ changes D only where q/max q < δ. At δ = 1e-4 that is under 3% of coordinates, and q is static from step 2000 on.
+- The effective-lr ratio between the two δ values moves under 1% (`results/eff_gain/`).
+- The same `self.delta` also floors the r×r inverses C_A, C_B (`_damped_inv_rr`), so a δ ablation moves two floors.
+
+The δ ablation (`results/delta_checks/`) and the polon-plus-damping sweep (`results/theta_sweep/`,
+`docs/plans/theta_sweep_prediction.md`) are therefore not θ evidence. Their final gaps all lie within the same-config
+spread of polon (Working candidate).
+
+## Implementation gap
+
+The damping code cannot build Y_θ. `damped_placement` (`_dmp_init`, `optim.py`) damps polon's own
+T̂ = D^½(I + UMUᵀ)D^½, with M = K − 1 and level 1 in whitened coordinates. It refuses `lowrank_track` and
+`lowrank_level_fit`, so it cannot run on the cand tracker. The θ rules of `damping_theta` carry over:
+- `boundary`, the parameter-free damping (15) of `nonmyopic_metric.md`, which places θ where a direction relaxes by
+  z₀ = 1 over the run:
+
+  θ₀ = (r/N_tok)·√(ν tr T/(ln d + γ))/S;
+
+- `fixed` and `spectral`, for sweeps.
+
+## What remains to derive
+
+1. **Why the optimum θ is finite.** The family's final-loss optimum is θ = ∞ under persistent signal at fixed step
+   norm (§2.3 of `theta_derivation.md`). The proposed rescue, an lr at the momentum stability edge (§2.7), lost its
+   premise. Out of sample, top-mode relaxation sits far below the edge (`results/repair_noise/`).
+2. **Whole-network noise in per-side terms.** The noise term that passes the checks is
+   L_noise = (c₁/2N)·tr f(M), f(μ) = μ²φ(2μS), with M the whole-network metric-weighted curvature. A per-direction
+   price-and-drain split overstates it beyond the run's whole loss drop (§2.9). A rule needs tr f(M(θ)) from per-side
+   T̂ statistics.
+3. **The bulk.** The cross-fit moments admit a power law n(λ) ∝ λ^−2.33. That shape is inferred, not measured, and
+   PPCA replaces the bulk by one level ℓ_PPCA.
+4. **The head signal.** The model's head signal still uses fitted constants (head curvature and b_head from
+   `results/head_xf/`), which a derivation must replace.
+5. **One θ for the run or θ(t).** The re-optimized remaining-horizon damping grows as θ(t) ∝ 1/ε(t)
+   (`nonmyopic_timevarying.md`). Holding θ fixed costs the model several percent of loss (link L3).
+
+A model variant sets θ only after it passes premise checks 1 (noise injection) and 2 (relaxation z) of §2.9 and
+ranks the d-side identity below the candidate. The floor-ablation sign (check 5) is not established and is not a check.
+
+## Validated links
 
 | link | result | where |
 |---|---|---|
-| own-side Fisher scale | τ/κ = 1.05–1.27× Fisher near θ₀ (central-difference GN verified unbiased vs exact) | `results/theta0_gate/`, `results/link_L6/gate_check.log` |
-| one basis | GN own block diagonal in T's eigenbasis; θ moves ×1.03 | `results/link_L6/`, `results/t_vs_gn/tables.md` |
-| linear step | polar gain / linear gain 0.89–0.96, flat in τ; momentum condition holds with 700–2500× margin | `results/link_L4/` |
-| relaxation z | own-side drain × ω_s ≈ 0.79 reproduces measured z within 2× in every band | `results/repair_z/` |
-| noise injection | coherent linear law ½(ν/b)·tr(H·Cov) with CROSS-FIT inputs: 1.24–1.45× measured T3/40 at steps 250/4500/7500, both arms; independent-sides law 13–17× low | `results/pinched_total/table.log` |
-| band signal | in τ/θ₀ ∈ [1/9, 9) the measured "signal" is the NQM noise floor's lagged restoring gradient at whole-network curvature | `results/theta_pers_attrib/nqm_read.log` |
-| head signal | persistent, saturating; cross-fit m_head ≈ 55 (× own-side), b_head 1.0–1.6e-2 (v_proj 5e-2) | `results/head_xf/`, `results/link_L2/zbins_*.log` |
-| no momentum edge | out-of-sample z of the "top modes" is 1500–15000× below in-sample | `results/repair_noise/`, `results/m_spectrum/` |
+| own-side Fisher scale | τ/κ = 1.05–1.27× Fisher near θ₀ | `results/theta0_gate/` |
+| one basis | GN own block diagonal in T's eigenbasis | `results/link_L6/`, `results/t_vs_gn/tables.md` |
+| linear step | polar gain / linear gain 0.89–0.96 | `results/link_L4/` |
+| relaxation z | own-side drain × ω_s reproduces z within 2× in every band | `results/repair_z/` |
+| noise injection | coherent law ½(ν/b)·tr(H·Cov), cross-fit: 1.24–1.45× measured | `results/pinched_total/table.log` |
+| band signal | in τ/θ₀ ∈ [1/9, 9) the "signal" is the noise floor's lagged restoring gradient | `results/theta_pers_attrib/nqm_read.log` |
+| no momentum edge | out-of-sample top-mode z is 1500–15000× below in-sample | `results/repair_noise/`, `results/m_spectrum/` |
 
-## Retracted: in-sample selection
-
-Ritz vectors came from a GN on contexts 0..31 while noise and curvature along them were measured on contexts including
-them. Top-mode noise was inflated 500–47,000× and top-mode z ~3000×. Contaminated: `docs/notes/gap_model.md` Tables A0
-(model column), A1, A2, A3 (top bands), L1, the edge clip ρ and every "top modes near or above z_c" claim; scripts in
-`results/gap_model/modenoise/`, `results/flipflop/modes_wrap.py`, `results/eos_probe/`, `results/gap_model/eos_h/`.
-Clean: realized steps, T3/40, traces, random-direction checks. Library guard: `precond_sharpness.measure` hands the
-noise estimator contexts disjoint from the GN contexts (commit fc8f3325).
-
-## Open question
-
-Whole-network noise loss L_noise = (c₁/2N)·tr f(M), f(μ) = μ²φ(2μS), cross-fit SLQ at polon s4500 (k = 64 contexts,
-5 paired seeds; `results/m_spectrum/README.md`). Columns: noise loss in nats; paired difference from polon.
+Cross-fit noise loss at polon s4500 in nats (`results/m_spectrum/README.md`):
 
 | metric | L_noise | ΔL vs polon |
 |---|---|---|
-| polon (δ = 1e-4) | 6.29e-2 | — |
-| δ = 1e-8 | 5.66e-2 | −6.3e-3 ± 1.6e-4 |
+| polon | 6.29e-2 | — |
 | d-side identity | 1.55e-1 | +9.2e-2 ± 1.0e-3 |
 
-With the measured head signal (+1.4e-3) the model's total for removing δ is ≈ −4.9e-3 (helps); rescaling S and ν to
-the ablation's lr 0.12 / Nesterov keeps the sign (noise term −2.6e-3). The measured ablation (`results/delta_checks/`):
-removing δ helps by 1–2.8e-3 from step 250 to ~5750, then hurts from ~6000 and ends +1.03e-3. The step-4500 model
-matches the mid-run data; the final-loss sign is set in the low-lr tail, which the model does not capture.
+## Retracted: in-sample selection
 
-Candidate explanations for the late-tail sign flip, each with its test:
-1. **The optimal damping rises as the lr decays.** The re-optimized remaining-horizon damping grows roughly as
-   θ(t) ∝ 1/ε(t) (`docs/notes/nonmyopic_timevarying.md`). Little damping pays mid-run and more pays in the tail; a fixed
-   δ cannot track this, and a model evaluated at step 4500 sees only the mid-run side. Test: split the model's ΔL by
-   time window, giving the contribution of steps < 6000 vs ≥ 6000, and check that the tail term changes sign.
-2. **Undrained tail noise.** With δ = 1e-8, low-τ directions get large gains; their noise relaxes slowly (z ≲ 1), so
-   whatever is injected late is still in the iterate at step 9000. Test: the final-loss share from noise injected
-   after step 6000, per metric.
-3. **Statistics drift late in the run.** The A-side tr T rises ×2.6 over the run, so q shrinks relative to max q on
-   some directions, and δ = 1e-8 then hands them very large gains. A step-4500 spectrum misses this. Test: the model
-   on a step ≥ 7000 state.
-A same-seed rerun at HEAD (`results/polon_seed1/{ref,d8}.out`; runtime code differs from the original only behind
-off-by-default damped flags) reproduces the mid-run effect (removing δ helps by 1–2e-3 at steps 1000–5750) but not the
-late flip: its final gap is +1.1e-4 against +1.03e-3, and the two polon runs differ by 6–8e-4 from step 6000 on. So the
-same-seed spread of this recipe late in the run is ~7e-4, the size of the late δ effect, and the late flip is not
-established. At the ablation's lr the model predicts −0.9e-3 at step 9000, within about 1.5 same-seed spreads of both
-measured pairs, and −0.7 to −1.0e-3 mid-run against a measured −1 to −2.8e-3.
+Ritz vectors came from a GN on one set of contexts, while noise and curvature along them were measured on contexts that
+included that set. The overlap inflated top-mode noise and top-mode z by orders of magnitude.
+- Contaminated: `docs/notes/gap_model.md` Tables A0 (model column), A1, A2, A3 (top bands) and L1, the edge clip ρ,
+  and every "top modes near or above z_c" claim.
+- Contaminated scripts: `results/gap_model/modenoise/`, `results/flipflop/modes_wrap.py`, `results/eos_probe/`,
+  `results/gap_model/eos_h/`.
+- Clean: realized steps, T3/40, traces and random-direction checks.
+- `precond_sharpness.measure` now hands the noise estimator contexts disjoint from the GN contexts (commit fc8f3325).
 
-Earlier reading, superseded by the rerun: the measured gap is a smooth trajectory (−2.8e-3 at step 3500 to +1.03e-3 at 9000), and
-the ℓ=1 arm shows the same pattern independently (δ = 1e-4 costs mid-run and pays in the tail).
+## Next steps
 
-Status of 1–2: NOT supported. With the step-4500 spectrum held fixed, the model's gap L_d8(t) − L_polon(t) stays
-negative at every eval step from 250 to 9000 (lr 0.12/Nesterov: −0.9e-3 at 9000; as run: −4.9e-3); noise injected
-after step 6000 has the same sign and is 6–7% of the final ΔL; the model reproduces at most a tenth of the measured
-+3.8e-3 swing between steps 3500 and 9000 (`results/delta_traj/traj.log`). A rerun of the seed-0 pair with checkpoints
-kept at 2000/4500/7000/8500 gives the matched decay-tail states that test 3.
+No new training run is needed before the sweep. At one seed the runs on disk cannot rank cand, ℓ = 1 and polon:
+every gap in the table above is below σ_AdamW (Table B of `damped_inverse_case.md` lists +1.41e-3 as 0.83σ). A
+spread rerun or a knob-matched ℓ = 1 run would not change any decision. Every Y_θ arm instead runs on polon's
+non-metric knobs (fp32 momentum, δ = 1e-4) from the start.
 
-Next measurements, cheapest first:
-1. The model on a decay-tail state (step ≥ 7000); needs a polon checkpoint there.
-2. Seed spread at this cell (none on disk beyond GPU nondeterminism).
-3. Two runs (polon and δ = 1e-8, lr 0.12, Nesterov, checkpoints at 2000/4500/7500/8500): matched-state spectra plus a
-   second ablation seed.
+1. Implement Y_θ on the cand tracker by porting the raw factorization of `_dmp_factor` (`optim.py`) to the tracker's
+   U and K/ℓ, with a CPU test that θ = 0 reproduces cand.
+2. Check the shape on cached checkpoints (CPU): whether the measured SNR_j and κ_j support exponent 1.
+3. Derive a finite θ under the final-loss objective, or a reason the family's optimum is interior. Freeze θ₀ of (15) on
+   cand checkpoints as the order-of-magnitude prediction.
+4. Coarse sweep of Y_θ, gated on items 1–3: θ at decades around θ₀, polon as control, canonical horizon, lr
+   bracketed at the extreme rungs.
 
-## Late-deficit investigation (matched rerun states, polon_seed1)
-
-- Effective lr is shared: ε_eff(δ = 1e-8)/ε_eff(δ = 1e-4) moves < 1% from step 2000 to 8500 (`results/eff_gain/`).
-- polon's diagonal statistic q is static from 2000 to 8500 (fraction with q/max q < 1e-4: 2.4% → 2.6%).
-- Late bulk signal has the right sign but is 10–20× too small (`results/bulk_signal/`).
-- The model's δ noise difference sat on one lumped Lanczos node (all 1.8e8 bulk directions at z ≈ 0.8), which never
-  anneals by construction (`results/late_deficit/lump.log`). The measured tail drop needs it to anneal like η_t.
-- Cross-fit bulk moments (`results/bulk_spread/`): the bulk trace sits on ~0.6% of directions at z ≈ 130–140. A
-  two-moment (gamma) bulk gives the right sign and timing of the late δ rise but over-anneals 2.5–5× and puts polon's
-  noise tail drop at ~2× the measured total. The truth lies between the lump and the two-moment shape; a resolved
-  bulk density (deflated cross-fit Lanczos) is the pending test.
-- θ ladder at matched s4500 (`results/matched_states/`): resolved nodes contribute ≤ 6e-5 per rung; with the lumped
-  node the ladder favours less damping, without it the head signal favours more. No θ until the bulk is resolved.
-- Effective-lr diagnostics are now logged by default for polon-family runs (commit 4e196fb4).
-- Bulk density (`results/bulk_spread/README.md`): deflated Lanczos on one GN set and symmetrized cross-fit Lanczos both
-  fail to resolve it. Cross-fit moments τ, μ₂, μ₃ (z₃ ≈ 26 z₂) admit a lump + spikes shape and a power law
-  n(λ) ∝ λ^−2.33; the measured per-arm tail drops rule out lump + spikes (~6× too small) and keep the power law. Under
-  it the model's δ gap anneals (retained 0.66 from 5000 to 9000) and dD(5000) = −1.7e-3 against measured −1.0 to
-  −2.0e-3. The model's components are consistent with the data once the bulk is spread; the shape is inferred, not
-  measured, and the model accounts for ~0.74 of the measured tail drop.
-
-## θ sweep result (`results/theta_sweep/`, predictions frozen in commit 6bd67792)
-
-Polon + extra damping in raw or whitened placement, θ̃ = 3e-4 or 3e-3, seed 0, vs polon at HEAD
-(`results/polon_seed1/ref.out`). Final eval loss minus polon: raw 3× −0.54e-3, raw 30× +0.35e-3, whitened 3×
-+0.43e-3, whitened 30× −0.07e-3. Mid-run raw damping costs up to +1.0e-2 (step 2000) and anneals away; the model
-gets the mid-run pattern but keeps the raw penalty to the end (predicted +1.3e-3 / +4.7e-3 at 9000).
-This sweep tested damping added ON TOP of polon's metric; it did not test the principled
-Y = (T̂_PPCA + θI)⁻¹ in raw coordinates. Polon differs from that Y in two ways: its out-of-span level is ℓ = 1 in
-whitened coordinates (not the PPCA level), and its δ sits in the whitened diagonal D = q/max q + δ. Next session:
-re-read optim.py's polon level/damping code and the candidate and ℓ = 1 arms' definitions before planning.
-Read-only notes from the code (unverified by a run): all three arms apply Y = D^-½(P + Uλ⁻¹Uᵀ)D^-½. Polon uses level
-1 with the Nyström sketch's (U, K) (λ = K); the ℓ=1 arm (`--lowrank_track oi --lowrank_track_level_one`) uses level 1
-with the oi tracker's (U, K); cand (`--lowrank_track oi`) uses λ = K/ℓ with the tracker's trace-identity level `oil`
-(a PPCA-type level). `lowrank_level_rule="kl"` (optim.py ~6997–7011, `_kl_scan`) already computes
-ℓ = (d − Σ_retained K)/(d − k).
-
-Held-out checks (`results/theta_holdout/score_dev.log`): H1 and H2 pass; H3 excluded before scoring. The frozen
-xf_fit.py was modified after freezing, so scoring used a copy adding one missing constant (`score_dev.py`).
-
-## Harness guards added
-
-`selection_split` hook (`# SPLIT:` required when a script selects directions and measures per-sample data),
-`mechanism_gate` hook (no mechanism hunt before a known-answer and an out-of-sample check), and CLAUDE.md rules for
-premise-check tables and measurement cross-checks.
+Harness guards from this work: the `selection_split` hook (`# SPLIT:` required when a script selects directions and
+measures per-sample data) and the `mechanism_gate` hook (no mechanism hunt before a known-answer and an out-of-sample
+check).
