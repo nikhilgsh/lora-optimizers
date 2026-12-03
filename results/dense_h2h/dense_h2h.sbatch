@@ -2,7 +2,7 @@
 #SBATCH -p gpu
 #SBATCH --job-name=dense_h2h
 #SBATCH --constraint="rtxblackwell"
-#SBATCH --nodes=1
+#SBATCH --nodes=1-8
 #SBATCH --ntasks=8
 #SBATCH --gpus-per-task=1
 #SBATCH --cpus-per-task=8
