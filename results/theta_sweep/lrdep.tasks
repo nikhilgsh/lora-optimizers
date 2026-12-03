@@ -1,0 +1,2 @@
+LR=7e-2 bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh raw 3e-3 raw_th3e-3_lr0p07 >> /mnt/home/nghosh/lora/results/theta_sweep/raw_th3e-3_lr0p07.launcher.log 2>&1
+LR=1.9e-1 bash /mnt/home/nghosh/lora/results/theta_sweep/run_cell.sh raw 3e-3 raw_th3e-3_lr0p19 >> /mnt/home/nghosh/lora/results/theta_sweep/raw_th3e-3_lr0p19.launcher.log 2>&1

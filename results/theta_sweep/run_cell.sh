@@ -7,7 +7,7 @@
 # floored at δ; whitened: the equal-trace θ' = θ̃ d / tr D_r). θ̃ = 3e-4 / 3e-3 is 3x / 30x polon's floor.
 # Checkpoints: rolling last 2 + steps 2000/4500/7000/8500 retained after a clean finish (as polon_seed1).
 # Resume and multiqueue migration: --resume_from the same per-cell CHECKPOINT_DIR (the trainer yields on MQ_YIELD_FILE).
-# Usage: run_cell.sh <placement> <theta_tilde> <tag>
+# Usage: [LR=<lr>] run_cell.sh <placement> <theta_tilde> <tag>
 # Smoke-only overrides (unset in production): MAX_STEPS EVAL_EVERY CKPT_EVERY KEEP_FRACS KEEP_STEPS CHECKPOINT_DIR
 #   OUT REFRESH_EVERY
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
@@ -16,6 +16,7 @@ PLACEMENT=${1:?placement}; THETA=${2:?theta}; TAG=${3:?tag}
 case "$PLACEMENT" in raw|whitened) ;; *) echo "bad placement $PLACEMENT"; exit 2;; esac
 export PYTHONUNBUFFERED=1 WANDB_MODE=offline TOKENIZERS_PARALLELISM=false HF_HOME=/mnt/home/nghosh/ceph/hf_cache
 MAX_STEPS=${MAX_STEPS:-9000}
+LR=${LR:-1.2e-1}   # production cells: 0.12 (control lr); lr-dependence test: 0.07, 0.19 (polon ladder rungs)
 EVAL_EVERY=${EVAL_EVERY:-250}
 CKPT_EVERY=${CKPT_EVERY:-500}
 # round(f*9000) = 2000, 4500, 7000, 8500
@@ -35,7 +36,7 @@ argv=(
     --batch_size 4 --grad_accum_steps 4 --max_steps "$MAX_STEPS" --eval_every "$EVAL_EVERY" --seed 0
     --lora_r 256 --lora_alpha 256 --optimizer kl-lowrank-polar-lora
     --log_basic_diagnostics --optim_diagnostics_every 100
-    --lr 1.2e-1 --lr_scheduler_type linear --warmup_steps 0
+    --lr "$LR" --lr_scheduler_type linear --warmup_steps 0
     --beta1 0.9 --curvature_beta 0.99 --precond_refresh_every 10 --precond_delta 1e-4
     --polar_method polar_express --muon_ns_steps 8 --cw_picard_iters 1 --cw_nesterov --cw_metric_init 1e-12
     --precond_method gram_ns --higham_iters 8
