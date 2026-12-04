@@ -1,7 +1,7 @@
 """Point-by-point train-loss traces of the FA-tail smoke: polon, polon-θ (theta_mean) and fa_tail, all run here on one
 card by smoke_cell.sh (same seed and data order).
 
-Usage: python compare.py
+Usage: python compare.py [prefix]   (tags <prefix>polon, <prefix>theta_mean, <prefix>fa_tail; e.g. bw_ for the Blackwell rerun)
 Verdict (fa_tail): the config event shows the intended branch (lowrank_damping_ref=mean, lowrank_floor_ref=fa_tail,
 lowrank_fa_tail=True); 40 logged steps, all finite; decreasing (mean of the last 10 below the mean of the first 5);
 within TOL nats of polon at every step; one fa_tail_refresh event per side width at each refresh (steps 20, 40) with
@@ -12,6 +12,7 @@ import json
 import math
 import os
 import statistics
+import sys
 
 TOL = 0.03
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,9 +53,10 @@ def find(d, key):
     return None
 
 
-P, _, _ = read("polon")
-H, _, _ = read("theta_mean")
-F, cfg, fa = read("fa_tail")
+PRE = sys.argv[1] if len(sys.argv) > 1 else ""
+P, _, _ = read(PRE + "polon")
+H, _, _ = read(PRE + "theta_mean")
+F, cfg, fa = read(PRE + "fa_tail")
 steps = sorted(P)
 print(f"{'step':>4} {'polon':>8} {'polon-θ':>8} {'fa_tail':>8} {'fa-polon':>9} {'fa-θ':>8}")
 for s in steps:
@@ -70,7 +72,7 @@ dp = [F[s] - P[s] for s in steps if s in F]
 close = len(dp) == len(steps) and all(abs(x) < TOL for x in dp)
 ev_ok = {e["step"] for e in fa} == {20, 40} and all(e["psi_min_over_theta"] >= 1 - 1e-5 for e in fa)
 mean_dh = sum(F[s] - H[s] for s in steps if s in F and s in H) / max(len(dp), 1)
-t = {tag: sps(tag) for tag in ("polon", "theta_mean", "fa_tail")}
+t = {tag: sps(PRE + tag) for tag in ("polon", "theta_mean", "fa_tail")}
 print(f"s/step (median wall, non-refresh steps 3-40): " + ", ".join(f"{k} {x:.3f}" for k, x in t.items())
       + f"; fa_tail / polon = {t['fa_tail'] / t['polon']:.3f}")
 ok = branch == ("mean", "fa_tail", True) and fin and dec and close and ev_ok

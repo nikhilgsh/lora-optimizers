@@ -16,7 +16,7 @@ export OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8
 OUT="$W/results/polon_fa_tail/smoke"
 PY=/mnt/home/nghosh/miniforge3/envs/ffcv-pl/bin/python
 nvidia-smi --query-gpu=name,utilization.gpu,memory.used --format=csv > "$OUT/$TAG.gpu_before"
-timeout 900 "$PY" -u "${RUNNER:-$W/results/dense_h2h/profile_run.py}" "$OUT/$TAG.prof.json" -- \
+timeout "${SMOKE_TIMEOUT:-900}" "$PY" -u "${RUNNER:-$W/results/dense_h2h/profile_run.py}" "$OUT/$TAG.prof.json" -- \
   --model_name meta-llama/Llama-3.2-1B --data_dir /mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32 \
   --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile \
   --batch_size 1 --grad_accum_steps 16 --max_steps 40 --eval_every 40 --train_loss_every 1 --lr 2e-1 \
