@@ -36,7 +36,7 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 |---|---|---|
 | FA-tail training, 2 cells, `--lowrank_state fp32` (cell 0 FA + θ, cell 1 polon + θ, c = 0.1) | jobs 7613268 / 7613270; logs `logs/polon_fa_tail_llama32_openmath_r256_b128/run_info/logs/log_{0,1}.out`; code 0fe82525 on `claude/polon-fa-launch` (worktree agent-a8dcf925966684866, keep until done) | Read-out vs dense c = 0.1125 (0.34310) and polon (0.34578, compact state) |
 | Compact-state FA defect: the bf16 sketch store disagrees with q by 10–30% at top-x coordinates from refresh 1 on GPU (B128 smoke fails, fp32 passes) | `results/polon_fa_tail/lowbit/` (CPU emulation; real-row winner: fp32 until refresh 1, then resid8) | Whether the probe regeneration or int8 U in compact state, not bf16 rounding, causes the refresh-1 mismatch |
-| γ run: dense with θ = tr T/n_eff, which grows with d | `logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out`; prediction in `results/dense_h2h/PREDICTION_gamma.md` | Within 3e-4 of 0.34310: d-scaling does not matter. Below 0.34280: θ should grow with d. |
+| Refresh-20 cells (FA + θ, polon + θ, dense c = 0.1125), identical to their refresh-200 twins except `--lowrank_refresh_every 20` | jobs 7613887 / 7613889 / 7613891; `logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_{0,1,2}.out`; launcher in worktree agent-ae17d7314bd3d3a3e `results/polon_fa_tail_r20/` | Removes head-onset, FA-convergence and staleness confounds; refresh 200 vs 20 per arm measures staleness cost |
 
 Check with `squeue -u $USER`. Each allocation is cancelled through `slurm_cancel_pending/<name>.txt` with
 `job: <id>` lines.
@@ -59,7 +59,11 @@ floor first, and any new launcher needs fresh approval.
 
 1. When the training run finishes: if FA + θ approaches 0.34310, the recipe becomes "FA tail + θ at c ≈ 0.1". Record
    whether the gain comes from θ (cell 2 ≈ cell 1) or from the tail refit.
-2. When the γ run lands: fill in the d-scaling line in `theta_handoff.md`.
+2. γ run landed (dense θ = tr T/n_eff, θ/τ̄ = d/n_eff: 0.021 / 0.085 / 0.34 at d = 512 / 2048 / 8192): final 0.34247
+   vs constant c = 0.1125's 0.34310 (Δ = −6.3e-4, same lr 0.2, seed 0, B128, 1125 steps, refresh 200; commits
+   e5759e47 vs e6c8132f). Past the frozen "γ beats the best constant" threshold (< 0.34280); the prediction (within 3e-4)
+   missed. One seed, lr 0.2 only. Next: fill the d-scaling line in `theta_handoff.md` and consider θ growing with d
+   (θ/τ̄ ∝ d) for the structured estimators.
 
 ## Open, unexplained
 
