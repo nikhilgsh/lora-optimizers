@@ -141,3 +141,14 @@ order against it. Data under /mnt/ceph/users/nghosh/estimator_fa_T/ (step562_n51
   emu h_F falls only 0.62 → 0.19 (> τ_F) while dense h_F falls 0.23 → 0.008. A τ set at the dense noise level is
   unreachable for a structured model. **Unexplained:** at d = 512 the F-norm bisection hits the high edge (c ≥ 30) at
   k ≥ 128 but not at k = 64, i.e. the larger head fits worse under this metric; not investigated.
+
+## Added: stale-metric gate (written before the step-281 capture)
+
+Every arm's metric is built from step-281 data (dense/pow½ from T_281, n = 512 B16 batches pooled over both capture
+halves; polon from its stored state at step 281) and scored against step 562 (T_2 n = 512 and the seed-21 rows):
+KLf, KLr, s, post-msign dist with the fresh target (dense_0.1125 from T_1 at 562) and with the stale target
+(dense_0.1125 from T_281). Coordinator's hypothesis: if staleness is what static scores missed, polon moves ahead of
+dense_1.8 and τ → 1. Mine: staleness hurts the low-damping arms most (a sharp inverse of an old T mismatches the new
+directions), so the stale dense argmin c for KLf/KLr rises above ≈ 0.12 (to 0.2–0.5); but polon's stored state is
+also stale and its λ<1 head directions are unaffected by that, so the polon ≥ dense_1.8 flip survives (P ≈ 0.7);
+τ stays ≤ 0.8. A 281 → 562 gap (281 steps) exceeds the ≤ 200-step refresh age, so this is an upper bound on staleness.
