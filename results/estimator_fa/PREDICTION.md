@@ -75,3 +75,14 @@ against the dense target (T_1 + c_t τ̄ I)⁻¹, c_t ∈ {0.03, 0.1}, c_e ∈ {
   f_k collapses the three widths better than k/d (prediction of the coordinator, adopted). Kill: c_e* ≤ c_t at
   k = 256 on the median side of every width, or no monotone decrease with k.
 - S3: FA's c_e* is closer to c_t than polon-emu's at the same k (its refit tail carries part of the leftover mass).
+
+## Added mid-run: post-msign score (written before the per-batch capture ran)
+
+Map (code: `_cw_apply_grouped` non-fold branch per applied_metric.py, one-sided precond so the r-side whitener is I,
+`merged_fro_step`): per side, W_X = msign(M_X S_X) S_Xᵀ with S_X S_Xᵀ = P_X (the step depends on P only, since
+msign(M P^½ O) Oᵀ = msign(M P^½) for orthogonal O), Ŵ_X = W_X / ‖W_X‖_F, and the merged update
+ΔW ∝ −(B Ŵ_A + Ŵ_B A) (one per-pair scalar s; it cancels in a cosine). M is the momentum in training; here the
+per-B128-batch gradient rows (no momentum).
+Prediction (coordinator, adopted): the post-msign distance 1 − cos(ΔW_arm, ΔW_target) moves polon ahead of
+dense_1.8 (removes the polon ≥ dense_1.8 flip). Mine: it also removes the pow½ ≥ dense_1.8 flip, because msign
+flattens the spectrum the metric divergences penalised; probability the full order passes ~0.35. Kill: τ ≤ 0.6.
