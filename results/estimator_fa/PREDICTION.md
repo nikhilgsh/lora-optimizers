@@ -1,0 +1,66 @@
+# Predictions (written before any T was captured or any score computed)
+
+## Setup fixed before computing
+
+Symbols, per LoRA side (A: d = d_in, B: d = d_out):
+
+- T_h: the d x d gradient-row second moment at the training batch (B128), reconstructed from half h of the
+  B16 capture (`gpu_capture.py`): T_h = S_h/(8 n) + (7/8) M̂_h, with M̂_h = (m_hᵀ m_h − S_h)/(n(n − 1)).
+  Half 1 builds every metric; half 2 is held out and only scores.
+- τ̄_h = tr T_h / d. θ_ref = c_ref τ̄_2, c_ref = 0.1125 (primary), 0.07 (sensitivity).
+- Σ*_2 = T_2 + θ_ref I, the held-out target covariance; P a candidate metric (inverse covariance).
+- e = eig(P^½ Σ*_2 P^½) (d values). All divergences are minimised over a scalar multiple of P first, because the
+  merged-Frobenius step sets the step's scale itself.
+
+Divergences, per dimension:
+
+| name | formula in e | meaning |
+|---|---|---|
+| s | std(log e) | prior score (approx_class) |
+| KLf | log mean(e) − mean(log e) | (2/d) min_α KL(N(0,Σ*_2) ‖ N(0, α P⁻¹)), target ‖ model |
+| KLr | log mean(1/e) + mean(log e) | (2/d) min_α KL(N(0, α P⁻¹) ‖ N(0,Σ*_2)), model ‖ target (Stein's loss on P) |
+| J | sqrt(mean(e) mean(1/e)) − 1 | (1/d) min_α [KLf + KLr], Jeffreys (symmetric) |
+| Q | −tr(P M̂_2)² / tr(P T16_2 P T_2) | negative optimal-η one-step decrease of the quadratic model with curvature T16_2 = S_2/n, gradient second moment T_2, mean-gradient outer product M̂_2 (held out); lower is better |
+
+Arms (all from half 1, except polon's stored state): dense_c = (T_1 + c τ̄_1 I)⁻¹, c ∈ {0.1125, 0.45, 1.8};
+pow½ = (T_1 + 0.45 τ̄_1 I)^-½; polon_stored = its applied metric from the checkpoint state
+(D^-½ R̂⁻¹ D^-½, as approx_class.py); polon_rule = polon's selection rule applied to T_1 (exact eigh in place of
+the Nyström sketch). Trained final-loss order to reproduce:
+dense_0.1125 < dense_0.45 < pow½_0.45 < polon < dense_1.8.
+
+## What polon solves (from the code, before any number)
+
+`optim.py:_refresh_write` keeps the k Ritz pairs of largest λ − 1 − log λ of Kfull, the whitened target restricted to
+the probe span with its diagonal filled to 1 (`_refresh_rr`). Model: D^½ (I + U(K − I)Uᵀ) D^½ with D = diag(T)
+(the raw Q/P diagonal, re-based each refresh), K = Ritz values (both signs of λ − 1 allowed). For eigen-aligned U,
+KL(N(0, R) ‖ N(0, I + U(K−I)Uᵀ)) = ½ Σ_dropped (λ − 1 − log λ), so the selection is the minimiser of the FORWARD KL
+(target ‖ model) over that class, at FIXED tail I (diag(T) whitening, Ψ not refit) and θ = 0 (δ = 1e-4 of q_max).
+It is one half-step of a fixed point: the rank part is optimal given Ψ = diag(T); Ψ is never updated to
+diag(Σ − WWᵀ). The reverse KL would score directions by 1/λ − 1 + log λ, which is not what the code computes.
+Prediction: the large count of kept λ < 1 directions comes from the target's whitened spectrum (many small whitened
+eigenvalues in the span), not from a reverse-KL criterion.
+
+## P1. Which divergence passes the calibration gate (5 arms, 10 pairs, steps 562 and 844)
+
+Prediction: Q passes (it scores the step the optimizer takes, and is not dominated by the noisy far tail of T_1);
+among the Gaussian divergences J comes closest. s fails on pow½ vs dense_1.8 (it did in the contaminated run).
+KLf fails by ranking pow½ worse than polon and dense_1.8 (its AM term is dominated by the head, where pow½
+under-preconditions by √τ). KLr ranks dense_1.8 last correctly but over-penalises polon's tail.
+Confidence: low (~0.4 that Q passes at both steps; ~0.3 that no divergence passes all 10 pairs).
+
+## P2. Polon's gap to the budget-constrained minimiser, by component
+
+Components swapped one at a time (polon → minimiser) and the reverse (minimiser → polon); Shapley share over the
+4 components: head selection, head scaling, tail (identity in diag(T) coordinates vs refit Ψ), damping θ.
+Prediction: tail + damping carry ≥ 60 % of the gap (median over sides); tail alone ≥ 35 %; head selection ≤ 25 %;
+head scaling ≤ 15 %. Rationale: polon's diag(T) counts head mass in the tail (implicit extra damping ~0.24 τ̄ in
+results/theta_origin), and has θ ≈ 0 against θ* ≈ 0.1 τ̄.
+
+## Kill conditions
+
+- K1: no divergence orders all 5 arms at either step → no recipe; report the closest divergence and stop.
+- K2: the passing divergence's budget minimiser does not beat polon_rule on held-out half 2 at median → the
+  "minimise D over the budget class" recipe is refuted for that D.
+- K3: head selection's share > tail's share at median → P2 refuted.
+- K4: dense_0.1125 is not the best arm under every candidate divergence at c_ref = 0.1125 → the half-1 T is too
+  noisy to build dense metrics from; report as a measurement problem, not as a calibration verdict.
