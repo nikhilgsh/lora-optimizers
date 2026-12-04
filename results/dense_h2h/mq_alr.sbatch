@@ -10,6 +10,7 @@
 #SBATCH --output=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.out
 #SBATCH --error=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.err
 # NEW_RUNS: lr bracket of arm A (best lr 0.14 at the grid edge in the finals), approved by the user
+# RESUBMIT_OK: not a resubmission but a new cell (A lr 0.1); job 7604281 failed on the DISBATCH PREFIX launcher bug fixed in 864c842c, and this launcher has since run 9 cells to step 1125 with rc 0
 # ETA: 4.0
 # CELLS: 1
 # MAX_STEPS: 1125
@@ -17,7 +18,7 @@
 # TIMING_MEASURED: 11.63 s/step dense arm A on rtxblackwell, job 7603891 (results/dense_h2h/smoke/timing_blackwell.txt: 11.44 s/step non-refresh wall at B128 bs4 x accum32 + dense refresh 38.2 s / 200 steps = 0.19 s/step; polon eager 11.54, polon trunk train_elapsed 13236 s / 1125 = 11.77); 1125 x 11.63 x 1 x 1.5 = 5.45 h + 9 evals and compile ~0.3 h -> 06:00 on rtxblackwell; --time 07:00 covers h100/h200 at up to 1.15x the rtxblackwell step
 # TIMING_BASIS: measured on rtxblackwell, production shape; D differs from A only in the exponent applied inside the same eigh
 # PURPOSE: bracket arm A (c=0.45 p=1) below its edge optimum lr 0.14: A at lr 0.1. Same protocol and run_cell.sh as dense_h2h. Partners: dense_h2h_fast log_0..2 (A lr 0.14/0.2/0.28 = 0.34362/0.34411/0.34715).
-# REUSE_CHECK: no dense run on disk at lr < 0.14; A lr grid {0.14,0.2,0.28} has its optimum at the low edge.
+# REUSE_CHECK: no dense run on disk at lr < 0.14; A lr grid {0.14,0.2,0.28} has its optimum at the low edge. Derivation considered: a per-setting quadratic fit in log lr of the 3 existing A finals would put the optimum off-grid by extrapolation (not a measurement); the polon lr curve as a calibration does not transfer (its optimum is 0.2, A at 0.14); same-seed replicate spread 1.1e-4 already known; so the value at lr 0.1 cannot be derived from disk.
 # LR_ANCHOR: ref=polon B128 WSD50 best lr 0.2 grid {0.14,0.2,0.28} final 0.34578; B now on the same lr grid, E at the best lr.
 # PREDICTION: A@0.1 final within 1e-3 of A@0.14 (0.34362), most likely above it (A@0.14 vs A@0.2 differ by only 0.5e-3, so the curve is flat near 0.14). Kill of "A bracketed at 0.14": A@0.1 < 0.34362.
 # COST_CUTS: seeds=1 (paired, same data order; same-seed spread 1.1e-4 vs step-875 gaps 4e-3); steps=1125 (WSD50 tied to max_steps); amortize=reuses the 9 dense_h2h cells and 3 polon partners; one_run=eval every 125 steps; downscale=none; arms=only the two edges (θ below, lr both sides of B), no A lr 0.1 until finals
