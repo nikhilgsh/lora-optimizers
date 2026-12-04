@@ -8,7 +8,8 @@ moment is reconstructed offline as the average over all 8-tuples of distinct bat
   T_128 = (1/8) S/n + (7/8) M̂,   M̂ = (mᵀm − S) / (n (n − 1))      (estimator_fa.py: t_at_batch)
 Saved per side to <tdir>/step<N>/<side>.pt: S0, S1, m0, m1 (fp32), n. Polon's stored pair state for the
 selected pairs and delta are saved to <tdir>/step<N>/polon_state.pt.
-usage: python gpu_capture.py <ckpt_dir> <tdir> [--layers 5,11] [--n 64] [--max_pairs 0]
+usage: python gpu_capture.py <ckpt_dir> <tdir> [--layers 5,11] [--n 64] [--max_pairs 0] [--offset 0 --tag _p0]
+A split capture runs parts on disjoint batch ranges [offset, offset + 2n); merge_parts.py sums S, m, n per half.
 """
 import argparse
 import os
@@ -28,6 +29,8 @@ ap.add_argument("tdir")
 ap.add_argument("--layers", default="5,11")
 ap.add_argument("--n", type=int, default=64)
 ap.add_argument("--max_pairs", type=int, default=0)
+ap.add_argument("--offset", type=int, default=0)     # first noise batch: GPU parts use disjoint ranges
+ap.add_argument("--tag", default="")                 # output subdir suffix (a part of a split capture)
 a = ap.parse_args()
 t0 = time.time()
 log = lambda m: print(f"[{time.time() - t0:6.0f}s] {m}", flush=True)
@@ -40,9 +43,9 @@ assert arg("--lora_r") == arg("--lora_alpha"), "LoraLLMNet merges B@A at scale 1
 assert arg("--batch_size") == "4" and arg("--grad_accum_steps") == "32", "B128 protocol expected"
 delta = float(arg("--precond_delta"))
 step = int(meta["step"])
-out_dir = os.path.join(a.tdir, f"step{step}")
+out_dir = os.path.join(a.tdir, f"step{step}{a.tag}")
 os.makedirs(out_dir, exist_ok=True)
-net = LoraLLMNet(a.ckpt, n_batches=1, n_noise=2 * a.n)
+net = LoraLLMNet(a.ckpt, n_batches=1, n_noise=a.offset + 2 * a.n)
 names = net.names
 layers = [int(x) for x in a.layers.split(",")]
 pairs = [i for i, nm in enumerate(names) if int(re.search(r"layers\.(\d+)", nm).group(1)) in layers]
@@ -64,7 +67,7 @@ for b in range(2 * a.n):
             S[(key, 0)] = S[(key, 0)].cpu()
         torch.cuda.empty_cache()
     net.set_w()
-    for c in net.noise_batches[b]:
+    for c in net.noise_batches[a.offset + b]:
         hh, lb = net.hidden(c)
         ce = torch.nn.functional.cross_entropy(net.model.lm_head(hh).float(), lb, reduction="sum")
         (ce / (lb.numel() * len(net.noise_batches[b]))).backward()
@@ -86,7 +89,7 @@ torch.cuda.empty_cache()
 for (i, s) in sel:
     key = f"{names[i]}|{s}"
     torch.save({"S0": S[((i, s), 0)].float().cpu(), "S1": S[((i, s), 1)].float().cpu(),
-                "m0": m[((i, s), 0)].float().cpu(), "m1": m[((i, s), 1)].float().cpu(), "n": a.n, "pair": i,
+                "m0": m[((i, s), 0)].float().cpu(), "m1": m[((i, s), 1)].float().cpu(), "n": a.n, "offset": a.offset, "pair": i,
                 "side": s, "name": names[i]}, os.path.join(out_dir, key.replace("|", "_") + ".pt"))
     S[((i, s), 0)] = S[((i, s), 1)] = None
 print("GPU_CAPTURE_OK", step, len(sel), f"{time.time() - t0:.0f}s")
