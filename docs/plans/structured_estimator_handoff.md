@@ -34,8 +34,8 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 
 | item | where to read it | decides |
 |---|---|---|
-| FA-tail smoke at production batch (B128, refresh every 20, 80 steps, FA tail only) | `results/polon_fa_tail/` (smoke output and floor table), allocation `fa_b128` | Pass: the median unfloored tail (x + θ − h)/θ stays ≥ ~0 and the floored fraction stops growing over refreshes 3→4. Pass means the training run below is submitted. |
-| Training launcher (staged, not submitted) | `results/polon_fa_tail/` (sbatch, `run_cell.sh`, `PREDICTION.md`) | — |
+| FA-tail training, 2 cells, `--lowrank_state fp32` (cell 0 FA + θ, cell 1 polon + θ, c = 0.1) | jobs 7613268 / 7613270; logs `logs/polon_fa_tail_llama32_openmath_r256_b128/run_info/logs/log_{0,1}.out`; code 0fe82525 on `claude/polon-fa-launch` (worktree agent-a8dcf925966684866, keep until done) | Read-out vs dense c = 0.1125 (0.34310) and polon (0.34578, compact state) |
+| Compact-state FA defect: the bf16 sketch store disagrees with q by 10–30% at top-x coordinates from refresh 1 on GPU (B128 smoke fails, fp32 passes) | `results/polon_fa_tail/lowbit/` (CPU emulation; real-row winner: fp32 until refresh 1, then resid8) | Whether the probe regeneration or int8 U in compact state, not bf16 rounding, causes the refresh-1 mismatch |
 | γ run: dense with θ = tr T/n_eff, which grows with d | `logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out`; prediction in `results/dense_h2h/PREDICTION_gamma.md` | Within 3e-4 of 0.34310: d-scaling does not matter. Below 0.34280: θ should grow with d. |
 
 Check with `squeue -u $USER`. Each allocation is cancelled through `slurm_cancel_pending/<name>.txt` with
