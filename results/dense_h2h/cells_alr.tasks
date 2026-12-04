@@ -1,0 +1,1 @@
+OUT_DIR=/mnt/home/nghosh/lora/logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 1e-1 0.45 1.0 log_3 >> /mnt/home/nghosh/lora/results/dense_h2h/bracket_log_3.launcher.log 2>&1
