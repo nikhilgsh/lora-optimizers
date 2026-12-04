@@ -64,3 +64,14 @@ results/theta_origin), and has θ ≈ 0 against θ* ≈ 0.1 τ̄.
 - K3: head selection's share > tail's share at median → P2 refuted.
 - K4: dense_0.1125 is not the best arm under every candidate divergence at c_ref = 0.1125 → the half-1 T is too
   noisy to build dense metrics from; report as a measurement problem, not as a calibration verdict.
+
+## Added mid-run (coordinator), written before the sweeps ran
+
+Estimator damping sweep (`estep_sweep.py`, `estep_ksweep.py`): step error of polon-emu+θ_e and warm FA+θ_e (t = 20)
+against the dense target (T_1 + c_t τ̄ I)⁻¹, c_t ∈ {0.03, 0.1}, c_e ∈ {0.01, 0.03, 0.1, 0.3, 1}, k ∈ {64, …, 1024}
+(≤ d/2).
+- S1: the structured estimators want c_e* > c_t (extra damping stands in for the tail they cannot represent).
+- S2: c_e* decreases with k toward c_t; c_e*/c_t − 1 scales with the tail mass fraction f_k = tr(T − T_k)/tr T, and
+  f_k collapses the three widths better than k/d (prediction of the coordinator, adopted). Kill: c_e* ≤ c_t at
+  k = 256 on the median side of every width, or no monotone decrease with k.
+- S3: FA's c_e* is closer to c_t than polon-emu's at the same k (its refit tail carries part of the leftover mass).
