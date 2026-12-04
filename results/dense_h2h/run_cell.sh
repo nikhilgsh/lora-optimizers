@@ -11,7 +11,7 @@
 # The dense step is eager-only (LowRankCurvatureWhitenLoRA.enable_step_compile refuses lowrank_dense_ref), as was the
 # paired polon trunk's step; the model forward/backward is compiled (--compile) in both.
 # Usage: run_cell.sh <lr> <c> <p> <tag>
-# Smoke-only overrides (unset in production): MAX_STEPS EVAL_EVERY HALT_AFTER OUT_DIR
+# Smoke-only overrides (unset in production): MAX_STEPS EVAL_EVERY HALT_AFTER OUT_DIR (DREF: damping reference, default mean; production may set trace)
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate ffcv-pl
 set -eo pipefail
 LR=${1:?lr}; C=${2:?c}; P=${3:?p}; TAG=${4:?tag}
@@ -39,7 +39,7 @@ argv=(
     --precond one-sided --cw_rside_switch_frac none
 )
 # C=polon: same-commit polon reference (no dense flags), also the hardware control when cells land on mixed GPU classes
-[ "$C" != polon ] && argv+=(--lowrank_dense_ref --lowrank_dense_damping_ref mean --lowrank_dense_damping "$C" --lowrank_dense_power "$P")
+[ "$C" != polon ] && argv+=(--lowrank_dense_ref --lowrank_dense_damping_ref "${DREF:-mean}" --lowrank_dense_damping "$C" --lowrank_dense_power "$P")
 [ -n "$HALT_AFTER" ] && argv+=(--halt_after_step "$HALT_AFTER")
 echo "DENSE_H2H_START $TAG lr=$LR c=$C p=$P host=$(hostname) job=${SLURM_JOB_ID:-local} gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
 rc=0

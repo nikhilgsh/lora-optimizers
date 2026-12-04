@@ -1,0 +1,1 @@
+DREF=trace OUT_DIR=/mnt/home/nghosh/lora/logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs bash /mnt/home/nghosh/lora/results/dense_h2h/run_cell.sh 2e-1 4.153e-5 1.0 log_4 >> /mnt/home/nghosh/lora/results/dense_h2h/bracket_log_4.launcher.log 2>&1
