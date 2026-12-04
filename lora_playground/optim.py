@@ -10499,9 +10499,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # refresh, warm-started from the previous refresh's tail:
     #   whitener   Ψ_o = the live tail max(x + θ_prev - h_prev, θ_prev) (before the first refresh: x + c · mean x);
     #              the sketch is re-based from Dw to it (polon re-bases to raw q);
-    #   head       polon's refresh of Ψ_o^-1/2 Σ* Ψ_o^-1/2: Kfull (the sketch's Rayleigh-Ritz matrix of
-    #              Ψ_o^-1/2 T Ψ_o^-1/2, diagonal fill at diag = x / Ψ_o) + θ Qgᵀ Ψ_o^-1 Qg (the exact projection of
-    #              θ Ψ_o^-1 into the sketch's l-dim span), eigh, the k of largest KL mass λ - 1 - log λ: U, κ (signed);
+    #   head       polon's refresh of Ψ_o^-1/2 Σ* Ψ_o^-1/2: the Nyström core of Ψ_o^-1/2 T Ψ_o^-1/2 on the sketch
+    #              span Qg + θ Qgᵀ Ψ_o^-1 Qg (the exact projection of θ Ψ_o^-1 into that l-dim span), eigh, the k of
+    #              largest KL mass λ - 1 - log λ: U, κ (signed). NO diagonal fill (polon's Qgᵀ Diag(res) Qg): the
+    #              residual diagonal res = (x/Ψ_o - diag R_low)₊ belongs to the tail, and projecting it into the span
+    #              leaks other coordinates' residuals into each diagonal (Σ_m P_im² res_m), which the tail would then
+    #              subtract twice (measured: head diag 1.1-2.4x diag T at the top coordinate, floored, feeding back);
     #   tail       h = Ψ_o ∘ Σ_j U_·j² (κ_j - 1)   (diag of the head, x units),   Ψ = max(x + θ - h, θ);
     #   deploy     Σ̂ = Ψ^1/2 (I + V (κ - I) Vᵀ) Ψ^1/2, V = E^1/2 U, E = Ψ_o / Ψ, re-orthonormalized on k x k problems
     #              only (Vᵀ V = Wg sv Wgᵀ; core sv^1/2 Wgᵀ (κ - 1) Wg sv^1/2 = Wt t Wtᵀ): U' = V Wg sv^-1/2 Wt,
@@ -10509,8 +10512,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     #              heads against the deflated Ψ otherwise break Σ̂ ⪰ θ I, even PD), stored as U, K; Dw = Ψ · max q
     #              (the next interval's whitener); h ("fah", d) and θ ("fat", NaN before the first refresh) per member.
     # The step's live diagonal is Ψ_t = max(x_t + θ - h, θ) (`_rdinv_side`; = Ψ at the refresh), so Ψ_t >= θ always.
-    # The re-seeded sketch is the refresh's own estimate of T in the new coordinates (PSD by construction):
-    #   Ny = E^1/2 [Qg Kt Qgᵀ + P⊥ Diag(x / Ψ_o) P⊥] E^1/2 [U' | G],  Kt = Kfull without θ, P⊥ = I - Qg Qgᵀ.
+    # The re-seeded sketch is the refresh's own estimate of T in the new coordinates (PSD, diagonal = x / Ψ):
+    #   Ny = E^1/2 [Qg core Qgᵀ + Diag(res)] E^1/2 [U' | G]   (the Nyström R_low plus its own residual diagonal).
     # One stdout event per refresh step and side width: min Ψ / θ, the unfloored min (x + θ - h) / θ, the fraction of
     # coordinates at the floor, min K', the fraction of K' raised by the θ guard.
     FA_STATE = ("fah", "fat")
@@ -10612,14 +10615,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         return Un, Kn, psi * qmax, E
 
     @staticmethod
-    def _fa_seed(Qg, Kt, cdiag, E, On):
-        """E^1/2 [Qg Kt Qgᵀ + P⊥ Diag(cdiag) P⊥] E^1/2 On (n, d, l): the refresh's PSD estimate of the sketched
-        matrix in the new coordinates, applied to the new probe."""
+    def _fa_seed(Qg, core, res, E, On):
+        """E^1/2 [Qg core Qgᵀ + Diag(res)] E^1/2 On (n, d, l): the refresh's PSD estimate of the sketched matrix (the
+        Nyström R_low plus its residual diagonal, so its diagonal is x / Ψ_o) in the new coordinates, applied to the
+        new probe."""
         eh = E.sqrt().unsqueeze(-1)
         W = eh * On.float()
-        C = Qg.transpose(-2, -1) @ W
-        Wp = cdiag.unsqueeze(-1) * (W - Qg @ C)
-        return eh * (Qg @ (Kt @ C) + Wp - Qg @ (Qg.transpose(-2, -1) @ Wp))
+        return eh * (Qg @ (core @ (Qg.transpose(-2, -1) @ W)) + res.unsqueeze(-1) * W)
 
     def _fa_emit(self, step):
         """One stdout JSON event per refresh step and side width: the tail's floor statistics."""
@@ -12391,11 +12393,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._hb_marker(f"refresh@{step}", idxs[js[hb_t[0]]], side, lam[0], Hn[0])
         if self._dgf_on:      # lowrank_diag_fit: the Nyström factor as it stands at this refresh (`_dgf_open`)
             self._dgf_stash = (Uf, Mf if lamf is None else torch.diag_embed(lamf), Dw, raw.clamp_min(floor))
-        if self._fa:      # diag of Ψ_o^-1/2 T Ψ_o^-1/2 = x / Ψ_o; then + θ Qgᵀ Ψ_o^-1 Qg, the damping's exact projection
-            cdiag = xr / psi_o
-            Qg, Kt, _, _ = self._refresh_rr(G, Mf, lamf, cdiag, eye, step, side)
-            Kfull = Kt + fa_th.view(-1, 1, 1) * (Qg.transpose(-2, -1) @ (Qg / psi_o.unsqueeze(-1)))
-            return jt, Qg, Kfull, raw, floor, d, k, ell, None, None, (Kt, psi_o, fa_th, xr, qmax, cdiag)
+        if self._fa:      # the Nyström core (no diagonal fill: `_fa_init` block comment) + θ Qgᵀ Ψ_o^-1 Qg
+            cdiag = xr / psi_o                                      # diag of Ψ_o^-1/2 T Ψ_o^-1/2
+            Qg, _, core, res = self._refresh_rr(G, Mf, lamf, cdiag, eye, step, side)
+            Kfull = core + fa_th.view(-1, 1, 1) * (Qg.transpose(-2, -1) @ (Qg / psi_o.unsqueeze(-1)))
+            return jt, Qg, Kfull, raw, floor, d, k, ell, None, None, (core, psi_o, fa_th, xr, qmax, res)
         Qg, Kfull, _, _ = self._refresh_rr(G, Mf, lamf, None if dmm is None else raw / dmm[0], eye, step, side)
         if self._core_mat:     # lowrank_refresh_core="ns": no eigendecomposition
             # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
@@ -12453,7 +12455,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """The eigh core's selection and the state writes. over: {member row t: (U (d, k), K (k,))} replacing the
         selection of those rows (lowrank_share). dmm: `_refresh_fit`'s (D_new, mlt_new, mmA, mmB, ran) under
         lowrank_diag_mm (the k largest λ are kept then, and Dw <- D_new). fa: `_refresh_fit`'s
-        (Kt, Ψ_o, θ, x, max q, x / Ψ_o) under lowrank_fa_tail (U, K, Dw <- the tail refit's; re-seed `_fa_seed`)."""
+        (Nyström core, Ψ_o, θ, x, max q, residual diagonal res) under lowrank_fa_tail (U, K, Dw <- the tail refit's;
+        re-seed `_fa_seed`)."""
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
         top = dmm is not None or self.lowrank_select == "top"       # largest λ (lowrank_diag_mm, lowrank_select)

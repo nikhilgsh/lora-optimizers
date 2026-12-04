@@ -165,6 +165,33 @@ def test_theta_guard_keeps_the_deployed_metric_pd_where_the_unguarded_rule_break
     assert any(float(v[5].max()) > 0 for v in o._fa_stats)              # the guard bound
 
 
+@pytest.mark.parametrize("p", [10, 58])
+def test_head_diagonal_never_exceeds_diag_t_on_an_exact_factor_model(p):
+    """Known factor model (tail Ψ0 + θ well above θ), exact sketch, partial (l = 16) and full (l = 64) probe, 40
+    refreshes: the head's raw diagonal h stays below diag T (x + θ - h >= θ, measured min 1.17 θ), so the floor never
+    binds. A floor-bound coordinate in a run is therefore not produced by the refresh algebra on a factor-model T."""
+    d, kt = 64, 6
+    T, tau, _ = _fa_problem(d, kt)
+    x = T.diagonal() / tau
+    th = C * x.mean()
+    _, o = _fa(rank=kt, p=p)
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        if s["Dw"].shape[-1] != d:
+            continue
+        o.pair_state[i][dkey].copy_(T.diagonal())
+        for it in range(40):
+            Dw = s["Dw"][j].double()
+            Om = o._probe(o.pair_state[i], side, o._U(s)[j], o._G(s, idxs, side)[j]).double()
+            Y = (T / Dw.sqrt()[:, None] / Dw.sqrt()[None, :]) @ Om
+            o._refresh_write(idxs, [j], side, s, it + 1,
+                             *o._refresh_fit(idxs, [j], side, dkey, s, it + 1, Y=Y.float().unsqueeze(0)))
+            o._lr_cache = {}
+            h = s["fah"][j].double()
+            assert bool((x + th - h >= 1.1 * th).all()), (it, ((x + th - h) / th).min().item())
+        return
+    raise AssertionError("no d = 64 member")
+
+
 def test_floor_binds_where_the_head_explains_more_than_the_diagonal():
     """A coordinate whose head share exceeds x_i + θ sits exactly at θ (never below)."""
     d, kt = 64, 6
