@@ -86,3 +86,16 @@ per-B128-batch gradient rows (no momentum).
 Prediction (coordinator, adopted): the post-msign distance 1 − cos(ΔW_arm, ΔW_target) moves polon ahead of
 dense_1.8 (removes the polon ≥ dense_1.8 flip). Mine: it also removes the pow½ ≥ dense_1.8 flip, because msign
 flattens the spectrum the metric divergences penalised; probability the full order passes ~0.35. Kill: τ ≤ 0.6.
+
+## Added mid-run: whitened-relative-error damping rule (coordinator's FOAM-style test), written before it ran
+
+h(θ) = ‖C^-½ (T_2 + θI − C) C^-½‖_F / √d (and the spectral norm), C = T̂ + θI the estimator's damped model
+(dense: T_1 + θI; structured: the fitted C at damping θ, self-consistent), T_2 the held-out half (n = 512).
+θ_τ = smallest θ with h ≤ τ; τ calibrated so the dense median θ_τ / τ̄ = 0.1.
+- F1: the structured c_est(k) exceeds the dense value (0.1) at every k, and decreases with k toward it, because the
+  tail misfit (∝ f_k) adds to h a term the dense estimator does not have. The polon-emu value exceeds FA's.
+- F2: against the step-error sweep's c_e*, the ratio median falls OUTSIDE [0.5, 2] for polon-emu at small k (the
+  rule charges the whole tail misfit to θ, the step error does not), inside for FA at k ≥ 256. Interim sweep values
+  (seen before writing this) are c_e*/c_t ≈ 1.3–7 (emu), ≈ 0.75–2.7 (FA), with no monotone k trend, so the
+  coordinator's "opposite k trend" kill is likely to fire on the trend part.
+- F3: the dense θ_τ / τ̄ varies across sides (q90/q10 > 3) and is not explained by d (|Spearman| < 0.5).
