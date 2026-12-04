@@ -1483,6 +1483,12 @@ def make_parser():
     parser.add_argument("--lowrank_damping", type=float, default=None,
                         help="kl-lowrank-polar-lora --lowrank_damping_ref mean: c > 0 (required there, refused "
                              "otherwise).")
+    parser.add_argument("--lowrank_fa_tail", action=argparse.BooleanOptionalAction, default=False,
+                        help="kl-lowrank-polar-lora --lowrank_damping_ref mean: estimate the same target T + θ I as a "
+                             "diagonal tail Ψ (the sketch whitener, floored at θ) plus the rank-k head, with one "
+                             "factor-analysis step per refresh: head = polon's KL-selected refresh of "
+                             "Ψ^-1/2 (T + θ I) Ψ^-1/2, then Ψ <- max(diag T + θ - diag(head), θ) "
+                             "(results/polon_fa_tail/DESIGN.md). Default off (polon's mean mode, bitwise).")
     parser.add_argument("--lowrank_dense_damping_ref", choices=("max", "mean", "trace"), default="max",
                         help="kl-lowrank-polar-lora --lowrank_dense_ref: what the damping c = --lowrank_dense_damping "
                              "is relative to. max (default): δ = c, metric Td / max diag Td + c I. trace: as mean with θ = "
@@ -2600,10 +2606,11 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
             and not (effective_optimizer == "kl-lowrank-polar-lora" and getattr(args, "lowrank_dense_ref", False))):
         raise ValueError("--lowrank_dense_damping_ref / --lowrank_dense_power are kl-lowrank-polar-lora "
                          "--lowrank_dense_ref options")
-    if ((getattr(args, "lowrank_damping_ref", "max") != "max" or getattr(args, "lowrank_damping", None) is not None)
+    if ((getattr(args, "lowrank_damping_ref", "max") != "max" or getattr(args, "lowrank_damping", None) is not None
+         or getattr(args, "lowrank_fa_tail", False))
             and effective_optimizer != "kl-lowrank-polar-lora"):
-        raise ValueError(f"--lowrank_damping_ref / --lowrank_damping are kl-lowrank-polar-lora options, not "
-                         f"{effective_optimizer}'s")
+        raise ValueError(f"--lowrank_damping_ref / --lowrank_damping / --lowrank_fa_tail are kl-lowrank-polar-lora "
+                         f"options, not {effective_optimizer}'s")
     if getattr(args, "lowrank_dside_power", 1.0) != 1.0 and effective_optimizer != "kl-lowrank-polar-lora":
         raise ValueError(f"--lowrank_dside_power is a kl-lowrank-polar-lora option, not {effective_optimizer}'s")
     if getattr(args, "cw_lowp_gemms", "") and effective_optimizer != "kl-lowrank-polar-lora":
@@ -2716,6 +2723,7 @@ def build_optimizer_from_args(args, bare_model, effective_optimizer, dense_targe
         lowrank_dense_power=getattr(args, "lowrank_dense_power", 1.0),
         lowrank_damping_ref=getattr(args, "lowrank_damping_ref", "max"),
         lowrank_damping=getattr(args, "lowrank_damping", None),
+        lowrank_fa_tail=bool(getattr(args, "lowrank_fa_tail", False)),  # forwarded both ways (True and False)
         lowrank_dense_shadow=bool(getattr(args, "lowrank_dense_shadow", False)),
         lowrank_forward_est=bool(getattr(args, "lowrank_forward_est", False)),
         lowrank_level_fit=bool(getattr(args, "lowrank_level_fit", False)),
@@ -3053,6 +3061,7 @@ def build_config_event(args, *, attempt, optimizer, effective_optimizer, rank_co
             "lowrank_damping_ref": getattr(optimizer, "lowrank_damping_ref",
                                            getattr(args, "lowrank_damping_ref", "max")),
             "lowrank_damping": getattr(optimizer, "lowrank_damping", getattr(args, "lowrank_damping", None)),
+            "lowrank_fa_tail": getattr(optimizer, "lowrank_fa_tail", getattr(args, "lowrank_fa_tail", False)),
             "lowrank_dense_shadow": getattr(optimizer, "lowrank_dense_shadow",
                                             getattr(args, "lowrank_dense_shadow", False)),
             "lowrank_forward_est": getattr(optimizer, "lowrank_forward_est",

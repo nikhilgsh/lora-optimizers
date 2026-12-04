@@ -207,6 +207,9 @@ class OptimizerConfig:
     # δ_eff = lowrank_damping · mean(q) / max(q) per member at each refresh (the rank-k estimate of the dense mean mode)
     lowrank_damping_ref: str = "max"
     lowrank_damping: float | None = None
+    # with lowrank_damping_ref="mean": estimate T + θ I as a diagonal tail Ψ (floored at θ, refitted by one
+    # factor-analysis step per refresh) plus the rank-k head, instead of the closed form M0 + δ_eff I
+    lowrank_fa_tail: bool = False
     # with lowrank_dense_ref: also run an unread polon + MM-diagonal shadow sketch and log, at every refresh, the
     # T-weighted step error J_T,w of the polon / polon+MM / diagonal metrics against the run's dense metric.
     lowrank_dense_shadow: bool = False
