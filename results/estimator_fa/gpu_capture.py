@@ -31,6 +31,8 @@ ap.add_argument("--n", type=int, default=64)
 ap.add_argument("--max_pairs", type=int, default=0)
 ap.add_argument("--offset", type=int, default=0)     # first noise batch: GPU parts use disjoint ranges
 ap.add_argument("--tag", default="")                 # output subdir suffix (a part of a split capture)
+ap.add_argument("--seed", type=int, default=3)       # noise loader seed (LoraLLMNet's noise_seed = 3); parts use
+#                                                      distinct seeds (two shuffles of 2M sequences share ~2 of 2048)
 a = ap.parse_args()
 t0 = time.time()
 log = lambda m: print(f"[{time.time() - t0:6.0f}s] {m}", flush=True)
@@ -45,8 +47,30 @@ delta = float(arg("--precond_delta"))
 step = int(meta["step"])
 out_dir = os.path.join(a.tdir, f"step{step}{a.tag}")
 os.makedirs(out_dir, exist_ok=True)
-net = LoraLLMNet(a.ckpt, n_batches=1, n_noise=a.offset + 2 * a.n)
+net = LoraLLMNet(a.ckpt, n_batches=1, n_noise=1)
 names = net.names
+
+
+def noise_stream(seed, accum=4):
+    """Noise batches streamed lazily (LoraLLMNet preloads them, and a preloaded 1024-batch capture holds ~128 GB of
+    fp32 masks): the same loader as LoraLLMNet's (load_from_disk train split, batch 4, shuffle with a seeded
+    generator, PackingCollator, drop_last), collated by 4 workers; one batch = `accum` microbatches. seed 3 with
+    offset 0 reproduces LoraLLMNet's noise batches exactly."""
+    from datasets import load_from_disk
+    from torch.utils.data import DataLoader
+
+    from lora_playground.data import PackingCollator
+    ds = load_from_disk("/mnt/home/nghosh/lora/data/openmath_instruct_2_2m_packed_seq2048_llama32/train")
+    it = iter(DataLoader(ds, batch_size=4, shuffle=True, generator=torch.Generator().manual_seed(seed),
+                         drop_last=True, num_workers=4, prefetch_factor=4,
+                         collate_fn=PackingCollator(seq_length=2048, mask_dtype=torch.float32)))
+    while True:
+        yield [next(it) for _ in range(accum)]
+
+
+stream = noise_stream(a.seed)
+for _ in range(a.offset):
+    next(stream)
 layers = [int(x) for x in a.layers.split(",")]
 pairs = [i for i, nm in enumerate(names) if int(re.search(r"layers\.(\d+)", nm).group(1)) in layers]
 if a.max_pairs:
@@ -67,10 +91,11 @@ for b in range(2 * a.n):
             S[(key, 0)] = S[(key, 0)].cpu()
         torch.cuda.empty_cache()
     net.set_w()
-    for c in net.noise_batches[a.offset + b]:
+    batch = next(stream)
+    for c in batch:
         hh, lb = net.hidden(c)
         ce = torch.nn.functional.cross_entropy(net.model.lm_head(hh).float(), lb, reduction="sum")
-        (ce / (lb.numel() * len(net.noise_batches[b]))).backward()
+        (ce / (lb.numel() * len(batch))).backward()
         del hh, ce
     for (i, s) in sel:
         G = net.mods[names[i]].weight.grad.detach().float()
@@ -89,7 +114,7 @@ torch.cuda.empty_cache()
 for (i, s) in sel:
     key = f"{names[i]}|{s}"
     torch.save({"S0": S[((i, s), 0)].float().cpu(), "S1": S[((i, s), 1)].float().cpu(),
-                "m0": m[((i, s), 0)].float().cpu(), "m1": m[((i, s), 1)].float().cpu(), "n": a.n, "offset": a.offset, "pair": i,
+                "m0": m[((i, s), 0)].float().cpu(), "m1": m[((i, s), 1)].float().cpu(), "n": a.n, "offset": a.offset, "seed": a.seed, "pair": i,
                 "side": s, "name": names[i]}, os.path.join(out_dir, key.replace("|", "_") + ".pt"))
     S[((i, s), 0)] = S[((i, s), 1)] = None
 print("GPU_CAPTURE_OK", step, len(sel), f"{time.time() - t0:.0f}s")

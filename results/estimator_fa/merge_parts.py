@@ -1,4 +1,4 @@
-"""Merge split U1 captures (disjoint batch ranges) into one: per half, S and m are sums over batches, n adds.
+"""Merge split U1 captures (distinct loader seeds, or disjoint batch ranges of one seed) into one: per half, S and m are sums over batches, n adds.
 usage: python merge_parts.py <out_dir> <part_dir> [<part_dir> ...]
 """
 import glob
@@ -16,8 +16,8 @@ for p in parts[1:]:
 offs = []
 for nm in names:
     zs = [torch.load(os.path.join(p, nm), map_location="cpu", weights_only=False) for p in parts]
-    rngs = sorted((z["offset"], z["offset"] + 2 * z["n"]) for z in zs)
-    assert all(a[1] <= b[0] for a, b in zip(rngs, rngs[1:])), f"overlapping batch ranges {rngs}"
+    rngs = sorted((z.get("seed", 3), z["offset"], z["offset"] + 2 * z["n"]) for z in zs)
+    assert all(a[0] != b[0] or a[2] <= b[1] for a, b in zip(rngs, rngs[1:])), f"overlapping batch ranges {rngs}"
     m = {k: sum(z[k].double() for z in zs).float() for k in ("S0", "S1", "m0", "m1")}
     torch.save({**m, "n": sum(z["n"] for z in zs), "offset": None, "ranges": rngs, "pair": zs[0]["pair"],
                 "side": zs[0]["side"], "name": zs[0]["name"]}, os.path.join(out, nm))

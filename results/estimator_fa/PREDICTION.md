@@ -106,3 +106,38 @@ c_FD(k) = 0.1 + ρ_k/τ̄, ρ_k = λ_{k+1}(T_1) (raw) or λ_{k+1}(Ψ^-½ T_1 Ψ^
 mean Ψ = τ̄, so c = 0.1 + λ_{k+1} of the whitened T_1). Prediction: c_FD decreases with k (correct trend by construction),
 the whitened version exceeds the raw one, and the median ratio c_FD / c_e* lies in [0.5, 2] for FA, while for emu
 it is within range at k ≥ 256 only. Kill as for the τ-rule.
+
+## Outcomes (step 562; written after computing)
+
+Arms in trained order: dense_0.1125 < dense_0.45 < pow½_0.45 < polon < dense_1.8. τ = Kendall τ of a score's arm
+order against it. Data under /mnt/ceph/users/nghosh/estimator_fa_T/ (step562_n512, rows/*).
+
+- P1 (gate, 22 sides d ≤ 2048, T at n = 512 per half): **no divergence passes.** s, KLf, J: τ 0.6 (pow½ ≥ dense_1.8,
+  polon ≥ dense_1.8); KLr τ 0.8 (only polon ≥ dense_1.8; closest); Q τ −0.6; Quad τ 0.6; QuadM τ −0.6. P1's "Q passes"
+  refuted; "s fails pow½ vs dense_1.8" confirmed. K4 (T_1 too noisy) fired at n = 64 and is resolved at n = 512:
+  dense_0.1125 best under every Gaussian divergence; KLf/KLr/J dense argmins c = 0.117/0.123/0.120 vs c_ref 0.1125.
+  Quad / QuadM dense argmins c = 0.0033 / 2.9: they bracket c* and neither orders the arms. No recipe recommended.
+- P2 (U3 Shapley, n = 64, provisional): KLf shares θ 0.30, tail 0.33, sel 0.02, scale ≈ 0; KLr tail 0.72, θ 0.21.
+  tail+θ ≥ 60% and sel ≤ 25%, scale ≤ 15% confirmed; tail ≥ 35% holds under KLr only.
+- Step-error check (28 sides, n = 64): FA+θ lowest median relative step error at every width (0.26 / 0.53 / 0.68 at
+  d = 512 / 2048 / 8192, polon stored 0.57 / 0.65 / 0.72); undamped FA collapses (Heywood, min Ψ/τ̄ ~ 2e-10) on L5
+  gate_A / up_A.
+- S1–S3 (k × c_e sweep, n = 64, uncalibrated, d ≤ 2048 complete, d = 8192 k ≤ 128 only): S1 (c_e* > c_t) holds for emu
+  (c_e*/c_t 1.3–7.6), mostly not for FA (0.75–3.7, ≈ 1 at k ≤ 256). S2 refuted: c_e* does not decrease with k (FA rises
+  0.1 → 0.27 at k = 512 on d = 2048), and neither f_k nor k/d collapses log(c_e*/c_t) (pooled R² ≤ 0.14). S3 (FA closer
+  to c_t than emu) confirmed.
+- Post-msign (8 attention pairs, 16 held-out B128 batches; MLP pairs stopped): dist = 1 − cos(ΔW_arm, ΔW_dense_0.1125)
+  τ 0.8 with the single flip polon (0.173) ≥ dense_1.8 (0.089). The coordinator's prediction (polon moves ahead of
+  dense_1.8) is refuted: polon stays 2× farther than dense_1.8. Mine: pow½ flip removed (0.088 < 0.089, near-tie),
+  kill τ ≤ 0.6 not triggered (τ = 0.8), full order not passed. dec τ −0.6 (rewards flatter updates, like Q / QuadM).
+- FD rule c = 0.1 + ρ_k/τ̄: **killed.** Ratio to sweep c_e* is 4–37 at k ≤ 256, in [0.5, 2] only at k ≥ 512 (d = 2048);
+  c_FD falls with k while c_e* does not (trend kill). Whitened ρ 1.1–1.7× raw, as predicted, no better.
+- FOAM τ-rule (τ_F = 0.167, τ_2 = 1.68 from dense calibration; d = 512 all k, d = 2048 k = 64; rest stopped):
+  **killed.** F-norm c_est / c_e* = 12–300; spectral-norm cells hit the low edge at d = 512 (τ_2 > 1 is loose), one cell
+  in range (emu, d = 2048, k = 64: 1.83). F1 (structured c_est > dense) confirmed but by far more than the sweep wants;
+  F2 refuted; F3 refuted: dense θ_τ/τ̄ tracks d (Spearman 0.61; median 0.028 at d = 512, 0.12 at d = 2048; 4 sides at 512).
+  **Mechanism (misfit floor):** h mixes estimator misfit (T_1 − T̂) with noise (T_2 − T_1); damping removes only the
+  noise. Probe (foam_probe.py, L5 k_proj_B, d = 512, k = 128): emu ‖Σ − C‖/‖Σ‖ stays 0.31–0.41 for c = 0.01 … 30, so
+  emu h_F falls only 0.62 → 0.19 (> τ_F) while dense h_F falls 0.23 → 0.008. A τ set at the dense noise level is
+  unreachable for a structured model. **Unexplained:** at d = 512 the F-norm bisection hits the high edge (c ≥ 30) at
+  k ≥ 128 but not at k = 64, i.e. the larger head fits worse under this metric; not investigated.

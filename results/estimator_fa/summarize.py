@@ -74,9 +74,29 @@ def shapley(combos, D):
     return gap, base, full, sh, one_in, one_out
 
 
+def quad_summary(d_, rows):
+    """quad_theta.py rows: gate for Quad / QuadM / QuadM2 and the θ-argmin (c = θ/τ̄_1) of each criterion."""
+    print(f"\n## {d_}: {len(rows)} sides (quad_theta)")
+    print("| D | " + " | ".join(ORDER) + " | τ (mean) | flipped pairs | per-side τ median [min, max] |")
+    print("|---|" + "---|" * (len(ORDER) + 3))
+    for D in ("Quad", "QuadM", "QuadM2"):
+        m = [float(np.mean([r["arms"][a][D] for r in rows])) for a in ORDER]
+        per = [kendall([r["arms"][a][D] for a in ORDER], LOSS) for r in rows]
+        print(f"| {D} | " + " | ".join(f"{v:.4g}" for v in m) + f" | {kendall(m, LOSS):.2f} | "
+              + (", ".join(flips(m, ORDER)) or "none") + f" | {np.median(per):.2f} [{min(per):.2f}, {max(per):.2f}] |")
+    print("\n| criterion | argmin c = θ/τ̄_1, median [q25, q75] | sides at grid edge |\n|---|---|---|")
+    for c in rows[0]["argmin"]:
+        v = [r["argmin"][c]["c"] for r in rows]
+        print(f"| {c} | {np.median(v):.3g} [{np.quantile(v, .25):.3g}, {np.quantile(v, .75):.3g}] | "
+              f"{sum(r['argmin'][c]['edge'] for r in rows)}/{len(rows)} |")
+
+
 def main():
     for d_ in sys.argv[1:]:
         rows = [json.load(open(f)) for f in sorted(glob.glob(os.path.join(d_, "model.*.json")))]
+        if "argmin" in rows[0]:
+            quad_summary(d_, rows)
+            continue
         print(f"\n## {d_}: {len(rows)} sides, c_ref {rows[0]['c_ref']}")
         for pol in ("polon_stored", "polon_rule"):
             g = gate(rows, pol)
