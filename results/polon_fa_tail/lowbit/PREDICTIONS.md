@@ -64,3 +64,19 @@ Prediction (low confidence): reading the code, the observe probe (`lr[side][0]`,
 `_G`) come from the same dequantize / regenerate functions, so no probe mismatch. If compact gives r > 1 at refresh 1 it
 will bisect to (i) bf16 Ny, amplified by the nonstationary scale; (ii) U precision and (iii) the probe source will not
 matter. fp32 state: r <= 1 + 1e-3.
+
+## Arm (o): resid8 from step 1 with the split basis tracked by block power steps in interval 1 (written before running)
+Implementation note: the sketch's probe must stay fixed within an interval (Ny = R Ω for one Ω), so (o) tracks the SPLIT
+basis V only (V <- orth(Ny[:, :k]) every s steps, store re-split onto V); the probe stays [U0 | G], and U0 is regenerable
+from its seed, so V can live in the int8 U slot (no extra state). Changing the probe itself mid-interval would make Ny
+mix two probes, so the Nyström would be wrong.
+- Real step-562 rows (stationary resamples): (o1) and (o4) within 1.5x of (m) on step error at refreshes 1-4, margins as
+  fp32; the 12-refresh horizon tracks (m).
+- e2e strong moving head: (o1) ≈ (m); (o4) slightly worse.
+- Re-quantization error after 20 re-splits: ~1e-2 relative to the exact fp32 sketch (vs ~3e-3 for bf16 dense).
+- Overlap ‖VᵀQ‖²/k of V at step 20 with the refresh-1 head (raw coordinates): >= 0.9.
+- (n1)/(n4) question: on stationary real rows the step-4 sketch head overlaps the step-20 head at >= 0.8, so the head is
+  determined early enough; (n4) failed because its split basis was frozen at step 4 while the sketch's own range kept
+  sharpening (tracking fixes it), not because early rows carry no information about the head.
+- Cost: one re-split = 2 d k l (projection) + 2 d k l (reconstruction) + QR 2 d k²; at d=8192, k=256, l=320 about 3.8 GFLOP,
+  comparable to one sketch increment at r=256 (2·2·r·d·l ≈ 2.7 GFLOP); s=4 adds ~35%, interval 1 only.
