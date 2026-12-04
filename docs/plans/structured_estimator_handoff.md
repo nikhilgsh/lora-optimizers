@@ -17,8 +17,10 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 
 - **Dense target:** c ≈ 0.1 is best and loss is flat for c in 0.03–0.11. Treat c as a hyperparameter.
 - **Offline selection does not work yet.** No static score built from T at step 562 orders the trained arms. Every
-  such score ranks polon behind dense c = 1.8. These scores use a fresh T, while training applies a metric up to 200
-  steps old (`lowrank_refresh_every`). Dense and polon refresh on the same schedule, `_due` at `optim.py:11974`.
+  such score ranks polon behind dense c = 1.8. Staleness is not the cause: metrics built at step 281 and scored
+  against step 562 give the same Kendall τ (0.6 KLf, 0.8 KLr) as fresh ones, with or without live eigenvalues, and
+  polon stays worst of 5 arms (`results/estimator_fa/PREDICTION.md`, "Outcome: stale-metric gate"; attention sides
+  d ≤ 2048 only, MLP d = 8192 not run). Only training ranks estimators.
 - **Best structured estimator offline:** factor analysis with the tail Ψ floored at θ (FA + θ). Most of its gain over
   polon comes from θ. The two damping rules tried for a structured estimator, frequent-directions add-back and the
   FOAM threshold, are both killed.
@@ -34,7 +36,6 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 |---|---|---|
 | FA-tail smoke at production batch (B128, refresh every 20, 80 steps, FA tail only) | `results/polon_fa_tail/` (smoke output and floor table), allocation `fa_b128` | Pass: the median unfloored tail (x + θ − h)/θ stays ≥ ~0 and the floored fraction stops growing over refreshes 3→4. Pass means the training run below is submitted. |
 | Training launcher (staged, not submitted) | `results/polon_fa_tail/` (sbatch, `run_cell.sh`, `PREDICTION.md`) | — |
-| Stale-metric calibration gate: metrics from step 281 scored against step 562, plus a SOAP-style arm (stale eigenbasis, live eigenvalues) | `results/estimator_fa/PREDICTION.md` (section "stale-metric gate"), `score_stale.py`, data in `/mnt/ceph/users/nghosh/estimator_fa_T/`; CPU allocation `efa_cpu2` | If stale metrics order the arms, offline scores can screen estimators. If not, only training ranks them. |
 | γ run: dense with θ = tr T/n_eff, which grows with d | `logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out`; prediction in `results/dense_h2h/PREDICTION_gamma.md` | Within 3e-4 of 0.34310: d-scaling does not matter. Below 0.34280: θ should grow with d. |
 
 Check with `squeue -u $USER`. Each allocation is cancelled through `slurm_cancel_pending/<name>.txt` with
@@ -58,13 +59,12 @@ floor first, and any new launcher needs fresh approval.
 
 1. When the training run finishes: if FA + θ approaches 0.34310, the recipe becomes "FA tail + θ at c ≈ 0.1". Record
    whether the gain comes from θ (cell 2 ≈ cell 1) or from the tail refit.
-2. When the stale gate lands: if staleness explains the offline failure, also test a SOAP-style live spectrum in
-   training. That is polon's existing `--lowrank_live_spectrum` (`train.py:1532`), which was off in every compared run.
-3. When the γ run lands: fill in the d-scaling line in `theta_handoff.md`.
+2. When the γ run lands: fill in the d-scaling line in `theta_handoff.md`.
 
 ## Open, unexplained
 
 - In the k × c sweep, the damping a structured estimator needs rises at intermediate k (FA at d = 2048: 0.12 at k = 64,
-  0.27 at k = 512) and returns to c_t only near k = d. It rests on a 64-batch T and is uncalibrated.
+  0.27 at k = 512) and returns to c_t only near k = d. At k = d (d = 512) both FA + θ and the emulator give c_e* = c_t
+  exactly, so θ units are consistent and the rise comes from head truncation. It rests on a 64-batch T.
 - In the FOAM rule at d = 512, the bisection hits the high edge for k ≥ 128 but not for k = 64.
 - The step error grows with d at fixed k = 256: median cosine to the dense step is about 0.74 at d = 8192.
