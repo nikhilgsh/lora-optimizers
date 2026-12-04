@@ -20,7 +20,8 @@ from estimator_fa import f64, polon_refresh, t_at_batch, warm_basis  # noqa: E40
 
 C_T = (0.03, 0.1)
 C_E = (0.01, 0.03, 0.1, 0.3, 1.0)
-KS = (64, 128, 256, 512, 1024)
+KS = tuple(int(x) for x in os.environ.get("KSWEEP_KS", "64,128,256,512,1024").split(","))
+K_CAP = float(os.environ.get("KSWEEP_KCAP", "0.5"))   # k <= K_CAP * d (1 for the k = d known-answer check)
 N_EMU, N_FA = 3, 20
 
 
@@ -55,7 +56,7 @@ def main(side_path, out_path):
 
     name = os.path.basename(side_path)[:-3]
     res = {"side": name, "d": d, "rows": [], "tail_frac": {}}
-    for k in [k for k in KS if k <= d // 2]:
+    for k in [k for k in KS if k <= K_CAP * d]:
         res["tail_frac"][str(k)] = (ev[k:].sum() / ev.sum()).item()
         U0 = torch.linalg.qr(torch.randn(d, k, generator=torch.Generator().manual_seed(7), dtype=f64))[0]
         for ce in C_E:

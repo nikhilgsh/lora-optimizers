@@ -152,3 +152,16 @@ dense_1.8 and τ → 1. Mine: staleness hurts the low-damping arms most (a sharp
 directions), so the stale dense argmin c for KLf/KLr rises above ≈ 0.12 (to 0.2–0.5); but polon's stored state is
 also stale and its λ<1 head directions are unaffected by that, so the polon ≥ dense_1.8 flip survives (P ≈ 0.7);
 τ stays ≤ 0.8. A 281 → 562 gap (281 steps) exceeds the ≤ 200-step refresh age, so this is an upper bound on staleness.
+
+### Outcome: stale-metric gate (8 attention pairs, 16 sides d ≤ 2048; T_281 from 512 B16 batches, 4 seeds)
+
+- Staleness does not explain the polon ≥ dense_1.8 flip: τ is unchanged (KLf / s 0.6, KLr / post-msign dist 0.8) in the
+  stale, live and fresh families, and polon stays worst of the 5 arms in every score. Coordinator's hypothesis refuted;
+  mine (flip survives, τ ≤ 0.8) confirmed.
+- Staleness raises the dense argmin: KLr 0.122 (fresh) → 0.201 (stale), KLf 0.116 → 0.138. Prediction "0.2–0.5": met
+  for KLr only. Live eigenvalues move the KLr argmin back to 0.163 and the KLf argmin to 0.112.
+- Live eigenvalues (stale basis, step-562 Rayleigh quotients; polon: K = α diag(Uᵀ Dw^-½ T_1 Dw^-½ U), live tail q)
+  recover a share (stale − live)/(stale − fresh) of the staleness gap: polon 0.33 (KLf), 0.79 (KLr), 0.18 (dist_fresh);
+  dense_0.03 0.34 / 0.39 / 0.17; dense_0.1125 ≤ 0.14; negative for dense_0.45, pow½, dense_1.8 (their gaps are small,
+  ≤ 0.036 KLf). Most of the low-damping staleness cost is in the basis, not the eigenvalues.
+- Known-answer check: with step 562 fed as "stale", K_live/K_stored = 1.00 and polon KLr 0.484 vs 0.482.

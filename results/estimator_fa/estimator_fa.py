@@ -224,7 +224,7 @@ def polon_refresh(R, U0, k, n_ref=1, seed=0):
     keep the k Ritz pairs of largest λ − 1 − log λ. U0: the warm basis (polon's stored U re-based to these
     coordinates). Returns U (d, k), K (k,), and (Uf, Mf, res): R̃ = Uf Mf Ufᵀ + diag(res), whose Ritz values K are."""
     d = R.shape[0]
-    ell = k + OVERSAMPLE
+    ell = min(k + OVERSAMPLE, d)          # cap binds only at k > d − 64 (k = d known-answer check)
     g = torch.Generator().manual_seed(seed)
     U = U0
     for _ in range(n_ref):
