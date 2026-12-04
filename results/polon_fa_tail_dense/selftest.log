@@ -1,0 +1,1 @@
+selftest: max rel tail error after 300 alternations 1.79e-14 (expect ≪ 1e-2)

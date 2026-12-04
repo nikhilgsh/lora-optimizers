@@ -1,0 +1,36 @@
+d=2048: 18 members loaded in 49.1s; λmin/λmax(raw T) min 3.62e-12
+d=2048 exact  alt1: m median +1.483 min +1.000 | f median 0.000 max 0.000 | bound_min +2.30e-01
+d=2048 exact  alt2: m median +1.315 min +1.000 | f median 0.000 max 0.000 | bound_min +1.87e-01
+d=2048 exact  alt3: m median +1.236 min +1.000 | f median 0.000 max 0.000 | bound_min +9.75e-02
+d=2048 exact  alt4: m median +1.182 min +1.000 | f median 0.000 max 0.000 | bound_min +7.72e-02
+d=2048 exact  alt5: m median +1.176 min +1.000 | f median 0.000 max 0.000 | bound_min +7.55e-02
+d=2048 exact  alt6: m median +1.176 min +1.000 | f median 0.000 max 0.000 | bound_min +7.50e-02
+  [exact 11.2s]
+d=2048 raw    alt1: m median +1.483 min +1.000 | f median 0.000 max 0.000 | bound_min +2.30e-01
+d=2048 raw    alt2: m median +1.315 min +1.000 | f median 0.000 max 0.000 | bound_min +1.87e-01
+d=2048 raw    alt3: m median +1.236 min +1.000 | f median 0.000 max 0.000 | bound_min +9.75e-02
+d=2048 raw    alt4: m median +1.182 min +1.000 | f median 0.000 max 0.000 | bound_min +7.72e-02
+d=2048 raw    alt5: m median +1.176 min +1.000 | f median 0.000 max 0.000 | bound_min +7.55e-02
+d=2048 raw    alt6: m median +1.176 min +1.000 | f median 0.000 max 0.000 | bound_min +7.50e-02
+  [raw 11.5s]
+d=2048 drift  alt1: m median +1.405 min +1.000 | f median 0.000 max 0.000 | bound_min +2.54e-01
+d=2048 drift  alt2: m median +1.237 min +1.000 | f median 0.000 max 0.000 | bound_min +2.13e-01
+d=2048 drift  alt3: m median +1.198 min +1.000 | f median 0.000 max 0.000 | bound_min +1.40e-01
+d=2048 drift  alt4: m median +1.189 min +1.000 | f median 0.000 max 0.000 | bound_min +1.08e-01
+d=2048 drift  alt5: m median +1.181 min +1.000 | f median 0.000 max 0.000 | bound_min +1.05e-01
+d=2048 drift  alt6: m median +1.181 min +1.000 | f median 0.000 max 0.000 | bound_min +1.04e-01
+  [drift 11.1s]
+d=2048 span   alt1: m median +1.323 min +1.000 | f median 0.000 max 0.000 | bound_min -1.14e+00
+d=2048 span   alt2: m median +1.177 min +1.000 | f median 0.000 max 0.000 | bound_min +1.69e-01
+d=2048 span   alt3: m median +1.165 min +1.000 | f median 0.000 max 0.000 | bound_min +3.60e-01
+d=2048 span   alt4: m median +1.164 min +1.000 | f median 0.000 max 0.000 | bound_min +3.77e-01
+d=2048 span   alt5: m median +1.126 min +1.000 | f median 0.000 max 0.000 | bound_min +3.75e-01
+d=2048 span   alt6: m median +1.120 min +1.000 | f median 0.000 max 0.000 | bound_min +3.71e-01
+  [span 13.0s]
+d=2048 split  alt1: m median +1.481 min +0.976 | f median 0.000 max 0.000 | bound_min -6.55e+00
+d=2048 split  alt2: m median +1.298 min +0.922 | f median 0.000 max 0.002 | bound_min -5.81e+00
+d=2048 split  alt3: m median +1.242 min +0.719 | f median 0.000 max 0.004 | bound_min -9.76e+00
+d=2048 split  alt4: m median +1.184 min +0.718 | f median 0.000 max 0.005 | bound_min -1.15e+01
+d=2048 split  alt5: m median +1.178 min +0.716 | f median 0.000 max 0.005 | bound_min -1.19e+01
+d=2048 split  alt6: m median +1.179 min +0.680 | f median 0.000 max 0.005 | bound_min -1.18e+01
+  [split 11.5s]
