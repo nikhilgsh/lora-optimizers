@@ -80,3 +80,11 @@ mix two probes, so the Nyström would be wrong.
   sharpening (tracking fixes it), not because early rows carry no information about the head.
 - Cost: one re-split = 2 d k l (projection) + 2 d k l (reconstruction) + QR 2 d k²; at d=8192, k=256, l=320 about 3.8 GFLOP,
   comparable to one sketch increment at r=256 (2·2·r·d·l ≈ 2.7 GFLOP); s=4 adds ~35%, interval 1 only.
+
+## (n4-Dw1) and the (m) drift split (written before running)
+- n4: refresh at step 4 (Dw -> Ψ·qmax, probe -> [U'_4|G], re-seed), then resid8 on U'. n4dw1: the same step-4 head, but
+  Dw stays 1, the probe stays [U0|G] and no re-seed; the dense step-4 sketch is split onto V = orth(Ψ_4^1/2 U'_4) (the
+  head in raw coordinates) and resid8 runs on that frozen V to step 20. Prediction: n4dw1 << n4 on real d=512 (close to
+  o4, ~0.1), i.e. the Ψ re-base is what hurt; on the synthetic moving head n4dw1 stays poor (frozen V can't follow).
+- (m) at refresh 8, head part (Ψ_fp32 + head_m) vs tail part (Ψ_m + head_fp32): the head part carries most of the error
+  (the int8 residual's error enters through the Nyström head; the tail is a diagonal fit, robust).

@@ -3,7 +3,7 @@ usage: fa_o.py <source> <nref>   source = real:<side> | syn:<d>
 Store emulation (fp32-state optimizer, refresh fed Y explicitly): fp32 dense | a bf16 RN | m fp32 interval 1 then resid8
 | c resid8 from step 1 | o1/o4 resid8 from step 1 with the split basis V <- orth(Ny[:, :k]) every 1/4 steps in interval 1.
 resid8 = fp32 core C = Vᵀ Ny plus the 64-row-block int8 residual (LR._q8), EMA as `_ny_ema`. TF32 emulated."""
-import sys, os, json, time, torch
+import sys, os, json, time, copy, torch
 from torch import nn
 sys.path.insert(0, "/mnt/home/nghosh/lora")  # bootstrap: test helpers live in tests/
 from lora_playground.optim import LowRankCurvatureWhitenLoRA as LR
@@ -74,7 +74,8 @@ def run(arm):
     Ny = torch.zeros(D, L, dtype=torch.float64)           # dense arms
     V = o._U(s)[j].double().clone()                       # resid split basis (U0 in interval 1)
     Cc = torch.zeros(K, L, dtype=torch.float64); Rq = torch.zeros(D, L, dtype=torch.float64)
-    resid = lambda t: arm in ("c", "o1", "o4") or (arm == "m" and t > 20)
+    early = 4 if arm in ("n4", "n4dw1") else None
+    resid = lambda t: arm in ("c", "o1", "o4") or (arm in ("m", "n4", "n4dw1") and t > 20) or (early is not None and t > early)
     every = {"o1": 1, "o4": 4}.get(arm)
     facs, info, flops = [], {}, 0.0
     t0 = time.time()
@@ -100,10 +101,39 @@ def run(arm):
             Ny = cb * Ny + (1 - cb) * inc
             if arm == "a":
                 Ny = bf(Ny)
+        if early is not None and t == early:
+            o.pair_state[i][dkey].copy_(q)
+            if arm == "n4":          # the real early refresh: Dw -> Ψ·qmax, probe -> [U'|G], re-seed, then resid8 on U'
+                torch.Tensor.__matmul__ = mm_tf32
+                try:
+                    fit = o._refresh_fit(idxs, [j], side, dkey, s, t, Y=Ny.float().unsqueeze(0))
+                    o._refresh_write(idxs, [j], side, s, t, *fit)
+                finally:
+                    torch.Tensor.__matmul__ = _mm
+                o._lr_cache = {}
+                Ns = s["Ny"][j].double(); Nyx = Ns.clone()
+                V = o._U(s)[j].double().clone(); Cc = V.T @ Ns; Rq = q8(Ns - V @ Cc)
+            else:                    # n4dw1: the same step-4 head on a copy; Dw = 1, probe and sketch untouched
+                snap = {k: v.clone() for k, v in s.items() if torch.is_tensor(v)}     # refresh, read, then restore
+                pst = {k: v for k, v in o.pair_state[i].items()}
+                torch.Tensor.__matmul__ = mm_tf32
+                try:
+                    fit = o._refresh_fit(idxs, [j], side, dkey, s, t, Y=Ny.float().unsqueeze(0))
+                    o._refresh_write(idxs, [j], side, s, t, *fit)
+                finally:
+                    torch.Tensor.__matmul__ = _mm
+                V = orth((s["Dw"][j].double() / q.max()).sqrt().unsqueeze(1) * o._U(s)[j].double())
+                for k, v in snap.items():
+                    s[k].copy_(v)
+                o.pair_state[i].clear(); o.pair_state[i].update(pst)
+                o._lr_cache = {}; o._fa_stats = []
+                Cc = V.T @ Ny; Rq = q8(Ny - V @ Cc)
         if t in (4, 20):
             info[f"ovl_sketchU0_t{t}"] = Nyx[:, :K].clone()
         if t % 20 == 0:
             Y = (V @ Cc + Rq) if resid(t) else Ny
+            if arm == 'p1' and t == 20:
+                Y = Y * (1 + 1e-3 * torch.randn(Y.shape, generator=torch.Generator().manual_seed(17), dtype=Y.dtype))
             if t == 20:
                 info["requant_rel_err_t20"] = ((Y - Nyx).norm() / Nyx.norm()).item()
                 Vpre = V.clone()
@@ -143,8 +173,20 @@ def apply_inv(f, G):
 
 res = {a: run(a) for a in ARMS}
 ref = res["fp32"][0]; head1 = res["fp32"][1]["head1"]
+def apply_inv_raw(Psi, W, Dd, G):   # (diag Ψ + W diag(Dd) Wᵀ)^-1 G, Woodbury
+    Gi = G / Psi
+    Mm = torch.eye(len(Dd), dtype=torch.float64) + (W.T @ (W / Psi.unsqueeze(1))) * Dd
+    return Gi - ((W / Psi.unsqueeze(1)) @ (Dd.unsqueeze(1) * torch.linalg.solve(Mm, W.T @ Gi.T))).T
+def parts(f):
+    return f["Dw"], f["Dw"].sqrt().unsqueeze(1) * f["U"], f["K"] - 1
 for a in ARMS:
     facs, info = res[a]
+    if a in ("m", "o1", "p1") and os.environ.get("SPLIT") == "1":
+        Pr, Wr, Dr = parts(ref[-1]); Pa, Wa, Da = parts(facs[-1])
+        r0 = apply_inv_raw(Pr, Wr, Dr, FRESH); n0 = r0.norm()
+        e = lambda P_, W_, D_: ((apply_inv_raw(P_, W_, D_, FRESH) - r0).norm() / n0).item()
+        print(json.dumps(dict(src=SRC, arm=a, refresh=len(facs), full=e(Pa, Wa, Da), head_only=e(Pr, Wa, Da),
+                              tail_only=e(Pa, Wr, Dr))), flush=True)
     se = []
     for f, fr in zip(facs, ref):
         r0 = apply_inv(fr, FRESH)
