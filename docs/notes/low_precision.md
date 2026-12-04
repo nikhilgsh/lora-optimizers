@@ -147,9 +147,21 @@ Other measurements:
 | compact vs fp32 state, 60-step smoke, eval at step 40 | 0.6583 vs 0.6582 | `docs/plans/diag_lowrank_polora.md:139-141` (no results path recorded there) |
 | compact vs fp32 state, step time | +0.37 ms/step for fp32 | `docs/plans/recipe_overhead.md:271` |
 
-Untested: `--lowrank_u_bits 4` in any training run (every config logged under `results/` has `"lowrank_u_bits": 8`,
-`grep -rhoE '"lowrank_u_bits": [0-9]' results | sort | uniq -c`), resid4 in training, and a paired resid8-vs-dense
-training comparison (training runs with resid8 exist, e.g. the `set_*` runs of Section 3, but none against a dense twin).
+Trained at 4 bits (B16, WSD50, k = 256, lr 0.08, 9000 steps; final eval loss from the last `eval` event of each
+`logs/<group>_polon_wsd50_k256_llama32_openmath_r256_b16/run_info/logs/log_<i>.out`):
+
+| group / log | seed | U bits | sketch store | probe | eval loss @ 9000 |
+|---|---|---|---|---|---|
+| b16s1 / log_0 | 1 | 8 | dense (bf16) | gauss | 0.34490 |
+| b16s1 / log_1 | 1 | 4 | resid4 | rademacher | 0.34476 |
+| b16r4 / log_0 | 0 | 8 | resid4 | rademacher | 0.34453 |
+| b16r4 / log_1 | 0 | 4 | resid8 | rademacher | 0.34474 |
+| b16r4 / log_2 | 0 | 4 | resid4 | rademacher | 0.34382 |
+| b16u4 / log_0 | 0 | 4 | dense (bf16) | rademacher | 0.34429 |
+
+Full 4-bit polon (4-bit U + resid4 sketch) matches the 8-bit / bf16 arms: every difference is ≤ 7e-4, within polon's
+commit-to-commit spread of 6.7e-4 at this protocol (`docs/notes/theta_handoff.md`, Working candidate). Plain polon has
+no tail refit, so no x/θ cancellation amplifies storage error. Untested: a paired resid8-vs-dense training comparison.
 
 ### Failure modes
 
@@ -547,10 +559,10 @@ only offline.
 | algorithm | state | lowest safe precision | evidence | path |
 |---|---|---|---|---|
 | polon | U | int8, 64-row blocks | offline closure −0.0006 vs fp32; GPU smoke; default in training | `results/kron_headroom/sketch_quant_polon_b128_step562_p16.json`; `docs/plans/diag_lowrank_polora.md:139-141` |
-| polon | U, 4-bit | not established: offline closure −0.011, no training | offline | `results/kron_headroom/sketch_q4l2_polon_b128_step562_p16.json` |
+| polon | U, 4-bit | 4-bit (`--lowrank_u_bits 4`) | trained 9000 steps, within 7e-4 of 8-bit | `logs/b16{s1,r4,u4}_polon_wsd50_k256_llama32_openmath_r256_b16/` |
 | polon (eigh core) | Ny | bf16, or int8 residual + fp32 core (resid8) | offline closure within 0.002 of fp32; bf16 default in training | `results/kron_headroom/sketch_quant_polon_b128_step562_p16.json`, `sketch_q8resid8_polon_b128_step562_p16.json` |
 | polon (`ns` core) | Ny | fp32 only | bf16 → indefinite core | `docs/plans/recipe_overhead.md:340-347` |
-| polon | Ny, 4-bit residual | not established: offline closure −0.012 vs fp32 (round to nearest) | offline | `results/kron_headroom/sketch_q8resid4_polon_b128_step562_p16.json` |
+| polon | Ny, 4-bit residual | resid4 (with 4-bit U) | trained 9000 steps, within 7e-4 of 8-bit | `logs/b16{s1,r4}_polon_wsd50_k256_llama32_openmath_r256_b16/` |
 | polon | G | not stored (regenerated) | compact default | `optim.py:6041-6043` |
 | polon | K, Dw, Us, Nys, Nyc | fp32 only | — | — |
 | FA tail | Ny | fp32 in the first interval, then resid8 (arm m8) | CPU emulation on real rows: fp32-level margins, 4 refreshes at d = 8192, 12 at d = 512 | `results/polon_fa_tail/lowbit/fa_real.py`; `/mnt/ceph/users/nghosh/polon_fa_lowbit/real/`, `real12/` |
