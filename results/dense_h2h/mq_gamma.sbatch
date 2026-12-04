@@ -10,7 +10,7 @@
 #SBATCH --output=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.out
 #SBATCH --error=/mnt/home/nghosh/lora/slurm_logs/slurm_%j.err
 # NEW_RUNS: per-side θ = γτ̄ (γ = d/n_eff) on the dense metric, approved by the user
-# RESUBMIT_OK: not a resubmission but a new cell (A lr 0.1); job 7604281 failed on the DISBATCH PREFIX launcher bug fixed in 864c842c, and this launcher has since run 9 cells to step 1125 with rc 0
+# RESUBMIT_OK: not a resubmission but a new cell (per-side γ, log_4 of the bracket group); this launcher chain ran 4 bracket cells to step 1125 with rc 0 (jobs 7605912/14/16, 7606685)
 # ETA: 4.0
 # CELLS: 1
 # MAX_STEPS: 1125
