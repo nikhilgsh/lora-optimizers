@@ -415,6 +415,36 @@ def test_dense_mean_ref_before_the_first_refresh_uses_the_live_mean():
     assert all(bool(torch.isfinite(p).all()) for p in m.parameters())
 
 
+def test_dense_trace_ref_theta_is_c_trace_and_scales_with_width():
+    """damping_ref="trace": θ = c · tr(Td), so θ / (tr Td / d) = c · d (e.g. c = 1 / n_eff gives d / n_eff)."""
+    c = 1e-3
+    m, o = _opt(lowrank_dense_damping=c, lowrank_dense_damping_ref="trace")
+    n = 0
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        d = s["Td"].shape[-1]
+        Td = _psd_td(d, 11 + j)
+        s["Td"][j].copy_(Td)
+        o._dense_refresh(s, [j])
+        dg = Td.diagonal().double()
+        torch.testing.assert_close(s["dde"][j].double(), c * dg.sum() / dg.max(), rtol=1e-6, atol=0)
+        o.pair_state[i][dkey].copy_(Td.diagonal())
+        real = o.realized_dside_metric(i, side)
+        theta = c * dg.sum()
+        assert _rel(real, (Td.double() + theta * torch.eye(d, dtype=torch.float64)) / dg.max()) < 1e-4
+        n += 1
+    assert n >= 2
+    # before the first refresh D_t uses the live c · Σq
+    m, o = _opt(lowrank_dense_damping=c, lowrank_dense_damping_ref="trace")
+    for idxs, gkey, side, dkey, s, j, i in _members(o):
+        q = 0.01 + torch.rand(len(idxs), s["Td"].shape[-1])
+        mx = q.amax(-1, keepdim=True)
+        torch.testing.assert_close(o._rdinv_side(list(idxs), side, q),
+                                   (q / mx + c * q.sum(-1, keepdim=True) / mx).rsqrt(), rtol=1e-6, atol=0)
+    from lora_playground.train import make_parser
+    a = make_parser().parse_args(["--lowrank_dense_ref", "--lowrank_dense_damping_ref", "trace"])
+    assert a.lowrank_dense_damping_ref == "trace"
+
+
 @pytest.mark.parametrize("p", [0.5, 1.0, 1.7])
 def test_dense_power_realizes_the_metric_power(p):
     delta = 0.05

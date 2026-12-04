@@ -6312,12 +6312,16 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     # that one value enters both C (D_r, Td / τ + δ_eff I, the λ(C) clamp δ_eff / (1 + δ_eff)) and the live
     # D_t = q / max q + δ_eff until the member's next refresh. Before a member's first refresh (dde = NaN, C = I) D_t
     # uses δ_eff = c · mean(q) / max(q) from the live diagonal.
+    # lowrank_dense_damping_ref = "trace": as "mean" with δ_eff = c · tr(Td) / max(diag Td), i.e. θ = c · tr(Td) =
+    #     (c · d) · tr(Td) / d: the relative damping θ / (tr Td / d) = c · d grows with the side width d (c = 1 / n_eff
+    #     gives θ / τ̄ = d / n_eff, the Marchenko-Pastur aspect ratio of the EMA's effective sample count).
     # lowrank_dense_power = p > 0: Th = C^-p/2 - I, so S Sᵀ = D_t^-1/2 C^-p D_t^-1/2 (the D_t-whitened metric C is
     # raised to the power p; p = 1 is the above). With Td diagonal, C = I and the step is D_t^-1/2 for every p.
     DENSE_STATE = ("Td", "Th", "tdok")
     DENSE_MEAN_STATE = ("dde",)
     _dense = False
     _dense_mean = False
+    _dense_trace = False
     lowrank_dense_power = 1.0
 
     def _dense_init(self, on, damping, *, head_block_base, lowrank_floor_ref, lowrank_dside_power, cw_rside_whiten,
@@ -6328,8 +6332,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self.lowrank_dense_damping_ref = str(damping_ref)
         self.lowrank_dense_power = float(power)
         self._dense = self.lowrank_dense_ref
-        if self.lowrank_dense_damping_ref not in ("max", "mean"):
-            raise ValueError(f"lowrank_dense_damping_ref must be 'max' or 'mean', not {damping_ref!r}")
+        if self.lowrank_dense_damping_ref not in ("max", "mean", "trace"):
+            raise ValueError(f"lowrank_dense_damping_ref must be 'max', 'mean' or 'trace', not {damping_ref!r}")
         if not self.lowrank_dense_power > 0.0:
             raise ValueError(f"lowrank_dense_power must be > 0, not {power}")
         nondefault = self.lowrank_dense_damping_ref != "max" or self.lowrank_dense_power != 1.0
@@ -6339,7 +6343,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             raise ValueError("lowrank_dense_damping_ref='mean' / lowrank_dense_power != 1 are not wired into "
                              "lowrank_track_dense_cos / lowrank_dense_shadow (their references use δ relative to the "
                              "max diagonal and power 1)")
-        self._dense_mean = self._dense and self.lowrank_dense_damping_ref == "mean"
+        self._dense_mean = self._dense and self.lowrank_dense_damping_ref in ("mean", "trace")
+        self._dense_trace = self._dense and self.lowrank_dense_damping_ref == "trace"
         if not self._dense:
             if damping is not None and not dense_cos:
                 raise ValueError("lowrank_dense_damping is a lowrank_dense_ref / lowrank_track_dense_cos option")
@@ -6397,7 +6402,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 if not bool(tau > 1e-30):
                     continue
                 if mean:      # δ_eff = c · mean(diag Td) / max(diag Td): the one value C and D_t use
-                    delta = self._dense_delta() * dg.mean() / tau
+                    delta = self._dense_delta() * (dg.sum() if self._dense_trace else dg.mean()) / tau
                     s["dde"][j] = delta
                 isq = (dg / tau + delta).rsqrt()
                 C = (T / tau) * isq.unsqueeze(1) * isq.unsqueeze(0)
@@ -10294,7 +10299,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._dense_mean:      # lowrank_dense_ref, damping_ref="mean": the member's δ_eff (block comment
                 xmax = x.amax(dim=-1, keepdim=True)                       # above `_dense_init`)
                 dde = self._store(idxs, side)["dde"].unsqueeze(-1)
-                live = self._dense_delta() * x.mean(dim=-1, keepdim=True) / xmax.clamp_min(1e-30)
+                live = self._dense_delta() * (x.sum(dim=-1, keepdim=True) if self._dense_trace   # "trace": c·tr
+                                              else x.mean(dim=-1, keepdim=True)) / xmax.clamp_min(1e-30)
                 dl = torch.where(dde.isnan(), live, dde)
                 out = ((x + dl * xmax) / xmax.clamp_min(1e-30)).rsqrt()
                 return torch.where(xmax < 1e-30, torch.ones_like(out), out)

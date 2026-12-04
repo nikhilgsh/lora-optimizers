@@ -1471,9 +1471,10 @@ def make_parser():
     parser.add_argument("--lowrank_dense_damping", type=float, default=None,
                         help="kl-lowrank-polar-lora --lowrank_dense_ref: relative damping δ of the dense metric "
                              "(Td / max diag + δ I). Default: --precond_delta, as the low-rank path.")
-    parser.add_argument("--lowrank_dense_damping_ref", choices=("max", "mean"), default="max",
+    parser.add_argument("--lowrank_dense_damping_ref", choices=("max", "mean", "trace"), default="max",
                         help="kl-lowrank-polar-lora --lowrank_dense_ref: what the damping c = --lowrank_dense_damping "
-                             "is relative to. max (default): δ = c, metric Td / max diag Td + c I. mean: per side "
+                             "is relative to. max (default): δ = c, metric Td / max diag Td + c I. trace: as mean with θ = "
+                             "c · tr(Td) (θ / (tr Td / d) = c · d, e.g. c = 1 / n_eff). mean: per side "
                              "δ_eff = c · mean(diag Td) / max(diag Td), i.e. absolute damping θ = c · tr(Td) / d, "
                              "computed at each refresh from that refresh's Td and used for both C = D_r^-1/2 "
                              "(Td / τ + δ_eff I) D_r^-1/2 (D_r = diag Td / τ + δ_eff, τ = max diag Td) and the live "
