@@ -5688,6 +5688,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     the member's first refresh: c · mean(q)/q_max). At R̂ = R the metric at the refresh is
     M0 + δ_eff I = (T + θ I)/τ, θ = c · tr(T)/d, τ = max diag T: the rank-k estimate of lowrank_dense_ref's
     damping_ref="mean" metric at the same c (results/polon_theta/DESIGN.md).
+    `lowrank_fa_tail=True` (with lowrank_damping_ref="mean"): the same target T + θ I, estimated instead as a
+    diagonal tail Ψ (the whitener, floored at θ) plus the rank-k head, by one factor-analysis alternation per refresh
+    (block comment above `_fa_init`; results/polon_fa_tail/DESIGN.md).
     """
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
@@ -5704,7 +5707,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
                  lowrank_dense_damping_ref="max", lowrank_dense_power=1.0,
-                 lowrank_damping_ref="max", lowrank_damping=None,
+                 lowrank_damping_ref="max", lowrank_damping=None, lowrank_fa_tail=False,
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
@@ -5741,9 +5744,14 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if lowrank_dense_ref or lowrank_track_dense_cos or lowrank_dense_shadow:
                 raise ValueError("lowrank_damping_ref='mean' is the low-rank path's option; the dense reference has its "
                                  "own (lowrank_dense_damping_ref)")
-            lowrank_floor_ref = "damp_mean"
+            # lowrank_fa_tail (see `_fa_init`): the same θ, carried by a refitted diagonal tail Ψ instead of the
+            # closed form; the internal floor "fa_tail" keeps the floor refit off and is refused by the same guards
+            lowrank_floor_ref = "fa_tail" if lowrank_fa_tail else "damp_mean"
         elif self.lowrank_damping is not None:
             raise ValueError("lowrank_damping is a lowrank_damping_ref='mean' option")
+        if lowrank_fa_tail and self.lowrank_damping_ref != "mean":
+            raise ValueError("lowrank_fa_tail requires lowrank_damping_ref='mean' (θ = c · mean q, c = lowrank_damping)")
+        self.lowrank_fa_tail = bool(lowrank_fa_tail)
         # Stored U precision (optim_config.lowrank_u_bits), compact state only; routed through _qU / _dqU.
         if int(lowrank_u_bits) not in (8, 4):
             raise ValueError(f"lowrank_u_bits must be 8 or 4, got {lowrank_u_bits!r}")
@@ -6154,6 +6162,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                        kwargs.get("adapter_name"), cw_fold_apply=cw_fold_apply, cw_step_fuse=cw_step_fuse,
                        cw_stacked_state=cw_stacked_state, lowrank_floor_ref=lowrank_floor_ref,
                        lowrank_dside_power=lowrank_dside_power, head_block_base=head_block_base)
+        self._fa_init(cw_fold_apply=cw_fold_apply)
         self._warm_linalg()
 
     # ── lowrank_diag_mm: a learned d-side diagonal multiplier ────────────────────────────────────────────────
@@ -10191,7 +10200,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
 
     def _lf_init(self, lowrank_floor_ref):
         # "damp_mean": internal, set by lowrank_damping_ref="mean" (never a user value of lowrank_floor_ref)
-        if lowrank_floor_ref not in {"diag_max", "lambda_max", "prequential", "damp_mean"}:
+        # "fa_tail": internal, set by lowrank_fa_tail (no floor refit; `_fa_init`)
+        if lowrank_floor_ref not in {"diag_max", "lambda_max", "prequential", "damp_mean", "fa_tail"}:
             raise ValueError("lowrank_floor_ref must be 'diag_max', 'lambda_max' or 'prequential', "
                              f"got {lowrank_floor_ref!r}")
         self.lowrank_floor_ref = str(lowrank_floor_ref)
@@ -10202,10 +10212,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._lfm = self.lowrank_floor_ref == "damp_mean"
         self._pq_on = False
         self._lf_tag = None
-        if self.lowrank_floor_ref in ("prequential", "damp_mean") and self.lowrank_rank <= 0:
+        if self.lowrank_floor_ref in ("prequential", "damp_mean", "fa_tail") and self.lowrank_rank <= 0:
             raise ValueError(f"lowrank_floor_ref={self.lowrank_floor_ref!r} (lowrank_damping_ref='mean') requires "
                              "lowrank_rank > 0")
-        if self.lowrank_floor_ref == "diag_max":
+        if self.lowrank_floor_ref in ("diag_max", "fa_tail"):
             return
         if (self.lowrank_innovation != "off" or self._hb_on or self.rdinv_variant != "A"
                 or self.cw_no_diag_curv):
@@ -10294,6 +10304,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if found:
                 raise ValueError(f"checkpoint carries lowrank_damping_ref='mean' state ({', '.join(found[:4])}...); "
                                  "resume with --lowrank_damping_ref mean --lowrank_damping <its c>")
+        if not self._fa:
+            found = sorted({k for st in self.pair_state.values() for k in st if k.startswith(("lrfah_", "lrfat_"))})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_fa_tail state ({', '.join(found[:4])}...): its Dw is the "
+                                 "tail Ψ and its U, K live in Ψ's coordinates; resume with --lowrank_damping_ref mean "
+                                 "--lowrank_damping <its c> --lowrank_fa_tail")
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -10340,6 +10356,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         """lowrank_floor_ref="lambda_max": (q/q_max + c)^-1/2 with the pair's c = δ·λ_max(M0). oi_rule (an `_OIRule`,
         lowrank_track_descent only): the D^-1/2 of that rule's state (its own diagonal iff its diag) instead of the
         step's."""
+        if self._fa:         # lowrank_fa_tail: the live tail Ψ_t^-1/2 (block comment above `_fa_init`)
+            return self._fa_rdinv(idxs, side, x)
         if self._dmp_raw and not self._lf_on:      # damped_placement="raw": polon's D_t^-1/2 times Λ^-1/2 (see _dmp_init)
             out = self._rdinv(x, partner_trace=partner_trace)
             s = self._store(idxs, side)
@@ -10473,6 +10491,154 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if js:
                 self._lf_refit(s, js)
         self._lf_tag = tuple((s["Fn"]._version, s["nref"]._version) for s in self._lr_store.values())
+
+    # ── factor-analysis tail (lowrank_fa_tail) ─────────────────────────────────────────────────────────────────
+    # Per side (d = width; q = the Q / P EMA = diag T for precond='one-sided'; all diagonals in units of max q, so
+    # x = q / max q and θ = c · mean x, c = lowrank_damping): the d-side metric estimates the damped dense target
+    # Σ* = T + θ I with polon's budget, Σ̂ = Ψ + Ψ_o^1/2 U (κ - I) Uᵀ Ψ_o^1/2, by one factor-analysis alternation per
+    # refresh, warm-started from the previous refresh's tail:
+    #   whitener   Ψ_o = the live tail max(x + θ_prev - h_prev, θ_prev) (before the first refresh: x + c · mean x);
+    #              the sketch is re-based from Dw to it (polon re-bases to raw q);
+    #   head       polon's refresh of Ψ_o^-1/2 Σ* Ψ_o^-1/2: Kfull (the sketch's Rayleigh-Ritz matrix of
+    #              Ψ_o^-1/2 T Ψ_o^-1/2, diagonal fill at diag = x / Ψ_o) + θ Qgᵀ Ψ_o^-1 Qg (the exact projection of
+    #              θ Ψ_o^-1 into the sketch's l-dim span), eigh, the k of largest KL mass λ - 1 - log λ: U, κ (signed);
+    #   tail       h = Ψ_o ∘ Σ_j U_·j² (κ_j - 1)   (diag of the head, x units),   Ψ = max(x + θ - h, θ);
+    #   deploy     Σ̂ = Ψ^1/2 (I + V (κ - I) Vᵀ) Ψ^1/2, V = E^1/2 U, E = Ψ_o / Ψ, re-orthonormalized on k x k problems
+    #              only (Vᵀ V = Wg sv Wgᵀ; core sv^1/2 Wgᵀ (κ - 1) Wg sv^1/2 = Wt t Wtᵀ): U' = V Wg sv^-1/2 Wt,
+    #              K' = max(1 + t, θ u'ᵀ Ψ^-1 u') (the θ guard: Σ̂ >= θ along each head direction Ψ^-1/2 u'; κ < 1
+    #              heads against the deflated Ψ otherwise break Σ̂ ⪰ θ I, even PD), stored as U, K; Dw = Ψ · max q
+    #              (the next interval's whitener); h ("fah", d) and θ ("fat", NaN before the first refresh) per member.
+    # The step's live diagonal is Ψ_t = max(x_t + θ - h, θ) (`_rdinv_side`; = Ψ at the refresh), so Ψ_t >= θ always.
+    # The re-seeded sketch is the refresh's own estimate of T in the new coordinates (PSD by construction):
+    #   Ny = E^1/2 [Qg Kt Qgᵀ + P⊥ Diag(x / Ψ_o) P⊥] E^1/2 [U' | G],  Kt = Kfull without θ, P⊥ = I - Qg Qgᵀ.
+    # One stdout event per refresh step and side width: min Ψ / θ, the unfloored min (x + θ - h) / θ, the fraction of
+    # coordinates at the floor, min K', the fraction of K' raised by the θ guard.
+    FA_STATE = ("fah", "fat")
+    _fa = False
+    _fa_stats = ()
+
+    def _fa_init(self, *, cw_fold_apply):
+        self._fa = self.lowrank_floor_ref == "fa_tail"
+        self._fa_stats = []
+        if not self._fa:
+            return
+        bad = [why for cond, why in (
+            (self.lowrank_rank <= 0, "lowrank_rank > 0"),
+            (not (self.rr_identity and self.rr_est_identity), "precond='one-sided' (q = diag T)"),
+            (self.rdinv_variant != "A", "rdinv_variant='A'"),
+            (self.cw_no_diag_curv, "cw_no_diag_curv off"),
+            (self._core_mat, "lowrank_refresh_core='eigh'"),
+            (self.lowrank_select != "kl" or getattr(self, "_lvl_kl", False), "lowrank_select='kl'"),
+            (self._dmm, "lowrank_diag_mm off"),
+            (self._dense or getattr(self, "_shadow", False) or getattr(self, "_dc_on", False),
+             "lowrank_dense_ref / lowrank_dense_shadow / lowrank_track_dense_cos off"),
+            (self._hb_on, "head_block_base='off'"),
+            (self.lowrank_share != "off", "lowrank_share='off'"),
+            (self.lowrank_live_spectrum, "lowrank_live_spectrum=False"),
+            (self.lowrank_innovation != "off", "lowrank_innovation='off'"),
+            (getattr(self, "_lvl_on", False) or getattr(self, "_dgf_on", False),
+             "lowrank_level_fit / lowrank_diag_fit off"),
+            (getattr(self, "_oi_on", False), "lowrank_track='off'"),
+            (getattr(self, "_dmp_on", False), "damped_placement='off'"),
+            (getattr(self, "_fwd_on", False), "lowrank_forward_est off"),
+            (bool(cw_fold_apply), "cw_fold_apply off"),
+            (bool(self._lowp_parts), "cw_lowp_gemms=''"),
+            (bool(getattr(self, "_fuse_parts", None)), "cw_step_fuse=''"),
+            (bool(self.lowrank_off_sides), "lowrank_off_sides=''"),
+        ) if cond]
+        if bad:
+            raise ValueError("lowrank_fa_tail requires " + ", ".join(bad))
+        for idxs, gkey in self._lr_groups.items():
+            for side in ("A", "B"):
+                s = self._lr_store[(gkey, side)]
+                n, d = s["Dw"].shape
+                s["fah"] = torch.zeros((n, d), dtype=torch.float32, device=s["Dw"].device)
+                s["fat"] = torch.full((n,), float("nan"), dtype=torch.float32, device=s["Dw"].device)
+                for j, i in enumerate(idxs):
+                    for name in self.FA_STATE:
+                        self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
+
+    def _fa_psi(self, fat, fah, x):
+        """The live tail Ψ_t = max(x/max x + θ - h, θ) (n, d), in units of max x; θ = fat, h = fah (fat NaN: no
+        refresh yet, then θ = the live c · mean x / max x and h = 0). x: the raw Q / P EMA rows (n or 1, d)."""
+        xr = x / x.amax(dim=-1, keepdim=True).clamp_min(1e-30)
+        th = fat.unsqueeze(-1)
+        new = th.isnan()
+        th = torch.where(new, self.lowrank_damping * xr.mean(dim=-1, keepdim=True), th)
+        return torch.maximum(xr + th - torch.where(new, torch.zeros_like(fah), fah), th)
+
+    def _fa_rdinv(self, idxs, side, x):
+        s = self._store(idxs, side)
+        out = self._fa_psi(s["fat"], s["fah"], x).rsqrt()
+        return torch.where(x.amax(dim=-1, keepdim=True) < 1e-30, torch.ones_like(out), out)
+
+    @torch.no_grad()
+    def _fa_tail(self, s, jt, U, kap, fa):
+        """The tail refit and the deployed head in the new coordinates (block comment above). U (n, d, k) orthonormal
+        and κ (n, k) in the Ψ_o coordinates. Returns U' (n, d, k), K' (n, k), Dw_new (n, d, raw units) and E (n, d);
+        writes fah, fat for members jt."""
+        _, psi_o, th, xr, qmax, _ = fa
+        tf32 = (torch.backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        torch.backends.cuda.matmul.allow_tf32 = False      # k x k problems near κ ≈ 0 (as `_lf_refit`)
+        torch.set_float32_matmul_precision("highest")
+        try:
+            U, kap = U.float(), kap.float()
+            h = psi_o * (U.square() * (kap - 1.0).unsqueeze(-2)).sum(-1)
+            thu = th.unsqueeze(-1)
+            raw_tail = xr + thu - h
+            psi = torch.maximum(raw_tail, thu)
+            E = psi_o / psi
+            Gv = U.transpose(-2, -1) @ (E.unsqueeze(-1) * U)                     # Vᵀ V, V = E^1/2 U
+            sv, Wg = torch.linalg.eigh(0.5 * (Gv + Gv.transpose(-2, -1)))
+            sv = sv.clamp_min(1e-7 * sv.amax(-1, keepdim=True) + 1e-30)        # E > 0: Vᵀ V is PD
+            WgS = Wg * sv.sqrt().unsqueeze(-2)
+            core = WgS.transpose(-2, -1) @ ((kap - 1.0).unsqueeze(-1) * WgS)
+            t, Wt = torch.linalg.eigh(0.5 * (core + core.transpose(-2, -1)))
+            Un = (E.sqrt().unsqueeze(-1) * U) @ ((Wg * sv.rsqrt().unsqueeze(-2)) @ Wt)
+            # θ guard on the head: a κ < 1 direction applied against the deflated Ψ can take Σ̂ below θ (or below 0).
+            # Clamp K'_j >= f_j = θ u'_jᵀ Ψ^-1 u'_j, i.e. wᵀ (Σ̂ - θ I) w >= 0 along each deployed head direction
+            # w = Ψ^-1/2 u'_j (wᵀ Σ̂ w = K'_j, θ wᵀ w = f_j); f_j <= 1 since Ψ >= θ, so κ > 1 directions are untouched.
+            fth = thu * (Un.square() / psi.unsqueeze(-1)).sum(-2)
+            Kraw = 1.0 + t
+            Kn = torch.maximum(Kraw, fth).clamp_min(1e-8)
+            nclamp = (Kraw < fth).float().mean(-1)
+        finally:
+            torch.set_float32_matmul_precision(tf32[1])
+            torch.backends.cuda.matmul.allow_tf32 = tf32[0]
+        s["fah"].index_copy_(0, jt, h)
+        s["fat"].index_copy_(0, jt, th)
+        self._fa_stats.append((s["Dw"].shape[1], (psi / thu).amin(-1), (raw_tail / thu).amin(-1),
+                               (raw_tail <= thu).float().mean(-1), Kn.amin(-1), nclamp))
+        return Un, Kn, psi * qmax, E
+
+    @staticmethod
+    def _fa_seed(Qg, Kt, cdiag, E, On):
+        """E^1/2 [Qg Kt Qgᵀ + P⊥ Diag(cdiag) P⊥] E^1/2 On (n, d, l): the refresh's PSD estimate of the sketched
+        matrix in the new coordinates, applied to the new probe."""
+        eh = E.sqrt().unsqueeze(-1)
+        W = eh * On.float()
+        C = Qg.transpose(-2, -1) @ W
+        Wp = cdiag.unsqueeze(-1) * (W - Qg @ C)
+        return eh * (Qg @ (Kt @ C) + Wp - Qg @ (Qg.transpose(-2, -1) @ Wp))
+
+    def _fa_emit(self, step):
+        """One stdout JSON event per refresh step and side width: the tail's floor statistics."""
+        if not self._fa_stats:
+            return
+        rows = {}
+        for d, *vals in self._fa_stats:
+            r = rows.setdefault(d, [[], [], [], [], []])
+            for lst, v in zip(r, vals):
+                lst.append(v.detach().float().cpu())
+        self._fa_stats = []
+        for d, vals in sorted(rows.items()):
+            pmin, umin, frac, kmin, ncl = (torch.cat(v) for v in vals)
+            print(json.dumps({"event": "fa_tail_refresh", "step": int(step), "d": int(d), "n_members": len(pmin),
+                              "psi_min_over_theta": pmin.min().item(), "unfloored_min_over_theta": umin.min().item(),
+                              "unfloored_min_over_theta_median": umin.median().item(),
+                              "floor_frac_mean": frac.mean().item(), "floor_frac_max": frac.max().item(),
+                              "kprime_min": kmin.min().item(), "kprime_theta_clamped_frac": ncl.mean().item()}),
+                  flush=True)
 
     # ── prequential ridge (lowrank_floor_ref="prequential") ───────────────────────
     # The step applies M_c = M0 + c I per pair side (the "lambda_max" closed form, Dc = D0 + c, U' = E^1/2 U T, K'),
@@ -10768,7 +10934,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
                 D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side) or self._dmp_raw
-                            or self._lf_on or self._dense_mean)
+                            or self._lf_on or self._dense_mean or self._fa)
                       else 0]    # one row per member (the floor c / δ_eff is per member)
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
@@ -11280,12 +11446,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         D = self._rdinv(x, partner_trace=other.sum(-1, keepdim=True)).square().reciprocal()
         R = torch.eye(D.shape[0], dtype=torch.float64)
         for idxs, _ in self._lr_groups.items():
-            if i in idxs and (self._lf_on or self._dmm or self._dense or self._dgf_on or self._dmp_raw
+            if i in idxs and (self._lf_on or self._fa or self._dmm or self._dense or self._dgf_on or self._dmp_raw
                               or self._oi_diag_at(idxs, side)):      # the
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
                 D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)
-                                              or self._dmp_raw or self._dense_mean or self._lf_on)
+                                              or self._dmp_raw or self._dense_mean or self._lf_on or self._fa)
                       else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
@@ -12041,6 +12207,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             self._shadow_emit(step)
         if self._dgf_on:
             self._dgf_emit(step)
+        if self._fa:
+            self._fa_emit(step)
         if fwd_due:             # ... and open the next one on the metric this round deployed
             self._fwd_begin(step)
         if getattr(self, "_off", None):
@@ -12191,6 +12359,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             D_new = raw.clamp_min(floor) * mlt_new
             dmm = (D_new, mlt_new, mmA_new, mmB_new, ran)
             sc = (Dw / D_new).sqrt()
+        elif self._fa:    # lowrank_fa_tail: re-base to the live tail Ψ_o (x units; `_fa_init` block comment)
+            qmax = raw.amax(-1, keepdim=True).clamp_min(1e-30)
+            xr = raw / qmax
+            psi_o = self._fa_psi(s["fat"].index_select(0, jt), s["fah"].index_select(0, jt), raw)
+            fa_th = self.lowrank_damping * xr.mean(-1)
+            sc = (Dw / (psi_o * qmax)).sqrt()
         else:
             sc = (Dw / raw.clamp_min(floor)).sqrt()
         G = sc.unsqueeze(-1) * Uf
@@ -12217,6 +12391,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 self._hb_marker(f"refresh@{step}", idxs[js[hb_t[0]]], side, lam[0], Hn[0])
         if self._dgf_on:      # lowrank_diag_fit: the Nyström factor as it stands at this refresh (`_dgf_open`)
             self._dgf_stash = (Uf, Mf if lamf is None else torch.diag_embed(lamf), Dw, raw.clamp_min(floor))
+        if self._fa:      # diag of Ψ_o^-1/2 T Ψ_o^-1/2 = x / Ψ_o; then + θ Qgᵀ Ψ_o^-1 Qg, the damping's exact projection
+            cdiag = xr / psi_o
+            Qg, Kt, _, _ = self._refresh_rr(G, Mf, lamf, cdiag, eye, step, side)
+            Kfull = Kt + fa_th.view(-1, 1, 1) * (Qg.transpose(-2, -1) @ (Qg / psi_o.unsqueeze(-1)))
+            return jt, Qg, Kfull, raw, floor, d, k, ell, None, None, (Kt, psi_o, fa_th, xr, qmax, cdiag)
         Qg, Kfull, _, _ = self._refresh_rr(G, Mf, lamf, None if dmm is None else raw / dmm[0], eye, step, side)
         if self._core_mat:     # lowrank_refresh_core="ns": no eigendecomposition
             # warm start: the previous U in the re-based coordinates (the map G = sc Uf applies to Uf)
@@ -12269,10 +12448,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         Kfull = core + Qg.transpose(-2, -1) @ (res.unsqueeze(-1) * Qg)
         return Qg, Kfull, core, res
 
-    def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, dmm=None, over=None):
+    def _refresh_write(self, idxs, js, side, s, step, jt, Qg, Kfull, raw, floor, d, k, ell, dmm=None, over=None,
+                       fa=None):
         """The eigh core's selection and the state writes. over: {member row t: (U (d, k), K (k,))} replacing the
         selection of those rows (lowrank_share). dmm: `_refresh_fit`'s (D_new, mlt_new, mmA, mmB, ran) under
-        lowrank_diag_mm (the k largest λ are kept then, and Dw <- D_new)."""
+        lowrank_diag_mm (the k largest λ are kept then, and Dw <- D_new). fa: `_refresh_fit`'s
+        (Kt, Ψ_o, θ, x, max q, x / Ψ_o) under lowrank_fa_tail (U, K, Dw <- the tail refit's; re-seed `_fa_seed`)."""
         lam, V = torch.linalg.eigh(0.5 * (Kfull + Kfull.transpose(-2, -1)))
         lam = lam.clamp_min(1e-8)
         top = dmm is not None or self.lowrank_select == "top"       # largest λ (lowrank_diag_mm, lowrank_select)
@@ -12288,6 +12469,8 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             for t, (Ut, Kt) in over.items():
                 U[t], lam_k[t] = Ut, Kt
         Dw_new = raw.clamp_min(floor) if dmm is None else dmm[0]
+        if fa is not None:        # lowrank_fa_tail: Ψ <- max(x + θ - h, θ), the head re-expressed in Ψ's coordinates
+            U, lam_k, Dw_new, fa_E = self._fa_tail(s, jt, U, lam_k, fa)
         self._set_U(s, js, U)
         if self._compact:          # the probe must be built from the U the step will read
             # (the eager G hold `_G_eager` is invalidated by the gstep write below)
@@ -12313,8 +12496,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 #                                                     + copy cost ~260 ms per refresh
                 Gj = s["G"][j]
             On = torch.cat([U[t], Gj], 1)
-            ny_new.append(On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
-        self._ny_set(s, torch.stack(ny_new), jt, U)
+            ny_new.append(On if fa is not None
+                          else On + U[t] @ ((lam_k[t] - 1.0).unsqueeze(1) * (U[t].T @ On)))   # R̂ Om
+        ny_new = torch.stack(ny_new)
+        if fa is not None:        # the refresh's own PSD estimate of the sketched matrix, in the new coordinates
+            ny_new = self._fa_seed(Qg, fa[0], fa[5], fa_E, ny_new)
+        self._ny_set(s, ny_new, jt, U)
         if dmm is not None:       # in-place writes: a compiled step reads these tensors
             _, mlt_new, mmA_new, mmB_new, ran = dmm
             s["mlt"].index_copy_(0, jt, mlt_new)
@@ -22488,6 +22675,7 @@ def build_optimizer(
     lowrank_dense_power: float = 1.0,
     lowrank_damping_ref: str = "max",
     lowrank_damping: float | None = None,
+    lowrank_fa_tail: bool = False,
     lowrank_forward_est: bool = False,
     lowrank_level_fit: bool = False,
     lowrank_select: str = "kl",
@@ -22598,6 +22786,7 @@ def build_optimizer(
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
                       "lowrank_dense_damping_ref", "lowrank_dense_power", "lowrank_damping_ref", "lowrank_damping",
+                      "lowrank_fa_tail",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
@@ -22609,7 +22798,7 @@ def build_optimizer(
                       "lowrank_track_diag_modules_except", "lowrank_track_cand_u_dtype"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_dense_damping_ref != "max" or lowrank_dense_power != 1.0
-                           or lowrank_damping_ref != "max" or lowrank_damping is not None
+                           or lowrank_damping_ref != "max" or lowrank_damping is not None or lowrank_fa_tail
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every
