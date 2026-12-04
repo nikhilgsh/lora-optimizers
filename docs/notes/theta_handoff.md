@@ -92,6 +92,70 @@ T̂ = D^½(I + UMUᵀ)D^½, with M = K − 1 and level 1 in whitened coordinates
 A model variant sets θ only after it passes premise checks 1 (noise injection) and 2 (relaxation z) of §2.9 and
 ranks the d-side identity below the candidate. The floor-ablation sign (check 5) is not established and is not a check.
 
+## Final-step noise and θ (`results/floor_split/`)
+
+θ is the multiplier of each pair's step-norm constraint. More damping moves norm from the bulk to the head, which lowers
+bulk noise and raises head signal and head noise. The noise model with the cross-fit power-law bulk has an interior
+optimum (`results/theta_ladder_xf/logs/xf_fit_ladder8.log`). The findings below say where that model fails and what
+the final step depends on.
+- **The damping penalty is a noise floor.** ΔL_floor(t) = c_f(t)·zfac·Δtr M/N_tok, with c_f from the momentum
+  recursion and Δtr M the cross-fit bulk trace, has no free parameter. With the model's head-signal term it reproduces
+  the raw arms at step 2000 within 4% and at step 9000 within about 1e-3 (`floor_check.log`). The power-law model
+  misses raw θ̃ = 3e-3 at step 9000 by 4.3e-3, because it keeps the penalty in undrained modes.
+- **End-of-run residual per mode.** e_z(T) = z²φ(z)/(6T), with z the mode's run-integrated relaxation. This is
+  z²/(6T) for z ≪ 1 and κz^½ (κ ≈ 2.5e-5) for z ≳ 30 (`endpoint_scaling.log`).
+- **The per-side Fisher surrogate fails for strong damping.** On deployed gains its final noise matches the
+  whole-network value for polon (5.78e-2 against 6.29e-2) but gives 5.66e-2 for the identity against 1.55e-1
+  (`side_traj.log`). It puts the damping response at z = 1–10, where it under-anneals (`side_traj_bins.log`).
+- **The cached whole-network SLQ cannot resolve the bulk.** Its 40-node rules put about 97% of the trace on one node
+  (`slq_zbins.log`), so its final-step L_noise values are a property of that node.
+- **The measured trajectories cannot resolve it either.** A relaxation-spectrum fit to the six single-seed contrasts
+  trades the z < 1 and z = 1–30 bins against each other, and the two δ = 1e-8 pairs give opposite splits
+  (`response_fit.log`).
+- **The moments do not fix the final step.** Over all densities matching the cross-fit (count, τ, μ2, μ3), every
+  metric's L(9000) spans about 1e-2 to 6e-2, far wider than any difference between metrics (`moment_bounds.log`).
+- **Measured.** Final eval loss is flat in damping: raw and whitened θ̃ up to 3e-3 and δ down to 1e-8 all land within
+  about 1× the commit-to-commit spread of polon.
+
+The final-step θ optimum therefore depends on the bulk in z = 1–30, which no feasible cross-fit measurement resolves:
+cross-fit estimates are unbiased only for polynomial moments, and in-sample estimates are dominated by context noise.
+Near polon only θ's order of magnitude matters. The parameter-free rule (15) of `nonmyopic_metric.md` gives
+θ₀ ≈ 80–90× polon's floor, just past the largest damping tested.
+
+## Dense target and structured estimators (`results/dense_h2h/`, `results/estimator_fa/`)
+
+The dense metric (T + θI)⁻¹ with θ = c·tr T/d per side (`--lowrank_dense_ref --lowrank_dense_damping_ref mean`)
+was trained from scratch on polon's B128 WSD50 protocol (1125 steps, one seed, same-seed spread 1.1e-4). Final eval
+loss is read from `logs/dense_h2h{,_fast,_bracket}_llama32_openmath_r256_b128/run_info/logs/log_*.out`
+(predictions: `results/dense_h2h/PREDICTION*.md`):
+
+| d-side metric | best lr | final eval loss |
+|---|---|---|
+| dense, c = 0.028 | 0.2 (only lr) | 0.34333 |
+| dense, c = 0.1125 | 0.2 | 0.34310 |
+| dense, c = 0.45 | 0.14 | 0.34362 |
+| dense, c = 1.8 | 0.2 (only lr) | 0.34684 |
+| dense, c = 0.45, power ½ | 0.14 | 0.34502 |
+| polon | 0.2 | 0.34578 |
+
+- **c is a hyperparameter.** Loss is flat for c in 0.03–0.11 and rises above it. The ridge rule λ* = γσ²/α² misses
+  it by about 200× (per-step noise-to-signal ≈ 150), and the Ledoit–Wolf and Stein criteria do not predict it either.
+- **No static score built from T at step 562 orders the trained arms** (`results/estimator_fa/PREDICTION.md`,
+  Outcomes). Gaussian divergences to the dense target and the post-msign update distance
+  1 − cos(ΔW_arm, ΔW_target) each rank polon behind c = 1.8. All of these scores use a fresh T, while training applies
+  a metric refreshed only every `lowrank_refresh_every` (200) steps. The stale-metric test is pending.
+- **Structured estimators.** Factor analysis with a θ floor on the diagonal (FA + θ) has the lowest relative step
+  error ‖Pg − P*g‖/‖P*g‖ against the dense target at every width (`estep_check.py`, `summarize_estep.py`). Most of
+  its gain over polon comes from θ itself. Its best damping exceeds the target's at k < d and equals it at k = d
+  (`estep_ksweep.py`, `KSWEEP_KS`; rows in `/mnt/ceph/users/nghosh/estimator_fa_T/rows/kd_check/`). These step-error
+  numbers use a 64-batch T and are not calibrated against loss.
+- **Rules for a structured estimator's damping, both killed.**
+  - Frequent-directions add-back, c = 0.1 + λ_{k+1}/τ̄ (`fd_rho.py`): 4–37× the sweep's optimum at k ≤ 256.
+  - The FOAM whitened-error threshold (`foam_theta.py`): 12–300×. A structured model's misfit to T puts a floor
+    under its whitened error that damping cannot remove, and the rule charges that floor to θ (`foam_probe.py`).
+- **How θ should scale with d is open.** A run with θ = tr T/n_eff, which grows with d, is pending
+  (`results/dense_h2h/PREDICTION_gamma.md`).
+
 ## Validated links
 
 | link | result | where |
