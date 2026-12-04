@@ -202,6 +202,11 @@ class OptimizerConfig:
     # θ = c · tr(Td) / d) and power p of the D_t-whitened dense metric (step S Sᵀ = D_t^-1/2 C^-p D_t^-1/2)
     lowrank_dense_damping_ref: str = "max"
     lowrank_dense_power: float = 1.0
+    # kl-lowrank-polar-lora, the low-rank path's own damping reference: "max" (default, δ = precond_delta relative to
+    # max q, applied as D = q / max q + δ) or "mean": the "lambda_max" closed form M0 + δ_eff I with
+    # δ_eff = lowrank_damping · mean(q) / max(q) per member at each refresh (the rank-k estimate of the dense mean mode)
+    lowrank_damping_ref: str = "max"
+    lowrank_damping: float | None = None
     # with lowrank_dense_ref: also run an unread polon + MM-diagonal shadow sketch and log, at every refresh, the
     # T-weighted step error J_T,w of the polon / polon+MM / diagonal metrics against the run's dense metric.
     lowrank_dense_shadow: bool = False

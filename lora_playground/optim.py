@@ -5682,6 +5682,12 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     the step at t applies (D0_t + c)^1/2 (I + U'(K' - I)U'ᵀ)(D0_t + c)^1/2, equal to M0 + c I
     at D0_t = D0 of the last refresh. With no rank-k part (K = 1) λ_max(M0) = max D0 = 1 and
     the step is the "diag_max" one.
+    `lowrank_damping_ref="mean"` with `lowrank_damping=c` (lowrank_floor_ref left at "diag_max"): the same
+    closed form with c = δ_eff = c · mean(D0), computed per member at each of its refreshes from the D0 that
+    refresh whitens by and stored ("lde", serialized); the live D = q/q_max + δ_eff reads the stored value (before
+    the member's first refresh: c · mean(q)/q_max). At R̂ = R the metric at the refresh is
+    M0 + δ_eff I = (T + θ I)/τ, θ = c · tr(T)/d, τ = max diag T: the rank-k estimate of lowrank_dense_ref's
+    damping_ref="mean" metric at the same c (results/polon_theta/DESIGN.md).
     """
 
     def __init__(self, model, *args, lowrank_rank=None, lowrank_oversample=64,
@@ -5698,6 +5704,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                  lowrank_diag_mm=False, lowrank_diag_mm_gamma=0.9,
                  lowrank_dense_ref=False, lowrank_dense_damping=None, lowrank_dense_shadow=False,
                  lowrank_dense_damping_ref="max", lowrank_dense_power=1.0,
+                 lowrank_damping_ref="max", lowrank_damping=None,
                  lowrank_forward_est=False, lowrank_level_fit=False, lowrank_select="kl",
                  lowrank_level_rule="r1p", lowrank_diag_fit=False, lowrank_track="off",
                  lowrank_track_diag=False, lowrank_track_start="sketch", lowrank_track_log_every=0,
@@ -5718,6 +5725,25 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if lowrank_probe not in ("gauss", "rademacher"):
             raise ValueError(f"lowrank_probe must be 'gauss' or 'rademacher', got {lowrank_probe!r}")
         self.lowrank_probe = lowrank_probe
+        # lowrank_damping_ref (class docstring, "Damping floor"): "mean" runs the "lambda_max" closed form M0 + c I
+        # with c = δ_eff = lowrank_damping · mean(q) / max(q) per member, set at each of its refreshes. It is carried
+        # as the internal floor "damp_mean", so every guard that requires lowrank_floor_ref='diag_max' refuses it.
+        if lowrank_damping_ref not in ("max", "mean"):
+            raise ValueError(f"lowrank_damping_ref must be 'max' or 'mean', not {lowrank_damping_ref!r}")
+        self.lowrank_damping_ref = str(lowrank_damping_ref)
+        self.lowrank_damping = None if lowrank_damping is None else float(lowrank_damping)
+        if self.lowrank_damping_ref == "mean":
+            if self.lowrank_damping is None or not self.lowrank_damping > 0.0:
+                raise ValueError("lowrank_damping_ref='mean' needs lowrank_damping = c > 0 (δ_eff = c · mean q / max q)")
+            if lowrank_floor_ref != "diag_max":
+                raise ValueError("lowrank_damping_ref='mean' sets the d-side floor itself; leave lowrank_floor_ref="
+                                 f"'diag_max' (got {lowrank_floor_ref!r})")
+            if lowrank_dense_ref or lowrank_track_dense_cos or lowrank_dense_shadow:
+                raise ValueError("lowrank_damping_ref='mean' is the low-rank path's option; the dense reference has its "
+                                 "own (lowrank_dense_damping_ref)")
+            lowrank_floor_ref = "damp_mean"
+        elif self.lowrank_damping is not None:
+            raise ValueError("lowrank_damping is a lowrank_damping_ref='mean' option")
         # Stored U precision (optim_config.lowrank_u_bits), compact state only; routed through _qU / _dqU.
         if int(lowrank_u_bits) not in (8, 4):
             raise ValueError(f"lowrank_u_bits must be 8 or 4, got {lowrank_u_bits!r}")
@@ -10164,16 +10190,21 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
     LF_GRAM_DTYPE = None
 
     def _lf_init(self, lowrank_floor_ref):
-        if lowrank_floor_ref not in {"diag_max", "lambda_max", "prequential"}:
+        # "damp_mean": internal, set by lowrank_damping_ref="mean" (never a user value of lowrank_floor_ref)
+        if lowrank_floor_ref not in {"diag_max", "lambda_max", "prequential", "damp_mean"}:
             raise ValueError("lowrank_floor_ref must be 'diag_max', 'lambda_max' or 'prequential', "
                              f"got {lowrank_floor_ref!r}")
         self.lowrank_floor_ref = str(lowrank_floor_ref)
-        # "prequential" applies M0 + c I in the same closed form, with c chosen per pair side by data (_pq_*)
-        self._lf_on = self.lowrank_floor_ref in ("lambda_max", "prequential") and self.lowrank_rank > 0
+        # "prequential" applies M0 + c I in the same closed form, with c chosen per pair side by data (_pq_*);
+        # "damp_mean" with c = δ_eff = lowrank_damping · mean(D0) (D0 = Dw / max Dw), set at each refresh
+        self._lf_on = (self.lowrank_floor_ref in ("lambda_max", "prequential", "damp_mean")
+                       and self.lowrank_rank > 0)
+        self._lfm = self.lowrank_floor_ref == "damp_mean"
         self._pq_on = False
         self._lf_tag = None
-        if self.lowrank_floor_ref == "prequential" and self.lowrank_rank <= 0:
-            raise ValueError("lowrank_floor_ref='prequential' requires lowrank_rank > 0")
+        if self.lowrank_floor_ref in ("prequential", "damp_mean") and self.lowrank_rank <= 0:
+            raise ValueError(f"lowrank_floor_ref={self.lowrank_floor_ref!r} (lowrank_damping_ref='mean') requires "
+                             "lowrank_rank > 0")
         if self.lowrank_floor_ref == "diag_max":
             return
         if (self.lowrank_innovation != "off" or self._hb_on or self.rdinv_variant != "A"
@@ -10192,17 +10223,30 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 s["FT"] = torch.eye(k, dtype=torch.float32, device=dev).repeat(n, 1, 1)
                 s["Fv"] = torch.zeros((n, d), dtype=torch.float32, device=dev)
                 s["Fn"] = torch.zeros((n,), dtype=torch.int64, device=dev)
+                names = ("Fl", "FK", "FT", "Fv", "Fn")
+                if self._lfm:     # damp_mean: the member's δ_eff (NaN = no refresh yet; serialized as lrlde_<side>)
+                    s["lde"] = torch.full((n,), float("nan"), dtype=torch.float32, device=dev)
+                    names = names + self.DAMP_MEAN_STATE
                 for j, i in enumerate(idxs):
-                    for name in ("Fl", "FK", "FT", "Fv", "Fn"):
+                    for name in names:
                         self.pair_state[i][f"lr{name}_{side}"] = s[name][j]
         self._pq_init()
 
     def _lf_delta(self):
         return self.delta if self.rdinv_delta is None else self.rdinv_delta
 
+    DAMP_MEAN_STATE = ("lde",)
+    _lfm = False
+
     def _lf_c(self, s):
-        """The store's per-pair ridge c (n,): δ·λ_max(M0) ("lambda_max"), or the selected c ("prequential")."""
-        return s["Pc"] if self._pq_on else self._lf_delta() * s["Fl"]
+        """The store's per-pair ridge c (n,): δ·λ_max(M0) ("lambda_max"), the selected c ("prequential"), or the
+        stored δ_eff ("damp_mean"; before a member's first refresh its K' = 1, so the value only has to be finite here:
+        the live diagonal reads the NaN itself, `_rdinv_side`)."""
+        if self._pq_on:
+            return s["Pc"]
+        if self._lfm:
+            return s["lde"].nan_to_num(nan=self.lowrank_damping)
+        return self._lf_delta() * s["Fl"]
 
     def adapt_checkpoint_tensor(self, i, key, v, cur):
         """Called by checkpoint.apply_checkpoint for a pair-state tensor whose saved shape differs from this run's.
@@ -10245,6 +10289,11 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         self._mfro_grams.clear()                # re-formed from the loaded factors at the next step
         self._mfro_s_ready = False              # cw_mfro_s_every: the next step recomputes s
         self._dmp_after_load()
+        if not self._lfm:
+            found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrlde_")})
+            if found:
+                raise ValueError(f"checkpoint carries lowrank_damping_ref='mean' state ({', '.join(found[:4])}...); "
+                                 "resume with --lowrank_damping_ref mean --lowrank_damping <its c>")
         if self._lf_on:
             return
         found = sorted({k for st in self.pair_state.values() for k in st if k.startswith("lrF")})
@@ -10323,8 +10372,13 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 dmax = Do.amax(-1, keepdim=True)
                 out = torch.where(dmax > 0, Do.clamp_min(1e-30).rsqrt(), out)
             return out
-        c = self._lf_c(self._store(idxs, side)).unsqueeze(-1)
+        s = self._store(idxs, side)
+        c = self._lf_c(s).unsqueeze(-1)
         xmax = x.amax(dim=-1, keepdim=True)
+        if self._lfm:     # lowrank_damping_ref="mean": the stored δ_eff; before the member's first refresh (NaN) the
+            lde = s["lde"].unsqueeze(-1)              # live c · mean(q) / max(q), as the dense mean mode
+            c = torch.where(lde.isnan(), self.lowrank_damping * x.mean(dim=-1, keepdim=True) / xmax.clamp_min(1e-30),
+                            lde)
         # damping δ·x_max; dividing by x_max gives the unit-max scale polon's absolute guards (Ritz clamp, cw_metric_init) assume
         out = ((x + c * xmax) / xmax.clamp_min(1e-30)).rsqrt()
         return torch.where(xmax < 1e-30, torch.ones_like(out), out)
@@ -10370,6 +10424,10 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             if self._pq_on:     # "prequential": c is selected from data (_pq_select); no λ_max power iteration
                 lmax, v = s["Fl"].index_select(0, jt), s["Fv"].index_select(0, jt)
                 c = s["Pc"].index_select(0, jt)
+            elif self._lfm:     # "damp_mean": c = δ_eff = lowrank_damping · mean(D0), D0 = Dw / max Dw (the q this
+                lmax, v = s["Fl"].index_select(0, jt), s["Fv"].index_select(0, jt)   # refresh whitens by)
+                c = self.lowrank_damping * D0.mean(-1)
+                s["lde"].index_copy_(0, jt, c)
             else:
                 diag = D0 * (1.0 + (mm(U, A) * U).sum(-1))
                 lmax, v = _lmax_op(apply, diag, n_iters=self.LF_POWER_ITERS,
@@ -10409,7 +10467,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
             return
         for s in self._lr_store.values():
             nref, fn = s["nref"].tolist(), s["Fn"].tolist()
-            js = [j for j, (a, b) in enumerate(zip(nref, fn)) if a > 0 and a != b]
+            # damp_mean: also a member refit at another c (a "lambda_max" checkpoint: Fn = nref, δ_eff unset)
+            nod = s["lde"].isnan().tolist() if self._lfm else [False] * len(nref)
+            js = [j for j, (a, b, e) in enumerate(zip(nref, fn, nod)) if a > 0 and (a != b or e)]
             if js:
                 self._lf_refit(s, js)
         self._lf_tag = tuple((s["Fn"]._version, s["nref"]._version) for s in self._lr_store.values())
@@ -10707,8 +10767,9 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 j = list(idxs).index(i)
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))
-                D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side) or self._dmp_raw)
-                      else 0]    # one row per member
+                D = D[j if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side) or self._dmp_raw
+                            or self._lf_on or self._dense_mean)
+                      else 0]    # one row per member (the floor c / δ_eff is per member)
                 g = self._lowrank_group(list(idxs))
                 self._lr_cache = {}
                 if g is None:
@@ -10980,7 +11041,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
         if self.lowrank_share not in ("basis", "basis_resid"):
             raise ValueError(f"lowrank_share must be 'off', 'basis' or 'basis_resid', got {self.lowrank_share!r}")
         if (self.lowrank_rank == 0 or self.lowrank_refresh_core != "eigh" or self.lowrank_stagger != 1
-                or self._hb_on or self.lowrank_core_only or self.lowrank_floor_ref in ("lambda_max", "prequential")
+                or self._hb_on or self.lowrank_core_only or self.lowrank_floor_ref != "diag_max"
                 or self.lowrank_live_spectrum
                 or self.lowrank_innovation != "off" or getattr(self, "_off", None)):
             raise ValueError("lowrank_share needs lowrank_rank > 0, lowrank_refresh_core='eigh', lowrank_stagger=1, "
@@ -11224,7 +11285,7 @@ class LowRankCurvatureWhitenLoRA(CurvatureWhitenLoRA):
                 D = self._rdinv_side(list(idxs), side, x.unsqueeze(0),      # floored diagonal; lowrank_diag_mm /
                                      partner_trace=other.sum(-1, keepdim=True).unsqueeze(0))    # _fit: times mlt / m
                 D = D[list(idxs).index(i) if (self._dmm or self._dgf_on or self._oi_diag_at(idxs, side)
-                                              or self._dmp_raw or self._dense_mean)
+                                              or self._dmp_raw or self._dense_mean or self._lf_on)
                       else 0].square().reciprocal()
             if i in idxs:
                 g = self._lowrank_group(list(idxs))
@@ -22425,6 +22486,8 @@ def build_optimizer(
     lowrank_dense_shadow: bool = False,
     lowrank_dense_damping_ref: str = "max",
     lowrank_dense_power: float = 1.0,
+    lowrank_damping_ref: str = "max",
+    lowrank_damping: float | None = None,
     lowrank_forward_est: bool = False,
     lowrank_level_fit: bool = False,
     lowrank_select: str = "kl",
@@ -22534,7 +22597,7 @@ def build_optimizer(
                          "lora_playground.optim_config.OptimizerConfig (lowrank_diag_mm: bool = False, "
                          "lowrank_diag_mm_gamma: float = 0.9)")
     _dense_missing = {"lowrank_dense_ref", "lowrank_dense_damping", "lowrank_dense_shadow",
-                      "lowrank_dense_damping_ref", "lowrank_dense_power",
+                      "lowrank_dense_damping_ref", "lowrank_dense_power", "lowrank_damping_ref", "lowrank_damping",
                       "lowrank_forward_est", "lowrank_level_fit", "lowrank_select",
                       "lowrank_level_rule", "lowrank_diag_fit", "lowrank_track", "lowrank_track_diag",
                       "lowrank_track_start", "lowrank_track_log_every", "lowrank_level_scale",
@@ -22546,6 +22609,7 @@ def build_optimizer(
                       "lowrank_track_diag_modules_except", "lowrank_track_cand_u_dtype"} - CONFIG_FIELDS
     if _dense_missing and (lowrank_dense_ref or lowrank_dense_damping is not None or lowrank_dense_shadow
                            or lowrank_dense_damping_ref != "max" or lowrank_dense_power != 1.0
+                           or lowrank_damping_ref != "max" or lowrank_damping is not None
                            or lowrank_forward_est or lowrank_level_fit or lowrank_select != "kl"
                            or lowrank_level_rule != "r1p" or lowrank_diag_fit or lowrank_track != "off"
                            or lowrank_track_diag or lowrank_track_start != "sketch" or lowrank_track_log_every
