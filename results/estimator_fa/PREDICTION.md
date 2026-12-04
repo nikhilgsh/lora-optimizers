@@ -99,3 +99,10 @@ h(θ) = ‖C^-½ (T_2 + θI − C) C^-½‖_F / √d (and the spectral norm), C 
   (seen before writing this) are c_e*/c_t ≈ 1.3–7 (emu), ≈ 0.75–2.7 (FA), with no monotone k trend, so the
   coordinator's "opposite k trend" kill is likely to fire on the trend part.
 - F3: the dense θ_τ / τ̄ varies across sides (q90/q10 > 3) and is not explained by d (|Spearman| < 0.5).
+
+## Added mid-run: frequent-directions rule θ_struct = θ_dense + ρ_k (written before computing ρ_k)
+
+c_FD(k) = 0.1 + ρ_k/τ̄, ρ_k = λ_{k+1}(T_1) (raw) or λ_{k+1}(Ψ^-½ T_1 Ψ^-½)·mean(Ψ) with Ψ = diag T_1 (whitened;
+mean Ψ = τ̄, so c = 0.1 + λ_{k+1} of the whitened T_1). Prediction: c_FD decreases with k (correct trend by construction),
+the whitened version exceeds the raw one, and the median ratio c_FD / c_e* lies in [0.5, 2] for FA, while for emu
+it is within range at k ≥ 256 only. Kill as for the τ-rule.
