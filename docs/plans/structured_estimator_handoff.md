@@ -68,6 +68,9 @@ floor first, and any new launcher needs fresh approval.
    final 0.34504, the best structured estimator so far: −4.3e-4 vs polon + θ refresh 20, −7.6e-4 vs FA + θ
    refresh 20, +1.9e-3 vs dense. Its offline step error against dense was 1.1–2.4× FA + θ's, so offline step error
    again failed to order trained arms.
+   cand + θ bracket (same code 3e42ef2c, B128, 1125 steps, final eval): at lr 0.2, c = 0 0.34563, c = 0.03 0.34499,
+   c = 0.1 0.34504, c = 0.3 0.34546; at c = 0.1, lr 0.14 0.34552, lr 0.28 0.34677. Both optima interior: lr 0.2,
+   c flat over 0.03–0.1 (as dense); θ is worth ~6e-4 over c = 0. Bracketed vs polon (0.34578): −7.9e-4.
 2. γ run landed (dense θ = tr T/n_eff, θ/τ̄ = d/n_eff: 0.021 / 0.085 / 0.34 at d = 512 / 2048 / 8192): final 0.34247
    vs constant c = 0.1125's 0.34310 (Δ = −6.3e-4, same lr 0.2, seed 0, B128, 1125 steps, refresh 200; commits
    e5759e47 vs e6c8132f). Past the frozen "γ beats the best constant" threshold (< 0.34280); the prediction (within 3e-4)
