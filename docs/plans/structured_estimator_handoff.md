@@ -34,7 +34,6 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 
 | item | where to read it | decides |
 |---|---|---|
-| cand + θ, fp32 U, c = 0.1, live θ (θ̃ re-formed every step), refresh 200 | job 7614143; group `polon_cand_theta_llama32_openmath_r256_b128`; code 705c5c89 (worktree agent-ab9cfe02757bc1d39) | vs FA + θ 0.34651 / polon + θ 0.34575 (refresh 200) |
 | γ lr bracket: dense γ at lr 0.1 / 0.4 | jobs 7614163 / 7614165; group `dense_gamma_lr_llama32_openmath_r256_b128`; pinned checkout agent-a3965fcb42e19bb67 at e5759e47 (keep detached until both finish) | whether lr 0.2 is γ's best lr |
 | Compact-state FA defect: the bf16 sketch store disagrees with q by 10–30% at top-x coordinates from refresh 1 on GPU (B128 smoke fails, fp32 passes) | `results/polon_fa_tail/lowbit/` (CPU emulation; real-row winner: fp32 until refresh 1, then resid8) | Whether the probe regeneration or int8 U in compact state, not bf16 rounding, causes the refresh-1 mismatch |
 
@@ -66,6 +65,10 @@ floor first, and any new launcher needs fresh approval.
    polon + θ 0.34547, FA + θ 0.34580. Refresh 20 vs 200: dense −1.5e-4, polon + θ −2.8e-4, FA + θ −7.1e-4.
    At refresh 20, FA + θ trails polon + θ by 3.3e-4 (it led by 1.2e-3 at step 750). Both still trail dense by
    2.5–2.9e-3, so neither the tail model nor staleness accounts for the structured-vs-dense gap.
+   cand + θ landed (fp32 U, live θ, c = 0.1, head tracked every step, refresh 200, rtxblackwell, code 3e42ef2c):
+   final 0.34504, the best structured estimator so far: −4.3e-4 vs polon + θ refresh 20, −7.6e-4 vs FA + θ
+   refresh 20, +1.9e-3 vs dense. Its offline step error against dense was 1.1–2.4× FA + θ's, so offline step error
+   again failed to order trained arms.
 2. γ run landed (dense θ = tr T/n_eff, θ/τ̄ = d/n_eff: 0.021 / 0.085 / 0.34 at d = 512 / 2048 / 8192): final 0.34247
    vs constant c = 0.1125's 0.34310 (Δ = −6.3e-4, same lr 0.2, seed 0, B128, 1125 steps, refresh 200; commits
    e5759e47 vs e6c8132f). Past the frozen "γ beats the best constant" threshold (< 0.34280); the prediction (within 3e-4)
