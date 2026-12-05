@@ -1,0 +1,1 @@
+SIDE model.layers.5.mlp.down_proj|A d=8192 s=1 γ=0.2944 emp θ*/τ̄=0.008934 (+0.00905/-0.00882) wde=0.016 wde_T1=0.005424 ratio_emp=0.0304

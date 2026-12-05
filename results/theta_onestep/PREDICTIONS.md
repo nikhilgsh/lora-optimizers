@@ -1,0 +1,28 @@
+# Predictions for the one-step θ* (written before any θ* was computed on real T)
+
+Model: D(θ) = (tr P̂T)² / tr(P̂TP̂T), P̂ = (T̂+θI)⁻¹, H ∝ T, g ~ N(0,T); Wishart deterministic equivalent gives
+θ* ≈ γ⟨t⁻¹⟩/Var(t⁻¹) when κ* ≪ t_min (linear in γ), and a sub-linear (γ^{1/4}) law in a two-level spike+bulk model
+when the bulk is noise dominated.
+
+(a) magnitude in [0.028, 0.1125]·τ̄ at d = 2048: predicted FAIL, below the basin (θ*/τ̄ ~ 0.01): the one-step
+    objective pays a bias Var(1/t) that is large for T's tiny bottom eigenvalues, pushing θ* down.
+(b) θ*/τ̄ increases with d: predicted PASS (γ = d/n_eff grows with d at similar r_eff).
+(c) θ* decreases with n_eff (r_eff ×8): predicted PASS, by less than 8× (sub-linear in γ).
+(d) θ* within 2× of γτ̄ per side: predicted FAIL on most sides (spectrum-dependent prefactor, sub-linear exponent).
+
+# Linear-shrinkage block (written before computing; added on coordinator request)
+
+T̃(β) = βT̂ + (1-β)τ̄I, reported as θ/τ̄ = (1-β)/β. Truth T̄, noise ±aD at the EMA n_eff (and n_eff×8 for (c)).
+- L1 Frobenius E‖T̃-T‖²_F (Ledoit-Wolf): θ/τ̄ = N/S with N = E‖E‖²_F, S = ‖T-τ̄I‖²_F. Prediction: median ≈ 0.0016
+  (theta_rmt P1). (a) FAIL (far below), (b) FAIL (theta_rmt medians 0.013/0.0012/0.014 by d, not monotone),
+  (c) PASS (N ∝ 1/n, exactly 8×), (d) FAIL.
+- L2 Frobenius on the bulk subspace (complement of T's top-k eigvecs; k = #{t_i > τ̄}, sensitivity k ∈ {16,64,256}):
+  θ/τ̄ = N_b/S_b. If the bulk is small next to τ̄, S_b ≈ τ̄²(d-k) and N_b ≈ N, so θ ≈ N/(τ̄ tr T) = R3 ≈ γτ̄.
+  Prediction: (a) PASS, (b) PASS, (c) PASS (exactly 8×), (d) PASS on most sides; the median ratio θ/(γτ̄) below 1
+  because N_b < N (part of the noise lives in the top-k block).
+- L3 Stein loss tr(T̃⁻¹T) - ln det(T̃⁻¹T) - d, β by direct minimization over the two noise draws.
+  Coordinator's frozen prediction: median θ/τ̄ within 2× of γτ̄. My prediction: Stein's tr(T̃⁻¹T) term is
+  unbounded where noise pushes an eigenvalue of T̂ below T's, so it asks for more ridge than the one-step objective;
+  (a) PASS, (b) PASS, (c) PASS (θ decreasing, roughly ∝ γ), (d) median within 2×: PASS, with side-to-side spread
+  smaller than the one-step θ*'s.
+- Low-rank premise: fraction of tr T in the top 1/10/64/256 eigenvalues; prediction top-64 holds > 80% at d = 2048.

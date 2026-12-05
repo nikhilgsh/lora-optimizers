@@ -1,0 +1,66 @@
+SIDE model.layers.11.mlp.down_proj|B d=2048 s=1 γ=0.0717 emp θ*/τ̄=0.04522 (+0.0464/-0.0441) wde=0.0571 wde_T1=0.04083 R5=0.05992 R3=0.07188 ratio_emp=0.63
+SIDE model.layers.11.mlp.down_proj|B d=2048 s=8 γ=0.0090 emp θ*/τ̄=0.004388 (+0.00469/-0.00411) wde=0.006549 wde_T1=0.004609 R5=0.006585 R3=0.008985 ratio_emp=0.489
+SIDE_OK model.layers.11.mlp.down_proj|B 4.8s
+SIDE model.layers.11.mlp.gate_proj|A d=2048 s=1 γ=0.0849 emp θ*/τ̄=0.009759 (+0.00999/-0.00954) wde=0.01594 wde_T1=0.01258 R5=0.01711 R3=0.08774 ratio_emp=0.115
+SIDE model.layers.11.mlp.gate_proj|A d=2048 s=8 γ=0.0106 emp θ*/τ̄=0.001008 (+0.00106/-0.000958) wde=0.001843 wde_T1=0.001422 R5=0.001848 R3=0.01097 ratio_emp=0.095
+SIDE_OK model.layers.11.mlp.gate_proj|A 4.1s
+SIDE model.layers.11.mlp.up_proj|A d=2048 s=1 γ=0.0676 emp θ*/τ̄=0.009489 (+0.00966/-0.00929) wde=0.01201 wde_T1=0.009368 R5=0.01234 R3=0.07009 ratio_emp=0.14
+SIDE model.layers.11.mlp.up_proj|A d=2048 s=8 γ=0.0084 emp θ*/τ̄=0.0009795 (+0.00104/-0.000922) wde=0.001401 wde_T1=0.001087 R5=0.001398 R3=0.008762 ratio_emp=0.116
+SIDE_OK model.layers.11.mlp.up_proj|A 4.1s
+SIDE model.layers.11.self_attn.k_proj|A d=2048 s=1 γ=0.1375 emp θ*/τ̄=0.006247 (+0.00609/-0.00642) wde=0.01228 wde_T1=0.008625 R5=0.01381 R3=0.1415 ratio_emp=0.0454
+SIDE model.layers.11.self_attn.k_proj|A d=2048 s=8 γ=0.0172 emp θ*/τ̄=0.0005387 (+0.000523/-0.000554) wde=0.001238 wde_T1=0.0008562 R5=0.001252 R3=0.01768 ratio_emp=0.0313
+SIDE_OK model.layers.11.self_attn.k_proj|A 4.1s
+SIDE model.layers.11.self_attn.k_proj|B d=512 s=1 γ=0.0655 emp θ*/τ̄=0.001139 (+0.00107/-0.00121) wde=0.002522 wde_T1=0.002222 R5=0.002667 R3=0.07329 ratio_emp=0.0174
+SIDE model.layers.11.self_attn.k_proj|B d=512 s=8 γ=0.0082 emp θ*/τ̄=0.000109 (+0.000101/-0.000117) wde=0.0002463 wde_T1=0.000217 R5=0.000246 R3=0.009161 ratio_emp=0.0133
+SIDE_OK model.layers.11.self_attn.k_proj|B 0.3s
+SIDE model.layers.11.self_attn.o_proj|A d=2048 s=1 γ=0.0832 emp θ*/τ̄=9.845e-05 (+0.000108/-8.8e-05) wde=9.12e-05 wde_T1=6.918e-05 R5=9.065e-05 R3=0.08516 ratio_emp=0.00118
+SIDE model.layers.11.self_attn.o_proj|A d=2048 s=8 γ=0.0104 emp θ*/τ̄=9.031e-06 (+1.2e-05/-6.05e-06) wde=9.396e-06 wde_T1=7.128e-06 R5=9.358e-06 R3=0.01064 ratio_emp=0.000868
+SIDE_OK model.layers.11.self_attn.o_proj|A 4.2s
+SIDE model.layers.11.self_attn.o_proj|B d=2048 s=1 γ=0.1045 emp θ*/τ̄=0.03674 (+0.0373/-0.0362) wde=0.06084 wde_T1=0.04198 R5=0.06695 R3=0.1047 ratio_emp=0.351
+SIDE model.layers.11.self_attn.o_proj|B d=2048 s=8 γ=0.0131 emp θ*/τ̄=0.003357 (+0.00346/-0.00323) wde=0.006713 wde_T1=0.004564 R5=0.006788 R3=0.01309 ratio_emp=0.257
+SIDE_OK model.layers.11.self_attn.o_proj|B 4.2s
+SIDE model.layers.11.self_attn.q_proj|A d=2048 s=1 γ=0.1106 emp θ*/τ̄=0.005751 (+0.00558/-0.00593) wde=0.01052 wde_T1=0.007789 R5=0.01151 R3=0.1165 ratio_emp=0.052
+SIDE model.layers.11.self_attn.q_proj|A d=2048 s=8 γ=0.0138 emp θ*/τ̄=0.0004832 (+0.000467/-0.000499) wde=0.001027 wde_T1=0.0007525 R5=0.001033 R3=0.01456 ratio_emp=0.0349
+SIDE_OK model.layers.11.self_attn.q_proj|A 4.1s
+SIDE model.layers.11.self_attn.q_proj|B d=2048 s=1 γ=0.1512 emp θ*/τ̄=0.0001055 (+0.000104/-0.000106) wde=0.0004105 wde_T1=0.0003007 R5=0.0004516 R3=0.1596 ratio_emp=0.000697
+SIDE model.layers.11.self_attn.q_proj|B d=2048 s=8 γ=0.0189 emp θ*/τ̄=8.932e-06 (+9.96e-06/-7.89e-06) wde=2.222e-05 wde_T1=1.628e-05 R5=2.234e-05 R3=0.01996 ratio_emp=0.000472
+SIDE_OK model.layers.11.self_attn.q_proj|B 4.1s
+SIDE model.layers.11.self_attn.v_proj|A d=2048 s=1 γ=0.1341 emp θ*/τ̄=0.00179 (+0.00181/-0.00177) wde=0.003572 wde_T1=0.002627 R5=0.004044 R3=0.1692 ratio_emp=0.0134
+SIDE model.layers.11.self_attn.v_proj|A d=2048 s=8 γ=0.0168 emp θ*/τ̄=0.0001689 (+0.000174/-0.000163) wde=0.0003826 wde_T1=0.0002756 R5=0.0003881 R3=0.02115 ratio_emp=0.0101
+SIDE_OK model.layers.11.self_attn.v_proj|A 4.2s
+SIDE model.layers.11.self_attn.v_proj|B d=512 s=1 γ=0.0233 emp θ*/τ̄=0.01192 (+0.012/-0.0119) wde=0.009279 wde_T1=0.008222 R5=0.009084 R3=0.02336 ratio_emp=0.512
+SIDE model.layers.11.self_attn.v_proj|B d=512 s=8 γ=0.0029 emp θ*/τ̄=0.001312 (+0.00128/-0.00134) wde=0.001068 wde_T1=0.0009522 R5=0.001065 R3=0.00292 ratio_emp=0.451
+SIDE_OK model.layers.11.self_attn.v_proj|B 0.2s
+SIDE model.layers.5.mlp.down_proj|B d=2048 s=1 γ=0.0734 emp θ*/τ̄=0.03977 (+0.0397/-0.0399) wde=0.05538 wde_T1=0.04076 R5=0.05846 R3=0.07353 ratio_emp=0.542
+SIDE model.layers.5.mlp.down_proj|B d=2048 s=8 γ=0.0092 emp θ*/τ̄=0.004001 (+0.00399/-0.00402) wde=0.006435 wde_T1=0.004635 R5=0.006448 R3=0.009191 ratio_emp=0.436
+SIDE_OK model.layers.5.mlp.down_proj|B 4.2s
+SIDE model.layers.5.mlp.gate_proj|A d=2048 s=1 γ=0.0715 emp θ*/τ̄=0.00722 (+0.00723/-0.00721) wde=0.01018 wde_T1=0.008129 R5=0.01063 R3=0.07487 ratio_emp=0.101
+SIDE model.layers.5.mlp.gate_proj|A d=2048 s=8 γ=0.0089 emp θ*/τ̄=0.0007613 (+0.000766/-0.000756) wde=0.001192 wde_T1=0.0009411 R5=0.001196 R3=0.009359 ratio_emp=0.0852
+SIDE_OK model.layers.5.mlp.gate_proj|A 4.1s
+SIDE model.layers.5.mlp.up_proj|A d=2048 s=1 γ=0.0753 emp θ*/τ̄=0.006212 (+0.00621/-0.00622) wde=0.008885 wde_T1=0.007094 R5=0.009342 R3=0.08071 ratio_emp=0.0825
+SIDE model.layers.5.mlp.up_proj|A d=2048 s=8 γ=0.0094 emp θ*/τ̄=0.0006497 (+0.000654/-0.000646) wde=0.001043 wde_T1=0.0008193 R5=0.001046 R3=0.01009 ratio_emp=0.069
+SIDE_OK model.layers.5.mlp.up_proj|A 4.3s
+SIDE model.layers.5.self_attn.k_proj|A d=2048 s=1 γ=0.0927 emp θ*/τ̄=0.002999 (+0.003/-0.003) wde=0.003577 wde_T1=0.002515 R5=0.003679 R3=0.1008 ratio_emp=0.0324
+SIDE model.layers.5.self_attn.k_proj|A d=2048 s=8 γ=0.0116 emp θ*/τ̄=0.0002617 (+0.000264/-0.00026) wde=0.0003802 wde_T1=0.0002676 R5=0.0003815 R3=0.0126 ratio_emp=0.0226
+SIDE_OK model.layers.5.self_attn.k_proj|A 4.2s
+SIDE model.layers.5.self_attn.k_proj|B d=512 s=1 γ=0.0718 emp θ*/τ̄=0.001697 (+0.00151/-0.00188) wde=0.004956 wde_T1=0.00434 R5=0.005433 R3=0.07732 ratio_emp=0.0236
+SIDE model.layers.5.self_attn.k_proj|B d=512 s=8 γ=0.0090 emp θ*/τ̄=0.0001374 (+9.16e-05/-0.000182) wde=0.0004326 wde_T1=0.0003878 R5=0.0004347 R3=0.009665 ratio_emp=0.0153
+SIDE_OK model.layers.5.self_attn.k_proj|B 0.3s
+SIDE model.layers.5.self_attn.o_proj|A d=2048 s=1 γ=0.0837 emp θ*/τ̄=0.000188 (+0.000182/-0.000193) wde=0.0002952 wde_T1=0.0002455 R5=0.0003017 R3=0.09079 ratio_emp=0.00225
+SIDE model.layers.5.self_attn.o_proj|A d=2048 s=8 γ=0.0105 emp θ*/τ̄=1.637e-05 (+1.52e-05/-1.75e-05) wde=2.429e-05 wde_T1=2.056e-05 R5=2.428e-05 R3=0.01135 ratio_emp=0.00157
+SIDE_OK model.layers.5.self_attn.o_proj|A 4.1s
+SIDE model.layers.5.self_attn.o_proj|B d=2048 s=1 γ=0.1203 emp θ*/τ̄=0.02121 (+0.021/-0.0214) wde=0.06775 wde_T1=0.04727 R5=0.07892 R3=0.1205 ratio_emp=0.176
+SIDE model.layers.5.self_attn.o_proj|B d=2048 s=8 γ=0.0150 emp θ*/τ̄=0.0007155 (+0.000731/-0.0007) wde=0.002082 wde_T1=0.001625 R5=0.002108 R3=0.01506 ratio_emp=0.0476
+SIDE_OK model.layers.5.self_attn.o_proj|B 4.1s
+SIDE model.layers.5.self_attn.q_proj|A d=2048 s=1 γ=0.0862 emp θ*/τ̄=0.002817 (+0.00282/-0.00281) wde=0.003924 wde_T1=0.002992 R5=0.004095 R3=0.09342 ratio_emp=0.0327
+SIDE model.layers.5.self_attn.q_proj|A d=2048 s=8 γ=0.0108 emp θ*/τ̄=0.0002507 (+0.000253/-0.000249) wde=0.0004054 wde_T1=0.0003093 R5=0.0004064 R3=0.01168 ratio_emp=0.0233
+SIDE_OK model.layers.5.self_attn.q_proj|A 4.1s
+SIDE model.layers.5.self_attn.q_proj|B d=2048 s=1 γ=0.1521 emp θ*/τ̄=0.0002633 (+0.000262/-0.000265) wde=0.001734 wde_T1=0.001314 R5=0.002043 R3=0.1598 ratio_emp=0.00173
+SIDE model.layers.5.self_attn.q_proj|B d=2048 s=8 γ=0.0190 emp θ*/τ̄=1.347e-05 (+1.25e-05/-1.43e-05) wde=5.391e-05 wde_T1=4.458e-05 R5=5.432e-05 R3=0.01998 ratio_emp=0.000709
+SIDE_OK model.layers.5.self_attn.q_proj|B 4.0s
+SIDE model.layers.5.self_attn.v_proj|A d=2048 s=1 γ=0.0658 emp θ*/τ̄=0.001134 (+0.00113/-0.00114) wde=0.001046 wde_T1=0.0007751 R5=0.001035 R3=0.08097 ratio_emp=0.0172
+SIDE model.layers.5.self_attn.v_proj|A d=2048 s=8 γ=0.0082 emp θ*/τ̄=0.0001068 (+0.000105/-0.000109) wde=0.0001186 wde_T1=8.738e-05 R5=0.0001182 R3=0.01012 ratio_emp=0.013
+SIDE_OK model.layers.5.self_attn.v_proj|A 4.2s
+SIDE model.layers.5.self_attn.v_proj|B d=512 s=1 γ=0.0266 emp θ*/τ̄=0.03099 (+0.0305/-0.0315) wde=0.03837 wde_T1=0.03303 R5=0.0388 R3=0.02665 ratio_emp=1.17
+SIDE model.layers.5.self_attn.v_proj|B d=512 s=8 γ=0.0033 emp θ*/τ̄=0.003451 (+0.00333/-0.00358) wde=0.004635 wde_T1=0.003991 R5=0.004619 R3=0.003331 ratio_emp=1.04
+SIDE_OK model.layers.5.self_attn.v_proj|B 0.3s

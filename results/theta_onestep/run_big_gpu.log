@@ -1,0 +1,12 @@
+SIDE model.layers.11.mlp.gate_proj|B d=8192 s=1 γ=0.3367 emp θ*/τ̄=0.01161 (+0.0119/-0.0113) wde=0.05121 wde_T1=0.01412 R5=0.06754 R3=0.3374 ratio_emp=0.0345
+SIDE model.layers.11.mlp.gate_proj|B d=8192 s=8 γ=0.0421 emp θ*/τ̄=0.0005807 (+0.000599/-0.000563) wde=0.001744 wde_T1=0.0004256 R5=0.001794 R3=0.04217 ratio_emp=0.0138
+SIDE_OK model.layers.11.mlp.gate_proj|B 32.8s
+SIDE model.layers.11.mlp.up_proj|B d=8192 s=1 γ=0.3010 emp θ*/τ̄=0.0203 (+0.0209/-0.0197) wde=0.04314 wde_T1=0.01267 R5=0.05177 R3=0.3016 ratio_emp=0.0674
+SIDE model.layers.11.mlp.up_proj|B d=8192 s=8 γ=0.0376 emp θ*/τ̄=0.001411 (+0.00147/-0.00136) wde=0.00336 wde_T1=0.0006472 R5=0.003446 R3=0.0377 ratio_emp=0.0375
+SIDE_OK model.layers.11.mlp.up_proj|B 27.5s
+SIDE model.layers.5.mlp.gate_proj|B d=8192 s=1 γ=0.3385 emp θ*/τ̄=0.008495 (+0.00859/-0.0084) wde=0.03872 wde_T1=0.0112 R5=0.05054 R3=0.34 ratio_emp=0.0251
+SIDE model.layers.5.mlp.gate_proj|B d=8192 s=8 γ=0.0423 emp θ*/τ̄=0.0003757 (+0.000382/-0.000368) wde=0.001145 wde_T1=0.0002961 R5=0.001181 R3=0.0425 ratio_emp=0.00888
+SIDE_OK model.layers.5.mlp.gate_proj|B 28.4s
+SIDE model.layers.5.mlp.up_proj|B d=8192 s=1 γ=0.3262 emp θ*/τ̄=0.02133 (+0.0215/-0.0211) wde=0.04762 wde_T1=0.01567 R5=0.05966 R3=0.327 ratio_emp=0.0654
+SIDE model.layers.5.mlp.up_proj|B d=8192 s=8 γ=0.0408 emp θ*/τ̄=0.001547 (+0.00158/-0.00152) wde=0.00389 wde_T1=0.0007537 R5=0.004011 R3=0.04088 ratio_emp=0.0379
+SIDE_OK model.layers.5.mlp.up_proj|B 31.7s

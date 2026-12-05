@@ -1,0 +1,6 @@
+SIDE model.layers.5.mlp.down_proj|A d=8192 s=1 γ=0.2944 emp θ*/τ̄=0.008934 (+0.00905/-0.00882) wde=0.016 wde_T1=0.005424 R5=0.01917 R3=0.3061 ratio_emp=0.0304
+SIDE model.layers.5.mlp.down_proj|A d=8192 s=8 γ=0.0368 emp θ*/τ̄=0.0006541 (+0.000672/-0.000636) wde=0.001346 wde_T1=0.0002978 R5=0.001381 R3=0.03826 ratio_emp=0.0178
+SIDE_OK model.layers.5.mlp.down_proj|A 331.4s
+SIDE model.layers.11.mlp.down_proj|A d=8192 s=1 γ=0.2622 emp θ*/τ̄=0.01361 (+0.0139/-0.0133) wde=0.02086 wde_T1=0.006158 R5=0.02357 R3=0.2678 ratio_emp=0.0519
+SIDE model.layers.11.mlp.down_proj|A d=8192 s=8 γ=0.0328 emp θ*/τ̄=0.0009754 (+0.00101/-0.000943) wde=0.001823 wde_T1=0.0003679 R5=0.001857 R3=0.03347 ratio_emp=0.0298
+SIDE_OK model.layers.11.mlp.down_proj|A 358.1s

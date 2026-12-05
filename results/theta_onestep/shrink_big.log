@@ -1,0 +1,18 @@
+SHRINK model.layers.5.mlp.down_proj|A d=8192 s=1 γ=0.2944 k_flat=945 L1=0.0009377 L2_flat=0.007529 L2_k16=0.01641 L2_k64=0.02854 L2_k256=0.02897 L3=0.0109 L3s=0.008591
+SHRINK model.layers.5.mlp.down_proj|A d=8192 s=8 γ=0.03679 k_flat=945 L1=0.0001172 L2_flat=0.0009411 L2_k16=0.002051 L2_k64=0.003568 L2_k256=0.003621 L3=0.0009517 L3s=0.000712
+SHRINK_OK model.layers.5.mlp.down_proj|A top1/10/64/256 = [0.191, 0.317, 0.51, 0.686] 18.7s
+SHRINK model.layers.11.mlp.down_proj|A d=8192 s=1 γ=0.2622 k_flat=1032 L1=0.001543 L2_flat=0.01031 L2_k16=0.0206 L2_k64=0.0367 L2_k256=0.03983 L3=0.01635 L3s=0.01335
+SHRINK model.layers.11.mlp.down_proj|A d=8192 s=8 γ=0.03277 k_flat=1032 L1=0.0001929 L2_flat=0.001288 L2_k16=0.002575 L2_k64=0.004588 L2_k256=0.004979 L3=0.00142 L3s=0.001084
+SHRINK_OK model.layers.11.mlp.down_proj|A top1/10/64/256 = [0.133, 0.268, 0.464, 0.643] 17.9s
+SHRINK model.layers.11.mlp.gate_proj|B d=8192 s=1 γ=0.3367 k_flat=1828 L1=0.0212 L2_flat=0.0257 L2_k16=0.06975 L2_k64=0.1082 L2_k256=0.1407 L3=0.02377 L3s=0.01179
+SHRINK model.layers.11.mlp.gate_proj|B d=8192 s=8 γ=0.04208 k_flat=1828 L1=0.002649 L2_flat=0.003213 L2_k16=0.008718 L2_k64=0.01353 L2_k256=0.01759 L3=0.001293 L3s=0.0007022
+SHRINK_OK model.layers.11.mlp.gate_proj|B top1/10/64/256 = [0.032, 0.09, 0.222, 0.395] 16.5s
+SHRINK model.layers.11.mlp.up_proj|B d=8192 s=1 γ=0.301 k_flat=1573 L1=0.02048 L2_flat=0.01927 L2_k16=0.04916 L2_k64=0.0741 L2_k256=0.09493 L3=0.02993 L3s=0.02173
+SHRINK model.layers.11.mlp.up_proj|B d=8192 s=8 γ=0.03763 k_flat=1573 L1=0.002559 L2_flat=0.002409 L2_k16=0.006145 L2_k64=0.009263 L2_k256=0.01187 L3=0.002394 L3s=0.00168
+SHRINK_OK model.layers.11.mlp.up_proj|B top1/10/64/256 = [0.026, 0.086, 0.236, 0.436] 16.3s
+SHRINK model.layers.5.mlp.gate_proj|B d=8192 s=1 γ=0.3385 k_flat=1575 L1=0.009664 L2_flat=0.02001 L2_k16=0.04125 L2_k64=0.09404 L2_k256=0.1091 L3=0.01732 L3s=0.008089
+SHRINK model.layers.5.mlp.gate_proj|B d=8192 s=8 γ=0.04231 k_flat=1575 L1=0.001208 L2_flat=0.002502 L2_k16=0.005157 L2_k64=0.01176 L2_k256=0.01364 L3=0.0008629 L3s=0.0004519
+SHRINK_OK model.layers.5.mlp.gate_proj|B top1/10/64/256 = [0.046, 0.15, 0.336, 0.487] 16.3s
+SHRINK model.layers.5.mlp.up_proj|B d=8192 s=1 γ=0.3262 k_flat=1535 L1=0.01694 L2_flat=0.01774 L2_k16=0.05074 L2_k64=0.06992 L2_k256=0.08604 L3=0.02939 L3s=0.02246
+SHRINK model.layers.5.mlp.up_proj|B d=8192 s=8 γ=0.04078 k_flat=1535 L1=0.002118 L2_flat=0.002217 L2_k16=0.006342 L2_k64=0.00874 L2_k256=0.01076 L3=0.002454 L3s=0.001793
+SHRINK_OK model.layers.5.mlp.up_proj|B top1/10/64/256 = [0.034, 0.099, 0.244, 0.446] 16.4s

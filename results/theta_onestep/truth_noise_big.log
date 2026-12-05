@@ -1,0 +1,3 @@
+model.layers.5.mlp.down_proj|A d=8192 θ*/τ̄ true-spectrum 0.016 | plug-in(T̄-noise) 0.004448 (0.28x) | plug-in(T1-noise) 0.001705 (0.11x) | extrapolated 0.01161 (0.73x)
+model.layers.11.mlp.down_proj|A d=8192 θ*/τ̄ true-spectrum 0.02086 | plug-in(T̄-noise) 0.006535 (0.31x) | plug-in(T1-noise) 0.0005464 (0.03x) | extrapolated 0.07816 (3.75x)
+model.layers.11.mlp.gate_proj|B d=8192 θ*/τ̄ true-spectrum 0.05121 | plug-in(T̄-noise) 0.009745 (0.19x) | plug-in(T1-noise) 0.01202 (0.23x) | extrapolated 0.007898 (0.15x)

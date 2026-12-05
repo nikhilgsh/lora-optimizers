@@ -1,0 +1,66 @@
+SHRINK model.layers.11.mlp.down_proj|B d=2048 s=1 γ=0.07174 k_flat=532 L1=0.02508 L2_flat=0.02209 L2_k16=0.04569 L2_k64=0.06662 L2_k256=0.05346 L3=0.04474 L3s=0.0447
+SHRINK model.layers.11.mlp.down_proj|B d=2048 s=8 γ=0.008968 k_flat=532 L1=0.003135 L2_flat=0.002761 L2_k16=0.005712 L2_k64=0.008328 L2_k256=0.006682 L3=0.004876 L3s=0.004655
+SHRINK_OK model.layers.11.mlp.down_proj|B top1/10/64/256 = [0.016, 0.082, 0.256, 0.498] 9.6s
+SHRINK model.layers.11.mlp.gate_proj|A d=2048 s=1 γ=0.08489 k_flat=330 L1=0.001297 L2_flat=0.005513 L2_k16=0.01614 L2_k64=0.01905 L2_k256=0.007831 L3=0.01 L3s=0.009562
+SHRINK model.layers.11.mlp.gate_proj|A d=2048 s=8 γ=0.01061 k_flat=330 L1=0.0001621 L2_flat=0.0006892 L2_k16=0.002018 L2_k64=0.002382 L2_k256=0.0009789 L3=0.001133 L3s=0.00105
+SHRINK_OK model.layers.11.mlp.gate_proj|A top1/10/64/256 = [0.171, 0.317, 0.522, 0.735] 4.2s
+SHRINK model.layers.11.mlp.up_proj|A d=2048 s=1 γ=0.06757 k_flat=322 L1=0.0009273 L2_flat=0.005321 L2_k16=0.01493 L2_k64=0.01808 L2_k256=0.007277 L3=0.009641 L3s=0.009229
+SHRINK model.layers.11.mlp.up_proj|A d=2048 s=8 γ=0.008446 k_flat=322 L1=0.0001159 L2_flat=0.0006652 L2_k16=0.001867 L2_k64=0.00226 L2_k256=0.0009096 L3=0.001093 L3s=0.001012
+SHRINK_OK model.layers.11.mlp.up_proj|A top1/10/64/256 = [0.182, 0.331, 0.534, 0.742] 4.8s
+SHRINK model.layers.11.self_attn.k_proj|A d=2048 s=1 γ=0.1375 k_flat=258 L1=0.002449 L2_flat=0.004427 L2_k16=0.01616 L2_k64=0.01786 L2_k256=0.004483 L3=0.007312 L3s=0.006261
+SHRINK model.layers.11.self_attn.k_proj|A d=2048 s=8 γ=0.01719 k_flat=258 L1=0.0003061 L2_flat=0.0005534 L2_k16=0.00202 L2_k64=0.002233 L2_k256=0.0005603 L3=0.0007423 L3s=0.0005922
+SHRINK_OK model.layers.11.self_attn.k_proj|A top1/10/64/256 = [0.144, 0.356, 0.631, 0.828] 4.5s
+SHRINK model.layers.11.self_attn.k_proj|B d=512 s=1 γ=0.06553 k_flat=33 L1=0.001229 L2_flat=0.00199 L2_k16=0.003241 L2_k64=0.001007 L2_k256=6.902e-05 L3=0.001526 L3s=0.001073
+SHRINK model.layers.11.self_attn.k_proj|B d=512 s=8 γ=0.008191 k_flat=33 L1=0.0001536 L2_flat=0.0002488 L2_k16=0.0004052 L2_k64=0.0001259 L2_k256=8.628e-06 L3=0.0001626 L3s=0.0001127
+SHRINK_OK model.layers.11.self_attn.k_proj|B top1/10/64/256 = [0.289, 0.741, 0.866, 0.969] 0.1s
+SHRINK model.layers.11.self_attn.o_proj|A d=2048 s=1 γ=0.08322 k_flat=311 L1=0.001827 L2_flat=0.00386 L2_k16=0.01428 L2_k64=0.0176 L2_k256=0.00535 L3=0.0001511 L3s=7.989e-05
+SHRINK model.layers.11.self_attn.o_proj|A d=2048 s=8 γ=0.0104 k_flat=311 L1=0.0002284 L2_flat=0.0004825 L2_k16=0.001786 L2_k64=0.0022 L2_k256=0.0006687 L3=1.437e-05 L3s=8.256e-06
+SHRINK_OK model.layers.11.self_attn.o_proj|A top1/10/64/256 = [0.132, 0.3, 0.555, 0.786] 4.2s
+SHRINK model.layers.11.self_attn.o_proj|B d=2048 s=1 γ=0.1045 k_flat=539 L1=0.03778 L2_flat=0.02174 L2_k16=0.06237 L2_k64=0.08159 L2_k256=0.05975 L3=0.04171 L3s=0.03794
+SHRINK model.layers.11.self_attn.o_proj|B d=2048 s=8 γ=0.01306 k_flat=539 L1=0.004722 L2_flat=0.002717 L2_k16=0.007797 L2_k64=0.0102 L2_k256=0.007468 L3=0.004349 L3s=0.003789
+SHRINK_OK model.layers.11.self_attn.o_proj|B top1/10/64/256 = [0.011, 0.079, 0.254, 0.512] 3.9s
+SHRINK model.layers.11.self_attn.q_proj|A d=2048 s=1 γ=0.1106 k_flat=256 L1=0.001083 L2_flat=0.004184 L2_k16=0.01693 L2_k64=0.01579 L2_k256=0.004184 L3=0.006718 L3s=0.005699
+SHRINK model.layers.11.self_attn.q_proj|A d=2048 s=8 γ=0.01383 k_flat=256 L1=0.0001354 L2_flat=0.000523 L2_k16=0.002116 L2_k64=0.001974 L2_k256=0.000523 L3=0.0006738 L3s=0.0005277
+SHRINK_OK model.layers.11.self_attn.q_proj|A top1/10/64/256 = [0.216, 0.399, 0.636, 0.822] 3.5s
+SHRINK model.layers.11.self_attn.q_proj|B d=2048 s=1 γ=0.1512 k_flat=178 L1=0.001416 L2_flat=0.003361 L2_k16=0.01493 L2_k64=0.0111 L2_k256=0.001847 L3=0.0002602 L3s=0.000105
+SHRINK model.layers.11.self_attn.q_proj|B d=2048 s=8 γ=0.01891 k_flat=178 L1=0.000177 L2_flat=0.0004201 L2_k16=0.001866 L2_k64=0.001387 L2_k256=0.0002308 L3=2.027e-05 L3s=9.841e-06
+SHRINK_OK model.layers.11.self_attn.q_proj|B top1/10/64/256 = [0.177, 0.543, 0.768, 0.889] 3.4s
+SHRINK model.layers.11.self_attn.v_proj|A d=2048 s=1 γ=0.1341 k_flat=104 L1=0.0003162 L2_flat=0.0009956 L2_k16=0.003728 L2_k64=0.001601 L2_k256=0.0003035 L3=0.001929 L3s=0.001751
+SHRINK model.layers.11.self_attn.v_proj|A d=2048 s=8 γ=0.01676 k_flat=104 L1=3.953e-05 L2_flat=0.0001245 L2_k16=0.0004661 L2_k64=0.0002001 L2_k256=3.794e-05 L3=0.0002089 L3s=0.0001794
+SHRINK_OK model.layers.11.self_attn.v_proj|A top1/10/64/256 = [0.47, 0.772, 0.878, 0.945] 3.3s
+SHRINK model.layers.11.self_attn.v_proj|B d=512 s=1 γ=0.02327 k_flat=165 L1=0.02308 L2_flat=0.01143 L2_k16=0.03103 L2_k64=0.03107 L2_k256=0.003991 L3=0.01211 L3s=0.01047
+SHRINK model.layers.11.self_attn.v_proj|B d=512 s=8 γ=0.002909 k_flat=165 L1=0.002884 L2_flat=0.001429 L2_k16=0.003879 L2_k64=0.003883 L2_k256=0.0004989 L3=0.0014 L3s=0.001207
+SHRINK_OK model.layers.11.self_attn.v_proj|B top1/10/64/256 = [0.017, 0.106, 0.392, 0.807] 0.1s
+SHRINK model.layers.5.mlp.down_proj|B d=2048 s=1 γ=0.07337 k_flat=573 L1=0.0224 L2_flat=0.0206 L2_k16=0.05854 L2_k64=0.07028 L2_k256=0.05545 L3=0.04177 L3s=0.03993
+SHRINK model.layers.5.mlp.down_proj|B d=2048 s=8 γ=0.009172 k_flat=573 L1=0.002799 L2_flat=0.002575 L2_k16=0.007317 L2_k64=0.008785 L2_k256=0.006932 L3=0.004613 L3s=0.00429
+SHRINK_OK model.layers.5.mlp.down_proj|B top1/10/64/256 = [0.024, 0.087, 0.228, 0.473] 3.3s
+SHRINK model.layers.5.mlp.gate_proj|A d=2048 s=1 γ=0.07146 k_flat=298 L1=0.0007744 L2_flat=0.003889 L2_k16=0.01052 L2_k64=0.01302 L2_k256=0.004793 L3=1e-06 L3s=1e-06
+SHRINK model.layers.5.mlp.gate_proj|A d=2048 s=8 γ=0.008933 k_flat=298 L1=9.68e-05 L2_flat=0.0004861 L2_k16=0.001316 L2_k64=0.001628 L2_k256=0.0005991 L3=1e-06 L3s=1e-06
+SHRINK_OK model.layers.5.mlp.gate_proj|A top1/10/64/256 = [0.208, 0.352, 0.57, 0.774] 3.2s
+SHRINK model.layers.5.mlp.up_proj|A d=2048 s=1 γ=0.07531 k_flat=270 L1=0.0005525 L2_flat=0.003466 L2_k16=0.01048 L2_k64=0.01156 L2_k256=0.003734 L3=1e-06 L3s=1e-06
+SHRINK model.layers.5.mlp.up_proj|A d=2048 s=8 γ=0.009413 k_flat=270 L1=6.907e-05 L2_flat=0.0004332 L2_k16=0.001309 L2_k64=0.001445 L2_k256=0.0004668 L3=1e-06 L3s=1e-06
+SHRINK_OK model.layers.5.mlp.up_proj|A top1/10/64/256 = [0.259, 0.409, 0.615, 0.801] 3.3s
+SHRINK model.layers.5.self_attn.k_proj|A d=2048 s=1 γ=0.0927 k_flat=195 L1=0.0005654 L2_flat=0.002325 L2_k16=0.009443 L2_k64=0.008348 L2_k256=0.001492 L3=0.003544 L3s=0.002927
+SHRINK model.layers.5.self_attn.k_proj|A d=2048 s=8 γ=0.01159 k_flat=195 L1=7.067e-05 L2_flat=0.0002907 L2_k16=0.00118 L2_k64=0.001044 L2_k256=0.0001865 L3=0.0003641 L3s=0.0002843
+SHRINK_OK model.layers.5.self_attn.k_proj|A top1/10/64/256 = [0.279, 0.497, 0.74, 0.894] 3.2s
+SHRINK model.layers.5.self_attn.k_proj|B d=512 s=1 γ=0.07177 k_flat=39 L1=0.002001 L2_flat=0.001389 L2_k16=0.003223 L2_k64=0.0007042 L2_k256=3.52e-05 L3=0.002149 L3s=0.001716
+SHRINK model.layers.5.self_attn.k_proj|B d=512 s=8 γ=0.008971 k_flat=39 L1=0.0002501 L2_flat=0.0001736 L2_k16=0.0004029 L2_k64=8.803e-05 L2_k256=4.401e-06 L3=0.0002186 L3s=0.0001608
+SHRINK_OK model.layers.5.self_attn.k_proj|B top1/10/64/256 = [0.164, 0.758, 0.896, 0.977] 0.1s
+SHRINK model.layers.5.self_attn.o_proj|A d=2048 s=1 γ=0.08366 k_flat=196 L1=0.0005232 L2_flat=0.001651 L2_k16=0.007016 L2_k64=0.005473 L2_k256=0.001092 L3=0.0003337 L3s=0.0001618
+SHRINK model.layers.5.self_attn.o_proj|A d=2048 s=8 γ=0.01046 k_flat=196 L1=6.54e-05 L2_flat=0.0002064 L2_k16=0.000877 L2_k64=0.0006841 L2_k256=0.0001366 L3=2.941e-05 L3s=1.613e-05
+SHRINK_OK model.layers.5.self_attn.o_proj|A top1/10/64/256 = [0.265, 0.536, 0.748, 0.888] 3.4s
+SHRINK model.layers.5.self_attn.o_proj|B d=2048 s=1 γ=0.1203 k_flat=565 L1=0.04761 L2_flat=0.02055 L2_k16=0.07682 L2_k64=0.08805 L2_k256=0.06087 L3=0.02541 L3s=0.01454
+SHRINK model.layers.5.self_attn.o_proj|B d=2048 s=8 γ=0.01504 k_flat=565 L1=0.005951 L2_flat=0.002569 L2_k16=0.009602 L2_k64=0.01101 L2_k256=0.007609 L3=0.001365 L3s=0.0008218
+SHRINK_OK model.layers.5.self_attn.o_proj|B top1/10/64/256 = [0.015, 0.075, 0.234, 0.493] 3.1s
+SHRINK model.layers.5.self_attn.q_proj|A d=2048 s=1 γ=0.08616 k_flat=208 L1=0.0005445 L2_flat=0.002149 L2_k16=0.008145 L2_k64=0.007864 L2_k256=0.001541 L3=0.00331 L3s=0.002734
+SHRINK model.layers.5.self_attn.q_proj|A d=2048 s=8 γ=0.01077 k_flat=208 L1=6.806e-05 L2_flat=0.0002687 L2_k16=0.001018 L2_k64=0.000983 L2_k256=0.0001926 L3=0.0003441 L3s=0.0002699
+SHRINK_OK model.layers.5.self_attn.q_proj|A top1/10/64/256 = [0.28, 0.451, 0.714, 0.882] 3.3s
+SHRINK model.layers.5.self_attn.q_proj|B d=2048 s=1 γ=0.1521 k_flat=130 L1=0.001552 L2_flat=0.002107 L2_k16=0.00657 L2_k64=0.004887 L2_k256=0.0007149 L3=0.0006913 L3s=0.0002516
+SHRINK model.layers.5.self_attn.q_proj|B d=2048 s=8 γ=0.01902 k_flat=130 L1=0.000194 L2_flat=0.0002634 L2_k16=0.0008212 L2_k64=0.0006109 L2_k256=8.937e-05 L3=3.763e-05 L3s=1.672e-05
+SHRINK_OK model.layers.5.self_attn.q_proj|B top1/10/64/256 = [0.152, 0.561, 0.837, 0.925] 3.5s
+SHRINK model.layers.5.self_attn.v_proj|A d=2048 s=1 γ=0.06584 k_flat=111 L1=0.0001723 L2_flat=0.0007252 L2_k16=0.003556 L2_k64=0.001391 L2_k256=0.0002088 L3=0.001287 L3s=0.001101
+SHRINK model.layers.5.self_attn.v_proj|A d=2048 s=8 γ=0.00823 k_flat=111 L1=2.154e-05 L2_flat=9.065e-05 L2_k16=0.0004445 L2_k64=0.0001739 L2_k256=2.61e-05 L3=0.0001381 L3s=0.0001131
+SHRINK_OK model.layers.5.self_attn.v_proj|A top1/10/64/256 = [0.432, 0.741, 0.882, 0.954] 3.6s
+SHRINK model.layers.5.self_attn.v_proj|B d=512 s=1 γ=0.02656 k_flat=180 L1=0.03562 L2_flat=0.01612 L2_k16=0.05198 L2_k64=0.05037 L2_k256=0.0065 L3=0.03289 L3s=0.03137
+SHRINK model.layers.5.self_attn.v_proj|B d=512 s=8 γ=0.003319 k_flat=180 L1=0.004453 L2_flat=0.002014 L2_k16=0.006498 L2_k64=0.006296 L2_k256=0.0008125 L3=0.003852 L3s=0.003638
+SHRINK_OK model.layers.5.self_attn.v_proj|B top1/10/64/256 = [0.016, 0.093, 0.348, 0.776] 0.1s

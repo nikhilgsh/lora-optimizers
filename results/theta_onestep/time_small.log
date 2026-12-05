@@ -1,0 +1,6 @@
+SIDE model.layers.11.self_attn.k_proj|B d=512 s=1 γ=0.0655 emp θ*/τ̄=0.001139 (+0.00107/-0.00121) wde=0.002522 wde_T1=0.002222 ratio_emp=0.0174
+SIDE model.layers.11.self_attn.k_proj|B d=512 s=8 γ=0.0082 emp θ*/τ̄=0.000109 (+0.0001/-0.000117) wde=0.0002463 wde_T1=0.000217 ratio_emp=0.0133
+SIDE_OK model.layers.11.self_attn.k_proj|B 0.2s
+SIDE model.layers.5.self_attn.q_proj|A d=2048 s=1 γ=0.0862 emp θ*/τ̄=0.002817 (+0.00282/-0.00281) wde=0.003924 wde_T1=0.002992 ratio_emp=0.0327
+SIDE model.layers.5.self_attn.q_proj|A d=2048 s=8 γ=0.0108 emp θ*/τ̄=0.0002507 (+0.000253/-0.000249) wde=0.0004054 wde_T1=0.0003093 ratio_emp=0.0233
+SIDE_OK model.layers.5.self_attn.q_proj|A 4.9s
