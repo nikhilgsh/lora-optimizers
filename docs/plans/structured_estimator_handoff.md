@@ -73,6 +73,10 @@ floor first, and any new launcher needs fresh approval.
    c flat over 0.03–0.1 (as dense); θ is worth ~6e-4 over c = 0. Bracketed vs polon (0.34578): −7.9e-4.
    int8 tracked U (`--lowrank_track_u_dtype int8`, else identical to the c = 0.1 cell, commit 2c9071f4): final 0.34503
    vs fp32 U 0.34504 (Δ −1.3e-5, same seed; same-seed spread 1.1e-4 at step 1125), so int8 U costs nothing measurable.
+   cand + γ (`--damped_theta_rule trace`, θ = κ·tr T/24079 per side, lr 0.2, B128, code f11b2cc1; final eval): κ 0.5
+   0.34516, κ 1 0.34527, κ 2 0.34555, vs cand's best constant c = 0.03 0.34499. The frozen kill (κ 1 > 0.34521) fired:
+   γ does not beat the constant on cand (+2.8e-4, 2.5× the same-seed spread), and κ's optimum is at or below the 0.5
+   edge (unbracketed). Dense γ's −6.3e-4 win does not transfer to cand at this lr.
 2. γ run landed (dense θ = tr T/n_eff, θ/τ̄ = d/n_eff: 0.021 / 0.085 / 0.34 at d = 512 / 2048 / 8192): final 0.34247
    vs constant c = 0.1125's 0.34310 (Δ = −6.3e-4, same lr 0.2, seed 0, B128, 1125 steps, refresh 200; commits
    e5759e47 vs e6c8132f). Past the frozen "γ beats the best constant" threshold (< 0.34280); the prediction (within 3e-4)
