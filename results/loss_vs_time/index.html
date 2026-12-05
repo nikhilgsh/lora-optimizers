@@ -1,0 +1,231 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.lvt { display: flex; flex-direction: column; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.lvt h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+.lvt h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-sm); }
+.lvt .lead { font-size: var(--cds-font-size-body); margin: 0; max-width: 62em; }
+.lvt .lead b { font-variant-numeric: tabular-nums; }
+.lvt .muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.lvt .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); }
+.lvt .controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; margin-bottom: var(--cds-gap-sm); }
+.lvt .controls label { display: flex; gap: var(--cds-gap-xs); align-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.lvt .legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm) var(--cds-gap-md); margin: var(--cds-gap-sm) 0; font-size: var(--cds-font-size-caption); }
+.lvt .legend span.sw { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.lvt .chartbox { position: relative; min-height: 380px; }
+.lvt .chartbox svg text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.lvt .tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 8px; font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.lvt .tablewrap { overflow-x: auto; }
+.lvt table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-body); }
+.lvt th, .lvt td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--color-border-line); }
+.lvt th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.lvt td.num, .lvt th.num { text-align: right; }
+.lvt details summary { cursor: pointer; color: var(--color-fg-muted); }
+.lvt details ul { margin: var(--cds-gap-sm) 0 0; padding-left: 1.2em; }
+</style>
+
+<div class="lvt" data-read lang="en">
+  <header id="title">
+    <h1>Eval loss over training: dense metric, structured estimators, DiMuon and AdamW</h1>
+    <p class="lead" id="takeaway">Among the structured estimators of the dense metric, <b data-draw="best-name" data-source="summary">—</b> finishes lowest at <b data-draw="best-loss" data-source="summary" data-field="best_loss">—</b>, still <b data-draw="best-gap" data-source="summary" data-field="gap_to_dense">—</b> above the dense metric (<b data-draw="dense-loss" data-source="summary" data-field="dense_loss">—</b>).</p>
+    <p class="muted">Llama-3.2-1B, LoRA r = 256, OpenMathInstruct-2 (packed), batch 128 sequences, 1125 steps, seed 0, each optimizer at its best learning rate. Eval loss is held-out cross-entropy, lower is better; it is measured every 125 steps.</p>
+  </header>
+
+  <section class="card" id="curves">
+    <h2>Eval loss against training time</h2>
+    <div class="controls">
+      <label>x axis
+        <select class="dash-select" id="xsel" aria-label="x axis">
+          <option value="hours">Wall-clock hours</option>
+          <option value="step">Optimizer step</option>
+        </select>
+      </label>
+      <label>y range
+        <select class="dash-select" id="ysel" aria-label="y range">
+          <option value="late">Second half (step ≥ 625)</option>
+          <option value="all">Whole run</option>
+        </select>
+      </label>
+    </div>
+    <div class="legend" id="legend">
+      <span><span class="sw" data-arm="0"></span>Dense (c = 0.1125)</span>
+      <span><span class="sw" data-arm="1"></span>cand + θ</span>
+      <span><span class="sw" data-arm="2"></span>polon</span>
+      <span><span class="sw" data-arm="3"></span>FA + θ (refresh 20)</span>
+      <span><span class="sw" data-arm="4"></span>DiMuon</span>
+      <span><span class="sw" data-arm="5"></span>AdamW</span>
+    </div>
+    <div class="chartbox" data-draw="chart" data-source="curves"></div>
+    <p class="muted">Wall-clock is training time from the run log (train_elapsed_sec), excluding evaluation. All runs take 3.6–3.8 h, so the two x axes give nearly the same picture.</p>
+  </section>
+
+  <section class="card" id="finals">
+    <h2>Final eval loss at step 1125</h2>
+    <p class="muted">Gap is the final eval loss minus the dense metric's, also given in units of σ = 1.1e-4, the run-to-run spread of the same seed and config at step 1125.</p>
+    <div class="tablewrap">
+      <table data-source="finals" data-row-key="arm">
+        <thead><tr>
+          <th data-field="arm">Optimizer</th>
+          <th data-field="eval_loss" class="num">Final eval loss</th>
+          <th data-field="gap" class="num">Gap to dense</th>
+          <th data-field="gap_sigma" class="num">Gap (σ)</th>
+          <th data-field="hours" class="num">Hours</th>
+          <th data-field="lr" class="num">lr</th>
+          <th data-field="schedule">Schedule</th>
+        </tr></thead>
+        <tbody data-draw="finals-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details id="notes">
+    <summary>What each optimizer is, and caveats</summary>
+    <ul>
+      <li><b>Dense</b>: the dense d-side metric (T + θI)⁻¹ with θ = c·mean diag T, c = 0.1125. This is the target the structured estimators approximate.</li>
+      <li><b>cand + θ</b>: a rank-256 head tracked every step by orthogonal iteration, a fitted (maximum-likelihood) tail level ℓ, and damping θ = 0.1·mean diag T recomputed every step.</li>
+      <li><b>polon</b>: a Nyström rank-256 head refreshed every 200 steps, tail level pinned at 1, no θ.</li>
+      <li><b>FA + θ</b>: a factor-analysis tail floored at θ (c = 0.1), head refreshed every 20 steps (its better refresh period).</li>
+      <li><b>DiMuon</b> and <b>AdamW</b>: reference optimizers at their best learning rate (DiMuon lr 0.005 within {0.0035, 0.005, 0.007}; AdamW lr 5.5e-4 within {3e-4, 5.5e-4, 7e-4}).</li>
+      <li>AdamW uses a linear decay to 0, its tuned schedule here. The other five use WSD50: constant for half the run, then decay.</li>
+      <li>One seed each. GPU class is recorded only for cand + θ (RTX PRO 6000 Blackwell); the others' throughput (15.4–16.4k tokens/s) is consistent with the same class.</li>
+      <li>The lr of cand + θ and FA + θ was not bracketed; both use the dense metric's best lr, 0.2.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+(function () {
+  // Series order and labels; labels must match the CSV's arm column.
+  const ARMS = ['Dense (c = 0.1125)', 'cand + θ', 'polon', 'FA + θ (refresh 20)', 'DiMuon', 'AdamW'];
+  const SIGMA = 1.1e-4; // same-seed spread at step 1125 (B128 protocol)
+  window.LVT = { ARMS, SIGMA, x: 'hours', y: 'late' };
+
+  dash.calc('finals', {
+    title: 'Final eval loss per optimizer',
+    description: 'Eval loss at step 1125 for each optimizer, and its gap to the dense metric (absolute and in units of the 1.1e-4 same-seed spread).',
+    inputs: ['curves'],
+    fn: (curves) => {
+      const last = curves.filter((r) => +r.step === 1125);
+      const dense = last.find((r) => r.arm === 'Dense (c = 0.1125)');
+      const d = dense ? +dense.eval_loss : NaN;
+      return last.map((r) => ({
+        arm: r.arm,
+        eval_loss: +r.eval_loss,
+        gap: +r.eval_loss - d,
+        gap_sigma: (+r.eval_loss - d) / 1.1e-4,
+        hours: +r.hours,
+        lr: +r.lr,
+        schedule: r.schedule,
+      })).sort((a, b) => a.eval_loss - b.eval_loss);
+    },
+  });
+
+  dash.calc('summary', {
+    title: 'Best structured estimator',
+    description: 'Lowest final eval loss among cand + θ, polon and FA + θ, and its gap to the dense metric.',
+    inputs: ['finals'],
+    fn: (finals) => {
+      const structured = finals.filter((r) => ['cand + θ', 'polon', 'FA + θ (refresh 20)'].includes(r.arm));
+      const dense = finals.find((r) => r.arm === 'Dense (c = 0.1125)');
+      if (!structured.length || !dense) return [];
+      const best = structured.reduce((a, b) => (a.eval_loss <= b.eval_loss ? a : b));
+      return [{ best_arm: best.arm, best_loss: best.eval_loss, dense_loss: dense.eval_loss, gap_to_dense: best.eval_loss - dense.eval_loss }];
+    },
+  });
+
+  const fmt5 = d3.format('.5f');
+  const fmtGap = (v) => (v >= 0 ? '+' : '−') + d3.format('.1e')(Math.abs(v));
+
+  function sumRow() {
+    const s = dash.data('summary');
+    return s.status === 'ok' && s.data && s.data.length ? s.data[0] : null;
+  }
+  function setText(el, txt) {
+    el.textContent = txt;
+    el.classList.toggle('dash-skeleton', txt === '—' && dash.data('summary').status === 'loading');
+  }
+  dash.draw('best-name', (el) => { const r = sumRow(); setText(el, r ? r.best_arm : '—'); });
+  dash.draw('best-loss', (el) => { const r = sumRow(); setText(el, r ? fmt5(r.best_loss) : '—'); });
+  dash.draw('best-gap', (el) => { const r = sumRow(); setText(el, r ? fmtGap(r.gap_to_dense) : '—'); });
+  dash.draw('dense-loss', (el) => { const r = sumRow(); setText(el, r ? fmt5(r.dense_loss) : '—'); });
+
+  dash.draw('finals-body', (tb) => {
+    const f = dash.data('finals');
+    tb.replaceChildren();
+    if (f.status !== 'ok' || !f.data) {
+      if (f.status === 'error') { const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 7; td.textContent = 'The run data failed to load.'; }
+      return;
+    }
+    f.data.forEach((r) => {
+      const tr = tb.insertRow();
+      const cells = [
+        [r.arm, ''],
+        [fmt5(r.eval_loss), 'num'],
+        [r.arm.startsWith('Dense') ? '—' : fmtGap(r.gap), 'num'],
+        [r.arm.startsWith('Dense') ? '—' : d3.format('.0f')(r.gap_sigma) + 'σ', 'num'],
+        [d3.format('.2f')(r.hours), 'num'],
+        [String(r.lr), 'num'],
+        [r.schedule, ''],
+      ];
+      cells.forEach(([t, c]) => { const td = tr.insertCell(); td.textContent = t; if (c) td.className = c; });
+    });
+  });
+
+  // Legend swatch colors (style only).
+  document.querySelectorAll('.lvt .legend .sw').forEach((s) => { s.style.background = dash.colors[+s.dataset.arm % dash.colors.length]; });
+
+  document.querySelectorAll('#xsel').forEach((s) => s.addEventListener('change', () => { window.LVT.x = s.value; dash.draw('chart'); }));
+  document.querySelectorAll('#ysel').forEach((s) => s.addEventListener('change', () => { window.LVT.y = s.value; dash.draw('chart'); }));
+
+  dash.draw('chart', (box) => {
+    const g = dash.data('curves');
+    box.replaceChildren();
+    if (g.status === 'error') { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'The run data failed to load.'; box.append(p); return; }
+    if (g.status !== 'ok') { box.textContent = '—'; return; }
+    const { ARMS, x: xk, y: yk } = window.LVT;
+    const rows = g.data.map((r) => ({ arm: r.arm, step: +r.step, hours: +r.hours, loss: +r.eval_loss }))
+      .filter((r) => yk === 'all' || r.step >= 625);
+    const W = Math.max(280, box.clientWidth), H = 380;
+    const m = { t: 12, r: 16, b: 40, l: 58 };
+    const xs = d3.scaleLinear().domain(xk === 'hours' ? [0, d3.max(rows, (r) => r.hours) * 1.02] : [0, 1140]).range([m.l, W - m.r]);
+    if (yk === 'late') xs.domain([d3.min(rows, (r) => r[xk]) * 0.97, xs.domain()[1]]);
+    const [lo, hi] = d3.extent(rows, (r) => r.loss);
+    const pad = (hi - lo) * 0.05;
+    const ys = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([H - m.b, m.t]);
+    const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img')
+      .attr('aria-label', 'Eval loss against ' + (xk === 'hours' ? 'wall-clock hours' : 'optimizer step') + ' for six optimizers');
+    const nx = W < 500 ? 4 : 8;
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(xs).ticks(nx))
+      .call((a) => a.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(ys).ticks(6).tickFormat(d3.format('.3f')))
+      .call((a) => a.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    svg.append('g').selectAll('line').data(ys.ticks(6)).join('line')
+      .attr('x1', m.l).attr('x2', W - m.r).attr('y1', (d) => ys(d)).attr('y2', (d) => ys(d))
+      .style('stroke', 'var(--cds-chart-grid)');
+    svg.append('text').attr('x', (m.l + W - m.r) / 2).attr('y', H - 6).attr('text-anchor', 'middle')
+      .text(xk === 'hours' ? 'Wall-clock training hours' : 'Optimizer step');
+    svg.append('text').attr('transform', `translate(14,${(m.t + H - m.b) / 2}) rotate(-90)`).attr('text-anchor', 'middle').text('Eval loss');
+    const line = d3.line().x((r) => xs(r[xk])).y((r) => ys(r.loss));
+    const byArm = d3.group(rows, (r) => r.arm);
+    ARMS.forEach((a, i) => {
+      const pts = (byArm.get(a) || []).sort((p, q) => p.step - q.step);
+      const col = dash.colors[i % dash.colors.length];
+      svg.append('path').datum(pts).attr('d', line).style('fill', 'none').style('stroke', col).style('stroke-width', 2);
+      svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (r) => xs(r[xk])).attr('cy', (r) => ys(r.loss)).attr('r', 3).style('fill', col);
+    });
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; box.append(tip);
+    const hit = svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent');
+    hit.on('pointermove', (ev) => {
+      const [px, py] = d3.pointer(ev);
+      let best = null, bd = Infinity;
+      rows.forEach((r) => { const d = Math.hypot(xs(r[xk]) - px, ys(r.loss) - py); if (d < bd) { bd = d; best = r; } });
+      if (!best || bd > 40) { tip.hidden = true; return; }
+      tip.textContent = `${best.arm} · step ${best.step} · ${best.hours.toFixed(2)} h · ${best.loss.toFixed(5)}`;
+      tip.hidden = false;
+      const tw = tip.offsetWidth;
+      tip.style.left = Math.min(Math.max(0, xs(best[xk]) - tw / 2), W - tw) + 'px';
+      tip.style.top = Math.max(0, ys(best.loss) - 34) + 'px';
+    }).on('pointerleave', () => { tip.hidden = true; });
+  });
+})();
+</script>

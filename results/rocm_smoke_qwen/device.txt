@@ -1,0 +1,4 @@
+workergpuamd4
+hip 6.2.41134-65d174c3e torch 2.7.0+rocm6.2.4 avail True n 1 name AMD Instinct MI300X arch gfx942:sramecc+:xnack-
+matmul_ok 32849.4453125
+triton 3.3.0

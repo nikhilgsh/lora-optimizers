@@ -1,0 +1,19 @@
+## 3.q_proj.A d=2048 k=256
+A, step 200, m = 1..4 (J× on streams 4, 5; one diagonal for all)
+  single-stream top-256 fits j=0..3      : 0.285 0.287 0.284 0.289   (pairwise subspace overlap: 0.689 0.691 0.687 0.693 0.687 0.689)
+  ensemble, mean of inverse metrics      : 0.285 0.259 0.249 0.245
+  ensemble, mean of metrics              : 0.285 0.245 0.228 0.220
+  ensemble, mean of inverse square roots : 0.285 0.254 0.242 0.237
+  pooled top-256 (one basis, same data)  : 0.285 0.259 0.248 0.242
+  pooled top-(256 m)                     : 0.285 0.188 0.137 0.106
+  pooled dense                           : 0.206 0.130 0.095 0.077
+  particle bases on pooled streams 0-2 (level 1 / in-sample level / best level):
+    exact_top    0.276 / 0.248 / 0.247
+    newest_rows  0.460 / 0.470 / 0.460   overlap with top-256 0.488; trace captured 0.588 (top-256: 0.752); z_in 1.72
+    rows_last8   0.462 / 0.470 / 0.462   overlap with top-256 0.497; trace captured 0.591 (top-256: 0.752); z_in 1.70
+B, step 300: stream-0 fits made at [128, 200, 250, 300], as deployed
+  exact each fit alone: 0.414 0.326 0.333 0.322 | mean of the last 1..4 inverse metrics: 0.322 0.317 0.310 0.327 | overlap of consecutive bases: 0.736 0.821 0.829
+  warm  each fit alone: 0.434 0.368 0.369 0.352 | mean of the last 1..4 inverse metrics: 0.352 0.357 0.357 0.374 | overlap of consecutive bases: 0.885 0.939 0.947
+  cold  each fit alone: 0.481 0.440 0.473 0.472 | mean of the last 1..4 inverse metrics: 0.472 0.465 0.450 0.452 | overlap of consecutive bases: 0.412 0.399 0.373
+  dense stream 0 alone at step 300: 0.229
+DMM_ENSEMBLE_OK 3.q_proj.A wall 4s

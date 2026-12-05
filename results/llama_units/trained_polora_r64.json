@@ -1,0 +1,41 @@
+{
+ "args": {
+  "adapters": "r64:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/polora_r64.safetensors",
+  "centers": "r64",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 32,
+  "chunk": 1,
+  "seed": 0,
+  "profile": null,
+  "center_only": "",
+  "mean_grad_dirs": 0,
+  "profile_units": false,
+  "random_twins": true,
+  "out": "results/llama_units/trained_polora_r64.json"
+ },
+ "centers": {
+  "r64": {
+   "train_loss": 0.44523229935726444,
+   "adapters": {
+    "r64": {
+     "signal2": 0.0047324460467258,
+     "sigma2": 0.07893131044675321,
+     "rho2": 0.059956511806785365,
+     "signal2_se": 0.0006319050622850626,
+     "dim": 45088768
+    },
+    "r64_rand": {
+     "signal2": 0.003925224362356241,
+     "sigma2": 0.070752217605295,
+     "rho2": 0.055478464070961964,
+     "signal2_se": 0.0004902494715502488,
+     "dim": 45088768
+    }
+   }
+  }
+ }
+}

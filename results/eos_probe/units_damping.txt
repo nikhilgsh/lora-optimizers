@@ -1,0 +1,4 @@
+lin_cand_lr0.12 500 _d1e-4 --sharpness_damping 1e-4
+lin_cand_lr0.12 500 _d1e-2 --sharpness_damping 1e-2
+lin_cand_lr0.12 500 _d1e-1 --sharpness_damping 1e-1
+lin_cand_l1_lr0.12 500 _d1e-2 --sharpness_damping 1e-2

@@ -1,0 +1,46 @@
+{
+ "step": 65,
+ "total": 97,
+ "sites": [
+  {
+   "site": "optim.py:7747 <genexpr>: fin = all(bool(torch.isfinite(x).all()) for x in new)",
+   "n": 24,
+   "stack": "optim.py:7747:<genexpr> <- optim.py:7747:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step"
+  },
+  {
+   "site": "optim.py:7506 _cholqr2: if bool((info != 0).any()):",
+   "n": 16,
+   "stack": "optim.py:7506:_cholqr2 <- optim.py:7726:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step"
+  },
+  {
+   "site": "optim.py:7748 _oi_observe: if not fin or not bool((new[1] > 0).all()) or not bool((new[2] > 0).all()):",
+   "n": 16,
+   "stack": "optim.py:7748:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step <- training_kernel.py:483:run_one_train_step"
+  },
+  {
+   "site": "optim.py:7791 _oi_dcommit: if not bool(torch.isfinite(Dn).all()) or not bool((Dn >= 0).all()):     # an all-zero row stays \"not set\"",
+   "n": 16,
+   "stack": "optim.py:7791:_oi_dcommit <- optim.py:7805:_oi_commit <- optim.py:11433:step <- training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  },
+  {
+   "site": "optim.py:7671 _oi_observe: start_now = self._oi_first and not bool(on.all())",
+   "n": 8,
+   "stack": "optim.py:7671:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step <- training_kernel.py:483:run_one_train_step"
+  },
+  {
+   "site": "optim.py:7680 _oi_observe: elif not bool(on.any()):",
+   "n": 8,
+   "stack": "optim.py:7680:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step <- training_kernel.py:483:run_one_train_step"
+  },
+  {
+   "site": "optim.py:7757 _oi_observe: return bool(upd.all())",
+   "n": 8,
+   "stack": "optim.py:7757:_oi_observe <- optim.py:10730:_lowrank_observe <- optim.py:4894:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11431:step <- training_kernel.py:483:run_one_train_step"
+  },
+  {
+   "site": "training_kernel.py:483 run_one_train_step: step_fn()",
+   "n": 1,
+   "stack": "training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  }
+ ]
+}

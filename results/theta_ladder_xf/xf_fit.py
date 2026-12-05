@@ -38,8 +38,7 @@ DELTA = 1e-4
 RUNGS = ["th1e-08", "th1e-06", "th0.0001", "th0.0003", "th0.001", "th0.003", "th0.01", "th1"]
 ARMS = ["raw3", "raw30", "wht3", "wht30"]
 REF = "th0.0001"
-FXS = {"coarse": os.path.join(R, "matched_states", "fx_s4500_polon.pt"), "fine": os.path.join(HERE, "fx_s4500_fine.pt"),
-       "arms": os.path.join(HERE, "fx_s4500_arms.pt")}
+FXS = {"coarse": os.path.join(R, "matched_states", "fx_s4500_polon.pt"), "xf": os.path.join(HERE, "fx_s4500_xf.pt")}
 
 
 def label(m):
@@ -168,12 +167,18 @@ for src, fxp in FXS.items():
             chk = lns["signal_final"](fx, 4500, ["polon"], f)["polon"]
             assert abs(chk - st["polon"][9000]) <= 1e-9 * max(1.0, abs(chk)), (chk, st["polon"][9000])
         for m, nm in want.items():
-            if m == REF or m in SIG[rn]:
+            if m == REF:
+                continue
+            if m in SIG[rn]:          # the same rule in a second fx file: report the file-to-file reproducibility
+                if rn == "pooled":
+                    print(f"  signal reproducibility {m}: {src} {st[nm][9000] - st['polon'][9000]:+.3e} vs earlier file "
+                          f"{SIG[rn][m][9000]:+.3e}")
                 continue
             SIG[rn][m] = {t: st[nm][t] - st["polon"][t] for t in TS}
     print(f"signal: {src} fx gives {sorted(m for m in want if m != REF)}")
 for rn in SIG:
     SIG[rn][REF] = {t: 0.0 for t in TS}
+print("signal ΔL(t) vs polon, m pooled: " + "; ".join(f"{m} " + "/".join(f"{SIG['pooled'][m][t]:+.2e}" for t in (2000, 4500, 7000, 9000)) for m in RUNGS + ARMS if m in SIG["pooled"]) + " (t = 2000/4500/7000/9000)")
 
 out = {"zcrit": ZCRIT, "seeds": seeds, "TS": TS, "metrics": {}}
 print(f"\n== 1. cross-fit deflated bulk moments ({n} shared probes; mean ± probe SE) and the power-law fit")

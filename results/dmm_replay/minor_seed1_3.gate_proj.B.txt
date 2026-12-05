@@ -1,0 +1,14 @@
+## 3.gate_proj.B d=8192 k=256 seed=1   J× on streams 4, 5; per config: level 1 | in-sample level (z) | R1p (z) | best level in hindsight (z)
+step 128 (fitted at 128), diag 0.283
+  p=16                         | 0.154 | 0.160 (1.93) | 0.154 (fallback) | 0.152 (0.25)
+  select=top                   | 0.153 | 0.160 (1.93) | 0.153 (fallback) | 0.151 (0.25)
+  select=top,streams=4         | 0.146 | 0.151 (1.75) | 0.146 (fallback) | 0.145 (0.42)
+step 200 (fitted at 200), diag 0.272
+  p=16                         | 0.135 | 0.140 (1.82) | 0.134 (0.31) | 0.134 (0.50)
+  select=top                   | 0.134 | 0.139 (1.82) | 0.133 (0.34) | 0.133 (0.50)
+  select=top,streams=4         | 0.129 | 0.132 (1.67) | 0.129 (fallback) | 0.128 (0.59)
+step 250 (fitted at 200), diag 0.259
+  p=16                         | 0.129 | 0.140 (2.48) | 0.128 (0.31) | 0.128 (0.50)
+  select=top                   | 0.128 | 0.140 (2.48) | 0.127 (0.34) | 0.127 (0.50)
+  select=top,streams=4         | 0.123 | 0.130 (2.14) | 0.123 (fallback) | 0.122 (0.59)
+DMM_MINOR_OK 3.gate_proj.B wall 3s

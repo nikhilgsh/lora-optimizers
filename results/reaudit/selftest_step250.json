@@ -1,0 +1,88 @@
+{
+ "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/t_vs_gn/fut/ckpt_step250.copy",
+ "step": 250,
+ "delta": 1e-08,
+ "main": "cand",
+ "shadow": "phi",
+ "pairs": {
+  "21:main": {
+   "A": {
+    "rel_err_polarexpress": 2.962874172856814e-06,
+    "rel_err_exact_msign": 0.001047948682708703,
+    "cos_exact": 0.9999994509017376,
+    "Y_cond": 3273.543090160079,
+    "U_orth_err": 1.7892810331154863e-06
+   },
+   "B": {
+    "rel_err_polarexpress": 2.96467233851891e-06,
+    "rel_err_exact_msign": 0.0010429537458617442,
+    "cos_exact": 0.9999994561237169,
+    "Y_cond": 133797.35587563933,
+    "U_orth_err": 1.954575997276109e-06
+   }
+  },
+  "21:shadow": {
+   "A": {
+    "rel_err_polarexpress": 3.1001968700146565e-06,
+    "rel_err_exact_msign": 0.0010182199940709812,
+    "cos_exact": 0.9999994816139866,
+    "Y_cond": 37579.97906901375,
+    "U_orth_err": 1.704832034876702e-06
+   },
+   "B": {
+    "rel_err_polarexpress": 3.0461220227183737e-06,
+    "rel_err_exact_msign": 0.0010572087798769608,
+    "cos_exact": 0.9999994411547681,
+    "Y_cond": 148120.07335799932,
+    "U_orth_err": 1.5460767012198673e-06
+   }
+  },
+  "27:main": {
+   "A": {
+    "rel_err_polarexpress": 2.5012981266896676e-06,
+    "rel_err_exact_msign": 0.0010688524413822154,
+    "cos_exact": 0.9999994287771672,
+    "Y_cond": 33561.21353235429,
+    "U_orth_err": 3.565300647156988e-06
+   },
+   "B": {
+    "rel_err_polarexpress": 2.7236097089278807e-06,
+    "rel_err_exact_msign": 0.001050260173471946,
+    "cos_exact": 0.99999944847675,
+    "Y_cond": 125.80129011633571,
+    "U_orth_err": 1.8790125979606387e-06
+   }
+  },
+  "27:shadow": {
+   "A": {
+    "rel_err_polarexpress": 2.5718806593752315e-06,
+    "rel_err_exact_msign": 0.0010896530660385695,
+    "cos_exact": 0.9999994063280142,
+    "Y_cond": 30149.622717960076,
+    "U_orth_err": 3.5921365642010983e-06
+   },
+   "B": {
+    "rel_err_polarexpress": 2.7170984025738273e-06,
+    "rel_err_exact_msign": 0.0010663622192274582,
+    "cos_exact": 0.999999431435767,
+    "Y_cond": 160.63222948375443,
+    "U_orth_err": 1.6573991147295075e-06
+   }
+  }
+ },
+ "negative_controls": {
+  "hybrid_cand": {
+   "A": 0.4897593528257176,
+   "B": 0.3869542602991519
+  },
+  "shadow": {
+   "A": 0.5183397968953859,
+   "B": 0.5277567662032725
+  },
+  "qinv": {
+   "A": 0.3054070326650426,
+   "B": 0.45563090895073816
+  }
+ },
+ "pass": true
+}

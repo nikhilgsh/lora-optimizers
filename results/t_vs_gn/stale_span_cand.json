@@ -1,0 +1,382 @@
+[
+ {
+  "name": "model.layers.0.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9594520273006483,
+  "f_curv": 0.9623857074643022,
+  "overlap": 0.7895502231871925,
+  "overlap_floor": 0.7533517575009452
+ },
+ {
+  "name": "model.layers.0.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9668634890860635,
+  "f_curv": 0.9694624077674787,
+  "overlap": 0.6870219067467778,
+  "overlap_floor": 0.769607230521528
+ },
+ {
+  "name": "model.layers.10.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9435071307867701,
+  "f_curv": 0.9446713650267504,
+  "overlap": 0.8525569843846957,
+  "overlap_floor": 0.8623235914423244
+ },
+ {
+  "name": "model.layers.10.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.916152300179407,
+  "f_curv": 0.9391912326670119,
+  "overlap": 0.6531090507760926,
+  "overlap_floor": 0.7358750688622273
+ },
+ {
+  "name": "model.layers.11.mlp.down_proj",
+  "side": "A",
+  "d": 8192,
+  "k": 256,
+  "f_metric": 0.8794940446374592,
+  "f_curv": 0.88435457093869,
+  "overlap": 0.7970475771277005,
+  "overlap_floor": 0.8237288129503648
+ },
+ {
+  "name": "model.layers.11.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.958566933316239,
+  "f_curv": 0.9618868008332501,
+  "overlap": 0.8309017487641629,
+  "overlap_floor": 0.8518192839682193
+ },
+ {
+  "name": "model.layers.11.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9641873651302165,
+  "f_curv": 0.966071410940967,
+  "overlap": 0.6457730107572515,
+  "overlap_floor": 0.7357149107484051
+ },
+ {
+  "name": "model.layers.11.mlp.up_proj",
+  "side": "B",
+  "d": 8192,
+  "k": 256,
+  "f_metric": 0.6062089361179211,
+  "f_curv": 0.5884366511065893,
+  "overlap": 0.567699482806377,
+  "overlap_floor": 0.5828800266959692
+ },
+ {
+  "name": "model.layers.11.self_attn.v_proj",
+  "side": "B",
+  "d": 512,
+  "k": 256,
+  "f_metric": 0.7719670694313128,
+  "f_curv": 0.6692946206437451,
+  "overlap": 0.7032885348530047,
+  "overlap_floor": 0.6835815960853595
+ },
+ {
+  "name": "model.layers.12.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9340209904837848,
+  "f_curv": 0.9383565805450509,
+  "overlap": 0.8091328931302861,
+  "overlap_floor": 0.86480586698587
+ },
+ {
+  "name": "model.layers.12.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9599205494926946,
+  "f_curv": 0.9696741556172548,
+  "overlap": 0.6640796927787005,
+  "overlap_floor": 0.7737211998766119
+ },
+ {
+  "name": "model.layers.13.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9624919046673127,
+  "f_curv": 0.9662681904533234,
+  "overlap": 0.7901339634224115,
+  "overlap_floor": 0.8328179939054741
+ },
+ {
+  "name": "model.layers.13.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9933722585749198,
+  "f_curv": 0.9944493026207716,
+  "overlap": 0.6230844040105376,
+  "overlap_floor": 0.7273780874911026
+ },
+ {
+  "name": "model.layers.14.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9357395782917058,
+  "f_curv": 0.9437887775844285,
+  "overlap": 0.7768306505940155,
+  "overlap_floor": 0.8590218251009591
+ },
+ {
+  "name": "model.layers.14.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9398823005659382,
+  "f_curv": 0.9524705834539546,
+  "overlap": 0.5919762765764508,
+  "overlap_floor": 0.6936883934048683
+ },
+ {
+  "name": "model.layers.15.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9116875384054463,
+  "f_curv": 0.9179222408599214,
+  "overlap": 0.7691375493957926,
+  "overlap_floor": 0.8238289537806236
+ },
+ {
+  "name": "model.layers.15.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9252266325544445,
+  "f_curv": 0.9358618049639094,
+  "overlap": 0.6289147013824524,
+  "overlap_floor": 0.6726699517876954
+ },
+ {
+  "name": "model.layers.1.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9614737769621805,
+  "f_curv": 0.9624101588937206,
+  "overlap": 0.8159605464352582,
+  "overlap_floor": 0.8521967868896254
+ },
+ {
+  "name": "model.layers.1.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.956364912699117,
+  "f_curv": 0.9745708144428123,
+  "overlap": 0.620992101958974,
+  "overlap_floor": 0.7662814930650799
+ },
+ {
+  "name": "model.layers.2.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9362910995174222,
+  "f_curv": 0.9406105714437026,
+  "overlap": 0.7989648001230065,
+  "overlap_floor": 0.8731727914120735
+ },
+ {
+  "name": "model.layers.2.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9469008754905336,
+  "f_curv": 0.9437925753036939,
+  "overlap": 0.626433211493065,
+  "overlap_floor": 0.6830314420531998
+ },
+ {
+  "name": "model.layers.3.mlp.down_proj",
+  "side": "A",
+  "d": 8192,
+  "k": 256,
+  "f_metric": 0.9148677976188407,
+  "f_curv": 0.922364840589768,
+  "overlap": 0.8413900074526253,
+  "overlap_floor": 0.8304909764408224
+ },
+ {
+  "name": "model.layers.3.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9544909174093973,
+  "f_curv": 0.9549294759114323,
+  "overlap": 0.8300317005703354,
+  "overlap_floor": 0.8336563272491748
+ },
+ {
+  "name": "model.layers.3.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9825883688179399,
+  "f_curv": 0.9845496766283245,
+  "overlap": 0.6599289017844745,
+  "overlap_floor": 0.7313951223488019
+ },
+ {
+  "name": "model.layers.3.mlp.up_proj",
+  "side": "B",
+  "d": 8192,
+  "k": 256,
+  "f_metric": 0.5491371515628533,
+  "f_curv": 0.4960658767835435,
+  "overlap": 0.589856642373525,
+  "overlap_floor": 0.5590093555499667
+ },
+ {
+  "name": "model.layers.3.self_attn.v_proj",
+  "side": "B",
+  "d": 512,
+  "k": 256,
+  "f_metric": 0.7312635915180745,
+  "f_curv": 0.7545465459419125,
+  "overlap": 0.6372850019945604,
+  "overlap_floor": 0.6577129150384894
+ },
+ {
+  "name": "model.layers.4.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9635345380552593,
+  "f_curv": 0.9638872724707215,
+  "overlap": 0.8323525561162568,
+  "overlap_floor": 0.8572340983589761
+ },
+ {
+  "name": "model.layers.4.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9747329237129093,
+  "f_curv": 0.9797794790441458,
+  "overlap": 0.6601945287155264,
+  "overlap_floor": 0.7323460934480766
+ },
+ {
+  "name": "model.layers.5.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9728335862147419,
+  "f_curv": 0.9746595407653813,
+  "overlap": 0.8388041631010252,
+  "overlap_floor": 0.8867679567643162
+ },
+ {
+  "name": "model.layers.5.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9792605844731224,
+  "f_curv": 0.9814087588306407,
+  "overlap": 0.6242067924392676,
+  "overlap_floor": 0.7477681642206023
+ },
+ {
+  "name": "model.layers.6.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.971525168735447,
+  "f_curv": 0.9735734309590937,
+  "overlap": 0.8551588632454605,
+  "overlap_floor": 0.868869481437516
+ },
+ {
+  "name": "model.layers.6.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9696479587806246,
+  "f_curv": 0.97977118205404,
+  "overlap": 0.6500439756664256,
+  "overlap_floor": 0.7848455810060815
+ },
+ {
+  "name": "model.layers.7.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.962421226524916,
+  "f_curv": 0.9670219338287649,
+  "overlap": 0.8628557363009802,
+  "overlap_floor": 0.8498718795880209
+ },
+ {
+  "name": "model.layers.7.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9662789545998708,
+  "f_curv": 0.9703104176429646,
+  "overlap": 0.6300206979042646,
+  "overlap_floor": 0.7497424027919964
+ },
+ {
+  "name": "model.layers.8.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9560028963028417,
+  "f_curv": 0.9581735998883376,
+  "overlap": 0.8583029450137393,
+  "overlap_floor": 0.8537997387755902
+ },
+ {
+  "name": "model.layers.8.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9232467316540115,
+  "f_curv": 0.9405547884549448,
+  "overlap": 0.6538001620615721,
+  "overlap_floor": 0.7168102445513681
+ },
+ {
+  "name": "model.layers.9.self_attn.q_proj",
+  "side": "A",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9505308203540938,
+  "f_curv": 0.9510034980787319,
+  "overlap": 0.8560521032514011,
+  "overlap_floor": 0.8356162235474989
+ },
+ {
+  "name": "model.layers.9.self_attn.q_proj",
+  "side": "B",
+  "d": 2048,
+  "k": 256,
+  "f_metric": 0.9371404530025164,
+  "f_curv": 0.9387808399120487,
+  "overlap": 0.6573643707336366,
+  "overlap_floor": 0.742572972778238
+ }
+]

@@ -1,0 +1,21 @@
+{
+ "step": 65,
+ "total": 10,
+ "sites": [
+  {
+   "site": "optim.py:7712 _oi_observe: elif not bool(on.any()):",
+   "n": 8,
+   "stack": "optim.py:7712:_oi_observe <- optim.py:10803:_lowrank_observe <- optim.py:4906:_cw_apply_grouped <- optim.py:2806:step <- optim.py:11509:step <- training_kernel.py:483:run_one_train_step"
+  },
+  {
+   "site": "training_kernel.py:483 run_one_train_step: step_fn()",
+   "n": 1,
+   "stack": "training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  },
+  {
+   "site": "optim.py:7846 _oi_flush_checks: if bool(bad.any()):",
+   "n": 1,
+   "stack": "optim.py:7846:_oi_flush_checks <- optim.py:7861:_oi_commit <- optim.py:11514:step <- training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  }
+ ]
+}

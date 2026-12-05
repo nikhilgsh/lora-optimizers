@@ -1,0 +1,60 @@
+{
+ "args": {
+  "adapters": "r256:/mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_3_pre.safetensors,e256:/mnt/ceph/users/nghosh/lora_ckpt/e10_stepresp_qwen05/ema_r256_b0.99.safetensors,f256:/mnt/ceph/users/nghosh/lora_ckpt/e10_stepresp_qwen05/ema_r256_b0.998.safetensors",
+  "centers": "e256,f256",
+  "model": "Qwen/Qwen2.5-0.5B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_qwen25",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 64,
+  "chunk": 1,
+  "seed": 0,
+  "profile": null,
+  "center_only": "e256,f256",
+  "mean_grad_dirs": 0,
+  "profile_units": false,
+  "random_twins": true,
+  "out": "results/projected_snr/ema_center_r256.json"
+ },
+ "centers": {
+  "e256": {
+   "train_loss": 0.3682900931419262,
+   "adapters": {
+    "r256": {
+     "signal2": 0.0003535013982162214,
+     "sigma2": 0.12654317311373797,
+     "rho2": 0.0027935240560033343,
+     "signal2_se": 9.402097959763776e-05,
+     "dim": 140771328
+    },
+    "r256_rand": {
+     "signal2": 0.00039315387938304846,
+     "sigma2": 0.14039882026746736,
+     "rho2": 0.002800264835801818,
+     "signal2_se": 0.00010330277001678668,
+     "dim": 140771328
+    }
+   }
+  },
+  "f256": {
+   "train_loss": 0.36811033239255314,
+   "adapters": {
+    "r256": {
+     "signal2": 0.00020252059185994523,
+     "sigma2": 0.1247504664774041,
+     "rho2": 0.0016234054875989383,
+     "signal2_se": 9.22001401633346e-05,
+     "dim": 140771328
+    },
+    "r256_rand": {
+     "signal2": 0.00021591077767973887,
+     "sigma2": 0.13837744627869958,
+     "rho2": 0.0015603032393362935,
+     "signal2_se": 0.00010095231439187876,
+     "dim": 140771328
+    }
+   }
+  }
+ }
+}

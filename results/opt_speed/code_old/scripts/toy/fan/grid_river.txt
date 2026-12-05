@@ -1,0 +1,8 @@
+rv_V7_xa0.0_s1 --xalpha 0.0 --seed 1 --drain_steps 500 --probe_every 1000
+rv_V7_xa0.0_s2 --xalpha 0.0 --seed 2 --drain_steps 500 --probe_every 1000
+rv_V7_xa1.0_s1 --xalpha 1.0 --seed 1 --drain_steps 500 --probe_every 1000
+rv_V7_xa1.0_s2 --xalpha 1.0 --seed 2 --drain_steps 500 --probe_every 1000
+rv_V7_xa2.0_s1 --xalpha 2.0 --seed 1 --drain_steps 500 --probe_every 1000
+rv_V7_xa2.0_s2 --xalpha 2.0 --seed 2 --drain_steps 500 --probe_every 1000
+rv_V7_al0.5_xa0.0_s1 --alpha 0.5 --xalpha 0.0 --seed 1 --drain_steps 500 --probe_every 1000
+rv_V7_al0.5_xa0.0_s2 --alpha 0.5 --xalpha 0.0 --seed 2 --drain_steps 500 --probe_every 1000

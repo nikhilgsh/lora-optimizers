@@ -1,0 +1,6 @@
+Q_al1.5_xa1_b1024_s2 --act id --loss mse --alpha 1.5 --xalpha 1.0 --seed 2
+Q_al1.5_xa1_b1024_s3 --act id --loss mse --alpha 1.5 --xalpha 1.0 --seed 3
+Q_al3.0_xa1_b1024_s2 --act id --loss mse --alpha 3.0 --xalpha 1.0 --seed 2
+Q_al3.0_xa1_b1024_s3 --act id --loss mse --alpha 3.0 --xalpha 1.0 --seed 3
+V7_xa1.0_b1024_s2 --xalpha 1.0 --seed 2
+V7_xa1.0_b1024_s3 --xalpha 1.0 --seed 3

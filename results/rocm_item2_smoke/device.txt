@@ -1,0 +1,1 @@
+device AMD Instinct MI300X 2.7.0+rocm6.2.4 6.2.41134-65d174c3e n_gpu 4 /mnt/ceph/users/nghosh/claude-worktrees/lora/rebuttal-item3/lora_playground/__init__.py

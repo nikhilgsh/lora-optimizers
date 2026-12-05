@@ -1,0 +1,11 @@
+{
+ "lr": ["3e-3"],
+ "optimizer": ["dimuon-fhm-lora"],
+ "precond": ["none"],
+ "magnitude": ["fro"],
+ "lora_r": ["256"],
+ "curvature_beta": ["0.99"],
+ "max_steps": ["1500"],
+ "eval_every": ["100"],
+ "merged_every": ["100"]
+}

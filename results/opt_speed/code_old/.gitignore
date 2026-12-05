@@ -1,0 +1,143 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.codex
+.vscode/
+
+wandb/
+trainer_output/
+checkpoints/
+outputs/
+runs/
+
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.ckpt
+
+.env
+.venv/
+venv/
+
+.ipynb_checkpoints/
+
+# Local Claude Code state
+.claude/
+
+# Preprocessed datasets
+data/
+
+# Run outputs / logs
+logs/
+disbatch_logs/
+slurm_logs/
+
+# submit.sh launcher stdout dumped in the cwd it was invoked from
+# (the authoritative job logs live under logs/<group>/run_info/logs/).
+slurm-*.out
+
+# Auto-generated SLURM resize artifacts
+slurm_job_*_resize.sh
+slurm_job_*_resize.csh
+
+# Regenerated notebook renders
+notebooks/_render/
+notebooks/snapshot_analysis/_data/
+notebooks/snapshot_analysis/_renders/
+
+# LaTeX build artifacts (scoped to docs/theory/)
+docs/theory/*.aux
+docs/theory/*.bbl
+docs/theory/*.blg
+docs/theory/*.fls
+docs/theory/*.fdb_latexmk
+docs/theory/*.log
+docs/theory/*.out
+docs/theory/*.run.xml
+docs/theory/*.synctex.gz
+docs/theory/*.toc
+docs/theory/*-blx.bib
+
+# submit-pending tooling artifacts (not part of the project pipeline — the
+# authoritative submission record is logs/<group>/run_info/meta.json).
+slurm_pending/
+slurm_submitted/
+slurm_cancel_pending/
+slurm_cancel_submitted/
+slurm_cancelled/
+alloc_pending/
+alloc_granted/
+
+# mu-monitor local tool state
+.mu_monitor/
+
+# collaborator-shared result artifacts (not project-tracked)
+tanya_results/
+
+# bench / smoke scratch (logs, per-run jsonl; not part of the pipeline — the
+# authoritative record is logs/<group>/run_info/).
+bench_polar_out/
+bench_abl_out/
+bench_delta_out/
+ab_numerics_out/
+
+# arXiv submission build outputs (flattened tree + tarball, regenerated from
+# paper/manuscript/; the manuscript sources are what stay tracked).
+arxiv_submission/
+polora_arxiv.tar.gz
+
+# Claude preview renders (shared with user in-repo; not tracked)
+previews/
+
+# Appendix E rewrite standalone build outputs (the .tex stay tracked)
+paper/manuscript/appendix_E_rewrites/*_standalone.pdf
+paper/manuscript/appendix_E_rewrites/figs/
+
+# disBatch smoke/bench output (575 MB and growing; regenerate by re-running
+# the bench, never a build input).
+scripts/results/
+
+# Reference PDFs are a local reading store, not a build input: 233 MB that a
+# clone does not need. The companion .md notes stay tracked.
+docs/papers/*.pdf
+.optworker/
+.optworker2/
+.optworker_ffcvpl/
+.optworker_bwtorch28/
+
+# Scheduler / worker state (daemon-managed, per-machine)
+alloc_pending/
+alloc_granted/
+slurm_pending/
+slurm_submitted/
+slurm_cancel_pending/
+slurm_cancel_submitted/
+slurm_cancelled/
+slurm_stale/
+multiqueue/
+.optworker*/
+.mu_monitor/
+.pending_stage/
+.tmp_launch/
+
+# Local scratch outputs and renders
+previews/
+bench_*_out/
+ab_numerics_out/
+tanya_results/
+arxiv_submission/
+*.tar.gz
+/PoLoRA.pdf
+
+# Third-party paper text dumps (arxiv-fetch); re-fetch with arxiv-fetch <id> <name>
+/papers/
+docs/papers/*.txt
+docs/papers/papers/
+
+# Bulky toy-run outputs live on ceph (symlinked back)
+results/lora_teacher_ce
+results/toy

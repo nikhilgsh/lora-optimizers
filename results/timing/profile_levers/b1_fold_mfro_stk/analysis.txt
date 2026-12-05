@@ -1,0 +1,322 @@
+===== recipe_b16 =====
+{
+ "cpu": {
+  "zero_grad": 1.3564285714285715,
+  "data": 0.6840514787946428,
+  "forward": 11.657580078125,
+  "backward": 24.297438895089282,
+  "loss_sync": 55.57734821428571,
+  "global_norms": 30.201285295758925,
+  "optimizer.step": 28.398595703124993,
+  "post_step": 0.19996623883928571
+ },
+ "gpu": {
+  "backward": 55.76503228571441,
+  "loss_sync": 0.002071142857142857,
+  "global_norms": 5.297855857142912,
+  "unattributed(pre_opt)": 1.4812901428571426,
+  "optimizer.step": 22.461723571428706,
+  "zero_grad": 0.46135799999999993,
+  "data": 0.22759771428571424,
+  "forward": 33.36663885714279
+ },
+ "kern": {
+  "backward": [
+   [
+    "fmha_cutlassB_bf16_aligned_64x64_k64_seqaligned_sm80(PyTorchMemEffAttention::Att",
+    14.933746571428566
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4",
+    7.933443285714292
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_32x6_nt_align4>(cutlas",
+    3.869481285714277
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x64_32x4_",
+    3.5582595714285716
+   ],
+   [
+    "triton_poi_fused__to_copy_add_fill_mul_sigmoid_silu_sub_2",
+    3.539615571428571
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3",
+    2.9908125714285716
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x256_16x4_nt_align4>(cutla",
+    2.5629668571428574
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_align4>(cutl",
+    2.172614
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x6",
+    2.0408420000000005
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_256x128_16x3_nn_align4>(cutl",
+    1.9763627142857172
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<fl",
+    1.7467542857142828
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_32x1_",
+    1.6705240000000003
+   ]
+  ],
+  "loss_sync": [
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.0011384285714285715
+   ],
+   [
+    "Memcpy DtoH (Device -> Pageable)",
+    0.0009327142857142856
+   ]
+  ],
+  "global_norms": [
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<long, at::native::fu",
+    1.1157652857142966
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a",
+    1.0151487142857138
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda",
+    0.9426098571428448
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AbsFunctor<float>,",
+    0.761477142857137
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<floa",
+    0.3469731428571461
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<floa",
+    0.34249171428571484
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<bool",
+    0.3042365714285737
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::bitwise_not_kernel",
+    0.2925892857142864
+   ],
+   [
+    "Memcpy DtoH (Device -> Pinned)",
+    0.09068157142857218
+   ],
+   [
+    "Memset (Device)",
+    0.06913757142857074
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_contig<at:",
+    0.006528142857142856
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::N",
+    0.003912999999999999
+   ]
+  ],
+  "unattributed(pre_opt)": [
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::native::(a",
+    1.469363285714285
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_contig<at:",
+    0.0027108571428571433
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::N",
+    0.002153
+   ],
+   [
+    "void at::native::lpnorm_cleanup<float, (at::native::NormType)1, float, float>(fl",
+    0.002007
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::reciprocal_kernel_",
+    0.0011474285714285716
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespa",
+    0.0010378571428571427
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<floa",
+    0.0010285714285714284
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_",
+    0.0009874285714285714
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>",
+    0.0008547142857142857
+   ]
+  ],
+  "optimizer.step": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_align4>(cutl",
+    4.280279857142855
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nt_align4>(cutlas",
+    1.8121792857142855
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_align4>(cutl",
+    1.7698149999999997
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nt_align4>(cutl",
+    1.626734428571429
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nn_align4>(cutlas",
+    1.2783002857142858
+   ],
+   [
+    "triton_poi_fused_add_mul_118",
+    0.7065051428571429
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_align4>(cutlas",
+    0.572686
+   ],
+   [
+    "triton_poi_fused_add_119",
+    0.5416914285714285
+   ],
+   [
+    "triton_poi_fused_add_mul_neg_124",
+    0.5059795714285714
+   ],
+   [
+    "triton_poi_fused_add_mul_48",
+    0.48623071428571424
+   ],
+   [
+    "triton_poi_fused__to_copy_add_copy_mul_117",
+    0.4579432857142858
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>",
+    0.4470078571428572
+   ]
+  ],
+  "zero_grad": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>",
+    0.46135799999999993
+   ]
+  ],
+  "data": [
+   [
+    "Memcpy HtoD (Pinned -> Device)",
+    0.22759771428571424
+   ]
+  ],
+  "forward": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3",
+    9.272323714285712
+   ],
+   [
+    "fmha_cutlassF_bf16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel",
+    4.949999999999999
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3",
+    4.047118571428573
+   ],
+   [
+    "triton_poi_fused__to_copy_add_mul_silu_8",
+    3.469536857142858
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_256x64_16x4_tn_align4>(cutla",
+    2.351183
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_32x6_tn_align4>(cutlas",
+    2.2868500000000016
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x6",
+    2.2092028571428575
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_align4>(cutl",
+    1.2938152857142855
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_256x128_16x3_tn_align4>(cutl",
+    1.059994714285715
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x128_32x4",
+    0.6168004285714288
+   ],
+   [
+    "triton_red_fused__to_copy_add_mean_mul_pow_rsqrt_9",
+    0.5050818571428572
+   ],
+   [
+    "triton_red_fused__log_softmax_12",
+    0.32694414285714285
+   ]
+  ]
+ },
+ "busy_ms": 119.02562388392857,
+ "span_ms": 158.06439494977678,
+ "syncs": {
+  "loss_sync cudaMemcpyAsync": [
+   2.0,
+   55.22088014285715
+  ],
+  "loss_sync cudaStreamSynchronize": [
+   1.0,
+   0.008890571428571428
+  ],
+  "global_norms cudaMemcpyAsync": [
+   226.0,
+   1.1913734285714275
+  ],
+  "global_norms cudaStreamSynchronize": [
+   226.0,
+   1.4799095714285726
+  ],
+  "pre_opt(other) cudaDeviceSynchronize": [
+   3.142857142857143,
+   0.7241437142857143
+  ],
+  "optimizer.step cudaDeviceSynchronize": [
+   2.0,
+   21.83575157142857
+  ],
+  "data cudaMemcpyAsync": [
+   4.0,
+   0.07749942857142855
+  ],
+  "forward cudaMemcpyAsync": [
+   1.0,
+   0.017660714285714283
+  ]
+ },
+ "inner": {}
+}

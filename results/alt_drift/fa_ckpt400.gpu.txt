@@ -1,0 +1,2 @@
+name, utilization.gpu [%], memory.used [MiB]
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 0 %, 0 MiB

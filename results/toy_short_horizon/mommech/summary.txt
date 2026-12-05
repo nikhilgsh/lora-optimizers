@@ -1,0 +1,37 @@
+# N=131072. R = L(p=1/2)/L(p=0) at the tuned lr; eta ratio = eta*(1/2)/eta*(0); * = lr optimum at grid edge
+std    mu=0.0: B=32: R=1.011 (L 0.3135/0.3169, eta x1.10) | B=128: R=1.008 (L 0.3179/0.3205, eta x1.15) | B=512: R=1.007 (L 0.3137/0.3159, eta x1.20) | B=2048: R=1.039 (L 0.3362/0.3493, eta x1.38)
+std    mu=0.9: B=32: R=0.984 (L 0.3043/0.2996, eta x1.17) | B=128: R=1.030 (L 0.3137/0.3232, eta x1.35) | B=512: R=1.204 (L 0.3298/0.3972, eta x1.91) | B=2048: R=1.466 (L 0.4179/0.6128, eta x2.20)
+post   mu=0.0: B=32: R=1.011 (L 0.3135/0.3169, eta x1.10) | B=128: R=1.008 (L 0.3179/0.3205, eta x1.15) | B=512: R=1.007 (L 0.3137/0.3159, eta x1.20) | B=2048: R=1.039 (L 0.3362/0.3493, eta x1.38)
+post   mu=0.9: B=32: R=0.989 (L 0.3198/0.3164, eta x1.12) | B=128: R=1.010 (L 0.3311/0.3344, eta x1.11) | B=512: R=0.997 (L 0.3450/0.3440, eta x1.10) | B=2048: R=1.044 (L 0.4120/0.4303, eta x1.19)
+linear mu=0.0: B=32: R=1.149 (L 0.2962/0.3403, eta x1.66) | B=128: R=1.152 (L 0.2994/0.3449, eta x1.72) | B=512: R=1.136 (L 0.2968/0.3372, eta x1.71) | B=2048: R=0.916* (L 0.3878/0.3553, eta x0.45)
+linear mu=0.9: B=32: R=1.104 (L 0.3025/0.3339, eta x1.73) | B=128: R=1.134 (L 0.3145/0.3565, eta x1.67) | B=512: R=1.063 (L 0.3321/0.3530, eta x1.40) | B=2048: R=0.859 (L 0.4030/0.3461, eta x1.02)
+
+# per-decile (p1/2 - p0) bias | fluct at B=2048 (decile 0 = flattest); flat = deciles 0-3
+std    mu=0.0: bias sum -0.0810 flat -0.0983 | fluct sum +0.0942 flat +0.1028
+std    mu=0.9: bias sum -0.0778 flat -0.0817 | fluct sum +0.2727 flat +0.2605
+post   mu=0.0: bias sum -0.0810 flat -0.0983 | fluct sum +0.0942 flat +0.1028
+post   mu=0.9: bias sum -0.0171 flat -0.0494 | fluct sum +0.0354 flat +0.0895
+linear mu=0.0: bias sum -0.1783 flat -0.1779 | fluct sum +0.1457 flat +0.1865
+linear mu=0.9: bias sum -0.1064 flat -0.0926 | fluct sum +0.0495 flat +0.1260
+
+# B=512: realized per-mode gain k_eff (median per decile; deciles 0-3 flat avg | 6-9 sharp avg) and per-step contraction a = eta_t k lambda, at t/T = 0.25
+std    mu=0.0 p=0.0: k flat 3.81 sharp 3.78 (flat/sharp 1.01) | a flat 0.0124 sharp 0.114
+std    mu=0.0 p=0.5: k flat 5.22 sharp 1.3 (flat/sharp 4.02) | a flat 0.0149 sharp 0.0288
+std    mu=0.9 p=0.0: k flat 12.8 sharp 10.7 (flat/sharp 1.20) | a flat 0.00879 sharp 0.0716
+std    mu=0.9 p=0.5: k flat 20.3 sharp 3.28 (flat/sharp 6.18) | a flat 0.0267 sharp 0.0313
+post   mu=0.0 p=0.0: k flat 3.81 sharp 3.78 (flat/sharp 1.01) | a flat 0.0124 sharp 0.114
+post   mu=0.0 p=0.5: k flat 5.22 sharp 1.3 (flat/sharp 4.02) | a flat 0.0149 sharp 0.0288
+post   mu=0.9 p=0.0: k flat 12.5 sharp 12.2 (flat/sharp 1.02) | a flat 0.00878 sharp 0.0799
+post   mu=0.9 p=0.5: k flat 18.6 sharp 4.68 (flat/sharp 3.98) | a flat 0.017 sharp 0.0319
+linear mu=0.0 p=0.0: k flat 3.93 sharp 3.94 (flat/sharp 1.00) | a flat 0.0127 sharp 0.12
+linear mu=0.0 p=0.5: k flat 5.2 sharp 0.675 (flat/sharp 7.69) | a flat 0.0205 sharp 0.0207
+linear mu=0.9 p=0.0: k flat 14.6 sharp 14.6 (flat/sharp 1.00) | a flat 0.0151 sharp 0.141
+linear mu=0.9 p=0.5: k flat 19.6 sharp 2.53 (flat/sharp 7.74) | a flat 0.0167 sharp 0.0166
+
+# B=512 flat-decile k_eff ratio mu=0.9 / mu=0 at t/T = 0.25, per form and p
+std    p=0.0: 3.36
+std    p=0.5: 3.89
+post   p=0.0: 3.27
+post   p=0.5: 3.57
+linear p=0.0: 3.72
+linear p=0.5: 3.77

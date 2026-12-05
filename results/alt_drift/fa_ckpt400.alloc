@@ -1,0 +1,13 @@
+# PURPOSE: decide whether full-Phi's large tracked contrast K/l (900-2800 on down_proj / q_proj) is its population fixed point or an online overshoot, at the step-400 checkpoint: solve the FA fixed point D_j = T_jj / N_jj, N = PPCA_k(D^-1/2 T D^-1/2), for T_emp (200 batches, saved) on 10 sides and compare K/l, uniqueness shares and subspace overlap to the checkpoint's tracker state; CPU-free, saved data only, fp32 subspace iteration on one GPU
+# REUSE_CHECK: the step-120/150 fixed points are computed on the precond_noise dumps (results/alt_drift/fa_dump120*.json), but no step-400 fixed point exists on disk; T_emp at step 400 is reused from /mnt/ceph/users/nghosh/lora_ckpt/t_vs_gn/T_share1-4 and the tracker state from ckpt_step400, nothing is retrained; derivation considered: results/alt_drift/derivation.md sections 1-2 (FA fixed point, Heywood / gauge modes) and docs/notes/dside_metric_coherent.md Theorem 6(f),(g)
+# PREDICTION: Phi fixed point K/l max within 2-3x of the tracker's (as at step 120: 2642 vs 1005) with physical subspace cos2 above 0.8, no coordinate at the delta guard; the candidate fixed point's K/l well below Phi's on q_proj A / down_proj A
+# COST_CUTS: seeds=1 (deterministic solve); steps=3000 fixed-point iterations cap (sublinear tail measured at step 120); amortize=one process loads the checkpoint once for all 10 sides; one_run=all 10 sides in one job; downscale=none (the question is about this width and rank k=256)
+-p gpu
+-N1
+--gpus=1
+-C rtxblackwell
+-c8
+--mem=128G
+--time=00:50:00
+--job-name=fa400
+# WORKER: bash /mnt/home/nghosh/lora/results/alt_drift/fa_ckpt400.sh

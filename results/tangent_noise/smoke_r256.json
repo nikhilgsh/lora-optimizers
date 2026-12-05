@@ -1,0 +1,71 @@
+{
+ "args": {
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_2_pre.safetensors",
+  "model": "Qwen/Qwen2.5-0.5B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_qwen25",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 3,
+  "h_batches": 2,
+  "k": 12,
+  "n_noise": 1,
+  "n_rand": 0,
+  "chunk": 1,
+  "amp_grad": true,
+  "eps": 0.1,
+  "seed": 0,
+  "smoke_iters": 2,
+  "out": "results/tangent_noise/smoke_r256.json"
+ },
+ "rank": 256,
+ "n_layers": 168,
+ "tangent_dim": 135266304,
+ "sigma2": 0.9103640913963318,
+ "mean2": 0.32697924971580505,
+ "signal2": 0.023524552583694458,
+ "train_loss": 0.3370364651385828,
+ "hvp_check": [
+  6.8575544357299805,
+  8.418854713439941
+ ],
+ "lanczos": {
+  "signal": {
+   "ritz": [
+    1.8992916640997937,
+    65.96086630251398
+   ],
+   "weight": [
+    0.8751557366808562,
+    0.12484426331914406
+   ],
+   "alpha": [
+    9.897011756896973,
+    57.9631462097168
+   ],
+   "beta": [
+    21.17505645751953,
+    52.55234146118164
+   ]
+  },
+  "noise0": {
+   "ritz": [
+    1.943785637992721,
+    61.19568636975875
+   ],
+   "weight": [
+    0.9170698536747041,
+    0.08293014632529581
+   ],
+   "alpha": [
+    6.8575544357299805,
+    56.281917572021484
+   ],
+   "beta": [
+    16.340288162231445,
+    36.86317825317383
+   ]
+  }
+ },
+ "wall_s": 226.2955038547516
+}

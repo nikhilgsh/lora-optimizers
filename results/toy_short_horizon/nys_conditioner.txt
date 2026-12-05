@@ -1,0 +1,24 @@
+# tuned last-iterate loss; R = L(var)/L(plain); * = lr optimum at grid edge; nys row also: fraction of mean-gradient r-side energy in the uncentered rank-k subspace | in the top-k curvature subspace (mid-run)
+N=131072 mu=0.9
+   B=8    T=16384  plain: 0.1765 R=1.000  oracle: 0.1514 R=0.858  diag: 0.1773 R=1.005  nys: 0.1708 R=0.967  nys_c: 0.1709 R=0.968   overlap nys 0.555 curv 0.586
+   B=32   T=4096   plain: 0.1731 R=1.000  oracle: 0.1481 R=0.856  diag: 0.1739 R=1.004  nys: 0.1696 R=0.979  nys_c: 0.1695 R=0.979   overlap nys 0.506 curv 0.534
+   B=128  T=1024   plain: 0.1818 R=1.000  oracle: 0.1529 R=0.841  diag: 0.1832 R=1.008  nys: 0.1797 R=0.989  nys_c: 0.1771 R=0.974   overlap nys 0.563 curv 0.572
+   B=512  T=256    plain: 0.1967 R=1.000  oracle: 0.1851 R=0.941  diag: 0.2149 R=1.093  nys: 0.2390 R=1.215  nys_c: 0.1961 R=0.997   overlap nys 0.493 curv 0.566
+N=131072 mu=0.0
+   B=8    T=16384  plain: 0.1939 R=1.000  oracle: 0.1599 R=0.825  diag: 0.1949 R=1.005  nys: 0.1810 R=0.934  nys_c: 0.1810 R=0.934   overlap nys 0.551 curv 0.584
+   B=32   T=4096   plain: 0.1864 R=1.000  oracle: 0.1611 R=0.864  diag: 0.1875 R=1.006  nys: 0.1769 R=0.949  nys_c: 0.1766 R=0.948   overlap nys 0.515 curv 0.539
+   B=128  T=1024   plain: 0.1870 R=1.000  oracle: 0.1574 R=0.842  diag: 0.1885 R=1.008  nys: 0.1794 R=0.959  nys_c: 0.1778 R=0.951   overlap nys 0.558 curv 0.562
+   B=512  T=256    plain: 0.1889 R=1.000  oracle: 0.1567 R=0.830  diag: 0.1963 R=1.039  nys: 0.1954 R=1.035  nys_c: 0.1834 R=0.971   overlap nys 0.502 curv 0.591
+N=524288 mu=0.9
+   B=32   T=16384  plain: 0.0526 R=1.000  oracle: 0.0433 R=0.823  diag: 0.0528 R=1.005  nys: 0.0501 R=0.954  nys_c: 0.0501 R=0.954   overlap nys 0.553 curv 0.587
+   B=128  T=4096   plain: 0.0512 R=1.000  oracle: 0.0429 R=0.839  diag: 0.0516 R=1.009  nys: 0.0500 R=0.977  nys_c: 0.0495 R=0.967   overlap nys 0.507 curv 0.536
+   B=512  T=1024   plain: 0.0551 R=1.000  oracle: 0.0492 R=0.893  diag: 0.0586 R=1.063  nys: 0.0619 R=1.124  nys_c: 0.0533 R=0.967   overlap nys 0.571 curv 0.593
+N=524288 mu=0.0
+   B=32   T=16384  plain: 0.0577 R=1.000  oracle: 0.0459 R=0.795  diag: 0.0577 R=0.999  nys: 0.0541 R=0.938  nys_c: 0.0541 R=0.937   overlap nys 0.549 curv 0.585
+   B=128  T=4096   plain: 0.0560 R=1.000  oracle: 0.0463 R=0.828  diag: 0.0565 R=1.010  nys: 0.0524 R=0.937  nys_c: 0.0520 R=0.930   overlap nys 0.519 curv 0.545
+   B=512  T=1024   plain: 0.0558 R=1.000  oracle: 0.0452 R=0.810  diag: 0.0577 R=1.034  nys: 0.0556 R=0.997  nys_c: 0.0527 R=0.944   overlap nys 0.558 curv 0.569
+
+# conditioner swap at B_apply=512 (state: plain mu=0.9 mid-run): ratio built-at-B512 / built-at-B8
+diag   -dL* 0.982  g1 0.988  h_sig 0.967  h_noise 0.996
+nys    -dL* 0.905  g1 0.946  h_sig 0.851  h_noise 0.995
+nys_c  -dL* 1.000  g1 1.000  h_sig 1.000  h_noise 1.000

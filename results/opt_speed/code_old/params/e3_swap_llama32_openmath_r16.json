@@ -1,0 +1,7 @@
+{
+  "cell": [
+    "kl-diag-polar-lora:0.003:0.0176:1000:16",
+    "kl-diag-polar-lora:0.03:0.0176:1000:16",
+    "kl-diag-polar-lora:0.1:0.0176:1000:16"
+  ]
+}

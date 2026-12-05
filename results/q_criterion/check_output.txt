@@ -1,0 +1,127 @@
+instance: d 64, k 4, r 8; Φ fixed point after 799 alternations; top whitened eigenvalues at Φ's D [ 2.3   5.4   9.08 15.27], Φ level 0.5326
+candidate vs Φ: log(D_cand/D_Φ) = log N_jj: True; corr(log D_cand/D_Φ, log κ_Φ) +0.833
+
+==============================================================================================================
+J1  J_cos block (a): cos² = (θᵀb)²/θᵀAθ maximized by θ ∝ A^-1 b; aligned U: K_i = λ_i, ℓ = tr(C_c C̃)/tr(P_c C̃)
+==============================================================================================================
+C = rT (A6; exact for raw gradients in the NQM model): |closed form - A^-1 b| 2.3e-15, A offdiag/diag 8.9e-16, max gain of 300 perturbations -2.2e-09
+    ℓ_J 0.6815 | S₂/S₁ 0.6815 | Φ level (mean) 0.5326; K_i ≥ ℓ_J: True; cos at J-(a) 0.8917, at Φ 0.8901
+C = ḡᵀḡ + (1-β)/(1+β) rΣ, signal off the spikes: |closed form - A^-1 b| 2.3e-15, A offdiag/diag 8.8e-16, max gain of 300 perturbations -6.2e-10
+    ℓ_J 0.6765 | S₂/S₁ 0.6815 | Φ level (mean) 0.5326; K_i ≥ ℓ_J: True; cos at J-(a) 0.8927, at Φ 0.8913
+
+==============================================================================================================
+J2  J_cos block (b): analytic ∂log cos/∂log D vs autograd; at C = rT and aligned (a) it is result 14's q_j = z* h_j
+==============================================================================================================
+max |analytic - autograd| 5.42e-17 (scale 8.63e-03); Σ_j ∂ = 3.6e-16
+analytic ∂ ∝ (q_j - z* h_j): corr +1.000000, ratio spread 1.2e-13
+
+==============================================================================================================
+J3  J_cos joint (small ρ, C = rT): autograd over (D, U, K, ℓ) from Φ and from the candidate
+==============================================================================================================
+cos: Φ 0.8901  cand 0.8593  J-joint 0.9029 (best start cand; other start 0.8995)  dense 1
+J-joint: U = top-k eigvecs of C_w at its D: min cos of principal angles 1.000000; K_J/λ [0.8925 0.8925 0.8925 0.8925]; ℓ_J/(S₂/S₁) 0.8925
+D shift J vs Φ (demeaned log): corr with log κ_Φ +0.403, with the candidate's shift +0.449, std 0.518 (candidate std 0.618)
+κ_top: Φ 28.67  J-joint 19.75  cand 6.66
+
+==============================================================================================================
+J4  finite ρ (deteq polar_deteq_T): optimal level ratio at Φ's (D, U) with K_i = λ_i c (retained a_i equal)
+==============================================================================================================
+r  2 (ρ 0.031): z*_deteq 0.6698  (small-ρ S₂/S₁ 0.6815, Φ mean 0.5326); J at z*: 0.10440, at S₂/S₁ 0.10441, at Φ mean 0.10574; max J decrease from perturbing one retained a_i ±3% -7.4e-06
+r  8 (ρ 0.125): z*_deteq 0.6395  (small-ρ S₂/S₁ 0.6815, Φ mean 0.5326); J at z*: 0.09350, at S₂/S₁ 0.09362, at Φ mean 0.09429; max J decrease from perturbing one retained a_i ±3% -6.4e-06
+r 32 (ρ 0.500): z*_deteq 0.5661  (small-ρ S₂/S₁ 0.6815, Φ mean 0.5326); J at z*: 0.05949, at S₂/S₁ 0.06012, at Φ mean 0.05955; max J decrease from perturbing one retained a_i ±3% -3.9e-06
+r 64 (ρ 1.000): z*_deteq 0.5492  (small-ρ S₂/S₁ 0.6815, Φ mean 0.5326); J at z*: 0.03040, at S₂/S₁ 0.03085, at Φ mean 0.03041; max J decrease from perturbing one retained a_i ±3% -2.1e-06
+
+==============================================================================================================
+N1  linear-step NQM: closed form (N1) vs direct simulation (no momentum, no normalization)
+==============================================================================================================
+t 50: MC 13.715894 ± 7.0e-03   closed form 13.715548
+t 200: MC 13.718498 ± 6.9e-03   closed form 13.721339
+
+==============================================================================================================
+N2  linear limit vs the note's simulator (β = 0.9 Nesterov EMA momentum, unit-Frobenius steps; longrun_quadratic.simulate), tuned lr, linear step_fn M ↦ M P
+==============================================================================================================
+Φ      tuned excess/L₀: linear-limit formula T=200 0.5705, T=1000 0.2333 | simulator T=200 0.5682 (lr idx 9), T=1000 0.2371 (lr idx 7; grid 0..12)
+cand   tuned excess/L₀: linear-limit formula T=200 0.5902, T=1000 0.2728 | simulator T=200 0.5865 (lr idx 9), T=1000 0.2776 (lr idx 7; grid 0..12)
+dense  tuned excess/L₀: linear-limit formula T=200 0.5157, T=1000 0.1960 | simulator T=200 0.5207 (lr idx 9), T=1000 0.1984 (lr idx 7; grid 0..12)
+
+==============================================================================================================
+N3  aligned NQM semi-closed form: separable sum = exact formula; per-direction x* vs the u-equation
+==============================================================================================================
+t 200: separable 0.70545072 vs exact 0.70545072; x* [0.00374 0.00221 0.00343 0.00251] u-eq [0.00375 0.00221 0.00344 0.00251]; SNR ρ_i (retained) [0.0062 0.0029 0.0054 0.0034]
+t 1000: separable 0.28833100 vs exact 0.28833100; x* [0.00156 0.00116 0.00149 0.00125] u-eq [0.00156 0.00116 0.00149 0.00125]; SNR ρ_i (retained) [0.0062 0.0029 0.0054 0.0034]
+
+==============================================================================================================
+N4  NQM family optimum vs Φ, candidate, J_cos-joint, dense (tuned η, exact linear-limit excess / L₀)
+==============================================================================================================
+
+signal ∝ T (Ĝ ≈ isotropic), SNR ‖ḡ‖²/(r trΣ) = 0.0005
+  T= 200: Φ 0.9309  cand 0.9309  Jcos 0.9262  dense 0.9115  NQM-aligned@Φ D 0.9304  NQM-joint 0.8674
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 2.75 13.44 12.37 32.23]  NQM-joint top 19841041134.63;  SNR ρ_i [0.0006 0.0003 0.0005 0.0003], complement median ρ 0.0004
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.06, with candidate's shift -0.07, std 3.45
+  T=1000: Φ 0.7250  cand 0.7339  Jcos 0.7176  dense 0.6757  NQM-aligned@Φ D 0.7243  NQM-joint 0.6372
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 3.26 14.28 14.32 34.89]  NQM-joint top 12716951650965.56;  SNR ρ_i [0.0006 0.0003 0.0005 0.0003], complement median ρ 0.0004
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.07, with candidate's shift -0.05, std 2.88
+
+signal ∝ T (Ĝ ≈ isotropic), SNR ‖ḡ‖²/(r trΣ) = 0.005
+  T= 200: Φ 0.5705  cand 0.5902  Jcos 0.5672  dense 0.5157  NQM-aligned@Φ D 0.5698  NQM-joint 0.4975
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 3.63 14.44 15.63 35.96]  NQM-joint top 1313920067873843183616.00;  SNR ρ_i [0.0062 0.0029 0.0054 0.0034], complement median ρ 0.0041
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.16, with candidate's shift +0.07, std 2.39
+  T=1000: Φ 0.2333  cand 0.2728  Jcos 0.2438  dense 0.1960  NQM-aligned@Φ D 0.2329  NQM-joint 0.2057
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 4.44 14.05 18.41 36.91]  NQM-joint top 5459535996512913106458601813180416.00;  SNR ρ_i [0.0062 0.0029 0.0054 0.0034], complement median ρ 0.0041
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.16, with candidate's shift -0.25, std 0.87
+
+signal ∝ T (Ĝ ≈ isotropic), SNR ‖ḡ‖²/(r trΣ) = 0.02
+  T= 200: Φ 0.2704  cand 0.3087  Jcos 0.2792  dense 0.2291  NQM-aligned@Φ D 0.2699  NQM-joint 0.2375
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 4.33 14.11 18.05 36.8 ]  NQM-joint top 5941783369615989777891328.00;  SNR ρ_i [0.025  0.0115 0.0217 0.0136], complement median ρ 0.0165
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.16, with candidate's shift -0.25, std 0.93
+  T=1000: Φ 0.0860  cand 0.1207  Jcos 0.1009  dense 0.0681  NQM-aligned@Φ D 0.0856  NQM-joint 0.0756
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 4.94 14.09 20.15 38.02]  NQM-joint top 10187154457.50;  SNR ρ_i [0.025  0.0115 0.0217 0.0136], complement median ρ 0.0165
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.04, with candidate's shift +0.01, std 0.22
+
+signal ∝ diag T, SNR ‖ḡ‖²/(r trΣ) = 0.0005
+  T= 200: Φ 0.8956  cand 0.9376  Jcos 0.8998  dense 0.8372  NQM-aligned@Φ D 0.8925  NQM-joint 0.7799
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 11.71  45.46  87.19 140.59]  NQM-joint top 21756724.95;  SNR ρ_i [0.0003 0.0002 0.0001 0.0001], complement median ρ 0.0008
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.25, with candidate's shift -0.32, std 2.36
+  T=1000: Φ 0.6101  cand 0.7420  Jcos 0.6371  dense 0.5149  NQM-aligned@Φ D 0.6011  NQM-joint 0.5073
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 12.34  45.98  87.5  141.43]  NQM-joint top 143306171.42;  SNR ρ_i [0.0003 0.0002 0.0001 0.0001], complement median ρ 0.0008
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.32, with candidate's shift -0.47, std 2.09
+
+signal ∝ diag T, SNR ‖ḡ‖²/(r trΣ) = 0.005
+  T= 200: Φ 0.4378  cand 0.5938  Jcos 0.4759  dense 0.3557  NQM-aligned@Φ D 0.4294  NQM-joint 0.3657
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 11.34  40.52  76.44 123.89]  NQM-joint top 134431851.36;  SNR ρ_i [0.0027 0.0016 0.0014 0.0015], complement median ρ 0.0084
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.35, with candidate's shift -0.51, std 1.47
+  T=1000: Φ 0.1530  cand 0.2702  Jcos 0.1986  dense 0.1167  NQM-aligned@Φ D 0.1499  NQM-joint 0.1318
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 8.73 26.54 48.13 78.99]  NQM-joint top 1567637427.70;  SNR ρ_i [0.0027 0.0016 0.0014 0.0015], complement median ρ 0.0084
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.33, with candidate's shift -0.42, std 1.12
+
+signal ∝ diag T, SNR ‖ḡ‖²/(r trΣ) = 0.02
+  T= 200: Φ 0.1788  cand 0.3071  Jcos 0.2248  dense 0.1367  NQM-aligned@Φ D 0.1751  NQM-joint 0.1526
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 9.02 28.13 51.35 84.1 ]  NQM-joint top 7869493693241070977024.00;  SNR ρ_i [0.0107 0.0064 0.0056 0.0058], complement median ρ 0.0339
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.32, with candidate's shift -0.45, std 1.51
+  T=1000: Φ 0.0523  cand 0.1103  Jcos 0.0917  dense 0.0380  NQM-aligned@Φ D 0.0513  NQM-joint 0.0450
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [ 7.87 21.66 38.11 63.16]  NQM-joint top 496636739885454272759320661568343976846135119685366067726539221043141558870904668160.00;  SNR ρ_i [0.0107 0.0064 0.0056 0.0058], complement median ρ 0.0339
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.29, with candidate's shift -0.32, std 1.07
+
+signal off the spikes (bulk), SNR ‖ḡ‖²/(r trΣ) = 0.0005
+  T= 200: Φ 0.8904  cand 0.8948  Jcos 0.8861  dense 0.8620  NQM-aligned@Φ D 0.8870  NQM-joint 0.8283
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.48  84.48 130.37 586.7 ]  NQM-joint top 145444651.05;  SNR ρ_i [0.0004 0.0001 0.0001 0.    ], complement median ρ 0.0008
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.38, with candidate's shift +0.39, std 4.02
+  T=1000: Φ 0.6161  cand 0.6357  Jcos 0.6163  dense 0.5615  NQM-aligned@Φ D 0.6071  NQM-joint 0.5493
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.72  76.51 118.39 521.72]  NQM-joint top 73748786004633.06;  SNR ρ_i [0.0004 0.0001 0.0001 0.    ], complement median ρ 0.0008
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.19, with candidate's shift +0.12, std 3.28
+
+signal off the spikes (bulk), SNR ‖ḡ‖²/(r trΣ) = 0.005
+  T= 200: Φ 0.4519  cand 0.4814  Jcos 0.4583  dense 0.3985  NQM-aligned@Φ D 0.4430  NQM-joint 0.4045
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.56  65.1  101.07 434.34]  NQM-joint top 108079943.55;  SNR ρ_i [0.0045 0.0008 0.0008 0.0003], complement median ρ 0.0076
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.05, with candidate's shift -0.14, std 1.48
+  T=1000: Φ 0.1652  cand 0.2037  Jcos 0.1824  dense 0.1356  NQM-aligned@Φ D 0.1615  NQM-joint 0.1488
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.18  36.75  58.16 211.46]  NQM-joint top 78994011817158855706542080.00;  SNR ρ_i [0.0045 0.0008 0.0008 0.0003], complement median ρ 0.0076
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.14, with candidate's shift -0.21, std 0.86
+
+signal off the spikes (bulk), SNR ‖ḡ‖²/(r trΣ) = 0.02
+  T= 200: Φ 0.1924  cand 0.2313  Jcos 0.2086  dense 0.1590  NQM-aligned@Φ D 0.1878  NQM-joint 0.1726
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.22  40.17  63.32 239.2 ]  NQM-joint top 352135465787491476307968.00;  SNR ρ_i [0.0179 0.0031 0.0033 0.0012], complement median ρ 0.0305
+          NQM-joint D shift vs Φ: corr with log κ_Φ -0.14, with candidate's shift -0.22, std 0.92
+  T=1000: Φ 0.0577  cand 0.0860  Jcos 0.0759  dense 0.0449  NQM-aligned@Φ D 0.0564  NQM-joint 0.0518
+          κ (retained, ascending λ): Φ [ 4.31 10.14 17.04 28.67]  J_cos-(a) [ 3.37  7.93 13.32 22.41]  NQM-aligned [  6.17  25.68  41.59 115.82]  NQM-joint top 257019114897.84;  SNR ρ_i [0.0179 0.0031 0.0033 0.0012], complement median ρ 0.0305
+          NQM-joint D shift vs Φ: corr with log κ_Φ +0.01, with candidate's shift -0.01, std 0.26

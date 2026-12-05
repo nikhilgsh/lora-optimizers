@@ -1,0 +1,13 @@
+# PURPOSE: read-only diagnostic: where does the full-Phi D-step reshape D relative to polon's q + delta q_max; one 400-step full-Phi run (phi_short.sh recipe, settled config delta 1e-8 stride 1) with per-side state dumps at steps 100/200/400, CPU analysis after
+# REUSE_CHECK: no on-disk run saves oiD/oim/oiU/oiK/oil together with polon Q/P per side (logs only carry scalar summaries of the log-ratio rms); derivation considered: r = -log N_jj up to centring follows from D = m/N with m ~ q, but where N_jj concentrates needs U,K,l per coordinate, which only a state dump gives
+# PREDICTION: corr(r, -log N_jj) > 0.9; |r| concentrated in coordinates with large kappa_j (top 10% by kappa carrying >40% of |r|); no nonfinite value
+# COST_CUTS: seeds=1; steps=400 (three dump points, early/mid); amortize=one model load, one run for all dumps; one_run=all three steps and all sides from the same run; downscale=none (the question is about the production width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=dshape
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; sleep 3550

@@ -1,0 +1,25 @@
+"""Curved valley toy: progress along the river and lag off the floor vs steps, for two wall gains."""
+import numpy as np, matplotlib
+matplotlib.use("Agg"); import matplotlib.pyplot as plt
+exec(open("/mnt/home/nghosh/lora/results/landscape/concept.py").read().split("CC, CF")[0])
+CC, CF = "#1f77b4", "#ff7f0e"
+pc, pf = run(curve, 1.0), run(curve, 0.08)
+t = np.arange(1, steps + 1)
+fig, ax = plt.subplots(1, 3, figsize=(16, 4.4), constrained_layout=True)
+ax[0].contourf(X, Y, 0.5 * h * (Y - curve(X)) ** 2 - s * X, levels=30, cmap="Greys")
+ax[0].plot(xs, curve(xs), ls="--", color="#d62728", lw=1.4, label="valley floor")
+ax[0].plot(pc[:, 0], pc[:, 1], color=CC, lw=2.5, label="wall gain 1")
+ax[0].plot(pf[:, 0], pf[:, 1], color=CF, lw=2.5, label="wall gain 0.08")
+ax[0].set_xlabel("river direction x"); ax[0].set_ylabel("wall direction y (high curvature)")
+ax[0].set_title("curved valley: paths after the same number of steps")
+ax[1].plot(t, pc[:, 0], color=CC, lw=2); ax[1].plot(t, pf[:, 0], color=CF, lw=2)
+ax[1].set_xlabel("step"); ax[1].set_ylabel("distance along the river x")
+ax[1].set_title("river progress")
+ax[2].plot(t, pc[:, 1] - curve(pc[:, 0]), color=CC, lw=2); ax[2].plot(t, pf[:, 1] - curve(pf[:, 0]), color=CF, lw=2)
+ax[2].axhline(0, color="k", lw=0.8)
+ax[2].set_xlabel("step"); ax[2].set_ylabel("lag off the floor  y − c(x)")
+ax[2].set_title("lag behind the floor (sets the gradient up the wall)")
+hd, lb = ax[0].get_legend_handles_labels()
+fig.legend(hd, lb, loc="lower center", bbox_to_anchor=(0.5, -0.1), ncol=3, frameon=False)
+fig.savefig("/mnt/home/nghosh/lora/previews/landscape/concept2.png", dpi=130, bbox_inches="tight")
+print("max |lag| gain1 %.4f gain0.08 %.4f" % (abs(pc[:,1]-curve(pc[:,0])).max(), abs(pf[:,1]-curve(pf[:,0])).max()))

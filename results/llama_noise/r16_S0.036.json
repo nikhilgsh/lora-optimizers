@@ -1,0 +1,32 @@
+{
+ "args": {
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r16_S0.036_final.safetensors",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 16,
+  "h_batches": 2,
+  "k": 12,
+  "n_noise": 2,
+  "n_rand": 1,
+  "chunk": 1,
+  "amp_grad": true,
+  "eps": 0.1,
+  "seed": 0,
+  "random_subspace": false,
+  "g_device": null,
+  "ch_k": 0,
+  "smoke_iters": 0,
+  "noise_only": true,
+  "out": "results/llama_noise/r16_S0.036.json"
+ },
+ "rank": 16,
+ "n_layers": 112,
+ "tangent_dim": 11272192,
+ "sigma2": 0.0426544467608134,
+ "mean2": 0.004274363163858652,
+ "signal2": 0.0016084602413078148,
+ "train_loss": 0.4544702515310992
+}

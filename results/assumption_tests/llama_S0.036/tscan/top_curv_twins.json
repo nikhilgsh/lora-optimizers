@@ -1,0 +1,132 @@
+{
+ "args": {
+  "adapters": "twin16_s500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step500_twin.safetensors,twin16_s1000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step1000_twin.safetensors,twin16_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step2000_twin.safetensors,twin16_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step4000_twin.safetensors,keep16_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step2000_top4keep.safetensors,strip16_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step2000_top4strip.safetensors,keep16_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step4000_top4keep.safetensors,strip16_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r16_step4000_top4strip.safetensors,twin256_s500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step500_twin.safetensors,twin256_s1000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step1000_twin.safetensors,twin256_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step2000_twin.safetensors,twin256_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step4000_twin.safetensors,keep256_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step2000_top4keep.safetensors,strip256_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step2000_top4strip.safetensors,keep256_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step4000_top4keep.safetensors,strip256_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/twins/r256_step4000_top4strip.safetensors,base:none",
+  "out": "results/assumption_tests/llama_S0.036/tscan/top_curv_twins.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "n_seq": 64
+ },
+ "K_SAMPLES": 2,
+ "results": {
+  "twin16_s500": {
+   "v_pre": 3.5193754987387402,
+   "v_post": 0.21028756731226944,
+   "unc": 0.3322663524711546,
+   "loss": 0.7911251899083441,
+   "rms2": 0.33110599246261285
+  },
+  "twin16_s1000": {
+   "v_pre": 3.7900829789892607,
+   "v_post": 0.209498628707371,
+   "unc": 0.33143205409543897,
+   "loss": 0.8096543723338638,
+   "rms2": 0.30591489905489216
+  },
+  "twin16_s2000": {
+   "v_pre": 3.952190713374791,
+   "v_post": 0.2237005379198775,
+   "unc": 0.35165380241139355,
+   "loss": 0.8530227736347229,
+   "rms2": 0.3253692054618421
+  },
+  "twin16_s4000": {
+   "v_pre": 4.139000231595935,
+   "v_post": 0.2529803722794516,
+   "unc": 0.3938216081878694,
+   "loss": 0.9764569886114842,
+   "rms2": 0.33280053021315315
+  },
+  "keep16_s2000": {
+   "v_pre": 3.506634974651237,
+   "v_post": 0.1884004097705948,
+   "unc": 0.30007471095045835,
+   "loss": 0.702498295681605,
+   "rms2": 0.2982327068570534
+  },
+  "strip16_s2000": {
+   "v_pre": 3.0754317194711986,
+   "v_post": 0.13091936685002098,
+   "unc": 0.20762070597334312,
+   "loss": 0.4955910977596806,
+   "rms2": 0.24711511183526896
+  },
+  "keep16_s4000": {
+   "v_pre": 3.348394712868641,
+   "v_post": 0.19264968347164343,
+   "unc": 0.30644250518904265,
+   "loss": 0.7343475605047335,
+   "rms2": 0.3173388427898235
+  },
+  "strip16_s4000": {
+   "v_pre": 2.938978546205033,
+   "v_post": 0.12963503702917226,
+   "unc": 0.2047031064206959,
+   "loss": 0.4781016975662893,
+   "rms2": 0.25504883287962565
+  },
+  "twin256_s500": {
+   "v_pre": 3.6099952775150883,
+   "v_post": 0.21321034108795225,
+   "unc": 0.33766694118540974,
+   "loss": 0.8144421431914556,
+   "rms2": 0.3370691877019722
+  },
+  "twin256_s1000": {
+   "v_pre": 3.6497635375581687,
+   "v_post": 0.2185822742425978,
+   "unc": 0.3474384427314582,
+   "loss": 0.8555272784007597,
+   "rms2": 0.337320632184105
+  },
+  "twin256_s2000": {
+   "v_pre": 4.167617084321937,
+   "v_post": 0.2532751828676703,
+   "unc": 0.39762598403760424,
+   "loss": 0.9890891653240177,
+   "rms2": 0.3466423934890522
+  },
+  "twin256_s4000": {
+   "v_pre": 4.635969562025591,
+   "v_post": 0.3127754792238896,
+   "unc": 0.4920928001802546,
+   "loss": 1.2500511370732892,
+   "rms2": 0.3693041055499386
+  },
+  "keep256_s2000": {
+   "v_pre": 3.610108047094841,
+   "v_post": 0.24336470707257762,
+   "unc": 0.38667562133138994,
+   "loss": 0.9418894640144359,
+   "rms2": 0.37324799323033175
+  },
+  "strip256_s2000": {
+   "v_pre": 2.3580863104291967,
+   "v_post": 0.11792239101278874,
+   "unc": 0.18621953818127715,
+   "loss": 0.43278326496199565,
+   "rms2": 0.2859444854214528
+  },
+  "keep256_s4000": {
+   "v_pre": 4.574023751251568,
+   "v_post": 0.3112341434191753,
+   "unc": 0.4902468444758406,
+   "loss": 1.2131771113417495,
+   "rms2": 0.39119590445492197
+  },
+  "strip256_s4000": {
+   "v_pre": 2.02999394307702,
+   "v_post": 0.11226311389575648,
+   "unc": 0.17712759263860223,
+   "loss": 0.39888005843950675,
+   "rms2": 0.3161860480420914
+  },
+  "base": {
+   "v_pre": 3.488148595608763,
+   "v_post": 0.1967528544059273,
+   "unc": 0.310669615694569,
+   "loss": 0.7572235922692431,
+   "rms2": 0.3180299690957929
+  }
+ }
+}

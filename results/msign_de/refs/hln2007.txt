@@ -1,0 +1,3160 @@
+                                             The Annals of Applied Probability
+                                             2007, Vol. 17, No. 3, 875–930
+                                             DOI: 10.1214/105051606000000925
+                                              c Institute of Mathematical Statistics, 2007
+
+
+                                              DETERMINISTIC EQUIVALENTS FOR CERTAIN FUNCTIONALS
+arXiv:math/0507172v3 [math.PR] 31 Jul 2007
+
+
+
+
+                                                         OF LARGE RANDOM MATRICES1
+
+                                                    By Walid Hachem, Philippe Loubaton and Jamal Najim
+                                              Ecole Nationale Supérieure d’Electricité, Ecole Nationale Supérieure des
+                                                  Télécommunications, Université de Marne-La-Vallée and CNRS
+
+                                                Dedicated to Vyacheslav L. Girko on the occasion of his 60th birthday.
+                                                              Consider an N × n random matrix Yn = (Yijn ) where the entries
+                                                                               σ (n)
+                                                          are given by Yijn = ij √
+                                                                                   n
+                                                                                       n
+                                                                                     Xij        n
+                                                                                         , the Xij being independent and iden-
+                                                          tically distributed, centered with unit variance and satisfying some
+                                                          mild moment assumption. Consider now a deterministic N × n matrix
+                                                          An whose columns and rows are uniformly bounded in the Euclidean
+                                                          norm. Let Σn = Yn + An . We prove in this article that there exists a
+                                                          deterministic N × N matrix-valued function Tn (z) analytic in C − R+
+                                                          such that, almost surely,
+                                                                                 1                          1
+                                                                                                                          
+                                                                   lim             Trace(Σn ΣTn − zIN )−1 −   Trace Tn (z) = 0.
+                                                             n→+∞,N/n→c          N                          N
+                                                          Otherwise stated, there exists a deterministic equivalent to the empir-
+                                                          ical Stieltjes transform of the distribution of the eigenvalues of Σn ΣTn .
+                                                          For each n, the entries of matrix Tn (z) are defined as the unique solu-
+                                                          tions of a certain system of nonlinear functional equations. It is also
+                                                          proved that N1 Trace Tn (z) is the Stieltjes transform of a probability
+                                                          measure πn (dλ), and that for every bounded continuous function f ,
+                                                          the following convergence holds almost surely
+                                                                               N           Z ∞
+                                                                             1 X
+                                                                                 f (λk ) −     f (λ)πn (dλ) −→ 0,
+                                                                             N              0
+                                                                                                           n→∞
+                                                                                 k=1
+
+                                                          where the (λk )1≤k≤N are the eigenvalues of Σn ΣTn . This work is
+                                                          motivated by the context of performance evaluation of multiple in-
+
+
+                                                Received July 2005; revised November 2006.
+                                                1
+                                                  Supported by the Fonds National de la Science (France) via the ACI program “Nou-
+                                             velles Interfaces des Mathématiques,” project MALCOM 205 and by NEWCOM European
+                                             network.
+                                                AMS 2000 subject classifications. Primary 15A52; secondary 15A18, 60F15.
+                                                Key words and phrases. Random matrix, empirical distribution of the eigenvalues,
+                                             Stieltjes transform.
+
+                                              This is an electronic reprint of the original article published by the
+                                              Institute of Mathematical Statistics in The Annals of Applied Probability,
+                                              2007, Vol. 17, No. 3, 875–930. This reprint differs from the original in pagination
+                                              and typographic detail.
+                                                                                        1
+2                  W. HACHEM, P. LOUBATON AND J. NAJIM
+
+          puts/multiple output (MIMO) wireless digital communication chan-
+          nels. As an application, we derive a deterministic equivalent to the
+          mutual information:
+                                        1                Σn ΣTn
+                                                              
+                          Cn (σ 2 ) =     E log det IN +        ,
+                                        N                 σ2
+          where σ 2 is a known parameter.
+
+
+    1. Introduction.
+
+   The model. Consider an N × n random matrix Yn where the entries are
+given by
+                                         σij (n) n
+(1.1)                              Yijn = √ Xij    ,
+                                             n
+where (σij (n), 1 ≤ i ≤ N, 1 ≤ j ≤ n) is a bounded sequence of real num-
+bers (i.e., supn max(i,j) |σij (n)| = σmax < +∞) called a variance profile and
+the real random variables Xij   n are centered, independent and identically dis-
+
+tributed (i.i.d.) with finite 4 + ε moment. Consider a real deterministic N × n
+matrix An = (Anij ) whose columns (ank )1≤k≤n and rows (ãnℓ )1≤ℓ≤N satisfy
+(1.2)                       sup max(kank k, kãnℓ k) < +∞,
+                            n≥1 k,ℓ
+
+where k · k stands for the Euclidean norm. Denote by Σn = Yn + An . This
+model has two interesting features: the random variables are independent
+but not i.i.d. since the variance may vary and An , the centering perturbation
+of Yn , can have a very general form. Denote by Tr(C) the trace of matrix
+C. The purpose of this article is to study the behavior of
+                     1
+                       Tr(Σn ΣTn − zIN )−1 ,    z ∈ C − R+ ,
+                     N
+that is, the Stieltjes transform of the empirical eigenvalue distribution of
+Σn ΣTn when n → +∞ and N → +∞ in such a way that N         n → c, 0 < c < +∞.
+Under Condition (1.2), the convergence of the empirical distribution of the
+eigenvalues of Σn ΣTn may fail to happen (see, e.g., Section 3.1). We shall
+prove that there exists a deterministic matrix-valued function Tn (z), whose
+entries are defined by a system of equations, such that
+      1                          1
+         Tr(Σn ΣTn − zIN )−1 − Tr Tn (z)       −→      0,     z ∈ C − R+ .
+     N                          N            n→∞,N/n→c
+
+It is also proved that N1 Tr Tn (z) is the Stieltjes transform of a probability
+measure πn (dλ) and that the following convergence holds true:
+                          N            Z ∞
+                       1 X
+(1.3)                        f (λk ) −     f (λ)πn (dλ) −→ 0,
+                       N k=1            0              n→∞
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                           3
+
+where f is a continuous and bounded function and where the (λk )1≤k≤N
+are the eigenvalues of Σn ΣTn . The advantage of considering N1 Tr Tn (z) as
+a deterministic approximation instead of E N1 Tr(Σn ΣTn − zIN )−1 (which is
+deterministic as well) lies in the fact that Tn (z) is in general far easier to com-
+pute than E N1 Tr(Σn ΣTn − zIN )−1 whose computation relies on Monte Carlo
+simulations. These Monte Carlo simulations become increasingly heavy as
+the size of matrix Σn increases.
+
+  Motivations. This problem is mainly motivated by the context of perfor-
+mance analysis of multiple input/multiple output (MIMO) digital communi-
+cation systems. The performance of these systems depends on the so-called
+channel matrix Hn whose entries (Hi,j n , 1 ≤ i ≤ N, 1 ≤ j ≤ n) represent the
+
+gains between transmit antenna j and receive antenna i. Matrix Hn is of-
+ten modeled as a realization of a random matrix. In certain contexts, the
+Gram matrix Hn Hn∗ is unitarily equivalent to a matrix (An + Yn )(An + Yn )∗
+where Yn is a random matrix given by (1.1) and An is a possibly full rank
+deterministic matrix satisfying (1.2). A fundamental result in information
+theory (see [26]) states that the mutual information Cn , which is a basic
+performance index of the channel, can be expressed in terms of the singular
+values of the channel matrix Hn :
+                             1               Hn Hn∗
+                                                         
+                          2
+                    Cn (σ ) = E log det IN +                    ,
+                             N                σ2
+where σ 2 represents the variance of an additive noise corrupting the received
+signals. We shall show in Section 4 how to approximate such a mutual in-
+formation with the help of the deterministic equivalent Tn (z). Related work
+can be found in [7, 22, 26].
+
+   About the literature. If Zn is a zero-mean N × n random matrix, the
+asymptotics of the spectrum of the N × N Gram random matrices Zn ZnT
+have been widely studied: Marčenko and Pastur [19], Yin [28], Silverstein et
+al. [5, 24, 25] for i.i.d. entries, Girko [9], Khorunzhy, Khorunzhenko and Pas-
+tur [17], Boutet de Monvel, Khorunzhy and Vasilchuk [4] (see also Shlyakht-
+enko [23]) for non-i.i.d. entries. In the centered case, it turns out that very
+often the empirical distribution of the eigenvalues converges toward a limit-
+ing distribution.
+   The case where matrix Zn has nonzero mean has been comparatively less
+studied. Among the related works, we first mention [5] which studies the
+eigenvalue asymptotics of the matrix (Rn + Yn )(Rn + Yn )T in the case where
+the matrices Yn and Rn are independent random matrices, Yn has i.i.d.
+entries and the empirical distribution of Rn RnT converges to a nonrandom
+distribution. It is shown there that the eigenvalue distribution converges
+almost surely toward a deterministic distribution whose Stieltjes transform
+4                   W. HACHEM, P. LOUBATON AND J. NAJIM
+
+is uniquely defined by a certain functional equation. The case (Yn + ∆n )(Yn +
+∆n )T where Yn is given by (1.1) and ∆n is deterministic pseudo-diagonal
+has been studied in [13] where it is shown that under suitable assumptions
+the eigenvalue distribution converges. In the general case Σn = Yn + An , the
+convergence of the empirical distribution of the eigenvalues of Σn ΣTn may fail
+to happen even if the variance profile exists in some limit and the spectral
+distribution of An ATn converges (see, e.g., Section 3.1).
+   Girko proposed in [10], Chapter 7, to study a deterministic equivalent of
+some functionals of the eigenvalues of Σn ΣTn in the case where the following
+condition holds for An :
+                    n                                   N
+                          |Ani,j | < +∞ and                   |Ani,j | < +∞.
+                    X                                   X
+(1.4)     sup max                             sup max
+           n    i                             N   j
+                    j=1                                 i=1
+
+
+Girko showed that the entries of the resolvent (Σn ΣTn − zI)−1 have the same
+asymptotic behavior as the entries of a certain deterministic holomorphic
+N × N matrix-valued function Tn (z) characterized by a nonlinear system
+of (n + N ) coupled functional equations. Condition (1.4) is however rather
+restrictive. In particular, it does not hold in the context of wireless MIMO
+system in which (1.2) is actually much more relevant. In this paper, we thus
+extend some of the results of Girko [10] to the case where An satisfies (1.2).
+For this, we do not follow the approach of Girko [10] based on the use of
+Cramér’s rule but rather take the approach of Dozier and Silverstein [5] as
+a starting point. This approach not only allows to extend the result of [10]
+to deterministic matrices satisfying (1.2), but also provides a simpler proof.
+It also enables us to prove that the deterministic equivalent N1 Tr Tn (z) of
+the Stieltjes transform N1 Tr(Σn ΣTn − zI)−1 is itself the Stieltjes transform
+of a probability measure, which is a result of interest from a practical point
+of view [see (1.3), e.g.].
+
+   Outline of the paper. The main results of the paper are Theorem 2.4
+[existence of the deterministic matrix-valued function Tn (z)], Theorem 2.5
+(deterministic approximation of the Stieltjes transform) and Theorem 4.1
+(deterministic approximation of the mutual information of a wireless chan-
+nel). Theorems 2.4 and 2.5 are stated in Section 2. Section 3 is devoted
+to some examples and remarks while Section 4 is devoted to applications
+to digital communication; in particular, Theorem 4.1 is stated in Section 4.
+Proof of Theorem 2.4 is established in Section 5 while Theorem 2.5 is proved
+to the main extent in Section 6. Technical results and some of the proofs are
+collected in the Appendix.
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                        5
+
+  2. The deterministic equivalent: main results.
+
+   2.1. Notation, assumptions and preliminary results. Let N = N (n) be a
+sequence of integers such that limn→∞ Nn = c ∈ (0, ∞). We denote by i the
+                  √
+complex number −1 and by Im(z) the imaginary part of z ∈ C. Consider
+an N × n random matrix Yn where the entries are given by
+                                     σij (n) n
+                               Yijn = √ Xij    ,
+                                         n
+       n and (σ (n)) are defined below.
+where Xij      ij
+
+
+   Assumption A-1. The random variables (Xij       n ; 1 ≤ i ≤ N, 1 ≤ j ≤ n, n ≥
+
+1) are real, independent and identically distributed. They are centered with
+E(Xijn )2 = 1. Moreover, there exists ε > 0 such that
+
+                                   n 4+ε
+                                E|Xij |  < ∞,
+where E denotes expectation.
+
+   Remark 2.1. We can (and will) assume in the proofs that ε < 4 without
+lack of generality.
+
+   Assumption A-2. There exists a nonnegative finite real number σmax
+such that the family of real numbers (σij (n), 1 ≤ i ≤ N, 1 ≤ j ≤ n, n ≥ 1)
+satisfies
+                          sup max |σij (n)| ≤ σmax .
+                          n≥1 1≤i≤N
+                              1≤j≤n
+
+
+  Denote by var(Z) the variance of the random variable Z. Since var(Yijn ) =
+ 2 (n)/n, the family (σ (n)) will be called a variance profile.
+σij                      ij
+   Let An = (Anij ) be an N × n real deterministic matrix. We     introduce the
+N × n matrix
+                                Σn = Yn + An .
+For every matrix M , we will denote by M T (resp. M ∗ ) its transpose (resp. its
+Hermitian adjoint), by Tr(M ) [resp. det(M )] its trace (resp. its determinant
+                                   T
+if M is square) and by F M M , the empirical distribution function of the
+eigenvalues of M M T . The matrix In will always refer to the n × n identity.
+   Let A be an n × n matrix with complex entries. If A is Hermitian and
+positive semi-definite (i.e., z ∗ Az ≥ 0 for every z ∈ Cn ), we write A ≥ 0. If A
+and B are Hermitian matrices, A ≥ B means A − B ≥ 0.
+6                   W. HACHEM, P. LOUBATON AND J. NAJIM
+
+    We define the matrix Im(A) by
+                                        1
+                                 Im(A) =   (A − A∗ ).
+                                        2i
+Let B be the Borel σ-field on R. An n × n matrix-valued measure M on B is
+a matrix-valued function on B, the entries of which are complex measures.
+A positive matrix-valued measure M is such that for every ∆ ∈ B, M (∆) ≥ 0
+[i.e., M (∆) is a Hermitian and positive semi-definite matrix]. In this case,
+the diagonal entries are nonnegative measures and for every z ∈ Cn , z ∗ M z is
+a scalar nonnegative measure. For more details on matrix-valued measures,
+the reader is referred to the standard textbook [20].
+    In this article, we shall deal with several norms. Denote by k · k the Eu-
+clidean norm for vectors. In the case of matrices, the norm k · ksp will refer
+to the spectral norm and if Z is a complex-valued random variable, denote
+by kZkp = (E|Z|p )1/p for p > 0. If X is a topological space, we endow it
+with its Borel σ-algebra B(X ) and we denote by P(X ) the set of probability
+measures over X .
+    We denote by C− = {z ∈ C, Im(z) < 0} and by C+ = {z ∈ C, Im(z) > 0}.
+
+  Assumption A-3.           Denote by ank the kth column of An , by ãnℓ its ℓth
+row and by
+                 amax,n = max(kank k, kãnℓ k; 1 ≤ k ≤ n, 1 ≤ ℓ ≤ N ).
+We assume that
+                               amax = sup amax,n < ∞.
+                                          n≥1
+
+
+   We will frequently drop n and simply write σij , A, Y , ak , and so on.
+   If (α1 , . . . , αk ) is a finite sequence of real numbers, we denote by diag(α1 , . . . ,
+αk ) the k × k diagonal matrix whose diagonal elements are the αi ’s. Let
+                 2                                          2
+(2.1) Dj = diag(σij (n); 1 ≤ i ≤ N )        and D̃i = diag(σij (n); 1 ≤ j ≤ n).
+                         1/2                                1/2
+We will denote by Dj = diag(σij , i ≤ N ) and D̃i = diag(σij , j ≤ n). Let
+µ be a probability measure over R. Its Stieltjes transform f is defined by
+                                        µ(dλ)
+                                      Z
+                            f (z) =           ,       z ∈ C+ .
+                                      R λ−z
+We list below the main properties of the Stieltjes transforms that will be
+needed in the sequel.
+
+    Proposition 2.2. The following properties hold true:
+    1. Let f be the Stieltjes transform of µ, then
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                  7
+
+–   the function f is analytic over C+ ,
+–   if z ∈ C+ then f (z) ∈ C+ ,
+                                          1             1
+–   the function f satisfies: |f (z)| ≤ Im(z) and Im( f (z) ) ≤ − Im(z) over C+ ,
+–   if µ(−∞, 0) = 0 then its Stieltjes transform f is analytic over C − R+ .
+       Moreover, z ∈ C+ implies zf (z) ∈ C+ , and the following controls hold:
+                                 | Im(z)|−1 ,
+                                
+                                                                  if z ∈ C − R,
+(2.2)               |f (z)| ≤     |z|−1 ,                         if z ∈ (−∞, 0),
+                                  (dist(z, R+ ))−1 ,              if z ∈ C − R+ ,
+                                
+
+    where dist stands for the Euclidean distance.
+   2. Conversely, let f be a function analytic over C+ such that f (z) ∈ C+
+if z ∈ C+ . If limy→+∞ −iyf (iy) = 1, then f is the Stieltjes transform of a
+probability measure µ and the following inversion formula holds:
+                                         1
+                                                    Z   b
+                        µ([a, b]) = lim                     Im f (ξ + iη) dξ,
+                                   η→0 π
+                                       +
+                                                        a
+
+whenever a and b are continuity points of µ. If moreover zf (z) ∈ C+ for z
+in C+ then, µ(R− ) = 0. In particular, f is given by
+                                                Z    ∞      µ(dλ)
+                                      f (z) =                     .
+                                                 0          λ−z
+and has an analytic continuation on C − R+ .
+  3. Let F be an n × n matrix-valued function over C+ such that
+– the function F is analytic,
+– the matrices Im F (z) and Im zF (z) satisfy
+                Im F (z) ≥ 0          and     Im zF (z) ≥ 0                for z ∈ C+ .
+Then there exists an n × n matrix C ≥ 0 and a positive n × n matrix-valued
+measure µ over R+ such that
+                                      µ(dλ)                                µ(dλ)
+                                Z                                     Z
+              F (z) = C +                               with Tr                  < ∞.
+                                 R+   λ−z                             R+   1+λ
+   4. Let Pn and P be probability measures over R and denote by fn and f
+their Stieltjes transforms. Then
+                                                           
+                                                                              D
+                  ∀z ∈ C+ , fn (z) −→ f (z)                     ⇐⇒         Pn −→ P,
+                                       n→∞                                   n→∞
+
+where D stands for convergence in distribution.
+
+   As item 3 is perhaps less standard than the other items, we give a proof
+in Appendix A. These results can be found in several papers without proof
+8                  W. HACHEM, P. LOUBATON AND J. NAJIM
+
+(see, e.g., [3], pages 64–65).
+
+   In the sequel we shall denote by S(R+ ) the set of Stieltjes transforms of
+probability measures over R+ . Proposition 2.2 part 2 gives necessary and
+sufficient conditions for f to be in S(R+ ).
+   We list below some useful properties of matrices that will be of constant
+use later:
+
+  Proposition 2.3.        1. Let B be an N × n matrix and let C be an n × k
+matrix, then
+                             kBCksp ≤ kBksp kCksp .
+   2. Let B be an N × n matrix, let y and x be respectively N × 1 and n × 1
+vectors, then
+                     kBksp = sup{|yT Bx|, kyk = kxk = 1}.
+In particular,
+                                  |Bij | ≤ kBksp .
+    3. If B and C are square and invertible matrices, then
+                       B −1 − C −1 = −B −1 (B − C)C −1 .
+If B and C are resolvents (see below), then this identity is known as the
+resolvent identity.
+   4. Let X be an N × n matrix and denote by Q(z) = (Qij (z)) the resolvent
+of XX T , that is, Q(z) = (XX T − zI)−1 .
+(a) We have kQ(z)ksp ≤ | Im(z)|−1 and in particular |Qij (z)| ≤ | Im(z)|−1 .
+(b) If D is an N × N diagonal matrix with nonnegative diagonal elements,
+   then
+                                     1
+                  b(z) = −                       ∈ S(R+ ).
+                           z(1 + (1/n) Tr DQ(z))
+
+  Although very simple, the identity in Proposition 2.3 part 3 is extremely
+useful and will be of constant use in the sequel.
+
+  2.2. The deterministic equivalent: existence and asymptotic behavior. Let
+us introduce the following resolvents:
+        Qn (z) = (Σn ΣTn − zIN )−1 = (qij (z))1≤i,j≤N ,     z ∈ C − R+ ,
+        Q̃n (z) = (ΣTn Σn − zIn )−1 = (q̃ij (z))1≤i,j≤n ,   z ∈ C − R+ .
+The function fn (z) = N1 Tr Qn (z) is the Stieltjes transform of the empirical
+distribution of the eigenvalues of Σn ΣTn . The aim of this paper is to get
+         DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                  9
+
+some insight on fn by the means of a deterministic equivalent. We will
+often drop subscripts n. In Theorem 2.4, we prove the existence of matrix-
+valued deterministic functions T (z) and T̃ (z) which satisfy a system of N + n
+functional equations. In Theorem 2.5, we prove that asymptotically,
+            1             1                   1            1
+              Tr Q(z) ∼ Tr T (z) and            Tr Q̃(z) ∼ Tr T̃ (z)
+            N             N                  n            n
+in a sense to be defined.
+
+   Theorem 2.4. Let An be an N × n deterministic matrix. The deter-
+ministic system of N + n equations,
+                                −1
+(2.3)        ψi (z) =                            for 1 ≤ i ≤ N,
+                      z(1 + (1/n) Tr D̃i T̃ (z))
+                                   −1
+(2.4)        ψ̃j (z) =                                      for 1 ≤ j ≤ n,
+                         z(1 + (1/n) Tr Dj T (z))
+where
+                         Ψ(z) = diag(ψi (z), 1 ≤ i ≤ N ),
+                         Ψ̃(z) = diag(ψ̃j (z), 1 ≤ j ≤ n),
+(2.5)
+                         T (z) = (Ψ−1 (z) − zAΨ̃(z)AT )−1 ,
+                         T̃ (z) = (Ψ̃−1 (z) − zAT Ψ(z)A)−1 ,
+admits a unique solution (ψ1 , . . . , ψN , ψ̃1 , . . . , ψ̃n ) in S(R+ )N +n .
+  Moreover, there exist a positive N × N matrix-valued measure µ = (µij )
+and a positive n × n matrix-valued measure µ̃ = (µ̃ij ) such that
+                 µ(R+ ) = IN ,           µ̃(R+ ) = In   and
+                                    µ(dλ)                         µ̃(dλ)
+                             Z                              Z
+                   T (z) =                ,      T̃ (z) =
+                               R+   λ−z                      R+   λ−z
+                                     1                  1
+for z ∈ C − R+ . In particular,      N   Tr T (z) and   n   Tr T̃ (z) are Stieltjes trans-
+forms of probability measures.
+
+   Proof of Theorem 2.4 is postponed to Section 5. It relies on an iteration
+scheme and on properties of matrix-valued Stieltjes transforms.
+
+   Theorem 2.5. Assume that Assumptions A-1, A-2 and A-3 hold, then
+the following limits hold true almost everywhere:
+                      1            1
+                                           
+            lim         Tr Q(z) − Tr T (z) = 0    ∀z ∈ C − R+ ,
+        n→∞,N/n→c N               N
+                          1           1
+                                                  
+             lim            Tr Q̃(z) − Tr T̃ (z) = 0              ∀z ∈ C − R+ ,
+         n→∞,N/n→c        n           n
+10                 W. HACHEM, P. LOUBATON AND J. NAJIM
+
+   Remark 2.6 (Limiting behavior). There are two well-known cases where
+the empirical distribution of the eigenvalues of Σn ΣTn converges toward a
+limit expressed in terms of its Stieltjes transform: The case where the vari-
+ance profile σij = σ is a constant [5] and the case where the centering matrix
+A (which can be rectangular) has elements equal to zero outside the diag-
+                       T
+onal [13] (with F An An converging to a probability measure in both cases).
+Interestingly, one can obtain discretized versions of the limiting equations
+in [5] and [13] by combining (2.3)–(2.5).
+
+   Corollary 2.7. Assume that Assumptions A-1, A-2 and A-3 hold.
+Denote by Pn and πn the probability measures whose Stieltjes transform are
+respectively N1 Tr Qn and N1 Tr Tn . Then the following limit holds true almost
+everywhere:
+                   Z    ∞                    Z   ∞
+                            f (λ)Pn (dλ) −           f (λ)πn (dλ) −→ 0,
+                    0                        0                  n→∞
+
+where f   : R+
+             → R is a continuous and bounded function. The same results
+hold for the probability measures related to n1 Tr Q̃n and n1 Tr T̃n .
+
+  Proof of Corollary 2.7. We rely on the fact that (Pn ) is almost
+surely tight and that (πn ) is tight. In order to prove this, it is sufficient to
+prove
+            Z                                                Z         
+       sup       λPn (dλ) < ∞            a.s. and         sup       λπn (dλ) < ∞.
+        n                                                  n
+
+One has
+                                      1
+                   Z
+                        λPn (dλ) =      Tr Σn ΣTn
+                                      N
+                                      2            2
+                                    ≤   Tr An ATn + Tr Yn YnT
+                                      N            N
+                                   (a)                 2
+                                                     2σmax
+                                    ≤ 2a2max +               X2 ,
+                                                           X
+                                                      N n i,j ij
+
+where (a) follows from AssumptionP     A-3. The almost sure tightness of (Pn )
+                                   1          2
+                    R fact that N n i,j Xij converges almost surely to one.
+follows then from the
+The fact that supn ( λπn (dλ)) < ∞ is established in Lemma C.1.
+   Let us now consider a realization for which the conclusion of Theorem
+2.5 holds, and (Pn ) is tight. Then for any subsequence n′ of the natural
+numbers, there exists a further subsequence n′′ for which both Pn′′ and πn′′
+converge in distribution to, say P∗ and π ∗ . Then their Stieltjes transforms
+also converge and, from Theorem 2.5, to each other. Therefore P∗ = π ∗ and
+the conclusion holds on (n′′ ). Since this is true for any subsequence (n′ ), the
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                      11
+
+conclusion of Corollary 2.7 holds for all n, for this realization, which occurs
+with probability one. 
+
+   We are indebted to the referee for the proof of Corollary 2.7 which is much
+simpler than the original one.
+
+   Remark 2.8 (Concentration and martingale arguments). If one is inter-
+ested in proving that the empirical measure is close to its expectation, one
+can rely on concentration arguments (see, e.g., [11]) at least when the entries
+are Gaussian, bounded or satisfy the Poincaré inequality. One can also rely
+on martingale arguments, regardless of the nature of the entries (as long as
+they are independent and satisfy some mild moment assumptions, see [10],
+Chapter 16, and also [6]). The purpose here is to provide a “computable”
+deterministic equivalent which is not expressed in terms of expectations.
+In fact, although expectations can be computed by Monte Carlo methods,
+these methods quickly imply a huge amount of computations when the size
+of the matrix models increases.
+
+  2.3. Outline of the proof of Theorem 2.5. The proof relies on the intro-
+duction of intermediate quantities which are the stochastic counterparts of
+Ψ, Ψ̃, T and T̃ . Denote by
+                                   −1
+              bi (z) =                               for 1 ≤ i ≤ N,
+                         z(1 + (1/n) Tr D̃i Q̃(z))
+(2.6)
+             B(z) = diag(bi (z), 1 ≤ i ≤ N ),
+                                   −1
+             b̃j (z) =                               for 1 ≤ j ≤ n,
+                         z(1 + (1/n) Tr Dj Q(z))
+(2.7)
+             B̃(z) = diag(b̃j (z), 1 ≤ j ≤ n),
+
+and by
+
+                    R(z) = (B −1 (z) − zAB̃(z)AT )−1      and
+(2.8)
+                    R̃(z) = (B̃ −1 (z) − zAT B(z)A)−1 .
+
+The introduction of the quantities R, R̃, T and T̃ can be traced back to the
+work of Girko. We first prove that N1 Tr Q(z) ∼ N1 Tr R(z) and N1 Tr Q̃(z) ∼
+ 1
+N Tr R̃(z) in Lemma 6.1. These computations, quite involved, are along the
+same lines as the computations by Dozier and Silverstein in [5]. We then
+prove that N1 Tr R(z) ∼ N1 Tr T (z) and N1 Tr R̃(z) ∼ N1 Tr T̃ (z) in Lemma 6.6.
+12                W. HACHEM, P. LOUBATON AND J. NAJIM
+
+     3. Examples and remarks.
+
+  3.1. An example where the spectral measure of Σn ΣTn does not converge.
+Let Yn be a 2n × 2n matrix such that
+                                                          
+                                                 Wn       0
+                                 Yn =                       ,
+                                                  0       0
+                                      X
+where Wn is n × n and Wijn = √ijn , the Xij ’s being i.i.d. Matrix Yn can be
+interpreted as a matrix with a variance profile σ 2 (x, y) in the sense that
+                                         i j Xij
+                                                         
+                             Yijn    =σ   ,   √
+                                        2n 2n  n
+(3.1)
+                                                                if (x, y) ∈ [0, 1/2] × [0, 1/2],
+                                                      
+                                                          1,
+                          where σ(x, y) =
+                                                          0,    else.
+Consider now the following 2n × 2n deterministic matrices Bn and B̃n de-
+fined as
+                                                 
+                         In 0                  0 0
+                Bn =              and B̃n =           .
+                          0 0                  0 In
+                  T              T
+Then both F Bn Bn and F B̃n B̃n converge toward 12 δ0 (dx) + 21 δ1 (dx). It is well
+                                                  T                        T
+known that the limiting distribution of F Wn Wn and F (Wn +In )(Wn +In ) exist
+and are nonrandom probability distributions. The first limiting probability
+distribution is known as Marčenko–Pastur’s distribution, and we denote it
+by PM̌P . Denote by Pcub the limiting distribution (This probability distribu-
+tion is sometimes referred to as the “cubic law” since the limiting Stieltjes
+transform of the normalized trace of the eigenvalues of (Wn + In )(Wn + In )T
+satisfies a cubic equation (see [10], Chapter 2 for details), hence the notation
+                              T
+Pcub .) of F (Wn +In)(Wn +In ) (for details, see [9, 13, 19, 25]). The following
+holds true:
+
+     Proposition 3.1.    Let Υn = (Yn + Bn ) and let Υ̃n = (Yn + B̃n ). Then
+                             T
+                       F Υn Υn −→ 12 Pcub + 21 δ0                 a.s.
+                                 n→∞
+                             T
+                       F Υ̃n Υ̃n −→ 12 PM̌P + 21 δ1               a.s.
+                                 n→∞
+
+Consider in particular the 2n × 2n random matrix defined by
+                                 
+                                     Υn ,         if n = 2p,
+                         Σn =
+                                     Υ̃n ,        if n = 2p + 1,
+that is, Σn = (Yn + An ) where An is alternatively equal to Bn and to B̃n ,
+           T
+then F Σn Σn does not admit a limiting distribution.
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                             13
+
+   Proof. Let (Wn + In )(Wn + In )P T = U ∆ U T where ∆ = diag(λ , 1 ≤
+                                         n n n         n        i
+                                  1
+i ≤ n) and Un is orthogonal. Then n δλi → Pcub . Now
+                                                             UnT
+                                                                       
+                                Un    0        ∆n   0                   0
+                 Υn ΥTn =                                                       ,
+                                 0   In         0   0         0        In
+          T    1
+and F Υn Υn = 2n ( ni=1 δλi + nδ0 ) which converges toward 21 Pcub + 12 δ0 . One
+                   P
+
+can prove similarly the second statement of the proposition. The absence of
+                      T
+convergence for F Σn Σn follows. 
+                                                                   T
+   Remark 3.2. In view of Proposition 3.1, F Σn Σn does not have a limit
+since it oscillates between two different limiting distributions, despite the
+fact that:
+    (i) the variance profile is the sampling of a given function,
+             T
+   (ii) F AA converges toward 21 δ0 + 12 δ1 .
+The general model Σn = (Yn + An ) where An is diagonal has been studied in
+[13]. In particular, an assumption is required in order to insure the conver-
+               T
+gence of F Σn Σn . In the setting of the present example [where Yn is defined
+by (3.1) and An is alternatively equal to Bn or B̃n ], this assumption writes:
+Denote by (aii , 1 ≤ i ≤ 2n) the diagonal elements of An , then if the empirical
+(deterministic) distribution
+                                           2n
+                                        1 X
+                                Hn =          δ      2
+                                       2n i=1 (i/2n,aii )
+converges toward a probability distribution with a compact support, then
+      T
+F Σn Σn converges toward a deterministic distribution which is properly de-
+scribed via its Stieltjes transform.
+   This assumption expresses a “coupled convergence” between the variance
+profile and the diagonal elements of An = diag(aii ) and one can easily check
+that it is not fulfilled here. In fact, denote by (bii , 1 ≤ i ≤ 2n) the diagonal
+elements of matrix Bn and by (b̃ii , 1 ≤ i ≤ 2n) those of matrix B̃n . Then if
+n = 2p,
+            2n
+         1 X
+ Hn =          δ      2    −→ 1        (x) dx ⊗ δ1 (dy) + 1[1/2,1] (x) dx ⊗ δ0 (dy),
+        2n i=1 (i/2n,bii ) n→∞ [0,1/2]
+while if n = 2p + 1, we have
+            2n
+         1 X
+ Hn =          δ            −→ 1        (x) dx ⊗ δ0 (dy) + 1[1/2,1] (x) dx ⊗ δ1 (dy).
+        2n i=1 (i/2n,b̃ii ) n→∞ [0,1/2]
+                       2
+
+
+
+This, in particular, does not allow the convergence of Hn . We believe that
+                                        T
+this is the main reason for which F ΣΣ does not converge in the present
+example.
+14                W. HACHEM, P. LOUBATON AND J. NAJIM
+
+  3.2. The case of a separable variance profile. In this section, we consider
+the case where the variance profile is separable, that is,
+                       2
+                      σij = di d˜j ,    1 ≤ i ≤ N, 1 ≤ j ≤ n.
+Note that this occurs quite frequently in the context of MIMO wireless
+systems. The system of N + n equations defining Ψ(z) and Ψ̃(z) takes a
+much simpler form: In fact it reduces to a pair of equations. To see this,
+we denote by D and D̃ the diagonal matrices D = diag(d1 , . . . , dN ) and
+D̃ = diag(d˜1 , . . . , d˜n ). Note that Dj = d˜j D and D̃i = di D̃. Denote by δ(z)
+and δ̃(z) the functions defined on C − R+ by
+                                      1
+                              
+                               δ(z) = Tr(DT (z)),
+                              
+(3.2)                                   n
+                               δ̃(z) = 1 Tr(D̃ T̃ (z)).
+                              
+                                        n
+It is obvious that Ψ(z) = − 1z (I + δ̃D)−1 and Ψ̃(z) = − z1 (I + δD̃)−1 . There-
+fore, the solutions of the system of N + n equations (2.5) can be expressed
+in terms of functions δ(z) and δ̃(z). Using the fact that T (z) = (Ψ(z)−1 −
+zAΨ̃(z)AT )−1 and T̃ (z) = (Ψ̃(z)−1 − zAT Ψ(z)A)−1 and the definition (3.2),
+we get that δ(z) and δ̃(z) are solutions of the following system of two equa-
+tions:
+              δ(z) = 1 Tr[D(−z(I + D δ̃) + A(I + D̃δ)−1 AT )−1 ],
+             
+             
+(3.3)                  n
+              δ̃(z) = 1 Tr[D̃(−z(I + D̃δ) + AT (I + D δ̃)−1 A)−1 ].
+             
+                       n
+Of course, Theorem 2.4 implies that this system has a unique solution in
+the class of functions (δ, δ̃) where δ and δ̃ are Stieltjes transforms of positive
+measures (µ, µ̃) on R+ such that µ(R+ ) = n1 Tr(D) and µ̃(R+ ) = n1 Tr(D̃).
+Moreover at a given point z = −σ 2 , it can be shown that the following
+system:
+                   1
+              
+               κ = Tr[D(σ 2 (I + Dκ̃) + A(I + D̃κ)−1 AT )−1 ],
+              
+(3.4)                n
+               κ̃ = 1 Tr[D̃(σ 2 (I + D̃κ) + AT (I + Dκ̃)−1 A)−1 ].
+              
+                     n
+has a unique pair of solutions (κ, κ̃), κ > 0, κ̃ > 0. This, of course, is of
+practical interest in order to compute the approximant (4.3).
+
+   Remark 3.3 (Limiting behavior, followed). The case with a separable
+variance profile illustrates quite well the kind of assumptions one needs in
+order to obtain a limiting behavior for the probability distribution of the
+eigenvalues of Σn ΣTn : If N1 Tr Q(z) converges then so does N1 Tr T (z) by The-
+orem 2.5. This in turn should imply the convergence of the right-hand side
+            DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                     15
+
+of (3.3). But, unless D = I and D̃ = I or A pseudo-diagonal, such a con-
+vergence relies on an intricate assumption between the limiting distribution
+of D, D̃ and the spectral properties of A. Otherwise stated, it is far from
+obvious to obtain a limiting behavior in the noncentered case even when the
+variance profile is separable.
+
+   3.3. Additional information about the bias of the deterministic equivalent
+in a simple case. Let Xn be an N × nPmatrix with i.i.d. entries and de-
+note by ∆n = diag(λ1 , . . . , λN ) where N1 N
+                                             i=1 δλ2i → H(dλ). We consider the
+matrix
+                                         1
+                                   Yn = √ ∆n Xn .
+                                          n
+Assume that N  n → c ∈ (0, 1) then it is well known (see, e.g., [25]) that the
+spectral distribution of Yn Yn∗ converges toward a probability distribution µ
+whose Stieltjes transform f satisfies
+                                       H(dλ)
+                           Z
+(3.5)           f (z) =                                ,         z ∈ C − R+ .
+                                λ(1 − c − czf (z)) − z
+We shall prove, in this simple setting, that the deterministic approximation
+fn (z) = N1 N                                                        1         ∗
+             i=1 i (z) of the empirical Stieltjes transform mn (z) = N Tr(Yn Yn −
+           P
+                ψ
+    −1
+zI) satisfies the following    discretized version of (3.5), where H(dλ) is re-
+placed by Hn (dλ) = N1 N                                N
+                        P
+                           i=1 λ2 (dλ) and c, by cn = n :
+                               δ
+                                       i
+
+                           N
+                       1                   1
+                                                                       z ∈ C − R+ .
+                           X
+(3.6)       fn (z) =            2 (1 − c − c zf (z)) − z ,
+                       N      λ
+                           i=1 i        n   n n
+
+In this simple case, the variance profile σ(i, j) is equal to λi and from equa-
+tions (2.3) and (2.4), we can write:
+                           −1                                                 −1
+ ψi (z) =                                   ,     ψ̃j (z) =                    PN
+            z(1 + (λ2i /n) nj=1 ψ̃j (z))                      z(1 + (1/n)             2
+                                                                                 i=1 λi ψi (z))
+                          P
+
+or equivalently
+                 n                                              N
+                                   !                                               !
+             λ2 X              1                             1X                  1
+   ψi (z) 1 + i     ψ̃j (z) = − ,                ψ̃j (z) 1 +       λ2i ψi (z) = − .
+              n j=1            z                             n i=1               z
+
+Eliminating (after immediate manipulation)                        2
+                                                               i λi ψi       ψ̃j in both equa-
+                                                           P           P
+                                                                         j
+tions yields
+                       n               N
+                    1X              cn X                      1
+                                                                        
+                          ψ̃j (z) =       ψi (z) + (1 − cn ) − ,
+                    n j=1           N i=1                     z
+              N
+where cn =    n.   The deterministic approximation fn (z) thus satisfies (3.6).
+16                  W. HACHEM, P. LOUBATON AND J. NAJIM
+
+  One can notice that the centering element in the CLT established by Bai
+and Silverstein in [2] is based on this kind of deterministic approximation.
+Moreover, the limiting bias
+                                  βn = Emn (z) − fn (z)
+is computed in ([2], Section 4) when n → ∞. According to these results, it
+turns out that:
+1. The bias βn is of order K                                      4
+                            n if the entries of Xn are real, EXij = 3.
+2. The bias βn is of order o( n1 ) if the entries of Xn are complex, E|Xij |4 = 2
+          2 = 0.
+   and EXij
+
+     3.4. The complex case and the case of a Gaussian stationary field.
+
+   The complex case. In the case where the entries of Xn and An are com-
+plex, the interest lies in the spectrum of (Yn + An )(Yn + An )∗ . All the results
+established in the real case hold in the complex case, with the following slight
+adaptations:
+1. In Assumption A-1, the random variable Xijn is complex. Replace EX 2 =
+                                                                     ij
+   1 by E|Xij |2 = 1 and EXij
+                           2 = 0.
+
+2. In Assumption A-3, the entries of An are complex.
+3. In Theorem 2.4, T and T̃ must be replaced by the following:
+        T (z) = (Ψ−1 (z) − zAΨ̃(z)A∗ )−1 ,                   T̃ (z) = (Ψ̃−1 (z) − zA∗ Ψ(z)A)−1 .
+(3.7)
+4. In Theorem 2.5, Qn and Q̃n denote
+             Qn (z) = (Σn Σ∗n − zIN )−1 ,                  Q̃n (z) = (Σ∗n Σn − zIn )−1 .
+Similar adaptations must be made in the remainder of the article.
+
+   The case of a Gaussian stationary field. Following [12], it is possible to
+rely on Theorem 2.5 to provide a deterministic equivalent in the case where
+matrix Yn is replaced by Zn = (Zjn1 j2 ) where
+                           1
+                Zjn1 j2 = √
+                                    X
+(3.8)                                            h(k1 , k2 )U (j1 − k1 , j2 − k2 ),
+                            n
+                                (k1 ,k2   )∈Z2
+
+where h is a deterministic complex summable sequence and (U (j1 , j2 ); (j1 ,
+j2 ) ∈ Z2 ) is a sequence of independent complex Gaussian random variables
+with zero mean and unit variance, that is, EU (j1 , j2 )2 = 0, E|U (j1 , j2 )|2 = 1
+[otherwise stated, U (j1 , j2 ) = V + iW , where V and W are independent and
+N (0, √12 )-distributed]. Denote by
+
+                                                    h(ℓ1 , ℓ2 )e2πi(ℓ1 t1 −ℓ2 t2 ) .
+                                          X
+                    Φ(t1 , t2 ) =
+                                    (ℓ1 ,ℓ2 )∈Z2
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                         17
+
+Function |Φ| is in particular real and bounded due to the fact that h is a
+summable sequence. Denote by Fp the p×p Fourier matrix Fp = (Fjp1 ,j2 )0≤j1 ,j2 <p
+defined by
+                                             1        j1 j2
+                                                               
+                               Fjp1 ,j2   = √ exp 2iπ       .
+                                              p        p
+We can now state:
+
+  Theorem 3.4. Let Σn = Zn + Bn where Zn ’s entries are given by (3.8)
+and Bn is a complex N × n matrix which satisfies Assumption A-3. Denote
+by Q(z) = (Σn Σ∗n − zIN )−1 and Q̃n (z) = (Σ∗n Σn − zIn )−1 . Then
+                                          1          1
+                                                                   
+                       lim                  Tr Q(z) − Tr T (z) = 0
+                  n→∞,N/n→c               N          N
+and
+                                           1           1
+                                                                   
+                           lim               Tr Q̃(z) − Tr T̃ (z) = 0
+                   n→∞,N/n→c               n           n
+for every z ∈ C − R+ where T and T̃ are given by (3.7), where the variance
+profile σij (n) must be replaced by |Φ( Ni , nj )|, and matrix A by FN BFn∗ . The
+convergence holds in probability.
+
+  Lemma 3.3 in [12] [whose assumption is fulfilled due to Assumption A-3]
+together with Proposition 2.2 part 4 immediately yield the desired result.
+
+   4. Application to digital communication: approximation of the mutual
+information of a wireless MIMO channel. The mutual information is the
+maximum number of bits per second per Hertz per antenna that can be
+transmitted reliably on a MIMO channel with channel matrix Hn . It is
+equal to
+                                          1                Hn Hn∗
+                                                                   
+(4.1)                Cn (σ 2 ) =            E log det IN +        ,
+                                          N                 σ2
+where σ 2 represents the variance of an additive noise corrupting the received
+signals. The mutual information Cn (σ 2 ) is related to N1 Tr(Hn Hn∗ + σ 2 IN )−1
+by the formula
+                     ∂Cn   1                           1
+                        2
+                          = E Tr(Hn Hn∗ + σ 2 IN )−1 − 2
+                     ∂σ    N                          σ
+or equivalently by
+                           Z   +∞  1             1
+                                                                        
+             Cn (σ 2 ) =                      −     E Tr(Hn Hn∗ + ωIN )−1 dω,
+                            σ2            ω       N
+18                     W. HACHEM, P. LOUBATON AND J. NAJIM
+
+                                                                        1       1
+which follows from (4.1) by Fubini’s theorem. In fact,                  ω   −   N   Tr(Hn Hn∗ +
+                R∞     PH
+                        n (dλ)
+ωI)−1 = ω1 − 0 λ+ω ≥ 0, where PH       n stands for the empirical distribution
+of the eigenvalues of Hn Hn∗ . In certain cases, channel matrix Hn is unitar-
+ily equivalent to Σn = Yn + An which has complex entries. Without loss
+of generality, we shall work with matrix Σn with real entries in order to
+remain consistent with the general exposition. Showing that N1 Tr(Σn ΣTn +
+ωIN )−1 ≃ N1 Tr Tn (−ω) for the deterministic matrix-valued function Tn (z)
+defined                                                      2            2
+R +∞ 1 in 1Theorem 2.4 allows one to approximate Cn (σ ) by C n (σ ) =
+  σ2 ( ω − N Tr Tn (−ω)) dω. This approximant can be written more explic-
+itly.
+
+  Theorem 4.1.             Assume that Assumptions A-1, A-2 and A-3 hold and
+denote by
+                                         Z   +∞  11
+                                                                   
+                                 2
+(4.2)                  C n (σ ) =                 − Tr Tn (−ω) dω,
+                                         σ2      ω N
+where T is given by Theorem 2.4. Then the following limit holds true:
+                             Cn (σ 2 ) − C n (σ 2 )      −→        0,
+                                                      n→+∞,N/n→c
+
+where σ 2 ∈ R+ . Moreover,
+                       1         Ψ(−σ 2 )−1
+                                                                   
+        C n (σ 2 ) =     log det            + AΨ̃(−σ 2 )AT
+                       N            σ2
+(4.3)
+                           1         Ψ̃(−σ 2 )−1   σ2 X 2
+                       +     log det             −       σ Tii (−σ 2 )T̃jj (−σ 2 ).
+                           N             σ2        nN i,j ij
+
+   Proof of Theorem 4.1 is postponed to Appendix C. In certain cases, the
+study of the behavior of C n (σ 2 ) is simpler than the behavior of Cn (σ 2 ), and
+allows one to get some insight on the behavior of the mutual information of
+certain MIMO wireless channels (see, e.g., [7] for preliminary results).
+
+   Remark 4.2. Equation (4.3) has already been established in the zero
+mean case (An = 0): the centered case with no variance profile has been
+studied by Verdú and Shamai [27], the centered case with a variance profile
+by Sengupta and Mitra [22] (with a separable variance profile) and Tulino
+and Verdú ([26], Theorem 2.44).
+
+   5. Proof of Theorem 2.4. We will first prove the uniqueness of the solu-
+tions to the system (2.3) and (2.4) within the class S(R+ ) and then prove
+the existence of such solutions. The following proposition will be useful.
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                     19
+
+  Proposition 5.1 (Matrix-valued Stieltjes transforms). Let An be an
+N × n real matrix. Let γi ∈ S(R+ ), 1 ≤ i ≤ N , and γ̃j ∈ S(R+ ), 1 ≤ j ≤ n.
+Denote by
+            Γ = diag(γi , 1 ≤ j ≤ N ),        Γ̃ = diag(γ̃j , 1 ≤ i ≤ n),
+            Υ = (Γ−1 − zAΓ̃AT )−1 ,           Υ̃ = (Γ̃−1 − zAT ΓA)−1 .
+Then:
+1. The matrix-valued functions Υ and Υ̃ are analytic over C − R+ .
+2. If z ∈ C+ , then Im Υ(z) ≥ 0 and Im zΥ(z) ≥ 0. Moreover, there exists
+   a positive N × N matrix-valued measure µ = (µij ) and a positive n × n
+   matrix-valued measure µ̃ = (µ̃ij ) such that
+                  µ(R+ ) = IN ,         µ̃(R+ ) = In     and
+                                    µ(dλ)                             µ̃(dλ)
+                              Z                              Z
+                    Υ(z) =                ,     Υ̃(z) =
+                               R+   λ−z                          R+   λ−z
+   for z ∈ C − R+ . In particular, N1 Tr Υ(z) and        1
+                                                         n   Tr Υ̃(z) belong to S(R+ ).
+3. The following inequalities hold true:
+                                        IN                                        In
+        ∀z ∈ C+      Υ(z)Υ∗ (z) ≤                and      Υ̃(z)Υ̃∗ (z) ≤                .
+                                      (Im z)2                                   (Im z)2
+
+4. Let Dj and D̃i be defined by (2.1). Denote by
+                        (2)                   −1
+                       γi (z) =                                ,
+                                    z(1 + (1/n) Tr(D̃i Υ̃(z)))
+                        (2)                   −1
+                       γ̃j (z) =                             ,
+                                    z(1 + (1/n) Tr(Dj Υ(z)))
+                                                   (2)                (2)
+   where 1 ≤ i ≤ N and 1 ≤ j ≤ n. Then γi                and γ̃j            are analytic over
+   C − R+ and belong to S(R+ ).
+
+   Proof. We only prove the stated results for Υ, the adaptation to Υ̃
+being straightforward.
+   Since γi (z) ∈ S(R+ ), we have γi (z) 6= 0 over C − R+ . In particular, Γ−1 −
+zAΓ̃AT is analytic over C − R+ . In order to prove that Υ is analytic, it
+is sufficient to prove that det(Γ−1 − zAΓ̃AT ) 6= 0 for every z ∈ C − R+ or
+equivalently, to prove that if h ∈ CN is such that (Γ−1 − zAΓ̃AT )h = 0, then
+h must be equal to zero. Let h be such that (Γ−1 − zAΓ̃AT )h = 0, then
+
+                            h∗ (Γ−1 − zAΓ̃AT )h = 0,
+                        
+(5.1)
+                            h∗ (Γ−1∗ − z ∗ AΓ̃∗ AT )h = 0.
+20                    W. HACHEM, P. LOUBATON AND J. NAJIM
+
+We study separately the case z ∈ (−∞, 0) and the cases z ∈ C+ and z ∈ C− .
+If z ∈ (−∞, 0), then Γ−1 (z) ≥ |z|IN and −z Γ̃(z) ≥ 0 and the first equation
+in (5.1) yields:
+                       0 = h∗ (Γ−1 (z) − zAΓ̃(z)AT )h ≥ khk2 |z|
+which implies h = 0. If z ∈ C+ , then Im(z Γ̃(z)) ≥ 0 and Im Γ−1 (z) ≤ − Im(z)In
+by Proposition 2.2 part 1. The system (5.1) yields h∗ (Im(Γ−1 (z))−A Im(z Γ̃(z))×
+AT )h = 0. Necessarily,
+           0 = h∗ (Im(Γ−1 (z)) − A Im(z Γ̃(z))AT )h ≤ −(Im z)khk2 ,
+which yields h = 0. If z ∈ C− , the same kind of arguments yields h = 0.
+Therefore, Υ is analytic over C − R+ and part 1 is proved.
+  In order to apply Proposition 2.2 part 3, we now check that Im Υ(z) ≥ 0
+and Im zΥ(z) ≥ 0 for z ∈ C+ :
+                    Υ(z) − Υ∗ (z)
+     Im Υ(z) =
+                         2i
+                     Γ−1∗ (z) − Γ−1 (z)    z Γ̃(z) − z ∗ Γ̃∗ (z)
+                                                                     
+              (a)
+              = Υ(z)                    +A                       AT Υ∗ (z)
+                             2i                     2i
+              = Υ(z)(− Im Γ−1 (z) + A Im(z Γ̃(z))AT )Υ∗ (z) ≥ 0,
+where (a) follows from the resolvent identity and the last inequality follows
+from the fact that γi and γ̃j belong to S(R+ ) and from Proposition 2.2
+part 1.
+   One can check similarly that Im(zΥ(z)) ≥ 0. Therefore Proposition 2.2
+part 3 yields Υ(z) = C + R+ µ(dλ)
+                        R
+                             λ−z , where C = (Cij ) is an N × N nonnegative
+matrix and µ is an N × N matrix-valued measure. Let us now prove that
+(5.2)                               lim iyΥ(iy) = −IN .
+                                y→+∞
+
+First write
+(5.3) Υ(z) = (Γ−1 (z) − zAΓ̃(z)AT )−1 = (IN − Γ(z)Az Γ̃(z)AT )−1 Γ(z).
+Since Γ and Γ̃ are diagonal matrices whose entries belong to S(R+ ), we have
+(5.4)                lim iyΓ(iy) = −IN ,        lim iy Γ̃(iy) = −In .
+                    y→+∞                       y→+∞
+
+Therefore, it is straightforward to show
+(5.5)                       kΓ(iy)A(iy Γ̃(iy))AT ksp −→ 0.
+                                                     y→+∞
+
+  Plugging (5.4) and (5.5) into (5.3), we get (5.2).
+  In order to prove that C = 0 and µ(R+ ) = IN , we introduce the complex
+functions: fi (z) = Υii (z), 1 ≤ i ≤ N. These functions are analytic over C+
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                          21
+
+and satisfy: ∀z ∈ C+ , Im fi (z) ≥ 0, Im zfi (z) ≥ 0. Moreover (5.2) implies that
+limy→+∞ −iyfi (iy) = 1; therefore Proposition 2.2 part 2 yields the existence
+and uniqueness of νi ∈ P(R+ ) such that
+                                                      νi (dλ)
+                                             Z
+                                  fi (z) =                    .
+                                                 R+   λ−z
+On the other hand,
+                                                      µii (dλ)
+                                          Z
+              fi (z) = Υii (z) = Cii +                         ,          1 ≤ i ≤ N.
+                                             R+        λ−z
+From this, we deduce that µii = νi ∈ P(R+ ) and that Cii = 0. This im-
+plies that C = 0 since C ≥ 0. As µ is a positive matrix-valued measure,
+|µkℓ | ≤ 12 (µkk + µℓℓ ), |µkℓ |(R− ) = 0 and |µkℓ |(R+ ) < ∞. Assume that k 6= ℓ.
+Equation (5.2) yields
+(5.6)                              lim iyΥkℓ (iy) = 0.
+                                  y→+∞
+
+But
+                                     y2                                       yλ
+                          Z                                     Z
+         iyΥkℓ (iy) = −                    µkℓ (dλ) + i                            µkℓ (dλ).
+                          R+      λ2 + y 2                          R+   λ2   + y2
+                                                           R        y2
+In particular, (5.6) implies that limy→+∞                      R+ λ2 +y 2 µkℓ (dλ)     = 0. But the
+                                                                                        2
+dominated convergence theorem implies that limy→+∞ R+ λ2y+y2 µkℓ (dλ) =
+                                                                                 R
+
+µkℓ (R+ ). Necessarily µkℓ (R+ ) = 0, µ(R+ ) = IN and part 2 is proved for
+z ∈ C+ . Since both Υ and µ(dλ)                              +
+                             R
+                                λ−z are analytic over C − R and coincide
+over C+ , they are equal. Taking the trace, we immediately obtain that
+ 1               +
+N Tr Υ(z) ∈ S(R ) and part 2 is proved.
+   In order to prove part 3, we shall prove the two following inequalities:
+                              Υ(z) − Υ(z)∗    IN
+               ∀z ∈ C+                     ≤                              and
+                                   2i        Im(z)
+(5.7)
+                            Υ(z) − Υ(z)∗
+                                         ≥ Υ(z)Υ∗ (z)(Im(z)).
+                                  2i
+The first one is straightforward:
+                Υ(z) − Υ(z)∗                                               µ(dλ)
+                                                                    Z
+                             = Im Υ(z) = Im(z)                                     .
+                     2i                                              R+   |λ − z|2
+                                                                R
+Since µ(A) ≥ 0 for every Borel set A, so is f (λ)µ(dλ) whenever f ≥ 0.
+                                    1        1
+Applying this property to f (λ) = Im(z)2 − |λ−z|2 ≥ 0 and using the fact that
+
+µ(R+ ) = IN , we obtain
+                                      µ(dλ)       IN
+                              Z
+                                            2
+                                              ≤        ,
+                               R+    |λ − z|    Im(z)2
+22                     W. HACHEM, P. LOUBATON AND J. NAJIM
+
+                   Υ(z)−Υ(z)∗        IN
+which yields           2i       ≤   Im(z) .   Using the resolvent identity, we get
+
+       Υ(z) − Υ(z)∗        Γ−1 (z)∗ − Γ−1 (z)
+                                                                                
+                    = Υ(z)                    + A Im(z Γ̃(z))AT Υ∗ (z).
+            2i                     2i
+Let z ∈ C+ , then
+          Γ−1 (z)∗ − Γ−1 (z)               1
+                                                                        
+                             = − diag Im        , 1 ≤ i ≤ N ≥ Im(z)I
+                  2i                     γi (z)
+by Proposition 2.2 part 1. This and the fact that Im(z Γ̃(z)) ≥ 0 yields the
+second inequality in (5.7) and the proof of part 3 is complete.
+                                                          (2)
+   Concerning part 4, we only prove the statement for γi ∈ S(R+ ) (since
+                                                     (2)
+the same arguments yield the desired results for γ̃j ). For this we rely on
+the characterization given in Proposition 2.2 part 2. The quantity z(1 +
+1                                  +
+n Tr(D̃i Υ̃(z))) is analytic over C , and its imaginary part is greater than
+                                                                           (2)
+Im(z) there. Therefore, it does not vanish over C+ , and γi is analytic over
+                                    (2)
+C+ . Similar arguments yield that γi is analytic over C− and (−∞, 0). Let
+                     (2)
+us now compute Im γi (z):
+             (2)          (2)
+            γi (z) − γi (z)∗             Im(z)
+                             =
+                   2i          |z(1 + (1/n) Tr(D̃i Υ̃(z)))|2
+                                              Tr[D̃i (z Υ̃(z) − z ∗ Υ̃(z)∗ )/(2i)]
+                                         +                                         ≥0
+                                               n|z(1 + (1/n) Tr(D̃i Υ̃(z)))|2
+                                                                                         (2)
+for z ∈ C+ by Proposition 5.1 part 2. Similarly, one can prove that Im zγi (z) ≥
+0 for z ∈ C+ . Finally,
+                         (2)                      −1
+                      iyγi (iy) =                                −→ −1
+                                        1 + (1/n) Tr(D̃i Υ̃(iy)) y→∞
+                            2 kΥ(iy)k and kΥ(iy)k ≤ 1 . The proof of part 4
+since | Tr(D̃i Υ̃(iy))| ≤ nσmax      sp          sp y
+is completed and Proposition 5.1 is proved. 
+
+   Proposition 5.2 (Uniqueness of solutions). Assume that (ψi , ψ̃j ; 1 ≤
+i ≤ N, 1 ≤ j ≤ n) ∈ S(R+ )N +n and (φi , φ̃j ; 1 ≤ i ≤ N, 1 ≤ j ≤ n) ∈ S(R+ )N +n
+are two sets of solutions to the system (2.3) and (2.4). Then these solutions
+are equal.
+
+     Proof. Denote by
+     Φ(z) = diag(φi (z), 1 ≤ i ≤ N ),                    Φ̃(z) = diag(φ̃i (z), 1 ≤ j ≤ n),
+ T φ (z) = (Φ−1 (z) − zAΦ̃(z)AT )−1 ,                   T̃ φ (z) = (Φ̃−1 (z) − zAT Φ(z)A)−1 ,
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                                   23
+
+   Ψ(z) = diag(ψi (z), 1 ≤ i ≤ N ),                          Ψ̃(z) = diag(ψ̃i (z), 1 ≤ j ≤ n),
+ T ψ (z) = (Ψ−1 (z) − zAΨ̃(z)AT )−1 ,                      T̃ ψ (z) = (Ψ̃−1 (z) − zAT Ψ(z)A)−1 .
+Let us compute ψi − φi for z ∈ C+ .
+                                −1                          1
+    ψi (z) − φi (z) =                           +                             .
+                      z(1 + (1/n) Tr D̃i T̃ (z)) z(1 + (1/n) Tr D̃i T̃ φ (z))
+                                           ψ
+
+If z ∈ C+ then
+                                         1
+                                                                   
+                             −1
+                 |ψi (z)|         ≥ z 1 + Tr D̃i T̃ ψ (z)
+                                         n
+                                       1                 (a)
+                                                                       
+                                         Tr D̃i T̃ ψ (z)
+                                  ≥ Im z 1 +             ≥ Im(z),
+                                      n
+where (a) follows from Proposition 5.1 part 2. The same argument yields a
+similar bound for φi (z), that is |φ−1
+                                    i (z)| ≥ Im(z), and
+                                               |z|   1
+(5.8)                 |ψi (z) − φi (z)| ≤          2
+                                                       TrD̃i (T̃ φ − T̃ ψ ) .
+                                             (Im z) n
+A standard computation involving the resolvent identity yields
+     Tr D̃i (T̃ φ − T̃ ψ )
+           = − Tr D̃i T̃ φ (Φ̃−1 − Ψ̃−1 − zAT (Φ − Ψ)A)T̃ ψ
+           = − Tr D̃i T̃ φ (Φ̃−1 − Ψ̃−1 )T̃ ψ + z Tr D̃i T̃ φ (AT (Φ − Ψ)A)T̃ ψ
+                                                             N
+                         φ    −1                 −1    ψ
+                                                                   z Tr D̃i T̃ φ ãTk ãk (φk − ψk )T̃ ψ
+                                                             X
+           = Tr D̃i T̃ Φ̃          (Φ̃ − Ψ̃)Ψ̃        T̃ +
+                                                             k=1
+(recall that ãk is the kth row of A). We introduce the following maximum:
+                M = sup{|φi − ψi |, |φ̃j − ψ̃j |, 1 ≤ i ≤ N, 1 ≤ j ≤ n}.
+We also define dn by dn = max( Nn , N
+                                    n ). Note that dn ≥ 1. Then,
+ 1
+   Tr D̃i (T̃ φ − T̃ ψ ) ≤ Mdn σmax
+                                2
+                                    kT̃ φ ksp kT̃ ψ ksp {kΦ̃−1 ksp kΨ̃−1 ksp + |z|a2max,n }.
+ n
+First notice that Proposition 5.1 part 3 yields kT φ ksp ≤ Im1 z (same inequality
+for T ψ , T̃ φ and T̃ ψ ). Since ψi1(z) = −z(1 + n1 Tr D̃i T̃ ψ (z)), we have
+                                                                                     σ2
+                                                                                            
+           kΨ   −1                     2
+                     ksp ≤ |z|(1 + dn σmax kT̃ ψ (z)ksp ) ≤ |z|                1 + dn max .
+                                                                                     Im z
+                                                                                                           2
+One can show similarly that max(kΦ−1 ksp , kΨ̃−1 ksp , kΦ̃−1 ksp ) ≤ |z|(1+dn σIm z ).
+                                                                                max
+
+Therefore,
+                                                                                 2
+      1                        σ 2 dn |z|       σ2
+                                                                                                
+(5.9)   Tr D̃i (T̃ φ − T̃ ψ ) ≤ max 2 |z| 1 + dn max                                  + a2max,n   M(z).
+      n                         (Im z)          Im z
+24                       W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Plugging (5.9) into (5.8), we obtain
+                                  |ψi (z) − φi (z)| ≤ E(z)M(z),
+(5.10)                                                                                2
+                                                  |z|2 dn σmax
+                                                           2               2
+                                                                          σmax
+                                                                                                 
+                               where E(z) =                    |z| 1 + dn                  + a2max,n .
+                                                    (Im z)4               Im z
+The same kind of computation yields
+(5.11)                             |ψ̃i (z) − φ̃i (z)| ≤ E(z)M(z).
+Finally, gathering (5.10) and (5.11) we obtain
+                                           M(z) ≤ E(z)M(z).
+Let z be such that | Imz z | ≤ 2. For Im z large enough, one has E(z) ≤ 21 , which
+implies that M(z) = 0. The analyticity of φi , ψi , φ̃j , ψ̃j implies that φi = ψi
+for 1 ≤ i ≤ N and φ̃j = ψ̃j for 1 ≤ j ≤ n on C − R+ . Proposition 5.2 is proved.
+
+
+  Proposition 5.3 (Existence of solutions). There exists (ψi , ψ̃j ; 1 ≤ i ≤
+N, 1 ≤ j ≤ n) ∈ S(R+ )N +n satisfying (2.3) and (2.4).
+
+     Proof. We construct the desired solution by induction. Let
+                   (0)            (0)             1
+                  ψi (z) = ψ̃j (z) = −                      for 1 ≤ i ≤ N, 1 ≤ j ≤ n.
+                                                  z
+          (0)            (0)
+Then ψi         and ψ̃j        belong to S(R+ ). For p ≥ 0, let
+                (p+1)                       −1
+            ψi          (z) =                                                for 1 ≤ i ≤ N,
+                                z(1 + (1/n) Tr(D̃i T̃ (p) (z)))
+                (p+1)                       −1
+            ψ̃j         (z) =                                                for 1 ≤ j ≤ n,
+                                z(1 + (1/n) Tr(Dj T (p) (z)))
+where
+                                                  (p)
+                          Ψ(p) (z) = diag(ψi (z), 1 ≤ i ≤ N ),
+                                                  (p)
+                          Ψ̃(p) (z) = diag(ψ̃j (z), 1 ≤ j ≤ n),
+
+                          T (p) (z) = (Ψ(p)−1 (z) − zAΨ̃(z)(p) AT )−1 ,
+                          T̃ (p) (z) = (Ψ̃(p)−1 (z) − zAT Ψ(p) (z)A)−1 .
+                                            (p)       (p)
+By Proposition 5.1 part 4, (ψi , ψ̃j ; 1 ≤ i ≤ N, 1 ≤ j ≤ n) are analytic over
+C − R+ and belong to S(R+ ) for all p ≥ 0. Denote by
+                               (p+1)        (p)        (p+1)       (p)
+         M(p) = sup{|ψi                 − ψi |, |ψ̃j           − ψ̃j |, 1 ≤ i ≤ N, 1 ≤ j ≤ n}.
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                    25
+
+The same computations as in the proof of Proposition 5.2 yield
+                               M(p+1) (z) ≤ E(z)M(p) (z),
+                                                                          2
+                                      |z|2 dn σmax
+                                               2               2
+                                                              σmax
+                                                                                         
+                         where E(z) =              |z| 1 + dn                  + a2max,n    .
+                                        (Im z)4               Im z
+                                                                    (p)              (p)
+Let z ∈ C+ be such that | Imz z | ≤ 2. For Im z large enough, ψi (z) and ψ̃j (z)
+are Cauchy sequences. Denote by ψi (z) and ψ̃j (z) the corresponding limits.
+                        (p)
+On the other hand, (ψi )p is a normal family over C − R+ (see, e.g., [21])
+        (p)
+since ψi is bounded on every compact set included in C − R+ uniformly
+in p [see the third inequality of (2.2)]. Therefore one can extract, by the
+normal family theorem, a converging subsequence whose limit is analytic
+over C − R+ . Since the limit of any converging subsequence is equal to ψi (z)
+                                                                 (p)
+in the domain {z ∈ C+ , |z|/| Im z| ≤ 2, Im z large enough}, ψi (z) converges
+toward an analytic function on C − R+ [that we still denote by ψi (z)]. One
+                                          (p)
+can apply the same arguments for ψ̃j (z).
+   We now prove that ψi and ψ̃j satisfy (2.3) and (2.4) where Ψ, Ψ̃, T and T̃
+are well defined. Let Ψ(z) = diag(ψi (z), 1 ≤ i ≤ N ) and Ψ̃(z) = diag(ψ̃i (z),
+                                      (p)
+1 ≤ j ≤ n). The convergence of (ψi )p immediately yields that
+                                  (p)
+                           Im ψi (z) ≥ 0 ⇒ Im ψi (z) ≥ 0,
+                                  (p)
+                          Im zψi (z) ≥ 0 ⇒ Im zψi (z) ≥ 0,
+                            (p)    1                 1
+                          |ψi (z)| ≤   ⇒ |ψi (z)| ≤
+                                  Im z              Im z
+on C+ . It remains to prove that limy→∞ −iyψi (iy) = 1. The same arguments
+as in the proof of Proposition 5.1 yield that both
+ T (z) = (Ψ−1 (z) − zAΨ̃(z)AT )−1          and   T̃ (z) = (Ψ̃−1 (z) − zAT Ψ(z)A)−1
+are well defined on C − R+ . Moreover,
+                  T (p) (z) −→ T (z) and         T̃ (p) (z) −→ T̃ (z)
+                               p→∞                        p→∞
+
+on C − R+ . We can deduce that
+                               −1
+            ψi (z) =                                      for 1 ≤ i ≤ N,
+                     z(1 + (1/n) Tr(D̃i T̃ (z)))
+                                   −1
+             ψ̃j (z) =                                    for 1 ≤ j ≤ n
+                         z(1 + (1/n) Tr(Dj T (z)))
+                                                                            In
+on C+ , and hence on C − R+ . Therefore, T (p) (z)T (p) (z)∗ ≤            (Im z)2   implies
+                       In
+that T (z)T (z)∗ ≤   (Im z)2   and one can easily prove that
+                                     lim −iyψi (iy) = 1
+                                   y→∞
+26                         W. HACHEM, P. LOUBATON AND J. NAJIM
+
+using the previous representation of ψi . Hence, ψi belongs to S(R+ ) by
+Proposition 2.2 part 2. We can prove similarly that ψ̃j ∈ S(R+ ). Proposition
+5.3 is proved. 
+
+  The proof of Theorem 2.4 immediately follows from Propositions 5.1, 5.2
+and 5.3.
+
+  6. Proof of Theorem 2.5. For the reader’s ease, we recall some of the
+notation previously introduced.
+  The resolvents:
+                    Q(z) = (ΣΣT − zI)−1 ,              Q̃(z) = (ΣT Σ − zI)−1 .
+The stochastic intermediate quantities:
+                           −1
+     bi (z) =                               ,          B(z) = diag(bi (z), 1 ≤ i ≤ N ),
+                 z(1 + (1/n) Tr(D̃i Q̃(z)))
+                           −1
+     b̃j (z) =                            ,            B̃(z) = diag(b̃j (z), 1 ≤ j ≤ n),
+                 z(1 + (1/n) Tr(Dj Q(z)))
+     R(z) = (B −1 (z) − zAB̃(z)AT )−1 ,                R̃(z) = (B̃ −1 (z) − zAT B(z)A)−1 .
+The deterministic quantities:
+                           −1                                                −1
+  ψi (z) =                                   ,         ψ̃j (z) =                             ,
+                 z(1 + (1/n) Tr(D̃i T̃ (z)))                       z(1 + (1/n) Tr(Dj T (z)))
+     Ψ(z) = diag(ψi (z), 1 ≤ i ≤ N ),                   Ψ̃(z) = diag(ψ̃j (z), 1 ≤ j ≤ n),
+     T (z) = (Ψ−1 (z) − zAΨ̃(z)AT )−1 ,                 T̃ (z) = (Ψ̃−1 (z) − zAT Ψ(z)A)−1 .
+                                                 1
+  6.1. Evaluation of the differences             N   Tr Q(z) − N1 Tr R(z) and        1
+                                                                                     n   Tr Q̃(z) −
+1
+n Tr R̃(z).
+
+  Lemma 6.1. Let Un = diag(uni , 1 ≤ i ≤ N ) be a sequence of N × N di-
+agonal matrices and Ũn = diag(ũni , 1 ≤ i ≤ n), a sequence of n × n diagonal
+matrices. Assume that there exists K1 and K̃1 such that
+             sup max |uni | ≤ K1 < ∞             and     sup max |ũni | ≤ K̃1 < ∞.
+             n≥1 1≤i≤N                                   n≥1 1≤i≤n
+
+Then, if z ∈ C+ ,
+                                                       2+ε/2
+                            1                                       K2
+                       E      Tr(Q(z) − R(z))U                 ≤               and
+                            N                                      n1+ε/4
+(6.1)
+                                                       2+ε/2
+                            1                                        K̃2
+                        E     Tr(Q̃(z) − R̃(z))Ũ              ≤     1+ε/4
+                                                                           .
+                            n                                      n
+               DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                              27
+
+In particular, for each z ∈ C+ ,
+               1                                        1
+                 Tr(Q(z) − R(z))U → 0           and       Tr(Q̃(z) − R̃(z))Ũ → 0
+               N                                        n
+almost surely as N → ∞ and N/n → c > 0.
+
+   The computations in the proof of Lemma 6.1, along the same lines as
+the computations in [5], require some adaptation due to the fact that Yn
+has a variance profile. In this section, we state two intermediate results in
+Proposition 6.3 and Proposition 6.4. A sketch of the proof of Proposition 6.4
+is given while the full proof is postponed to Appendix B.
+   We first need to introduce related matrix quantities when one column/row
+is removed. Denote by yj , aj and ξ j the jth column of Y , A and Σ respec-
+tively, and by A(j) and Σ(j) the N × (n − 1) matrices that remain after
+deleting the jth column from matrices A and Σ, respectively. Also, let
+                                 T                                        T
+        Q(j) (z) = (Σ(j) Σ(j) − zI)−1           and Q̃(j) (z) = (Σ(j) Σ(j) − zI)−1 .
+         (j)
+Let D̃i be the (n − 1) × (n − 1) matrix where column j and row j have
+been removed:
+                                (j)       2
+                              D̃i = diag(σi,ℓ , 1 ≤ ℓ ≤ n, ℓ 6= j).
+
+Let
+                 (j)                       −1
+(6.2)           bi (z) =                        (j)
+                                                          ,         1 ≤ i ≤ N,
+                            z(1 + (1/n) Tr(D̃i Q̃(j) ))
+                                     (j)
+               B (j) (z) = diag(bi (z), 1 ≤ i ≤ N ),
+                 (j)                    −1
+(6.3)           b̃ℓ (z) =                                ,           1 ≤ ℓ ≤ n, ℓ 6= j,
+                            z(1 + (1/n) Tr(Dℓ Q(j) (z)))
+                                     (j)
+               B̃ (j) (z) = diag(b̃ℓ (z), 1 ≤ ℓ ≤ n, ℓ 6= j),
+                                 −1                             T
+               R(j) (z) = (B (j) (z) − zA(j) B̃ (j) (z)A(j) )−1 ,
+                                 −1                T
+               R̃(j) (z) = (B̃ (j) (z) − zA(j) B (j) (z)A(j) )−1 .
+
+Note that any random matrix with superscript (j) is independent of yj . This
+fact will be frequently used in the sequel. By the matrix inversion lemma
+(see [16], Appendix A, see also [15], Section 0.7.4), we have
+                              1 (j)
+(6.4)          Q = Q(j) −        Q ξ j ξ Tj Q(j)       where αj = 1 + ξ Tj Q(j) ξ j .
+                              αj
+28                 W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Recall that ξ j = aj + yj . Following [5], we introduce the following random
+variables:
+       ρj = aTj Q(j) aj ,       ρ̂j = aTj RU Q(j) aj ,      γ̂j = yjT RU Q(j) aj .
+       ωj = yjT Q(j) yj ,       ω̂j = yjT RU Q(j) yj ,
+       βj = aTj Q(j) yj ,       β̂j = aTj RU Q(j) yj ,
+
+
+We note that αj = 1 + ωj + 2βj + ρj .
+
+  Remark 6.2 (Some qualitative facts).               We can roughly split the previous
+random variables into three classes:
+– The vanishing terms: The terms βj , β̂j and γ̂j vanish whenever n goes to
+  infinity; the main reason for this to hold true follows from Eyj = 0 (this
+  is formally proved in Proposition B.1).
+– The quadratic forms based on yj : The behavior of the terms ωj and ω̂j
+  can be deduced from the following well-known result:
+                       1                         1
+               xT Ax ∼ Tr A,       where xT = √ (X1 , . . . , Xn ),
+                       n                          n
+  the Xi being i.i.d., as long as x and A are independent [see (B.1) for the
+  full statement]. Concerning ω̂j , R is not independent of yj however we
+  shall see in the course of the proof that R can be replaced by R(j) , which
+  is independent of yj . Hence the previous result can also be applied to ω̂j .
+– The mysterious terms: Nothing is known about the asymptotic behavior
+  of the terms ρj and ρ̂j , except that these terms are bounded. Fortunately,
+  these terms are always combined with vanishing terms, as we shall see in
+  the sequel.
+
+  Proposition 6.3. The following expression holds true:
+             1
+                Tr(Q − R)U = Z1n + Z2n + Z3n + Z4n + Z5n ,
+             N
+where
+                        n
+                     1 X   γ̂j
+               Z1n =           ,
+                     N j=1 αj
+                               n
+                            1 X   β̂j
+                   Z2n =              (1 − z b̃j (ρj + βj )),
+                            N j=1 αj
+                               n
+                            1 X   ρ̂j
+                   Z3n =              (z b̃j βj ),
+                            N j=1 αj
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                 29
+                                n
+                             1 X   ρ̂j
+                     Z4n   =           (1 + z b̃j (1 + ωj )),
+                             N j=1 αj
+                                  n
+                               1 X   ω̂j  1
+                     Z5n =               − Tr(B −1 + zI)RU Q.
+                               N j=1 αj N
+
+  Proof. Let us develop (R − Q)U :
+        (R(z) − Q(z))U
+            = Q(z)(Q−1 (z) − R−1 (z))R(z)U
+            = Q(z)(ΣΣT − zI − B −1 (z) + zAB̃(z)AT )R(z)U
+                         n
+                     (
+                             ((1 + z b̃j (z))aj aTj + aj yjT + yj aTj + yj yjT )
+                         X
+            = Q(z)
+                         j=1
+                                                                              )
+                                                                 −1
+                                                          − (B        (z) + zI) R(z)U.
+
+In particular,
+                                 n
+         1                    1 X       1
+(6.5)      Tr(R(z) − Q(z))U =       Wj − Tr(B −1 + zI)R(z)U Q(z),
+         N                    N j=1     N
+where
+   Wj = (1 + z b̃j )aTj RU Qaj + yjT RU Qaj + aTj RU Qyj + yjT RU Qyj .
+   Using (6.4) and the fact that αj = 1 + ωj + 2βj + ρj , a straightforward
+(though lengthy) computation yields:
+               γ̂j  β̂j                      ρ̂j                          ω̂j
+        Wj =       + (1 − z b̃j (ρj + βj )) + (1 + z b̃j (1 + ωj + βj )) + .
+               αj αj                         αj                           αj
+Plugging this into (6.5), we obtain the desired result. 
+
+  Proposition 6.4.             There exists a nonnegative constant K such that
+                                       K
+                               E|Z1n |4 ≤ ,
+                                       n2
+                                         K
+                          E|Z3n |4+ε ≤ 2+ε/2 ,
+                                       n
+                                         K
+                         E|Zin |2+ε/2 ≤ 1+ε/4 ,           i = 2, 4, 5.
+                                       n
+  We first give a sketch of the proof, based on the qualitative facts given in
+Remark 6.2. The full proof is given in Appendix B.
+30                      W. HACHEM, P. LOUBATON AND J. NAJIM
+
+     Remark 6.5 (Useful upper bounds). By Proposition 2.3 part 4(b), bi ,
+       (j)     (j)
+b̃ℓ , bi and b̃ℓ belong to S(R+ ) with probability one. Therefore, as a con-
+sequence of Proposition 5.1,
+                                       1                                    1
+                   kR(z)ksp ≤                  and kR(j) (z)ksp ≤
+                                    | Im z|                              | Im z|
+with probability one. Furthermore,
+                                                  1                  1
+(6.6)                   q̃jj (z) = −                            =−         ,
+                                       z(1 + ξ Tj Q(j) (z)ξ j )    zαj (z)
+
+where (6.6) can be derived by applying the results in Sections 0.7.3 and 0.7.4
+in [15], for instance. Therefore, due to Proposition 2.3 part 4(a), we have
+                                            1       z
+(6.7)                                            ≤      .
+                                          αj (z)   Im z
+
+   Sketch of proof of Proposition 6.4. We loosely explain why the
+random variables Zin (1 ≤ i ≤ 5) go to zero. We first look at Z1n . The term γ̂j
+vanishes uniformly in the sense that one can prove that sup1≤j≤n kγ̂j k4 ≤ √Kn
+(cf. Proposition B.1). Since |αj |−1 is bounded (see Remark 6.5), Minkowski’s
+inequality implies that kZ1n k4 = O( √1n ).
+     The terms Z2n and Z3n can be handled in the same way: The terms β̂j
+and βj vanish uniformly (cf. Proposition B.1). Furthermore, the terms ρj ,
+ρ̂j , b̃j and α−1                                                n       n
+                 j are uniformly bounded. By consequence, Z2 and Z3 vanish
+for large n.
+     The analysis of Z4n relies on arguments about quadratic forms. Denote by
+xj = (X1,j n , . . . , X n )T . Then y = √1 D 1/2 x and the quadratic form ω can
+                        N,j           j    n j     j                        j
+be written:
+                                                 1 T 1/2 (j) 1/2
+                          ωj = yjT Q(j) yj =      x D Q Dj xj .
+                                                 n j j
+                  1/2         1/2                                  1/2         1/2
+As xj and Dj Q(j) Dj are independent, and Dj Q(j) Dj is bounded,
+sup1≤j≤n kωj − n1 Tr QDj k2+ε/2 = O( √1n ) (see [1]). This implies that z b̃j (1 +
+ωj ) ∼ −1 and that sup1≤j≤n k1+ z b̃j (1+ ωj )k2+ε/2 = O( √1n ). The term α−1
+                                                                           j ρ̂j
+being bounded, Minkowski’s inequality immediately yields kZ4n k2+ε/2 = O( √1n ).
+Let us now look at Z5n . We have ω̂j = yjT RU Q(j) yj . Perturbation arguments
+yield:
+                                                          1 T 1/2 (j)       1/2
+        ω̂j = yjT RU Q(j) yj ∼ y Tj R(j) U Q(j) yj ∼        xj Dj R U Q(j) Dj xj ,
+                                                          n
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                          31
+
+where “∼” loosely means “asymptotically equivalent.” Now approximation
+formulas for quadratic forms yield:
+         1 T 1/2 (j)    1/2   1                   1
+          x D R U Q(j) Dj xj ∼ Tr R(j) U Q(j) Dj ∼ Tr RU QDj .
+         n j j                n                   n
+Since (αj )−1 = −z q̃jj , we have:
+                           n            n
+                        1 X   ω̃j    z X      1
+(6.8)                             ∼−      q̃jj Tr RU QDj .
+                        N j=1 αj     N j=1 n
+
+On the other hand, straightforward computation based on the mere defini-
+tion of bi yields:
+                                             n
+      1                                   1X              1
+                                                                                  
+(6.9)   Tr(B −1 (z) + zIN )R(z)U Q(z) = −       z q̃jj (z) Tr Dj R(z)U Q(z)
+      N                                   n j=1           N
+
+[see (B.17) for details]. Combining (6.8) and (6.9) allows to show that
+kZ5n k2+ε/2 = O( √1n ). 
+
+   Proof of Lemma 6.1. Since N1 Tr(Q(z) − R(z))U = Z1n + Z2n + Z3n +
+Z4n + Z5n , Proposition 6.4 and Minkowski’s inequality immediately yields
+                                            2+ε/2
+                             1                            K2
+(6.10)                   E     Tr(Q − R)U           ≤     1+ε/4
+                                                                .
+                             N                          n
+Borel–Cantelli lemma implies that N1 Tr(Q(z) − R(z))U → 0 almost surely.
+The assertion n1 Tr(Q̃(z) − R̃(z))U → 0 a.s. can be proved similarly. 
+
+  6.2. Evaluation of the differences N1 Tr R(z) − N1 Tr T (z) and n1 Tr R̃(z) −
+1                                                   n N         N
+n Tr T̃ (z). Recall that dn is defined by dn = max( N , n ). As n → c, 0 < c <
++∞, it is clear that supn dn < d where d < +∞. Denote by D the subset of
+C+ defined by:
+                |z|
+                                                                             
+                   +
+    D= z∈C ,         < 2, | Im z|2 > 8σmax
+                                       2
+                                           × max(2d2 σmax
+                                                      2
+                                                          , da2max ) .
+             | Im z|
+
+   Lemma 6.6. Let T and T̃ be given by Theorem 2.4. For every z ∈ D,
+there exists constants K3 and K̃3 (possibly depending on z) such that
+                                                2+ε/2
+                   1          1                               K3
+               E     Tr R(z) − Tr T (z)                 ≤     1+ε/4
+                                                                        and
+                   N          N                             n
+(6.11)
+                                                2+ε/2
+                       1           1                          K̃3
+                 E       Tr R̃(z) − Tr T̃ (z)           ≤     1+ε/4
+                                                                    .
+                       n           n                        n
+32                     W. HACHEM, P. LOUBATON AND J. NAJIM
+
+     Proof. We only prove the first inequality in (6.11). We use the identity
+R(z) − T (z) = R(z)(T (z)−1 − R(z)−1 )T (z)
+                  = R(z)(Ψ(z)−1 − B(z)−1 )T (z) − zR(z)A(Ψ̃(z) − B̃(z))AT T (z).
+                1
+Therefore,      N Tr(R(z) − T (z))    can be written as
+              1                   1
+                Tr(R(z) − T (z)) = Tr R(z)(Ψ(z)−1 − B −1 (z))T (z)
+              N                   N
+(6.12)
+                                    z
+                                  − Tr R(z)A(Ψ̃(z) − B̃(z))AT T (z).
+                                    N
+The first term of the right-hand side of (6.12) is equal to
+                                            N 
+     1                                   1 X     1       1
+                                                             
+       Tr R(z)(Ψ(z)−1 − B −1 (z))T (z) =             −        (T R)ii (z).
+     N                                   N i=1 ψi (z) bi (z)
+Let us first prove that the following control holds:
+                                                        1
+(6.13)                            |(T R)ii (z)| ≤            .
+                                                    | Im z|2
+In fact, |(T R)ii (z)| ≤ kTi· (z)kkR·i k where Ti· (resp. R·i ) denotes row num-
+ber i of T (resp. column number i of R). On the other hand, kTi·(z)k ≤
+    1                        1
+| Im(z)| and kR·i (z)k ≤ | Im(z)| by Proposition 5.1 part 3. This proves (6.13).
+Minkowski’s inequality leads to
+                       1
+                         Tr(R(z)(Ψ(z)−1 − B −1 (z))T (z))
+                       N                                            2+ε/2
+
+                                   1        1      1
+                          ≤           2
+                                        sup    −                         .
+                               | Im z| i ψi (z) bi (z)           2+ε/2
+
+Similarly, the negative of the second term of the right-hand side of (6.12)
+can be written as
+                                         n
+  z                                   z X
+    Tr R(z)A(Ψ̃(z) − B̃(z))AT T (z) =      (ψ̃j (z) − b̃j (z))aTj T (z)R(z)aj .
+  N                                   N j=1
+
+Using again Minkowski’s inequality and the fact that |aTj T (z)R(z)aj | ≤
+  a2max
+| Im z|2 ,   we get:
+                        z
+                          Tr R(z)A(Ψ̃(z) − B̃(z))AT T (z)
+                        N                                          2+ε/2
+
+                               |z|da2max,n
+                           ≤               sup kψ̃j (z) − b̃j (z)k2+ε/2 .
+                                 | Im z|2   j
+              DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                                33
+                                                  1
+As ψ̃j (z) − b̃j (z) is equal to ψ̃j (z)( b̃              − ψ̃ 1(z) )b̃j (z), the inequality kψ̃j (z) ×
+                                                 j (z)        j
+                 1
+b̃j (z)k ≤   | Im z|2   yields
+                                                      1      1        1
+                 kψ̃j (z) − b̃j (z)k2+ε/2 ≤              2
+                                                                 −                         .
+                                                  | Im z| ψ̃j (z) b̃j (z)          2+ε/2
+
+Gathering all the pieces together, we obtain
+             1                                           1        1      1
+               Tr(R(z) − T (z))                  ≤          2
+                                                              sup    −
+             N                           2+ε/2       | Im z| i ψi (z) bi (z)           2+ε/2
+(6.14)
+                                                          |z|da2max      1        1
+                                                      +             sup      −                         .
+                                                           | Im z|4 j ψ̃j (z) b̃j (z)          2+ε/2
+
+It is therefore sufficient to show that if z ∈ D, then
+                                           1      1                      K4
+(6.15)                           sup           −                        ≤√ ,
+                               1≤k≤N     ψk (z) bk (z)            2+ε/2   n
+                                            1        1                   K̃4
+(6.16)                           sup            −                       ≤√ ,
+                                 1≤ℓ≤n   ψ̃ℓ (z) b̃ℓ (z)          2+ε/2    n
+
+where K4 and K̃4 do not depend on n and N , but may depend on z.
+  For this, we use (6.1) in the case where matrix Ũ coincides with Ũ = D̃i
+                    2
+and constant K̃1 = σmax                                 2 ). 1 Tr(D̃ Q̃(z)) can
+                         (recall that supi,n kD̃i k < σmax   N      i
+be written as
+                     1               1
+                       Tr D̃i Q̃(z) = Tr D̃i R̃(z) + ε̃i (z)
+                    n                n
+                                       K̃ ε                         1/(2+ε/2)
+where supi kε̃i (z)k2+ε/2 ≤            √2 ,
+                                         n
+                                              where K̃2ε = K̃2                  (we denote similarly
+       1/(2+ε/2)
+K2ε = K2         ).          Using the very definitions of ψi (z) and of bi (z), we obtain
+                          1       1   z
+                              −      = Tr D̃i (R̃(z) − T̃ (z)) + z ε̃i (z).
+                        ψi (z) bi (z) n
+Rewriting R̃(z) − T̃ (z) as R̃(z) − T̃ (z) = R̃(z)(T̃ (z)−1 − R̃(z)−1 )T̃ (z) and
+using similar arguments to what precedes [cf. (6.14)], we easily get
+                 1       1
+                     −
+               ψi (z) bi (z)        2+ε/2
+                               2
+                         |z|dσmax           1        1
+(6.17)              ≤            2
+                                   sup ℓ        −
+                          | Im z|        ψ̃ℓ (z) b̃ℓ (z)            2+ε/2
+                                    2 da2
+                             |z|2 σmax     max       1      1                      |z|K̃ ε
+                         +               4
+                                               sup       −                        + √ 2.
+                                  | Im z|       k  ψk (z) bk (z)            2+ε/2      n
+34                   W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Similarly, for each 1 ≤ j ≤ n, we have
+              1        1
+                  −
+           ψ̃j (z) b̃j (z)        2+ε/2
+                           2
+                     |z|dσmax        1      1
+(6.18)           ≤           2
+                               sup       −
+                      | Im z|   k  ψk (z) bk (z)               2+ε/2
+                                2 da2
+                         |z|2 σmax     max        1        1                      |z|K ε
+                     +                     sup        −                          + √ 2.
+                              | Im z|4      ℓ  ψ̃ℓ (z) b̃ℓ (z)             2+ε/2     n
+In order to simplify the notation, we put
+                    1      1                                                  1        1
+ αn = sup               −                        ,     α̃n = sup                  −                  .
+         1≤k≤N    ψk (z) bk (z)          2+ε/2                  1≤ℓ≤n      ψ̃ℓ (z) b̃ℓ (z)   2+ε/2
+
+Equations (6.17) and (6.18) give immediately
+                         2         |z|2 dσmax
+                                          2 a2            |z|K̃2ε
+             
+                    |z|dσmax                    max
+              αn ≤              +                      +  √ ,
+             
+             
+             
+                           2
+                             α̃n              4
+                                                    α n
+                              | Im z|                | Im z|                      n
+(6.19)                    2
+                    |z|dσmax             2 a2
+                                   |z|2 dσmax   max        |z|K2ε
+              α̃n ≤
+             
+             
+                            2
+                              αn +            4
+                                                    α̃ n +  √ .
+                              | Im z|                | Im z|                      n
+                         |z|2 dσmax
+                                 2   a2max
+As z ∈ D, we have             | Im z|4       < 21 . Therefore,
+                                               2
+                                        2|z|dσmax       2|z|K̃2ε
+                                αn <              α̃n +   √ .
+                                         | Im z|2           n
+Plugging this inequality into (6.19), we obtain:
+                       2|z|2 d2 σmax
+                                  4            2 a2
+                                       |z|2 dσmax              K̃5
+                                                                      
+                                                     max
+(6.20)           α̃n <           4
+                                     +             4
+                                                         α̃n + √
+                          | Im z|           | Im z|              n
+for some constant K̃5 > 0 depending on z. It is then easy to check that
+                              2|z|2 d2 σmax
+                                        4             2 a2
+                                              |z|2 dσmax    max
+                                            +                   <1
+                                 | Im z|4          | Im z|4
+                                                                           K̃6
+for z ∈ D. Thus (6.20) implies that for z ∈ D, α̃n <                       √
+                                                                             n
+                                                                                 for some constant
+                          K6
+K̃6 . Similarly, αn <    and (6.15) and (6.16) are established. This, in turn,
+                          √
+                            n
+establishes (6.11). Proof of Lemma 6.6 is complete. 
+
+   6.3. Proof of Theorem 2.5. We are now in position to complete the proof
+of Theorem 2.5. We first remark that inequality (6.1) for U = I and inequal-
+ity (6.11) imply
+                                                          2+ε/2
+                          1          1                                   K7
+(6.21)               E      Tr Q(z) − Tr T (z)                    ≤      1+ε/4
+                          N          N                                 n
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                         35
+
+for each z ∈ D. We consider a countable family (zk )k∈N with an accumula-
+tion point contained in a compact subset of D. Borel–Cantelli lemma and
+equation (6.21) imply that on a set Ω1 with probability one, N1 Tr(Q(zk ) −
+T (zk )) → 0 for each k. On Ω1 , the functions z 7→ N1 Tr Q(z) and z 7→ N1 Tr T (z)
+belong to S(R+ ). We denote by fn (z) the function fn (z) = N1 Tr(Q(z) −
+T (z)). On Ω1 , fn (z) is analytic on C − R+ . Moreover, |fn (z)| ≤ δ2K for each
+compact subset K ⊂ C − R+ , where δK represents the distance between K
+and R+ . By the normal family theorem (see, e.g., [21]), there exists a sub-
+sequence fnk of fn which converges uniformly on each compact subset of
+C − R+ to a function f ∗ analytic on C − R+ . But, f ∗ (zk ) = 0 for each k ∈ N.
+This implies that f ∗ is identically 0 on C − R+ , and that the entire sequence
+fn uniformly converges to 0 on each compact subset of C − R+ . Therefore,
+almost surely, N1 Tr(Q(z) − T (z)) converges to 0 for each z ∈ C − R+ . Proof
+of Theorem 2.5 is complete.
+
+         APPENDIX A: PROOF OF PROPOSITION 2.2 PART 3
+  In this section, we prove Proposition 2.2 part 3. We first recall some results
+that concern the integral representations of some scalar complex functions
+analytic in the upper half plane C+ = {z : Im(z) > 0}.
+
+   A.1. The scalar case. These results can be found in Krein and Nudel-
+man’s book [18] and therefore we adopt their notation in this section despite
+minor interferences with other notation in this article [beware in particular
+of the difference between class S functions below and Stieltjes transforms of
+probability measures denoted in the rest of the article by S(R+ )]:
+
+   Theorem A.1 ([18], Theorem A.2).          A function f (z) over C+ satisfies
+the following conditions:
+    (i) f (z) is analytic over C+ and
+   (ii) Im f (z) ≥ 0 for z ∈ C+
+if and only if it admits the (unique) representation
+                                   Z ∞
+                                            1      t
+                                                        
+(A.1)             f (z) = a + bz +             −         µ(dt),
+                                    −∞ t − z     1 + t2
+where a ∈ R, b ≥ 0 and µ is a positive measure such that
+                                 Z ∞
+                                     µ(dt)
+                                           2
+                                             < ∞.
+                                  −∞ 1 + t
+
+   The measure µ can be furthermore obtained by the Stieltjes inversion
+formula
+                                                   Z t2
+       1           1                          1
+(A.2)    µ({t1 }) + µ({t2 }) + µ((t1 , t2 )) = lim      Im(f (t + iε)) dt.
+       2           2                          π ε↓0 t1
+36                  W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Different names are given to the functions f (z). In Krein and Nudelman’s
+book [18], they are called class R functions. We will be particularly interested
+in the following subclass of these functions: A function is said to belong
+to class S if it belongs to class R and if it is furthermore analytic and
+nonnegative on the negative real axis (−∞, 0).
+
+  Theorem A.2 ([18], Theorem A.4).                     A function f (z) is in class S if and
+only if it admits the representation
+                                          ν(dt)
+                                                 Z    ∞
+(A.3)                         f (z) = c +       ,
+                                      0   t−z
+where c ≥ 0 and ν is a positive measure that satisfies
+                                 Z       ∞   ν(dt)
+                                                   < ∞.
+                                     0       1+t
+
+     Class S functions can also be characterized by the following theorem:
+
+   Theorem A.3 ([18], Theorem A.5).                       A function f (z) is in class S if
+both f (z) and zf (z) are in class R.
+
+     If f (z) belongs to S, it also admits the representation
+                                      Z      ∞   
+                                                       1     t
+                                                                     
+(A.4)              f (z) = a + bz +                       −       µ(dt).
+                                         −∞          t − z 1 + t2
+In the following, it is useful to recall the relationships between representa-
+tions (A.3) and (A.4). The intermediate steps of the proofs of [18], Theorem
+A.4 and [18], Theorem A.5 give:
+
+     Proposition A.4.      The following relations hold:
+– µ is carried by R+ and µ = ν,
+– b = 0,
+– a − 0+∞ 1+t
+      R      t                        R +∞                 t
+               2 dµ(t) ≥ 0 and c = a − 0                  1+t2
+                                                                 dµ(t) ≥ 0.
+
+  We now address a partial generalization of these results to matrix-valued
+functions.
+
+  A.2. The matrix case. A matrix-valued function F (z) on C+ is said to
+belong to class R if F (z) is analytic on C+ and if Im F (z) ≥ 0. Recall that
+matrix Im F (z) is defined as
+                                 1
+                                   (F (z) − F ∗ (z)).
+                          Im F (z) =
+                                2i
+The generalization of Theorem A.1 can be found, for example, in [8]:
+            DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                   37
+
+   Theorem A.5 ([8], Theorem 5.4). An n × n function F (z) on C+ be-
+longs to class R if and only if it admits the representation
+                                             Z   ∞    
+                                                            1     t
+                                                                                  
+(A.5)             F (z) = A + zB +                             −       µ(dt),
+                                                 −∞       t − z 1 + t2
+where A is a Hermitian matrix, B ≥ 0 and µ is a matrix-valued nonnegative
+measure such that
+                                         Z   ∞  µ(dt)
+                                 Tr                   2
+                                                        < ∞.
+                                             −∞ 1 + t
+
+   The proof is based on the corresponding result for the scalar case and the
+so-called polarization identity ([15], page 263)
+        x∗ F (z)y = 14 ((x + y)∗ F (z)(x + y) − (x − y)∗ F (z)(x − y)
+                       + i(x − iy)∗ F (z)(x − iy) − i(x + iy)∗ F (z)(x − iy)).
+We are now in position to prove Proposition 2.2 part 3. It partly generalizes
+Theorem A.2 to the matrix case:
+
+  Theorem A.6. If a matrix function F (z) satisfies:
+  (i) F (z) and zF (z) are in class R
+  then, it admits the representation
+                                                         Z    ∞   µ(dt)
+(A.6)                          F (z) = C +                              ,
+                                                          0       t−z
+where C ≥ 0 and µ is a matrix-valued nonnegative measure carried by R+
+that satisfies
+                                     Z          ∞   µ(dt)
+                                                              
+                                Tr                         < ∞.
+                                             0       1+t
+
+   Proof. Theorem A.6 could again be proved using the polarization iden-
+tity. We however provide the following shorter argument. Assume that F (z)
+and zF (z) are in class R. Then, F (z) can be written as (A.5). Let x ∈ Cn .
+Then, x∗ F (z)x is scalar function which belongs to R. The representation
+given by (A.1) in Theorem A.1 is given by
+                                                     Z   ∞    
+                                                                    1     t
+                                                                                      
+           ∗            ∗            ∗
+          x F (z)x = x Ax + zx Bx +                                    −       x∗ µx(dt).
+                                                      −∞          t − z 1 + t2
+The quantity    x∗ zF (z)x   = zx∗ F (z)x            also belongs to belongs to R. Therefore,
+it can be written as
+                                                             Z    ∞   νx (dt)
+                             x∗ F (z)x = cx +                                 ,
+                                                              0        t−z
+38                 W. HACHEM, P. LOUBATON AND J. NAJIM
+
+where cx ≥ 0 and where νx is a positive measure for which
+                            Z ∞
+                                 νx (dt)
+                                         < ∞.
+                              0   1+t
+Using Proposition A.4, we get immediately that:
+– x∗ µx is carried by R+ and νx = x∗ µx,
+– x∗ Bx = 0, R
+– cx = x∗ Ax − 0∞ 1+tt     ∗
+                       2 (x µx)(dt) ≥ 0.
+
+
+The first item implies that µ is carried by R+ and that Tr( 0∞ µ(dt)
+                                                                        R
+                                                                 1+t ) < ∞.
+The second item implies                           2 −1         −1
+                            that B = 0. As t(1 + t ) ≤ 2(1 + t) for t ≥ 0,
+the finiteness of Tr( 0∞ (1 + t)−1 µ(dt)) implies
+                     R
+                            Z ∞
+                                     t
+                                              
+                         Tr            2
+                                         µ(dt) < +∞.
+                               0 1+t
+Therefore F (z) can be written as
+                                  t
+                                    Z   ∞        ∞ µ(dt)  Z
+                   F (z) = A −      2
+                                      µ(dt) +            .
+                             0 1+t             0   t−z
+The third item implies that matrix C = A − 0∞ 1+t t
+                                             R
+                                                    2 µ(dt) is nonnegative.
+This completes the proof. 
+
+  We finally note that Theorem A.6 can be found in several papers without
+proof. See, for example, [3], pages 64–65.
+
+               APPENDIX B: PROOF OF PROPOSITION 6.4
+  In the sequel, K will denote a bounding constant that does not depend
+on N . Its value might change from one inequality to another.
+  We first recall a useful result on quadratic forms associated with random
+matrices.
+
+   A lemma from Bai and Silverstein (Lemma 2.7 in [1]). Let x =
+(X1 , . . . , Xn )T be a vector where the Xi ’s are centered i.i.d. random variables
+with unit variance. Let C be an n × n deterministic complex matrix. Then,
+for any p ≥ 2,
+(B.1) E|xT Cx − Tr C|p ≤ Kp ((E|X1 |4 Tr CC ∗ )p/2 + E|X1 |2p Tr(CC ∗ )p/2 ).
+
+     B.1. Evaluation of Z1n, Z2n and Z3n.
+
+     Proposition B.1.        The random variables βj , γ̂j and β̂j satisfy
+                         K                               K                       K
+     sup E|βj |4+ε ≤            ,       sup E|γ̂j |4 ≤      ,   sup E|β̂j |4 ≤      ,
+     1≤j≤n             n2+ε/2           1≤j≤n            n2     1≤j≤n            n2
+where K is a constant that does not depend on n.
+            DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                     39
+
+  Proof. Let us first establish the inequality for βj . We recall that yj can
+                        1/2
+be written as yj = √1n Dj xj where we recall that xj = (X1,j  n , . . . , X n )T .
+                                                                           N,j
+             1/2
+Let v = Dj Q(j) aj . We can thus write βj =                       √1 vT xj .   We then have
+                                                                    n
+
+         E[|aTj Q(j) yj |4+ε |v]
+                        1
+               =              E[|xTj vvT xj |2+ε/2 |v]
+                     n2+ε/2
+                     22+ε/2
+               ≤            (E[|xTj vvT xj − Tr vvT |2+ε/2 |v] + | Tr vvT |2+ε/2 )
+                     n2+ε/2
+(B.2)
+               (a)      K         4
+               ≤              ((EX11 Tr(vvT (vvT )∗ ))1+ε/4
+                     n2+ε/2
+                               + E|X11 |4+ε Tr(vvT (vvT )∗ )1+ε/4 + kvk4+ε )
+                     Kkvk4+ε     4 1+ε/4
+               ≤             ((EX11 )    + E|X11 |4+ε + 1),
+                      n2+ε/2
+where (a) follows from the independence of v and xj and from Lemma 2.7 in
+                                1/2                          σmax
+[1]. By noticing that kvk ≤ kDj ksp kQ(j) ksp kaj k ≤ amax
+                                                         | Im(z)| and by using
+Assumption A-1, we have the desired result.
+   Let us now establish the inequality for γ̂j . The random variable γ̂j can be
+written
+
+    γ̂j = yjT R(j) U Q(j) aj + yjT (R − R(j) )U Q(j) aj
+                                                         −1
+        = yjT R(j) U Q(j) aj + yjT R(j) (R(j)                 − R−1 )RU Q(j) aj
+        = yjT R(j) U Q(j) aj
+                                −1                                    T
+           + yjT R(j) (B (j)         − B −1 − z(A(j) B̃ (j) A(j) − AB̃AT ))RU Q(j) aj
+        = γ̂j,1 + γ̂j,2 − γ̂j,3 + γ̂j,4 ,
+
+where
+
+                       γ̂j,1 = yjT R(j) U Q(j) aj ,
+                                                   −1
+                       γ̂j,2 = yjT R(j) (B (j)          − B −1 )RU Q(j) aj ,
+(B.3)
+                                   n
+                                            (j)
+                                          (b̃ℓ − b̃ℓ )yjT R(j) aℓ aTℓ RU Q(j) aj ,
+                                   X
+                       γ̂j,3 = z
+                                   ℓ=1
+                                   ℓ6=j
+
+                       γ̂j,4 = z b̃j yjT R(j) aj aTj RU Q(j) aj .
+40                    W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Beginning with the term γ̂j,1 , let v = R(j) U Q(j) aj . Recalling that yj =
+     1/2
+√1 D     × xj and using the independence of v and yj , a standard calcu-
+  n j
+lation leads to
+                                            4
+                                           σmax
+                            E|γ̂j,1 |4 ≤           4
+                                                (EX11 + 3)Ekvk4 ,
+                                            n2
+                                                              K14 a4max
+where kvk4 ≤ (kR(j) ksp kU ksp kQ(j) ksp kaj k)4 ≤            (Im z)8 .   This yields
+                                       4 K 4 a4
+                                      σmax                      1
+                                             1 max
+(B.4)                  E|γ̂j,1 |4 ≤                   4
+                                                   (EX11 + 3) ∝ 2 .
+                                       n2 (Im z)8              n
+                                                    −1
+Let us now consider γ̂j,2 = yjT R(j) (B (j)              − B −1 )RU Q(j) aj . We have
+                                      −1
+          |γ̂j,2 | ≤ kR(j) ksp kB (j)      − B −1 ksp kRksp kU ksp kQ(j) ksp kaj kkyj k,
+(B.5)
+                    K1 amax (j)−1
+                ≤           kB    − B −1 ksp kyj k.
+                    (Im z)3
+We now prove that
+                                                           2
+                                                         2σmax  z
+                                   −1
+(B.6)                       kB (j)      − B −1 ksp ≤                .
+                                                           n   Im z
+By applying to (ΣT Σ − zI)−1 the matrix inversion lemma (see [16], Ap-
+pendix A, see also [15], Section 0.7.4), we obtain
+                       1
+                         Tr D̃i (ΣT Σ − zI)−1 = xj,1 + xj,2 + xj,3 ,
+                       n
+where
+              1      (j)    T
+     xj,1 =     Tr D̃i (Σ(j) Σ(j) − zI)−1 ,
+              n
+                      (j)      T                   T     T                 T
+            1 Tr D̃i (Σ(j) Σ(j) − zI)−1 Σ(j) ξ j ξ j Σ(j) (Σ(j) Σ(j) − zI)−1
+     xj,2 =                                     T
+                                                                             ,
+            n              −z − zξ Tj (Σ(j) Σ(j) − zI)−1 ξ j
+                                 2
+                               σij
+              1
+     xj,3 =                                         .
+              n −z − zξ Tj (Σ(j) Σ(j) T − zI)−1 ξ j
+
+Definitions (2.7) and (6.2) yield
+     1           1      z      (j)    T
+  (j)
+          −          = − (Tr(D̃i (Σ(j) Σ(j) − zI)−1 ) − Tr(D̃i (ΣT Σ − zI)−1 )),
+ bi (z)       bi (z)    n
+                    = z(xj,2 + xj,3 ).
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                           41
+
+We have
+                                       T                     (j)         T                     T
+                  1 ξ Tj Σ(j) (Σ(j) Σ(j) − zI)−1 D̃i (Σ(j) Σ(j) − zI)−1 Σ(j) ξ j
+        |xj,2 | =                                        T
+                                                                                 ,
+                  n                 −z − zξ Tj (Σ(j) Σ(j) − zI)−1 ξ j
+(B.7)
+                       (j)              T                          T
+                kD̃i k2sp k(Σ(j) Σ(j) − zI)−1 Σ(j) ξ j k2 (a) σmax2
+              ≤                                T
+                                                              ≤        ,
+                    n     |z + zξ Tj (Σ(j) Σ(j) − zI)−1 ξ j |   n Im z
+
+where (a)
+       PN
+            follows from a singular value decomposition of Σ(j) . In fact, let
+Σ = ℓ=1 νℓ uℓ vℓT be a singular value decomposition of Σ(j) with νℓ , uℓ ,
+  (j)
+
+and vℓ as singular value, left singular vector, and right singular vector re-
+spectively. Then,
+                                                          N
+                   T                          T             νℓ2 |uTℓ ξ j |2
+            k(Σ(j) Σ(j) − zI)−1 Σ(j) ξ j k2 =
+                                                          X
+                                                                               ,
+                                                          ℓ=1
+                                                                  |νℓ2 − z|2
+                                                                       N
+                                                                         νℓ2 |uTℓ ξ j |2
+                                                                                           !
+                                T              −1
+            Im(zξ Tj (Σ(j) Σ(j)
+                                                                       X
+                                       − zI)        ξ j ) = Im(z)
+                                                                       ℓ=1
+                                                                             |νℓ2 − z|2
+                                                                        2
+                                                                       σmax 1
+which yields (B.7). Furthermore, one has |xj,3 | ≤                      n Im(z) .   Thus,
+
+                                1               1    2σ 2  z
+(B.8)                         (j)
+                                       −            ≤ max      ,
+                              bi (z)         bi (z)    n  Im z
+
+which yields (B.6). Plugging this into (B.5), we obtain
+                                             2 K a
+                                           2σmax  1 max |z|
+                              |γ̂j,2 | ≤                    kyj k.
+                                              n| Im z|4
+                          4 d2 (E|X |4 + 1), we have
+Finally, since Ekyj k4 ≤ σmax      11
+                                     12 K 4 a4
+                              16d8 σmax    1 max |z|
+                                                    4                 1
+(B.9)          E|γ̂j,2 |4 ≤                16 4
+                                                              n 4
+                                                      (1 + E|X11 | )∝ 4
+                                    | Im z| n                        n
+for N large enough.
+   We now deal with
+                               n
+                                       (j)
+                                    (b̃ℓ − b̃ℓ )yjT R(j) aℓ aTℓ RU Q(j) aj .
+                               X
+                   γ̂j,3 = z
+                               ℓ=1
+                               ℓ6=j
+
+A rough control yields
+                                                           n
+                                                                   (j)
+          |γ̂j,3 | ≤ |z|a2max kRksp kU ksp kQ(j) ksp            |b̃ℓ − b̃ℓ ||yjT R(j) aℓ |,
+                                                           X
+
+                                                           ℓ=1
+                                                           ℓ6=j
+42                       W. HACHEM, P. LOUBATON AND J. NAJIM
+
+                                 n
+                     |z|a2max K1 X    (j)
+                   ≤          2
+                                   |b̃ℓ − b̃ℓ ||yjT R(j) aℓ |.
+                       | Im z| ℓ=1
+                                        ℓ6=j
+
+We have
+         (j)
+        b̃ℓ (z) − b̃ℓ (z)
+                  (j)                            (j)−1
+               = b̃ℓ (z)b̃ℓ (z)(b̃−1
+                                  ℓ (z) − b̃ℓ            (z))
+                     (j)         1                                T
+               = z b̃ℓ (z)b̃ℓ (z) Tr(Dℓ ((ΣΣT − zI)−1 − (Σ(j) Σ(j) − zI)−1 )).
+                                 n
+                   (j)
+Since b̃ℓ and b̃ℓ belong to S(R+ ) by Proposition 2.3 part 4(b), their absolute
+values are bounded above by | Im z|−1 . By Lemma 2.6 in [25], we have
+                                                                                     2
+                                                                                   σmax
+                                                                T
+(B.10)          |Tr Dℓ ((ΣΣT − zI)−1 − (Σ(j) Σ(j) − zI)−1 )| ≤                            .
+                                                                                  | Im z|
+As a result, we obtain
+                                                              2 |z|
+                                                            σmax
+                                       (j)
+(B.11)                             |b̃ℓ (z) − b̃ℓ (z)| ≤              .
+                                                            n| Im z|3
+Thus,
+                                                          n
+                                             2 a2
+                                       |z|2 σmax  max K1
+                                                             |yjT R(j) aℓ |.
+                                                         X
+                          |γ̂j,3 | ≤
+                                            n| Im z|5    ℓ=1
+                                                                ℓ6=j
+
+By Minkowski’s inequality,
+                                                          n
+                                                                                        !4
+                             |z|8 σmax
+                                   8 a8       4
+                                         max K1
+                         4
+                                                               (E|yjT R(j) aℓ |4 )1/4
+                                                          X
+                 E|γ̂j,3 | ≤                                                                 .
+                                 n4 | Im z|20             ℓ=1
+                                                          ℓ6=j
+
+The terms E|yjT R(j) aℓ |4 can be handled in the same way as for γ̂j,1 . Thus,
+we obtain
+                                   12 a12 K 4
+                          d4 |z|8 σmax max 1                  1
+(B.12)      E|γ̂j,3 |4 ≤         2      24
+                                                  n 4
+                                              (E|X11 | + 3) ∝ 2 .
+                               n | Im z|                     n
+     The last term γ̂j,4 = z b̃j yjT R(j) aj aTj RU Q(j) aj satisfies
+                             |γ̂j,4 | ≤ |z b̃j ||aTj RU Q(j) aj ||yjT R(j) aj |
+Hence
+                                  z4
+               E|γ̂j,4 |4 ≤            a8 K 4 E|yjT R(j) aj |4 ,
+                               (Im z)12 max 1
+(B.13)
+                         (a)      z4                               1   1
+                         ≤           16
+                                        a12   4 4        n 4
+                                         max K1 σmax (E|X11 | + 3) 2 ∝ 2 ,
+                               (Im z)                             n   n
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                             43
+
+where (a) follows from the fact that the term E|yjT R(j) aj |4 can be han-
+dled as γ̂j,1 . Gathering (B.4), (B.9), (B.12), (B.13) and using Minkowski’s
+inequality, we obtain the desired inequality for γ̂j .
+   Using similar arguments, one can prove the same inequality for β̂j . Propo-
+sition B.1 is proved. 
+
+  The term Z1n . Using (6.7), we have
+                                     n                   n
+                                  1 X   γ̂j      |z| X
+                         Z1n =              ≤               |γ̂j |.
+                                  N j=1 αj    N | Im z| j=1
+
+Minkowski’s inequality and Proposition B.1 yield
+                                                         4
+                                               n|z|           K     1
+                                         
+                            E|Z1n |4 ≤                          2
+                                                                  ∝ 2.
+                                             N | Im z|        n    n
+
+                                                    1   Pn                  1   Pn
+  The term Z2n . We can write Z2n =                 N     j=1 Zj,2,1    −   N      j=1 Zj,2,2 ,   where
+
+          Zj,2,1 = (1 − z b̃j (z)ρj )β̂j /αj        and Zj,2,2 = z b̃j (z)β̂j βj /αj .
+We have |ρj | ≤ kQ(j) (z)ksp kaj k2 ≤ a2max /| Im z|. As a consequence,
+                                  z                              z
+                                                                       
+                     |Zj,2,1 | ≤              1 + a2max                  |β̂j |.
+                                 Im z                         (Im z)2
+Proposition B.1 yields: E|β̂j |4 ≤ K/n2 . Therefore,    E|Zj,2,1 |4 ≤ K/n2 and
+                                           1 Pn
+Minkowski’s inequality implies that E| N j=1 Zj,2,1 |4 ≤ K/n2 . In particu-
+lar, E| N1 nj=1 Zj,2,1 |2+ε/2 ≤ K/n1+ε/4 for ε ≤ 4 by Lyapunov’s inequality.
+          P
+
+   Let us consider Zj,2,2 . By the Cauchy–Schwarz inequality,
+                                             4+ε
+                                       z
+              E|Zj,2,2 |2+ε/2 ≤                    (E|β̂j |4+ε )1/2 (E|βj |4+ε )1/2 .
+                                      Im z
+We have
+              E|β̂j |4+ε ≤ E((kaj kkRksp kU ksp kQ(j) ksp )4+ε kyj k4+ε )
+                                           4+ε
+                                 amax K1
+                             
+                         ≤                         Ekyj k4+ε .
+                                 (Im z)2
+By Minkowski’s inequality, we have
+                                                     N
+                                                                 !2+ε/2
+                                     4+ε
+                                    σmax
+                          4+ε                              2
+                                                     X
+                   Ekyj k         ≤ 2+ε/2 E               Xm,j
+                                   n                m=1
+(B.14)
+                                        4+ε
+                                       σmax
+                                  ≤          (N 2+ε/2 E|X1,1 |4+ε ) ≤ K.
+                                      n2+ε/2
+44                     W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Therefore, E|β̂j |4+ε < K.
+  As E|βj |4+ε ≤ K/n2+ε/2 by Proposition B.1, we have E| N1 nj=1 Zj,2,2 |2+ε/2 ≤
+                                                           P
+
+K/n1+ε/4 , which yields the desired result.
+
+     The term Z3n . We have
+                                n                                 n
+                             1 X   ρ̂j                 a2 |z|2 X
+                 |Z3n | =              (z b̃j βj ) ≤ K1 max 3        |βj |.
+                             N j=1 αj                  N | Im z| j=1
+Therefore, Proposition B.1 yields the desired result.
+
+   B.2. Evaluation of Z4n. We rely here on Lemma 2.7 in [1] on the P
+                                                                   quadratic
+forms recalled at the beginning of this Appendix. Write Z4n = N1 nj=1 Zj,4
+with
+                             Zj,4 = (1 + z b̃j (z)(1 + ωj ))ρ̂j /αj .
+                   1
+We write ωj =      n   Tr Dj Q(z) + εj,1 + εj,2 , where
+                       1                                          1
+        εj,1 = ωj −      Tr Dj Q(j) (z)         and εj,2 =          Tr Dj (Q(j) (z) − Q(z)).
+                       n                                          n
+                             1 T 1/2 (j)   1/2                                 n , . . . , X n )T ,
+Since ωj is equal to         n xj Dj Q (z)Dj xj ,                 where xj = (X1,j          N,j
+(B.1) yields
+                         K                                        ∗
+     E|εj,1 |2+ε/2 ≤                 n 4
+                                [(E|X11 | Tr Dj2 Q(j) Q(j) )1+ε/4
+                       n2+ε/2
+                                                              ∗
+                            n 4+ε
+                       + E|X11 |  Tr(Dj2 Q(j) Q(j) )1+ε/4 ],
+                                            4   1+ε/4                                   4+ε
+                         K           n 4 N σmax                                       N σmax
+                                                                                             
+                                                                           n 4+ε
+                 ≤                E|X11 |     2
+                                                                      + E|X11 |                 .
+                       n2+ε/2                   (Im z)                             | Im z|2+ε/2
+Thanks to Assumption A-1, we therefore have
+                                          K
+(B.15)                   E|εj,1 |2+ε/2 ≤ 1+ε/4 .
+                                        n
+By Lemma 2.6 in [25], we have
+                                                        2
+                                                      σmax
+(B.16)                                   |εj,2 | ≤            .
+                                                     n| Im z|
+Therefore,
+                             |Zj,4 | = |z ρ̂j b̃j (z)/αj ||εj,1 + εj,2 |
+                                                   |z|2
+                                     ≤ |ρ̂j |            (|εj,1 | + |εj,2 |)
+                                                | Im z|2
+                                         a2max |z|2
+                                     ≤              (|εj,1 | + |εj,2 |),
+                                          | Im z|3
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                   45
+                                                                                 2
+where the last inequality follows from |ρ̂j | ≤ kQ(j) (z)ksp kaj k2 ≤ |aIm z| . Gath-
+                                                                         max
+
+
+ering (B.15) and (B.16), we obtain via Minkowski’s inequality the desired
+result.
+                                                       1   Pn   ω̂j
+ B.3. Evaluation of Z5n. Recall that Z5n =             N    j=1 αj    − N1 Tr(B −1 +zI)RU Q.
+We first prove that
+                                        n
+             1                       1X              1
+(B.17)         Tr(B −1 + zI)RU Q = −       z q̃jj (z) Tr Dj RU Q.
+             N                       n j=1           N
+                                                               1
+This follows from the definition of bi (z). We have         bi (z)   + z = −z Tr D̃i Q̃, thus
+                                      z
+                                                                    
+                    −1
+                B        + zI = diag − Tr D̃i Q̃; 1 ≤ i ≤ N
+                                      n
+                                         n
+                                                                           !
+                                  z     X
+                                                  2
+                               = − diag     q̃jj σij (n); 1 ≤ i ≤ N
+                                  n     j=1
+                                       n
+                                    zX               2
+                               =−         q̃jj diag(σij (n); 1 ≤ i ≤ N )
+                                    n j=1
+                                       n
+                                    zX
+                               =−         q̃jj Dj ,
+                                    n j=1
+
+which yields (B.17). Since α−1
+                            j = −z q̃jj (z), we have
+                              n         n
+                           1 X   ω̂j   1X           1
+                  Z5n =              +    z q̃jj (z) Tr Dj RU Q
+                           N j=1 αj n j=1           N
+(B.18)
+                                  n
+                               1 X                   1
+                                                               
+                         =−          z q̃jj (z) ω̂j − Tr Dj RU Q .
+                               N j=1                 n
+                                                            1
+We now study the asymptotic behavior of ω̂j −               N   Tr(Dj RU Q). Since
+
+     ω̂j − yjT R(j) U Q(j) yj
+          = yjT (R − R(j) )U Q(j) yj
+                          −1
+          = yjT R(R(j)         − R−1 )R(j) U Q(j) yj
+          = yjT R(B (j)−1 − zA(j) B̃ (j) A(j)T − B −1 + zAB̃AT )R(j) U Q(j) yj ,
+we have
+                                   1                   △
+                           ω̂j −     Tr(Dj R(z)U Q(z)) = χj ,
+                                   N
+46                   W. HACHEM, P. LOUBATON AND J. NAJIM
+
+where
+                                χj = χj,1 + χj,2 + χj,3 + χj,4
+with
+                                                       1
+                 χj,1 = yjT R(j) U Q(j) yj −             Tr(Dj R(z)U Q(z)),
+                                                       N
+                                         −1
+                 χj,2 = yjT R(B (j)           − B −1 )R(j) U Q(j) yj ,
+                                n
+                                        (j)
+                                    (b̃ℓ − b̃ℓ )yjT Raℓ aTℓ R(j) U Q(j) yj ,
+                                X
+                 χj,3 = −z
+                                ℓ=1
+                                ℓ6=j
+
+                 χj,4 = z b̃j yjT Raj aTj R(j) U Q(j) yj .
+   As usual we choose ε > 0 that satisfies Assumption A-1. We first handle
+χj,1 . Using the same arguments as those in Section B.2 to handle
+                           1          1                1
+                    ωj −     Tr Dj Q = yjT Q(j) (z)yj − Tr Dj Q,
+                           n          n                n
+we obtain
+                                                           K
+(B.19)                             E|χj,1 |2+ε/2 ≤                .
+                                                         n1+ε/4
+     The random variable χj,2 satisfies
+                                   −1
+          |χj,2 | ≤ kRksp kB (j)        − B −1 ksp kR(j) ksp kU ksp kQ(j) ksp kyj k2 ,
+                       K1                                (a) 2σ 2 |z|K
+                                (j)−1                                  1
+                ≤            kB       − B −1
+                                             k sp kyj k2
+                                                         ≤ max 4 kyj k2 ,
+                    | Im z|3                                  n| Im z|
+                                                                                 K
+where (a) follows from (B.6). As a result, E|χj,2 |2+ε/2 ≤                     n2+ε/2
+                                                                                      Ekyj k4+ε .
+Using (B.14) we obtain
+                                                           K
+(B.20)                             E|χj,2 |2+ε/2 ≤                .
+                                                         n2+ε/2
+     Consider now the random variable χj,3 . Using the upper bound (B.11) for
+   (j)
+|b̃ℓ  − b̃ℓ |, we have
+                                 2 |z|2 X  n
+                                σmax
+                    |χj,3 | ≤                |yT Raℓ aTℓ R(j) U Q(j) yj |.
+                                n| Im z|3 ℓ=1 j
+                                              ℓ6=j
+
+Minkowski and Cauchy–Schwarz inequalities yield
+                                                n
+                                              "X                                             #
+                       2 |z|2
+                      σmax
+                           
+(B.21) kχj,3 k2+ε/2 ≤                                (kyjT Raℓ k4+ε kaTℓ R(j) U Q(j) yj k4+ε |) .
+                      n| Im z|3                 ℓ=1
+                                                ℓ6=j
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                   47
+
+Consider first
+                    E|yjT Raℓ |4+ε ≤ E(kRk4+ε
+                                          sp kaℓ k
+                                                  4+ε
+                                                      kyj k4+ε )
+(B.22)
+                                          a4+ε
+                                           max
+                                                            (a)
+                                   ≤          4+ε
+                                                  Ekyj k4+ε ≤ K,
+                                       | Im z|
+where (a) follows from (B.14). Let us now consider the term E|aTℓ R(j) U Q(j) ×
+            1                           1/2    T       T
+yj |4+ε = n2+ε/2 E|vT xj |4+ε with v = Dj Q(j) U R(j) aℓ . By a series of in-
+equalities similar to B.2, we obtain E|aTℓ R(j) U Q(j) yj |4+ε ≤ K/n2+ε/2 . In
+conclusion, we obtain
+                                                       K
+(B.23)                         E|χj,3 |2+ε/2 ≤               .
+                                                  n1+ε/4
+  Finally, the variable χj,4 can be handled in the same way
+         E|χj,4 |2+ε/2
+                 z 2+ε/2
+(B.24)        ≤           (E|yjT Raj |4+ε )1/2 (E|aTj R(j) U Q(j) yj |4+ε )1/2 ,
+                Im z
+                 K
+            ≤ 1+ε/4 .
+               n
+  In order to finish the proof, it remains to gather equations (B.19), (B.20),
+(B.23) and (B.24) to get
+                                                                   K
+                    E|χj,1 + χj,2 + χj,3 + χj,4 |2+ε/2 ≤                   .
+                                                                 n1+ε/4
+Plugging this into (B.18) and using Minkowski’s inequality, we obtain
+                                n              2+ε/2
+                             1 X                             K
+                         E         z q̃jj χj           ≤          ,
+                             N j=1                         n1+ε/4
+
+which is the desired result.
+
+                  APPENDIX C: PROOF OF THEOREM 4.1
+   C.1. Proof of the convergence of Cn(σ2 ) − C n(σ2 ) to zero. The proof
+of the convergence relies on a dominated convergence argument. Denote by
+πn the probability measure whose Stieltjes transform is N1 Tr Tn (z); sim-
+ilarly, denote by Pn the probability measure whose Stieltjes transform is
+ 1
+N Tr Qn (z):
+        1               ∞ π (dλ)
+                         Z
+                                                  1
+                                                                       Z   ∞   Pn (dλ)
+                           n
+          Tr Tn (z) =              and              Tr Qn (z) =                        .
+        N             0    λ −z                   N                    0        λ−z
+The following estimates will be useful.
+48                       W. HACHEM, P. LOUBATON AND J. NAJIM
+
+     Lemma C.1.              The following equalities hold true
+                         Z       ∞                        1 X 2         1
+(C.1)                E               λPn (dλ) =                    σij + Tr AAT ,
+                             0                           N n 1≤i≤N      N
+                                                                  1≤j≤n
+                         Z       ∞                        1 X 2       1
+(C.2)                                λπn (dλ) =                   σ + Tr AAT .
+                             0                           N n 1≤i≤N ij N
+                                                                  1≤j≤n
+
+In particular,
+                Z           ∞                               Z          ∞                   
+                                                                                           2
+(C.3)     sup E                  λPn (dλ) = sup                                λπn (dλ) ≤ σmax + a2max .
+           n             0                                n           0
+
+     Proof. First notice that
+                                             Z    ∞                           1
+                                         E            λPn (dλ) =                E Tr ΣΣT ,
+                                              0                               N
+                                                                                                               R∞
+which yields immediately equality (C.1). We now compute                                                            0   λπn (dλ). We
+first prove that
+                 Z   ∞                           1
+                                                                                                             
+(C.4)                    λπn (dλ) = lim Re −iy iy Tr Tn (iy) + 1                                                       .
+                 0                 y→∞           N
+Compute
+           
+                 1
+                                                              Z             ∞   iyπn (dλ)
+                                                                                                       
+        −iy iy     Tr Tn (iy) + 1 = −iy                                                     +1
+                 N                                                        0         λ − iy
+                                                                          ∞    λ2 πn (dλ)                      ∞   λπn (dλ)
+                                                                  Z                                    Z
+                                                       = −iy                              + y2                              .
+                                                                      0         λ2 + y 2                   0       λ2 + y 2
+Hence,
+                                    
+                                             1
+                                                                                        Z   ∞   λπn (dλ)
+                 Re −iy iy                     Tr Tn (iy) + 1                      = y2                    .
+                                             N                                            0       λ2 + y 2
+                                                                                                  R∞   λπn (dλ)                R∞
+The monotone convergence theorem yields limy→∞ y 2                                                 0    λ2 +y 2            =   0    λπn (dλ).
+Equation (C.4) is proved. We now prove
+                                                              1
+(C.5)     lim −iy(iyTn (iy) + IN ) =                            diag(Tr D̃i , 1 ≤ i ≤ N ) + AAT .
+          y→∞                                                 n
+The mere definition of Tn yields
+               Tn (z) = (Ψ−1 − zAΨ̃AT )−1 = (IN − zΨAΨ̃AT )−1 Ψ.
+Using the fact that
+  (IN − zΨAΨ̃AT )−1 = IN + zΨAΨ̃AT + (zΨAΨ̃AT )2 (IN − zΨAΨ̃AT )−1 ,
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                 49
+
+we get that
+                   Tn (z) = Ψ + zΨAΨ̃AT Ψ + (zΨAΨ̃AT )2 Tn (z).
+We now compute
+        −z(zTn (z) + IN )
+(C.6)
+            = −z(zΨ(z) + IN ) − zΨAz Ψ̃AT zΨ − zΨAz Ψ̃AT zΨAz Ψ̃AT Tn (z).
+In order to compute the limit of the previous expression when z = iy, y → ∞,
+                                                                            ˜
+recall that lim −iyΨ(iy) = lim −iyTn (iy) = IN and lim −iy Ψ̃(iy) = lim −iy ×
+Tn (iy) = In whenever y → ∞ by (5.2) and (5.4).
+   Let us first consider the first term on the right-hand side of (C.6).
+                                                iy
+                                                                                 
+            −iy(iyΨ(iy) + IN ) = diag                           − iy
+                                      1 + (1/n) Tr D̃i T̃n (iy)
+                                               −(iy/n) Tr D̃i T̃n (iy)
+                                                                            
+                                       = diag
+                                              1 + (1/n) Tr D̃i T̃n (iy)
+                                              1
+                                       −→       diag(Tr D̃i , 1 ≤ i ≤ N ).
+                                       y→∞    n
+For the second term on the right-hand side of (C.6) we have
+                  (−iyΨ(iy))A(−iy Ψ̃(iy))AT (−iyΨ(iy)) −→ AAT .
+                                                                 y→∞
+
+The third term clearly converges to 0 because Tn (iy) → 0 when y → +∞.
+Equation (C.5) is established. This limit immediately yields
+                         1                   1 X 2       1
+                                              
+           lim −iy iy      Tr Tn (iy) + 1 =          σ + Tr AAT .
+          y→∞            N                  N n 1≤i≤N ij N
+                                                         1≤j≤n
+                                                            R
+Equating this equation with (C.4) implies that λπn (dλ) is finite and gives
+its value. Therefore, equation (C.2) is proved. The inequality (C.3) follows
+immediately from (C.1) and (C.2). Proof of Lemma C.1 is complete. 
+
+  We are now in position to prove that Cn (σ 2 ) − C n (σ 2 ) → 0. Recall that
+                                   Z   ∞ 1        1
+                                                                  
+                     Cn (σ 2 ) =              −      E Tr Qn (−ω) dω.
+                                   σ2     ω        N
+The dominated convergence theorem together with Theorem 2.5 yield
+                      1  1             1  1
+                                                                            
+         ∀ω > 0         − Tr Tn (−ω) −   − E Tr Qn (−ω)                          −→ 0.
+                      ω N              ω N                                       n→∞
+50                       W. HACHEM, P. LOUBATON AND J. NAJIM
+
+Moreover,
+          1   1              1    1
+                                                                           
+            − Tr Tn (−ω) −     − E Tr Qn (−ω)
+          ω N                ω N
+                1   1               1   1
+             ≤     − Tr Tn (−ω) +     − E Tr Qn (−ω)
+                ω N                 ω N
+                Z ∞                       Z ∞
+                     1    1                     1    1
+                                                      
+             =         −       πn (dλ) + E        −     Pn (dλ)
+                 0   ω λ+ω                  0   ω λ+ω
+                 R∞                               R∞
+                     0    λπn (dλ)   E              0   λPn (dλ)
+             ≤                     +
+                           ω2                           ω2
+                              2
+                     a2max + σmax
+             ≤2                   ,
+                          ω2
+which is integrable in ω over (σ 2 , ∞). Therefore the dominated convergence
+theorem yields Cn (σ 2 ) − C n (σ 2 ) → 0 and the first part of Theorem 4.1 is
+proved.
+
+   C.2. Proof of formula (4.3): some preparation. Performing the change
+of variable γ = ω1 in (4.2) yields to the formula
+                                   Z       1/σ2   1
+                                                    
+                                                       1  1    1
+                                                                                   
+                              2
+                         C(σ ) =                    1 − Tr T −                           dγ.
+                                       0          γ    N  γ    γ
+One can check that the integrand is continuous in zero. In fact, Lemma C.1
+yields
+           1    1  1    1                                   1    1     1
+                                                    Z                               
+             1 − Tr T −                             =         1−               πn (dλ)
+           γ    N  γ    γ                                   γ    γ (λ + γ −1 )
+                                                            λπn (dλ)
+                                                        Z                       Z
+                                                    =                −→             λπn (dλ) < ∞,
+                                                             1 + λγ γ→0
+where πn is the probability measure associated to the Stieltjes transform
+ 1
+N Tr T (z) We thus introduce slightly different notation than in the rest of
+the paper. These notations appear to be more convenient in the forthcoming
+computations. We denote by
+            1    1                                  1     1
+                                                                 
+  S(γ) =      T − ,                θi (γ) =           ψi − ,                Θ = diag(θi , 1 ≤ i ≤ N ),
+            γ    γ                                  γ     γ
+         1    1                             1     1
+                                                                 
+  S̃(γ) = T̃ − ,                   θ̃j (γ) = ψ̃j − ,                        Θ̃ = diag(θ̃j , 1 ≤ j ≤ n).
+         γ    γ                             γ     γ
+
+These notations yield
+     S(γ) = (Θ−1 (γ) + γAΘ̃(γ)AT )−1 ,                          S̃(γ) = (Θ̃−1 (γ) + γAT Θ(γ)A)−1 .
+             DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                            51
+
+                      1                                         1
+  θi (γ) =                          ,      θ̃j (γ) =                        .
+             1 + (γ/n) Tr D̃i S̃(γ)                    1 + (γ/n) Tr Dj S(γ)
+The general strategy to establish formula (4.3) is to write γ1 (1− N1 Tr S(γ)) as
+the derivative of some well-identified function of γ. The following quantities
+will also be of help:
+        1                                       ˜ = 1 diag(Tr(D̃i S̃, 1 ≤ i ≤ N )).
+   ∆=     diag(Tr(Dj S, 1 ≤ j ≤ n)),            ∆
+        n                                           n
+                                             df
+In the sequel, we use both f ′ (γ) and       dγ (γ)    for the derivative of f .
+
+  Lemma C.2.          The following equality holds true:
+(C.7)                                   SAΘ̃ = ΘAS̃.
+In particular,
+(C.8)                      Tr AΘ̃AT S = Tr AT ΘAS̃,
+(C.9)                     Tr AΘ̃′ AT S = Tr Θ̃′ AT ΘAS̃ Θ̃−1 .
+
+   Proof. After elementary matrix manipulations (see also [15], Section
+0.7.4), we have
+                          (I + U V )−1 = I − U (I + V U )−1 V,
+which yields afterward
+                           (I + U V )−1 U = U (I + V U )−1 .
+Let U = Θ1/2 A and V = γ Θ̃AT Θ1/2 . Then
+             (I + γΘ1/2 AΘ̃AT Θ1/2 )−1 Θ1/2 A = Θ1/2 A(I + γ Θ̃AT ΘA)−1
+                 ⇐⇒       Θ−1/2 SΘ−1/2 Θ1/2 A = Θ1/2 AS̃ Θ̃−1
+                 ⇐⇒       SAΘ̃ = ΘAS̃,
+which is the desired result. Multiplying by AT , we obtain AT SAΘ̃ = AT ΘAS̃
+which yields (C.8). Multiplying to the left by Θ̃′ AT and to the right by Θ̃−1 ,
+we obtain Θ̃′ AT SA = Θ̃′ AT ΘAS̃ Θ̃−1 which yields (C.9). 
+
+  Lemma C.3.      Denote by
+                           γ            γ
+                 I(γ) = − Tr AT Θ′ AS̃ + Tr AΘ̃AT S ′ .
+                          N             N
+Then the following equality holds true:
+               d 1                 d 1
+                                                                                
+(C.10) I(γ) =      Tr(γAΘ̃AT S) −      log det Θ̃(Θ̃−1 +γAT ΘA) .
+              dγ N                dγ N
+52                    W. HACHEM, P. LOUBATON AND J. NAJIM
+
+  In order to prove Lemma C.3, we shall rely on a differentiation formula.
+Let A = A(x) be an N × N matrix, then the equality
+                      d                            d
+(C.11)                   log det A(x) = Tr A−1 (x) A(x)
+                     dx                           dx
+holds true in the case where A is Hermitian or A is the product of two
+Hermitian matrices, that is, A(x) = B(x)C(x). We provide here a short
+proof (in the case of a general square matrix, one can refer to [14], Section
+15).
+  Consider first the case where A is Hermitian and write A = U ∆U ∗ where
+∆(x) = diag(λi (x); 1 ≤ i ≤ N ) and U U ∗ = U ∗ U = I. We have
+                                        N                N
+                                                              !
+                   d                 d X                X  λ′i (x)
+                     log det A(x) =        log λi (x) =            .
+                  dx                dx i=1                 λ (x)
+                                                        i=1 i
+
+On the other hand,
+                 d                                               ′
+      Tr A−1       A = Tr U ∆−1 U ∗ (U ′ ∆U ∗ + U ∆′ U ∗ + U ∆U ∗ )
+                dx
+                                                                                       ′
+                     = Tr ∆−1 ∆′ + Tr U ∆−1 U ∗ U ′ ∆U ∗ + Tr U ∆−1 U ∗ U ∆U ∗
+                         N                                            N
+                           λ′ (x)
+                                i                         ′       (a) Xλ′i (x)
+                                        + Tr(U ∗ U ′ + U ∗ U ) =
+                         X
+                     =                                                         ,
+                         i=1
+                               λi (x)                                  λ (x)
+                                                                    i=1 i
+                                                              ′
+where (a) follows from the fact that U ∗ U ′ + U ∗ U = 0 which is obtained by
+differentiating U ∗ U = I.
+   In the case where A(x) = B(x)C(x) with B and C Hermitian, we have
+              d                     d                 d
+                log det B(x)C(x) =    log det B(x) +    log det C(x)
+             dx                    dx                dx
+                                        = Tr B −1 B ′ + Tr C −1 C ′
+                                        = Tr B −1 B ′ CC −1 + Tr C −1 B −1 BC ′
+                                        = Tr C −1 B −1 (B ′ C + BC ′ ) = Tr A−1 A′ ,
+which is the expected result. We are now in position to prove Lemma C.3.
+
+     Proof of Lemma C.3.                 We differentiate the expression
+       d 1                 d 1
+                                                                                
+           Tr(γAΘ̃AT S) −         log det Θ̃(Θ̃−1 + γAT ΘA)
+      dγ N                dγ N
+           1              γ                    γ
+         = Tr(AΘ̃AT S) + Tr(AΘ̃′ AT S) + Tr(AΘ̃AT S ′ )
+           N              N                   N
+             1
+           − Tr[(Θ̃AT ΘA)(In + γ Θ̃AT ΘA)−1 ]
+             N
+          DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                     53
+             γ
+               −Tr[(Θ̃′ AT ΘA)(In + γ Θ̃AT ΘA)−1 ]
+             N
+             γ
+            − Tr[(Θ̃AT Θ′ A)(In + γ Θ̃AT ΘA)−1 ]
+             N
+         (a)       1                  1
+         = I(γ) + Tr(AΘ̃AT S) − Tr(AT ΘAS̃)
+                  N                  N
+             γ                   γ
+            + Tr(AΘ̃′ AT S) − Tr[(Θ̃′ AT ΘA)(In + γ Θ̃AT ΘA)−1 ]
+             N                  N
+         (b)       γ                   γ
+         = I(γ) + Tr(AΘ̃′ AT S) − Tr[(Θ̃′ AT ΘA)(In + γ Θ̃AT ΘA)−1 ]
+                   N                  N
+         (c)
+         = I(γ),
+where (a) follows from the fact that (In + γ Θ̃AT ΘA)−1 = S̃ Θ̃−1 , (b) follows
+from (C.8) and (c) follows from (C.9). 
+
+   C.3. Proof of formula (4.3): the main system of equations. We are now
+in position to prove the following:
+
+  Lemma C.4.           Denote by
+                             1       1
+                                                
+                     J(γ) =    1 − Tr S(γ) ,
+                             γ      N
+                             γ    ˜ ′ S + γ Tr AΘ̃′ AT S,
+                    J1 (γ) = Tr ∆
+                             N            N
+                             γ            γ
+                    J2 (γ) = Tr ∆′ S̃ + Tr AT Θ′ AS̃.
+                             N            N
+Then the following system of equations holds true:
+         d 1
+                                       
+                          −1          T
+(C.12)         log det(Θ + γAΘ̃A ) = J(γ) + J1 (γ),
+        dγ N
+          d 1
+                                           
+(C.13)        log det(Θ̃−1 + γAT ΘA) = J(γ) + J2 (γ),
+         dγ N
+                      d γ
+                                           
+                             ˜ + AΘ̃AT )S = J(γ) + J1 (γ)
+                          Tr(∆
+                     dγ N
+(C.14)
+                                               γ     ˜ + AΘ̃AT )S ′ .
+                                            + Tr(∆
+                                              N
+  Proof. We first give equivalent formulations for the term J(γ):
+                            1    1
+                                         
+                   J(γ) =     1 − Tr S(γ)
+                            γ    N
+                            1 1            1
+                                                                 
+                       =        Tr S −1 S − Tr(Θ−1 + γAΘ̃AT )−1
+                            γ N            N
+54                    W. HACHEM, P. LOUBATON AND J. NAJIM
+
+                       1
+                      =   Tr((Θ−1 − IN )S + γAΘ̃AT S)
+                      γN
+                      1     ˜ + 1 Tr AΘ̃AT S,
+(C.15)             =     Tr ∆S
+                      N           N
+                  (a) 1            1
+(C.16)             =     Tr ∆S̃ + TrAT ΘAS̃,
+                      N           N
+                                                       ˜ = Tr ∆S̃. Consider
+where (a) follows from (C.8) and from the fact that Tr ∆S
+now
+    d 1                                 1
+                                   
+                                                 ′
+           log det(Θ + γAΘ̃A ) = Tr(Θ−1 + γAΘ̃′ AT + AΘ̃AT )S.
+                     −1          T
+   dγ N                                N
+                               ′
+                             −1
+Easy computation yields Θ = ∆ + γ ∆˜   ˜ ′ and the previous equality becomes
+                 d 1
+                                                    
+                         log det(Θ−1 + γAΘ̃AT ) = J(γ) + J1 (γ),
+               dγ N
+where (C.15) has been used to identify J . Equation (C.12) is proved. One
+can prove similarly (C.13) by using (C.16). We now compute
+        d γ
+                                   
+                 Tr(∆ ˜ + AΘ̃AT )S
+       dγ N
+                  γ     ˜ ′ S + γ TrAΘ̃′ AT S + 1 Tr ∆S
+                                                     ˜ + 1 Tr AΘ̃AT S
+             = Tr ∆
+                 N              N               N           N
+                    γ       ˜ + AΘ̃AT )S ′
+                + Tr(∆
+                    N
+             (a)                     γ     ˜ + AΘ̃AT )S ′ ,
+             = J(γ) + J1 (γ) + + Tr(∆
+                                    N
+where (a) follows from (C.15). Equation (C.14) is proved. 
+
+  C.4. Proof of formula (4.3): end of the proof. Eliminating J(γ) between
+(C.13) and (C.14), we end up with
+         d γ
+                               
+                   ˜        T
+               Tr(∆ + AΘ̃A )S
+        dγ N
+                             d 1
+                                                             
+                = J1 (γ) +         log det(Θ̃−1 + γAT ΘA)
+                            dγ N
+                      γ            γ                γ   ˜ + AΘ̃AT )S ′ .
+                  − Tr ∆′ S̃ − Tr AT Θ′ AS̃ + Tr(∆
+                      N            N               N
+Since − Nγ                    ˜ ′ = 0, we obtain
+             Tr ∆′ S̃ + Nγ Tr ∆S
+                d γ
+                                            
+                       ˜ + AΘ̃AT )S
+                    Tr(∆
+               dγ N
+(C.17)                                                        ′
+                                       1
+                                   
+                      = J1 (γ) +         log det(Θ̃−1 + γAT ΘA)    + I(γ).
+                                       N
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                                  55
+
+First use (C.10) which expresses I(γ) as a derivative, then extract J1 (γ)
+from (C.17) and plug it into (C.12). After some simplifications, we obtain
+                                             ′               ′                    ′
+               1                                    γ                1
+                                                                                   
+J(γ) =           log det(Θ−1 + γAΘ̃AT )           −      ˜
+                                                      Tr ∆S        +   log det Θ̃−1 ,
+               N                                    N                N
+       △
+       = F ′ (γ).
+                    R 1/σ2
+Since C(σ 2 ) = 0     J(γ) dγ, a mere integration yields C(σ 2 ) = F (σ −2 ) −
+limγ→0 F (γ). It remains to check that limγ→0 F (γ) = 0 to obtain (4.3). In
+order to compute the limit of F as γ goes to zero, it is sufficient to check
+the following limits:
+           lim S(γ) = IN ,        lim Θ(γ) = IN         and    lim Θ̃(γ) = In .
+           γ→0                    γ→0                         γ→0
+
+Let us prove the first limit,
+                       1    1            1         µ(dλ)
+                                           Z
+                                       (a)
+                 S(γ) = T −            =                   −→ µ(R) = IN ,
+                       γ    γ            γ        λ + γ −1 γ→0
+where (a) follows from Proposition 5.1 part 2. In order to compute the
+limit involving Θ and Θ̃, it is sufficient to note that θi (γ) = γ1 ψi (−γ −1 ),
+to interpret ψi as a Stieltjes transform (cf. Proposition 5.1 part 4) and to
+perform the same computation as for γ1 T (−γ −1 ). One can compute similarly
+the limit of Θ̃. Theorem 4.1 is proved.
+
+  Acknowledgment. We thank the referee whose very careful reading of
+the manuscript has helped us to substantially improve the writing of the
+paper.
+
+                                   REFERENCES
+ [1] Bai, Z. D. and Silverstein, J. W. (1998). No eigenvalues outside the support of the
+          limiting spectral distribution of large-dimensional sample covariance matrices.
+          Ann. Probab. 26 316–345. MR1617051
+ [2] Bai, Z. D. and Silverstein, J. W. (2004). CLT for linear spectral statistics of large-
+          dimensional sample covariance matrices. Ann. Probab. 32 553–605. MR2040792
+ [3] Bolotnikov, V. (1997). On a general moment problem on the half axis. Linear
+          Algebra and Its Applications 255 57–112. MR1433234
+ [4] Boutet de Monvel, A., Khorunzhy, A. and Vasilchuk, V. (1996). Limiting
+          eigenvalue distribution of random matrices with correlated entries. Markov Pro-
+          cess. Related Fields 2 607–636. MR1431189
+ [5] Dozier, R. B. and Silverstein, J. W. (2007). On the empirical distribution of
+          eigenvalues of large dimensional information-plus-noise type matrices. J. Multi-
+          variate Anal. To appear.
+ [6] Dumont, J., Hachem, W., Loubaton, P. and Najim, J. (2006). On the asymptotic
+          analysis of mutual information of mimo Rician correlated channels. Proceedings
+          of the ISCCSP Conference. Marrakech, Morocco.
+56                  W. HACHEM, P. LOUBATON AND J. NAJIM
+
+ [7] Dumont, J., Loubaton, P., Lasaulce, S. and Debbah, M. (2005). On the asymp-
+         totic performance of mimo correlated Ricean channels. In ICASSP Proceedings
+         5 813–816.
+ [8] Gesztesy, F. and Tsekanovskii, E. (2000). On matrix-valued Herglotz functions.
+         Math. Nachr. 218 61–138. MR1784638
+ [9] Girko, V. L. (1990). Theory of Random Determinants. Kluwer, Dordrecht.
+         MR1080966
+[10] Girko, V. L. (2001). Theory of Stochastic Canonical Equations. Kluwer, Dordrecht.
+         MR1887675
+[11] Guionnet, A. and Zeitouni, O. (2000). Concentration of the spectral measure for
+         large matrices. Electron. Comm. Probab. 5 119–136. MR1781846
+[12] Hachem, W., Loubaton, P. and Najim, J. (2005). The empirical eigenvalue distri-
+         bution of a gram matrix: From independence to stationarity. Markov Process.
+         Related Fields 11 629–648. MR2191967
+[13] Hachem, W., Loubaton, P. and Najim, J. (2006). The empirical distribution of
+         the eigenvalues of a Gram matrix with a given variance profile. Ann. Inst. H.
+         Poincaré Probab. Statist. 42 649–670.
+[14] Harville, D. A. (1997). Matrix Algebra from a Statistician’s Perspective. Springer,
+         New York. MR1467237
+[15] Horn, R. and Johnson, C. (1985). Matrix Analysis. Cambridge Univ. Press.
+         MR0832183
+[16] Kailath, T., Sayed, A. H. and Hassibi, B. (2000). Linear Estimation. Prentice
+         Hall, Englewood Cliffs, NJ.
+[17] Khorunzhy, A., Khoruzhenko, B. and Pastur, L. (1996). Asymptotic properties
+         of large random matrices with independent entries. J. Math. Phys. 37 5033–5060.
+         MR1411619
+[18] Krein, M. and Nudelman, A. (1997). The Markov Moment Problem and Extremal
+         Problems. Amer. Math. Soc., Providence, RI. MR0458081
+[19] Marčenko, V. A. and Pastur, L. A. (1967). Distribution of eigenvalues in certain
+         sets of random matrices. Mat. Sb. (N.S.) 72 507–536. MR0208649
+[20] Rozanov, Y. A. (1967). Stationary Random Processes. Holden-Day, San Francisco,
+         CA. MR0214134
+[21] Rudin, W. (1987). Real and Complex Analysis. McGraw-Hill, New York. MR0924157
+[22] Sengupta, A. M. and Mitra, P. (2000). Capacity of multivariate channels with
+         multiplicative noise: I. Random matrix techniques and large-n expansions for
+         full transfer matrices. Available at http://arxiv.org/abs/physics/0010081.
+[23] Shlyakhtenko, D. (1996). Random Gaussian band matrices and freeness with amal-
+         gamation. Internat. Math. Res. Notices 20 1013–1025. MR1422374
+[24] Silverstein, J. W. (1995). Strong convergence of the empirical distribution of eigen-
+         values of large-dimensional random matrices. J. Multivariate Anal. 55 331–339.
+         MR1370408
+[25] Silverstein, J. W. and Bai, Z. D. (1995). On the empirical distribution of eigen-
+         values of a class of large-dimensional random matrices. J. Multivariate Anal. 54
+         175–192. MR1345534
+[26] Tulino, A. and Verdú, S. (2004). Random matrix theory and wireless communi-
+         cations. Foundations and Trends in Communications and Information Theory 1
+         1–182.
+[27] Verdu, S. and Shamai, S. (1999). Spectral efficiency of CDMA with random spread-
+         ing. IEEE Trans. Inform. Theory 45 622–640. MR1677022
+           DETERMINISTIC EQUIVALENTS FOR RANDOM MATRICES                              57
+
+[28] Yin, Y. Q. (1986). Limiting spectral distribution for a class of random matrices. J.
+         Multivariate Anal. 20 50–68. MR0862241
+
+W. Hachem                                                 P. Loubaton
+Supélec (Ecole Supérieure d’Electricité)               IGM LabInfo
+Plateau de Moulon                                         UMR 8049
+3 rue Joliot-Curie                                        Institut Gaspard Monge
+91192 Gif Sur Yvette Cedex                                Université de Marne La Vallée
+France                                                    5 Bd Descartes
+E-mail: walid.hachem@supelec.fr                           Champs sur Marne
+                                                          77454 Marne La Vallée Cedex 2
+                                                          France
+                                                          E-mail: loubaton@univ-mlv.fr
+                                  J. Najim
+                                  CNRS, Télécom Paris
+                                  46 rue Barrault
+                                  75013 Paris
+                                  France
+                                  E-mail: najim@enst.fr
+

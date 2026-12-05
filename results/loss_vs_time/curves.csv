@@ -1,0 +1,64 @@
+arm,step,hours,eval_loss,optimizer,lr,schedule,git_commit,log
+Dense (c = 0.1125),125,0.4196,0.46602,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),250,0.8304,0.42233,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),375,1.231,0.40113,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),500,1.6423,0.38863,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),625,2.0526,0.37743,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),750,2.4576,0.3661,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),875,2.8686,0.35538,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),1000,3.2809,0.34715,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+Dense (c = 0.1125),1125,3.6821,0.3431,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e6c8132f,logs/dense_h2h_fast_llama32_openmath_r256_b128/run_info/logs/log_3.out
+cand + θ,125,0.4373,0.45504,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,250,0.8413,0.42664,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,375,1.2443,0.40712,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,500,1.647,0.39726,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,625,2.0485,0.38476,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,750,2.4493,0.37187,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,875,2.8501,0.36003,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,1000,3.2518,0.35009,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+cand + θ,1125,3.7989,0.34504,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",3e42ef2c,logs/polon_cand_theta_llama32_openmath_r256_b128/run_info/logs/log_0.out
+polon,125,0.4217,0.46441,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,250,0.8286,0.42818,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,375,1.2384,0.41024,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,500,1.6435,0.39705,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,625,2.0531,0.38541,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,750,2.457,0.37232,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,875,2.8659,0.36016,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,1000,3.2719,0.35078,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+polon,1125,3.6767,0.34578,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c0dab2b9,logs/mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128/run_info/logs/log_1.out
+FA + θ (refresh 20),125,0.4181,0.44905,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),250,0.8188,0.42117,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),375,1.2192,0.40477,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),500,1.6215,0.39515,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),625,2.0215,0.38437,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),750,2.4216,0.37173,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),875,2.8216,0.36014,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),1000,3.2239,0.35078,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+FA + θ (refresh 20),1125,3.6241,0.3458,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",c690df45,logs/polon_fa_tail_r20_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,125,0.4289,0.46224,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,250,0.8288,0.43795,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,375,1.2279,0.42327,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,500,1.6269,0.41505,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,625,2.026,0.40417,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,750,2.4255,0.38757,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,875,2.8251,0.37232,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,1000,3.2244,0.35855,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+DiMuon,1125,3.624,0.35085,dimuon-lora,0.005,"WSD50 (hold 50%, decay)",5af27d0a,logs/bsz_dimuon_wsd50_llama32_openmath_r256_b128/run_info/logs/log_0.out
+AdamW,125,0.369,0.47648,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,250,0.7667,0.44377,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,375,1.1653,0.42506,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,500,1.5637,0.40985,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,625,1.961,0.39689,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,750,2.3585,0.38644,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,875,2.7561,0.3768,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,1000,3.1538,0.36766,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+AdamW,1125,3.5514,0.3626,adamw,0.00055,linear to 0,862f3f33,logs/bsz_adamw_lin0_llama32_openmath_r256_b128_b2scaled/run_info/logs/log_0.out
+Dense γ (θ = tr T/n_eff),125,0.4202,0.46667,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),250,0.829,0.4223,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),375,1.2262,0.40185,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),500,1.6384,0.38909,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),625,2.0453,0.37757,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),750,2.4421,0.36576,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),875,2.8488,0.35524,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),1000,3.2568,0.34652,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out
+Dense γ (θ = tr T/n_eff),1125,3.6535,0.34247,kl-lowrank-polar-lora,0.2,"WSD50 (hold 50%, decay)",e5759e47,logs/dense_h2h_bracket_llama32_openmath_r256_b128/run_info/logs/log_4.out

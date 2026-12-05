@@ -1,0 +1,2 @@
+lin_cand_lr0.12 8500 _r --sharpness_ctx 128 --sharpness_lanczos 12 --sharpness_topk 4 --sharpness_every 15
+lin_cand_l1_lr0.12 8500 _r --sharpness_ctx 128 --sharpness_lanczos 12 --sharpness_topk 4 --sharpness_every 15

@@ -1,0 +1,32 @@
+{
+ "args": {
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/e9c_drained_adapters_qwen05/task_r64_pre.safetensors",
+  "model": "Qwen/Qwen2.5-0.5B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_qwen25",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 16,
+  "h_batches": 2,
+  "k": 12,
+  "n_noise": 2,
+  "n_rand": 1,
+  "chunk": 1,
+  "amp_grad": true,
+  "eps": 0.1,
+  "seed": 0,
+  "random_subspace": false,
+  "g_device": null,
+  "ch_k": 0,
+  "smoke_iters": 0,
+  "noise_only": true,
+  "out": "results/tangent_noise/r64_s3.json"
+ },
+ "rank": 64,
+ "n_layers": 168,
+ "tangent_dim": 35192832,
+ "sigma2": 0.2583815097808838,
+ "mean2": 0.025989806279540062,
+ "signal2": 0.009840961918234824,
+ "train_loss": 0.3725036790527995
+}

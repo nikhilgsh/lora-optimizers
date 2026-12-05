@@ -1,0 +1,13 @@
+# PURPOSE: test whether the Φ/FA fixed point's large contrast K/l is in-sample eigenvalue spread: fit the FA and PPCA fixed points on half of the step-400 T_emp shares and score on the other half (held-out Rayleigh quotients and the profiled Φ criterion), both ways, 10 sides; plus fit at step 120 and score on blocks 121-150 of the precond_noise EMA dumps; saved data only, fp32 subspace iteration on one GPU
+# REUSE_CHECK: the fixed points in results/alt_drift/fa_ckpt400.json and fa_dump120.json are fitted on the full T and have no held-out score; T shares 1-4 and the precond_noise T_step dumps are reused, nothing is retrained; derivation considered: results/alt_drift/derivation.md section 8 (FA fixed point vs tracker) and docs/notes/dside_metric_coherent.md section 7 (finite samples)
+# PREDICTION: coordinator's record: held-out K/l much below in-sample, FA losing more held-out criterion than PPCA, tracker contrast nearer the held-out value; one measured side so far (L3 q_proj A) shows held-out K/l max 2215 vs in-sample 2418 and FA best held-out criterion, against that prediction
+# COST_CUTS: seeds=1 (deterministic solve); steps=3000 fixed-point iterations cap; amortize=one checkpoint load for all 10 sides, each side's halves loaded once; one_run=both directions and both fixed points per side in one pass; downscale=none (the question is about this width and rank)
+-p gpu
+-N1
+--gpus=1
+-C rtxblackwell
+-c8
+--mem=128G
+--time=01:00:00
+--job-name=crossfit
+# WORKER: bash /mnt/home/nghosh/lora/results/alt_drift/crossfit.sh

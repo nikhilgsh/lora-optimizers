@@ -1,0 +1,12 @@
+# PURPOSE: warm optimizer-timing worker (ffcv-pl) for the polon / DiMuon overhead loop (scripts/bench/optq.sh)
+# REUSE_CHECK: requested only when no live worker heartbeat exists (mu-worker run --ensure-alloc)
+# PREDICTION: per-arm turnaround ~10-60 s
+# COST_CUTS: one GPU, optimizer-only harness, 2 h cap, exits and cancels its allocation after 60 min idle
+-p gpu
+--constraint=rtxblackwell
+--gres=gpu:1
+--cpus-per-task=16
+--mem=128G
+--time=02:00:00
+--job-name=worker_ffcvpl
+# WORKER: bash /mnt/home/nghosh/lora/scripts/bench/workers/serve_ffcvpl.sh

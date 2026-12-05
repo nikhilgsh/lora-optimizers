@@ -1,0 +1,105 @@
+{
+ "args": {
+  "adapter": "/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r256_S0.036_b0.99.safetensors",
+  "out": "results/assumption_tests/llama_S0.036/noise_dim_r256.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_draws": 256,
+  "k": 128,
+  "seed": 0,
+  "matrices": "model.layers.1.mlp.down_proj,model.layers.7.self_attn.v_proj,model.layers.9.self_attn.v_proj,model.layers.6.self_attn.o_proj,model.layers.3.self_attn.v_proj,model.layers.8.mlp.down_proj,model.layers.4.mlp.gate_proj,model.layers.12.self_attn.q_proj"
+ },
+ "rows": [
+  {
+   "name": "model.layers.1.mlp.down_proj",
+   "d_out": 2048,
+   "d_in": 8192,
+   "r": 256,
+   "trC": 0.47123057251595923,
+   "trC2": 0.0008635049627570523,
+   "D": 257.1592081702893,
+   "d_sigma_factor": 103.12834878525709,
+   "d_sigma_random_prediction": 128.2891473901951
+  },
+  {
+   "name": "model.layers.7.self_attn.v_proj",
+   "d_out": 512,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.02187188762227886,
+   "trC2": 2.074892439404434e-06,
+   "D": 230.5562732200743,
+   "d_sigma_factor": 100.55981793647187,
+   "d_sigma_random_prediction": 121.30643297171629
+  },
+  {
+   "name": "model.layers.9.self_attn.v_proj",
+   "d_out": 512,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.023586589264436793,
+   "trC2": 2.2754275229321982e-06,
+   "D": 244.4934798065296,
+   "d_sigma_factor": 106.70433808212637,
+   "d_sigma_random_prediction": 125.05723522045972
+  },
+  {
+   "name": "model.layers.6.self_attn.o_proj",
+   "d_out": 2048,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.03607884482304729,
+   "trC2": 2.0127844509483323e-06,
+   "D": 646.7076209537651,
+   "d_sigma_factor": 139.70766772521998,
+   "d_sigma_random_prediction": 183.40063506857595
+  },
+  {
+   "name": "model.layers.3.self_attn.v_proj",
+   "d_out": 512,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.015290055493920441,
+   "trC2": 8.480997445405887e-07,
+   "D": 275.6583745156146,
+   "d_sigma_factor": 93.6099922964267,
+   "d_sigma_random_prediction": 132.73287369975353
+  },
+  {
+   "name": "model.layers.8.mlp.down_proj",
+   "d_out": 2048,
+   "d_in": 8192,
+   "r": 256,
+   "trC": 0.023520581558056346,
+   "trC2": 9.592245458068927e-07,
+   "D": 576.734362405017,
+   "d_sigma_factor": 150.32105601101375,
+   "d_sigma_random_prediction": 177.30023335325598
+  },
+  {
+   "name": "model.layers.4.mlp.gate_proj",
+   "d_out": 8192,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.007299213180077722,
+   "trC2": 5.337364938776707e-07,
+   "D": 99.82175410406069,
+   "d_sigma_factor": 192.4760334986011,
+   "d_sigma_random_prediction": 71.81789408852758
+  },
+  {
+   "name": "model.layers.12.self_attn.q_proj",
+   "d_out": 2048,
+   "d_in": 2048,
+   "r": 256,
+   "trC": 0.002805160539634354,
+   "trC2": 6.710413779873739e-07,
+   "D": 11.726438802809206,
+   "d_sigma_factor": 66.74153110328946,
+   "d_sigma_random_prediction": 11.212819872938368
+  }
+ ]
+}

@@ -1,0 +1,3 @@
+# NVIDIA RTX PRO 6000 Blackwell Server Edition  torch 2.7.0+cu128  nsteps 8
+fp32: per-group calls 22.83 ms   one call over all groups 23.84 ms   saving -1.01 ms
+fp16: per-group calls 13.22 ms   one call over all groups 15.21 ms   saving -2.00 ms

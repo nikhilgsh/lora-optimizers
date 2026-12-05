@@ -1,0 +1,105 @@
+# NVIDIA RTX PRO 6000 Blackwell Server Edition  torch 2.7.0+cu128
+part            group    side gemm                   ms
+apply_whiten    q,o      A    U-projection           0.091
+apply_whiten    q,o      A    U-expansion            0.090
+apply_unwhiten  q,o      A    U-projection           0.090
+apply_unwhiten  q,o      A    U-expansion            0.090
+sketch          q,o      A    Zw U                   0.081
+sketch          q,o      A    Zw G                   0.027
+sketch          q,o      A    Zwᵀ [.]                0.128
+msign           q,o      A    Gram                   0.067
+msign           q,o      A    8x iter (2 r^3)        0.232
+msign           q,o      A    apply                  0.092
+merged_fro      q,o      A    3 Grams                0.200
+apply_whiten    q,o      B    U-projection           0.081
+apply_whiten    q,o      B    U-expansion            0.089
+apply_unwhiten  q,o      B    U-projection           0.081
+apply_unwhiten  q,o      B    U-expansion            0.089
+sketch          q,o      B    Zw U                   0.077
+sketch          q,o      B    Zw G                   0.027
+sketch          q,o      B    Zwᵀ [.]                0.128
+msign           q,o      B    Gram                   0.073
+msign           q,o      B    8x iter (2 r^3)        0.232
+msign           q,o      B    apply                  0.097
+merged_fro      q,o      B    3 Grams                0.218
+apply_whiten    k,v      A    U-projection           0.082
+apply_whiten    k,v      A    U-expansion            0.091
+apply_unwhiten  k,v      A    U-projection           0.082
+apply_unwhiten  k,v      A    U-expansion            0.091
+sketch          k,v      A    Zw U                   0.081
+sketch          k,v      A    Zw G                   0.027
+sketch          k,v      A    Zwᵀ [.]                0.128
+msign           k,v      A    Gram                   0.067
+msign           k,v      A    8x iter (2 r^3)        0.232
+msign           k,v      A    apply                  0.090
+merged_fro      k,v      A    3 Grams                0.201
+apply_whiten    k,v      B    U-projection           0.023
+apply_whiten    k,v      B    U-expansion            0.027
+apply_unwhiten  k,v      B    U-projection           0.023
+apply_unwhiten  k,v      B    U-expansion            0.027
+sketch          k,v      B    Zw U                   0.023
+sketch          k,v      B    Zw G                   0.010
+sketch          k,v      B    Zwᵀ [.]                0.036
+msign           k,v      B    Gram                   0.023
+msign           k,v      B    8x iter (2 r^3)        0.232
+msign           k,v      B    apply                  0.027
+merged_fro      k,v      B    3 Grams                0.069
+apply_whiten    gate,up  A    U-projection           0.081
+apply_whiten    gate,up  A    U-expansion            0.090
+apply_unwhiten  gate,up  A    U-projection           0.081
+apply_unwhiten  gate,up  A    U-expansion            0.091
+sketch          gate,up  A    Zw U                   0.077
+sketch          gate,up  A    Zw G                   0.026
+sketch          gate,up  A    Zwᵀ [.]                0.128
+msign           gate,up  A    Gram                   0.066
+msign           gate,up  A    8x iter (2 r^3)        0.231
+msign           gate,up  A    apply                  0.093
+merged_fro      gate,up  A    3 Grams                0.201
+apply_whiten    gate,up  B    U-projection           0.451
+apply_whiten    gate,up  B    U-expansion            0.379
+apply_unwhiten  gate,up  B    U-projection           0.451
+apply_unwhiten  gate,up  B    U-expansion            0.379
+sketch          gate,up  B    Zw U                   0.456
+sketch          gate,up  B    Zw G                   0.226
+sketch          gate,up  B    Zwᵀ [.]                0.465
+msign           gate,up  B    Gram                   0.426
+msign           gate,up  B    8x iter (2 r^3)        0.232
+msign           gate,up  B    apply                  0.373
+merged_fro      gate,up  B    3 Grams                1.278
+apply_whiten    down     A    U-projection           0.202
+apply_whiten    down     A    U-expansion            0.189
+apply_unwhiten  down     A    U-projection           0.202
+apply_unwhiten  down     A    U-expansion            0.188
+sketch          down     A    Zw U                   0.203
+sketch          down     A    Zw G                   0.118
+sketch          down     A    Zwᵀ [.]                0.238
+msign           down     A    Gram                   0.188
+msign           down     A    8x iter (2 r^3)        0.199
+msign           down     A    apply                  0.189
+merged_fro      down     A    3 Grams                0.563
+apply_whiten    down     B    U-projection           0.068
+apply_whiten    down     B    U-expansion            0.040
+apply_unwhiten  down     B    U-projection           0.068
+apply_unwhiten  down     B    U-expansion            0.041
+sketch          down     B    Zw U                   0.068
+sketch          down     B    Zw G                   0.023
+sketch          down     B    Zwᵀ [.]                0.060
+msign           down     B    Gram                   0.069
+msign           down     B    8x iter (2 r^3)        0.199
+msign           down     B    apply                  0.039
+merged_fro      down     B    3 Grams                0.204
+
+TOTAL apply_whiten    2.07 ms
+TOTAL apply_unwhiten  2.07 ms
+TOTAL sketch          2.86 ms
+TOTAL msign           3.77 ms
+TOTAL merged_fro      2.93 ms
+TOTAL all            13.71 ms
+d-side by group q,o      A 0.60 ms
+d-side by group q,o      B 0.57 ms
+d-side by group k,v      A 0.58 ms
+d-side by group k,v      B 0.17 ms
+d-side by group gate,up  A 0.58 ms
+d-side by group gate,up  B 2.81 ms
+d-side by group down     A 1.34 ms
+d-side by group down     B 0.37 ms

@@ -1,0 +1,1 @@
+--units phi:w500:AB,cand:w500:AB,phi:w250:A,cand:w250:A,phi:raw2000:A,cand:raw2000:A --tf32 --lanczos_m 20 --n_probes 10 --probe_group 1

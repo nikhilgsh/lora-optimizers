@@ -1,0 +1,55 @@
+{
+ "args": {
+  "adapters": "r16:/mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_1_pre.safetensors,r32:/mnt/ceph/users/nghosh/lora_ckpt/e9b_drained_adapters_qwen05_r32r64/task_1_pre.safetensors",
+  "centers": "base,r16",
+  "model": "Qwen/Qwen2.5-0.5B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_qwen25",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 4,
+  "chunk": 1,
+  "seed": 0,
+  "out": "results/projected_snr/smoke.json"
+ },
+ "centers": {
+  "base": {
+   "train_loss": 0.43362795693086476,
+   "adapters": {
+    "r16": {
+     "signal2": 0.05674077255881984,
+     "sigma2": 0.029953934577837217,
+     "rho2": 1.8942677600959337,
+     "signal2_se": 0.003185046435336208,
+     "dim": 8798208
+    },
+    "r32": {
+     "signal2": 0.06782808262309131,
+     "sigma2": 0.03595810614329692,
+     "rho2": 1.8863085378520523,
+     "signal2_se": 0.003943816604623832,
+     "dim": 17596416
+    }
+   }
+  },
+  "r16": {
+   "train_loss": 0.3426078458921389,
+   "adapters": {
+    "r16": {
+     "signal2": 0.0005651655527698085,
+     "sigma2": 0.020571223711305233,
+     "rho2": 0.027473599077103665,
+     "signal2_se": 0.00037477232567489997,
+     "dim": 8798208
+    },
+    "r32": {
+     "signal2": 0.0005711561079960644,
+     "sigma2": 0.02508370137038551,
+     "rho2": 0.022770009081290794,
+     "signal2_se": 0.0004860537034251508,
+     "dim": 17596416
+    }
+   }
+  }
+ }
+}

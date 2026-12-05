@@ -1,0 +1,15 @@
+## 3.down_proj.A d=8192 k=256  (400 captured steps; J× on streams 4, 5)
+step | diag | polon p=1, p=3 | top-256 own level p=1..4 | floor (1/p fit over 1-4, over 2-4) | dense p=1..4 | dense floor (1-4, 2-4) | top-256 level 1 p=1..4 | best level p=1..4
+   128 | 0.901 | 0.416 0.392 | 0.423 0.391 0.379 0.372 | 0.356 0.353 | 0.245 0.165 0.127 0.105 | 0.066 0.046 | 0.417 0.388 0.377 0.371 | 0.416 0.388 0.377 0.371
+        rows per stream: nominal 4758, measured n_eff 1980; own z p=1..4 1.60 1.41 1.33 1.29; heavy steps in the last 100 (step, x median, stream): []
+        stream-0 basis vs independent pool of streams 1-3: top-m overlap m=4: 0.960 m=16: 0.914 m=64: 0.793 m=256: 0.671 | share inside the pooled top-256 by index band [0,4): 0.992 [4,16): 0.974 [16,64): 0.909 [64,128): 0.776 [128,256): 0.490
+   200 | 0.897 | 0.403 0.385 | 0.409 0.383 0.374 0.368 | 0.356 0.354 | 0.203 0.134 0.101 0.082 | 0.048 0.031 | 0.405 0.381 0.373 0.368 | 0.404 0.381 0.373 0.368
+        rows per stream: nominal 6450, measured n_eff 2687; own z p=1..4 1.52 1.36 1.29 1.26; heavy steps in the last 100 (step, x median, stream): []
+        stream-0 basis vs independent pool of streams 1-3: top-m overlap m=4: 0.916 m=16: 0.926 m=64: 0.827 m=256: 0.715 | share inside the pooled top-256 by index band [0,4): 0.993 [4,16): 0.980 [16,64): 0.928 [64,128): 0.826 [128,256): 0.546
+   250* | 0.896 | 0.416 0.399 | 0.403 0.379 0.371 0.366 | 0.354 0.354 | 0.187 0.122 0.092 0.074 | 0.042 0.027 | 0.399 0.377 0.370 0.366 | 0.399 0.377 0.370 0.366
+        rows per stream: nominal 7171, measured n_eff 3282; own z p=1..4 1.48 1.34 1.28 1.25; heavy steps in the last 100 (step, x median, stream): []
+        stream-0 basis vs independent pool of streams 1-3: top-m overlap m=4: 0.825 m=16: 0.924 m=64: 0.848 m=256: 0.740 | share inside the pooled top-256 by index band [0,4): 0.995 [4,16): 0.982 [16,64): 0.936 [64,128): 0.849 [128,256): 0.582
+   300* | 0.895 | 0.434 0.419 | 0.400 0.380 0.371 0.367 | 0.357 0.354 | 0.177 0.115 0.087 0.070 | 0.040 0.027 | 0.396 0.379 0.370 0.367 | 0.396 0.379 0.370 0.367
+        rows per stream: nominal 7699, measured n_eff 335; own z p=1..4 1.49 1.28 1.24 1.23; heavy steps in the last 100 (step, x median, stream): [(253, 4.2, 1)]
+        stream-0 basis vs independent pool of streams 1-3: top-m overlap m=4: 0.747 m=16: 0.852 m=64: 0.824 m=256: 0.747 | share inside the pooled top-256 by index band [0,4): 0.995 [4,16): 0.984 [16,64): 0.945 [64,128): 0.861 [128,256): 0.585
+DMM_POOL_OK 3.down_proj.A wall 133s

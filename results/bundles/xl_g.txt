@@ -1,0 +1,4 @@
+bash /mnt/home/nghosh/.tmp_scripts/layer_subset_worker.sh top8 8,9,10,11,12,13,14,15 16 0.0176
+bash /mnt/home/nghosh/.tmp_scripts/layer_subset_worker.sh top8 8,9,10,11,12,13,14,15 16 0.0088
+bash /mnt/home/nghosh/.tmp_scripts/layer_subset_worker.sh top4 12,13,14,15 64 0.1408
+bash /mnt/home/nghosh/.tmp_scripts/layer_subset_worker.sh top4 12,13,14,15 64 0.0704

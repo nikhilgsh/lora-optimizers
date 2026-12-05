@@ -1,0 +1,42 @@
+[   304s] 28 sides, delta 0.0001
+[   353s] batch 16/96
+[   385s] batch 32/96
+[   417s] batch 48/96
+[   450s] batch 64/96
+[   483s] batch 80/96
+[   515s] batch 96/96
+[   517s] model.layers.5.self_attn.q_proj|A d=2048: in -1.00 xf -0.88 polon -0.47 | on T2: xf -0.87 polon -0.47
+[   517s] model.layers.5.self_attn.q_proj|B d=2048: in -1.00 xf -0.86 polon -0.68 | on T2: xf -0.86 polon -0.68
+[   518s] model.layers.5.self_attn.k_proj|A d=2048: in -1.00 xf -0.86 polon -0.47 | on T2: xf -0.86 polon -0.47
+[   518s] model.layers.5.self_attn.k_proj|B d=512: in -1.00 xf -0.94 polon -0.83 | on T2: xf -0.94 polon -0.82
+[   518s] model.layers.5.self_attn.v_proj|A d=2048: in -1.00 xf -0.91 polon -0.52 | on T2: xf -0.91 polon -0.52
+[   518s] model.layers.5.self_attn.v_proj|B d=512: in -1.00 xf -0.81 polon -0.65 | on T2: xf -0.81 polon -0.66
+[   519s] model.layers.5.self_attn.o_proj|A d=2048: in -1.00 xf -0.91 polon -0.51 | on T2: xf -0.91 polon -0.52
+[   519s] model.layers.5.self_attn.o_proj|B d=2048: in -1.00 xf -0.79 polon -0.32 | on T2: xf -0.79 polon -0.32
+[   519s] model.layers.5.mlp.gate_proj|A d=2048: in -1.00 xf -0.89 polon -0.44 | on T2: xf -0.89 polon -0.44
+[   532s] model.layers.5.mlp.gate_proj|B d=8192: in -1.00 xf -0.57 polon -0.52 | on T2: xf -0.56 polon -0.52
+[   533s] model.layers.5.mlp.up_proj|A d=2048: in -1.00 xf -0.90 polon -0.45 | on T2: xf -0.89 polon -0.44
+[   546s] model.layers.5.mlp.up_proj|B d=8192: in -1.00 xf -0.49 polon -0.24 | on T2: xf -0.49 polon -0.24
+[   559s] model.layers.5.mlp.down_proj|A d=8192: in -1.00 xf -0.66 polon -0.32 | on T2: xf -0.67 polon -0.33
+[   559s] model.layers.5.mlp.down_proj|B d=2048: in -1.00 xf -0.77 polon -0.45 | on T2: xf -0.76 polon -0.45
+[   559s] model.layers.11.self_attn.q_proj|A d=2048: in -1.00 xf -0.85 polon -0.49 | on T2: xf -0.83 polon -0.47
+[   560s] model.layers.11.self_attn.q_proj|B d=2048: in -1.00 xf -0.86 polon -0.67 | on T2: xf -0.85 polon -0.67
+[   560s] model.layers.11.self_attn.k_proj|A d=2048: in -1.00 xf -0.83 polon -0.50 | on T2: xf -0.81 polon -0.49
+[   560s] model.layers.11.self_attn.k_proj|B d=512: in -1.00 xf -0.90 polon -0.74 | on T2: xf -0.89 polon -0.73
+[   561s] model.layers.11.self_attn.v_proj|A d=2048: in -1.00 xf -0.89 polon -0.54 | on T2: xf -0.89 polon -0.53
+[   561s] model.layers.11.self_attn.v_proj|B d=512: in -1.00 xf -0.90 polon -0.78 | on T2: xf -0.90 polon -0.77
+[   561s] model.layers.11.self_attn.o_proj|A d=2048: in -1.00 xf -0.91 polon -0.63 | on T2: xf -0.91 polon -0.63
+[   561s] model.layers.11.self_attn.o_proj|B d=2048: in -1.00 xf -0.74 polon -0.43 | on T2: xf -0.73 polon -0.43
+[   562s] model.layers.11.mlp.gate_proj|A d=2048: in -1.00 xf -0.86 polon -0.43 | on T2: xf -0.88 polon -0.43
+[   575s] model.layers.11.mlp.gate_proj|B d=8192: in -1.00 xf -0.51 polon -0.45 | on T2: xf -0.53 polon -0.46
+[   575s] model.layers.11.mlp.up_proj|A d=2048: in -1.00 xf -0.87 polon -0.43 | on T2: xf -0.87 polon -0.44
+[   588s] model.layers.11.mlp.up_proj|B d=8192: in -1.00 xf -0.48 polon -0.26 | on T2: xf -0.50 polon -0.27
+[   601s] model.layers.11.mlp.down_proj|A d=8192: in -1.00 xf -0.59 polon -0.32 | on T2: xf -0.60 polon -0.32
+[   601s] model.layers.11.mlp.down_proj|B d=2048: in -1.00 xf -0.79 polon -0.52 | on T2: xf -0.80 polon -0.51
+Columns: y definition | median slope p over sides (y ∝ τ^p, τ and v from T1) | q10 | q90
+  in     | -1.00 | -1.00 | -1.00
+  xf     | -0.86 | -0.91 | -0.55
+  polon  | -0.48 | -0.70 | -0.32
+  infl_stored_top8 | 0.87 | 0.76 | 0.89
+  infl_fresh_top8 | 0.94 | 0.76 | 1.11
+ATTEN_OK

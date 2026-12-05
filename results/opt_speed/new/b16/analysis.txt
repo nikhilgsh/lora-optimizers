@@ -1,0 +1,122 @@
+steps 40-60: n=21 step_ms(med)=1502.3 optim_ms(med)=80.9 (5.4% of step) refresh_ms(med)=0.35
+min/max optim_ms 80.28642903082073 85.72025195462629
+profiled steps 3: per step cpu_ms [90.8, 96.6, 96.8] gpu_ms [76.9, 76.8, 76.9] launches [3148, 3148, 3148]
+window GPU busy/step 1478.6 ms, kernel sum/step 1478.6
+--- CUDA ms per step by launch path (total 76.86)
+   8.867  11.5%  L=   284  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2
+   7.905  10.3%  L=   158  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe
+   6.855   8.9%  L=   568  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2
+   5.022   6.5%  L=   284  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2
+   4.056   5.3%  L=   316  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe
+   3.796   4.9%  L=   158  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe
+   3.625   4.7%  L=    42  m:_cw_apply_grouped/s:op_gather
+   2.625   3.4%  L=   192  m:_oi_commit/m:_oi_dcommit
+   2.463   3.2%  L=    47  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared
+   2.314   3.0%  L=    94  m:_cw_apply_grouped/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared
+   1.884   2.5%  L=    31  m:_cw_apply_grouped/s:cw_basis_proj
+   1.806   2.3%  L=     8  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt
+   1.703   2.2%  L=     8  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt
+   1.475   1.9%  L=     6  m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm
+   1.426   1.9%  L=    11  m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step
+   1.230   1.6%  L=    47  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared
+   1.225   1.6%  L=    14  m:_cw_apply_grouped/s:cw_basis_proj/s:op_gather
+   1.107   1.4%  L=    59  m:_cw_apply_grouped
+   1.069   1.4%  L=    16  m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt
+   0.975   1.3%  L=    16  m:_cw_apply_grouped/s:cw_picard/s:op_whiten/m:_lowrank_isqrt
+   0.966   1.3%  L=     8  m:_oi_commit/m:_oi_write_U
+   0.938   1.2%  L=    19  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj
+   0.845   1.1%  L=     8  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt
+   0.818   1.1%  L=    33  m:_cw_apply_grouped/s:cw_basis_proj/f:_foreach_add_cast
+   0.799   1.0%  L=    12  m:_cw_apply_grouped/f:merged_fro_step/f:_gram_mm
+   0.799   1.0%  L=     8  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt
+   0.742   1.0%  L=     6  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm
+   0.725   0.9%  L=     4  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U
+   0.698   0.9%  L=    10  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams
+   0.620   0.8%  L=    22  m:_cw_apply_grouped/f:merged_fro_step
+   0.588   0.8%  L=    66  m:_cw_apply_grouped/f:_foreach_add_cast
+   0.519   0.7%  L=    11  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step
+   0.477   0.6%  L=     8  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U
+   0.449   0.6%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten
+   0.419   0.5%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten
+   0.400   0.5%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe
+   0.376   0.5%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group/m:_oi_U
+   0.375   0.5%  L=    18  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:_foreach_add_cast
+   0.368   0.5%  L=     4  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U
+   0.306   0.4%  L=    20  m:_cw_apply_grouped/s:cw_curv_grams
+   0.303   0.4%  L=     4  m:_cw_apply_grouped/s:cw_picard/s:op_whiten
+   0.279   0.4%  L=    10  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams
+   0.271   0.4%  L=     4  m:_cw_apply_grouped/m:_lowrank_group/m:_oi_U
+   0.253   0.3%  L=     4  m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten
+   0.221   0.3%  L=     4  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe
+   0.217   0.3%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten
+   0.204   0.3%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe
+   0.198   0.3%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group/m:_oi_U
+   0.190   0.2%  L=     2  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten
+   0.187   0.2%  L=    84  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip
+   0.150   0.2%  L=    52  m:_cw_apply_grouped/f:merged_fro_step/f:_merged_fro_tail
+   0.094   0.1%  L=    42  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip
+   0.093   0.1%  L=    42  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip
+   0.079   0.1%  L=    54  m:_cw_apply_grouped/m:_rdinv_side/m:_rdinv
+   0.074   0.1%  L=    26  m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail
+   0.069   0.1%  L=     2  m:_oi_commit
+   0.068   0.1%  L=    30  m:_cw_apply_grouped/m:_rdinv_side
+   0.061   0.1%  L=    26  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail
+   0.053   0.1%  L=    36  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv
+   0.027   0.0%  L=    18  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv
+   0.026   0.0%  L=    18  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv
+   0.026   0.0%  L=    18  m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side/m:_rdinv
+   0.021   0.0%  L=    10  m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side
+   0.020   0.0%  L=    16  m:_cw_apply_grouped/m:_lowrank_group
+--- syncs per step (count, ms)
+   1.0   15.383  m:_oi_commit | cudaStreamSynchronize
+  33.0    0.224  m:_oi_commit | cudaMemcpyAsync
+   2.0    0.224  m:_lowrank_refresh | cudaDeviceSynchronize
+   8.0    0.147  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync
+   8.0    0.095  m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync
+   4.0    0.076  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync
+   4.0    0.073  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync
+   4.0    0.060  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync
+   8.0    0.055  m:_oi_commit/m:_oi_write_U | cudaMemcpyAsync
+   4.0    0.048  m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync
+--- sections (CudaTimer, median ms over steps 40-60)
+  65.758 n=2 cw_basis_proj
+  41.682 n=4 cw_curv_grams
+  40.364 n=4 m:_lowrank_observe
+  39.508 n=8 m:_oi_observe
+  21.093 n=8 m:_oi_orth
+  21.063 n=8 m:_cholqr2
+  15.356 n=4 cw_picard
+   7.274 n=16 m:_lowrank_isqrt
+   6.167 n=4 op_polar
+   6.162 n=4 m:_polar_pair
+   6.156 n=4 f:msign_gram_shared
+   6.076 n=4 f:merged_fro_step
+   5.019 n=4 op_gather
+   4.653 n=4 op_unwhiten
+   4.500 n=4 op_whiten
+   4.022 n=1 m:_oi_commit
+   3.123 n=24 f:_gram_mm
+   2.663 n=8 m:_oi_dcommit
+   2.494 n=24 m:_oi_U
+   1.829 n=8 f:_foreach_add_cast
+   1.047 n=8 m:_oi_write_U
+   0.959 n=4 m:_lowrank_group
+   0.582 n=8 m:_rdinv_side
+   0.431 n=8 m:_oi_clip
+   0.430 n=16 m:_rdinv
+   0.367 n=1 m:_lowrank_refresh
+   0.309 n=4 f:_merged_fro_tail
+   0.129 n=8 m:_refresh_due
+   0.123 n=1 m:_migrate_to_compact
+   0.038 n=24 m:_store
+   0.024 n=1 m:_pq_fill
+   0.017 n=4 m:_innovation
+   0.015 n=4 m:_small_side_sides
+   0.015 n=1 m:_pq_observe
+   0.015 n=1 m:_lf_sync
+   0.013 n=1 m:_fcore_sync
+   0.012 n=4 m:_dside_diag
+   0.012 n=1 m:_validate_factorwise_shadow_config
+   0.006 n=4 m:_factor_scales
+   0.005 n=8 m:_lowp_U
+   0.000 n=1 m:_pq_select_cv

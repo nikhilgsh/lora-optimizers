@@ -1,0 +1,10 @@
+fine_D4rr_s1 --depth 4 --round_robin --seed 1 --lr_min 3e-3 --lr_max 0.3 --n_lr 26 --evals 500,1000
+fineT4k_D4_s1 --depth 4 --seed 1 --steps 4000 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000,2000,3000
+fine_D4rr_s2 --depth 4 --round_robin --seed 2 --lr_min 3e-3 --lr_max 0.3 --n_lr 26 --evals 500,1000
+fineT4k_D4_s2 --depth 4 --seed 2 --steps 4000 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000,2000,3000
+fine_D4rr_s3 --depth 4 --round_robin --seed 3 --lr_min 3e-3 --lr_max 0.3 --n_lr 26 --evals 500,1000
+fineT4k_D4_s3 --depth 4 --seed 3 --steps 4000 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000,2000,3000
+fine_D4rr_s4 --depth 4 --round_robin --seed 4 --lr_min 3e-3 --lr_max 0.3 --n_lr 26 --evals 500,1000
+fineT4k_D4_s4 --depth 4 --seed 4 --steps 4000 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000,2000,3000
+fine_D4rr_s5 --depth 4 --round_robin --seed 5 --lr_min 3e-3 --lr_max 0.3 --n_lr 26 --evals 500,1000
+fineT4k_D4_s5 --depth 4 --seed 5 --steps 4000 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000,2000,3000

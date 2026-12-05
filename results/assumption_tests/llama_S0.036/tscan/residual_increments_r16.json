@@ -1,0 +1,88 @@
+{
+ "args": {
+  "chain": "r16_s500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step500.safetensors,r16_s1000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step1000.safetensors,r16_s1500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step1500.safetensors,r16_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step2000.safetensors,r16_s2500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step2500.safetensors,r16_s3000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step3000.safetensors,r16_s3500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step3500.safetensors,r16_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step4000.safetensors",
+  "out": "results/assumption_tests/llama_S0.036/tscan/residual_increments_r16.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "n_seq": 32
+ },
+ "results": [
+  {
+   "tag": "base",
+   "rms2": 0.31791186332702637
+  },
+  {
+   "tag": "r16_s500",
+   "rms2": 0.24407733976840973,
+   "growth": -0.07383453100919724,
+   "cross": -0.1372634470462799,
+   "delta2": 0.06342890858650208,
+   "delta2_perp": 0.04455586522817612,
+   "delta2_rad": 0.018873045220971107
+  },
+  {
+   "tag": "r16_s1000",
+   "rms2": 0.24357172846794128,
+   "growth": -0.0005056102527305484,
+   "cross": -0.01471763662993908,
+   "delta2": 0.014212025329470634,
+   "delta2_perp": 0.013432045467197895,
+   "delta2_rad": 0.0007799792219884694
+  },
+  {
+   "tag": "r16_s1500",
+   "rms2": 0.2471223771572113,
+   "growth": 0.0035506433341652155,
+   "cross": -0.009450078941881657,
+   "delta2": 0.013000722974538803,
+   "delta2_perp": 0.012430800125002861,
+   "delta2_rad": 0.0005699225002899766
+  },
+  {
+   "tag": "r16_s2000",
+   "rms2": 0.24324677884578705,
+   "growth": -0.0038756150752305984,
+   "cross": -0.016743041574954987,
+   "delta2": 0.012867425568401814,
+   "delta2_perp": 0.012108108960092068,
+   "delta2_rad": 0.0007593168993480504
+  },
+  {
+   "tag": "r16_s2500",
+   "rms2": 0.24516144394874573,
+   "growth": 0.0019146775593981147,
+   "cross": -0.010209749452769756,
+   "delta2": 0.01212442759424448,
+   "delta2_perp": 0.011545496061444283,
+   "delta2_rad": 0.0005789309507235885
+  },
+  {
+   "tag": "r16_s3000",
+   "rms2": 0.24654199182987213,
+   "growth": 0.0013805489288643003,
+   "cross": -0.010322908870875835,
+   "delta2": 0.011703458614647388,
+   "delta2_perp": 0.011224750429391861,
+   "delta2_rad": 0.00047870699199847877
+  },
+  {
+   "tag": "r16_s3500",
+   "rms2": 0.24756470322608948,
+   "growth": 0.0010227261809632182,
+   "cross": -0.010645626112818718,
+   "delta2": 0.011668353341519833,
+   "delta2_perp": 0.01117322500795126,
+   "delta2_rad": 0.0004951268783770502
+  },
+  {
+   "tag": "r16_s4000",
+   "rms2": 0.2497660368680954,
+   "growth": 0.002201313152909279,
+   "cross": -0.009258126839995384,
+   "delta2": 0.011459439061582088,
+   "delta2_perp": 0.01099514588713646,
+   "delta2_rad": 0.00046429375652223825
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "args": {
+  "adapters": "r16_s500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step500.safetensors,r16_s1000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step1000.safetensors,r16_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step2000.safetensors,r16_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r16_step4000.safetensors,r256_s500:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r256_step500.safetensors,r256_s1000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r256_step1000.safetensors,r256_s2000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r256_step2000.safetensors,r256_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r256_step4000.safetensors,base:none",
+  "out": "results/assumption_tests/llama_S0.036/tscan/top_curv.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "n_seq": 64
+ },
+ "K_SAMPLES": 2,
+ "results": {
+  "r16_s500": {
+   "v_pre": 3.1741201214693495,
+   "v_post": 0.13489570648735305,
+   "unc": 0.21355581698046103,
+   "loss": 0.5152697342711718,
+   "rms2": 0.2449265180715826
+  },
+  "r16_s1000": {
+   "v_pre": 3.077536705065274,
+   "v_post": 0.13157724557154704,
+   "unc": 0.2058332829508666,
+   "loss": 0.4870150377876156,
+   "rms2": 0.24405097109387464
+  },
+  "r16_s2000": {
+   "v_pre": 2.9433523861032382,
+   "v_post": 0.1254348475661881,
+   "unc": 0.19709053465150217,
+   "loss": 0.46489804389624045,
+   "rms2": 0.24393739132221884
+  },
+  "r16_s4000": {
+   "v_pre": 2.7428737486174515,
+   "v_post": 0.12082103299619268,
+   "unc": 0.19020032801893694,
+   "loss": 0.44402424744510594,
+   "rms2": 0.2500139830820373
+  },
+  "r256_s500": {
+   "v_pre": 2.8958273475193166,
+   "v_post": 0.127040248803526,
+   "unc": 0.20052280312280374,
+   "loss": 0.48806048813119723,
+   "rms2": 0.25549614900875617
+  },
+  "r256_s1000": {
+   "v_pre": 2.6764566862092347,
+   "v_post": 0.12431882861802043,
+   "unc": 0.19487376708662027,
+   "loss": 0.45808753709575045,
+   "rms2": 0.2716689536136197
+  },
+  "r256_s2000": {
+   "v_pre": 2.3439802571852764,
+   "v_post": 0.11751054519682869,
+   "unc": 0.18488977368998674,
+   "loss": 0.4306538392993642,
+   "rms2": 0.2861169745767158
+  },
+  "r256_s4000": {
+   "v_pre": 2.0149138125987567,
+   "v_post": 0.11161557998969501,
+   "unc": 0.1751747393255001,
+   "loss": 0.3960055595179525,
+   "rms2": 0.3174832390245726
+  },
+  "base": {
+   "v_pre": 3.4748189378114738,
+   "v_post": 0.19636403383420753,
+   "unc": 0.310669615694569,
+   "loss": 0.7572235922692431,
+   "rms2": 0.3180299690957929
+  }
+ }
+}

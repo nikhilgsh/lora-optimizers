@@ -1,0 +1,4 @@
+0, NVIDIA L40S, 0 MiB, 0 %
+1, NVIDIA L40S, 0 MiB, 0 %
+2, NVIDIA L40S, 0 MiB, 0 %
+3, NVIDIA L40S, 0 MiB, 0 %

@@ -1,0 +1,25 @@
+## 3.v_proj.B d=512 k=256
+rank: step | J_diag J_P | L_k (level z) for k=64,128,256 | J1_k (level 1) | best subset J (m from bottom) | leftover: part z q0/q10/q50/q90/q99/max (x mean)
+    16 | 0.791 0.353 | 0.251 0.160 0.065 | 0.371 0.369 0.259 | 0.056 (64) | 0.750 0.07 0.17/0.32/0.89/1.90/2.20/2.25
+    64 | 0.634 0.240 | 0.238 0.122 0.043 | 0.289 0.296 0.229 | 0.038 (64) | 0.831 0.12 0.23/0.44/0.94/1.67/1.91/1.93
+   200 | 0.495 0.185 | 0.264 0.149 0.040 | 0.264 0.204 0.188 | 0.038 (16) | 0.843 0.20 0.28/0.47/0.93/1.64/1.89/1.92
+   300 | 0.465 0.436 | 0.229 0.130 0.039 | 0.229 0.174 0.168 | 0.037 (32) | 0.849 0.24 0.28/0.48/0.94/1.64/1.86/1.91
+time: step | n: EMA weight, share of leftover tr(H), of tr(H²), J best core on span[top-256, rows], on span[polon U, rows], L exact top-(256+nr)
+    16 | 
+    64 | 
+   200 | 
+   300 | 
+space: step | diag share of ‖H‖² | B: band share (area), block share (area) of off-diagonal energy | J top-256 + block-diag(H)
+    16 | 0.406 | B=16: 0.083 (0.062) 0.041 (0.029)  B=64: 0.279 (0.235) 0.175 (0.123) | B=64: 0.131
+    64 | 0.442 | B=16: 0.092 (0.062) 0.047 (0.029)  B=64: 0.300 (0.235) 0.201 (0.123) | B=64: 0.108
+   200 | 0.427 | B=16: 0.084 (0.062) 0.042 (0.029)  B=64: 0.279 (0.235) 0.174 (0.123) | B=64: 0.108
+   300 | 0.428 | B=16: 0.080 (0.062) 0.040 (0.029)  B=64: 0.272 (0.235) 0.170 (0.123) | B=64: 0.109
+persist: step vs prev | overlap ranks 1-256, 257-512, 257-512 inside prev top-2048, 257-1024 | m: J span[top-256 now, prev ranks 257..256+m], J prev top-(256+m) alone, L fresh top-(256+m)
+   200 vs  100 | 0.767     -     -     - | 
+   300 vs  200 | 0.793     -     -     - | 
+retro: step (fit) | polon deployed | best core on U_n | on U_{n-1} | exact top-k of fit step as-is, best core | exact top-k now (L) | best subset now | the DENSE reference of the fit step, as the dense arm deploys it
+    64 ( 32) | 0.652 | 0.281 | 0.282 | 0.659 0.281 | 0.043 | 0.038 | 0.715
+   128 ( 64) | 0.554 | 0.260 | 0.263 | 0.559 0.262 | 0.040 | 0.037 | 0.618
+   200 (128) | 0.478 | 0.237 | 0.243 | 0.487 0.241 | 0.040 | 0.038 | 0.559
+   300*(200) | 0.436 | 0.223 | 0.228 | 0.449 0.226 | 0.039 | 0.037 | 0.515
+DMM_LEFTOVER_OK 3.v_proj.B wall 1s

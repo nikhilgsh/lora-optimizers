@@ -1,0 +1,13 @@
+# PURPOSE: arm T5 of the coherent-rule training test: the per-update tracker in the constrained family K_i >= level (--lowrank_track oi --lowrank_track_floor: after each update the weights below the level are pooled into it, the criterion's exact constrained minimizer at the tracked basis), llama32 openmath r256 b16 to step 600, same seed and launcher as the on-disk arms; the note's top-k result holds in this family, which the tracker does not enforce
+# REUSE_CHECK: results/dmm_short/kl_k3.out is the unconstrained tracker (not rerun); its forward_est event logs min K / level at refresh ticks only, and coh_t1 (running) logs the count of weights below the level without clipping; no run enforces the constraint; derivation considered: if no weight ever falls below the level the arm is bitwise the tracker (CPU test), so the outcome is decided by how often the constraint binds, which is a measurement
+# PREDICTION: n_clipped is 0 on most sides (kl_k3's oi_K_min_over_level medians are above 1 at steps 200 and 400), so eval loss within the same-seed rerun range 0.0002-0.0004 of kl_k3 (0.5374/0.5109/0.4948/0.4824/0.4733/0.4655); a difference beyond that range means the constraint binds on the sides that matter
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=references on disk, not rerun; one_run=evals, clipped counts, levels, held-out scale and forward estimates from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_t5
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t5 600 --lowrank_forward_est --lowrank_track oi --lowrank_track_floor --lowrank_track_log_every 100

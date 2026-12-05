@@ -51,6 +51,7 @@ ap.add_argument("--n_k", type=int, default=12)
 ap.add_argument("--n_sub", type=int, default=16, help="head directions per side in the 16-sample summary")
 ap.add_argument("--eval_batches", type=int, default=3)
 ap.add_argument("--max_pairs", type=int, default=0)
+ap.add_argument("--per_dir", action="store_true", help="also store per-direction cross-fit s2_j, n_j and τ_j")
 a = ap.parse_args()
 t0 = time.time()
 log = lambda m: print(f"[{time.time() - t0:6.0f}s] {m}", flush=True)
@@ -236,6 +237,10 @@ for kb in range(a.n_k):
             _, nj, s2 = stats(key, k)
             rec[f"b_{k}"] = float(s2[head].sum() / nj[head].sum()) if len(head) else float("nan")
             rec[f"s2_{k}"] = float(s2[head].sum()); rec[f"n_{k}"] = float(nj[head].sum())
+            if a.per_dir and k in ("xf", "xf1", "xf2"):        # per-direction cross-fit SNR profile (all d dirs)
+                rec[f"s2dir_{k}"] = s2.tolist(); rec[f"ndir_{k}"] = nj.tolist()
+        if a.per_dir:
+            rec["tau_dir"] = tau.tolist()                        # out-of-sample τ_j on the 'tau' set, basis order
         if len(head):
             rec["m_head_med"] = float(np.median(m[head]))
             rec["m_head_harm"] = float(len(head) / np.sum(1.0 / m[head]))

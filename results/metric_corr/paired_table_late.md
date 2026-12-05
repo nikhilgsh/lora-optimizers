@@ -1,0 +1,30 @@
+| metric (better) | family | width | cand-trajectory: cand−phi ± SE (frac cand / phi) | phi-trajectory: cand−phi ± SE (frac cand / phi) | steps | verdict vs training |
+|---|---|---|---|---|---|---|
+| heldout_phi_profiled (lower) | xs | 512 | +2.09e-02 ± 1.5e-03 (0.41 / 0.59) | +2.14e-02 ± 1.3e-03 (0.36 / 0.64) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xs | 2048 | +5.12e-02 ± 8.3e-04 (0.08 / 0.92) | +5.37e-02 ± 9.8e-04 (0.08 / 0.92) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xs | 8192 | +2.40e-02 ± 9.1e-04 (0.03 / 0.97) | +2.41e-02 ± 7.5e-04 (0.02 / 0.98) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xs | all | +4.10e-02 ± 8.2e-04 (0.12 / 0.88) | +4.27e-02 ± 4.6e-04 (0.11 / 0.89) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xd | 512 | +2.09e-02 ± 1.6e-03 (0.40 / 0.60) | +2.12e-02 ± 1.3e-03 (0.36 / 0.64) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xd | 2048 | +5.10e-02 ± 8.5e-04 (0.08 / 0.92) | +5.34e-02 ± 8.4e-04 (0.08 / 0.92) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xd | 8192 | +2.39e-02 ± 9.0e-04 (0.03 / 0.97) | +2.41e-02 ± 7.4e-04 (0.02 / 0.98) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | xd | all | +4.09e-02 ± 8.4e-04 (0.12 / 0.88) | +4.25e-02 ± 3.9e-04 (0.11 / 0.89) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | dc | 512 | +2.09e-02 ± 1.6e-03 (0.42 / 0.58) | +2.11e-02 ± 1.4e-03 (0.36 / 0.64) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | dc | 2048 | +5.10e-02 ± 8.2e-04 (0.08 / 0.92) | +5.32e-02 ± 7.3e-04 (0.08 / 0.92) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | dc | 8192 | +2.40e-02 ± 9.1e-04 (0.03 / 0.97) | +2.41e-02 ± 7.5e-04 (0.02 / 0.98) | 6/6 (≤1000) | disagrees |
+| heldout_phi_profiled (lower) | dc | all | +4.09e-02 ± 8.1e-04 (0.12 / 0.88) | +4.24e-02 ± 3.6e-04 (0.11 / 0.89) | 6/6 (≤1000) | disagrees |
+| descent_cos (higher) | xd | 512 | -2.54e-05 ± 1.3e-05 (0.40 / 0.60) | -2.23e-05 ± 1.3e-05 (0.42 / 0.58) | 6/6 (≤1000) | unresolved |
+| descent_cos (higher) | xd | 2048 | -3.51e-05 ± 7.8e-06 (0.47 / 0.53) | -4.49e-05 ± 1.0e-05 (0.51 / 0.49) | 6/6 (≤1000) | disagrees |
+| descent_cos (higher) | xd | 8192 | +2.25e-05 ± 1.3e-06 (0.93 / 0.07) | +3.14e-05 ± 1.2e-06 (0.95 / 0.05) | 6/6 (≤1000) | agrees |
+| descent_cos (higher) | xd | all | -2.14e-05 ± 6.8e-06 (0.56 / 0.44) | -2.53e-05 ± 8.2e-06 (0.59 / 0.41) | 6/6 (≤1000) | disagrees |
+| descent_cos (higher) | dc | 512 | -2.35e-05 ± 1.3e-05 (0.40 / 0.60) | -2.19e-05 ± 1.3e-05 (0.45 / 0.55) | 6/6 (≤1000) | unresolved |
+| descent_cos (higher) | dc | 2048 | -3.61e-05 ± 7.2e-06 (0.46 / 0.54) | -4.36e-05 ± 9.9e-06 (0.52 / 0.48) | 6/6 (≤1000) | disagrees |
+| descent_cos (higher) | dc | 8192 | +2.14e-05 ± 1.6e-06 (0.92 / 0.08) | +3.14e-05 ± 1.3e-06 (0.95 / 0.05) | 6/6 (≤1000) | agrees |
+| descent_cos (higher) | dc | all | -2.20e-05 ± 6.2e-06 (0.55 / 0.45) | -2.44e-05 ± 7.9e-06 (0.60 / 0.40) | 6/6 (≤1000) | disagrees |
+| dense_cos (higher) | dc | 512 | -7.82e-03 ± 6.8e-04 (0.41 / 0.59) | -8.11e-03 ± 4.8e-04 (0.37 / 0.63) | 6/6 (≤1000) | disagrees |
+| dense_cos (higher) | dc | 2048 | +4.46e-02 ± 5.3e-03 (0.24 / 0.76) | +4.63e-02 ± 5.2e-03 (0.23 / 0.77) | 6/6 (≤1000) | agrees |
+| dense_cos (higher) | dc | 8192 | -5.05e-03 ± 1.1e-03 (0.08 / 0.92) | -1.20e-02 ± 3.7e-04 (0.03 / 0.97) | 6/6 (≤1000) | disagrees |
+| dense_cos (higher) | dc | all | +2.64e-02 ± 3.7e-03 (0.23 / 0.77) | +2.60e-02 ± 3.4e-03 (0.21 / 0.79) | 6/6 (≤1000) | agrees |
+| dense_cosT (higher) | dc | 512 | -7.90e-03 ± 5.1e-04 (0.33 / 0.67) | -7.75e-03 ± 4.7e-04 (0.32 / 0.68) | 6/6 (≤1000) | disagrees |
+| dense_cosT (higher) | dc | 2048 | -9.73e-03 ± 4.3e-04 (0.15 / 0.85) | -1.01e-02 ± 2.2e-04 (0.15 / 0.85) | 6/6 (≤1000) | disagrees |
+| dense_cosT (higher) | dc | 8192 | +4.65e-03 ± 1.7e-04 (0.68 / 0.32) | +4.32e-03 ± 1.7e-04 (0.70 / 0.30) | 6/6 (≤1000) | agrees |
+| dense_cosT (higher) | dc | all | -6.44e-03 ± 3.0e-04 (0.29 / 0.71) | -6.70e-03 ± 1.6e-04 (0.29 / 0.71) | 6/6 (≤1000) | disagrees |

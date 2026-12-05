@@ -1,0 +1,13 @@
+# PURPOSE: read-only diagnostic: per-direction signal-to-noise of the gradient in the oi tracker's whitened block-row metric T; one 400-step full-Phi run (phi_short.sh recipe, settled config delta 1e-8 stride 1) accumulating Tsum = sum Z^T Z and Ssum = sum sym(Z_t^T Z_{t+1}) over steps 200-400 on 10 sides, plus U,K,l,D at step 400; CPU analysis after
+# REUSE_CHECK: results/dside_shape dumps carry U,K,l,D but no per-step block rows and no consecutive-step cross moment; logs carry scalar summaries only; derivation considered: the noisy-quadratic claim (remaining loss concentrated at low curvature) needs signal energy per eigendirection of T, which only the lag-1 cross moment Z_t^T Z_{t+1} gives
+# PREDICTION: if the hypothesis holds, mean SNR and share of sum s/lambda in the complement quartiles exceed the top-k band; my prior is the reverse (signal concentrated in top-k), 60/40
+# COST_CUTS: seeds=1; steps=400 (accumulate over 200 pairs); amortize=one model load, one run for all sides; one_run=all sides and statistics from the same run; downscale=none (the question is about the production width and rank)
+-p gpu
+-N1
+-G1
+--mem=128G
+-c8
+-C rtxblackwell
+--time=01:30:00
+--job-name=snrdir
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; sleep 5350

@@ -18,3 +18,5 @@ Verdicts:
 - Refuted: ΔL(0.07) and ΔL(0.19) of the same sign, each beyond 2σ_diff, and within 2σ_diff of each other (damping
   acts the same at every lr: a curvature effect, not an lr correction).
 - Inconclusive: every |ΔL| < 2σ_diff. No derived effect size exists, so this outcome is possible.
+
+Status: cancelled at step ~2500 (job 7603010), superseded by the dense head-to-head `results/dense_h2h/` (θ×¼, ×4 arms around θ = 0.45·tr(T̂)/d). No verdict.

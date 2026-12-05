@@ -1,0 +1,12 @@
+# PURPOSE: CPU-only final-loss evaluation (results/finalloss_eval/fl.py) with the measured curvature kappa = a tau^alpha (per side, kappa_tau_s4500_cand_perdir.pt), times module cross-layer factor, at steps 2000/4500 x arms; 12 processes x 5 threads
+# REUSE_CHECK: no final-loss (non-myopic) prediction on measured spectra exists on disk; results/nonmyopic/nm.py (agent A) is the toy derivation considered and its loss_mom_exact is the reference this kernel matches to 5e-14 (check_vs_nm.py); the per-step (myopic) scores in metric_score_full cannot answer a final-loss question
+# PREDICTION: the noise floor ranks polon8 < cand < l1 < polon4 (20k-mode subsample at s4500); the order polon < l1 < cand needs the signal term, sign unknown under the initial-displacement model, strongly against polon under persistent drift
+# COST_CUTS: seeds=n/a (deterministic second-moment recursion); steps=9000 (the run horizon; final loss is the question); amortize=all rules and signal variants share one pass per state, sigma applied post hoc; one_run=own and switch runs from one arm pass; downscale=timed on a 20k subsample first (13 s at 4 threads -> ~7 min per state)
+-p genx
+-N1
+-n1
+-c64
+--mem=64G
+--time=00:45:00
+--job-name=fl_curv
+# WORKER: bash /mnt/home/nghosh/lora/results/finalloss_eval/run_curv.sh

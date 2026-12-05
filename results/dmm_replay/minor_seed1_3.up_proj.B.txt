@@ -1,0 +1,14 @@
+## 3.up_proj.B d=8192 k=256 seed=1   J× on streams 4, 5; per config: level 1 | in-sample level (z) | R1p (z) | best level in hindsight (z)
+step 128 (fitted at 128), diag 0.669
+  p=16                         | 0.423 | 0.437 (2.20) | 0.423 (fallback) | 0.421 (0.30)
+  select=top                   | 0.423 | 0.436 (2.19) | 0.420 (0.11) | 0.420 (0.30)
+  select=top,streams=4         | 0.416 | 0.426 (2.09) | 0.415 (0.08) | 0.415 (0.50)
+step 200 (fitted at 200), diag 0.666
+  p=16                         | 0.396 | 0.407 (2.20) | 0.395 (0.50) | 0.395 (0.59)
+  select=top                   | 0.396 | 0.408 (2.20) | 0.396 (fallback) | 0.395 (0.59)
+  select=top,streams=4         | 0.389 | 0.397 (2.09) | 0.389 (0.46) | 0.388 (0.71)
+step 250 (fitted at 200), diag 0.660
+  p=16                         | 0.390 | 0.419 (3.28) | 0.389 (0.50) | 0.389 (0.59)
+  select=top                   | 0.391 | 0.419 (3.28) | 0.391 (fallback) | 0.390 (0.59)
+  select=top,streams=4         | 0.384 | 0.403 (2.84) | 0.384 (0.46) | 0.383 (0.71)
+DMM_MINOR_OK 3.up_proj.B wall 3s

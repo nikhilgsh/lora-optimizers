@@ -1,0 +1,93 @@
+Llama-3.2-1B (layers 3, 11 of 16) vs Qwen2.5-1.5B (layers 3, 23 of 28), Nystrom k256 WSD50 one-sided merged-fro recipe, B128, r256, lr 0.20, checkpoint step 562 (Qwen run halted at 562 of a 1125-step schedule; Llama task_1 of mfro_lowrank_wsd50_onesided_k256_llama32_openmath_r256_b128). Truth T, damping and KL exactly as dside_kl_fit.py.
+Sources: dside: results/qwen_robustness/llama_dside_step562.json | results/qwen_robustness/dside_step562.json; rank: results/qwen_robustness/llama_rank_step562.json | results/qwen_robustness/rank_step562.json; heads: results/qwen_robustness/llama_heads_step562.json | results/qwen_robustness/heads_step562.json; upb: results/qwen_robustness/llama_mlp_up_ho_step562.json | results/qwen_robustness/mlp_up_ho_step562.json; tl: results/two_layer_likelihood/b1_step562.json | results/qwen_robustness/two_layer_step562.json
+
+TABLE A. Nystrom and diag+rank-256 oracle closed fractions, median over the 14 matrices of a side (closed = 1 - KL(T̃‖M)/KL(T̃‖diag T̃)); split/KLdT = noise floor.
+nysδ = the Nystrom metric damped exactly as the truth (M/λ_max + δI): removes the penalty from metric eigenvalues below δ (K at the refresh's 1e-8 clamp).
+ side | Llama nys   nysδ  orc256 nys/orc  floor |  Qwen nys   nysδ  orc256 nys/orc  floor
+    A |     0.592  0.599   0.746   0.793  0.036 |     0.611  0.628   0.805   0.759  0.053
+    B |     0.384  0.411   0.654   0.587  0.131 |     0.440  0.450   0.695   0.633  0.203
+
+TABLE A2. Per module and side, mean of the two layers: closed(nys), closed(nysδ), closed(orc256).
+      mod  s | Llama d      nys   nysδ    orc |  Qwen d      nys   nysδ    orc
+   q_proj  A |    2048    0.641  0.646  0.779 |    1536    0.627  0.639  0.809
+   q_proj  B |    2048    0.374  0.510  0.684 |    1536    0.489  0.503  0.715
+   k_proj  A |    2048    0.617  0.619  0.757 |    1536    0.611  0.629  0.809
+   k_proj  B |     512    0.520  0.561  0.951 |     256    0.522  0.584  1.000
+   v_proj  A |    2048    0.627  0.703  0.868 |    1536    0.657  0.702  0.888
+   v_proj  B |     512    0.250  0.250  0.933 |     256    0.155  0.159  1.000
+   o_proj  A |    2048    0.489  0.582  0.747 |    1536    0.597  0.602  0.814
+   o_proj  B |    2048    0.446  0.446  0.620 |    1536    0.450  0.450  0.682
+gate_proj  A |    2048    0.592  0.596  0.728 |    1536    0.604  0.615  0.796
+gate_proj  B |    8192    0.221  0.219  0.460 |    8960   -0.116 -0.234  0.376
+  up_proj  A |    2048    0.603  0.608  0.751 |    1536    0.601  0.619  0.820
+  up_proj  B |    8192    0.300  0.303  0.395 |    8960    0.226  0.214  0.385
+down_proj  A |    8192    0.566  0.591  0.655 |    8960    0.523  0.540  0.611
+down_proj  B |    2048    0.477  0.477  0.640 |    1536    0.453  0.453  0.667
+
+TABLE B. Rank curve: closed(k) = 1 - KL(diag + rank-k oracle)/KL(diag), median over a side's 14 matrices (k >= d counts as exact).
+ side |   L k128   L k256   L k512 |   Q k128   Q k256   Q k512
+    A |    0.613    0.746    0.867 |    0.669    0.805    0.918
+    B |    0.501    0.654    0.802 |    0.531    0.695    0.857
+
+TABLE C. Head structure, mean of the two layers: closed fraction of KL(T̃‖diag) by the head-block-diagonal truth (head = head_dim numbers per row), the diag + rank-256 oracle (257 per row) and Nystrom.
+   mod | Llama head  orc256    nys  hd x n |  Qwen head  orc256    nys  hd x n
+   q_B |      0.928   0.684  0.374   64x32 |      0.919   0.715  0.489  128x12
+   k_B |      0.985   0.951  0.520    64x8 |      0.979   1.000  0.522   128x2
+   v_B |      0.663   0.933  0.250    64x8 |      0.873   1.000  0.155   128x2
+   o_A |      0.461   0.747  0.489   64x32 |      0.552   0.814  0.597  128x12
+
+TABLE D. up_B held-out structure: KL(T̃_score‖M)/KL(T̃_score‖nys), mean of the two folds (< 1 beats Nystrom; 'promising' rule of mlp_wide_structure: <= 0.5). Tfit = fit-half truth as the metric (noise floor).
+        model |      L3     L11 |      Q3     Q23
+            c |   0.376   0.701 |   1.204   0.972
+         c_m1 |   0.418   0.807 |   1.799   0.889
+   c_m1_reuse |   0.483   0.871 |   1.818   0.930
+      orc1024 |   0.649   0.655 |   0.552   0.728
+self_fit_half |   0.251   0.335 |   0.403   0.586
+KL nys (nats) |    2122    1756 |    2818    2179
+
+TABLE E. Cross-layer rank-side block C (two_layer_likelihood): frac_P = (c-b)/(kron-dP), nats per microbatch; c0-b0 = i+32 null.
+ model   pair   mod |       c-b   c0-b0    kron-dP  frac_P
+ Llama    3-4  o_pr |    8474.8   -76.7   192289.1  0.0441
+ Llama    3-4  down |    7814.2   -77.4   193928.8  0.0403
+ Llama  11-12  o_pr |    7474.8   -81.5   221408.1  0.0338
+ Llama  11-12  down |   10797.0   -81.4   219487.2  0.0492
+  Qwen    3-4  o_pr |   11904.1   -85.4    98589.5  0.1207
+  Qwen    3-4  down |   11109.2   -87.0    83593.2  0.1329
+  Qwen  23-24  o_pr |    9487.3   -84.7   143908.5  0.0659
+  Qwen  23-24  down |   10600.0   -89.0   119558.4  0.0887
+
+
+TABLE F. up_B mlp_dweight candidates (definitions: results/mlp_dweight/summary.txt) on the two-fold dside protocol of TABLE D, step 562: KL(T̃_score‖M)/KL(T̃_score‖nys), mean KL over the two folds (each fold: statistics from a 16-draw dweight gather inside dside block f, D/R choice and Sinkhorn / rank-256 fits on T̃_f, scored on the other block). c_tabD = TABLE D's c = (W_dᵀE[wu δδᵀ]W_d) ⊙ Φ recomputed (check); d1 = E[wu δuδuᵀ] (TABLE D 'd'), d2 = E[δuδuᵀ]; rel(Φδ,Φ) = ‖Φ_δ/trΦ_δ − Φ/trΦ‖_F/‖Φ/trΦ‖_F. Rule: uniform-acceptable iff every layer ≤ 1.05. Sources: results/qwen_robustness/llama_mlp_dweight_step562.json | results/qwen_robustness/mlp_dweight_step562.json
+        model |      L3     L11      Q3     Q23
+       c_tabD |   0.376   0.701   1.204   0.972
+          c_u |   0.377   0.701   1.203   0.970
+           dw |   0.283   0.538   0.359   0.646
+          sup |   0.316   0.611   0.391   0.742
+        dw_mu |   0.360   0.680   0.392   0.695
+        sk_dw |   0.358   0.668   0.390   0.676
+      dw_mu_r |   0.426   0.749   0.415   0.744
+      sk_dw_r |   0.422   0.738   0.412   0.722
+        u_c_u |   0.342   0.585   1.151   0.910
+         u_dw |   0.265   0.457   0.363   0.644
+    u_dw_mu_r |   0.355   0.550   0.394   0.695
+      u_sk_dw |   0.300   0.494   0.375   0.633
+    u_sk_dw_r |   0.351   0.541   0.391   0.667
+           d1 |   0.199   0.255   0.329   0.514
+           d2 |   0.201   0.252   0.326   0.499
+         Tfit |   0.251   0.335   0.403   0.586
+KL nys (nats) |    2122    1756    2818    2179
+    rel(Φδ,Φ) |   0.197   0.319   1.047   0.687
+    rel(Φs,Φ) |   0.186   0.237   1.069   0.542
+  masked frac |   0.285   0.285   0.284   0.284
+  w on masked |   0.128   0.016   0.139   0.008
+Notes (TABLE F; one checkpoint per model, two folds; scripts/diag/mlp_dweight.py gather --uu / score_ho / merge_ho / table_f,
+launcher .tmp_launch/qwen_dweight/run.sh):
+1. Checks: c_tabD reproduces TABLE D's c at all four layers (0.376 0.701 1.204 0.972); the dweight gathers' Φ and W_d equal
+   the mlp_wide_structure gathers of the same rows to 0.0; per-fold u_sk_dw ratios differ by at most 0.012 (Q3).
+2. Rule "every layer ≤ 1.05 x nys": u_sk_dw passes on both Qwen layers (0.375, 0.633) and both Llama layers (0.300, 0.494);
+   so do u_sk_dw_r (0.391, 0.667) and every δ-weighted form (dw, dw_mu, sk_dw, their _r and u_ variants). c_u and
+   u_c_u fail at Q3 (1.20, 1.15).
+3. The gate-statistic dependence is larger on Qwen: rel(Φδ,Φ) = 1.05 at Q3, 0.69 at Q23 vs 0.20 / 0.32 on Llama. At Q3
+   the supervised-only Φ_s fixes most of it (sup 0.391) while the per-group mixture does not (mix2 1.04): the masked
+   tokens carry Φ mass unlike the supervised ones, and K_m is small there.
+4. Layers 13 and 27 not scored: the dside truth blocks at step 562 hold layers 3 and 23 only.

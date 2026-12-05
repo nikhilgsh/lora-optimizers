@@ -1,0 +1,34 @@
+{
+ "args": {
+  "adapters": "r256_s4000:/mnt/ceph/users/nghosh/lora_ckpt/e16_increments/factors/r256_step4000.safetensors",
+  "out": "results/assumption_tests/llama_S0.036/tscan/flatten_drift_smoke.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "n_seq": 4,
+  "draws": 2,
+  "fd_check": true,
+  "fp32": true
+ },
+ "results": {
+  "r256_s4000": {
+   "trH_theta": 4918587.1875,
+   "trH_halves": [
+    5279089.75,
+    4558084.625
+   ],
+   "grad_sq_unbiased": 952847928445952.0,
+   "grad_sq_halves": [
+    5825861985542144.0,
+    4206713404239872.0
+   ],
+   "cos_halves": 0.19247398384035716,
+   "grad_ln_sq": 39.386087901453365,
+   "theta_sq": 29164.52678489685,
+   "fd_check": {
+    "finite_diff": 76354050.01724373,
+    "autograd": 76327334.45851587
+   }
+  }
+ }
+}

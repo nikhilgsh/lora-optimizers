@@ -1,0 +1,1663 @@
+{
+ "step_ms": 429.692559002433,
+ "optim_ms": 79.39302205340937,
+ "refresh_ms": 0.3059580340050161,
+ "sections_med": {
+  "cw_basis_proj": [
+   2,
+   65.6348
+  ],
+  "cw_curv_grams": [
+   4,
+   41.2687
+  ],
+  "cw_picard": [
+   4,
+   15.1877
+  ],
+  "f:_foreach_add_cast": [
+   8,
+   1.8195
+  ],
+  "f:_gram_mm": [
+   24,
+   3.1079
+  ],
+  "f:_merged_fro_tail": [
+   4,
+   0.3063
+  ],
+  "f:merged_fro_step": [
+   4,
+   6.0189
+  ],
+  "f:msign_gram_shared": [
+   4,
+   6.0507
+  ],
+  "m:_cholqr2": [
+   8,
+   20.9303
+  ],
+  "m:_dside_diag": [
+   4,
+   0.0025
+  ],
+  "m:_factor_scales": [
+   4,
+   0.0045
+  ],
+  "m:_fcore_sync": [
+   1,
+   0.0098
+  ],
+  "m:_innovation": [
+   4,
+   0.0119
+  ],
+  "m:_lf_sync": [
+   1,
+   0.0113
+  ],
+  "m:_lowp_U": [
+   8,
+   0.0034
+  ],
+  "m:_lowrank_group": [
+   4,
+   0.9563
+  ],
+  "m:_lowrank_isqrt": [
+   16,
+   7.258
+  ],
+  "m:_lowrank_observe": [
+   4,
+   39.9642
+  ],
+  "m:_lowrank_refresh": [
+   1,
+   0.3231
+  ],
+  "m:_migrate_to_compact": [
+   1,
+   0.0572
+  ],
+  "m:_oi_U": [
+   24,
+   2.485
+  ],
+  "m:_oi_clip": [
+   8,
+   0.4241
+  ],
+  "m:_oi_commit": [
+   1,
+   3.8558
+  ],
+  "m:_oi_dcommit": [
+   8,
+   2.6642
+  ],
+  "m:_oi_observe": [
+   8,
+   39.117
+  ],
+  "m:_oi_orth": [
+   8,
+   20.9374
+  ],
+  "m:_oi_write_U": [
+   8,
+   1.0006
+  ],
+  "m:_polar_pair": [
+   4,
+   6.0553
+  ],
+  "m:_pq_fill": [
+   1,
+   0.015
+  ],
+  "m:_pq_observe": [
+   1,
+   0.011
+  ],
+  "m:_pq_select_cv": [
+   1,
+   0.0004
+  ],
+  "m:_rdinv": [
+   16,
+   0.2796
+  ],
+  "m:_rdinv_side": [
+   8,
+   0.2625
+  ],
+  "m:_refresh_due": [
+   8,
+   0.1168
+  ],
+  "m:_small_side_sides": [
+   4,
+   0.0121
+  ],
+  "m:_store": [
+   24,
+   0.0159
+  ],
+  "m:_validate_factorwise_shadow_config": [
+   1,
+   0.0086
+  ],
+  "op_gather": [
+   4,
+   4.9245
+  ],
+  "op_polar": [
+   4,
+   6.0601
+  ],
+  "op_unwhiten": [
+   4,
+   4.6417
+  ],
+  "op_whiten": [
+   4,
+   4.4763
+  ]
+ },
+ "steps": [
+  {
+   "cpu_ms": 82.69416,
+   "launches": 3148,
+   "syncs": {
+    "cudaMemcpyAsync": [
+     73,
+     0.5006720000000001
+    ],
+    "cudaStreamSynchronize": [
+     1,
+     18.605062999999998
+    ],
+    "cudaDeviceSynchronize": [
+     2,
+     0.310483
+    ]
+   },
+   "gpu_ms": 76.62704400000001,
+   "gpu_span_ms": 81.68355078125
+  },
+  {
+   "cpu_ms": 83.460719,
+   "launches": 3148,
+   "syncs": {
+    "cudaMemcpyAsync": [
+     73,
+     0.6081310000000001
+    ],
+    "cudaStreamSynchronize": [
+     1,
+     18.564522
+    ],
+    "cudaDeviceSynchronize": [
+     2,
+     0.29305499999999995
+    ]
+   },
+   "gpu_ms": 76.68211699999964,
+   "gpu_span_ms": 82.424609375
+  },
+  {
+   "cpu_ms": 82.752278,
+   "launches": 3148,
+   "syncs": {
+    "cudaMemcpyAsync": [
+     73,
+     0.5023049999999999
+    ],
+    "cudaStreamSynchronize": [
+     1,
+     18.615209999999998
+    ],
+    "cudaDeviceSynchronize": [
+     2,
+     0.30082700000000007
+    ]
+   },
+   "gpu_ms": 77.00459900000001,
+   "gpu_span_ms": 81.7663671875
+  }
+ ],
+ "window_gpu_busy_ms_per_step": 415.8879036458333,
+ "window_kernel_sum_ms_per_step": 415.887812666667,
+ "cuda_by_path": {
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 8.855402666666683,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 7.911914666666665,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 6.844792666666653,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 5.004703333333328,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 4.023136333333334,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 3.7881439999999946,
+  "m:_cw_apply_grouped/s:op_gather": 3.6347663333333324,
+  "m:_oi_commit/m:_oi_dcommit": 2.6219870000000047,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 2.4775546666666655,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 2.2932589999999986,
+  "m:_cw_apply_grouped/s:cw_basis_proj": 1.8839733333333328,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 1.8131163333333336,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 1.7028759999999998,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": 1.483099333333333,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step": 1.4224486666666671,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 1.2248270000000003,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:op_gather": 1.2244946666666663,
+  "m:_cw_apply_grouped": 1.1149053333333336,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 1.0662139999999998,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 0.9710220000000002,
+  "m:_oi_commit/m:_oi_write_U": 0.9658589999999998,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj": 0.9321003333333329,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 0.8468186666666666,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:_foreach_add_cast": 0.8169400000000003,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 0.797123,
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_gram_mm": 0.7946486666666666,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": 0.7389683333333332,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 0.7246106666666666,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams": 0.7000676666666663,
+  "m:_cw_apply_grouped/f:merged_fro_step": 0.6141483333333331,
+  "m:_cw_apply_grouped/f:_foreach_add_cast": 0.5830216666666664,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step": 0.517836,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 0.47803899999999977,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten": 0.44939899999999994,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": 0.4176656666666667,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": 0.3992973333333333,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:_foreach_add_cast": 0.37648233333333325,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": 0.3762253333333334,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 0.36813999999999997,
+  "m:_cw_apply_grouped/s:cw_curv_grams": 0.30447066666666667,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten": 0.3017506666666666,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams": 0.28076966666666664,
+  "m:_cw_apply_grouped/m:_lowrank_group/m:_oi_U": 0.27476366666666663,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten": 0.25280033333333335,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe": 0.220502,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten": 0.21700299999999997,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": 0.20374499999999998,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": 0.19812366666666664,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": 0.19061399999999998,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 0.18646333333333343,
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_merged_fro_tail": 0.1489070000000001,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 0.09329099999999999,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 0.09315566666666666,
+  "m:_cw_apply_grouped/m:_rdinv_side/m:_rdinv": 0.07902099999999995,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": 0.07498699999999991,
+  "m:_oi_commit": 0.07024100000000001,
+  "m:_cw_apply_grouped/m:_rdinv_side": 0.06837399999999999,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": 0.06097133333333332,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 0.053109,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 0.026783,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 0.02618633333333333,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side/m:_rdinv": 0.025535999999999993,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side": 0.020725666666666667,
+  "m:_cw_apply_grouped/m:_lowrank_group": 0.01956166666666667,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group": 0.009748666666666664,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group": 0.009620666666666666
+ },
+ "launch_by_path": {
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 568.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 316.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 284.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": 284.0,
+  "m:_oi_commit/m:_oi_dcommit": 192.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 158.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": 158.0,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 94.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 84.0,
+  "m:_cw_apply_grouped/f:_foreach_add_cast": 66.0,
+  "m:_cw_apply_grouped": 59.0,
+  "m:_cw_apply_grouped/m:_rdinv_side/m:_rdinv": 54.0,
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_merged_fro_tail": 52.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 47.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": 47.0,
+  "m:_cw_apply_grouped/s:op_gather": 42.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 42.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": 42.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 36.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:_foreach_add_cast": 33.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj": 31.0,
+  "m:_cw_apply_grouped/m:_rdinv_side": 30.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": 26.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": 26.0,
+  "m:_cw_apply_grouped/f:merged_fro_step": 22.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams": 20.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj": 19.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 18.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side/m:_rdinv": 18.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": 18.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:_foreach_add_cast": 18.0,
+  "m:_cw_apply_grouped/m:_lowrank_group": 16.0,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 16.0,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 16.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:op_gather": 14.0,
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_gram_mm": 12.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step": 11.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step": 11.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams": 10.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side": 10.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams": 10.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": 8.0,
+  "m:_oi_commit/m:_oi_write_U": 8.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": 6.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": 6.0,
+  "m:_cw_apply_grouped/m:_lowrank_group/m:_oi_U": 4.0,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten": 4.0,
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten": 4.0,
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe": 4.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 4.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": 4.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": 2.0,
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": 2.0,
+  "m:_oi_commit": 2.0
+ },
+ "sync_by_path": {
+  "m:_oi_commit | cudaStreamSynchronize": [
+   1.0,
+   18.594931666666664
+  ],
+  "m:_lowrank_refresh | cudaDeviceSynchronize": [
+   2.0,
+   0.301455
+  ],
+  "m:_oi_commit | cudaMemcpyAsync": [
+   33.0,
+   0.1562906666666667
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync": [
+   8.0,
+   0.08775066666666666
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync": [
+   4.0,
+   0.08010566666666667
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync": [
+   8.0,
+   0.061449333333333314
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2 | cudaMemcpyAsync": [
+   4.0,
+   0.04318266666666666
+  ],
+  "m:_oi_commit/m:_oi_write_U | cudaMemcpyAsync": [
+   8.0,
+   0.03767566666666666
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync": [
+   4.0,
+   0.03755333333333333
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip | cudaMemcpyAsync": [
+   4.0,
+   0.033027999999999995
+  ]
+ },
+ "kern_by_path": {
+  "m:_cw_apply_grouped/s:op_gather": [
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_",
+    1.4981186666666662
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.8132399999999997
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_contig<at:",
+    0.4780926666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.43807133333333337
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.40724366666666667
+   ]
+  ],
+  "m:_cw_apply_grouped": [
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.4022319999999998
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.320097
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.23459333333333326
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunc",
+    0.10793566666666665
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.021973
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::reciproc",
+    0.007796666666666665
+   ]
+  ],
+  "m:_cw_apply_grouped/m:_rdinv_side/m:_rdinv": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.027520999999999997
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.022431666666666673
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.006431333333333335
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.0059299999999999995
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.005921666666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.005823999999999998
+   ]
+  ],
+  "m:_cw_apply_grouped/m:_rdinv_side": [
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.04159966666666666
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.008128333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.006506999999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.006176333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.005962666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/m:_lowrank_group/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.27476366666666663
+   ]
+  ],
+  "m:_cw_apply_grouped/m:_lowrank_group": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.007840333333333331
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.007690333333333334
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.004031
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.3017506666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.33228966666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.2837776666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nt_al",
+    0.1767043333333333
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.14996299999999999
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.02828733333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    1.4762520000000001
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.49718599999999996
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nt_al",
+    0.09352566666666667
+   ],
+   [
+    "triton_poi_fused_clone_7",
+    0.024555
+   ],
+   [
+    "triton_poi_fused_cat_mul_pow_2",
+    0.020053333333333333
+   ],
+   [
+    "triton_poi_fused_add_mul_5",
+    0.019722666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.33910599999999996
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.22412966666666667
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.19179833333333332
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tt_al",
+    0.16066199999999997
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.15051799999999999
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_picard/s:op_unwhiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.25280033333333335
+   ]
+  ],
+  "m:_cw_apply_grouped/f:merged_fro_step": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.36137766666666665
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.14202766666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.10039500000000001
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::neg_kern",
+    0.004118
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.003958
+   ],
+   [
+    "Memset (Device)",
+    0.0022719999999999997
+   ]
+  ],
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_gram_mm": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.5952769999999998
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nt_al",
+    0.10057666666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tt_al",
+    0.098795
+   ]
+  ],
+  "m:_cw_apply_grouped/f:merged_fro_step/f:_merged_fro_tail": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.06479966666666667
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.046187000000000006
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.011785999999999998
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.007806999999999996
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::sqrt_ker",
+    0.006869999999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.005919999999999999
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.23606533333333335
+   ],
+   [
+    "void at::native::reduce_kernel<128, 4, at::native::ReduceOp<float, at:",
+    0.030303999999999998
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.020768333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.006144000000000001
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.006144
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.005044999999999999
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFu",
+    0.220502
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.7594899999999998
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    0.717954
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    0.6758426666666667
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.5602893333333334
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.3341236666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.2649163333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.47803899999999977
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.018367666666666664
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.015061666666666668
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.004373666666666667
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.004020999999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.0039889999999999995
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.003946333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": [
+   [
+    "void batch_trsm_left_kernel<float, 64, 4, 3, false, false, false>(cubl",
+    2.633449333333333
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    1.3619896666666667
+   ],
+   [
+    "void potrf_cta_lower_batch<float, float, 16>(int, int, int, float**, u",
+    0.6458606666666689
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    0.3823363333333333
+   ],
+   [
+    "void potrf_syrk_T16_nc_kernel<float, 5, 4, 4, 5, 4>(int, int, int, int",
+    0.3202029999999997
+   ],
+   [
+    "void magma_sgemmEx_kernel<float, float, float, false, false, 6, 3, 5, ",
+    0.3156819999999999
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": [
+   [
+    "void at::native::radixSortKVInPlace<2, -1, 32, 32, float, long, unsign",
+    0.063862
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.023489000000000003
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.019434000000000003
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.013760333333333333
+   ],
+   [
+    "void at::native::tensor_kernel_scan_innermost_dim<float, std::plus<flo",
+    0.010943999999999999
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_",
+    0.008713666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/f:_foreach_add_cast": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.32201733333333316
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.2610043333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.6432346666666666
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.5755109999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.43679066666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunc",
+    0.21083833333333338
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.007007666666666666
+   ],
+   [
+    "void at::native::indexFuncLargeIndex<float, long, unsigned int, 1, 1, ",
+    0.002869
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.3762253333333334
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_lowrank_group": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.0038716666666666665
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.0038183333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.002058666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.44939899999999994
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.6395116666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nt_alig",
+    0.49008166666666664
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.4848446666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.07432566666666666
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.014112333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    1.0359059999999998
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.5053566666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_alig",
+    0.4180176666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nt_alig",
+    0.40156966666666666
+   ],
+   [
+    "triton_poi_fused_clone_7",
+    0.012458666666666667
+   ],
+   [
+    "triton_poi_fused_cat_mul_pow_2",
+    0.012437
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.6877463333333332
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.48528233333333326
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tt_alig",
+    0.4675003333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.09683233333333333
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.07575499999999999
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.4176656666666667
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.753795
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.346583
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.31568133333333337
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0024746666666666667
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::neg_kern",
+    0.0022826666666666664
+   ],
+   [
+    "Memset (Device)",
+    0.001632
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tt_alig",
+    0.44621
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nt_alig",
+    0.4064656666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_alig",
+    0.40242300000000003
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.22800066666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.03246966666666666
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.023349333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.006005333333333332
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.003925333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::sqrt_ker",
+    0.0034346666666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.0029546666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.43530800000000003
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.23724933333333334
+   ],
+   [
+    "void at::native::reduce_kernel<128, 4, at::native::ReduceOp<float, at:",
+    0.015071999999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.004992
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.003915333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.003531
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFu",
+    0.3992973333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    1.257082
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    1.2007623333333335
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    1.1367403333333335
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    1.0559296666666667
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.958553
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.6734443333333335
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.7246106666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.010059
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.0067519999999999985
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.0022933333333333334
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.0019939999999999997
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0019626666666666664
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.001941333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": [
+   [
+    "void batch_trsm_left_kernel<float, 64, 4, 3, false, false, false>(cubl",
+    3.825838333333332
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    2.1132556666666664
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.7155756666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    0.6501039999999999
+   ],
+   [
+    "void magma_sgemmEx_kernel<float, float, float, false, false, 6, 3, 5, ",
+    0.5712656666666666
+   ],
+   [
+    "void potrf_cta_lower_batch<float, float, 16>(int, int, int, float**, u",
+    0.32221899999999976
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": [
+   [
+    "void at::native::radixSortKVInPlace<2, -1, 32, 32, float, long, unsign",
+    0.03184033333333333
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.011691
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.009771
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.006879666666666667
+   ],
+   [
+    "void at::native::tensor_kernel_scan_innermost_dim<float, std::plus<flo",
+    0.005493666666666666
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_",
+    0.004351666666666667
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/f:_foreach_add_cast": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.6972066666666669
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.11973333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:op_gather": [
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_",
+    0.45830499999999996
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.2937506666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.16480033333333333
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_contig<at:",
+    0.161014
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.14662466666666665
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side/m:_rdinv": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.008821333333333334
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.006954666666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.002176
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.001994333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.001973333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0019629999999999995
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/m:_rdinv_side": [
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.012042666666666667
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.0025923333333333336
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0020906666666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.0020369999999999997
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.001963
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.31625699999999995
+   ],
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.2997133333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.20294533333333334
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunc",
+    0.10264600000000002
+   ],
+   [
+    "void at::native::indexFuncSmallIndex<float, long, unsigned int, 1, 1, ",
+    0.008586666666666666
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.001952
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.19812366666666664
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/m:_lowrank_group": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.0038179999999999993
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.003786333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.002016333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.21700299999999997
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_whiten/m:_lowrank_isqrt": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.29343033333333324
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nn_alig",
+    0.229953
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.15617133333333333
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_nt_ali",
+    0.07233066666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.036939
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.008298666666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_polar/m:_polar_pair/f:msign_gram_shared": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.6430319999999999
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_alig",
+    0.3346146666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_nt_ali",
+    0.06695466666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_tn_ali",
+    0.06489666666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.047968333333333335
+   ],
+   [
+    "triton_red_fused_sum_0",
+    0.0066879999999999995
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten/m:_lowrank_isqrt": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.276065
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_nn_alig",
+    0.22859866666666664
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_tn_al",
+    0.157355
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.07635166666666666
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_tt_ali",
+    0.07169066666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x128_32x3_nn_al",
+    0.03675766666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_picard/s:op_unwhiten": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.19061399999999998
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.3305186666666666
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.13508266666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.043498666666666665
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::neg_kern",
+    0.005109333333333334
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.002005333333333333
+   ],
+   [
+    "Memset (Device)",
+    0.0016213333333333331
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_gram_mm": [
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_alig",
+    0.5449943333333332
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_tn_ali",
+    0.06532299999999999
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_nt_ali",
+    0.06476833333333333
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_128x64_32x4_tt_ali",
+    0.06388266666666666
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:merged_fro_step/f:_merged_fro_tail": [
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.023039999999999995
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.018602666666666663
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.006187333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.003871999999999999
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::sqrt_ker",
+    0.003477666666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.002922333333333333
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.20116366666666666
+   ],
+   [
+    "void at::native::reduce_kernel<128, 4, at::native::ReduceOp<float, at:",
+    0.059051
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.009898333333333332
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.003989666666666666
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0037333333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.0029336666666666665
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFu",
+    0.20374499999999998
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe": [
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    0.6700506666666667
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.5683106666666666
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.5598640000000001
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    0.53693
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.31455200000000005
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.3123
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_U": [
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.36813999999999997
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_rdinv": [
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.009344666666666668
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.006965
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::rsqrt_ke",
+    0.002229333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::compare_",
+    0.001994333333333333
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.0019939999999999997
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFu",
+    0.0019843333333333327
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_orth/m:_cholqr2": [
+   [
+    "void batch_trsm_left_kernel<float, 64, 4, 3, false, false, false>(cubl",
+    1.994408666666667
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nt_align1>(cutl",
+    1.319663666666667
+   ],
+   [
+    "void potrf_cta_lower_batch<float, float, 16>(int, int, int, float**, u",
+    0.32006799999999974
+   ],
+   [
+    "void cutlass::Kernel2<cutlass_80_simt_sgemm_128x32_8x5_nn_align1>(cutl",
+    0.30071666666666663
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.28175066666666665
+   ],
+   [
+    "void magma_sgemmEx_kernel<float, float, float, false, false, 6, 3, 5, ",
+    0.24691399999999997
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/s:cw_curv_grams/m:_lowrank_observe/m:_oi_observe/m:_oi_clip": [
+   [
+    "void at::native::radixSortKVInPlace<2, -1, 32, 32, float, long, unsign",
+    0.032021666666666664
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.011466666666666663
+   ],
+   [
+    "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+    0.009515333333333332
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.0070403333333333325
+   ],
+   [
+    "void at::native::tensor_kernel_scan_innermost_dim<float, std::plus<flo",
+    0.0054080000000000005
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_aligned16_",
+    0.0043743333333333325
+   ]
+  ],
+  "m:_cw_apply_grouped/s:cw_basis_proj/s:cw_basis_proj/f:_foreach_add_cast": [
+   [
+    "void at::native::(anonymous namespace)::multi_tensor_apply_kernel<at::",
+    0.2597666666666667
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.11671566666666668
+   ]
+  ],
+  "m:_oi_commit/m:_oi_dcommit": [
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+    0.8364319999999998
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+    0.8230653333333331
+   ],
+   [
+    "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+    0.7608236666666662
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::",
+    0.08386166666666663
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+    0.040714999999999994
+   ],
+   [
+    "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+    0.03030499999999999
+   ]
+  ],
+  "m:_oi_commit": [
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.06005433333333335
+   ],
+   [
+    "void at::native::(anonymous namespace)::CatArrayBatchedCopy_contig<at:",
+    0.007488
+   ],
+   [
+    "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::",
+    0.0019839999999999997
+   ],
+   [
+    "Memcpy DtoH (Device -> Pinned)",
+    0.0007146666666666666
+   ]
+  ],
+  "m:_oi_commit/m:_oi_write_U": [
+   [
+    "void at::native::vectorized_elementwise_kernel<8, at::native::bfloat16",
+    0.7041406666666666
+   ],
+   [
+    "Memcpy DtoD (Device -> Device)",
+    0.2617183333333333
+   ]
+  ]
+ }
+}

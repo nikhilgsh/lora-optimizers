@@ -1,0 +1,13 @@
+# PURPOSE: arm T2 of the coherent-rule training test: the per-update tracker plus the criterion's diagonal per update (--lowrank_track oi --lowrank_track_diag: step in log D from (Y M)_jj = 1 divided by the diagonal of its curvature, with the derived guard g_j = max(H_j, rho h_j); stops on any nonfinite value), llama32 openmath r256 b16 to step 600, same seed and launcher as the on-disk arms; every block of the metric then comes from the one criterion
+# REUSE_CHECK: results/dmm_short/kl_k3.out is the tracker at polon's diagonal (not rerun); results/online_linear holds the replay of the diagonal step on six sides of one layer, scored on the quadratic objective; no training run has moved the diagonal by the criterion; derivation considered: Theorem 2(d) gives the diagonal's condition but the two criteria's diagonal conditions differ in sign of slope on up_proj.B (+.74 against -.87), so the loss effect cannot be derived from the replay's score
+# PREDICTION: eval loss identical to kl_k3 at step 100 up to the rerun range (the diagonal first applies at step 66) and within 0.002 of kl_k3 at 200..600 (0.5109/0.4948/0.4824/0.4733/0.4655), sign not predicted; guard_frac below 0.01 by module kind; no nonfinite stop (the unstabilized step diverged on q_proj.B by replay step 300; if this arm stops, the stabilized form is not enough either)
+# COST_CUTS: seeds=1; steps=600 (the horizon of the on-disk references); amortize=references on disk, not rerun; one_run=evals, track_oi levels / held-out scale / guard counts / diagonal drift and forward estimates from the same run; downscale=none (compared with references at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:50:00
+--job-name=coh_t2
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t2 600 --lowrank_forward_est --lowrank_track oi --lowrank_track_diag --lowrank_track_log_every 100

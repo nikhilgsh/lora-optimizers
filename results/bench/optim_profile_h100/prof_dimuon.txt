@@ -1,0 +1,34 @@
+# arm=dimuon type=Dimuon optimizer=dimuon-lora
+# kernel launches per step: 1303
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                   Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                             Optimizer.step#Dimuon.step         0.00%       0.000us         0.00%       0.000us       0.000us     339.820ms       109.49%     339.820ms      33.982ms            10  
+                             Optimizer.step#Dimuon.step        15.52%      55.470ms        91.26%     326.084ms      32.608ms       0.000us         0.00%     299.058ms      29.906ms            10  
+                                            aten::copy_         6.26%      22.358ms        16.78%      59.945ms       8.134us      83.644ms        26.95%      83.647ms      11.350us          7370  
+                                              aten::mul         1.03%       3.670ms         1.67%       5.976ms      11.952us      73.375ms        23.64%      73.375ms     146.750us           500  
+                                          aten::baddbmm         2.25%       8.049ms         4.58%      16.355ms      32.710us      33.760ms        10.88%      58.503ms     117.006us           500  
+                                               aten::to         0.51%       1.817ms         9.19%      32.838ms       4.711us       0.000us         0.00%      40.360ms       5.791us          6970  
+                                         aten::_to_copy         1.48%       5.277ms         8.68%      31.020ms      12.979us       0.000us         0.00%      40.360ms      16.887us          2390  
+                         Memcpy DtoD (Device -> Device)         0.00%       0.000us         0.00%       0.000us       0.000us      35.760ms        11.52%      35.760ms       7.224us          4950  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      35.501ms        11.44%      35.501ms     177.506us           200  
+void at::native::unrolled_elementwise_kernel<at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us      28.907ms         9.31%      28.907ms      12.623us          2290  
+              nvjet_hsh_256x128_64x4_1x2_h_bx_coopA_NNT         0.00%       0.000us         0.00%       0.000us       0.000us      27.437ms         8.84%      27.437ms     152.430us           180  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      22.697ms         7.31%      22.697ms     113.484us           200  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      18.846ms         6.07%      18.846ms      16.107us          1170  
+                                            aten::clone         2.31%       8.265ms        16.35%      58.414ms      13.039us       0.000us         0.00%      18.544ms       4.139us          4480  
+                                             aten::add_         2.42%       8.664ms         5.37%      19.188ms       8.566us      18.228ms         5.87%      18.235ms       8.141us          2240  
+                                              aten::div         0.42%       1.504ms         0.66%       2.346ms      11.732us      17.514ms         5.64%      17.514ms      87.568us           200  
+void at::native::elementwise_kernel<128, 2, at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us      17.514ms         5.64%      17.514ms      87.568us           200  
+                                            aten::stack         0.13%     455.108us         0.80%       2.844ms      28.436us       0.000us         0.00%      15.374ms     153.740us           100  
+                                              aten::cat         0.50%       1.769ms         0.64%       2.295ms      22.952us      15.374ms         4.95%      15.374ms     153.740us           100  
+void at::native::(anonymous namespace)::CatArrayBatc...         0.00%       0.000us         0.00%       0.000us       0.000us      15.374ms         4.95%      15.374ms     153.740us           100  
+void at::native::vectorized_elementwise_kernel<4, at...         0.00%       0.000us         0.00%       0.000us       0.000us      15.177ms         4.89%      15.177ms     151.773us           100  
+                                           aten::matmul         0.41%       1.453ms         3.20%      11.420ms      45.678us       0.000us         0.00%      14.732ms      58.926us           250  
+                                              aten::bmm         1.32%       4.729ms         1.74%       6.221ms      24.886us      14.732ms         4.75%      14.732ms      58.926us           250  
+                               aten::linalg_vector_norm         0.58%       2.077ms         0.98%       3.485ms      23.234us      14.220ms         4.58%      14.220ms      94.798us           150  
+void at::native::reduce_kernel<512, 1, at::native::R...         0.00%       0.000us         0.00%       0.000us       0.000us      14.088ms         4.54%      14.088ms      93.920us           150  
+-------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 357.298ms
+Self CUDA time total: 310.361ms
+

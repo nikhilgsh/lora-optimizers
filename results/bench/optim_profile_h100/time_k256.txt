@@ -1,0 +1,2 @@
+# arm=k256 type=LowRankCurvatureWhitenLoRA optimizer=kl-lowrank-polar-lora
+{"arm": "k256", "median_s": 0.1808, "mean_s": 0.1809, "max_s": 0.1831, "persistent_GiB": 3.433, "peak_GiB": 7.242}

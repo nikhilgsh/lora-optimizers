@@ -1,0 +1,13 @@
+# PURPOSE: read-only profile of the kl-lowrank-polar-lora optimizer step (full-Phi tracker path, oi tracker) at B16: per-component CUDA time, host syncs, kernel launches, optimizer step vs training step
+# REUSE_CHECK: no on-disk optim_step_time/torch.profiler record exists for this tracker configuration (lowrank_track oi, u_dtype bf16, stride 1, delta 1e-8) on rtxblackwell; derivation considered: component costs cannot be derived from eval logs, which carry only tokens_per_sec
+# PREDICTION: optimizer step 15-35% of the training step at B16 and a larger share at B4; tracker QR + polar express dominate the step
+# COST_CUTS: seeds=1; steps=60 (median over steps 40-60, profiler on 3 steps); amortize=one model load and compile per unit; one_run=timing, profiler and sync counts from the same run; downscale=none (production shapes are the question)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=01:00:00
+--job-name=prof_b16
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; sleep 3500

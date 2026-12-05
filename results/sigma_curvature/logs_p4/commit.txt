@@ -1,0 +1,14 @@
+88ca8be7ac144c3f0fc89ca2d349468f641ef421
+ M scripts/diag/conditioner_swap.py
+ M scripts/diag/rside_conditioning.py
+?? scripts/diag/branch_budget_efficiency.py
+?? scripts/diag/care_aux_probe.py
+?? scripts/diag/frozen_metric.py
+?? scripts/diag/frozen_metric_score.py
+?? scripts/diag/lora_saved_bytes.py
+?? scripts/diag/rebalance_ab_split.py
+?? scripts/diag/rebalance_direction.py
+?? scripts/diag/tail_rule_toy.py
+?? scripts/diag/toy_alignment.py
+?? scripts/diag/toy_sf_polar.py
+?? scripts/diag/toy_sf_polar_fast.py

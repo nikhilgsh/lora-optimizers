@@ -1,0 +1,4 @@
+bash /mnt/home/nghosh/.tmp_scripts/qwen_ema_center_worker.sh 256 /mnt/ceph/users/nghosh/lora_ckpt/e9_drained_adapters_qwen05/task_3
+bash /mnt/home/nghosh/.tmp_scripts/llama_ema_worker.sh polora 16 1e-2
+bash /mnt/home/nghosh/.tmp_scripts/llama_ema_worker.sh polora 32 1e-2
+bash /mnt/home/nghosh/.tmp_scripts/llama_ema_worker.sh polora 64 1e-2

@@ -1,0 +1,74 @@
+{
+ "args": {
+  "adapters": "T1000_r256:/mnt/ceph/users/nghosh/lora_ckpt/e16_tscan/r256_T1000_S0.036_b0.99.safetensors,T2000_r256:/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r256_S0.036_b0.99.safetensors,T4000_r256:/mnt/ceph/users/nghosh/lora_ckpt/e16_tscan/r256_T4000_S0.036_b0.99.safetensors,T1000_r16:/mnt/ceph/users/nghosh/lora_ckpt/e16_tscan/r16_T1000_S0.036_b0.99.safetensors,T2000_r16:/mnt/ceph/users/nghosh/lora_ckpt/e12_frob_ema/r16_S0.036_b0.99.safetensors",
+  "out": "results/assumption_tests/llama_S0.036/tscan/curvature_along.json",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "n_seq": 4
+ },
+ "EPS": 0.02,
+ "N_RANDOM": 2,
+ "results": {
+  "T1000_r256": {
+   "adapter_vHv_per_token": 0.31396716728470137,
+   "random_vHv_per_token": 0.09591062211597405,
+   "random_spread": [
+    0.09099427690987773,
+    0.10082696732207039
+   ],
+   "rho": 3.2735390549865873,
+   "delta_fro": 39.46393444301643,
+   "tokens": 5582,
+   "rho_same_spectrum": 3.53069952433913
+  },
+  "T2000_r256": {
+   "adapter_vHv_per_token": 0.33629914040806386,
+   "random_vHv_per_token": 0.158682914414059,
+   "random_spread": [
+    0.1568963854853631,
+    0.1604694433427549
+   ],
+   "rho": 2.1193153758856624,
+   "delta_fro": 56.57594650570805,
+   "tokens": 5582,
+   "rho_same_spectrum": 2.1635070006977175
+  },
+  "T4000_r256": {
+   "adapter_vHv_per_token": 0.3553355977937595,
+   "random_vHv_per_token": 0.23342170564985668,
+   "random_spread": [
+    0.22678292416962445,
+    0.2400604871300889
+   ],
+   "rho": 1.5222902977445434,
+   "delta_fro": 79.10990697330372,
+   "tokens": 5582,
+   "rho_same_spectrum": 1.5776687715307636
+  },
+  "T1000_r16": {
+   "adapter_vHv_per_token": 0.2727842095162184,
+   "random_vHv_per_token": 0.07241586475379148,
+   "random_spread": [
+    0.07198681723725535,
+    0.07284491227032762
+   ],
+   "rho": 3.766912270448807,
+   "delta_fro": 41.19242893647884,
+   "tokens": 5582,
+   "rho_same_spectrum": 3.710482984436632
+  },
+  "T2000_r16": {
+   "adapter_vHv_per_token": 0.3296384684973744,
+   "random_vHv_per_token": 0.12073205355374628,
+   "random_spread": [
+    0.12115379560382424,
+    0.12031031150366832
+   ],
+   "rho": 2.7303309998833845,
+   "delta_fro": 59.273782323093464,
+   "tokens": 5582,
+   "rho_same_spectrum": 2.6547986623282136
+  }
+ }
+}

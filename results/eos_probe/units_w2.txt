@@ -1,0 +1,4 @@
+lin_cand_lr0.12 4500
+lin_cand_l1_lr0.12 4500
+lin_cand_lr0.12 6000
+lin_cand_l1_lr0.12 6000

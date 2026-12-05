@@ -1,0 +1,8 @@
+torch: 2.13.0+cu129 (123.5 s)
+triton: 3.7.1 (7.997 s)
+transformers: 4.57.1 (161.6 s)
+peft:  (240.0 s)
+datasets: 5.0.0 (54.60 s)
+safetensors: 0.8.0 (1.308 s)
+accelerate: 1.14.0 (55.01 s)
+lora_playground.train: ModuleNotFoundError: No module named 'ml_utils' (104.5 s)

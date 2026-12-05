@@ -1,0 +1,33 @@
+a_crit(mu=0.9, om=0.9) = 13.5714   total 882.9s
+
+# longsweep: tuned loss / tuned eta per mode; Rule D noise fractions at mid-run (loss-proxy and step-energy weighted, per side r and d)
+N=131072  B=8    T=16384  fixed_p0       loss=0.30726 eta=0.01358 edge=False
+N=131072  B=8    T=16384  fixed_p0.5     loss=0.30504 eta=0.01742 edge=False
+N=131072  B=8    T=16384  refit_p0.25    loss=0.30743 eta=0.01357 edge=False  f_w(r,d)=0.999,0.997  f_e(r,d)=1.000,1.000
+N=131072  B=8    T=16384  refitB0_p0.25  loss=0.308 eta=0.01359 edge=False  f_w(r,d)=0.999,0.997  f_e(r,d)=1.000,1.000
+N=131072  B=8    T=16384  refit_p0.5     loss=0.30757 eta=0.01357 edge=False  f_w(r,d)=0.999,0.997  f_e(r,d)=1.000,1.000
+N=131072  B=8    T=16384  refitB0_p0.5   loss=0.30923 eta=0.01381 edge=False  f_w(r,d)=0.999,0.997  f_e(r,d)=1.000,1.000
+N=131072  B=32   T=4096   fixed_p0       loss=0.29749 eta=0.02876 edge=False
+N=131072  B=32   T=4096   fixed_p0.5     loss=0.30438 eta=0.03602 edge=False
+N=131072  B=32   T=4096   refit_p0.25    loss=0.29843 eta=0.0288 edge=False  f_w(r,d)=0.997,0.992  f_e(r,d)=0.998,0.998
+N=131072  B=32   T=4096   refitB0_p0.25  loss=0.29843 eta=0.0288 edge=False  f_w(r,d)=0.997,0.992  f_e(r,d)=0.998,0.998
+N=131072  B=32   T=4096   refit_p0.5     loss=0.30276 eta=0.03274 edge=False  f_w(r,d)=0.997,0.992  f_e(r,d)=0.998,0.998
+N=131072  B=32   T=4096   refitB0_p0.5   loss=0.30276 eta=0.03274 edge=False  f_w(r,d)=0.997,0.992  f_e(r,d)=0.998,0.998
+N=131072  B=128  T=1024   fixed_p0       loss=0.30204 eta=0.06067 edge=False
+N=131072  B=128  T=1024   fixed_p0.5     loss=0.36518 eta=0.08718 edge=False
+N=131072  B=128  T=1024   refit_p0.25    loss=0.3233 eta=0.07053 edge=False  f_w(r,d)=0.971,0.933  f_e(r,d)=0.981,0.986
+N=131072  B=128  T=1024   refitB0_p0.25  loss=0.30445 eta=0.06201 edge=False  f_w(r,d)=0.981,0.950  f_e(r,d)=0.987,0.988
+N=131072  B=128  T=1024   refit_p0.5     loss=0.66536 eta=0.3162 edge=True  f_w(r,d)=0.946,0.913  f_e(r,d)=0.966,0.969
+N=131072  B=128  T=1024   refitB0_p0.5   loss=0.36985 eta=0.116 edge=False  f_w(r,d)=0.975,0.929  f_e(r,d)=0.981,0.983
+N=262144  B=32   T=8192   fixed_p0       loss=0.16995 eta=0.01879 edge=False
+N=262144  B=32   T=8192   fixed_p0.5     loss=0.16513 eta=0.02073 edge=False
+N=262144  B=32   T=8192   refit_p0.25    loss=0.16992 eta=0.01877 edge=False  f_w(r,d)=0.999,0.995  f_e(r,d)=0.999,0.999
+N=262144  B=32   T=8192   refitB0_p0.25  loss=0.16992 eta=0.01877 edge=False  f_w(r,d)=0.999,0.995  f_e(r,d)=0.999,0.999
+N=262144  B=32   T=8192   refit_p0.5     loss=0.17111 eta=0.01953 edge=False  f_w(r,d)=0.999,0.995  f_e(r,d)=0.999,0.999
+N=262144  B=32   T=8192   refitB0_p0.5   loss=0.17111 eta=0.01953 edge=False  f_w(r,d)=0.999,0.995  f_e(r,d)=0.999,0.999
+N=262144  B=128  T=2048   fixed_p0       loss=0.17239 eta=0.03911 edge=False
+N=262144  B=128  T=2048   fixed_p0.5     loss=0.19037 eta=0.04759 edge=False
+N=262144  B=128  T=2048   refit_p0.25    loss=0.17949 eta=0.04125 edge=False  f_w(r,d)=0.993,0.983  f_e(r,d)=0.996,0.996
+N=262144  B=128  T=2048   refitB0_p0.25  loss=0.17276 eta=0.03929 edge=False  f_w(r,d)=0.994,0.984  f_e(r,d)=0.996,0.996
+N=262144  B=128  T=2048   refit_p0.5     loss=0.33064 eta=0.2083 edge=False  f_w(r,d)=0.975,0.948  f_e(r,d)=0.983,0.983
+N=262144  B=128  T=2048   refitB0_p0.5   loss=0.18825 eta=0.06263 edge=False  f_w(r,d)=0.990,0.976  f_e(r,d)=0.994,0.994

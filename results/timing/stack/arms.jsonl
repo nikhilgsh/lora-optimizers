@@ -1,0 +1,2 @@
+{"arm": "base", "cell": "recipe_b16", "optimizer": "kl-lowrank-polar-lora", "extra": "--cw_fold_apply --cw_mfro_gram_resync 100 --cw_stacked_state --cw_lowp_gemms sketch_fp16c,fold_fp16", "median_ms": 30.477, "min_ms": 30.033, "finite": true, "wall_s": 206.5, "refresh_ms": []}
+{"arm": "fold", "cell": "recipe_b16", "optimizer": "kl-lowrank-polar-lora", "extra": "--cw_fold_apply --cw_mfro_gram_resync 100 --cw_stacked_state --cw_lowp_gemms sketch_fp16c,fold_fp16,fold_fused", "median_ms": 30.274, "min_ms": 28.768, "finite": true, "wall_s": 53.1, "refresh_ms": []}

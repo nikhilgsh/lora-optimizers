@@ -1,0 +1,79 @@
+{
+ "args": {
+  "adapters": "r32:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/polora_ema_r32_final.safetensors,e32:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/polora_ema_r32_b0.99.safetensors,f32:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/polora_ema_r32_b0.998.safetensors",
+  "centers": "r32,e32,f32",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 64,
+  "chunk": 1,
+  "seed": 0,
+  "profile": null,
+  "center_only": "e32,f32",
+  "mean_grad_dirs": 0,
+  "profile_units": false,
+  "random_twins": true,
+  "out": "results/llama_units/ema_center_polora_r32.json"
+ },
+ "centers": {
+  "r32": {
+   "train_loss": 0.461072004183425,
+   "adapters": {
+    "r32": {
+     "signal2": 0.0022897145002042677,
+     "sigma2": 0.07269201569828337,
+     "rho2": 0.031498844518330495,
+     "signal2_se": 0.00018205903504531673,
+     "dim": 22544384
+    },
+    "r32_rand": {
+     "signal2": 0.0020325633865742555,
+     "sigma2": 0.04647268523173793,
+     "rho2": 0.04373673215650862,
+     "signal2_se": 0.00016900522503798454,
+     "dim": 22544384
+    }
+   }
+  },
+  "e32": {
+   "train_loss": 0.45503992002711996,
+   "adapters": {
+    "r32": {
+     "signal2": 0.00045082145381622956,
+     "sigma2": 0.07078103426599971,
+     "rho2": 0.006369240835362949,
+     "signal2_se": 0.00018283866771877334,
+     "dim": 22544384
+    },
+    "r32_rand": {
+     "signal2": 0.000273884875824363,
+     "sigma2": 0.04512679190734991,
+     "rho2": 0.00606922992413637,
+     "signal2_se": 9.121798105009876e-05,
+     "dim": 22544384
+    }
+   }
+  },
+  "f32": {
+   "train_loss": 0.4592089265700907,
+   "adapters": {
+    "r32": {
+     "signal2": 0.0006708819061447092,
+     "sigma2": 0.07056013445920085,
+     "rho2": 0.009507945404109529,
+     "signal2_se": 0.00022566672611291263,
+     "dim": 22544384
+    },
+    "r32_rand": {
+     "signal2": 0.00037525948840450637,
+     "sigma2": 0.04463057936397124,
+     "rho2": 0.008408124961681333,
+     "signal2_se": 0.0001072837216814728,
+     "dim": 22544384
+    }
+   }
+  }
+ }
+}

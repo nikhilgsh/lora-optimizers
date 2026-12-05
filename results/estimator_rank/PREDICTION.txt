@@ -1,0 +1,1 @@
+Prediction (written before any rank_arms.py run): the model ranks candidate < L1 < polon(-like) in final loss, i.e. the REVERSE of training, because at the polon state it prefers undamped inverse gains (eval_ytheta: theta=0 best); the signal term favours the less-damped arms and outweighs the noise term.

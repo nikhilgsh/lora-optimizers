@@ -1,0 +1,12 @@
+{
+ "eval_doc_sup_tokens_mean": 368.875,
+ "train_docs_per_slot": 3.85,
+ "train_sup_tokens_per_slot": 1483.2125,
+ "D_docs": 3.85,
+ "D_tokens": 5.917674853800836,
+ "ratio_trHP_a_over_b": 1.9393953351379354,
+ "ratio_trPCov_b_over_a": 2.098622245481194,
+ "implied_D": 4.070058193102926,
+ "implied_residual_scalar": 1.0402409896552944,
+ "trHP_b_corrected_D_docs": 7833.042370076475
+}

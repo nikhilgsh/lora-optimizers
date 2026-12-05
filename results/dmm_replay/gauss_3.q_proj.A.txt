@@ -1,0 +1,24 @@
+## 3.q_proj.A d=2048 k=256
+step 130: candidate | measured J0, J×, optimism | Gaussian n_eff=1639: J0, J pop, optimism | Gaussian nominal n=5848: J0, J pop, optimism
+   diag |  0.866  0.863 -0.004 |  0.864  0.864 -0.000 |  0.863  0.864  0.001
+   topk |  0.316  0.313 -0.003 |  0.363  0.347 -0.016 |  0.300  0.298 -0.002
+  dense |  0.000  0.235  0.235 |  0.000  0.445  0.445 |  0.000  0.160  0.160
+  inflation λ_i / s_i:  i      |      0      1      3      7     15     31     47     63     95    127    191    255
+    measured                   |   1.03   0.99   1.01   0.99   1.09   1.16   1.16   1.21   1.21   1.19   1.24   1.13
+    Gaussian at n_eff          |   0.99   1.02   1.09   1.10   1.21   1.11   1.25   1.24   1.29   1.28   1.25   1.22
+    Gaussian at nominal n      |   0.99   1.01   1.02   1.03   1.04   1.01   1.06   1.06   1.08   1.06   1.08   1.07
+    largest single step's share|   0.09   0.09   0.08   0.09   0.09   0.08   0.10   0.10   0.10   0.09   0.09   0.10
+    participation in steps     |   18.6   18.5   18.8   18.2   18.3   18.7   18.1   17.5   18.7   18.5   17.6   18.4   (of 26 updates; a step's own top direction holds a median 0.16 of its energy)
+    (draw-to-draw spread of the model's population J: 0.001 at n_eff, 0.001 at nominal)
+step 200: candidate | measured J0, J×, optimism | Gaussian n_eff=2544: J0, J pop, optimism | Gaussian nominal n=7783: J0, J pop, optimism
+   diag |  0.860  0.863  0.004 |  0.862  0.863  0.001 |  0.863  0.863  0.000
+   topk |  0.299  0.295 -0.004 |  0.328  0.317 -0.011 |  0.286  0.284 -0.002
+  dense |  0.000  0.184  0.184 |  0.000  0.370  0.370 |  0.000  0.121  0.121
+  inflation λ_i / s_i:  i      |      0      1      3      7     15     31     47     63     95    127    191    255
+    measured                   |   1.02   1.06   1.12   1.07   1.22   1.19   1.27   1.32   1.17   1.27   1.18   1.22
+    Gaussian at n_eff          |   0.98   1.03   1.05   1.02   1.11   1.11   1.15   1.20   1.19   1.15   1.16   1.18
+    Gaussian at nominal n      |   1.00   1.01   1.01   1.02   1.02   1.03   1.04   1.07   1.05   1.06   1.05   1.06
+    largest single step's share|   0.07   0.11   0.11   0.08   0.11   0.09   0.09   0.09   0.09   0.10   0.10   0.08
+    participation in steps     |   25.3   21.7   22.0   23.7   21.3   22.9   22.4   21.9   21.9   21.4   22.4   23.3   (of 40 updates; a step's own top direction holds a median 0.16 of its energy)
+    (draw-to-draw spread of the model's population J: 0.001 at n_eff, 0.000 at nominal)
+DMM_GAUSS_OK 3.q_proj.A wall 5s

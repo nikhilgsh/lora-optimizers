@@ -1,0 +1,122 @@
+{
+ "lr": [
+  "3.4e-1"
+ ],
+ "optimizer": [
+  "kl-lowrank-polar-lora"
+ ],
+ "seed": [
+  "0"
+ ],
+ "precond_delta": [
+  "1e-4"
+ ],
+ "beta1": [
+  "0.9"
+ ],
+ "model": [
+  "meta-llama/Llama-3.2-1B"
+ ],
+ "data_dir": [
+  "data/openmath_instruct_2_2m_packed_seq2048_llama32"
+ ],
+ "lora_r": [
+  "256"
+ ],
+ "precond_method": [
+  "gram_ns"
+ ],
+ "cw_metric_init": [
+  "1e-12"
+ ],
+ "cw_solved_rho": [
+  "0"
+ ],
+ "lowrank_rank": [
+  "256"
+ ],
+ "lowrank_oversample": [
+  "64"
+ ],
+ "lowrank_refresh_every": [
+  "200"
+ ],
+ "lowrank_live_spectrum": [
+  "0"
+ ],
+ "lowrank_stagger": [
+  "1"
+ ],
+ "lowrank_innovation": [
+  "off"
+ ],
+ "lowrank_state": [
+  "compact"
+ ],
+ "lr_scheduler": [
+  "linear"
+ ],
+ "max_steps": [
+  "1125"
+ ],
+ "keep_checkpoints": [
+  "0"
+ ],
+ "warmup_steps": [
+  "0"
+ ],
+ "grad_accum": [
+  "32"
+ ],
+ "eval_every": [
+  "125"
+ ],
+ "curvature_beta": [
+  "0.99"
+ ],
+ "precond_refresh_every": [
+  "10"
+ ],
+ "center_stats": [
+  "0"
+ ],
+ "merged_fro": [
+  "1"
+ ],
+ "precond": [
+  "product"
+ ],
+ "hold_frac": [
+  "none"
+ ],
+ "decay_power": [
+  "none"
+ ],
+ "rside_switch_frac": [
+  "0.35"
+ ],
+ "rside_estimator": [
+  "none"
+ ],
+ "rside_direction": [
+  "none"
+ ],
+ "rside_switch_kind": [
+  "direction"
+ ],
+ "rside_ramp_steps": [
+  "0"
+ ],
+ "branch_from": [
+  "/mnt/ceph/users/nghosh/lora_ckpt/mfro_lowrank_lin0_rswprefix394_k256_llama32_openmath_r256_b128/task_0/ckpt_step394"
+ ],
+ "halt_after_step": [
+  "625"
+ ],
+ "eval_extra_steps": [
+  "450,550"
+ ],
+ "checkpoint_keep_fracs": [
+  "none"
+ ]
+}

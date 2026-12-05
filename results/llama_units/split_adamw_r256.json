@@ -1,0 +1,69 @@
+{
+ "args": {
+  "adapters": "r256:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/adamw_ema_r256_final.safetensors,e256:/mnt/ceph/users/nghosh/lora_ckpt/e11_llama_adapters/adamw_ema_r256_b0.99.safetensors",
+  "centers": "e256",
+  "model": "meta-llama/Llama-3.2-1B",
+  "data_dir": "data/openmath_instruct_2_2m_packed_seq2048_llama32",
+  "seq": 2048,
+  "batch": 4,
+  "accum": 4,
+  "n_steps": 64,
+  "chunk": 1,
+  "seed": 0,
+  "profile": null,
+  "center_only": "e256",
+  "mean_grad_dirs": 0,
+  "profile_units": false,
+  "random_twins": true,
+  "out": "results/llama_units/split_adamw_r256.json"
+ },
+ "centers": {
+  "e256": {
+   "train_loss": 0.4289687274158901,
+   "adapters": {
+    "r256": {
+     "signal2": 0.0004130510755447779,
+     "sigma2": 0.04065114658767301,
+     "rho2": 0.010160871468998882,
+     "signal2_se": 3.04879393851027e-05,
+     "dim": 180355072,
+     "grad_A": {
+      "signal2": 0.00026172349910419303,
+      "sigma2": 0.012857625582430698,
+      "rho2": 0.020355507898894263,
+      "signal2_se": 2.4826734210698413e-05,
+      "dim": 83886080
+     },
+     "grad_B": {
+      "signal2": 0.00015132793897859156,
+      "sigma2": 0.027794154349508663,
+      "rho2": 0.005444595905874959,
+      "signal2_se": 7.910222924974493e-06,
+      "dim": 96468992
+     }
+    },
+    "r256_rand": {
+     "signal2": 0.0011216229097882776,
+     "sigma2": 0.05724375719065196,
+     "rho2": 0.019593803146999603,
+     "signal2_se": 0.00010226613412421283,
+     "dim": 180355072,
+     "grad_A": {
+      "signal2": 0.00017778847594352768,
+      "sigma2": 0.010522404772396401,
+      "rho2": 0.01689618293433485,
+      "signal2_se": 1.7632979000068987e-05,
+      "dim": 83886080
+     },
+     "grad_B": {
+      "signal2": 0.0009438334457629237,
+      "sigma2": 0.046722636084905185,
+      "rho2": 0.020200774717585992,
+      "signal2_se": 8.551434147243722e-05,
+      "dim": 96468992
+     }
+    }
+   }
+  }
+ }
+}

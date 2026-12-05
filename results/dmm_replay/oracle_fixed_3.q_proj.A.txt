@@ -1,0 +1,37 @@
+## 3.q_proj.A d=2048 k=256   J× on fit streams (1,2) / on held-out streams (3,4); ! = not a positive definite metric
+step basis | sample weights lvl 1 | sample weights own z | oracle level (z) | oracle diag weights + level (z) | oracle full core + level (z) | dense C0 | diag only
+    65 exact | 0.349/0.345 | 0.332/0.330 | 0.331/0.329 (0.47) | 0.330/0.329 (0.80) | 0.284/0.343! (0.75) | 0.320/0.324 | 0.865   [pop level 0.75/0.82, in-sample z 0.58]
+    65 polon*| 0.388/0.380 | 0.372/0.366 | 0.371/0.365 (0.41) | 0.365/0.362! (0.96) | 0.314/0.371! (0.88) | 0.320/0.324 | 0.865   [pop level 0.90/0.98, in-sample z 0.58]
+        n_eff 652 rows (nominal 12.6 updates x 256 = 3215); noise share of tr(W²) 0.051; stable rank of one step: median 21.4, min 13.7; top-5 steps' share of the EMA trace 0.585 [60, 65, 55, 50, 45]
+   130 exact | 0.309/0.317 | 0.290/0.301 | 0.290/0.300 (0.53) | 0.289/0.300 (0.72) | 0.271/0.301! (0.70) | 0.231/0.239 | 0.864   [pop level 0.68/0.68, in-sample z 0.59]
+   130 polon*| 0.326/0.333 | 0.313/0.320 | 0.313/0.320 (0.56) | 0.312/0.320 (0.80) | 0.291/0.320! (0.78) | 0.231/0.239 | 0.864   [pop level 0.75/0.74, in-sample z 0.59]
+        n_eff 1639 rows (nominal 22.8 updates x 256 = 5848); noise share of tr(W²) 0.023; stable rank of one step: median 25.2, min 13.6; top-5 steps' share of the EMA trace 0.373 [125, 130, 115, 120, 110]
+   200 exact | 0.294/0.296 | 0.275/0.277 | 0.275/0.277 (0.54) | 0.274/0.277 (0.62) | 0.262/0.277 (0.61) | 0.183/0.185 | 0.863   [pop level 0.59/0.62, in-sample z 0.59]
+   200 polon | 0.296/0.298 | 0.283/0.286 | 0.283/0.286 (0.60) | 0.283/0.286 (0.65) | 0.270/0.286 (0.64) | 0.183/0.185 | 0.863   [pop level 0.62/0.64, in-sample z 0.59]
+        n_eff 2544 rows (nominal 30.4 updates x 256 = 7783); noise share of tr(W²) 0.015; stable rank of one step: median 26.9, min 13.4; top-5 steps' share of the EMA trace 0.324 [200, 195, 190, 185, 180]
+   250 exact | 0.289/0.282 | 0.269/0.264 | 0.269/0.264 (0.55) | 0.268/0.264 (0.62) | 0.255/0.264! (0.61) | 0.164/0.161 | 0.858   [pop level 0.59/0.61, in-sample z 0.60]
+   250 polon*| 0.303/0.298 | 0.291/0.286 | 0.291/0.286 (0.60) | 0.290/0.285! (0.68) | 0.274/0.283! (0.67) | 0.164/0.161 | 0.858   [pop level 0.64/0.66, in-sample z 0.60]
+        n_eff 895 rows (nominal 33.8 updates x 256 = 8663); noise share of tr(W²) 0.043; stable rank of one step: median 27.9, min 13.4; top-5 steps' share of the EMA trace 0.269 [250, 245, 240, 235, 225]
+curves at step 200 (exact sample basis): i | λ_i sample | s_i population | λ/s | oracle weight 1/n_i | leakage e_i
+     0 |   288.386 |   281.465 |   1.02 |   434.837 |   50.4028
+     1 |    68.692 |    64.770 |   1.06 |   104.534 |   11.9505
+     3 |    41.514 |    37.031 |   1.12 |    53.103 |    5.4473
+     7 |    25.823 |    24.067 |   1.07 |    35.490 |    3.6283
+    15 |    13.772 |    11.254 |   1.22 |    15.872 |    1.5313
+    31 |     8.667 |     7.307 |   1.19 |    10.257 |    0.9775
+    47 |     6.316 |     4.982 |   1.27 |     7.210 |    0.7203
+    63 |     4.961 |     3.749 |   1.32 |     5.304 |    0.5311
+    79 |     4.129 |     3.445 |   1.20 |     4.920 |    0.5154
+    95 |     3.479 |     2.962 |   1.17 |     4.289 |    0.4434
+   111 |     3.034 |     2.421 |   1.25 |     3.511 |    0.3658
+   127 |     2.703 |     2.123 |   1.27 |     3.024 |    0.3187
+   143 |     2.425 |     1.963 |   1.24 |     2.788 |    0.2708
+   159 |     2.181 |     1.746 |   1.25 |     2.401 |    0.2328
+   175 |     1.982 |     1.549 |   1.28 |     2.052 |    0.1777
+   191 |     1.822 |     1.548 |   1.18 |     2.276 |    0.2392
+   207 |     1.674 |     1.341 |   1.25 |     1.834 |    0.1759
+   223 |     1.555 |     1.270 |   1.22 |     1.762 |    0.1689
+   239 |     1.442 |     1.211 |   1.19 |     1.652 |    0.1574
+   255 |     1.346 |     1.107 |   1.22 |     1.453 |    0.1308
+  complement level: in-sample S2/S1 0.59, population (cross) 0.60; off-diagonal share of ‖S‖² 0.011
+DMM_ORACLE_OK 3.q_proj.A wall 3s

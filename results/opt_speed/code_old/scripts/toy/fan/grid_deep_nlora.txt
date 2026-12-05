@@ -1,0 +1,5 @@
+fine_D4L1_s1 --depth 4 --n_lora 1 --seed 1 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000
+fine_D4L1_s2 --depth 4 --n_lora 1 --seed 2 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000
+fine_D4L1_s3 --depth 4 --n_lora 1 --seed 3 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000
+fine_D4L1_s4 --depth 4 --n_lora 1 --seed 4 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000
+fine_D4L1_s5 --depth 4 --n_lora 1 --seed 5 --lr_min 3e-3 --lr_max 0.15 --n_lr 22 --evals 500,1000

@@ -1,0 +1,2 @@
+# arm=dimuon type=Dimuon optimizer=dimuon-lora
+{"arm": "dimuon", "median_s": 0.0347, "mean_s": 0.0347, "max_s": 0.0369, "persistent_GiB": 2.383, "peak_GiB": 4.774}

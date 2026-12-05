@@ -1,0 +1,14 @@
+## 3.v_proj.B d=512 k=256 seed=1   J× on streams 4, 5; per config: level 1 | in-sample level (z) | R1p (z) | best level in hindsight (z)
+step 128 (fitted at 128), diag 0.271
+  p=16                         | 0.232 | 0.202 (0.61) | 0.212 (0.31) | 0.198 (0.50)
+  select=top                   | 0.227 | 0.202 (0.28) | 0.194 (0.33) | 0.186 (0.50)
+  select=top,streams=4         | 0.221 | 0.195 (0.29) | 0.180 (0.45) | 0.180 (0.50)
+step 200 (fitted at 200), diag 0.274
+  p=16                         | 0.198 | 0.173 (0.62) | 0.177 (0.41) | 0.172 (0.59)
+  select=top                   | 0.198 | 0.163 (0.34) | 0.159 (0.38) | 0.157 (0.50)
+  select=top,streams=4         | 0.174 | 0.153 (0.36) | 0.151 (0.38) | 0.143 (0.50)
+step 250 (fitted at 200), diag 0.272
+  p=16                         | 0.212 | 0.229 (1.21) | 0.188 (0.41) | 0.183 (0.50)
+  select=top                   | 0.207 | 0.212 (1.05) | 0.170 (0.38) | 0.167 (0.50)
+  select=top,streams=4         | 0.185 | 0.176 (0.90) | 0.168 (0.38) | 0.158 (0.59)
+DMM_MINOR_OK 3.v_proj.B wall 1s

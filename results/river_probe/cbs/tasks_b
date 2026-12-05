@@ -1,0 +1,8 @@
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh diag 16 0.5 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_diag_k16_m0.5.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh diag 16 1 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_diag_k16_m1.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh diag 16 2 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_diag_k16_m2.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh k256 16 0.5 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_k256_k16_m0.5.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh k256 16 1 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_k256_k16_m1.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh k256 16 2 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_k256_k16_m2.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh diag 16 0.25 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_diag_k16_m0.25.out 2>&1
+bash /mnt/home/nghosh/lora/scripts/diag/cbs_k256_diag_worker.sh k256 16 0.25 > /mnt/home/nghosh/lora/results/river_probe/cbs/task_k256_k16_m0.25.out 2>&1

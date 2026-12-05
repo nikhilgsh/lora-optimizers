@@ -1,0 +1,2 @@
+# arm=adamw type=LoRAPlusAdamW optimizer=adamw
+{"arm": "adamw", "median_s": 0.0104, "mean_s": 0.0104, "max_s": 0.0105, "persistent_GiB": 3.359, "peak_GiB": 3.719}

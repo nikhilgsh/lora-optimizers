@@ -1,0 +1,13 @@
+# PURPOSE: split the Phi-vs-candidate step-400 loss gap into central progress L(wbar) and fluctuation cost L(w_k) - L(wbar): train the candidate d-side rule (same recipe, seed, data order, lr 0.08 as the Phi tgn checkpoint run) to step 440 saving the factors after steps 401..440, then on the same 40 B16 batches as Phi's cf_dir measure L(w_k), L(wbar) and the GN quadratic split; llama32 openmath r256 b16
+# REUSE_CHECK: the Phi side (ckpt_step400, 40 iterates, cf_dir.pt) is on disk and reused; pq_cand / set_cand / lr05_cand ran the candidate but saved neither a step-400 checkpoint nor per-step iterates, so no candidate iterate sequence exists; derivation considered: L(w_k) - L(wbar) ~ 1/2 delta^T H delta needs the iterates themselves, eval curves cannot separate it
+# PREDICTION: candidate fluctuation cost below Phi's 0.0090 by 0.001-0.002 with L(wbar) within 0.0005 of Phi's 0.478 (valley); step-400 eval within 0.0003 of pq_cand 0.4817
+# COST_CUTS: seeds=1; steps=440 (400 to match the Phi checkpoint + 40 iterates); amortize=one model load for training, one for analysis, iterates node-local in /tmp (no 29 GB ceph round trip), no checkpoint written; one_run=losses, per-group gaps and GN quadratics from the one cf_dir pass; downscale=none (compared at this width and rank)
+-p gpu
+-N1
+-G1
+--mem=160G
+-c8
+-C rtxblackwell
+--time=02:00:00
+--job-name=cf_split
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; bash /mnt/home/nghosh/lora/results/cf_split/run.sh

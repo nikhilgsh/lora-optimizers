@@ -1,0 +1,16 @@
+{
+ "step": 65,
+ "total": 2,
+ "sites": [
+  {
+   "site": "training_kernel.py:483 run_one_train_step: step_fn()",
+   "n": 1,
+   "stack": "training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  },
+  {
+   "site": "optim.py:7846 _oi_flush_checks: if bool(bad.any()):",
+   "n": 1,
+   "stack": "optim.py:7846:_oi_flush_checks <- optim.py:7861:_oi_commit <- optim.py:11514:step <- training_kernel.py:483:run_one_train_step <- train.py:3872:main"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+# PURPOSE: smoke of arm T2 (--lowrank_track oi --lowrank_track_diag) to step 130: 65 steps of polon, the hand-over at step 64, then 32 diagonal updates; the train-loss trace is compared point by point with results/dmm_short/kl_k3.out over the same steps, and the track_oi events (every 10 steps) show the guard count, the diagonal's drift and the held-out scale; also times the unit
+# REUSE_CHECK: results/dmm_short/kl_k3.out is the reference trace (same seed, same launcher, tracker without the diagonal); no on-disk run exercises the diagonal step on the GPU path; derivation considered: the CPU tests show one update equals the replay's float64 step, which does not cover TF32 / bf16 momentum / the 8192-wide sides of the real model
+# PREDICTION: train loss bitwise-close to kl_k3 through step 65 (same code path until the diagonal is set) and within 0.02 of it per step over 66-130 with no trend; no nonfinite stop; guard_frac below 0.01; s/step within 15% of kl_k3 (1.63 s/step)
+# COST_CUTS: seeds=1; steps=130 (the shortest horizon that contains diagonal updates: they start at step 66); amortize=reference trace on disk; one_run=loss trace, timing and track_oi diagnostics from the same run; downscale=none (the 8192-wide sides are what the smoke is for)
+-p gpu
+-N1
+-G1
+--mem=96G
+-c8
+-C rtxblackwell
+--time=00:20:00
+--job-name=coh_t2_smoke
+# WORKER: export HF_HOME=/mnt/home/nghosh/ceph/hf_cache; DGF_TIMEOUT=1000 bash /mnt/home/nghosh/lora/.claude/worktrees/agent-a1c3f3a9889ae1c9d/.tmp_alloc/coh_short.sh coh_t2_smoke 130 --lowrank_forward_est --lowrank_track oi --lowrank_track_diag --lowrank_track_log_every 10

@@ -1,0 +1,1576 @@
+                                                           Precise expressions for random projections:
+                                                        Low-rank approximation and randomized Newton∗
+                                                            Michał Dereziński                                        Feynman Liang
+                                                          Department of Statistics                                Department of Statistics
+                                                      University of California, Berkeley                      University of California, Berkeley
+                                                         mderezin@berkeley.edu                                    feynman@berkeley.edu
+arXiv:2006.10653v3 [cs.LG] 13 Jun 2022
+
+
+
+
+                                                               Zhenyu Liao                                        Michael W. Mahoney
+                                                     ICSI and Department of Statistics                       ICSI and Department of Statistics
+                                                      University of California, Berkeley                      University of California, Berkeley
+                                                       zhenyu.liao@berkeley.edu                                mmahoney@stat.berkeley.edu
+                                                                                                June 15, 2022
+
+                                                                                                    Abstract
+                                                   It is often desirable to reduce the dimensionality of a large dataset by projecting it onto a low-
+                                               dimensional subspace. Matrix sketching has emerged as a powerful technique for performing such
+                                               dimensionality reduction very efficiently. Even though there is an extensive literature on the worst-case
+                                               performance of sketching, existing guarantees are typically very different from what is observed in practice.
+                                               We exploit recent developments in the spectral analysis of random matrices to develop novel techniques
+                                               that provide provably accurate expressions for the expected value of random projection matrices obtained
+                                               via sketching. These expressions can be used to characterize the performance of dimensionality reduction
+                                               in a variety of common machine learning tasks, ranging from low-rank approximation to iterative stochastic
+                                               optimization. Our results apply to several popular sketching methods, including Gaussian and Rademacher
+                                               sketches, and they enable precise analysis of these methods in terms of spectral properties of the data.
+                                               Empirical results show that the expressions we derive reflect the practical performance of these sketching
+                                               methods, down to lower-order effects and even constant factors.
+
+
+
+                                         1     Introduction
+                                         Many settings in modern machine learning, optimization and scientific computing require us to work with
+                                         data matrices that are so large that some form of dimensionality reduction is a necessary component of
+                                         the process. One of the most popular families of methods for dimensionality reduction, coming from
+                                         the literature on Randomized Numerical Linear Algebra (RandNLA), consists of data-oblivious sketches
+                                         [Mah11, HMT11, Woo14]. Consider a large m × n matrix A. A data-oblivious sketch of size k is the matrix
+                                         SA, where S is a k × m random matrix such that E[ k1 S> S] = I, whose distribution does not depend on
+                                         A. This sketch reduces the first dimension of A from m to a much smaller k (we assume without loss of
+                                         generality that k  n ≤ m), and an analogous procedure can be defined for reducing the second dimension as
+                                         well. This approximate representation of A is central to many algorithms in areas such as linear regression,
+                                             ∗ This version of the paper includes a correction to the assumptions in a technical result, Theorem 2. The previous claim
+
+                                         relied on a formulation of the Hanson-Wright inequality given by [Zaj20, Corollary 2.8], which turns out to be false. This was
+                                         not essential for our main results, so none of the other claims are affected by this change. The conference version of this paper,
+                                         i.e., [DLLM20], does not include the correction, so we recommend to cite this arXiv version when referencing Theorem 2.
+
+
+                                                                                                         1
+low-rank approximation, kernel methods, and iterative second-order optimization. While there is a long line
+of research aimed at bounding the worst-case approximation error of such representations, these bounds are
+often too loose to reflect accurately the practical performance of these methods. In this paper, we develop
+new theory which enables more precise analysis of the accuracy of sketched data representations.
+    A common way to measure the accuracy of the sketch SA is by considering the k-dimensional subspace
+spanned by its rows. The goal of the sketch is to choose a subspace that best aligns with the distribution of
+all of the m rows of A in Rn . Intuitively, our goal is to minimize the (norm of the) residual when projecting a
+vector a ∈ Rn onto that subspace, i.e., a − Pa = (I − P)a, where P = (SA)† SA is the orthogonal projection
+matrix onto the subspace spanned by the rows of SA (and (·)† denotes the Moore-Penrose pseudoinverse).
+For this reason, the quantity that has appeared ubiquitously in the error analysis of RandNLA sketching is
+what we call the residual projection matrix:
+
+                     (residual projection matrix) P⊥ := I − P = I − (SA)† SA.
+
+Since P⊥ is random, the average performance of the sketch can often be characterized by its expectation,
+E[P⊥ ]. For example, the low-rank approximation error of the sketch can be expressed as E[kA − APk2F ] =
+tr A> A E[P⊥ ], where k · kF denotes the Frobenius norm. A similar formula follows for the trace norm error of
+a sketched Nyström approximation [WS01, GM16]. Among others, this approximation error appears in the
+analysis of sketched kernel ridge regression [FSS20] and Gaussian process regression [BRVDW19]. Furthermore,
+a variety of iterative algorithms, such as randomized second-order methods for convex optimization [QRTF16,
+QR16, GKLR19, GRB20] and linear system solvers based on the generalized Kaczmarz method [GR15], have
+convergence guarantees which depend on the extreme eigenvalues of E[P⊥ ]. Finally, a generalized form of the
+expected residual projection has been recently used to model the implicit regularization of the interpolating
+solutions in over-parameterized linear models [DLM20, BLLT19].
+
+1.1    Main result
+Despite its prevalence in the literature, the expected residual projection is not well understood, even in such
+simple cases as when S is a Gaussian sketch (i.e., with i.i.d. standard normal entries). We address this by
+providing a surrogate expression, i.e., a simple analytically tractable approximation, for this matrix quantity:
+                            
+                    E[P⊥ ] ' P̄⊥ := (γA> A + I)−1 ,        with γ > 0 s.t. tr P̄⊥ = n − k.                  (1)
+      
+Here, ' means that while the surrogate expression is not exact, it approximates the true quantity up to some
+ accuracy. Our main result provides a rigorous approximation guarantee for this surrogate expression with
+respect to a range of sketching matrices S, including the standard Gaussian and Rademacher sketches. We
+state the result using the positive semi-definite ordering denoted by .
+
+Theorem 1. Let S be a sketch of size k with i.i.d. mean-zero sub-gaussian entries and let r = kAk2F /kAk2
+be the stable rank of A. If we let ρ = r/k be a fixed constant larger than 1, then
+
+                             (1 − ) P̄⊥  E[P⊥ ]  (1 + ) P̄⊥   for    = O( √1r ).
+
+    In other words, when the sketch size k is smaller than the√stable rank r of A, then the discrepancy
+between our surrogate expression P̄⊥ and E[P⊥ ] is of the order 1/ r, where the big-O notation hides only the
+dependence on ρ and on the sub-gaussian constant (see Theorem 2 for more details). Our proof of Theorem 1
+is inspired by the techniques from random matrix theory which have been used to analyze the asymptotic
+spectral distribution of large random matrices by focusing on the associated matrix resolvents and Stieltjes
+transforms [HLN+ 07, BS10]. However, our analysis is novel in several respects:
+
+  1. The residual projection matrix can be obtained from the appropriately scaled resolvent matrix
+     z(A> S> SA + zI)−1 by taking z → 0. Prior work (e.g., [HMRT19]) combined this with an exchange-of-
+     limits argument to analyze the asymptotic behavior of the residual projection. This approach, however,
+
+
+                                                       2
+      does not allow for a precise control in finite-dimensional problems. We are able to provide a more
+      fine-grained, non-asymptotic analysis by working directly with the residual projection itself, instead of
+      the resolvent.
+   2. We require no assumptions on the largest and smallest singular value of A. Instead, we derive our
+      bounds in terms of the stable rank of A (as opposed to its actual rank), which implicitly compensates
+      for ill-conditioned data matrices.
+   3. We obtain upper/lower bounds for E[P⊥ ] in terms of the positive semi-definite ordering , which can
+      be directly converted to guarantees for the precise expressions of expected low-rank approximation
+      error derived in the following section.
+   It is worth mentioning that the proposed analysis is significantly different from the sketching literature
+based on subspace embeddings (e.g., [Sar06, CW17, NN13, CEM+ 15, CNW16]), in the sense that here our
+object of interest is not to obtain a worst-case approximation with high probability, but rather, our analysis
+provides precise characterization on the expected residual projection matrix that goes beyond worst-case bounds.
+From an application perspective, the subspace embedding property is neither sufficient nor necessary for many
+numerical implementations of sketching [AMT10, MSM14], or statistical results [RM16, DL19, YLDW20], as
+well as in the context of iterative optimization and implicit regularization (see Sections 1.3 and 1.4 below),
+which are discussed in detail as concrete applications of the proposed analysis.
+
+1.2    Low-rank approximation
+                                                                                       
+We next provide some immediate corollaries of Theorem 1, where we use x ' y to denote a multiplicative
+approximation |x − y| ≤ y. Note that our analysis is new even for the classical Gaussian sketch where
+the entries of S are i.i.d. standard normal. However the results apply more broadly, including a standard
+class of data-base friendly Rademacher sketches where each entry sij is a ±1 Rademacher random variable
+[Ach03]. We start by analyzing the Frobenius norm error kA − APk2F = tr A> A P⊥ of sketched low-rank
+approximations. Note that by the definition of γ in (1), we have k = tr (I − P̄⊥ ) = tr γA> A(γA> A + I)−1 ,
+so the surrogate expression we obtain for the expected error is remarkably simple.
+Corollary 1. Let σi be the singular values of A. Under the assumptions of Theorem 1, we have:
+                                                                      X          γσi2
+                         E kA − APk2F ' k/γ           for γ > 0 s.t.
+                          
+                                                                                          = k.
+                                                                            i
+                                                                                 γσi2 + 1
+
+Remark 1. The parameter γ = γ(k) increases at least linearly as a function of k, which is why the expected
+error will always decrease with increasing k. For example, when the singular values of A exhibit exponential
+decay, i.e., σi2 = C · αi−1 for α ∈ (0, 1), then the error also decreases exponentially, at the rate of k/(α−k − 1).
+We discuss this further in Section 3, giving explicit formulas for the error as a function of k under both
+exponential and polynomial spectral decay profiles.
+    The above result is important for many RandNLA methods, and it is also relevant in the context of kernel
+methods, where the data is represented via a positive semi-definite m × m kernel matrix K which corresponds
+to the matrix of dot-products of the data vectors in some reproducible kernel Hilbert space. In this context,
+sketching can be applied directly to the matrix K via an extended variant of the Nyström method [GM16]. A
+Nyström approximation constructed from a sketching matrix S is defined as K̃ = C> W† C, where C = SK
+and W = SKS> , and it is applicable to a variety of settings, including Gaussian Process regression, kernel
+                                                                                                 1
+machines and Independent Component Analysis [BRVDW19, WS01, BJ03]. By setting A = K 2 , it is easy
+to see [DKM20] that the trace norm error kK − K̃k∗ is identical to the squared Frobenius norm error of the
+low-rank sketch SA, so Corollary 1 implies that
+                                                                    X         γλi
+                           E kK − K̃k∗ ' k/γ         for γ > 0 s.t.                     = k,                    (2)
+                                                                        i
+                                                                                γλi + 1
+
+
+                                                         3
+with any sub-gaussian sketch, where λi denote the eigenvalues of K. Our error analysis given in Section 3
+is particularly relevant here, since commonly used kernels such as the Radial Basis Function (RBF) or the
+Matérn kernel induce a well-understood eigenvalue decay [SZW+ 97, RW06].
+    Metrics other than the aforementioned Frobenius norm error, such as the spectral norm error [HMT11],
+are also of significant interest in the low-rank approximation literature. We leave these directions for future
+investigation.
+
+1.3    Randomized iterative optimization
+We next turn to a class of iterative methods which take advantage of sketching to reduce the per iteration cost
+of optimization. These methods have been developed in a variety of settings, from solving linear systems to
+convex optimization and empirical risk minimization, and in many cases the residual projection matrix appears
+as a black box quantity whose spectral properties determine the convergence behavior of the algorithms
+[GR15]. With our new results, we can precisely characterize not only the rate of convergence, but also, in
+some cases, the complete evolution of the parameter vector, for the following algorithms:
+   1. Generalized Kaczmarz method [GR15] for approximately solving a linear system Ax = b;
+   2. Randomized Subspace Newton [GKLR19], a second order method, where we sketch the Hessian matrix.
+   3. Jacobian Sketching [GRB20], a class of first order methods which use additional information via a
+      weight matrix W that is sketched at every iteration.
+We believe that extensions of our techniques will apply to other algorithms, such as that of [LPP19].
+   We next give a result in the context of linear systems for the generalized Kaczmarz method [GR15], but a
+similar convergence analysis is given for the methods of [GKLR19, GRB20] in Appendix B.
+Corollary 2. Let x∗ be the unique solution of Ax∗ = b and consider the iterative algorithm:
+                              xt+1 = argmin kx − xt k2       subject to   SAx = Sb.
+                                          x
+
+Under the assumptions of Theorem 1, with γ defined in (1) and r = kAk2F /kA||2 , we have:
+                                  
+                      E xt+1 − x∗ ' (γA> A + I)−1 E xt − x∗ for  = O( √1r ).
+                                                            
+
+    The corollary follows from Theorem 1 combined with Theorem 4.1 in [GR15]. Note that when A> A is
+positive definite then (γA> A + I)−1 ≺ I, so the algorithm will converge from any starting point, and the
+worst-case convergence rate of the above method can be obtained by evaluating the largest eigenvalue of
+(γA> A + I)−1 . However the result itself is much stronger, in that it can be used to describe the (expected)
+trajectory of the iterates for any starting point x0 . Moreover, when the spectral decay profile of A is known,
+then the explicit expressions for γ as a function of k derived in Section 3 can be used to characterize the
+convergence properties of generalized Kaczmarz as well as other methods discussed above.
+
+1.4    Implicit regularization
+Setting xt = 0, we can view one step of the iterative method in Corollary 2 as finding a minimum norm
+interpolating solution of an under-determined linear system (SA, Sb). Recent interest in the generalization
+capacity of over-parameterized machine learning models has motivated extensive research on the statistical
+properties of such interpolating solutions, e.g., [BLLT19, HMRT19, DLM20]. In this context, Theorem 1
+provides new evidence for the implicit regularization conjecture posed by [DLM20] (see their Theorem 2 and
+associated discussion), with the amount of regularization equal γ1 , where γ is implicitly defined in (1):
+               h                              i         
+                                                                  n                      o
+             E argmin kxk2 s.t. SAx = Sb − x∗ ' argmin kAx − bk2 + γ1 kxk2 − x∗ .
+                    x                                         x
+             |                  {z                  }      |                {z                  }
+                Bias of sketched minimum norm solution               Bias of l2 -regularized solution
+
+
+
+                                                         4
+While implicit regularization has received attention recently in the context of SGD algorithms for overpa-
+rameterized machine learning models, it was originally discussed in the context of approximation algorithms
+more generally [Mah12]. Recent work has made precise this notion in the context of RandNLA [DLM20],
+and our results here can be viewed in terms of implicit regularization of scalable RandNLA methods.
+
+1.5    Related work
+A significant body of research has been dedicated to understanding the guarantees for low-rank approximation
+via sketching, particularly in the context of RandNLA [DM16, DM18]. This line of work includes i.i.d. row
+sampling methods [BMD08, AM15] which preserve the structure of the data, and data-oblivious methods
+such as Gaussian and Rademacher sketches [Mah11, HMT11, Woo14]. However, all of these results focus on
+worst-case upper bounds on the approximation error. One exception is a recent line of works on non-i.i.d. row
+sampling with Determinantal Point Processes (DPP, [DM21]). In this case, exact analysis of the low-rank
+approximation error [DKM20], as well as precise convergence analysis of stochastic second order methods
+[MDK20], have been obtained. Remarkably, the expressions they obtain are analogous to (1), despite using
+completely different techniques. However, their analysis is limited only to DPP-based sketches, which are
+considerably more expensive to construct and thus much less widely used. The connection between DPPs and
+Gaussian sketches was recently explored by [DLM20] in the context of analyzing the implicit regularization
+effect of choosing a minimum norm solution in under-determined linear regression. They conjectured that
+the expectation formulas obtained for DPPs are a good proxy for the corresponding quantities obtained
+under a Gaussian distribution. Similar observations were made by [DBPM20] in the context of sketching for
+regularized least squares and second order optimization. While both of these works only provide empirical
+evidence for this particular claim, our Theorem 1 can be viewed as the first theoretical non-asymptotic
+justification of that conjecture.
+    The effectiveness of sketching has also been extensively studied in the context of second order optimization.
+These methods differ depending on how the sketch is applied to the Hessian matrix, and whether or not it is
+applied to the gradient as well. The class of methods discussed in Section 1.3, including Randomized Subspace
+Newton and the Generalized Kaczmarz method, relies on projecting the Hessian downto a low-dimensional
+subspace, which makes our results directly applicable. A related family of methods uses the so-called Iterative
+Hessian Sketch (IHS) approach [PW16, LP19]. The similarities between IHS and the Subspace Newton-type
+methods (see [QRTF16] for a comparison) suggest that our techniques could be extended to provide precise
+convergence guarantees also to the IHS. Finally, yet another family of Hessian sketching methods has been
+studied by [RKM19, WGM17, XRKM17, YXRKM18, RLXM18, WRXM17, DM19]. These methods preserve
+the rank of the Hessian, and so their convergence guarantees do not rely on the residual projection.
+
+
+2     Precise analysis of the residual projection
+In this section, we give a detailed statement of our main technical result, along with a sketch of the proof. First,
+recall the definition of sub-gaussian random variables. We say that x is a K-sub-gaussian random variable if its
+sub-gaussian Orlicz norm is bounded by K, i.e., kxkψ2 ≤ K, where kxkψ2 := inf{t > 0 : E[exp(x2 /t2 )] ≤ 2}.
+    For the sake of generality, we state the main result in a slightly different form than Theorem 1, which
+is potentially of independent interest to random matrix theory and high-dimensional statistics. Namely,
+                                                                                    1
+we replace the m × n matrix A with a positive semi-definite n × n matrix Σ 2 . Furthermore, instead of a
+sketch S with i.i.d. sub-gaussian entries, we use a random matrix Z with i.i.d. isotropic rows, so that the
+                           1
+random matrix X = ZΣ 2 (which replaced the sketch SA) represents random row samples from an n-variate
+distribution with covariance Σ. We do not require the rows of Z to have independent entries, but rather,
+that they satisfy a sub-gaussian concentration property known as the Hanson-Wright inequality.
+Definition 1. A random n-dimensional vector x satisfies the Hanson-Wright inequality with constant K if:
+                                                   t2
+                                                                o
+                                             n               t
+                                                                        for any n × n matrix B.
+          >
+      Pr |x Bx − tr(B)| ≥ t ≤ 2 exp − min                 ,
+                                               K 4 kBk2F K 2 kBk
+
+
+                                                         5
+   Any isotropic random vector with independent mean zero K-sub-gaussian entries satisfies the Hanson-
+Wright inequality with constant O(K) [RV13], but the inequality can also be satisfied by vectors with
+dependent entries, which is why it is a strictly weaker condition. In Section 2.2 we show how to convert this
+                                  1
+more general setup from Z and Σ 2 back to the statement with S and A given in Theorem 1.
+                                               1
+Theorem 2. Let P⊥ = I − X† X for X = ZΣ 2 , where Z ∈ Rk×n has i.i.d. rows with zero mean and identity
+covariance that satisfy the Hanson-Wright inequality with constant K, and Σ is an n × n positive semi-definite
+matrix. Define:
+                               P̄⊥ = (γΣ + I)−1 ,   such that      tr P̄⊥ = n − k.
+                                           1
+Let r = tr(Σ)/kΣk be the stable rank of Σ and fix ρ = r/k > 1. There exists a constant Cρ > 0, depending
+                                           2
+
+only on ρ and K, such that if r ≥ Cρ , then
+                                     Cρ                     Cρ 
+                                  1 − √ · P̄⊥  E[P⊥ ]  1 + √ · P̄⊥ .                               (3)
+                                        r                       r
+
+   We first provide the following informal derivation of the expression for P̄⊥ given in Theorem 2. Let
+us use P to denote the matrix X† X = I − P⊥ . Using a rank-one update formula for the Moore-Penrose
+pseudoinverse (see Lemma 1 in the appendix) we have
+                                                 k                                          
+                                              X                             (I − P−k )xk x>
+           I − E[P⊥ ] = E[P] = E (X> X)† X> X =     E[(X> X)† xi x>                        k
+                                
+                                                                  i ] = k E                    ,
+                                                i=1                           k (I − P−k )xk
+                                                                             x>
+
+                                                            †
+where we use x>i to denote the i-th row of X, and P−k = X−k X−k , where X−i is the matrix X without its
+i-th row. Thanks to the Hanson-Wright inequality, the quadratic form x>   k (I − P−k )xk in the denominator
+concentrates around its expectation (with respect to xk ), i.e., trΣ(I − P−k ), where we use E[xk x> k ] = Σ.
+Further note that, with P−k ' P for large k and k1 trΣ(I−P−k ) ' k1 trΣE[P⊥ ] from a concentration argument,
+we conclude that
+                                  kE[P⊥ ]Σ                              kΣ        −1
+                     I − E[P⊥ ] '                 =⇒      E[P⊥ ] '               +I    ,
+                                  trΣE[P⊥ ]                           trΣE[P⊥ ]
+
+and thus E[P⊥ ] ' P̄⊥ for P̄⊥ = (γΣ + I)−1 and γ −1 = k1 trΣP̄⊥ . This leads to the (implicit) expression for
+P̄⊥ and γ given in Theorem 2.
+
+
+2.1    Proof sketch of Theorem 2
+To make the above intuition rigorous, we next present a proof sketch for Theorem 2, with the detailed proof
+deferred to Appendix A. The proof can be divided into the following three steps.
+
+Step 1. First note that, to obtain the lower and upper bound for E[P⊥ ] in the sense of symmetric matrix
+                                                                           C
+as in Theorem 2, it suffices to bound the spectral norm kI − E[P⊥ ]P̄−1
+                                                                      ⊥ k≤
+                                                                           √ρ , so that, with ρ−1 I  P̄⊥  I
+                                                                             r                 ρ
+for ρ = r/k > 1 from the definition of P̄⊥ , we have
+                                                                            r
+                           − 12      − 12      − 21           −1
+                                                                    1    Cρ       ρ
+                   kI − P̄⊥ E[P⊥ ]P̄⊥ k = kP̄⊥ (I − E[P⊥ ]P̄ )P̄⊥ k ≤ √
+                                                                    2
+                                                                                      =: .
+                                                                           r ρ−1
+                                                              −1        −1
+This means that all eigenvalues of the p.s.d. matrix P̄⊥ 2 E[P⊥ ]P̄⊥ 2 lie in the interval [1 − , 1 + ], so
+            −1         −1                                 1
+(1 − )I  P̄⊥ 2 E[P⊥ ]P̄⊥ 2  (1 + )I. Multiplying by P̄⊥
+                                                          2
+                                                            from both sides, we obtain the desired bound.
+
+
+
+
+                                                      6
+Step 2. Then, we carefully design an event E that (i) is provable to occur with high probability and (ii)
+ensures that the denominators in the following decomposition are bounded away from zero:
+I − E[P⊥ ]P̄−1
+            ⊥ = E[P] − γE[P⊥ ]Σ = E[P · 1E ] + E[P · 1¬E ] − γE[P⊥ ]Σ
+                                                 
+                              (I − P−k )xk x>
+                                            k
+               = γ E (s̄ − ŝ) >              · 1E −γ E[(I − P−k )xk x> · 1¬E ] +γ E[P − P−k ]Σ + E[P · 1¬E ],
+                              xk (I − P−k )xk         |         {z k         }     |    {z    } | {z }
+                   |               {z             }             T2                      T3           T4
+                                    T1
+
+where we let ŝ = xk (I − P−k )xk and s̄ = k/γ.
+                   >
+
+
+
+
+Step 3. It then remains to bound the spectral norms of T1 , T2 , T3 , T4 respectively to reach the conclusion.
+More precisely, the terms kT2 k and kT4 k are proportional to Pr(¬E), while the term kT3 k can be bounded
+using the rank-one update formula for the pseudoinverse (Lemma 1 in the appendix). The remaining term
+kT1 k is more subtle and can be bounded with a careful application of the Hanson-Wright inequality. This
+allows for a bound on the operator norm kI − E[P⊥ ]P̄−1
+                                                      ⊥ k and hence the conclusion.
+
+
+2.2    Proof of Theorem 1
+We now discuss how Theorem 1 can be obtained from Theorem 2. The crucial difference between the
+statements is that in Theorem 1 we let A be an arbitrary rectangular matrix, whereas in Theorem 2 we
+instead use a square, symmetric and positive semi-definite matrix Σ. To convert between the two notations,
+consider the SVD decomposition A = UDV> of A ∈ Rm×n (recall that we assume m ≥ n), where U ∈ Rm×n
+and V ∈ Rn×n have orthonormal columns and D is a diagonal matrix. Now, let Z = SU, Σ = D2 and
+         1
+X = ZΣ 2 = SUD. Using the fact that V> V = VV> = I, it follows that:
+                I − (SA)† SA = V(I − X† X)V>         and (γA> A + I)−1 = V(γΣ + I)−1 V> .
+Since the rows of S consist of mean zero unit variance i.i.d. sub-gaussian entries, they satisfy the Hanson-
+Wright inequality for any matrix [RV13, Theorem 1], including matrices of the form UBU> . Thus, the rows
+of Z = SU also satisfy Hanson-Wright with the same constant (even though their entries are not necessarily
+independent). Moreover, using the fact that B  C implies VBV>  VCV> for any p.s.d. matrices B and
+C, Theorem 1 follows as a corollary of Theorem 2.
+
+
+3     Explicit formulas under known spectral decay
+The expression we give for the expected residual projection, E[P⊥ ] ' (γA> A + I)−1 , is implicit in that it
+depends on the parameter γ which is the solution of the following equation:
+                         X       γσi2
+                                        = k,    where σi are the singular values of A.                        (4)
+                               γσi2 + 1
+                         i≥1
+
+In general, it is impossible to solve this equation analytically, i.e., to write γ as an explicit formula of n, k
+and the singular values of A. However, we show that when the singular values exhibit a known rate of decay,
+then it is possible to obtain explicit formulas for γ. In particular, this allows us to provide precise and easily
+interpretable rates of decay for the low-rank approximation error of a sub-gaussian sketch.
+    Matrices that have known spectral decay, most commonly with either exponential or polynomial rate,
+arise in many machine learning problems [MDK20]. Such behavior can be naturally occurring in data, or it
+can be induced by feature expansion using, say, the RBF kernel (for exponential decay) [SZW+ 97] or the
+Matérn kernel (for polynomial decay) [RW06]. Understanding these two classes of decay plays an important
+role in distinguishing the properties of light-tailed and heavy-tailed data distributions. Note that in the kernel
+setting we may often represent our data via the m × m kernel matrix K, instead of the m × n data matrix A,
+and study the sketched Nyström method [GM16] for low-rank approximation. To handle the kernel setting in
+our analysis, it suffices to replace the squared singular values σi2 of A with the eigenvalues of K.
+
+
+                                                        7
+                               Exponential decay                                                                 Polynomial decay
+          0.8                                                                              0.3
+                                                 Empirical ( =0.9)                                                                 Empirical ( =2.0)
+                                                 Theory ( =0.9)                                                                    Theory ( =2.0)
+                                                                                          0.25
+                                                 Empirical ( =0.8)                                                                 Empirical ( =2.5)
+          0.6
+                                                 Theory ( =0.8)                                                                    Theory ( =2.5)
+                                                 Empirical ( =0.6)                         0.2                                     Empirical ( =3.0)
+                                                 Theory ( =0.6)                                                                    Theory ( =3.0)
+  Error
+
+
+
+
+                                                                                  Error
+          0.4                                                                             0.15
+
+                                                                                           0.1
+          0.2
+                                                                                          0.05
+
+           0                                                                                0
+                5         10           15            20              25                          5          10           15            20              25
+                                 Sketch size k                                                                     Sketch size k
+               (a) Singular values are given by σi2 = C · αi−1 .                                 (b) Singular values are given by σi2 = C · i−β .
+
+
+Figure 1: Theoretical predictions of low-rank approximation error of a Gaussian sketch under known spectral
+decays, compared to the empirical results. The constant C is scaled so that kAk2F = 1 and we let n = m = 1000.
+For the theory, we plot the explicit formulas (5) and (6) (dashed lines), as well as the implicit expression
+from Corollary 1 (thin solid lines) obtained by numerically solving (4). Observe that the explicit and implicit
+predictions are nearly (but not exactly) identical.
+
+
+3.1             Exponential spectral decay
+Suppose that the squared singular values of A exhibit exponential decay, i.e. σi2 = C · αi−1 , where C is a
+constant and α ∈ (0, 1). For simplicity of presentation, we will let m, n → ∞.
+                                                                             R ∞Under this spectral decay,
+we can approximate the sum in (4) by the analytically computable integral y 1+(Cγ)1−1 α−x dx, obtaining
+              √
+γ ≈ (α−k −1) α/C. Applying this to the formula from Corollary 1, we can express the low-rank approximation
+error for a sketch of size k as follows:
+                                               C    k
+                                E kA − APk2F ≈ √ · −k                             when σi2 = C · αi−1 for all i.
+                                           
+                                                       ,                                                                                                    (5)
+                                                α α −1
+
+In Figure 1a, we plot the above formula against the numerically obtained implicit expression from Corollary 1,
+as well as empirical results for a Gaussian sketch. First, we observe that the theoretical predictions closely
+                                                                                            1
+align with empirical values even after the sketch size crosses the stable rank r ≈ 1−α        , suggesting that
+Theorem 1 can be extended to this regime. Second, while it is not surprising that the error decays at a similar
+rate as the singular values, our predictions offer a much more precise description, down to lower order effects
+and even constant factors. For instance, we observe that the error (normalized by kAk2F , as in the figure)
+only starts decaying exponentially after k crosses the stable rank, and until that point it decreases at a linear
+rate with slope − 21−α
+                    √ .
+                     α
+
+
+3.2             Polynomial spectral decay
+We now turn to polynomial spectral decay, which is a natural model for analyzing heavy-tailed data
+                                                      2       −β
+                                               R ∞ σi = C · i for some β ≥ 2, and let m, n → ∞. As in the
+distributions. Let A have squared singular values
+case of exponential decay, we use the integral y 1+(Cγ)1−1 x−β dx to approximate the sum in (4), and solve for
+                                       β
+γ, obtaining γ ≈ (k + 12 ) πβ sin( πβ ) . Combining this with Corollary 1 we get:
+                                                                                    β
+                                                           k                 π/β
+                         E kA − APk2F ≈ C ·                                                          when σi2 = C · i−β for all i.
+                                    
+                                                                                            ,                                                               (6)
+                                                       (k + 12 )β         sin(π/β)
+
+   Figure 1b compares our predictions to the empirical results for several values of β. In all of these cases,
+the stable rank is close to 1, and yet the theoretical predictions align very well with the empirical results.
+
+
+                                                                              8
+                               1                                                1
+                                                     Empirical =0.1                                  Empirical =0.1
+                                                     Theory =0.1                                     Theory =0.1
+                              0.8                    Empirical =0.2            0.8                   Empirical =0.2
+        Approximation error
+                                                     Theory =0.2                                     Theory =0.2
+                                                     Empirical =0.5                                  Empirical =0.5
+                              0.6                    Theory =0.5               0.6                   Theory =0.5
+
+
+                              0.4                                              0.4
+
+
+                              0.2                                              0.2
+
+
+                               0                                                0
+                                    10     20            30           40             10     20            30           40
+                                         Sketch size k                                    Sketch size k
+                                                 =0.1: tr(K)/|K| = 14.3
+                                                                               102                =0.1: tr(K)/|K| = 36.6
+           Eigenvalue
+
+
+
+
+                                                 =0.2: tr(K)/|K| = 7.6                            =0.2: tr(K)/|K| = 14.8
+                              102                =0.5: tr(K)/|K| = 4.1                            =0.5: tr(K)/|K| = 6.7
+
+
+                                                                               100
+
+                                    10     20           30            40             10     20          30             40
+                                             Index                                           Index
+
+Figure 2: Theoretical predictions versus approximation error for the sketched Nyström with the RBF kernel
+(spectral decay shown at the bottom).
+
+
+Overall, the asymptotic rate of decay of the error is k 1−β . However it is easy to verify that the lower order
+effect of (k + 12 )β appearing instead of k β in (6) significantly changes the trajectory for small values of k.
+                                                     π/β β
+Also, note that as β grows large, the constant sin(π/β)       goes to 1, but it plays a significant role for β = 2
+or 3 (roughly, scaling the expression by a factor of 2). Finally, we remark that for β ∈ (1, 2), our integral
+approximation of (4) becomes less accurate. We expect that a corrected expression is possible, but likely
+more complicated and less interpretable.
+
+
+
+4     Empirical results
+In this section, we numerically verify the accuracy of our theoretical predictions for the low-rank approximation
+error of sketching on benchmark datasets from the libsvm repository [CL11] (further numerical results are in
+Appendix C). We repeated every experiment 10 times, and plot both the average and standard deviation of
+the results. We use the following k × m sketching matrices S:
+    1. Gaussian sketch: with i.i.d. standard normal entries;
+    2. Rademacher sketch: with i.i.d. entries equal 1 with probability 0.5 and −1 otherwise.
+
+Varying spectral decay. To demonstrate the role of spectral decay and the stable rank on the approx-
+imation error, we performed feature expansion using the radial basis function (RBF) kernel k(ai , aj ) =
+exp(−kai − aj k2 /(2σ 2 )), obtaining an m × m kernel matrix K. We used the sketched Nyström method to
+construct a low-rank approximation K̃ = KS> (SKS> )† SK, and computed the normalized trace norm error
+kK − K̃k∗ /kKk∗ . The theoretical predictions are coming from (2), which in turn uses Theorem 1. Following
+[GM16], we use the RBF kernel because varying the scale parameter σ allows us to observe the approximation
+
+
+                                                                           9
+                              0.5                                              0.25
+                                                 Gaussian sketch                                   Gaussian sketch
+                                                 Rademacher sketch                                 Rademacher sketch
+                              0.4
+        Approximation error
+                                                 Theory                                            Theory
+                                                                                0.2
+
+                              0.3
+                                                                               0.15
+                              0.2
+
+                                                                                0.1
+                              0.1
+
+
+                               0                                               0.05
+                                    10     20            30          40               10     20            30          40
+                                         Sketch size k                                     Sketch size k
+                              104                                              1800
+             Eigenvalue
+
+
+
+
+                                                                               1600
+                                                                               1400
+                              103
+                                                                               1200
+                                                                               1000
+                              102
+                                    10      20           30          40               10      20           30          40
+                                             Index                                             Index
+
+Figure 3: Theoretical predictions versus approximation error for the Gaussian and Rademacher sketches
+(spectral decay shown at the bottom).
+
+
+error under qualitatively different spectral decay profiles of the kernel. In Figure 2, we present the results
+for the Gaussian sketch on two datasets, with three values of σ, and in all cases our theory aligns with the
+empirical results. Furthermore, as smaller σ leads to slower spectral decay and larger stable rank, it also
+makes the approximation error decay more linearly for small sketch sizes. This behavior is predicted by our
+explicit expressions (5) for the error under exponential spectral decay from Section 3. Once the sketch sizes
+                                                  1
+are sufficiently larger than the stable rank of K 2 , the error starts decaying at an exponential rate. Note that
+Theorem 1 only guarantees accuracy of our expressions for sketch sizes below the stable rank, however the
+predictions are accurate regardless of this constraint.
+
+Varying sketch type. In the next set of empirical results, we compare the performance of Gaussian
+and Rademacher sketches, and also verify the theory when sketching the data matrix A without kernel
+expansion, plotting kA − A(SA)† SAk2F /kAk2F . Since both of the sketching methods have sub-gaussian
+entries, Corollary 1 predicts that they should have comparable performance in this task and match our
+expressions. This is exactly what we observe in Figure 3 for two datasets and a range of sketching sizes, as
+well as in other empirical results shown in Appendix C.
+
+
+5    Conclusions
+We derived the first theoretically supported precise expressions for the expected residual projection matrix,
+which is a central component in the analysis of RandNLA dimensionality reduction via sketching. Our
+analysis provides a new understanding of low-rank approximation, the Nyström method, and the convergence
+properties of many randomized iterative algorithms. As a direction for future work, we conjecture that our
+main result can be extended to sketch sizes larger than the stable rank of the data matrix.
+
+
+
+
+                                                                          10
+Acknowledgments. We would like to acknowledge DARPA, IARPA, NSF, and ONR via its BRC on
+RandNLA for providing partial support of this work. Our conclusions do not necessarily reflect the position
+or the policy of our sponsors, and no official endorsement should be inferred.
+
+
+References
+[Ach03]      Dimitris Achlioptas. Database-friendly random projections: Johnson-lindenstrauss with binary
+             coins. Journal of computer and System Sciences, 66(4):671–687, 2003.
+[AM15]       Ahmed El Alaoui and Michael W. Mahoney. Fast randomized kernel ridge regression with
+             statistical guarantees. In Proceedings of the 28th International Conference on Neural Information
+             Processing Systems, pages 775–783, 2015.
+[AMT10]      Haim Avron, Petar Maymounkov, and Sivan Toledo. Blendenpik: Supercharging lapack’s
+             least-squares solver. SIAM Journal on Scientific Computing, 32(3):1217–1236, 2010.
+[BJ03]       Francis R. Bach and Michael I. Jordan. Kernel independent component analysis. J. Mach.
+             Learn. Res., 3:1–48, March 2003.
+[BLLT19]     P. L. Bartlett, P. M. Long, G. Lugosi, and A. Tsigler. Benign overfitting in linear regression.
+             Technical Report Preprint: arXiv:1906.11300, 2019.
+[BMD08]      Christos Boutsidis, Michael Mahoney, and Petros Drineas. An improved approximation algorithm
+             for the column subset selection problem. Proceedings of the Annual ACM-SIAM Symposium on
+             Discrete Algorithms, 12 2008.
+[BRVDW19] David Burt, Carl Edward Rasmussen, and Mark Van Der Wilk. Rates of convergence for sparse
+          variational Gaussian process regression. In Kamalika Chaudhuri and Ruslan Salakhutdinov,
+          editors, Proceedings of the 36th International Conference on Machine Learning, volume 97 of
+          Proceedings of Machine Learning Research, pages 862–871, Long Beach, California, USA, 09–15
+          Jun 2019. PMLR.
+[BS10]       Zhidong Bai and Jack W Silverstein. Spectral analysis of large dimensional random matrices,
+             volume 20. Springer, 2010.
+[Bur73]      Donald L Burkholder. Distribution function inequalities for martingales. the Annals of
+             Probability, pages 19–42, 1973.
+[CEM+ 15]    Michael B. Cohen, Sam Elder, Cameron Musco, Christopher Musco, and Madalina Persu.
+             Dimensionality reduction for k-means clustering and low rank approximation. In Proceedings of
+             the Forty-seventh Annual ACM Symposium on Theory of Computing, STOC ’15, pages 163–172,
+             New York, NY, USA, 2015. ACM.
+[CL11]       Chih-Chung Chang and Chih-Jen Lin. LIBSVM: A library for support vector machines. ACM
+             Transactions on Intelligent Systems and Technology, 2:27:1–27:27, 2011.
+[CNW16]      Michael B. Cohen, Jelani Nelson, and David P. Woodruff. Optimal approximate matrix product
+             in terms of stable rank. In 43rd International Colloquium on Automata, Languages, and
+             Programming, ICALP 2016, July 11-15, 2016, Rome, Italy, pages 11:1–11:14, 2016.
+[CW17]       Kenneth L. Clarkson and David P. Woodruff. Low-rank approximation and regression in input
+             sparsity time. J. ACM, 63(6):54:1–54:45, January 2017.
+[DBPM20]     Michał Dereziński, Burak Bartan, Mert Pilanci, and Michael W Mahoney. Debiasing distributed
+             second order optimization with surrogate sketching and scaled regularization. In Advances in
+             Neural Information Processing Systems, volume 33, pages 6684–6695, 2020.
+
+
+                                                     11
+[DKM20]     Michał Dereziński, Rajiv Khanna, and Michael W Mahoney. Improved guarantees and a
+            multiple-descent curve for Column Subset Selection and the Nyström method. In Advances in
+            Neural Information Processing Systems, volume 33, pages 4953–4964, 2020.
+[DL19]      Edgar Dobriban and Sifan Liu. Asymptotics for sketching in least squares regression. In
+            Advances in Neural Information Processing Systems, pages 3675–3685, 2019.
+
+[DLLM20]    Michał Dereziński, Feynman Liang, Zhenyu Liao, and Michael W Mahoney. Precise expressions
+            for random projections: Low-rank approximation and randomized newton. In Advances in
+            Neural Information Processing Systems, volume 33, pages 18272–18283, 2020.
+[DLM20]     Michał Dereziński, Feynman Liang, and Michael W Mahoney. Exact expressions for double
+            descent and implicit regularization via surrogate random design. In Advances in Neural
+            Information Processing Systems, volume 33, pages 5152–5164, 2020.
+[DM16]      Petros Drineas and Michael W. Mahoney. RandNLA: Randomized numerical linear algebra.
+            Communications of the ACM, 59:80–90, 2016.
+[DM18]      P. Drineas and M. W. Mahoney. Lectures on randomized numerical linear algebra. In M. W.
+            Mahoney, J. C. Duchi, and A. C. Gilbert, editors, The Mathematics of Data, IAS/Park City
+            Mathematics Series, pages 1–48. AMS/IAS/SIAM, 2018.
+[DM19]      Michał Dereziński and Michael W Mahoney. Distributed estimation of the inverse Hessian
+            by determinantal averaging. In H. Wallach, H. Larochelle, A. Beygelzimer, F. d Alché-Buc,
+            E. Fox, and R. Garnett, editors, Advances in Neural Information Processing Systems 32, pages
+            11401–11411. Curran Associates, Inc., 2019.
+[DM21]      Michał Dereziński and Michael W Mahoney. Determinantal point processes in randomized
+            numerical linear algebra. Notices of the American Mathematical Society, 68(1):34–45, 2021.
+[FSS20]     Michaël Fanuel, Joachim Schreurs, and Johan AK Suykens. Diversity sampling is an implicit
+            regularization for kernel methods. arXiv:2002.08616, 2020.
+
+[GKLR19]    Robert Gower, Dmitry Koralev, Felix Lieder, and Peter Richtarik. RSN: Randomized subspace
+            Newton. In H. Wallach, H. Larochelle, A. Beygelzimer, F. d Alché-Buc, E. Fox, and R. Gar-
+            nett, editors, Advances in Neural Information Processing Systems 32, pages 614–623. Curran
+            Associates, Inc., 2019.
+[GM16]      Alex Gittens and Michael W. Mahoney. Revisiting the Nyström method for improved large-scale
+            machine learning. J. Mach. Learn. Res., 17(1):3977–4041, January 2016.
+[GR15]      Robert M. Gower and Peter Richtárik. Randomized iterative methods for linear systems. SIAM.
+            J. Matrix Anal. & Appl., 36(4), 1660–1690, 2015, 2015.
+[GRB20]     Robert Gower, Peter Richtárik, and Francis Bach. Stochastic quasi-gradient methods: variance
+            reduction via Jacobian sketching. Mathematical Programming, 05 2020.
+[HLN+ 07]   Walid Hachem, Philippe Loubaton, Jamal Najim, et al. Deterministic equivalents for certain
+            functionals of large random matrices. The Annals of Applied Probability, 17(3):875–930, 2007.
+[HMRT19]    T. Hastie, A. Montanari, S. Rosset, and R. J. Tibshirani. Surprises in high-dimensional ridgeless
+            least squares interpolation. Technical Report Preprint: arXiv:1903.08560, 2019.
+
+[HMT11]     Nathan Halko, Per-Gunnar Martinsson, and Joel A Tropp. Finding structure with randomness:
+            Probabilistic algorithms for constructing approximate matrix decompositions. SIAM review,
+            53(2):217–288, 2011.
+
+
+
+                                                    12
+[LP19]     Jonathan Lacotte and Mert Pilanci.       Faster least squares optimization.   arXiv preprint
+           arXiv:1911.02675, 2019.
+[LPP19]    Jonathan Lacotte, Mert Pilanci, and Marco Pavone. High-dimensional optimization in adaptive
+           random subspaces. In Advances in Neural Information Processing Systems, pages 10846–10856,
+           2019.
+
+[Mah11]    Michael W. Mahoney. Randomized algorithms for matrices and data. Foundations and Trends
+           in Machine Learning, 3(2):123–224, 2011. Also available at: arXiv:1104.5557.
+[Mah12]    M. W. Mahoney. Approximate computation and implicit regularization for very large-scale data
+           analysis. In Proceedings of the 31st ACM Symposium on Principles of Database Systems, pages
+           143–154, 2012.
+
+[MDK20]    Mojmir Mutny, Michał Dereziński, and Andreas Krause. Convergence analysis of block coordinate
+           algorithms with determinantal sampling. In International Conference on Artificial Intelligence
+           and Statistics, pages 3110–3120, 2020.
+[Mey73]    Carl D. Meyer. Generalized inversion of modified matrices. SIAM Journal on Applied Mathe-
+           matics, 24(3):315–323, 1973.
+[MSM14]    X. Meng, M. A. Saunders, and M. W. Mahoney. LSRN: A parallel iterative solver for strongly
+           over- or under-determined systems. SIAM Journal on Scientific Computing, 36(2):C95–C118,
+           2014.
+[NN13]     Jelani Nelson and Huy L. Nguyên. Osnap: Faster numerical linear algebra algorithms via
+           sparser subspace embeddings. In Proceedings of the 2013 IEEE 54th Annual Symposium on
+           Foundations of Computer Science, FOCS ’13, pages 117–126, Washington, DC, USA, 2013.
+           IEEE Computer Society.
+[PW16]     Mert Pilanci and Martin J Wainwright. Iterative Hessian sketch: Fast and accurate solution
+           approximation for constrained least-squares. The Journal of Machine Learning Research,
+           17(1):1842–1879, 2016.
+[QR16]     Zheng Qu and Peter Richtárik. Coordinate descent with arbitrary sampling II: Expected
+           separable overapproximation. Optimization Methods and Software, 31(5):858–884, 2016.
+[QRTF16]   Zheng Qu, Peter Richtárik, Martin Takác, and Olivier Fercoq. SDNA: Stochastic Dual Newton
+           Ascent for Empirical Risk Minimization. Proceedings of The 33rd International Conference on
+           Machine Learning, Feb 2016.
+[RKM19]    Farbod Roosta-Khorasani and Michael W Mahoney. Sub-sampled Newton methods. Mathemat-
+           ical Programming, 174(1-2):293–326, 2019.
+[RLXM18]   F. Roosta, Y. Liu, P. Xu, and M. W. Mahoney. Newton-MR: Newton’s method without
+           smoothness or convexity. Technical report, 2018. Preprint: arXiv:1810.00303.
+[RM16]     G. Raskutti and M. W. Mahoney. A statistical perspective on randomized sketching for ordinary
+           least-squares. Journal of Machine Learning Research, 17(214):1–31, 2016.
+[RV13]     Mark Rudelson and Roman Vershynin. Hanson-Wright inequality and sub-gaussian concentration.
+           Electronic Communications in Probability, 18, 2013.
+
+[RW06]     C. E. Rasmussen and C. K. I. Williams. Gaussian Processes for Machine Learning. MIT Press,
+           2006.
+
+
+
+
+                                                  13
+[Sar06]       Tamas Sarlos. Improved approximation algorithms for large matrices via random projections. In
+             Proceedings of the 47th Annual IEEE Symposium on Foundations of Computer Science, FOCS
+             ’06, pages 143–152, Washington, DC, USA, 2006. IEEE Computer Society.
+[Ser10]      D. Serre. Matrices: Theory and Applications. Graduate Texts in Mathematics. Springer, 2010.
+
+[SZW+ 97]    Huaiyu Zhu Santa, Huaiyu Zhu, Christopher K. I. Williams, Richard Rohwer, and Michal
+             Morciniec. Gaussian regression and optimal finite dimensional linear models. In Neural Networks
+             and Machine Learning, pages 167–184. Springer-Verlag, 1997.
+[Ver18]      Roman Vershynin. High-dimensional probability: An introduction with applications in data
+             science, volume 47. Cambridge university press, 2018.
+
+[WGM17]      Shusen Wang, Alex Gittens, and Michael W. Mahoney. Sketched ridge regression: Optimization
+             perspective, statistical perspective, and model averaging. In Doina Precup and Yee Whye Teh,
+             editors, Proceedings of the 34th International Conference on Machine Learning, volume 70 of
+             Proceedings of Machine Learning Research, pages 3608–3616, International Convention Centre,
+             Sydney, Australia, 06–11 Aug 2017. PMLR.
+
+[Woo14]      David P. Woodruff. Sketching as a tool for numerical linear algebra. Foundations and Trends®
+             in Theoretical Computer Science, 10(1–2):1–157, 2014.
+[WRXM17] Shusen Wang, Farbod Roosta-Khorasani, Peng Xu, and Michael W. Mahoney. GIANT: globally
+         improved approximate Newton method for distributed optimization. CoRR, abs/1709.03528,
+         2017.
+
+[WS01]       Christopher K. I. Williams and Matthias Seeger. Using the Nyström method to speed up
+             kernel machines. In T. K. Leen, T. G. Dietterich, and V. Tresp, editors, Advances in Neural
+             Information Processing Systems 13, pages 682–688. MIT Press, 2001.
+[XRKM17]     P. Xu, F. Roosta-Khorasani, and M. W. Mahoney. Newton-type methods for non-convex opti-
+             mization under inexact Hessian information. Technical report, 2017. Preprint: arXiv:1708.07164.
+
+[YLDW20]     Fan Yang, Sifan Liu, Edgar Dobriban, and David P Woodruff. How to reduce dimension with
+             pca and random projections? arXiv preprint arXiv:2005.00511, 2020.
+[YXRKM18] Z. Yao, P. Xu, F. Roosta-Khorasani, and M. W. Mahoney. Inexact non-convex Newton-type
+          methods. Technical report, 2018. Preprint: arXiv:1802.06925.
+
+[Zaj20]      Krzysztof Zajkowski. Bounds on tail probabilities for quadratic forms in dependent sub-gaussian
+             random variables. Statistics & Probability Letters, 167:108898, 2020.
+
+
+A     Proof of Theorem 2
+We first introduce the following technical lemmas.
+Lemma 1. For X ∈ Rk×n with k < n, denote P = X† X and P−k = X†−k X−k , with X−i ∈ R(k−1)×n the
+                                                                           n                     o
+matrix X without its i-th row xi ∈ Rn . Then, conditioned on the event Ek : xtrΣ(I−P
+                                                                             > (I−P
+                                                                                    −k )
+                                                                                     )x
+                                                                                         − 1 ≤ 12 :
+                                                                                  k     −k      k
+
+
+                                  (I − P−k )xk                   (I − P−k )xk x>
+                                                                               k (I − P−k )
+                  (X> X)† xk =                   ,   P − P−k =                              .
+                                  k (I − P−k )xk
+                                 x>                                   x>
+                                                                       k (I − P −k )xk
+
+
+
+
+                                                      14
+Proof. Since conditioned on Ek we have x>
+                                        k (I − P−k )xk 6= 0, from [Mey73, Theorem 1] we deduce
+
+
+                                         †           A† xk x>k (I − P−k )    (I − P−k )xk x>kA
+                                                                                               †
+                 (X> X)† = (A + xk x>     †
+                                    k) = A −                               −
+                                                       xk (I − P−k )xk
+                                                        >
+                                                                               xk (I − P−k )xk
+                                                                                >
+
+
+
+                                                        †     (I − P−k )xk xk (I − P−k )
+                                                                             >
+
+                                             + (1 + x>
+                                                     k A xk )                        2
+                                                                     k (I − P−k )xk )
+                                                                   (x>
+                                         †
+for A = X>−k X−k so that I − P−k = I − A A, where we used the fact that I − P−k is a projection matrix so
+               2
+that (I − P−k ) = I − P−k . As a consequence, multiplying by xk and simplifying we get
+
+                                                         (I − P−k )xk
+                                        (X> X)† xk =                    .
+                                                         k (I − P−k )xk
+                                                        x>
+
+By definition of the pseudoinverse, P = X† X = (X> X)† X> X so that
+
+                                                             (I − P−k )xk x>
+                                                                           k (I − P−k )
+                        P − P−k = X† X − X†−k X−k =
+                                                                  x>
+                                                                   k (I − P−k )xk
+
+
+where we used A(I − P−k ) = A − AA† A = 0 and thus the conclusion.
+
+Lemma 2. If random vector x ∈ Rn , with E[x] = 0 and E[xx> ] = In , satisfies the Hanson-Wright inequality
+with constant K ≥ 1 (Definition 1), then for any positive semi-definite matrix A ∈ Rn×n , we have
+                                                        
+                                    >
+                                                   1                r 
+                                                                         A
+                              Pr |x Ax − trA| ≥ trA ≤ 2 exp −
+                                                   3                   CK 4
+
+with rA = trA/kAk the stable rank of A, and
+                                     h               i
+                                                   2
+                                    E (x> Ax − trA) ≤ c K 4 trA2
+
+for some C, c > 0 independent of K. Also, for any unit vector v ∈ Rn , variable v> x is CK-sub-gaussian.
+Proof. Recall that, for a psd matrix A, the Hanson-Wright inequality can be stated as follows:
+
+                                                                 t2
+                                                                             
+                                                                           t
+                       Pr {|x> Ax − trA| ≥ t} ≤ 2 exp − min           ,            .
+                                                              K 4 trA2 K 2 kAk
+
+Taking t = 13 trA we have
+
+                         t2       (trA)2       trA       rA                     t      rA
+                               =           ≥          =      ,                      ≥      ,
+                      K 4 trA2   9K 4 trA2   9K 4 kAk   9K 4                K 2 kAk   3K 2
+
+where we use the fact that trA2 ≤ kAktrA.
+   Integrating this bound yields:
+
+                                   E (x> Ax − trA)2 ≤ c K 4 trA2 .
+                                                  
+
+
+Finally, to obtain the sub-gaussianity of v> x, we apply the Hanson-Wright inequality to A = vv> .
+Lemma 3. With the notations of Lemma 1, for X = tr Σ(P−k − E[P−k ]) and kΣk = 1, we have
+                                                                              t2
+                                E[X 2 ] ≤ Ck      and    Pr{|X| ≥ t} ≤ 2e− ck .
+
+for some universal constant C, c > 0.
+
+
+                                                        15
+Proof. To simplify notations, we work on P instead of P−k , the same line of argument applies to P−k by
+changing the sample size k to k − 1.
+   First note that
+
+                         X = trΣ(P − EP) = Ek [trΣP] − E0 [trΣP]
+                               k
+                               X                                    k
+                                                                    X
+                           =         (Ei [trΣP] − Ei−1 [trΣP]) =          (Ei − Ei−1 )trΣ(P − P−i )
+                               i=1                                  i=1
+
+where we used the fact that Ei [trΣP−i ] = Ei−1 [trΣP−i ], for Ei [·] the conditional expectation with respect
+to Fi the σ-field generating the rows x1 . . . , xi of X. This forms a martingale difference sequence (it is a
+difference sequence of the Doob martingale for trΣ(P − P−i ) with respect to filtration Fi ) hence it falls
+within the scope of the Burkholder inequality [Bur73], recalled as follows.
+Lemma 4. For {xi }ki=1 a real martingale difference sequence with respect to the increasing σ field Fi , we
+have, for L > 1, there exists CL > 0 such that
+                                              k
+                                             X
+                                                   L
+                                                               k
+                                                              X        L/2 
+                                                                       2
+                                           E    xi     ≤ CL E     |xi |        .
+                                               i=1                   i=1
+
+                                 −i   (I−P
+                                     i i      )x x> (I−P
+                                              −i           )
+    From Lemma 1, P − P−i =     x>
+                                                 is positive semi-definite, we have trΣ(P − P−i ) ≤ kΣk = 1
+                                 i (I−P−i )xi
+so that with Lemma 4 we obtain with xi = (Ei − Ei−1 )trΣ(P − P−i ) that, for L > 1
+
+                                                      E|X|L ≤ CL k L/2 .
+
+In particular, for L = 2, we obtain E|X|2 ≤ Ck.
+   For the second result, since we have almost surely bounded martingale differences (|xi | ≤ 2), by the
+Azuma-Hoeffding inequality
+                                                                         −t2
+                                                     Pr{|X| ≥ t} ≤ 2e    8k
+
+
+
+as desired.
+
+A.1     Complete proof of Theorem 2
+Equipped with the lemmas above, we are ready to prove Theorem 2. First note that:
+                    d
+1. Since X† X = (αX)† (αX) for any α ∈ R \ {0}, we can assume without loss of generality (after rescaling
+   P̄⊥ correspondingly) that kΣk = 1.
+2. According to the definition of P̄⊥ and γ, the following bounds hold
+                                              1                           k     1
+                                                 I  P̄⊥  I,       γ≤       =                            (7)
+                                             γ+1                         r−k   ρ−1
+              trΣ                     r
+   for r ≡    kΣk   = trΣ and ρ ≡     k   > 1, where we used the fact that
+
+                                                                                           γ
+                          k = n − tr P̄⊥ = tr P̄⊥ (γΣ + I) − tr P̄⊥ = γtr P̄⊥ Σ ≥             tr Σ,
+                                                                                          γ+1
+                            γ+1
+   so that r = trΣ ≤ k ·     γ .
+
+
+
+
+                                                               16
+3. As already discussed in Section 2.1, to obtain the lower and upper bound for E[P⊥ ] in the sense of
+   symmetric matrix as in Theorem 2, it suffices to bound the following spectral norm
+                                                                   Cρ
+                                                 kI − E[P⊥ ]P̄−1
+                                                              ⊥ k≤ √ ,                                       (8)
+                                                                    r
+                   ρ−1
+   so that, with    ρ I    P̄⊥  I from (7), we have
+                                                                                   r
+                           −1          −1         −1                      1     Cρ   ρ
+                    kI − P̄⊥ 2 E[P⊥ ]P̄⊥ 2 k = kP̄⊥ 2 (I − E[P⊥ ]P̄−1
+                                                                   ⊥  )P̄ 2
+                                                                          ⊥ k ≤ √       .
+                                                                                  r ρ−1
+                                                                                     −1      −1
+                   q
+                C    ρ
+   Defining  = √ρr ρ−1 , this means that all eigenvalues of the p.s.d. matrix P̄⊥ 2 E[P⊥ ]P̄⊥ 2 lie in the
+   interval [1 − , 1 + ], and
+                                                          −1        −1
+                                          (1 − )I  P̄⊥ 2 E[P⊥ ]P̄⊥ 2  (1 + )I.
+                               1
+   so that by multiplying P̄⊥
+                            2
+                              on both sides, we obtain the desired bound.
+
+
+   As a consequence of the above observations, we only need to prove (8) under the setting kΣk = 1. The
+proof comes in the following two steps:
+
+1. For P−i = X†−i X−i , with X−i ∈ R(k−1)×n the matrix X without its i-th row, we define, for i ∈ {1, . . . , k},
+   the following events                                            
+                                            tr(I − P−i )Σ         1
+                                     Ei :                   − 1 ≤     ,                                      (9)
+                                             i (I − P−i )xi
+                                            x>                    2
+  where we recall xi ∈ Rn is the i-th row of X so that E[xi ] = 0 and E[xi x> ] = Σ. With Lemma 2, we can
+                                                                       Vk i
+  bound the probability of ¬Ei , and consequently that of ¬E for E = i=1 Ei ;
+2. We then bound, conditioned on E and ¬E respectively, the spectral norm kI − E[P⊥ ]P̄−1
+                                                                                       ⊥ k. More precisely,
+   since
+
+   I − E[P⊥ ]P̄−1
+               ⊥ = E[P] − γE[P⊥ ]Σ = E[P · 1E ] + E[P · 1¬E ] − γE[P⊥ ]Σ
+                                              
+                          (I − P−k )xk x>k
+                  = kE >                   · 1E − γE[P⊥ ]Σ + E[P · 1¬E ]
+                          x (I − P−k )xk
+                         k                           
+                                 (I − P−k )xk x>k
+                  = γ E (s̄ − ŝ) >               · 1E −γ E[(I − P−k )xk x> · 1¬E ] +γ E[P − P−k ]Σ + E[P · 1¬E ],
+                                 xk (I − P−k )xk          |         {z k         }     |    {z    } | {z }
+                      |               {z              }             T2                      T3           T4
+                                          T1
+
+  where we used Lemma 1 for the third equality and denote ŝ = x> k (I − P−k )xk as well as s̄ = trP̄⊥ Σ = k/γ.
+  It then remains to bound the spectral norms of T1 , T2 , T3 , T4 to reach the conclusion.
+
+   Another important relation that will be constantly used throughout the proof is
+                                1              1      1     1
+           tr(I − P−k )Σ = trΣ 2 (I − P−k )2 Σ 2 = kΣ 2 − Σ 2 X†−k X−k k2F ≥
+                                                                             X
+                                                                               λi (Σ) ≥ r − k               (10)
+                                                                                      i≥k
+
+
+where we used the fact that rank(X†−k X−k ) ≤ rank(X−k ) ≤ k − 1 and arranged the eigenvalues 1 = λ1 (Σ) ≥
+. . . ≥ λn (Σ) in a non-increasing order. As a consequence, we also have
+
+                                     tr(I − P−k )Σ
+                                      1               1    ≥ tr(I − P−k )Σ ≥ r − k.                         (11)
+                                   kΣ 2 (I − P−k )Σ 2 k
+
+                                                               17
+  For the first step, assuming without loss of generality that that the Hanson-Wright constant satisfies
+K ≥ 1 and using Lemma 2 together with (11), we have:
+                                                                            
+                                                                1                    r−k
+             Pr(¬Ei ) ≤ Pr |xi (I − P−i )xi − trΣ(I − P−i )| ≥ trΣ(I − P−i ) ≤ 2e− CK 4 ,
+                               >
+
+                                                                3
+
+so that with the union bound we obtain
+                                           r−k          k                    r−k     Cρ
+                         Pr(¬E) ≤ 2ke− CK 4 ≤               2
+                                                              · 2(r − k)2 e− CK 4 ≤     ,                        (12)
+                                                     (r − k)                        r−k
+                                                                         −2                             ρ−1
+where we used the fact that, for α, x > 0, we have x2 e−αx ≤ 4eα2 . Also, denoting cρ =      r−k
+                                                                                              r     =    ρ    > 0, we
+have
+                                                   Cρ      Cρ     Cρ0
+                                       Pr(¬E) ≤         =      =                                                 (13)
+                                                 r−k      cρ r    r
+for some Cρ0 > 0 that depends on ρ = r/k > 1 and the Hanson-Wright constant K.
+   At this point, note that, conditioned on the event E, we have for i ∈ {1, . . . , k}
+                            1       1               1          3       1
+                                            ≤ >              ≤                 ,                                 (14)
+                            2 tr(I − P−i )Σ  xi (I − P−i )xi   2 tr(I − P−i )Σ
+                                                                     C
+Also, with (13) and the fact that kPk ≤ 1, we have kT4 k ≤ rρ for some Cρ > 0 that depends on ρ and K.
+To handle non-symmetric matrix T2 , note that T2 + T>2 is symmetric and
+
+ −E[(I − P−k ) · 1¬E ] − E[(x>         >                 >                              >         >
+                             k xk )xk xk · 1¬E ]  T2 + T2  E[(I − P−k ) · 1¬E ] + E[(xk xk )xk xk · 1¬E ] (15)
+
+with −(AA> + BB> )  AB> + BA>  AA> + BB> . To obtain an upper bound for operator norm of
+    k xk )xk xk · 1¬E ], note that
+E[(x>         >
+
+
+                                                                       Z ∞                √
+                                                          2
+                 kE[(x>  x
+                        k k )x  x>
+                               k k · 1 ¬E ]k ≤ E[(x >
+                                                      x
+                                                    k k )   · 1 ¬E ] =     Pr(x> x · 1¬E ≥ t)dt
+                                                                         0
+                                             Z   X                       √    ∞
+                                                                              Z                √
+                                                        >
+                                         ≤     Pr(x x · 1¬E ≥ t)dt +             Pr(x> x ≥ t)dt
+                                            0                               X
+                                                        Z ∞        n             √      o
+                                                                        t
+                                                              − min C 2 K           t
+                                                                          4 r , CK 2 √r
+                                                                                               cρ
+                                         ≤ X · Pr(¬E) +     e                             dt ≤
+                                                         X                                      r
+
+where we recall E[x> x] = trΣ = r and take X ≥ C 2 K 4 r, the third line follows from the proof of Lemma 2
+and the forth line from the same argument as in (12). Moreover, since kT2 k ≤ kT2 + T>  2 k (see for example
+                                                     Cρ
+[Ser10, Proposition 5.11]), we conclude that kT2 k ≤ r .
+    And it thus remains to handle the terms T1 and T3 to obtain a bound on kI − E[P⊥ ]P̄−1  ⊥ k.
+                                     (I−P−k )xk x>
+                                                 k (I−P−k )
+   To bound T3 , with P − P−k =          x>
+                                                                 in Lemma 1, we have
+                                          k (I−P−k )xk
+
+                                                              
+                              (I − P−k )xk x>k (I − P−k )
+                   kT3 k ≤ E                              · 1E + kE[(P − P−k ) · 1¬E ]k
+                                     k (I − P−k )xk
+                                    x>
+                                                                   Cρ0
+                                             
+                          3           1             cρ        Cρ
+                         ≤ E                    +        ≤       =
+                          2    tr(I − P−k )Σ       r−k       r−k   r
+
+where we used the fact that tr (I − P−k )Σ ≥ r − k from (10) and recall ρ ≡ r/k > 1.
+
+
+
+
+                                                            18
+   For T1 we write
+                                                                                       i 
+                                                h                 xk x>k
+                      kT1 k ≤ E kI − P−k k · E |s̄ − ŝ| · >                · 1E | P−k
+                                                            xk (I − P−k )xk
+                                                                                  i
+                              3 1                  h
+                                                               >      >
+                            ≤        · E sup E |s̄ − ŝ| · v xk xk v · 1E | P−k
+                              2r−k        kvk=1
+                                    q                                                   
+                              Cρ                                       q            
+                            ≤    ·E     E (s̄ − ŝ)2 · 1E | P−k · sup      E (v> xk )4
+                               r     |             {z            } kvk=1
+                                                  T1,1             |        {z         }
+                                                                            T1,2
+
+
+where we used Jensen’s inequality for the first inequality, the relation in (10) for the second inequality, and
+Cauchy–Schwarz for the third inequality.
+   We first bound T1,2 by definition of sub-gaussian random vectors. From Lemma 2, for any unit vector v,
+we have that v> xk is a O(K)-sub-gaussian random variable. As such, T1,2 ≤ CK 2 for some absolute constant
+C > 0, see for example [Ver18, Section 2.5.2].
+   For T1,1 we have
+                          q                       q                              
+                           E (s̄ − ŝ)2 · 1E | P−k = (s̄ − s)2 + E (s − ŝ)2 · 1E
+
+where we denote s = E[ŝ] = tr E[I − P−k ]Σ. Note that
+                                                   2 
+             E (s − ŝ)2 = E tr Σ(P−k − E[P−k ])                                               2
+                                                                                             
+                                                        + E (tr (I − P−k )Σ − x>
+                                                                               k (I − P−k )xk )
+                          ≤ C1 k + C2 E tr (Σ − P−k Σ)2
+                                                       
+
+                         ≤ C(k + s)
+                                                 
+                         ≤ C k + s̄ + |s − s̄|
+
+where we used Lemma 3 and Lemma 2. Recall that s̄ = trP̄⊥ Σ ≤ trΣ = r and k < r, we have
+                                     q                           
+                              T1,1 ≤ (s̄ − s)2 + C |s̄ − s| + 2r .                                            (16)
+
+   It remains to bound |s̄ − s|. Note that P = (X> X)† X> X = X> X(X> X)† and is symmetric, so
+
+         I − E[P⊥ ]P̄−1        −1
+                     ⊥ + I − P̄⊥ E[P⊥ ] = 2E[P] − E[γP⊥ Σ] − E[γΣP⊥ ]
+             k
+             X
+               E (X> X)† xi x>               †
+                                    >   >
+                                               
+         =                   i + xi xi (X X)     − γ(E[P⊥ ]Σ + ΣE[P⊥ ])
+             i=1
+                                                                                                       
+                    (I − P−k )xk x> k + xk xk (I − P−k )
+                                              >
+                                                                       (I − P−k )xk x>
+                                                                                     k + xk xk (I − P−k )
+                                                                                             >
+
+         = γ E s̄ ·                                         − γ E ŝ ·
+                                k (I − P−k )xk
+                               x>                                                k (I − P−k )xk
+                                                                                x>
+                                                                               
+             + γ E (I − P−k )Σ + E Σ(I − P−k ) − γ E[P⊥ ]Σ + ΣE[P⊥ ]
+                                                               
+                           (I − P−k )xk x> k + xk xk (I − P−k )
+                                                   >
+
+         = γ E (s̄ − ŝ) ·                                        + γ(E[P − P−k ]Σ + ΣE[P − P−k ]).
+                                     x>k (I − P−k )xk
+
+
+
+
+                                                        19
+                                            1
+Moreover, using the fact that P̄⊥ Σ       γ+1 I   and P̄⊥ Σ = ΣP̄⊥ , we obtain that
+
+       |s̄ − s| = |tr(P̄⊥ − E[I − P−k ])Σ| ≤ |tr(P̄⊥ − E[P⊥ ])Σ| + |trE[P − P−k ]Σ|
+                                                                                                               
+            1                     −1                           −1                   (I − P−k )xk x>k (I − P−k )
+        = tr (I − E[P⊥ ]P̄⊥ )P̄⊥ Σ + tr P̄⊥ (I − P̄⊥ E[P⊥ ])Σ + tr E                                              Σ
+            2                                                                              k (I − P−k )xk
+                                                                                          x>
+            1
+        ≤ tr (I − E[P⊥ ]P̄−1                   −1
+                                  ⊥ + I − P̄⊥ E[P⊥ ])P̄⊥ Σ + 1
+            2                                                               
+            γ                tr ((I − P−k )xk x>  k + xk xk (I − P−k ))P̄⊥ Σ
+                                                            >
+
+        ≤ E |s̄ − ŝ| ·
+            2                               tr (I − P−k )xk x>
+                                                           k
+                 tr (I − P−k )xk x>   k (I − P  −k )P̄ ⊥ Σ
+        +γE                                                  +1
+                           tr (I − P−k )xk x>  k
+                                                           !
+              γ                      k (I − P−k )xk
+                                    x>                                 γ                           
+        ≤             E |s̄ − ŝ| · >                    +1 +1≤             |s̄ − s| + E |s − ŝ| + 1 + 1
+            γ+1                     xk (I − P−k )xk                 γ+1
+              γ                   p               √         
+        ≤            |s̄ − s| + C |s̄ − s| + C 2r + 1 + 1.
+            γ+1
+    Solving for |s̄ − s|, we deduce that
+                                                             √
+                                                |s̄ − s| ≤ C1 r + C2 ,
+                                        √                        C
+so plugging back to (16) we get T1,1 ≤ C r and kT1 k ≤           √ρ ,   thus completing the proof.
+                                                                   r
+
+
+
+B     Convergence analysis of randomized iterative methods
+Here, we discuss how our surrogate expressions for the expected residual projection can be used to perform
+convergence analysis for several randomized iterative optimization methods discussed in Section 1.3.
+
+B.1     Generalized Kaczmarz method
+Generalized Kaczmarz [GR15] is an iterative method for solving an m × n linear system Ax = b, which uses
+a k × m sketching matrix St to reduce the linear system and update an iterate xt as follows:
+                              xt+1 = argmin kx − xt k2       subject to St Ax = St b.
+                                           x
+
+Assume that x∗ is the unique solution to the linear system Ax = b. In Theorems 4.1 and 4.6, [GR15] show
+that the expected trajectory of the generalized Kaczmarz iterates, as they converge to x∗ , is controlled by
+the projection matrix P = (St A)† St A as follows:
+                                      E[xt+1 − x∗ ] = I − E[P] E[xt − x∗ ],
+                                                               
+       ([GR15], Theorem 4.1)
+                                  E kxt+1 − x∗ k2 ≤ (1 − κ) E kxt − x∗ k2 , where κ = λmin E[P] .
+                                                                                               
+       ([GR15], Theorem 4.6)
+Both of these results depend on the expected projection E[P]. The first one describes the expected trajectory
+of the iterate, whereas the second one gives the worst-case convergence rate in terms of the so-called stochastic
+condition number κ. We next demonstrate how Theorem 1 can be used in combination with the above
+results to obtain convergence analysis for generalized Kaczmarz which is formulated in terms of the spectral
+properties of A. This includes precise expressions for both the expected trajectory and κ. The following
+result is a more detailed version of Corollary 2 from Section 1.3.
+Corollary 3. Let σi denote the singular values of A, and let k denote the size of sketch St . Define:
+                                                                                     X      γσi2
+                 ∆t = x t − x ∗    and     ¯ t+1 = (γA> A + I)−1 E[∆t ]
+                                           ∆                                  s.t.                 = k.
+                                                                                      i
+                                                                                          γσi2 + 1
+
+
+                                                           20
+Suppose that St has i.i.d. mean-zero sub-gaussian entries and let r = kAk2F /kAk2 be the stable rank of A.
+Assume that ρ = r/k is a constant larger than 1. Then, the expected trajectory satisfies:
+                                                     ¯ t+1 k, for  = O √1 .
+                                        ¯ t+1 ≤  · k∆
+                                                                              
+                             E[∆t+1 ] − ∆                                   r
+                                                                                                      (17)
+
+Moreover, we obtain the following worst-case convergence guarantee:
+                                                                                     2
+                                                                                   σmin
+                     E k∆t+1 k2 ≤ 1 − (κ̄ − ) E k∆t k2 ,        where
+                                                   
+                                                                         κ̄ =    2         .              (18)
+                                                                                σmin + 1/γ
+Remark 2. Our worst-case convergence guarantee (18) requires the matrix A to be sufficiently well-conditioned
+so that κ̄ −  > 0. However, we believe that our surrogate expression κ̄ for the stochastic condition number is
+far more accurate than suggested by the current analysis.
+
+B.2     Randomized Subspace Newton
+Randomized Subspace Newton (RSN, [GKLR19]) is a randomized Newton-type method for minimizing a
+smooth, convex and twice differentiable function f : Rd × R. The iterative update for this algorithm is defined
+as follows:
+                                                 1 >              †
+                                   xt+1 = xt −    S (St H(xt )S>         t
+                                                               t ) St g(x ),
+                                                 L t
+where H(xt ) and g(xt ) are the Hessian and gradient of f at xt , respectively, whereas St is a k × d sketching
+matrix (with k  d) which is refreshed at every iteration. Here, L denotes the relative smoothness constant
+defined by [GKLR19] in Assumption 1, which also defines relative strong convexity, denoted by µ. In Theorem
+2, they prove the following convergence guarantee for RSN:
+                                                           µ t
+                               E[f (xt )] − f (x∗ ) ≤ 1 − κ      (f (x0 ) − f (x∗ )),
+                                                            L
+where κ = minx κ(x) and κ(x) = λ+    min (E[P(x)]) is the smallest positive eigenvalue of the expectation of
+                                 1                         1
+                                                   > †
+the projection matrix P(x) = H 2 (x)S> t (St H(x)St ) St H (x). Our results lead to the following surrogate
+                                                           2
+
+expression for this expected projection when the sketch is sub-gaussian:
+                                     1
+                                          −1                                         1
+                                                                                           −1
+          E[P(x)] ' H(x) H(x) + γ(x)    I      for γ(x) > 0 s.t. tr H(x) H(x) + γ(x)     I     = k.
+
+Thus, the condition number κ of RSN can be estimated using the following surrogate expression:
+                                                          λ+
+                                                           min (H(x))
+                                     κ ' κ̄ := min    +                   .
+                                                 x   λmin (H(x)) + 1/γ(x)
+Just as in Corollary 3, an approximation of the form |κ̄ − κ| ≤  can be shown from Theorem 1.
+Corollary 4. Suppose that sketch St has size k and i.i.d. mean-zero sub-gaussian entries. Let r =
+minx tr H(x)/kH(x)k be the (minimum) stable rank of the (square root) Hessian and assume that ρ = r/k is
+a constant larger than 1. Then,
+
+                                          |κ − κ̄| ≤ O √1r .
+                                                          
+
+
+B.3     Jacobian Sketching
+Jacobian Sketching (JacSketch, [GRB20]) defines an n × n positive semi-definite weight matrix W, and
+combines it with an k × n sketching matrix S (which is refreshed at every iteration of the algorithm), to
+implicitly construct the following projection matrix:
+
+                                           ΠS = S> (SWS> )† SW,
+
+
+                                                       21
+which is used to sketch the Jacobian at the current iterate (for the complete method, we refer to their
+Algorithm 1). The convergence rate guarantee given in their Theorem 3.6 for JacSketch is given in terms of
+the Lyapunov function:
+                                                          α
+                                    Ψt = kxt − x∗ k2 +       kJt − ∇F (x∗ )k2W−1 ,
+                                                         2L2
+where α is the step size used by the algorithm. Under appropriate choice of the step-size, Theorem 3.6 states
+that:
+                                                n 1          κ      ot
+                              E[Ψt ] ≤ 1 − µ min       ,                  · Ψ0 ,
+                                                   4L1 4L2 ρ/n2 + µ
+
+where κ = λmin (E[ΠS ]) is the stochastic condition number analogous to the one defined for the Generalized
+Kaczmarz method, n is the data size and parameters ρ, L1 , L2 and µ are problem dependent constants
+defined in Theorem 3.6. Similarly as before, we can use our surrogate expressions for the expected residual
+projection to obtain a precise estimate for the stochastic condition number κ under sub-gaussian sketching:
+
+                                    λmin (W)
+                     κ ' κ̄ :=                      for γ > 0 s.t. tr W(W + γ1 I)−1 = k.
+                                 λmin (W) + 1/γ
+
+Corollary 5. Suppose St has size k and i.i.d. mean-zero sub-gaussian entries. Let r = tr W/kWk be the
+                 1
+stable rank of W 2 and assume that ρ = r/k is a constant larger than 1. Then,
+
+                                           |κ − κ̄| ≤ O √1r .
+                                                            
+
+
+B.4     Omitted proofs
+
+Proof of Corollary 3 Using Theorem 1, for P̄⊥ as defined in (1), we have
+
+                                                                                           √1
+                                                                                                 
+                      (1 − )P̄⊥  I − E[P] = E[P⊥ ]  (1 + )P̄⊥ ,       where  = O        r
+                                                                                                     .
+
+                                     −1                  −1
+In particular, this implies that kP̄⊥ 2 (E[P⊥ ] − P̄⊥ )P̄⊥ 2 k ≤ . Moreover, in the proof of Theorem 2 we showed
+that ρ−1
+      ρ I  P̄⊥  I, see (7), so it follows that:
+
+                                                 ρ    −1                   − 1 2  ρ
+                  P̄−1               2 −1
+                    ⊥ (E[P⊥ ] − P̄⊥ ) P̄⊥          P̄⊥ 2 (E[P⊥ ] − P̄⊥ )P̄⊥ 2       2 · I,
+                                                ρ−1                               ρ−1
+                   ρ    2
+where note that   ρ−1      = O(1/r), since ρ is treated as a constant. Thus we conclude that:
+
+                                  ¯ t+1 k2 = E[∆t ]> (E[P⊥ ] − P̄⊥ )2 E[∆t ]
+                      kE[∆t+1 ] − ∆
+                                                                                       ¯ t+1 k2 ,
+                                            ≤ O(1/r) · E[∆t ]> P̄2⊥ E[∆t ] = O(1/r) · k∆
+
+which completes the proof of (17). To show (18), it suffices to observe that
+
+                  λmin (E[P]) = 1 − λmax (E[P⊥ ]) ≥ 1 − (1 + )λmax (P̄⊥ ) ≥ λmin (I − P̄⊥ ) − ,
+
+which completes the proof since I − P̄⊥ = γA> A(γA> A + I)−1 .
+   Corollaries 4 and 5 follow analogously from Theorem 1.
+
+
+
+
+                                                          22
+                             1                                                                                                            1
+
+                           0.9
+
+                           0.8                                                                                                          0.9
+     Approximation error
+
+
+
+
+                                                                                                                  Approximation error
+                           0.7
+                                                                              Gaussian =5.0
+                                                                                                                                        0.8
+                           0.6                                                Rademacher =5.0
+                                                                              Theory =5.0
+                                                                              Gaussian =10.0                                                       Gaussian =5.0
+                           0.5
+                                                                              Rademacher =10.0                                          0.7        Rademacher =5.0
+                                                                              Theory =10.0                                                         Theory =5.0
+                           0.4
+                                                                              Gaussian =20.0                                                       Gaussian =10.0
+                                                                              Rademacher =20.0                                                     Rademacher =10.0
+                           0.3                                                Theory =20.0                                              0.6        Theory =10.0
+                                                                                                                                                   Gaussian =20.0
+                           0.2                                                                                                                     Rademacher =20.0
+                                                                                                                                                   Theory =20.0
+                           0.1                                                                                                          0.5
+                                    5   10       15        20            25      30        35           40                                     5    10     15        20           25      30        35           40
+                                                         Sketch size k                                                                                          Sketch size k
+                                                                                                                                         15
+                                                                              =5.0: tr(K)/|K| = 56.3                                                                                   =5.0: tr(K)/|K| = 61.1
+                                                                                                                                         10
+        Eigenvalue
+
+
+
+
+                                                                                                                            Eigenvalue
+                                                                              =10.0: tr(K)/|K| = 11.4                                                                                  =10.0: tr(K)/|K| = 25.4
+                                                                              =20.0: tr(K)/|K| = 3.4                                                                                   =20.0: tr(K)/|K| = 12.7
+                                                                                                                                          5
+                                0
+                           10
+
+                                    5   10       15         20           25      30        35           40                                     5    10     15        20           25      30        35           40
+                                                                 Index                                                                                                    Index
+
+
+
+
+                           0.9                                                                                                            1
+                                                                                Gaussian =0.2
+                           0.8                                                  Rademacher =0.2
+                                                                                                                                        0.9
+                                                                                Theory =0.2
+                           0.7                                                  Gaussian =0.4
+                                                                                Rademacher =0.4                                         0.8
+     Approximation error
+
+
+
+
+                                                                                                                  Approximation error
+
+
+
+
+                                                                                Theory =0.4
+                           0.6
+                                                                                Gaussian =0.8                                           0.7
+                                                                                Rademacher =0.8
+                           0.5
+                                                                                Theory =0.8
+                                                                                                                                        0.6
+                           0.4                                                                                                                     Gaussian =0.2
+                                                                                                                                                   Rademacher =0.2
+                                                                                                                                        0.5        Theory =0.2
+                           0.3
+                                                                                                                                                   Gaussian =0.4
+                                                                                                                                        0.4        Rademacher =0.4
+                           0.2
+                                                                                                                                                   Theory =0.4
+                                                                                                                                        0.3        Gaussian =0.8
+                           0.1                                                                                                                     Rademacher =0.8
+                                                                                                                                                   Theory =0.8
+                             0                                                                                                          0.2
+                                    5   10       15        20            25      30        35           40                                     5    10     15        20           25      30        35           40
+                                                         Sketch size k                                                                                          Sketch size k
+                                2
+                           10
+                                                                                                                                                                                       =0.2: tr(K)/|K| = 39.7
+    Eigenvalue
+
+
+
+
+                                                                                                                     Eigenvalue
+
+
+
+
+                                                                                                                                                                                       =0.4: tr(K)/|K| = 17.2
+                                                                                                                                                                                       =0.8: tr(K)/|K| = 6.4
+                           10 0
+                                        =0.2: tr(K)/|K| = 15.5
+                                        =0.4: tr(K)/|K| = 3.7
+                                        =0.8: tr(K)/|K| = 1.5
+                                                                                                                                        10 0
+                      10 -2
+                                    5   10       15         20           25      30        35           40                                     5    10     15        20           25      30        35           40
+                                                                 Index                                                                                                    Index
+
+
+
+Figure 4: Theoretical predictions versus approximation error for the sketched Nyström with the RBF kernel,
+using Gaussian and Rademacher sketches (spectral decay shown at the bottom).
+
+
+
+
+                                                                                                             23
+C     Additional empirical results
+We complement the results of Section 4 with empirical results on four additional libsvm datasets [CL11]
+(bringing the total number of benchmark datasets to eight), which further establish the accuracy of our
+surrogate expressions for the low-rank approximation error. Similary as in Figure 2, we use the sketched
+Nyström method [GM16] with the RBF kernel k(ai , aj ) = exp(−kai − aj k2 /(2σ 2 )), for several values of the
+parameter σ. The values of σ were chosen so as to demonstrate the effectiveness of our theoretical predictions
+both when the stable rank is moderately large and when it is very small.
+    In Figure 4 we show the results for both Gaussian and Rademacher sketches. These results reinforce the
+conclusions we made in Section 4: our theoretical estimates are very accurate in all cases, for both sketching
+methods, and even when the stable rank is close to 1 (a regime that is not supported by the current theory).
+
+
+
+
+                                                     24
+

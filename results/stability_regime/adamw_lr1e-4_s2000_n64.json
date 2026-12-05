@@ -1,0 +1,101 @@
+{
+ "tag": "adamw_lr1e-4_s2000_n64",
+ "ckpt": "/mnt/ceph/users/nghosh/lora_ckpt/stability_regime_adamw_r256/ckpt/ckpt_step2000",
+ "step": 2000,
+ "command": "train_lora.py --model_name meta-llama/Llama-3.2-1B --data_dir data/openmath_instruct_2_2m_packed_seq2048_llama32 --data_pipeline_version packed_v1.1 --max_seq_length 2048 --attn_implementation sdpa --device cuda --bf16 --compile --batch_size 4 --grad_accum_steps 4 --max_steps 2000 --eval_every 500 --lr 1e-4 --optimizer adamw --seed 0 --lora_r 256 --lora_alpha 256 --lr_scheduler_type constant --warmup_steps 0 --log_basic_diagnostics --optim_diagnostics_every 100 --checkpoint_dir /mnt/ceph/users/nghosh/lora_ckpt/stability_regime_adamw_r256/ckpt --resume_from /mnt/ceph/users/nghosh/lora_ckpt/stability_regime_adamw_r256/ckpt --checkpoint_every 250 --checkpoint_keep_last 0 --keep_checkpoints",
+ "n_ctx": 64,
+ "seq": 1024,
+ "selection_rows": [
+  0,
+  64
+ ],
+ "measurement_rows": [
+  64,
+  128
+ ],
+ "rows_source": "data/openmath_instruct_2_2m_packed_seq2048_llama32/eval packed by pack_documents",
+ "adam": {
+  "beta1": 0.9,
+  "beta2": 0.999,
+  "eps": 1e-08,
+  "adam_step": [
+   2000
+  ],
+  "lr_groups": [
+   0.0001,
+   0.0001
+  ],
+  "D_quantiles": {
+   "0.01": 1.2234249652465224e-06,
+   "0.5": 8.257395165855996e-06,
+   "0.99": 5.3801107424078464e-05
+  }
+ },
+ "d": 180355072,
+ "loss_A": 0.4302663301350549,
+ "loss_B": 0.47564677230548114,
+ "seconds_per_hvp": 20.662283897399902,
+ "check_symmetry_rel": 0.0016919990302994847,
+ "check_repeat_rel": 0.0,
+ "rand_rq_A": 4.644062300940277e-06,
+ "projected_minutes": 5.854313770929973,
+ "H": null,
+ "PH": {
+  "ritz_top3_A": [
+   209210.0518043649,
+   138350.0463466822,
+   36199.8026805849
+  ],
+  "lam_A": 209210.0518043649,
+  "convergence": {
+   "top_ritz_prev_step": 209210.05180436478,
+   "alpha": [
+    0.2139315903186798,
+    20960.86328125,
+    173334.1875,
+    137782.125,
+    25373.62890625,
+    -14719.7275390625,
+    -1476.5262451171875,
+    8958.2421875,
+    6693.65771484375,
+    9090.947265625,
+    7460.0107421875,
+    4135.154296875,
+    8676.060546875,
+    10318.44140625,
+    8799.4404296875,
+    7460.1064453125
+   ],
+   "beta": [
+    106.93197631835938,
+    57954.765625,
+    33083.8984375,
+    44151.234375,
+    22159.564453125,
+    28102.86328125,
+    14694.193359375,
+    14457.271484375,
+    15358.4677734375,
+    12973.34765625,
+    14355.490234375,
+    14088.9365234375,
+    14106.048828125,
+    14063.45703125,
+    13518.4716796875
+   ]
+  },
+  "rq_B": 969.6822509765625,
+  "lanczos_steps": 16,
+  "seconds": 339.4343285560608
+ },
+ "edges": {
+  "lr": 0.0001,
+  "adam_threshold_eta": 38.00000000000001,
+  "eta_lamPH": 20.92100518043649,
+  "adam_ratio": 0.5505527679062233,
+  "adam_ratio_heldout": 0.002551795397306743
+ },
+ "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+ "seconds_total": 482.4379234313965
+}

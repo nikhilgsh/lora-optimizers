@@ -1,0 +1,2 @@
+# arm=diag type=CurvatureWhitenLoRA optimizer=kl-diag-polar-lora
+{"arm": "diag", "median_s": 0.1308, "mean_s": 0.1309, "max_s": 0.1334, "persistent_GiB": 2.831, "peak_GiB": 6.07}

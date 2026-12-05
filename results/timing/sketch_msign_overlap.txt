@@ -1,0 +1,6 @@
+# NVIDIA RTX PRO 6000 Blackwell Server Edition  torch 2.7.0+cu128
+msign    4.646 ms
+sketch   6.489 ms
+serial   11.135 ms
+overlap  12.690 ms
+saving (serial - overlap) -1.554 ms
