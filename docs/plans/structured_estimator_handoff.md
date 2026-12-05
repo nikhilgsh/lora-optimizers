@@ -34,7 +34,6 @@ thumb is enough. Never sweep polon's δ, and never argue backward from polon win
 
 | item | where to read it | decides |
 |---|---|---|
-| γ lr bracket: dense γ at lr 0.1 / 0.4 | jobs 7614163 / 7614165; group `dense_gamma_lr_llama32_openmath_r256_b128`; pinned checkout agent-a3965fcb42e19bb67 at e5759e47 (keep detached until both finish) | whether lr 0.2 is γ's best lr |
 | Compact-state FA defect: the bf16 sketch store disagrees with q by 10–30% at top-x coordinates from refresh 1 on GPU (B128 smoke fails, fp32 passes) | `results/polon_fa_tail/lowbit/` (CPU emulation; real-row winner: fp32 until refresh 1, then resid8) | Whether the probe regeneration or int8 U in compact state, not bf16 rounding, causes the refresh-1 mismatch |
 
 Check with `squeue -u $USER`. Each allocation is cancelled through `slurm_cancel_pending/<name>.txt` with
@@ -72,7 +71,8 @@ floor first, and any new launcher needs fresh approval.
 2. γ run landed (dense θ = tr T/n_eff, θ/τ̄ = d/n_eff: 0.021 / 0.085 / 0.34 at d = 512 / 2048 / 8192): final 0.34247
    vs constant c = 0.1125's 0.34310 (Δ = −6.3e-4, same lr 0.2, seed 0, B128, 1125 steps, refresh 200; commits
    e5759e47 vs e6c8132f). Past the frozen "γ beats the best constant" threshold (< 0.34280); the prediction (within 3e-4)
-   missed. One seed, lr 0.2 only. Next: fill the d-scaling line in `theta_handoff.md` and consider θ growing with d
+   missed. One seed. lr bracket (same commit, rtxblackwell): lr 0.1 0.34639, lr 0.2 0.34247, lr 0.4 0.35016, so lr 0.2 is
+   interior and γ's gain over the lr-bracketed constant (best 0.34310 at lr 0.2) stands at −6.3e-4. Next: fill the d-scaling line in `theta_handoff.md` and consider θ growing with d
    (θ/τ̄ ∝ d) for the structured estimators.
 
 ## Open, unexplained
