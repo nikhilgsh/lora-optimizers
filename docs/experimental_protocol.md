@@ -37,6 +37,20 @@ Pre-tokenized cache: run `python scripts/data/prepare_data.py --out_dir data/mag
 
 **Hardware:** H100 PCIe (`--gpus-per-task=h100_pcie:1`) is the standard sweep hardware. A100 is acceptable and produces equivalent eval_loss values. Do not compare timing metrics across GPU types.
 
+## Learning-rate schedule by batch size (Llama-3.2-1B, OpenMath, r = 256)
+
+The constant-schedule row above belongs to the legacy Magicoder protocol. On the current workload the schedule depends
+on the effective batch, and each batch size compares only against runs on its own schedule:
+
+| effective batch | horizon | schedule | flags |
+|---|---|---|---|
+| B16 (`--batch_size 4 --grad_accum_steps 4`) | 9000 steps | linear decay to 0, no hold | `--lr_scheduler_type hold_power --hold_frac 0 --decay_power 1` |
+| B128 (`--batch_size 4 --grad_accum_steps 32`) | 1125 steps | WSD50: hold half, then linear decay | `--lr_scheduler_type hold_power --hold_frac 0.5 --decay_power 1` |
+
+Evidence for linear at B16 (final eval, same seed):
+- cand + θ at c 0.3, lr 0.12: linear 0.34468 vs WSD50 0.34978 (`logs/cand_theta_b16_llama32_openmath_r256_b16`, log_4 vs log_12).
+- DiMuon, each at its best lr: linear 0.34751 vs WSD50 0.34932.
+
 ## Fixed Comparison Rules
 
 Hold these fixed across optimizer comparisons unless the experiment explicitly studies one of them:
