@@ -80,7 +80,7 @@ floor first, and any new launcher needs fresh approval.
 3. cand + θ at B16 (linear decay, 9000 steps, group cand_theta_b16_llama32_openmath_r256_b16, code d90464b0, knobs of
    the B16 cand θ = 0 run lin_cand_pm_lr0.12 = 0.34508; final eval). lr 0.04 / 0.07 / 0.12 / 0.19:
    c 0.03: — / 0.34583 / 0.34457 / —; c 0.1: 0.35130 / 0.34453 / 0.34411 / 0.34882; c 0.3: 0.34985 / 0.34428 / 0.34468 /
-   0.35008; c 1: — / 0.34492 / 0.34599 / —(running out); c 3: — / 0.34614 / 0.34781 / crashed (oi Gram not PD, step ~3100).
+   0.35008; c 1: — / 0.34492 / 0.34599 / 0.35184; c 3: — / 0.34614 / 0.34781 / crashed (oi Gram not PD, step ~3100).
    Best c 0.1, lr 0.12 = 0.34411, bracketed on both axes (c 0.03 and 0.3; lr 0.07 and 0.19). vs θ = 0 −9.7e-4; vs polon
    B16 best ~0.3442 about −1e-4 (no B16 spread measured); vs DiMuon 0.34751. WSD50 control (c 0.3, lr 0.12) 0.34978
    vs linear 0.34468: linear is the right B16 schedule.
