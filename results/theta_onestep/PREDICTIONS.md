@@ -26,3 +26,16 @@ T̃(β) = βT̂ + (1-β)τ̄I, reported as θ/τ̄ = (1-β)/β. Truth T̄, noise
   (a) PASS, (b) PASS, (c) PASS (θ decreasing, roughly ∝ γ), (d) median within 2×: PASS, with side-to-side spread
   smaller than the one-step θ*'s.
 - Low-rank premise: fraction of tr T in the top 1/10/64/256 eigenvalues; prediction top-64 holds > 80% at d = 2048.
+
+# Leakage block (written before computing; coordinator follow-up)
+
+Split E = T̂ - T̄ (= ±aD) in T̄'s eigenbasis at k = k_flat = #{t > τ̄} and k = 64.
+1. Noise shares of ‖E‖²_F: coordinator's prediction "spike-bulk (both off-diagonal blocks) > 50%". Mine: spike-spike
+   dominates at k = k_flat (Wishart Var E_ij ∝ t_i t_j + δ_ij t_i², and k_flat holds most of tr T); spike-bulk second;
+   bulk-bulk < 10%. At k = 64, spike-bulk is larger but still below spike-spike on the d = 2048 median side.
+2. Leakage L = Σ_{s≤k} ‖P_b û_s‖² and c_leak = Σ_s t̂_s ‖P_b û_s‖² / tr(P_b T̄ P_b). Prediction: c_leak is O(1) or above
+   (the leaked spike mass is comparable to the whole bulk trace), largest at d = 8192.
+3. Bulk-inverse ridge θ*_b (absolute and relative/whitened). Coordinator's frozen prediction: median within 2× of
+   γτ̄; kill if it lands near Stein (≤ 0.01 at d = 2048). Mine: the relative version is the bulk analogue of (2)/Stein,
+   so it lands ≤ 0.01 at d = 2048 (kill fires); the absolute version is dominated by the smallest t_i (1/t_i² weight)
+   and lands lower still. (b) increases with d; (c) decreases at 8·n_eff; (d) fails on most sides.

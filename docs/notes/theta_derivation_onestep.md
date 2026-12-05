@@ -254,3 +254,67 @@ $1/(\bar\tau\langle t^{-1}\rangle\mathrm{CV}^2(t^{-1}))$ is 0.05 at the median s
   derivation (estimator MSE against a target τ̄I, with T negligible in the noise subspace) rests on a premise the data
   refute: Wigner-like noise in a low-rank T.
 - The magnitude therefore needs a multi-step (non-myopic) objective, item 2 or 3 above.
+
+## 7. Why does R3 land in the basin? Leakage check
+
+Setup: same 28 sides, plug-in truth $\bar T$ and ±aD noise as in Section 4. Code `results/theta_onestep/leak.py`;
+summary `aggregate_leak.py` → `aggregate_leak.log`. Predictions were frozen in `PREDICTIONS.md`, "Leakage block".
+
+Quantities:
+- Index sets: top $k$ eigenvectors of $\bar T$, with $k=k_{\rm flat}=\#\{t_i>\bar\tau\}$ or $k=64$; $P_b$ projects on the rest (the bulk).
+- Noise shares: fractions of $\lVert E\rVert_F^2$, $E=\hat T-\bar T$, in the spike–spike (ss), spike–bulk (sb, both off-diagonal blocks) and
+  bulk–bulk (bb) blocks.
+- Leakage: $L=\sum_{s\le k}\lVert P_b\hat u_s\rVert^2$ over the top-$k$ eigenvectors $\hat u_s$ of $\hat T$, and
+  $c_{\rm leak}=\sum_s\hat t_s\lVert P_b\hat u_s\rVert^2/\operatorname{tr}(P_b\bar TP_b)$: the leaked spike mass over the bulk trace.
+- Inverse-ridge losses, minimized over θ:
+  - abs: $\lVert P_b[(\hat T+\theta I)^{-1}-\bar T^{-1}]P_b\rVert_F^2$.
+  - rel: the same sandwiched by $\bar T_b^{1/2}$.
+  - full: the unrestricted controls ($k=0$).
+  - Band shares split each loss at its optimum into rows (in $\bar T$'s basis) in the top $k_{\rm flat}$, the bottom 10% of
+    $\bar T$'s eigenvalues, and the middle.
+- "cal" multiplies by the one-step truth-noise factor of Section 5.3. That factor was derived for the one-step objective, so
+  applying it here is approximate.
+
+### 7.1 Results (medians at d = 512 / 2048 / 8192)
+
+| quantity | 512 | 2048 | 8192 |
+|---|---|---|---|
+| $k_{\rm flat}$ | 102 | 264 | 1554 |
+| ss / sb / bb, $k_{\rm flat}$ | 0.67 / 0.27 / 0.06 | 0.75 / 0.23 / 0.02 | 0.73 / 0.25 / 0.03 |
+| ss / sb / bb, k = 64 | 0.55 / 0.28 / 0.17 | 0.52 / 0.38 / 0.10 | 0.12 / 0.41 / 0.47 |
+| $L$, $k_{\rm flat}$ | 3.9 | 9.8 | 151 |
+| $c_{\rm leak}$, $k_{\rm flat}$ | 0.031 | 0.035 | 0.13 |
+| $c_{\rm leak}$, k = 64 | 0.024 | 0.010 | 0.007 |
+| θ*/τ̄ bulk abs ($k_{\rm flat}$) | 0.0024 | 0.00097 | 0.0050 |
+| θ*/τ̄ bulk rel ($k_{\rm flat}$) | 0.0077 | 0.0091 | 0.042 |
+| θ*/τ̄ bulk rel (k = 64) | 0.0090 | 0.010 | 0.067 |
+| θ*/τ̄ full abs | 0.0025 | 0.00097 | 0.0050 |
+| θ*/τ̄ full rel | 0.010 | 0.010 | 0.069 |
+| full rel, calibrated | 0.012 | 0.014 | 0.28 |
+
+**Findings.**
+1. **Spike–bulk noise does not dominate.** Its share is 0.23 at d = 2048 with $k_{\rm flat}$, and no side exceeds 0.42.
+   At k = 64 it is 0.38, and 2/28 sides exceed 0.5. The prediction "sb > 50%" is refuted; spike–spike carries 0.73–0.75.
+2. **Leakage is small in trace terms.** The leaked spike mass is 3.5% of the bulk trace at d = 2048 and 13% at d = 8192
+   ($k_{\rm flat}$). My "O(1)" prediction is refuted. $L$ is large in count at d = 8192 (151 of 1554 eigenvector norms), but
+   each leaked direction carries little mass.
+3. **The bulk-inverse ridge lands with Stein, not with γτ̄.** The relative version is 0.009 at d = 2048, 0.0125
+   calibrated; the absolute version is 0.001.
+   - The kill condition (≤ 0.01 at d = 2048) fires on the raw value and is marginal (0.0125) once calibrated.
+   - (a) FAIL in every variant.
+   - (b) Spearman(θ, d) 0.25 (abs) and 0.50 (rel).
+   - (c) PASS: 28/28 (rel) and 26/28 (abs; the 2 edge optima are L5 gate/up_proj|A), slope 1.07–1.17.
+   - (d) FAIL: θ/(γτ̄) median 0.011 (abs) and 0.11–0.14 (rel). Within 2× of γτ̄ on 0–5 of 28 sides, 9–10 calibrated.
+4. **The bulk restriction changes almost nothing.** The full-space and bulk optima agree: abs identically, and rel 0.010
+   vs 0.009 at d = 2048. Restricting to the bulk drops only the top-$k_{\rm flat}$ rows, which hold 0% (abs) and 16% (rel)
+   of the full loss at its optimum.
+5. **Band shares at the optimum (d = 2048).** abs: middle 0.63, bottom 10% 0.37, so the abs loss is driven by the smallest
+   eigenvalues through $1/t$. rel: middle 0.84 and bottom 0.16 (bulk); top 0.16, middle 0.71, bottom 0.14 (full).
+
+**Verdict.**
+- The leakage mechanism does not explain R3's position. The noise sits in the spike block, leaked mass is a few percent
+  of the bulk trace, and every inverse-error loss tested, restricted or not, puts θ* at the one-step/Stein scale
+  (~0.01·τ̄ at d = 2048), 10× below γτ̄.
+- R3's agreement with the basin is consistent with R3 being γτ̄(1+1/PR) by construction. It does not follow from any
+  estimation-error objective measured here.
+- Caveat: one checkpoint; the d = 8192 values are plug-in-biased (Section 5.3).
